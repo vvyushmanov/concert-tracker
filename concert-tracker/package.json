@@ -6,7 +6,9 @@
     "dev": "next dev --turbo",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "test:db": "tsx tests/followed-flag-decoupled.test.ts && tsx tests/multiuser-e2e.test.ts && tsx tests/relevant-concerts.test.ts && tsx tests/user-artists.test.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
