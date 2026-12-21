@@ -16,14 +16,26 @@ mkdir -p "$TMP/bin"
 cat >"$TMP/bin/codex" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1" == "--version" ]] && { echo "codex-cli fake"; exit 0; }
+model=default effort=default
+while [[ "$1" != "review" && $# -gt 0 ]]; do   # global options come before the subcommand
+  case "$1" in
+    -m) model="$2"; shift 2 ;;
+    -c) [[ "$2" == model_reasoning_effort=* ]] && effort="${2#*=}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
 echo "$*" >>"$FAKE_CODEX_LOG"
+# Like the real CLI (0.179.0): --base and a custom prompt are mutually exclusive.
+[[ "$1" == review && "$2" == --base && $# -gt 3 ]] && { echo "error: --base cannot be used with [PROMPT]" >&2; exit 2; }
+echo "model=$model effort=$effort" >>"$FAKE_CODEX_MODEL"
 echo "head=$(git rev-parse HEAD) dirty=$(git status --porcelain | wc -l | tr -d ' ') top=$(git rev-parse --show-toplevel)" >>"$FAKE_CODEX_SEEN"
 echo "progress noise" >&2
 echo "FAKE REVIEW: 1 finding"
 exit "${FAKE_CODEX_EXIT:-0}"
 EOF
 chmod +x "$TMP/bin/codex"
-export PATH="$TMP/bin:$PATH" FAKE_CODEX_LOG="$TMP/codex.log" FAKE_CODEX_SEEN="$TMP/seen.log"
+export PATH="$TMP/bin:$PATH" FAKE_CODEX_LOG="$TMP/codex.log" FAKE_CODEX_SEEN="$TMP/seen.log" FAKE_CODEX_MODEL="$TMP/model.log"
+unset CODEX_REVIEW_MODEL CODEX_REVIEW_EFFORT
 
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
@@ -48,6 +60,8 @@ rc="$(run --base main)"
 [[ "$rc" == 0 && -f "$REVIEWS/${head1}_${MB}.md" ]] && ok "first review writes a marker for HEAD + merge base" || bad "first review (rc=$rc; $(cat "$TMP/err"))"
 grep -q "^review --base $MB" "$FAKE_CODEX_LOG" && ok "first review diffs against the merge base" || bad "base arg: $(cat "$FAKE_CODEX_LOG")"
 grep -q 'FAKE REVIEW' "$REVIEWS/${head1}_${MB}.md" && ok "marker holds the review text" || bad "marker content"
+[[ "$(tail -n1 "$FAKE_CODEX_MODEL")" == "model=gpt-6.3-astra effort=high" ]] && ok "a full review uses the strong model at high effort" || bad "full model: $(tail -n1 "$FAKE_CODEX_MODEL")"
+grep -q '^- model: gpt-6.3-astra (effort high)' "$REVIEWS/${head1}_${MB}.md" && ok "the marker records model and effort" || bad "marker model: $(head -9 "$REVIEWS/${head1}_${MB}.md")"
 grep -q 'FAKE REVIEW' "$TMP/out" && ok "review is printed" || bad "stdout: $(cat "$TMP/out")"
 seen="$(tail -n1 "$FAKE_CODEX_SEEN")"
 [[ "$seen" == "head=$head1 dirty=0 "* ]] && ok "codex sees exactly the committed HEAD, no local changes" || bad "seen: $seen"
@@ -73,6 +87,24 @@ rc="$(run --base main)"
 [[ "$rc" == 0 && -f "$REVIEWS/${head2}_${MB}.md" ]] && ok "follow-up commit gets its own marker" || bad "follow-up (rc=$rc)"
 last_review="$(grep '^review' "$FAKE_CODEX_LOG" | tail -n1)"
 [[ "$last_review" == "review --base $head1"* ]] && ok "follow-up reviews only the new commits" || bad "incremental base: $last_review"
+[[ "$(tail -n1 "$FAKE_CODEX_MODEL")" == "model=gpt-6.2-sol effort=medium" ]] && ok "a follow-up uses the fast model at medium effort" || bad "follow-up model: $(tail -n1 "$FAKE_CODEX_MODEL")"
+
+# Arguments the script doesn't know are refused before Codex runs: an option could change
+# the model or effort behind the marker, and `codex review --base` takes no prompt.
+rm "$REVIEWS/${head2}_${MB}.md"
+n="$(calls)"
+rc="$(run --base main -c model_reasoning_effort=low)"
+[[ "$rc" != 0 && "$(calls)" == "$n" && ! -f "$REVIEWS/${head2}_${MB}.md" ]] \
+  && ok "an unknown option is refused before Codex runs" || bad "unknown option (rc=$rc, calls $n -> $(calls))"
+rc="$(run --base main focus on the parser edge cases)"
+[[ "$rc" != 0 && "$(calls)" == "$n" && ! -f "$REVIEWS/${head2}_${MB}.md" ]] \
+  && ok "review instructions are refused before Codex runs" || bad "instructions (rc=$rc, calls $n -> $(calls))"
+
+# CODEX_REVIEW_MODEL / CODEX_REVIEW_EFFORT override both kinds of round.
+rm -f "$REVIEWS/${head2}_${MB}.md"
+rc="$(CODEX_REVIEW_MODEL=gpt-6.2-astra CODEX_REVIEW_EFFORT=xhigh run --base main)"
+[[ "$rc" == 0 && "$(tail -n1 "$FAKE_CODEX_MODEL")" == "model=gpt-6.2-astra effort=xhigh" ]] \
+  && ok "model and effort can be overridden" || bad "override (rc=$rc): $(tail -n1 "$FAKE_CODEX_MODEL")"
 
 # Without --base: the base gh pr create would use.
 git -C "$REPO" branch stackbase "$head1"

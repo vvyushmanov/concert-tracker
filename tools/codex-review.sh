@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Codex review of the current branch, recorded so the PR gate lets the PR through.
 #
-#   tools/codex-review.sh [--base REF] [--force] [extra review instructions...]
+#   tools/codex-review.sh [--base REF] [--force]
 #
 # - Reviews the committed range merge-base(base, HEAD)..HEAD. Without --base it picks the
 #   base the way `gh pr create` does: git config branch.<current>.gh-merge-base, else
@@ -19,6 +19,9 @@
 #   Past that it doesn't call Codex: it writes a marker that lists the commits since the
 #   last real review as not reviewed by Codex (name them in the PR body), so the PR can go
 #   ahead. --force runs one more round anyway; use it only when the user asks.
+# - Model per round: a full review gets the strongest model at high effort (it finds the
+#   most); a follow-up of a few fix commits gets the fast model at medium effort.
+#   CODEX_REVIEW_MODEL / CODEX_REVIEW_EFFORT override both. The marker records what ran.
 # - Uses the local `codex` CLI and its login (ChatGPT plan), so it costs no API credits.
 #
 # A review takes minutes. Claude Code runs it in the background.
@@ -27,13 +30,14 @@ set -uo pipefail
 base=""
 force=0
 max_rounds="${CODEX_REVIEW_MAX_ROUNDS:-3}"
-extra=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base) base="${2:?--base needs a ref}"; shift 2 ;;
     --force) force=1; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
-    *) extra+=("$1"); shift ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+    # Nothing is passed on to Codex: an option could change the model or effort behind the
+    # marker, and `codex review --base` takes no custom prompt.
+    *) echo "unknown argument: $1 (usage: $0 [--base REF] [--force])" >&2; exit 2 ;;
   esac
 done
 
@@ -87,6 +91,11 @@ while read -r c; do
 done < <(git rev-list --skip=1 "$mb..$sha")
 round=$((rounds + 1))
 
+# Full review: the strongest model, thorough. Follow-up: a small diff, the fast model.
+if [[ "$mode" == full ]]; then model=gpt-6.3-astra effort=high; else model=gpt-6.2-sol effort=medium; fi
+model="${CODEX_REVIEW_MODEL:-$model}"
+effort="${CODEX_REVIEW_EFFORT:-$effort}"
+
 if ((rounds >= max_rounds && !force)); then
   mkdir -p "$reviews"
   {
@@ -118,8 +127,8 @@ cleanup() {
 trap cleanup EXIT
 git worktree add -q --detach "$wt" "$sha" || { echo "could not create a worktree at ${sha:0:7}" >&2; exit 1; }
 
-echo "codex review round $round of $max_rounds ($mode): ${sha:0:7} vs ${diff_base:0:12} (branch base $base, merge base ${mb:0:7})" >&2
-(cd "$wt" && codex review --base "$diff_base" "${extra[@]}") >"$out" 2>"$err"
+echo "codex review round $round of $max_rounds ($mode, $model at $effort effort): ${sha:0:7} vs ${diff_base:0:12} (branch base $base, merge base ${mb:0:7})" >&2
+(cd "$wt" && codex -m "$model" -c "model_reasoning_effort=$effort" review --base "$diff_base") >"$out" 2>"$err"
 rc=$?
 if [[ $rc -ne 0 ]]; then
   echo "codex review failed (exit $rc). Last lines of its log:" >&2
@@ -135,6 +144,7 @@ mkdir -p "$reviews"
   echo "- merge base: $mb (branch base $base)"
   echo "- diff base: $diff_base ($mode review)"
   echo "- round: $round of $max_rounds"
+  echo "- model: $model (effort $effort)"
   echo "- date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "- codex: $(codex --version 2>/dev/null | head -n1)"
   echo
