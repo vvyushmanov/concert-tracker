@@ -32,7 +32,10 @@ export async function POST() {
     proc.stdout.on('data', (d) => { out += d.toString(); log.push(d.toString()); });
     proc.stderr.on('data', (d) => { err += d.toString(); log.push(d.toString()); });
     proc.on('close', (code) => { log.end(); resolve({ code: code ?? -1, out, err }); });
-    proc.on('error', (e) => resolve({ code: -1, out, err: String(e) }));
+    proc.on('error', (e) => {
+      console.error(`${tag} spawn error:`, e);
+      resolve({ code: -1, out, err: String(e) });
+    });
   });
 
   // Exit code 2 = Last.fm not configured for this user.

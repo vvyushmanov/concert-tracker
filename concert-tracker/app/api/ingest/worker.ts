@@ -94,14 +94,19 @@ function runIngest(inputPath: string, tag: string, observedAt: number): Promise<
  * fine because these passes are idempotent/resumable (they re-select the work
  * that still needs doing on the next run).
  */
-function spawnStreamed(script: string, job: string, onClose?: (code: number | null) => void): void {
+function spawnStreamed(
+  script: string,
+  job: string,
+  onClose?: (code: number | null) => void,
+  okCodes: Record<number, string> = {},
+): void {
   const tag = jobTag(job);
   try {
     const proc = spawn('python3', ['-u', `${SCRIPTS_DIR}/${script}`], { cwd: SCRIPTS_DIR });
     forwardJob(proc, tag);
     proc.on('error', (e) => console.error(`${tag} spawn error:`, e));
     proc.on('close', (code) => {
-      logJobExit(tag, code);
+      logJobExit(tag, code, console, okCodes);
       onClose?.(code);
     });
   } catch (e) {
@@ -129,7 +134,7 @@ function spawnCoordBackfill(): void {
   console.log('[ingest-worker] queue settled — running coordinate backfill');
   spawnStreamed('backfill_city_coords.py', 'coord-backfill', (code) => {
     if (code === BACKFILL_MORE_REMAIN) spawnCoordBackfill();
-  });
+  }, { [BACKFILL_MORE_REMAIN]: 'more rows remain, next pass starts' });
 }
 
 /** Reclaim PROCESSING rows orphaned by a crash/restart so they get retried. */

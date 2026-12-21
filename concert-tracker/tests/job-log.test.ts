@@ -24,6 +24,7 @@ check(stripAnsi('\x1b[91mERROR\x1b[0m [x]: y') === 'ERROR [x]: y', 'ANSI removed
 check(redact('via http://u:p@1.2.3.4:80 ok') === 'via http://***@1.2.3.4:80 ok', 'proxy credentials masked');
 check(redact('?api_key=abc&x=1') === '?api_key=***&x=1', 'api_key masked');
 check(redact('see https://example.org/a?b=c') === 'see https://example.org/a?b=c', 'plain URL untouched');
+check(redact('url: https://proxy.webshare.io/api/v2/proxy/list/download/abcTOKEN/-/any/') === 'url: https://proxy.webshare.io/api/v2/proxy/list/download/***/-/any/', 'Webshare token in the URL path');
 
 check(lineLevel('ERROR [writer]: x', 'info') === 'error', 'ERROR');
 check(lineLevel('CRITICAL [x]: y', 'info') === 'error', 'CRITICAL');
@@ -55,6 +56,11 @@ check(lineLevel('  File "x.py", line 1', 'error') === 'error', 'continuation kee
   const c = capture();
   logJobExit('[t]', 0, c.sink); logJobExit('[t]', 3, c.sink); logJobExit('[t]', 2, c.sink); logJobExit('[t]', 1, c.sink); logJobExit('[t]', null, c.sink);
   check(c.lines.map((l) => l[0]).join(',') === 'log,log,warn,error,error', 'exit 0 / busy / partial / failed / killed');
+}
+{
+  const c = capture();
+  logJobExit('[t]', 10, c.sink, { 10: 'more remain' });
+  check(c.lines[0][0] === 'log' && c.lines[0][1] === '[t] finished: more remain', 'a script-specific OK code is not a failure');
 }
 check(/^\[job=metadata id=[0-9a-f]{6}\]$/.test(jobTag('metadata')), 'a job without an id gets one');
 

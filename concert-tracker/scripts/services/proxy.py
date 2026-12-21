@@ -92,7 +92,10 @@ class ProxyManager:
                 self._validate_all_proxies()
 
         except Exception as e:
-            logger.error(f"Error downloading from Webshare: {redact(str(e))}")
+            # The exception text holds the download URL, whose path is the token.
+            status = getattr(getattr(e, 'response', None), 'status_code', None)
+            logger.error(f"Error downloading the Webshare proxy list: {type(e).__name__}"
+                         + (f" (HTTP {status})" if status else ""))
     
     def _load_from_file(self, filepath: str, validate: bool = True):
         """Load proxies from file

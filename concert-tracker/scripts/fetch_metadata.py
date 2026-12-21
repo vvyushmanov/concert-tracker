@@ -21,6 +21,7 @@ Usage:
 
 import argparse
 import atexit
+import fcntl
 import os
 import tempfile
 import time
@@ -48,7 +49,6 @@ load_dotenv()
 # overlapping process and double the API load on the same artist set. The stale
 # threshold is deliberately long so a legitimately slow run is never reclaimed.
 LOCK_PATH = os.path.join(tempfile.gettempdir(), 'concert-tracker-metadata.lock')
-LOCK_STALE_SECONDS = 3 * 60 * 60  # 3h — longer than any realistic full pass
 
 # How long to wait before re-querying MusicBrainz for an artist it previously had
 # no entry for. Without this, every crawl re-runs the FULL no-MBID backlog through
@@ -85,62 +85,32 @@ def needs_image_lookup(artist, now: int) -> bool:
     return checked is None or checked < now - IMAGE_RECHECK_SECONDS
 
 
-def _lock_holder_pid() -> Optional[int]:
-    try:
-        with open(LOCK_PATH) as f:
-            return int(f.read().split()[0])
-    except (OSError, ValueError, IndexError):
-        return None
-
-
-def _pid_alive(pid: int) -> bool:
-    """A killed run leaves its lock behind; without this check it blocked every
-    pass until LOCK_STALE_SECONDS. (Same host: the lock is in the pod's /tmp.)"""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
 def acquire_lock() -> Optional[int]:
-    """Atomically create the lock file. Returns its fd, or None if a live run holds it."""
-    for _ in range(2):
-        try:
-            fd = os.open(LOCK_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, f"{os.getpid()} {int(time.time())}\n".encode())
-            return fd
-        except FileExistsError:
-            try:
-                age = time.time() - os.path.getmtime(LOCK_PATH)
-            except OSError:
-                return None
-            holder = _lock_holder_pid()
-            dead = holder is not None and not _pid_alive(holder)
-            if dead or age > LOCK_STALE_SECONDS:
-                why = f"its process {holder} is gone" if dead else f"{age:.0f}s old"
-                logger.warning(f"Removing stale metadata lock ({why})")
-                try:
-                    os.unlink(LOCK_PATH)
-                except OSError:
-                    return None
-                continue
-            return None
-    return None
+    """Take the single-flight lock. Returns its fd, or None if a live run holds it.
+
+    An OS advisory lock (flock): the kernel drops it when the holder exits or is
+    killed, so a dead run never blocks the next one and two contenders can never
+    both win (the old create-a-file lock had to guess staleness).
+    """
+    fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    os.ftruncate(fd, 0)
+    os.write(fd, f"{os.getpid()} {int(time.time())}\n".encode())
+    return fd
 
 
 def release_lock(fd: Optional[int]) -> None:
+    # Closing the fd releases the flock. The file stays: unlinking it would let a
+    # waiter lock an inode a newcomer no longer sees.
     if fd is not None:
         try:
             os.close(fd)
         except OSError:
             pass
-    try:
-        os.unlink(LOCK_PATH)
-    except OSError:
-        pass
 
 
 class MetadataProcessor:
@@ -261,6 +231,7 @@ class MetadataProcessor:
         except Exception as e:
             logger.error(f"Error during MBID repair: {e}")
             self.session.rollback()
+            self.stats['errors'] += 1
 
         # Re-evaluate artists needing images after MBID repair
         if self.fanart_available and mbid_repair_count > 0:
@@ -739,7 +710,7 @@ def main():
     # Check if there's work to do
     if processor.total_count == 0 and not args.refresh_playcounts:
         logger.info("No artists need processing!")
-        return 0
+        return EXIT_PARTIAL if processor.stats['errors'] else 0
 
     # Phase 1: Process artists without MBID (playcounts + images)
     processor.phase_1_process_artists_without_mbid()

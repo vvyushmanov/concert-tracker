@@ -25,6 +25,7 @@ const REDACTIONS: [RegExp, string][] = [
   [/(\b[a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^/\s:@]+:[^@\s/]+@/g, '$1***@'],
   [/(?<![/\w])[\w.%-]+:[^@\s/:]+@(?=[\w.-]+:\d+)/g, '***@'],
   [/\b(api_?key|apikey|access_?token|token|password|passwd|secret|client_secret|auth)=([^&\s'"]+)/gi, '$1=***'],
+  [/(\/download\/)[^/\s?#]+/g, '$1***'], // Webshare proxy-list token (path segment)
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 ***'],
 ];
 
@@ -134,8 +135,14 @@ export const EXIT_PARTIAL = 2;
 export const EXIT_BUSY = 3;
 
 /** One line for a finished job, at the level its exit code deserves. */
-export function logJobExit(tag: string, code: number | null, sink: LogSink = console): void {
-  if (code === 0) sink.log(`${tag} finished`);
+export function logJobExit(
+  tag: string,
+  code: number | null,
+  sink: LogSink = console,
+  okCodes: Record<number, string> = {},
+): void {
+  if (code !== null && okCodes[code]) sink.log(`${tag} finished: ${okCodes[code]}`);
+  else if (code === 0) sink.log(`${tag} finished`);
   else if (code === EXIT_BUSY) sink.log(`${tag} skipped: another run holds the lock`);
   else if (code === EXIT_PARTIAL) sink.warn(`${tag} finished with failures (exit ${code})`);
   else sink.error(`${tag} failed (exit ${code})`);

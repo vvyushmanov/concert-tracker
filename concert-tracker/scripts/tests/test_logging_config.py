@@ -32,6 +32,8 @@ check(redact('download?token=XYZ&mode=direct') == 'download?token=***&mode=direc
 check(redact('Authorization: Bearer abcdefghijklmnop') == 'Authorization: Bearer ***', 'bearer token')
 check(redact('https://musicbrainz.org/ws/2/artist/?query=a') == 'https://musicbrainz.org/ws/2/artist/?query=a', 'plain URL untouched')
 check(redact('user@example.com wrote') == 'user@example.com wrote', 'an e-mail address untouched')
+check(redact('404 for url: https://proxy.webshare.io/api/v2/proxy/list/download/abcTOKEN123/-/any/username/direct/-/')
+      == '404 for url: https://proxy.webshare.io/api/v2/proxy/list/download/***/-/any/username/direct/-/', 'Webshare token in the URL path')
 
 print("level")
 os.environ['LOG_LEVEL'] = 'debug'

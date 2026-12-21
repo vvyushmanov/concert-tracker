@@ -34,6 +34,9 @@ _REDACTIONS = [
     # ?api_key=...&token=...  (query strings, form bodies, key=value in messages)
     (re.compile(r'(?i)\b(api_?key|apikey|access_?token|token|password|passwd|secret|client_secret|auth)=([^&\s\'"]+)'),
      r'\1=***'),
+    # Webshare's proxy-list URL carries its token as a path segment:
+    # .../proxy/list/download/<token>/...
+    (re.compile(r'(/download/)[^/\s?#]+'), r'\1***'),
     # Authorization: Bearer xxx / Basic xxx
     (re.compile(r'(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}'), r'\1 ***'),
 ]
