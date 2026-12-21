@@ -73,6 +73,7 @@ npm start
 | `CM_RUNS_PER_DAY`  | `1` (once) or `2` (twice) daily | `2` |
 | `CM_RUN_ONCE`      | crawl once, push, then quit (no scheduling) | — |
 | `CM_METRICS_PORT`  | Prometheus `/metrics` listener port; `0` or `off` disables | `9464` |
+| `CM_METRICS_HOST`  | address `/metrics` binds to; a non-loopback value (e.g. `0.0.0.0` for an in-cluster scrape) requires `CM_METRICS_TOKEN`, else the listener refuses to start | `127.0.0.1` |
 | `CM_METRICS_TOKEN` | optional bearer token required on `/metrics` (unset: no auth) | — |
 | `CM_LOGIN_EMAIL`   | concerts-metal sign-in email | — |
 | `CM_LOGIN_PASSWORD`| concerts-metal sign-in password | — |

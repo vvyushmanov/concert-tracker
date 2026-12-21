@@ -90,12 +90,23 @@ function resolvePort(raw) {
   return Number.isInteger(n) && n > 0 && n < 65536 ? n : 9464;
 }
 
+/** True for hosts that only this machine can reach. */
+function isLoopback(host) {
+  return host === 'localhost' || host === '::1' || /^127\./.test(host);
+}
+
 /**
- * Start the listener. `port: 0` binds a random port (tests). Returns the server.
+ * Start the listener (loopback by default; a non-loopback host needs a token;
+ * returns null when refused). `port: 0` binds a random port (tests). Returns the server.
  * @param {{metrics?:object, port:number, host?:string, token?:string}} opts
  */
 function startServer(opts) {
   const m = opts.metrics || metrics;
+  const host = opts.host || '127.0.0.1';
+  if (!isLoopback(host) && !opts.token) {
+    console.warn('[agent] metrics: not starting — CM_METRICS_HOST is not loopback and CM_METRICS_TOKEN is unset');
+    return null;
+  }
   const server = http.createServer((req, res) => {
     const path = (req.url || '').split('?')[0];
     if (req.method !== 'GET' || path !== '/metrics') { res.writeHead(404).end('not found\n'); return; }
@@ -104,10 +115,10 @@ function startServer(opts) {
     res.end(m.render());
   });
   server.on('error', (e) => console.warn('[agent] metrics server error:', e && e.message));
-  server.listen(opts.port, opts.host || '0.0.0.0');
+  server.listen(opts.port, host);
   return server;
 }
 
 const metrics = createMetrics();
 
-module.exports = { createMetrics, renderMetrics, authOk, resolvePort, startServer, metrics };
+module.exports = { isLoopback, createMetrics, renderMetrics, authOk, resolvePort, startServer, metrics };

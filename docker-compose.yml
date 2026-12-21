@@ -73,6 +73,7 @@ services:
       - AUTH_TRUST_HOST=true
       # Bearer token for POST /api/ingest (desktop scraper agent)
       - INGEST_TOKEN=${INGEST_TOKEN}
+      - METRICS_TOKEN=${METRICS_TOKEN:-}
     restart: unless-stopped
     healthcheck:
       # /login, not / — middleware redirects unauthenticated requests

@@ -141,8 +141,11 @@ function resolveContinue(how) {
   awaitContinue = null;
   closePauseWindow(); // tear down the floating prompt so it never lingers post-resume
   agentMetrics.metrics.verificationEnded(how);
+  // how: 'timeout' | 'stop' | 'superseded' | 'manual' (the Continue button) |
+  // 'auto' (listing reached by itself) | 'signed-in' (sign-in detected)
   console.log(how === 'timeout' ? '[agent] verification: timed out'
     : how === 'stop' || how === 'superseded' ? `[agent] verification: ended (${how})`
+    : how === 'manual' ? '[agent] verification: resumed by user'
     : '[agent] verification: passed');
   sendToDash('agent:awaiting', { waiting: false });
   updateTray();
@@ -202,7 +205,7 @@ function onScraperLoaded(wc) {
   }
   // (The sign-in can also finish BEFORE the crawl pauses; resumeIfSignedIn
   // covers that case.)
-  if (signedInAt(url) && resolveContinue('manual')) bus.emit('progress', 'signed in — resuming crawl');
+  if (signedInAt(url) && resolveContinue('signed-in')) bus.emit('progress', 'signed in — resuming crawl');
 }
 
 // The crawl is about to pause because it didn't land on the listing it asked
@@ -603,7 +606,7 @@ async function runScrapeAndPushInner(opts = {}) {
   }
 
   let countriesDone = 0;
-  let countryErrors = 0;
+  let countryErrors = resume ? (resume.counters.countryErrors || 0) : 0; // carried over a resume
   let loadFailure = null; // set if a page never loaded: the crawl stopped there
   const concerts = await scraper.crawl(win, {
     ...cfg, countries, maxPages,
@@ -644,7 +647,7 @@ async function runScrapeAndPushInner(opts = {}) {
     onCountryDone: (cc, { total, error }) => {
       countriesDone += 1;
       if (error) countryErrors += 1;
-      cp = checkpoint.countryDone(cp, { cc, total, now: Date.now() });
+      cp = checkpoint.countryDone(cp, { cc, total, error: !!error, now: Date.now() });
       saveCheckpoint(cp);
     },
     // The checkpoint already points at this page (it moves only past accepted
@@ -694,7 +697,7 @@ app.whenReady().then(() => {
   }
   createDashboardWindow();
   const metricsPort = agentMetrics.resolvePort(process.env.CM_METRICS_PORT);
-  if (metricsPort) agentMetrics.startServer({ port: metricsPort, token: process.env.CM_METRICS_TOKEN });
+  if (metricsPort) agentMetrics.startServer({ port: metricsPort, host: process.env.CM_METRICS_HOST, token: process.env.CM_METRICS_TOKEN });
 
   // interference bus → console + dashboard
   bus.on('progress', (m) => { console.log('[agent]', m); sendToDash('agent:log', { level: 'info', msg: m }); });
