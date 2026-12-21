@@ -256,6 +256,7 @@ function handleLoginPage(wc) {
 
 // The real form is present — fill it (and, in 'auto', click Sign in). Counts each
 // auto-submit so a bad password can't loop limit→login→submit endlessly.
+const AUTOFILL_WORLD_ID = 1001; // any id > 0 other than Electron's own (999 is used for contextIsolation preloads)
 function fillLoginForm(wc, mode) {
   loginReloads = 0; // a real form means Cloudflare cleared
   // The probe ran a moment ago; check the page is still the site's sign-in page
@@ -263,7 +264,10 @@ function fillLoginForm(wc, mode) {
   if (wc.isDestroyed() || !isLoginUrl(wc.getURL())) return;
   const submit = mode === 'auto' && autoLoginAttempts < AUTOLOGIN_MAX;
   if (submit) autoLoginAttempts += 1;
-  wc.executeJavaScript(buildLoginAutofillScript(cfg.loginEmail, cfg.loginPassword, submit), true)
+  // An isolated world: the page shares the DOM but not our JS globals, so a
+  // hostile page can't hook String/querySelector to read the password or fake
+  // the location check inside the script.
+  wc.executeJavaScriptInIsolatedWorld(AUTOFILL_WORLD_ID, [{ code: buildLoginAutofillScript(cfg.loginEmail, cfg.loginPassword, submit) }], true)
     .then((r) => {
       if (r === 'submitted') bus.emit('progress', `sign-in submitted (attempt ${autoLoginAttempts}/${AUTOLOGIN_MAX})`);
       else if (typeof r === 'string' && r.indexOf('filled') === 0) { surfaceScraper(); bus.emit('progress', 'sign-in form filled — click Sign in in the scraper window'); }
