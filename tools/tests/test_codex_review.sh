@@ -74,6 +74,16 @@ rc="$(run --base main)"
 last_review="$(grep '^review' "$FAKE_CODEX_LOG" | tail -n1)"
 [[ "$last_review" == "review --base $head1"* ]] && ok "follow-up reviews only the new commits" || bad "incremental base: $last_review"
 
+# Without --base: the base gh pr create would use.
+git -C "$REPO" branch stackbase "$head1"
+git -C "$REPO" config branch.feat.gh-merge-base stackbase
+rc="$(run)"
+[[ "$rc" == 0 && -f "$REVIEWS/${head2}_${head1}.md" ]] && ok "no --base: the branch's gh-merge-base" || bad "gh-merge-base (rc=$rc; $(cat "$TMP/err"))"
+git -C "$REPO" config --unset branch.feat.gh-merge-base
+n="$(calls)"; rc="$(run)"
+[[ "$rc" == 0 && "$(calls)" == "$n" ]] && grep -q "against ${MB:0:7}" "$TMP/out" \
+  && ok "no --base and no gh-merge-base: the default branch" || bad "default base (rc=$rc; $(cat "$TMP/out"))"
+
 gc four
 head3="$(git -C "$REPO" rev-parse HEAD)"
 rc="$(FAKE_CODEX_EXIT=1 run --base main)"

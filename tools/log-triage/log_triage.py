@@ -39,6 +39,7 @@ import math
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -51,6 +52,11 @@ MAX_OUTPUT_TOKENS = 32_000  # thinking counts toward it too
 EXPECTED_OUTPUT_TOKENS = 4_000  # used only for the up-front estimate
 MIN_OUTPUT_TOKENS = 2_000       # a request that can't afford this many output tokens isn't sent
 COUNT_MARGIN = 1.05             # count_tokens is an estimate: budget for a little more
+# The API answered with an error status, so nothing was generated or billed: safe to retry.
+# A broken connection or an error inside a stream may have been billed: never retried.
+RETRY_STATUSES = {429, 500, 502, 503, 504, 529}
+MAX_ATTEMPTS = 3
+_sleep = time.sleep
 
 # USD per 1M tokens: [(input-token ceiling for the tier, input $, output $), ...]
 # Claude Haiku 5.5 charges a higher rate for prompts above 100K tokens.
@@ -254,6 +260,8 @@ class Plan:
     chunks: list[str]
     input_tokens: int
     estimated_usd: float
+    prompts: list[str] = field(default_factory=list)  # the request text for each chunk
+    chunk_inputs: list[int] = field(default_factory=list)  # its counted input tokens
 
 
 @dataclass
@@ -294,32 +302,69 @@ def _split(lines: list[str], parts: int) -> list[str]:
     return chunks
 
 
+def _transient(e: Exception) -> bool:
+    return getattr(e, "status_code", None) in RETRY_STATUSES
+
+
+def _wait(e: Exception, attempt: int) -> float:
+    try:
+        return min(float(e.response.headers.get("retry-after")), 60.0)
+    except (AttributeError, TypeError, ValueError):
+        return float(2 ** attempt)
+
+
+def _count(client, model: str, content: str, effort: str | None) -> int:
+    """Input tokens of one request. The endpoint is free, so every transient failure is retried."""
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            return client.messages.count_tokens(
+                model=model, system=SYSTEM, output_config=_output_config(effort),
+                messages=[{"role": "user", "content": content}],
+            ).input_tokens
+        except Exception as e:
+            broken = type(e).__name__ in ("APIConnectionError", "APITimeoutError")
+            if not (_transient(e) or broken) or attempt == MAX_ATTEMPTS - 1:
+                raise
+            _sleep(_wait(e, attempt))
+    raise AssertionError("unreachable")
+
+
+def _part_header(i: int, n: int) -> str:
+    return f"This is part {i} of {n} of one log; refs are global.\n\n"
+
+
+def _merge_reserve(model: str, parts: int) -> float:
+    return cost_usd(model, parts * EXPECTED_OUTPUT_TOKENS + 2_000, EXPECTED_OUTPUT_TOKENS)
+
+
+def _floor(model: str, input_tokens: int) -> float:
+    """The least one request can cost: its input plus the smallest useful output."""
+    return cost_usd(model, input_tokens * COUNT_MARGIN, MIN_OUTPUT_TOKENS)
+
+
 def plan(client, compressed: Compressed, question: str, model: str,
          chunk_tokens: int | None = None, effort: str | None = None) -> Plan:
     """Count tokens (free endpoint) and decide on one request or split + merge."""
     chunk_tokens = chunk_tokens or default_chunk_tokens(model)
-    counted = client.messages.count_tokens(
-        model=model, system=SYSTEM, output_config=_output_config(effort),
-        messages=[{"role": "user", "content": _log_prompt(question, compressed.text)}],
-    ).input_tokens
+    whole = _log_prompt(question, compressed.text)
+    counted = _count(client, model, whole, effort)
     if counted <= chunk_tokens:
-        return Plan([compressed.text], counted, cost_usd(model, counted, EXPECTED_OUTPUT_TOKENS))
+        return Plan([compressed.text], counted, cost_usd(model, counted, EXPECTED_OUTPUT_TOKENS),
+                    [whole], [counted])
     parts = math.ceil(counted * 1.1 / chunk_tokens)
     chunks = _split(compressed.lines, parts)
-    per_part = counted / len(chunks)
-    merge_in = len(chunks) * EXPECTED_OUTPUT_TOKENS + 2_000
-    est = len(chunks) * cost_usd(model, per_part, EXPECTED_OUTPUT_TOKENS) \
-        + cost_usd(model, merge_in, EXPECTED_OUTPUT_TOKENS)
-    return Plan(chunks, counted, est)
+    n = len(chunks)
+    prompts = [_log_prompt(question, c, _part_header(i, n)) for i, c in enumerate(chunks, 1)]
+    inputs = [_count(client, model, p, effort) for p in prompts]
+    est = sum(cost_usd(model, k, EXPECTED_OUTPUT_TOKENS) for k in inputs) + _merge_reserve(model, n)
+    return Plan(chunks, sum(inputs), est, prompts, inputs)
 
 
 def _ask(client, model: str, content: str, effort: str | None, res: Result, budget: float) -> dict:
     """One request that can't cost more than `budget` USD: input is counted first (free),
     and max_tokens is cut to what the rest of the budget pays for."""
     messages = [{"role": "user", "content": content}]
-    counted = client.messages.count_tokens(model=model, system=SYSTEM, messages=messages,
-                                           output_config=_output_config(effort)).input_tokens
-    n_in = counted * COUNT_MARGIN
+    n_in = _count(client, model, content, effort) * COUNT_MARGIN
     in_price, out_price = prices(model, n_in)
     left_for_output = budget - n_in * in_price / 1e6
     max_tokens = min(MAX_OUTPUT_TOKENS, max(0, int(left_for_output / out_price * 1e6)))
@@ -329,14 +374,29 @@ def _ask(client, model: str, content: str, effort: str | None, res: Result, budg
             f"stopped after {res.calls} request(s) (${res.cost_usd:.3f} spent): the next one needs "
             f"~${need:.3f} but only ${max(budget, 0):.3f} of --max-cost is left for it. Raise --max-cost."
         )
-    with client.messages.stream(
-        model=model,
-        max_tokens=max_tokens,
-        system=SYSTEM,
-        messages=messages,
-        output_config=_output_config(effort),
-    ) as stream:
-        msg = stream.get_final_message()
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            with client.messages.stream(
+                model=model,
+                max_tokens=max_tokens,
+                system=SYSTEM,
+                messages=messages,
+                output_config=_output_config(effort),
+            ) as stream:
+                msg = stream.get_final_message()
+            break
+        except Exception as e:
+            if _transient(e) and attempt < MAX_ATTEMPTS - 1:
+                _sleep(_wait(e, attempt))
+                continue
+            if _transient(e) or not hasattr(e, "status_code") or e.status_code == 200:
+                why = ("still failing after retries" if _transient(e)
+                       else f"interrupted ({type(e).__name__}: {e})")
+                raise TriageError(
+                    f"request {res.calls + 1} {why}. An interrupted request may have been billed, so it "
+                    f"is not retried automatically (${res.cost_usd:.3f} spent before it). Run again if needed."
+                ) from e
+            raise
     u = msg.usage
     used_in = u.input_tokens + (u.cache_read_input_tokens or 0) + (u.cache_creation_input_tokens or 0)
     res.calls += 1
@@ -370,17 +430,25 @@ def triage(client, compressed: Compressed, question: str, model: str = DEFAULT_M
         )
     res = Result(report={})
     if len(p.chunks) == 1:
-        res.report = _ask(client, model, _log_prompt(question, p.chunks[0]), effort, res, budget=max_cost)
+        res.report = _ask(client, model, p.prompts[0], effort, res, budget=max_cost)
         return res
-    # --max-cost is a hard ceiling: each part gets an equal share of what is left after
-    # keeping enough back for the merge; the merge gets whatever remains.
+    # --max-cost is a hard ceiling. Before each part, what is left must still pay for every
+    # remaining part's input and minimum output plus the merge; otherwise stop now rather
+    # than pay for a run that can't finish. The current part gets its own minimum plus an
+    # equal share of the slack, and the merge gets whatever remains.
     n = len(p.chunks)
-    merge_reserve = cost_usd(model, n * EXPECTED_OUTPUT_TOKENS + 2_000, EXPECTED_OUTPUT_TOKENS)
+    merge_reserve = _merge_reserve(model, n)
+    floors = [_floor(model, k) for k in p.chunk_inputs]
     partials = []
-    for i, chunk in enumerate(p.chunks, 1):
-        part = f"This is part {i} of {n} of one log; refs are global.\n\n"
-        share = (max_cost - merge_reserve - res.cost_usd) / (n - i + 1)
-        partials.append(_ask(client, model, _log_prompt(question, chunk, part), effort, res, budget=share))
+    for i, prompt in enumerate(p.prompts):
+        slack = max_cost - res.cost_usd - merge_reserve - sum(floors[i:])
+        if slack < 0:
+            raise BudgetExceeded(
+                f"stopped after {res.calls} request(s) (${res.cost_usd:.3f} spent): the remaining "
+                f"{n - i} part(s) and the merge need ~${sum(floors[i:]) + merge_reserve:.3f}, "
+                f"but only ${max_cost - res.cost_usd:.3f} of --max-cost is left. Raise --max-cost."
+            )
+        partials.append(_ask(client, model, prompt, effort, res, budget=floors[i] + slack / (n - i)))
     ask = f"The engineer asks: {question}\n\n" if question else ""
     merge = (f"{ask}Merge these partial reports, one per consecutive part of the same log, into one report. "
              "Combine issues with the same cause (sum counts, keep the earliest first_ref and latest last_ref).\n\n"
@@ -459,7 +527,9 @@ def main(argv=None) -> int:
         # The explicit key must be the only credential this process can use.
         for var in ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE"):
             os.environ.pop(var, None)
-        client = anthropic.Anthropic(api_key=load_api_key(a.key_file), max_retries=3, timeout=900)
+        # No SDK retries: a retried paid request could be billed twice. _count/_ask retry
+        # only what is known to be unbilled.
+        client = anthropic.Anthropic(api_key=load_api_key(a.key_file), max_retries=0, timeout=900)
         if a.dry_run:
             p = plan(client, c, a.question, a.model, effort=a.effort)
             print(f"log-triage: {p.input_tokens:,} input tokens, {len(p.chunks)} request(s), "
@@ -476,7 +546,7 @@ def main(argv=None) -> int:
         print(f"log-triage: the key in {a.key_file} was rejected (revoked or mistyped?)", file=sys.stderr)
         return 1
     except anthropic.RateLimitError:
-        print("log-triage: still rate limited after retries; try again in a minute", file=sys.stderr)
+        print("log-triage: rate limited; try again in a minute", file=sys.stderr)
         return 1
     except anthropic.APIStatusError as e:
         print(f"log-triage: API error {e.status_code}: {e.message} (request {e.request_id})", file=sys.stderr)

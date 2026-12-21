@@ -36,8 +36,11 @@ REPORT = {
 class FakeMessages:
     """Stands in for client.messages: count_tokens + stream(...).get_final_message()."""
 
-    def __init__(self, token_counts, replies, stop_reason="end_turn", usage_in=50_000, usage_out=2_000):
+    def __init__(self, token_counts, replies, stop_reason="end_turn", usage_in=50_000, usage_out=2_000,
+                 stream_errors=(), count_errors=()):
         self.token_counts = list(token_counts)  # returned by successive count_tokens calls (last one repeats)
+        self.stream_errors = list(stream_errors)  # raised by the first stream calls, in order (None: succeed)
+        self.count_errors = list(count_errors)
         self.replies = list(replies)            # JSON payloads returned by successive streams
         self.stop_reason = stop_reason
         self.usage_in, self.usage_out = usage_in, usage_out
@@ -46,12 +49,16 @@ class FakeMessages:
 
     def count_tokens(self, **kw):
         self.count_calls.append(kw)
+        if self.count_errors and (err := self.count_errors.pop(0)):
+            raise err
         n = self.token_counts.pop(0) if len(self.token_counts) > 1 else self.token_counts[0]
         return SimpleNamespace(input_tokens=n)
 
     @contextmanager
     def stream(self, **kw):
         self.stream_calls.append(kw)
+        if self.stream_errors and (err := self.stream_errors.pop(0)):
+            raise err
         payload = self.replies.pop(0)
         msg = SimpleNamespace(
             content=[SimpleNamespace(type="thinking", thinking=""),
@@ -63,6 +70,17 @@ class FakeMessages:
             _request_id="req_test",
         )
         yield SimpleNamespace(get_final_message=lambda: msg)
+
+
+class APIStatusError(Exception):  # shaped like anthropic's: the API answered with an error status
+    def __init__(self, status_code):
+        super().__init__(f"status {status_code}")
+        self.status_code = status_code
+        self.response = SimpleNamespace(headers={})
+
+
+class APIConnectionError(Exception):  # same name as anthropic's: the connection broke
+    pass
 
 
 def fake_client(token_counts=(10_000,), replies=(REPORT,), stop_reason="end_turn", **usage):
@@ -170,6 +188,8 @@ class KeyTest(unittest.TestCase):
 
 class TriageTest(unittest.TestCase):
     def setUp(self):
+        self.sleeps = []
+        lt._sleep = self.sleeps.append
         # letters, not digits: digits are masked, and 40 distinct templates are needed to split
         self.compressed = lt.compress([("app.log", [f"event {chr(65 + i % 26)}{chr(65 + i // 26)} failed"
                                                     for i in range(40)])])
@@ -217,6 +237,56 @@ class TriageTest(unittest.TestCase):
         with self.assertRaises(lt.BudgetExceeded):
             lt.triage(client, self.compressed, question="", model="claude-haiku-5-5",
                       max_cost=0.60, chunk_tokens=100_000)
+        self.assertEqual(len(client.messages.stream_calls), 1)
+
+    def test_a_big_first_part_gets_the_budget_it_needs(self):
+        # 3 parts: 95K + 10K + 10K tokens on Opus. The whole run fits in $0.85, but an equal
+        # third of it can't pay for the first part's input alone.
+        counts = (250_000, 95_000, 10_000, 10_000, 95_000, 10_000, 10_000, 15_000)
+        client = fake_client(token_counts=counts, replies=(REPORT,) * 4, usage_in=10_000, usage_out=2_000)
+        res = lt.triage(client, self.compressed, question="", model="claude-opus-5-5",
+                        max_cost=0.85, chunk_tokens=100_000)
+        self.assertEqual(len(client.messages.stream_calls), 4)
+        self.assertGreaterEqual(client.messages.stream_calls[0]["max_tokens"], lt.MIN_OUTPUT_TOKENS)
+        self.assertLessEqual(res.cost_usd, 0.85)
+
+    def test_a_run_that_cannot_finish_stops_before_spending(self):
+        # Parts of 20K, 20K, 80K tokens on Opus; the first costs far more than counted. What is
+        # left would still pay for part 2, but not for parts 2 and 3: stop before part 2.
+        counts = (250_000, 20_000, 20_000, 80_000, 20_000, 20_000, 80_000, 15_000)
+        client = fake_client(token_counts=counts, replies=(REPORT,) * 4, usage_in=118_500, usage_out=2_000)
+        with self.assertRaises(lt.BudgetExceeded):
+            lt.triage(client, self.compressed, question="", model="claude-opus-5-5",
+                      max_cost=1.00, chunk_tokens=100_000)
+        self.assertEqual(len(client.messages.stream_calls), 1)
+
+    def test_error_status_is_retried(self):
+        # 429/5xx/529 come back before any generation: nothing billed, safe to retry
+        client = fake_client(stream_errors=(APIStatusError(529), APIStatusError(429)))
+        res = lt.triage(client, self.compressed, question="", model="claude-haiku-5-5", max_cost=0.50)
+        self.assertEqual(len(client.messages.stream_calls), 3)
+        self.assertEqual(res.calls, 1)
+        self.assertEqual(len(self.sleeps), 2)
+
+    def test_broken_connection_is_not_retried(self):
+        # the request may have run and been billed: a retry could break the ceiling
+        client = fake_client(stream_errors=(APIConnectionError("reset"),))
+        with self.assertRaises(lt.TriageError) as e:
+            lt.triage(client, self.compressed, question="", model="claude-haiku-5-5", max_cost=0.50)
+        self.assertEqual(len(client.messages.stream_calls), 1)
+        self.assertIn("billed", str(e.exception))
+
+    def test_error_mid_stream_is_not_retried(self):
+        # an error event inside a 200 stream: output may already be billed
+        client = fake_client(stream_errors=(APIStatusError(200),))
+        with self.assertRaises(lt.TriageError):
+            lt.triage(client, self.compressed, question="", model="claude-haiku-5-5", max_cost=0.50)
+        self.assertEqual(len(client.messages.stream_calls), 1)
+
+    def test_token_counting_is_retried(self):
+        # count_tokens is free, so any transient failure is retried
+        client = fake_client(count_errors=(APIConnectionError("reset"), APIStatusError(503)))
+        lt.triage(client, self.compressed, question="", model="claude-haiku-5-5", max_cost=0.50)
         self.assertEqual(len(client.messages.stream_calls), 1)
 
     def test_refusal_is_reported_not_parsed(self):

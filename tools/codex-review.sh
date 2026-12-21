@@ -3,8 +3,10 @@
 #
 #   tools/codex-review.sh [--base REF] [extra review instructions...]
 #
-# - Reviews the committed range merge-base(base, HEAD)..HEAD. The base defaults to
-#   origin/main (fetched first); a branch name prefers its origin/ copy, as the PR does.
+# - Reviews the committed range merge-base(base, HEAD)..HEAD. Without --base it picks the
+#   base the way `gh pr create` does: git config branch.<current>.gh-merge-base, else
+#   origin's default branch. The base is fetched first, and a branch name means its
+#   origin/ copy, as in the PR.
 # - Codex runs in a temporary detached worktree at the HEAD commit, so uncommitted
 #   or untracked files in your checkout can't leak into (or hide from) the review.
 # - If an earlier commit of this branch was already reviewed against the same merge
@@ -12,7 +14,7 @@
 #   short follow-up review, not a full re-review.
 # - On success it stores the review as
 #   <git-common-dir>/codex-reviews/<HEAD sha>_<merge-base sha>.md, the marker that
-#   .claude/hooks/codex-pr-gate.sh checks before `gh pr create`.
+#   .claude/hooks/codex-pr-gate.py checks before `gh pr create`.
 # - Uses the local `codex` CLI and its login (ChatGPT plan), so it costs no API credits.
 #
 # A review takes minutes. Claude Code runs it in the background.
@@ -23,7 +25,7 @@ extra=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base) base="${2:?--base needs a ref}"; shift 2 ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) extra+=("$1"); shift ;;
   esac
 done
@@ -32,9 +34,16 @@ top="$(git rev-parse --show-toplevel)" || { echo "not in a git repository" >&2; 
 cd "$top"
 command -v codex >/dev/null || { echo "codex CLI not found (npm i -g @openai/codex)" >&2; exit 1; }
 
+# Same base as `gh pr create` without --base (and as the PR gate checks).
+branch="$(git symbolic-ref -q --short HEAD || true)"
+[[ -n "$base" || -z "$branch" ]] || base="$(git config "branch.$branch.gh-merge-base" || true)"
 if [[ -z "$base" ]]; then
-  base="origin/main"
-  git fetch -q origin main 2>/dev/null || echo "warning: could not fetch origin/main, using the local copy" >&2
+  base="$(git ls-remote --symref origin HEAD 2>/dev/null | sed -n 's|^ref: refs/heads/\(.*\)	.*|\1|p')"
+  [[ -n "$base" ]] || base="$(git symbolic-ref -q --short refs/remotes/origin/HEAD | sed 's|^origin/||')"
+  [[ -n "$base" ]] || base=main
+fi
+if git check-ref-format --branch "$base" >/dev/null 2>&1; then
+  git fetch -q origin "$base" 2>/dev/null || echo "warning: could not fetch origin/$base, using the local copy" >&2
 fi
 # Same rule as the gate: a branch name means its pushed copy when there is one.
 base_sha="$(git rev-parse -q --verify "refs/remotes/origin/$base^{commit}" || git rev-parse -q --verify "$base^{commit}")" \

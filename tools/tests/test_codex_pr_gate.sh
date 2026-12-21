@@ -1,33 +1,37 @@
 #!/usr/bin/env bash
-# Tests for .claude/hooks/codex-pr-gate.sh (the PreToolUse hook that blocks
-# `gh pr create` until Codex has reviewed the exact commit being proposed,
-# against the base the PR targets).
+# Tests for .claude/hooks/codex-pr-gate.py (the PreToolUse hook that blocks
+# `gh pr create` until Codex has reviewed exactly the range the PR proposes).
+# `origin` is a local bare repo, so nothing touches the network.
 #
 # Run: bash tools/tests/test_codex_pr_gate.sh
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-GATE="$ROOT/.claude/hooks/codex-pr-gate.sh"
+GATE="$ROOT/.claude/hooks/codex-pr-gate.py"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# A throwaway repo: main <- feat (current checkout, 2 commits), `parent` = feat~1
-# (a stacked-PR base), plus an unreviewed side branch.
+# origin (bare) <- REPO. Branches: main <- feat (2 commits, checked out),
+# parent = feat~1 (a stacked-PR base), side (unreviewed), all pushed.
+git init -q --bare -b main "$TMP/origin.git"
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
-gc() { git -C "$REPO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"; }
-gc base
+git -C "$REPO" remote add origin "$TMP/origin.git"
+gc() { git -C "$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$2"; }
+gc "$REPO" base
 git -C "$REPO" branch side
 git -C "$REPO" switch -q -c feat
-gc one
+gc "$REPO" one
 git -C "$REPO" branch parent
-gc two
+gc "$REPO" two
+git -C "$REPO" switch -q side && gc "$REPO" side-work && git -C "$REPO" switch -q feat
+git -C "$REPO" push -q origin main feat parent side 2>/dev/null
+git -C "$REPO" fetch -q origin
 SHA="$(git -C "$REPO" rev-parse HEAD)"
 PARENT="$(git -C "$REPO" rev-parse parent)"
-MB="$(git -C "$REPO" merge-base main HEAD)"
-git -C "$REPO" switch -q side && gc side-work && git -C "$REPO" switch -q feat
 SIDE="$(git -C "$REPO" rev-parse side)"
+MB="$(git -C "$REPO" merge-base main HEAD)"
 REVIEWS="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/codex-reviews"
 mkdir -p "$REVIEWS"
 
@@ -55,8 +59,17 @@ check "gh pr view passes"                   0 "$(run_gate "$REPO" 'gh pr view 12
 check "pr create without review is blocked" 2 "$(run_gate "$REPO" 'gh pr create --fill')" "${SHA:0:7}"
 check "block message says how to review"    2 "$(run_gate "$REPO" 'gh pr create --fill')" "tools/codex-review.sh"
 check "chained after cd is blocked"         2 "$(run_gate "$REPO" "cd $REPO && gh pr create -t x -b y")"
+check "on its own line is blocked"          2 "$(run_gate "$REPO" $'git status\ngh pr create --fill')"
+check "inside \$(...) is blocked"            2 "$(run_gate "$REPO" 'url=$(gh pr create --fill)')"
+check "inside bash -c is blocked"           2 "$(run_gate "$REPO" "bash -lc 'gh pr create --fill'")"
+check "behind a wrapper is blocked"         2 "$(run_gate "$REPO" 'timeout 60 gh pr create --fill')"
+check "after cd out of the repo passes"     0 "$(run_gate "$REPO" "cd $TMP && gh pr create --fill")"
+check "after a computed cd is blocked"      2 "$(run_gate "$REPO" 'cd "$(mktemp -d)" && gh pr create --fill')" "cd"
+check "--repo is blocked"                   2 "$(run_gate "$REPO" 'gh pr create -R other/repo --fill')" "--repo"
+check "a computed --head is blocked"        2 "$(run_gate "$REPO" 'gh pr create --head "$(git branch --show-current)"')" "literal"
 check "env-prefixed is blocked"             2 "$(run_gate "$REPO" 'GH_PROMPT_DISABLED=1 gh pr create --fill')"
 check "piped body is blocked"               2 "$(run_gate "$REPO" 'cat body.md | gh pr create --body-file -')"
+check "unparseable quoting is blocked"      2 "$(run_gate "$REPO" 'gh pr create --body "unterminated')" "--body-file"
 check "outside a git repo passes"           0 "$(run_gate "$TMP" 'gh pr create --fill')"
 
 # A review of HEAD against a stacked parent covers parent..HEAD only, not main..HEAD.
@@ -66,20 +79,45 @@ check "review against another base is not enough" 2 "$(run_gate "$REPO" 'gh pr c
 echo r >"$REVIEWS/${SHA}_${MB}.md"
 check "reviewed HEAD passes"                0 "$(run_gate "$REPO" 'gh pr create --fill')"
 check "explicit --base main passes"         0 "$(run_gate "$REPO" 'gh pr create --base main --fill')"
+check "--base=main passes"                  0 "$(run_gate "$REPO" 'gh pr create --base=main --fill')"
 check "explicit -B parent uses that range"  0 "$(run_gate "$REPO" 'gh pr create -B parent --fill')"
+git -C "$REPO" config branch.feat.gh-merge-base parent
+check "gh-merge-base config picks the base" 0 "$(run_gate "$REPO" 'gh pr create --fill')"
 rm "$REVIEWS/${SHA}_${PARENT}.md"
+check "gh-merge-base base without its review is blocked" 2 "$(run_gate "$REPO" 'gh pr create --fill')" "parent"
+git -C "$REPO" config --unset branch.feat.gh-merge-base
 check "-B parent without its review is blocked" 2 "$(run_gate "$REPO" 'gh pr create -B parent --fill')" "--base parent"
+
+# Flag-like text inside quoted values is not a flag; separators inside quotes don't split.
+check "--base inside a quoted body is ignored" 0 "$(run_gate "$REPO" 'gh pr create --base main --body "compare --base parent here"')"
+check "--base inside a heredoc body is ignored" 0 "$(run_gate "$REPO" $'gh pr create --body "$(cat <<\'EOF\'\nsee -B parent; and --head side\nEOF\n)" --base main')"
+check "a ; inside a quoted title does not hide --base" 2 "$(run_gate "$REPO" 'gh pr create --title "a; b" --base parent')" "--base parent"
 
 # --head picks the branch to check, not the current checkout.
 check "--head of an unreviewed branch is blocked" 2 "$(run_gate "$REPO" 'gh pr create --head side --fill')" "${SIDE:0:7}"
-check "--head=owner:branch is resolved"     0 "$(run_gate "$REPO" 'gh pr create --head=someone:feat --fill')"
+check "owner:branch heads are blocked"      2 "$(run_gate "$REPO" 'gh pr create --head=someone:feat --fill')" "someone:feat"
 check "unknown --head is blocked"           2 "$(run_gate "$REPO" 'gh pr create -H nope --fill')" "nope"
+git -C "$REPO" branch local-only
+check "unpushed --head is blocked"          2 "$(run_gate "$REPO" 'gh pr create -H local-only --fill')" "push"
 git -C "$REPO" switch -q side
 check "reviewed --head passes from another checkout" 0 "$(run_gate "$REPO" 'gh pr create -H feat --fill')"
 git -C "$REPO" switch -q feat
+check "every PR create in a command is checked" 2 "$(run_gate "$REPO" 'gh pr create --fill && gh pr create -H side --fill')" "${SIDE:0:7}"
+git -C "$REPO" switch -q --detach HEAD
+check "detached HEAD without --head is blocked" 2 "$(run_gate "$REPO" 'gh pr create --fill')" "--head"
+git -C "$REPO" switch -q feat
 
-gc fix
-check "new commit after review is blocked"  2 "$(run_gate "$REPO" 'gh pr create --fill')"
+# A local commit after the review: origin still has the reviewed one, but the checkout
+# no longer matches what the PR would show.
+gc "$REPO" fix
+check "unpushed local commits are blocked"  2 "$(run_gate "$REPO" 'gh pr create --fill')" "push"
+git -C "$REPO" reset -q --hard "$SHA"
+
+# The PR proposes what is on origin, not the local snapshot of it.
+CLONE2="$TMP/clone2"
+git clone -q "$TMP/origin.git" "$CLONE2" && git -C "$CLONE2" switch -q feat
+gc "$CLONE2" pushed-elsewhere && git -C "$CLONE2" push -q origin feat 2>/dev/null
+check "a newer remote tip of the head is blocked" 2 "$(run_gate "$REPO" 'gh pr create -H feat --fill')"
 
 echo "passed $pass, failed $fail"
 [[ $fail -eq 0 ]]
