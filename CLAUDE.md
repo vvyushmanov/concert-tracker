@@ -1030,6 +1030,26 @@ Roadmap and backlog: GitHub Issues + the "Concert Tracker Roadmap" Project, not 
 
 **Everything goes on GitHub, in English.** Every bug, feature and planned piece of work that comes up gets an issue in this repo. The issue is added to the "Concert Tracker Roadmap" project (`gh project item-add 3 --owner vvyushmanov --url <issue>`, Status `Todo`). It does not stay only in a chat, a report or a local file. Before filing, search the open issues so you don't create a duplicate. Use the existing shape (`## Why`, `## Scope` checkboxes, `## Done when`) and labels (`bug` / `enhancement` / `epic` / `cleanup`, plus `area:*`). Group bigger work as sub-issues of an epic. Everything written on GitHub is in English: issues, comments, commits, PR titles and bodies. The repo is public: never write down weaknesses of the running deployment (credentials, exposed ports and the like).
 
+## Subagents: which model does what
+
+The main session's context is the scarce resource: every file dump read there stays until the next compaction. Subagents read in their own context and send back only a summary. A cheaper model runs the cheap work. These rules apply to subagents (the `Agent` tool, its `model` parameter); Codex keeps its own rules below.
+
+| Who | Model | Use it for |
+|---|---|---|
+| Main session | the session's model (Opus) | Talking to the user, plans and design decisions, the hard code, integrating, checking subagent work, commits and PRs. |
+| `Explore` subagent | `haiku` | Finding things: where X is defined or used, what calls an endpoint, which files a change touches. Returns `file:line` and one line each, never whole files. |
+| `general-purpose` subagent | `haiku` | Running something and reporting only what matters: the test suite (failures only), `npm run lint`/`tsc` (errors only), `ux:capture`, long command output. |
+| `general-purpose` subagent | `sonnet` | Well-specified implementation in files the main session isn't editing: a component to a written spec, tests for an agreed behaviour, a mechanical change across many call sites, fixing lint/type errors. |
+| `fork` | inherits Opus | Rare: a side investigation that needs this whole conversation (a second hypothesis for a bug). Not for plain searches. |
+
+Rules:
+- **Don't delegate a handful of tool calls.** A subagent starts from nothing and costs its brief plus its own reading. If you already know the file, read it yourself.
+- **Brief like a peer:** the goal, the files, what's already ruled out, what done looks like, and the shape of the answer ("a list of `file:line` — reason", "≤ 20 lines"). Give it the code, not your conclusion, when you want an independent read.
+- **One writer per file.** A subagent that edits gets files nobody else touches at the same time. Read its diff before committing: a subagent's report says what it meant to do, the diff says what it did.
+- **Independent work runs in parallel:** several subagents in one message.
+- **Up a model only when the cheaper one failed** at that exact task (wrong answer, not just slow). Don't send Opus to search.
+- Codex (below) is the second opinion and the PR gate; subagents are not reviewers of the main session's own work.
+
 ## Second Opinions and Log Triage
 
 Two helpers besides Claude Code itself. Each has its own trigger and its own budget.
