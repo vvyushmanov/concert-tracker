@@ -6,7 +6,7 @@ import { safeCallbackUrl } from '@/lib/safeCallback';
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ callbackUrl?: string }>;
+  searchParams: Promise<{ callbackUrl?: string | string[] }>;
 }) {
   const session = await auth();
   const params = await searchParams;

@@ -25,8 +25,11 @@ function eq<T>(actual: T, expected: T, msg: string) {
 // --- safeCallbackUrl ---
 for (const v of [undefined, null, '']) eq(safeCallbackUrl(v), '/', `empty ${JSON.stringify(v)} -> /`);
 for (const v of ['/', '/?concert=12&cc=fr', '/map']) eq(safeCallbackUrl(v), v, `same-site path kept: ${v}`);
+eq(safeCallbackUrl(['/map', '/']), '/', 'repeated ?callbackUrl= (array) -> /');
 for (const v of [
   '//evil.example',
+  '/a/..//evil.example',
+  '/./%2e%2e//evil.example',
   '/\\evil.example',
   'https://evil.example',
   'evil',

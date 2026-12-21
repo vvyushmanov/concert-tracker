@@ -33,7 +33,8 @@ const flows = {
     await sleep(1500);
     // "Is <artist> touring?": type an artist the search box suggests.
     const search = page.locator('input[type=search]');
-    const names = await page.locator(`datalist#${await search.getAttribute('list')} option`).evaluateAll((os) => os.map((o) => o.value));
+    // An account that follows no artists has no list and no search box.
+    const names = !(await search.count()) ? [] : await page.locator(`datalist#${await search.getAttribute('list')} option`).evaluateAll((os) => os.map((o) => o.value));
     if (names.length) {
       await search.pressSequentially(names[Math.min(3, names.length - 1)], { delay: 60 });
       await sleep(1800);
