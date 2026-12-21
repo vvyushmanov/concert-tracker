@@ -30,6 +30,7 @@ Usage:
 
 import argparse
 import json
+import logging
 import os
 import sys
 
@@ -92,7 +93,8 @@ def main() -> int:
     # drops a concert — and backfill_city_coords.py fills coordinates afterward in a
     # single, properly-paced pass. Set INGEST_GEOCODE=1 to force inline geocoding.
     geocode_inline = os.getenv('INGEST_GEOCODE', '0') == '1'
-    writer = ConcertDatabaseWriter(user_id=None, db_path=args.db_path, debug=args.debug, geocode=geocode_inline)
+    writer = ConcertDatabaseWriter(user_id=None, db_path=args.db_path, debug=args.debug or logging.getLogger().isEnabledFor(logging.DEBUG),
+                                   geocode=geocode_inline)
     writer.observed_at = args.observed_at
     try:
         before = writer.session.query(Concert).count()

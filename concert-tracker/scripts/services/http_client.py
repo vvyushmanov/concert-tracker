@@ -9,7 +9,7 @@ import urllib3
 import requests
 from typing import Optional, List, Union
 from requests.adapters import HTTPAdapter
-from utils import get_logger
+from utils import get_logger, redact
 from services.proxy import ProxyManager
 
 logger = get_logger(__name__)
@@ -179,7 +179,7 @@ class HTTPClient:
                     if proxy_dict:
                         # Extract proxy URL from dict (format: {'http': 'http://user:pass@ip:port', 'https': '...'})
                         proxy_url = proxy_dict.get('http') or proxy_dict.get('https')
-                        logger.debug(f"Using proxy for FlareSolverr: {proxy_url}")
+                        logger.debug(f"Using proxy for FlareSolverr: {redact(proxy_url)}")
                     else:
                         logger.warning("ProxyManager available but get_next_proxy() returned None (no working proxies?)")
                 else:
@@ -214,7 +214,7 @@ class HTTPClient:
                     payload["session"] = self.flaresolverr_session_id
 
                 # Make request to FlareSolverr
-                proxy_display = f" via {proxy_url}" if proxy_url else ""
+                proxy_display = f" via {redact(proxy_url)}" if proxy_url else ""
                 logger.debug(f"FlareSolverr request ({mode_description}){proxy_display}: {url}")
                 response = requests.post(
                     self.flaresolverr_url,

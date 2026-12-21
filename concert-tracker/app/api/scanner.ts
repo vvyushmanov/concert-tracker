@@ -1,3 +1,4 @@
+import { createLineForwarder, jobTag, stripAnsi } from '@/lib/jobLog';
 import { spawn } from 'child_process';
 import { scannerState, broadcastLog, broadcastState } from './state';
 
@@ -83,13 +84,17 @@ export async function startScan(userId: number, debug: boolean = false) {
       }
     });
     
+    // Python logs go to stderr with their level first (utils/logging_config.py):
+    // forward each line at that level instead of treating all of stderr as errors.
+    const stderrLog = createLineForwarder(jobTag('scan', `u${userId}`));
     process.stderr.on('data', (data) => {
-      const output = data.toString().trim();
-      if (output) {
-        console.error(`⚠️  Concert Parser stderr [User ${userId}]:`, output);
-        broadcastLog(userId, `ERROR: ${output}`, 'log');
+      const output = data.toString();
+      stderrLog.push(output);
+      for (const line of output.split('\n')) {
+        if (line.trim()) broadcastLog(userId, stripAnsi(line), 'log');
       }
     });
+    process.stderr.on('end', () => stderrLog.end());
     
     process.on('close', async (code) => {
       console.log(`✅ Concert Parser [User ${userId}] exited with code ${code}`);
