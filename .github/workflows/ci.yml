@@ -53,6 +53,13 @@ jobs:
       - run: npx prisma generate
       - run: npm run lint
       - run: npm run typecheck
+      # Repo tooling (Codex PR gate, API log triage): fakes only, no network, no keys.
+      - name: tool tests
+        working-directory: .
+        run: |
+          bash tools/tests/test_codex_pr_gate.sh
+          bash tools/tests/test_codex_review.sh
+          python3 -m unittest tools/log-triage/test_log_triage.py
 
   # Integration tests against a real MariaDB, the same version as production.
   # Only tests that need nothing but the database run here: anything that calls

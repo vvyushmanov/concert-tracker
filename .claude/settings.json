@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(gh pr create*)",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/codex-pr-gate.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

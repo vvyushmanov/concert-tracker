@@ -1025,6 +1025,26 @@ Recent commits show:
 - Concert card improvements
 - Friends feature
 
+Roadmap and backlog: GitHub Issues + the "Concert Tracker Roadmap" Project, not markdown files.
+
+## Second Opinions and Log Triage
+
+Two helpers besides Claude Code itself. Each has its own trigger and its own budget.
+
+### Codex: independent review (`codex` CLI, ChatGPT Pro plan, no API credits)
+A different model family, so it catches what Claude misses. Give it the code or the plan, **not my conclusions**: a reviewer given the answer tends to agree with it.
+- **Before every PR (enforced).** The `.claude/hooks/codex-pr-gate.sh` hook blocks `gh pr create` until `tools/codex-review.sh` has reviewed the exact HEAD commit. The review takes minutes: run it in the background. Fix each finding or say why not, and add a short "Codex review" section to the PR body (found / fixed / declined + why). After the fixes, run it again: it reviews only the new commits.
+- **Before implementing a non-trivial plan.** Schema or migration changes, a new subsystem, anything that touches the cluster or Flux. Use `/codex:adversarial-review <what to challenge>`, or `codex exec -s read-only "<plan + file paths>. What is wrong or missing?"`.
+- **Stuck.** After two failed approaches to the same bug, hand it to `/codex:rescue` (in a separate worktree if it should edit).
+- **Design and UI work.** Take before/after screenshots: headless Chromium for the web app, noVNC (`:6080`) for the agent window. Then `codex exec -s read-only -i before.png -i after.png "<what changed>. Critique layout, hierarchy, contrast, mobile."`.
+- Don't turn on the plugin's Stop-hook review gate (`/codex:setup --enable-review-gate`): it can loop and burn the plan's limits.
+
+### Log triage over the Claude API (prepaid credits: spend only where it pays)
+- **A log over ~2000 lines or ~200 KB is never read raw into the session.** Compress it first, for free: `log-triage --show-compressed <file>` (local only; repeats grouped, line refs kept). If the result is small (under ~20 KB), read that instead.
+- If it is still big, do the API pass: `log-triage <file>` or `kubectl logs … | log-triage -q "<question>"`. It runs on Haiku 5.5 by default, `--dry-run` prints the cost, and anything over $0.50 is refused unless `--max-cost` allows it. Then open only the cited lines (`sed -n '1200,1260p' file`).
+- The key lives only in `~/.claude/secrets/anthropic-triage.key`. **Never set `ANTHROPIC_API_KEY`** in the shell profile or in Claude Code settings: Claude Code would switch itself to API billing.
+- Nothing else spends API credits. There is no Claude review in CI; Codex reviews locally.
+
 ---
 
 ## Last.fm Optional Feature

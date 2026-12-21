@@ -4,7 +4,7 @@
 
 This document outlines the Spotify Web API integration for the concert tracker project. The integration will supplement/replace Last.fm for artist tracking and enable playlist creation features.
 
-## Priority Features (from FEATURE_LIST_2.0.md)
+## Priority Features (tracked in issue #16; this design predates the UserArtist model)
 
 ### Phase 1: Core Authentication & Artist Tracking
 1. **Connect Spotify account** - OAuth flow in user settings

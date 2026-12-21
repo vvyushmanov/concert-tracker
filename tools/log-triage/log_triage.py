@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""log-triage: first-pass triage of a big log by Claude over the API.
+
+Why it exists: reading a 50 MB log straight into a Claude Code session burns the
+subscription's context and limits. This tool does the first pass on prepaid API
+credits instead, cheaply, and returns a short report with line refs (L123).
+After that, only the lines that matter get opened.
+
+Pipeline:
+  1. Compress locally, for free. Lines are grouped by template: timestamps,
+     ids, IPs and numbers are masked, each template is kept once with its count
+     and first/last line. Repetitive logs usually shrink 10-100x.
+  2. Count tokens (a free API call) and estimate the cost. If the estimate is
+     over --max-cost (default $0.50), stop before spending anything.
+  3. One Messages API call with a JSON schema for the report. A log too big for
+     one request is split into parts, each part is triaged, and the partial
+     reports are merged in one more call.
+
+Credentials: only the dedicated key file (default ~/.claude/secrets/anthropic-triage.key,
+override with --key-file or $LOG_TRIAGE_KEY_FILE). Never ANTHROPIC_API_KEY from the
+environment. That variable would also switch Claude Code itself from the
+subscription to API billing, so it must stay unset.
+
+Usage:
+  log-triage app.log                          # file(s); .gz is fine
+  kubectl logs deploy/agent | log-triage -q "why did the crawl stop?"
+  log-triage --show-compressed big.log        # offline: just the compressed view
+  log-triage --dry-run big.log                # tokens + cost estimate, no generation
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import math
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT_MODEL = "claude-haiku-5-5"
+DEFAULT_KEY_FILE = Path.home() / ".claude" / "secrets" / "anthropic-triage.key"
+DEFAULT_MAX_COST = 0.50
+# Per-request input ceiling when the model has one flat price. Every model here has a 1M context.
+MAX_CHUNK_TOKENS = 600_000
+MAX_OUTPUT_TOKENS = 32_000  # thinking counts toward it too
+EXPECTED_OUTPUT_TOKENS = 4_000  # used only for the up-front estimate
+
+# USD per 1M tokens: [(input-token ceiling for the tier, input $, output $), ...]
+# Claude Haiku 5.5 charges a higher rate for prompts above 100K tokens.
+PRICES = {
+    "claude-haiku-5-5": [(100_000, 0.10, 0.50), (math.inf, 0.50, 2.50)],
+    "claude-sonnet-5-5": [(math.inf, 2.00, 10.00)],
+    "claude-opus-5-5": [(math.inf, 4.00, 20.00)],
+}
+
+SYSTEM = """You triage application and infrastructure logs for a software engineer.
+The engineer will read only the raw lines you point to, so every claim needs line refs.
+
+Input format: each line starts with its original location, `L<n>` (or `<file>:L<n>` for several files).
+`(xN, last L<m>)` means the same line *template* (timestamps, ids, IPs and numbers masked)
+occurred N times; only the first occurrence is shown and the last one was at L<m>.
+Long lines are cut, marked `[+K chars]`.
+
+Report:
+- verdict: healthy, degraded, failing, or unclear.
+- issues: real problems only, most severe first. Merge symptoms of one cause into one issue.
+  For each: count, first/last ref, the refs that prove it, the most likely cause (say when it is a guess),
+  and the next concrete check (a command, a file, a setting).
+- timeline: the few events that explain what happened, in order.
+- noise: repeated routine lines that are safe to ignore, so they are not mistaken for problems.
+- answer: a direct answer if the engineer asked a question, otherwise an empty string.
+
+Rules: cite only refs that appear in the input. Never invent log lines, counts, or causes the
+log does not support. If the log looks healthy, say so; an empty issues list is a valid result."""
+
+_SEVERITIES = ["critical", "error", "warning", "info"]
+REPORT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["healthy", "degraded", "failing", "unclear"]},
+        "summary": {"type": "string"},
+        "answer": {"type": "string"},
+        "issues": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "severity": {"type": "string", "enum": _SEVERITIES},
+                    "count": {"type": "integer"},
+                    "first_ref": {"type": "string"},
+                    "last_ref": {"type": "string"},
+                    "evidence_refs": {"type": "array", "items": {"type": "string"}},
+                    "likely_cause": {"type": "string"},
+                    "next_step": {"type": "string"},
+                },
+                "required": ["title", "severity", "count", "first_ref", "last_ref",
+                             "evidence_refs", "likely_cause", "next_step"],
+                "additionalProperties": False,
+            },
+        },
+        "timeline": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"ref": {"type": "string"}, "event": {"type": "string"}},
+                "required": ["ref", "event"],
+                "additionalProperties": False,
+            },
+        },
+        "noise": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["verdict", "summary", "answer", "issues", "timeline", "noise"],
+    "additionalProperties": False,
+}
+
+
+class TriageError(Exception):
+    """Anything the user has to act on. The message says what to do."""
+
+
+class BudgetExceeded(TriageError):
+    pass
+
+
+# --- 1. local compression -----------------------------------------------------
+
+_MASKS = [
+    (re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?"), "<TS>"),
+    (re.compile(r"\b\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\b"), "<T>"),
+    (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "<UUID>"),
+    (re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b"), "<IP>"),
+    (re.compile(r"\b0x[0-9a-f]+\b|\b[0-9a-f]{12,}\b", re.I), "<HEX>"),
+    (re.compile(r"\d+"), "<N>"),
+]
+
+
+def mask(line: str) -> str:
+    """The line's template: volatile parts replaced, so repeats of one message compare equal."""
+    s = line.strip()
+    for rx, token in _MASKS:
+        s = rx.sub(token, s)
+    return s
+
+
+@dataclass
+class Compressed:
+    lines: list[str]
+    raw_lines: int
+    raw_chars: int
+
+    @property
+    def text(self) -> str:
+        return "\n".join(self.lines)
+
+    @property
+    def unique_lines(self) -> int:
+        return len(self.lines)
+
+
+def compress(sources, max_line_chars: int = 2000) -> Compressed:
+    """sources: [(name, iterable of lines)]. Refs are L<n>, or <name>:L<n> for several sources."""
+    multi = len(sources) > 1
+    groups: dict[tuple[str, str], list] = {}  # key -> [first_ref, last_ref, count, first_text]
+    raw_lines = raw_chars = 0
+    for name, lines in sources:
+        for n, line in enumerate(lines, 1):
+            raw_lines += 1
+            raw_chars += len(line)
+            text = line.rstrip("\r\n")
+            if not text.strip():
+                continue
+            ref = f"{name}:L{n}" if multi else f"L{n}"
+            key = (name if multi else "", mask(text))
+            g = groups.get(key)
+            if g is None:
+                groups[key] = [ref, ref, 1, text]
+            else:
+                g[1] = ref
+                g[2] += 1
+    out = []
+    for first, last, count, text in groups.values():
+        if len(text) > max_line_chars:
+            text = f"{text[:max_line_chars]} …[+{len(text) - max_line_chars} chars]"
+        head = first if count == 1 else f"{first} (x{count}, last {last})"
+        out.append(f"{head}: {text}")
+    return Compressed(lines=out, raw_lines=raw_lines, raw_chars=raw_chars)
+
+
+# --- 2. money -----------------------------------------------------------------
+
+def cost_usd(model: str, input_tokens: float, output_tokens: float) -> float:
+    tiers = PRICES.get(model)
+    if tiers is None:
+        raise TriageError(f"no price for model {model!r}; known: {', '.join(PRICES)}")
+    for ceiling, in_price, out_price in tiers:
+        if input_tokens <= ceiling:
+            return input_tokens * in_price / 1e6 + output_tokens * out_price / 1e6
+    raise AssertionError("unreachable: the last tier is unbounded")
+
+
+def default_chunk_tokens(model: str) -> int:
+    """Largest request worth sending. If the model's price jumps above some prompt size
+    (Haiku 5.5: 5x above 100K), stay 10% under that step: several cheap requests plus
+    a merge cost far less than one expensive request."""
+    first_ceiling = PRICES[model][0][0] if model in PRICES else math.inf
+    return int(first_ceiling * 0.9) if first_ceiling != math.inf else MAX_CHUNK_TOKENS
+
+
+def load_api_key(path: Path) -> str:
+    """The dedicated triage key, from its file only (see the module docstring for why not env)."""
+    if not path.is_file():
+        raise TriageError(
+            f"no API key file at {path}.\n"
+            "Create a key named 'claude-triage' at https://platform.claude.com/settings/keys, then:\n"
+            f"  install -m 600 /dev/null {path} && $EDITOR {path}"
+        )
+    key = path.read_text().strip()
+    if not key:
+        raise TriageError(f"{path} is empty")
+    return key
+
+
+# --- 3. the API calls -----------------------------------------------------------
+
+@dataclass
+class Plan:
+    chunks: list[str]
+    input_tokens: int
+    estimated_usd: float
+
+
+@dataclass
+class Result:
+    report: dict
+    cost_usd: float = 0.0
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    request_ids: list[str] = field(default_factory=list)
+
+
+def _output_config(effort: str | None) -> dict:
+    cfg = {"format": {"type": "json_schema", "schema": REPORT_SCHEMA}}
+    if effort:
+        cfg["effort"] = effort
+    return cfg
+
+
+def _log_prompt(question: str, log_text: str, part: str = "") -> str:
+    ask = f"The engineer asks: {question}\n\n" if question else ""
+    return f"{ask}{part}<log>\n{log_text}\n</log>"
+
+
+def _split(lines: list[str], parts: int) -> list[str]:
+    """Consecutive slices of roughly equal size in characters."""
+    total = sum(len(s) + 1 for s in lines)
+    target = total / parts
+    chunks, cur, size = [], [], 0
+    for s in lines:
+        if cur and size + len(s) + 1 > target and len(chunks) < parts - 1:
+            chunks.append("\n".join(cur))
+            cur, size = [], 0
+        cur.append(s)
+        size += len(s) + 1
+    if cur:
+        chunks.append("\n".join(cur))
+    return chunks
+
+
+def plan(client, compressed: Compressed, question: str, model: str,
+         chunk_tokens: int | None = None, effort: str | None = None) -> Plan:
+    """Count tokens (free endpoint) and decide on one request or split + merge."""
+    chunk_tokens = chunk_tokens or default_chunk_tokens(model)
+    counted = client.messages.count_tokens(
+        model=model, system=SYSTEM, output_config=_output_config(effort),
+        messages=[{"role": "user", "content": _log_prompt(question, compressed.text)}],
+    ).input_tokens
+    if counted <= chunk_tokens:
+        return Plan([compressed.text], counted, cost_usd(model, counted, EXPECTED_OUTPUT_TOKENS))
+    parts = math.ceil(counted * 1.1 / chunk_tokens)
+    chunks = _split(compressed.lines, parts)
+    per_part = counted / len(chunks)
+    merge_in = len(chunks) * EXPECTED_OUTPUT_TOKENS + 2_000
+    est = len(chunks) * cost_usd(model, per_part, EXPECTED_OUTPUT_TOKENS) \
+        + cost_usd(model, merge_in, EXPECTED_OUTPUT_TOKENS)
+    return Plan(chunks, counted, est)
+
+
+def _ask(client, model: str, content: str, effort: str | None, res: Result) -> dict:
+    with client.messages.stream(
+        model=model,
+        max_tokens=MAX_OUTPUT_TOKENS,
+        system=SYSTEM,
+        messages=[{"role": "user", "content": content}],
+        output_config=_output_config(effort),
+    ) as stream:
+        msg = stream.get_final_message()
+    u = msg.usage
+    used_in = u.input_tokens + (u.cache_read_input_tokens or 0) + (u.cache_creation_input_tokens or 0)
+    res.calls += 1
+    res.input_tokens += used_in
+    res.output_tokens += u.output_tokens
+    res.cost_usd += cost_usd(model, used_in, u.output_tokens)
+    res.request_ids.append(getattr(msg, "_request_id", "") or "")
+    if msg.stop_reason == "refusal":
+        d = msg.stop_details
+        raise TriageError(f"the model refused this log (category: {getattr(d, 'category', None)}); "
+                          "try a smaller excerpt or another --model")
+    if msg.stop_reason == "max_tokens":
+        raise TriageError(f"the report was cut off at {MAX_OUTPUT_TOKENS} tokens; ask a narrower -q question")
+    if msg.stop_reason not in ("end_turn", "stop_sequence"):
+        raise TriageError(f"unexpected stop_reason {msg.stop_reason!r}")
+    text = next(b.text for b in msg.content if b.type == "text")
+    return json.loads(text)
+
+
+def triage(client, compressed: Compressed, question: str, model: str = DEFAULT_MODEL,
+           max_cost: float = DEFAULT_MAX_COST, chunk_tokens: int | None = None,
+           effort: str | None = None) -> Result:
+    p = plan(client, compressed, question, model, chunk_tokens, effort)
+    if p.estimated_usd > max_cost:
+        raise BudgetExceeded(
+            f"estimated ${p.estimated_usd:.3f} for {p.input_tokens:,} input tokens "
+            f"({len(p.chunks)} request(s) on {model}) is over --max-cost ${max_cost:.2f}. "
+            "Raise --max-cost, cut the log (time range, grep), or ask a narrower question."
+        )
+    res = Result(report={})
+    if len(p.chunks) == 1:
+        res.report = _ask(client, model, _log_prompt(question, p.chunks[0]), effort, res)
+        return res
+    partials = []
+    for i, chunk in enumerate(p.chunks, 1):
+        part = f"This is part {i} of {len(p.chunks)} of one log; refs are global.\n\n"
+        partials.append(_ask(client, model, _log_prompt(question, chunk, part), effort, res))
+    ask = f"The engineer asks: {question}\n\n" if question else ""
+    merge = (f"{ask}Merge these partial reports, one per consecutive part of the same log, into one report. "
+             "Combine issues with the same cause (sum counts, keep the earliest first_ref and latest last_ref).\n\n"
+             f"<partial reports>\n{json.dumps(partials, ensure_ascii=False)}\n</partial reports>")
+    res.report = _ask(client, model, merge, effort, res)
+    return res
+
+
+# --- output -------------------------------------------------------------------
+
+def render_markdown(r: dict) -> str:
+    out = [f"**Verdict: {r['verdict']}.** {r['summary']}"]
+    if r.get("answer"):
+        out += ["", f"**Answer:** {r['answer']}"]
+    if r["issues"]:
+        out += ["", "### Issues"]
+        for i, it in enumerate(r["issues"], 1):
+            span = it["first_ref"] if it["first_ref"] == it["last_ref"] else f"{it['first_ref']} → {it['last_ref']}"
+            out.append(f"{i}. **[{it['severity']}] {it['title']}** (x{it['count']}, {span})")
+            out.append(f"   - likely cause: {it['likely_cause']}")
+            out.append(f"   - evidence: {', '.join(it['evidence_refs'])}")
+            out.append(f"   - next: {it['next_step']}")
+    if r["timeline"]:
+        out += ["", "### Timeline"] + [f"- {t['ref']}: {t['event']}" for t in r["timeline"]]
+    if r["noise"]:
+        out += ["", "### Noise (safe to ignore)"] + [f"- {n}" for n in r["noise"]]
+    return "\n".join(out)
+
+
+def _read_sources(paths: list[str]):
+    if not paths or paths == ["-"]:
+        return [("stdin", sys.stdin.read().splitlines())]
+    sources = []
+    for p in paths:
+        opener = gzip.open if p.endswith(".gz") else open
+        with opener(p, "rt", encoding="utf-8", errors="replace") as f:
+            sources.append((Path(p).name, f.read().splitlines()))
+    return sources
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="log-triage", description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("paths", nargs="*", help="log files (.gz ok); none or '-' = stdin")
+    ap.add_argument("-q", "--question", default="", help="what you want to know")
+    ap.add_argument("--model", default=DEFAULT_MODEL, choices=sorted(PRICES))
+    ap.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
+    ap.add_argument("--max-cost", type=float, default=DEFAULT_MAX_COST, help="USD; refuse above (default 0.50)")
+    ap.add_argument("--max-line-chars", type=int, default=2000)
+    ap.add_argument("--key-file", type=Path,
+                    default=Path(os.environ.get("LOG_TRIAGE_KEY_FILE", DEFAULT_KEY_FILE)))
+    ap.add_argument("--json", action="store_true", help="print the raw JSON report")
+    ap.add_argument("--show-compressed", action="store_true", help="print the compressed log; no API call")
+    ap.add_argument("--dry-run", action="store_true", help="count tokens and estimate cost; no generation")
+    a = ap.parse_args(argv)
+
+    c = compress(_read_sources(a.paths), max_line_chars=a.max_line_chars)
+    print(f"log-triage: {c.raw_lines:,} lines / {c.raw_chars / 1e6:.1f} MB -> "
+          f"{c.unique_lines:,} distinct lines / {len(c.text) / 1e3:.0f} KB", file=sys.stderr)
+    if a.show_compressed:
+        print(c.text)
+        return 0
+    if not c.lines:
+        print("log-triage: the input is empty", file=sys.stderr)
+        return 1
+
+    import anthropic  # only needed from here on
+
+    try:
+        # The explicit key must be the only credential this process can use.
+        for var in ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE"):
+            os.environ.pop(var, None)
+        client = anthropic.Anthropic(api_key=load_api_key(a.key_file), max_retries=3, timeout=900)
+        if a.dry_run:
+            p = plan(client, c, a.question, a.model, effort=a.effort)
+            print(f"log-triage: {p.input_tokens:,} input tokens, {len(p.chunks)} request(s), "
+                  f"estimated ${p.estimated_usd:.3f} on {a.model}", file=sys.stderr)
+            return 0
+        res = triage(client, c, a.question, a.model, a.max_cost, effort=a.effort)
+    except BudgetExceeded as e:
+        print(f"log-triage: {e}", file=sys.stderr)
+        return 2
+    except TriageError as e:
+        print(f"log-triage: {e}", file=sys.stderr)
+        return 1
+    except anthropic.AuthenticationError:
+        print(f"log-triage: the key in {a.key_file} was rejected (revoked or mistyped?)", file=sys.stderr)
+        return 1
+    except anthropic.RateLimitError:
+        print("log-triage: still rate limited after retries; try again in a minute", file=sys.stderr)
+        return 1
+    except anthropic.APIStatusError as e:
+        print(f"log-triage: API error {e.status_code}: {e.message} (request {e.request_id})", file=sys.stderr)
+        return 1
+    except anthropic.APIConnectionError as e:
+        print(f"log-triage: network error: {e}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(res.report, indent=2, ensure_ascii=False) if a.json else render_markdown(res.report))
+    print(f"log-triage: {a.model}, {res.calls} call(s), {res.input_tokens:,} in / {res.output_tokens:,} out, "
+          f"${res.cost_usd:.4f}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
