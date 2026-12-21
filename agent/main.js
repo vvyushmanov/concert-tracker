@@ -23,7 +23,7 @@
  *   CM_AUTOSTART=0 ... npm start    # open the dashboard WITHOUT a launch crawl
  *   CM_COUNTRY=ge ... npm start     # single country
  */
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -32,6 +32,7 @@ const scraper = require('./scraper');
 const ingest = require('./ingestClient');
 const { createScheduler } = require('./scheduler');
 const bus = require('./interference');
+const sessionCookies = require('./sessionCookies');
 const {
   isLoginUrl, isLimitUrl, loginUrlFor, isLoggedInProfileUrl,
   buildLoginPageProbeScript, buildLoginAutofillScript,
@@ -181,6 +182,13 @@ function onScraperLoaded(wc) {
   // profile page — treat it as a successful sign-in and resume the paused crawl.
   // (Skipped in 'off' = full-manual.)
   autoLoginAttempts = 0; limitNavs = 0; loginReloads = 0;
+  // Paused on a check, and the window has reached a concert listing by itself:
+  // the check passed (the user solved it, or Turnstile let us through without a
+  // click). Resume without waiting for the Continue button.
+  if (scraper.isListingUrl(url) && resolveContinue('auto')) {
+    bus.emit('progress', 'check passed — resuming the crawl');
+    return;
+  }
   if (loginMode() !== 'off' && isLoggedInProfileUrl(url, cfg && cfg.loginSuccessMarker)) {
     if (resolveContinue('manual')) bus.emit('progress', 'signed in — resuming crawl');
   }
@@ -250,7 +258,7 @@ function createScrapeWindow() {
     height: 950,
     show: true,
     title: 'Scraper — concerts-metal.com',
-    // ⚠️ The persistent profile is the antibot bypass — never change this.
+    // ⚠️ The persistent profile keeps the site's "you are human" state — never change this.
     webPreferences: { partition: 'persist:cm' },
   });
   const wc = scrapeWin.webContents;
@@ -262,7 +270,7 @@ function createScrapeWindow() {
   // hands control to them when interference is needed.
 
   // Drive the sign-in flow (limit → login → fill → submit) as the window navigates.
-  wc.on('did-finish-load', () => onScraperLoaded(wc));
+  wc.on('did-finish-load', () => { onScraperLoaded(wc); flushProfile(); });
 
   // Surface (and recover from) a crashed/hung remote renderer.
   wc.on('render-process-gone', (_e, details) => {
@@ -499,6 +507,8 @@ async function runScrapeAndPush() {
 // ── lifecycle ────────────────────────────────────────────────────────────────
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return; // a prior instance owns this profile
+  watchClearanceCookie();
+  const siteSessionRestored = restoreSiteSession(); // before the first page load
   cfg = config.load();
   if (!cfg.ingestToken) {
     console.warn('[agent] WARNING: ingestToken not set (CM_INGEST_TOKEN or in the dashboard) — pushes will fail.');
@@ -611,7 +621,8 @@ app.whenReady().then(() => {
     (cfg.autoStartOnLaunch && process.env.CM_AUTOSTART !== '0');
   if (launchCrawl) {
     setTimeout(() => {
-      scheduler.runNow()
+      siteSessionRestored
+        .then(() => scheduler.runNow())
         .catch((e) => bus.emit('error', e))
         .finally(() => { if (process.env.CM_RUN_ONCE) { isQuitting = true; console.log('[agent] CM_RUN_ONCE — quitting'); app.quit(); } });
     }, 3000);
@@ -624,6 +635,64 @@ app.whenReady().then(() => {
 // Any genuine quit path (tray Quit, Cmd/Ctrl+Q, OS shutdown) flips this so the
 // dashboard's close handler stops minimizing-to-tray and lets the app exit.
 app.on('before-quit', () => { isQuitting = true; });
+
+// ── keep the site's "you are human" state across restarts ───────────────────
+// Two things live in the scraper profile and both must reach the disk:
+//  • persistent cookies (cf_clearance): Chromium writes them lazily, about every
+//    30 s, so a process killed in that window loses a fresh one → flushStore();
+//  • the site's PHP session (PHPSESSID), which is where concerts-metal.com keeps
+//    "passed the check". It is a session cookie that Chromium never writes to
+//    disk → sessionCookies.save() / restore() (see sessionCookies.js).
+// Both run after every scraper page load and once more on the way out.
+function cmCookies() { return session.fromPartition('persist:cm').cookies; }
+
+function flushProfile() {
+  if (!app.isReady()) return Promise.resolve();
+  const store = cmCookies();
+  return Promise.all([store.flushStore(), sessionCookies.save(store, app.getPath('userData'))])
+    .catch((e) => console.warn('[agent] profile flush failed:', e && e.message));
+}
+
+function restoreSiteSession() {
+  return sessionCookies.restore(cmCookies(), app.getPath('userData'))
+    .then(({ names, ageMs, reason }) => console.log(names.length
+      ? `[agent] restored the site session (${names.join(', ')}), saved ${Math.round(ageMs / 60000)} min ago`
+      : `[agent] no site session to restore (${reason})`))
+    .catch((e) => console.warn('[agent] site session restore failed:', e && e.message));
+}
+
+// Log Cloudflare's clearance cookie (never its value): what was loaded from disk
+// at start and every later change. That is how to tell "the profile lost it"
+// from "the site asked again although it was there".
+function describeCookie(c) {
+  const exp = c.expirationDate ? new Date(c.expirationDate * 1000).toISOString() : 'session-only';
+  return `domain=${c.domain} expires=${exp} partitioned=${!!c.partitionKey}`;
+}
+function watchClearanceCookie() {
+  const cookies = cmCookies();
+  cookies.get({ name: 'cf_clearance' })
+    .then((list) => console.log(`[agent] cf_clearance at start: ${list.length ? list.map(describeCookie).join('; ') : 'none'}`))
+    .catch(() => {});
+  cookies.on('changed', (_e, cookie, cause, removed) => {
+    if (cookie.name !== 'cf_clearance') return;
+    console.log(`[agent] cf_clearance ${removed ? 'removed' : 'set'} (${cause}) ${describeCookie(cookie)}`);
+  });
+}
+
+// Every way out ends here: tray Quit, closing the last window, and SIGTERM (how
+// Kubernetes and systemd stop a process), which Electron itself turns into a
+// normal app quit. will-quit can be postponed: hold it once, save, quit again.
+let profileSavedOnQuit = false;
+app.on('will-quit', (e) => {
+  if (profileSavedOnQuit) return;
+  e.preventDefault();
+  isQuitting = true;
+  flushProfile().finally(() => {
+    profileSavedOnQuit = true;
+    console.log('[agent] profile saved — quitting');
+    app.quit();
+  });
+});
 
 // With a dependable tray the agent keeps running in the background when its
 // windows close; otherwise (Linux/WSLg, headless, or tray unavailable) closing

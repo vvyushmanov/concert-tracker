@@ -1,8 +1,10 @@
 # concerts-metal scraper agent
 
 A desktop **scraper agent**: instead of a server scraper (dead — Cloudflare Turnstile), it runs a
-**real Chromium browser in a visible window** with a *persistent profile*. You solve the Turnstile
-once if it appears; the clearance cookie sticks, so later runs are hands-off. It reads concerts
+**real Chromium browser in a visible window** with a *persistent profile*. When the site asks
+"are you human" (a Turnstile on its `check_bot.html`), you tick it in that window and the crawl
+carries on by itself; the profile keeps that state across restarts for as long as the site's
+session lives. It reads concerts
 straight from the rendered DOM and **pushes them to the backend's `POST /api/ingest`** (outbound
 HTTPS, bearer-token auth) — which hands them to `ingest_json.py` → the global concert tables.
 
@@ -19,20 +21,30 @@ Grew out of the PoC ([git history of `main.js`]); now split into modules.
 | `scheduler.js`    | `nextRunAt()` cadence math + daily-with-jitter loop, no-overlap guard |
 | `interference.js` | shared event bus (`challenge`/`progress`/`pushed`/`done`/`error`) |
 | `loginAutofill.js`| pure helpers for the sign-in flow: detect limit/login/profile URLs + build the page-probe and the fill/submit scripts |
+| `sessionCookies.js` | saves the site's session cookies (PHPSESSID) to `userData` and restores them on start: Chromium never writes session cookies to disk |
 | `countries.js`    | pure country code↔name helpers (ICU-backed), shared by `config.js` and the Settings renderer: `resolveCountry`, `allCountries`, `normalizeCountryState` |
 | `dashboard.*` / `settings.*` | the control window (status + activity + run) and the separate tabbed Settings window (Connection / Sign-in / Crawl) |
 
-## ⚠️ The persistent profile IS the antibot bypass
+## ⚠️ The persistent profile holds the "you are human" state
 
-`main.js` creates the scrape window with `webPreferences.partition: 'persist:cm'`. That profile
-(under `userData/Partitions/cm`) holds the Cloudflare clearance cookie. **Never rename the partition
-and never wipe `userData` on update** — doing so throws away the bypass and every run faces a fresh
-Turnstile.
+`main.js` creates the scrape window with `webPreferences.partition: 'persist:cm'`. Two things in
+`userData` decide whether the next run is asked again:
+
+- **the site's PHP session** (`PHPSESSID`). This is where concerts-metal.com records that the
+  check was passed. It is a session cookie, which Chromium keeps in memory only, so
+  `sessionCookies.js` saves it to `userData/session-cookies.json` (mode 0600) after every page
+  load and on quit, and restores it on start. Once the site forgets the session on its side, the
+  check comes back: then a human ticks it again.
+- **Cloudflare's `cf_clearance`** (a persistent cookie in `userData/Partitions/cm`). It is kept as
+  well, but on its own it does not skip the site's check.
+
+**Never rename the partition and never wipe `userData` on update**, or every run starts with the
+check.
 
 ⚠️ **Also: do not change the app name.** Electron derives `userData` from the app name. `main.js`
 pins `app.setName('concerts-metal-browser-poc')` so the profile path is stable regardless of
 `package.json`. Changing the package `"name"` *without* that pin silently relocates `userData` to a
-brand-new empty profile — the same as wiping the bypass.
+brand-new empty profile — the same as wiping `userData`.
 
 ## Run
 
@@ -115,9 +127,10 @@ page and auto-resumes a paused crawl. Leave it blank to auto-detect any `/u<digi
 
 A Chromium window opens on `https://en.concerts-metal.com/next_<cc>_p<page>.html`.
 
-- If a **Turnstile / "Human Verification"** appears → **solve it in the window** (once). The agent
-  surfaces/focuses the window automatically and keeps polling; the moment the listing renders it
-  extracts.
+- If a **Turnstile / "Human Verification"** appears → **solve it in the window**. The agent
+  surfaces the window and pauses; as soon as the window reaches a listing again (the check passed,
+  with or without a click) it resumes on its own. Continue is only needed after sign-in/register
+  detours.
 - Console logs `[agent] …` progress and, on success, `[agent] ✅ ingested → {received, before, after, new, …}`.
 - A debug copy of the last crawl is written to `out/last-run.json`.
 
@@ -125,8 +138,29 @@ A Chromium window opens on `https://en.concerts-metal.com/next_<cc>_p<page>.html
 
 1. Run the command above. Solve the Turnstile once if shown → confirm `✅ ingested` with `new > 0`,
    and that the concerts appear in the backend DB.
-2. **Run the exact same command again → NO Turnstile appears** (the `persist:cm` profile kept the
-   `cf_clearance` cookie). That is the antibot being naturally bypassed.
+2. **Run the exact same command again soon after → no check appears**: the log says
+   `restored the site session (PHPSESSID, …)`, and the site still knows that session.
+
+## In a container (Kubernetes)
+
+`Dockerfile` builds an image that runs the same agent without a desktop. CI
+(`.github/workflows/agent.yml`) tests, smoke-tests and publishes it as
+`ghcr.io/vvyushmanov/concert-tracker-agent`; the fleet repo (`homeserver-fleet`,
+`apps/concert-tracker/agent.yaml`) runs it on homeserver. One pod, four containers of this image:
+
+| container | runs | why |
+|---|---|---|
+| `xvfb` (sidecar) | `Xvfb :99` | a virtual screen for the browser to draw on |
+| `wm` (sidecar) | `openbox` | lets you move and close windows over VNC |
+| `vnc` (sidecar) | `x11vnc` on 5901 | you watch and drive the browser from any VNC client |
+| `agent` | Electron (`--no-sandbox`) | the agent; profile on a PersistentVolume at `/data` |
+
+They share the X socket through an `emptyDir` at `/tmp`. `tini` is PID 1 in each, so SIGTERM
+reaches the agent, which saves the profile before it exits (`profile saved — quitting`).
+Chromium renders in software (SwiftShader), no GPU needed, Turnstile included.
+
+When a crawl pauses on the check: open a VNC client on `homeserver:5901` (LAN or tailnet), tick
+the box, done.
 
 ## Note on WSL
 
