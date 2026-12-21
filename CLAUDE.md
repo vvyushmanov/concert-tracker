@@ -1012,6 +1012,7 @@ Main branch: `main`
 - Uses conventional commits
 - Test before pushing
 - Deploy via docker-compose
+- **A branch merged into `main` is deleted, always.** GitHub does it on origin: the repo has "Automatically delete head branches" on, so merging a PR removes its branch. Locally, after a merge: `git fetch --prune` and `git branch -d <branch>`, and remove the worktree it was checked out in. `-d` (not `-D`) refuses to delete unmerged work. Never keep a merged branch around "just in case": main has all of it.
 
 Recent commits show:
 - Structured logging migration across all Python scripts

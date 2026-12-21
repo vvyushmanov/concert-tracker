@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Codex review of the current branch, recorded so the PR gate lets the PR through.
 #
-#   tools/codex-review.sh [--base REF] [--force] [review instructions...]
+#   tools/codex-review.sh [--base REF] [--force]
 #
 # - Reviews the committed range merge-base(base, HEAD)..HEAD. Without --base it picks the
 #   base the way `gh pr create` does: git config branch.<current>.gh-merge-base, else
@@ -30,15 +30,14 @@ set -uo pipefail
 base=""
 force=0
 max_rounds="${CODEX_REVIEW_MAX_ROUNDS:-3}"
-extra=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base) base="${2:?--base needs a ref}"; shift 2 ;;
     --force) force=1; shift ;;
     -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
-    # Codex options would change the model or effort behind the marker: not passed on.
-    -*) echo "unknown option: $1 (words after the options are review instructions)" >&2; exit 2 ;;
-    *) extra+=("$1"); shift ;;
+    # Nothing is passed on to Codex: an option could change the model or effort behind the
+    # marker, and `codex review --base` takes no custom prompt.
+    *) echo "unknown argument: $1 (usage: $0 [--base REF] [--force])" >&2; exit 2 ;;
   esac
 done
 
@@ -129,9 +128,7 @@ trap cleanup EXIT
 git worktree add -q --detach "$wt" "$sha" || { echo "could not create a worktree at ${sha:0:7}" >&2; exit 1; }
 
 echo "codex review round $round of $max_rounds ($mode, $model at $effort effort): ${sha:0:7} vs ${diff_base:0:12} (branch base $base, merge base ${mb:0:7})" >&2
-prompt=()
-((${#extra[@]})) && prompt=("${extra[*]}")   # one prompt argument, as `codex review` takes
-(cd "$wt" && codex -m "$model" -c "model_reasoning_effort=$effort" review --base "$diff_base" "${prompt[@]}") >"$out" 2>"$err"
+(cd "$wt" && codex -m "$model" -c "model_reasoning_effort=$effort" review --base "$diff_base") >"$out" 2>"$err"
 rc=$?
 if [[ $rc -ne 0 ]]; then
   echo "codex review failed (exit $rc). Last lines of its log:" >&2
