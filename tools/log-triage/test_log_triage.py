@@ -36,10 +36,11 @@ REPORT = {
 class FakeMessages:
     """Stands in for client.messages: count_tokens + stream(...).get_final_message()."""
 
-    def __init__(self, token_counts, replies, stop_reason="end_turn"):
-        self.token_counts = list(token_counts)  # returned by successive count_tokens calls
+    def __init__(self, token_counts, replies, stop_reason="end_turn", usage_in=50_000, usage_out=2_000):
+        self.token_counts = list(token_counts)  # returned by successive count_tokens calls (last one repeats)
         self.replies = list(replies)            # JSON payloads returned by successive streams
         self.stop_reason = stop_reason
+        self.usage_in, self.usage_out = usage_in, usage_out
         self.count_calls = []
         self.stream_calls = []
 
@@ -57,15 +58,15 @@ class FakeMessages:
                      SimpleNamespace(type="text", text=json.dumps(payload))],
             stop_reason=self.stop_reason,
             stop_details=SimpleNamespace(category="cyber", explanation="x") if self.stop_reason == "refusal" else None,
-            usage=SimpleNamespace(input_tokens=50_000, output_tokens=2_000,
+            usage=SimpleNamespace(input_tokens=self.usage_in, output_tokens=self.usage_out,
                                   cache_read_input_tokens=0, cache_creation_input_tokens=0),
             _request_id="req_test",
         )
         yield SimpleNamespace(get_final_message=lambda: msg)
 
 
-def fake_client(token_counts=(10_000,), replies=(REPORT,), stop_reason="end_turn"):
-    return SimpleNamespace(messages=FakeMessages(token_counts, replies, stop_reason))
+def fake_client(token_counts=(10_000,), replies=(REPORT,), stop_reason="end_turn", **usage):
+    return SimpleNamespace(messages=FakeMessages(token_counts, replies, stop_reason, **usage))
 
 
 class MaskTest(unittest.TestCase):
@@ -74,6 +75,16 @@ class MaskTest(unittest.TestCase):
         b = lt.mask("2026-12-21T11:15:59.001Z ERROR ingest batch 12 failed id=00000000-1111-2222-3333-444444444444 from 10.42.0.9:3306")
         self.assertEqual(a, b)
         self.assertIn("ERROR ingest batch", a)
+
+    def test_status_and_error_codes_are_kept(self):
+        # a 200 followed by 500s must not be reported as repeated 200s
+        self.assertNotEqual(lt.mask("GET /health 200 3ms"), lt.mask("GET /health 500 3ms"))
+        self.assertNotEqual(lt.mask("(HTTP 500) retry"), lt.mask("(HTTP 503) retry"))
+        self.assertNotEqual(lt.mask("process exited with code 0"), lt.mask("process exited with code 137"))
+        self.assertNotEqual(lt.mask("open failed errno=13"), lt.mask("open failed errno=2"))
+        self.assertNotEqual(lt.mask("status: 404"), lt.mask("status: 200"))
+        # ordinary counters still collapse
+        self.assertEqual(lt.mask("batch 4411 done in 1200 ms"), lt.mask("batch 12 done in 87 ms"))
 
     def test_different_messages_stay_different(self):
         self.assertNotEqual(lt.mask("ERROR db down"), lt.mask("WARN db slow"))
@@ -105,6 +116,10 @@ class CompressTest(unittest.TestCase):
         c = lt.compress([("web", ["boom"]), ("db", ["boom"])])
         self.assertIn("web:L1", c.text)
         self.assertIn("db:L1", c.text)  # same text, different file: not merged
+
+    def test_same_named_files_keep_distinct_names(self):
+        self.assertEqual(lt.source_names(["pod-a/app.log", "pod-b/app.log", "x/db.log"]),
+                         ["pod-a/app.log", "pod-b/app.log", "db.log"])
 
     def test_blank_lines_are_skipped(self):
         c = lt.compress([("a", ["", "x", "   "])])
@@ -187,6 +202,22 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(len(calls), 4)
         self.assertIn("partial reports", calls[-1]["messages"][0]["content"])
         self.assertEqual(res.calls, 4)
+
+    def test_output_is_capped_to_what_the_budget_allows(self):
+        # Opus, 100K in: $0.40 input leaves $0.10 of a $0.50 budget for output.
+        client = fake_client(token_counts=(100_000,))
+        lt.triage(client, self.compressed, question="", model="claude-opus-5-5", max_cost=0.50)
+        max_out = client.messages.stream_calls[0]["max_tokens"]
+        self.assertLessEqual(100_000 * 4.0 / 1e6 + max_out * 20.0 / 1e6, 0.50)
+        self.assertGreater(max_out, 1_000)
+
+    def test_spending_stops_when_the_budget_is_used_up(self):
+        # the first part turns out far bigger than counted: no further request may start
+        client = fake_client(token_counts=(250_000, 90_000), replies=(REPORT,) * 4, usage_in=1_200_000)
+        with self.assertRaises(lt.BudgetExceeded):
+            lt.triage(client, self.compressed, question="", model="claude-haiku-5-5",
+                      max_cost=0.60, chunk_tokens=100_000)
+        self.assertEqual(len(client.messages.stream_calls), 1)
 
     def test_refusal_is_reported_not_parsed(self):
         client = fake_client(stop_reason="refusal")

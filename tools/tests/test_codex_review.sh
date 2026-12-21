@@ -10,17 +10,20 @@ REVIEW="$ROOT/tools/codex-review.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# Fake codex: records its arguments, prints a review, exits with $FAKE_CODEX_EXIT.
+# Fake codex: records its arguments and what the checkout it runs in looks like,
+# prints a review, exits with $FAKE_CODEX_EXIT.
 mkdir -p "$TMP/bin"
 cat >"$TMP/bin/codex" <<'EOF'
 #!/usr/bin/env bash
+[[ "$1" == "--version" ]] && { echo "codex-cli fake"; exit 0; }
 echo "$*" >>"$FAKE_CODEX_LOG"
+echo "head=$(git rev-parse HEAD) dirty=$(git status --porcelain | wc -l | tr -d ' ') top=$(git rev-parse --show-toplevel)" >>"$FAKE_CODEX_SEEN"
 echo "progress noise" >&2
 echo "FAKE REVIEW: 1 finding"
 exit "${FAKE_CODEX_EXIT:-0}"
 EOF
 chmod +x "$TMP/bin/codex"
-export PATH="$TMP/bin:$PATH" FAKE_CODEX_LOG="$TMP/codex.log"
+export PATH="$TMP/bin:$PATH" FAKE_CODEX_LOG="$TMP/codex.log" FAKE_CODEX_SEEN="$TMP/seen.log"
 
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
@@ -30,6 +33,7 @@ git -C "$REPO" switch -q -c feat
 gc one
 gc two
 REVIEWS="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/codex-reviews"
+MB="$(git -C "$REPO" merge-base main feat)"
 
 pass=0 fail=0
 ok()  { pass=$((pass + 1)); echo "  ok   $1"; }
@@ -39,26 +43,42 @@ calls() { grep -c '^review' "$FAKE_CODEX_LOG" 2>/dev/null || echo 0; }
 
 echo "codex-review:"
 head1="$(git -C "$REPO" rev-parse HEAD)"
+echo "uncommitted" >"$REPO/dirty.txt"     # must not leak into the review
 rc="$(run --base main)"
-[[ "$rc" == 0 && -f "$REVIEWS/$head1.md" ]] && ok "first review writes a marker for HEAD" || bad "first review (rc=$rc; $(cat "$TMP/err"))"
-grep -q '^review --base main' "$FAKE_CODEX_LOG" && ok "first review diffs against the base" || bad "base arg: $(cat "$FAKE_CODEX_LOG")"
-grep -q 'FAKE REVIEW' "$REVIEWS/$head1.md" && ok "marker holds the review text" || bad "marker content"
+[[ "$rc" == 0 && -f "$REVIEWS/${head1}_${MB}.md" ]] && ok "first review writes a marker for HEAD + merge base" || bad "first review (rc=$rc; $(cat "$TMP/err"))"
+grep -q "^review --base $MB" "$FAKE_CODEX_LOG" && ok "first review diffs against the merge base" || bad "base arg: $(cat "$FAKE_CODEX_LOG")"
+grep -q 'FAKE REVIEW' "$REVIEWS/${head1}_${MB}.md" && ok "marker holds the review text" || bad "marker content"
 grep -q 'FAKE REVIEW' "$TMP/out" && ok "review is printed" || bad "stdout: $(cat "$TMP/out")"
+seen="$(tail -n1 "$FAKE_CODEX_SEEN")"
+[[ "$seen" == "head=$head1 dirty=0 "* ]] && ok "codex sees exactly the committed HEAD, no local changes" || bad "seen: $seen"
+[[ "$seen" != *"top=$REPO" ]] && ok "codex runs outside the user's checkout" || bad "ran in the checkout: $seen"
+[[ "$(git -C "$REPO" worktree list | wc -l)" == 1 ]] && ok "temporary worktree is removed" || bad "worktrees left: $(git -C "$REPO" worktree list)"
+rm "$REPO/dirty.txt"
 
 n="$(calls)"; rc="$(run --base main)"
 [[ "$rc" == 0 && "$(calls)" == "$n" ]] && ok "already reviewed HEAD is not re-run" || bad "re-run (rc=$rc)"
 
+# Reviewing against a stacked parent covers less than main..HEAD: not reusable for main.
+rm -f "$REVIEWS"/*
+n="$(calls)"; rc="$(run --base feat~1)"
+[[ "$rc" == 0 && "$(calls)" == $((n + 1)) ]] && ok "review against a stacked parent runs" || bad "parent review (rc=$rc)"
+n="$(calls)"; rc="$(run --base main)"
+last_review="$(grep '^review' "$FAKE_CODEX_LOG" | tail -n1)"
+[[ "$rc" == 0 && "$(calls)" == $((n + 1)) && "$last_review" == "review --base $MB"* ]] \
+  && ok "then a review against main is a full one, not the cached parent review" || bad "stacked reuse: rc=$rc $last_review"
+
 gc three
 head2="$(git -C "$REPO" rev-parse HEAD)"
 rc="$(run --base main)"
-[[ "$rc" == 0 && -f "$REVIEWS/$head2.md" ]] && ok "follow-up commit gets its own marker" || bad "follow-up (rc=$rc)"
+[[ "$rc" == 0 && -f "$REVIEWS/${head2}_${MB}.md" ]] && ok "follow-up commit gets its own marker" || bad "follow-up (rc=$rc)"
 last_review="$(grep '^review' "$FAKE_CODEX_LOG" | tail -n1)"
 [[ "$last_review" == "review --base $head1"* ]] && ok "follow-up reviews only the new commits" || bad "incremental base: $last_review"
 
 gc four
 head3="$(git -C "$REPO" rev-parse HEAD)"
 rc="$(FAKE_CODEX_EXIT=1 run --base main)"
-[[ "$rc" != 0 && ! -f "$REVIEWS/$head3.md" ]] && ok "failed review leaves no marker" || bad "failure path (rc=$rc)"
+[[ "$rc" != 0 && ! -f "$REVIEWS/${head3}_${MB}.md" ]] && ok "failed review leaves no marker" || bad "failure path (rc=$rc)"
+[[ "$(git -C "$REPO" worktree list | wc -l)" == 1 ]] && ok "temporary worktree is removed after a failure too" || bad "worktrees left after failure"
 
 git -C "$REPO" switch -q main
 rc="$(run --base main)"

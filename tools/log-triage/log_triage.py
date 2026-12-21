@@ -8,10 +8,13 @@ After that, only the lines that matter get opened.
 
 Pipeline:
   1. Compress locally, for free. Lines are grouped by template: timestamps,
-     ids, IPs and numbers are masked, each template is kept once with its count
-     and first/last line. Repetitive logs usually shrink 10-100x.
+     ids, IPs and counters are masked (HTTP status and error/exit codes are kept),
+     each template is kept once with its count and first/last line. Repetitive
+     logs usually shrink 10-100x.
   2. Count tokens (a free API call) and estimate the cost. If the estimate is
-     over --max-cost (default $0.50), stop before spending anything.
+     over --max-cost (default $0.50), stop before spending anything. --max-cost is
+     also a hard ceiling: each request's max_tokens is cut to what the rest of the
+     budget pays for, and no request starts once the budget is used up.
   3. One Messages API call with a JSON schema for the report. A log too big for
      one request is split into parts, each part is triaged, and the partial
      reports are merged in one more call.
@@ -46,6 +49,8 @@ DEFAULT_MAX_COST = 0.50
 MAX_CHUNK_TOKENS = 600_000
 MAX_OUTPUT_TOKENS = 32_000  # thinking counts toward it too
 EXPECTED_OUTPUT_TOKENS = 4_000  # used only for the up-front estimate
+MIN_OUTPUT_TOKENS = 2_000       # a request that can't afford this many output tokens isn't sent
+COUNT_MARGIN = 1.05             # count_tokens is an estimate: budget for a little more
 
 # USD per 1M tokens: [(input-token ceiling for the tier, input $, output $), ...]
 # Claude Haiku 5.5 charges a higher rate for prompts above 100K tokens.
@@ -133,16 +138,32 @@ _MASKS = [
     (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "<UUID>"),
     (re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b"), "<IP>"),
     (re.compile(r"\b0x[0-9a-f]+\b|\b[0-9a-f]{12,}\b", re.I), "<HEX>"),
-    (re.compile(r"\d+"), "<N>"),
 ]
+_NUMBER = re.compile(r"\d+")
+# A number right after one of these words is an outcome, not a counter: keep it.
+_CODE_WORD = re.compile(r"(?i)\b(?:status|code|errno|exit|exited|signal|rc|http(?:/\d(?:\.\d)?)?)[\s:=]*$")
+
+
+def _mask_number(m: re.Match) -> str:
+    num, line = m.group(0), m.string
+    if _CODE_WORD.search(line[max(0, m.start() - 24):m.start()]):
+        return num
+    before = line[m.start() - 1] if m.start() else " "
+    after = line[m.end()] if m.end() < len(line) else " "
+    # A standalone 1xx-5xx is almost always an HTTP status ("GET /x 500"); "500ms" is not standalone.
+    if len(num) == 3 and num[0] in "12345" and not (before.isalnum() or before in "._-/") \
+            and not (after.isalnum() or after in "._-"):
+        return num
+    return "<N>"
 
 
 def mask(line: str) -> str:
-    """The line's template: volatile parts replaced, so repeats of one message compare equal."""
+    """The line's template: volatile parts replaced, so repeats of one message compare equal.
+    Status and error codes are kept: `GET /x 200` and `GET /x 500` must stay different lines."""
     s = line.strip()
     for rx, token in _MASKS:
         s = rx.sub(token, s)
-    return s
+    return _NUMBER.sub(_mask_number, s)
 
 
 @dataclass
@@ -191,14 +212,17 @@ def compress(sources, max_line_chars: int = 2000) -> Compressed:
 
 # --- 2. money -----------------------------------------------------------------
 
-def cost_usd(model: str, input_tokens: float, output_tokens: float) -> float:
+def prices(model: str, input_tokens: float) -> tuple[float, float]:
+    """(input, output) USD per 1M tokens for a request with this many input tokens."""
     tiers = PRICES.get(model)
     if tiers is None:
         raise TriageError(f"no price for model {model!r}; known: {', '.join(PRICES)}")
-    for ceiling, in_price, out_price in tiers:
-        if input_tokens <= ceiling:
-            return input_tokens * in_price / 1e6 + output_tokens * out_price / 1e6
-    raise AssertionError("unreachable: the last tier is unbounded")
+    return next((i, o) for ceiling, i, o in tiers if input_tokens <= ceiling)
+
+
+def cost_usd(model: str, input_tokens: float, output_tokens: float) -> float:
+    in_price, out_price = prices(model, input_tokens)
+    return input_tokens * in_price / 1e6 + output_tokens * out_price / 1e6
 
 
 def default_chunk_tokens(model: str) -> int:
@@ -289,12 +313,27 @@ def plan(client, compressed: Compressed, question: str, model: str,
     return Plan(chunks, counted, est)
 
 
-def _ask(client, model: str, content: str, effort: str | None, res: Result) -> dict:
+def _ask(client, model: str, content: str, effort: str | None, res: Result, budget: float) -> dict:
+    """One request that can't cost more than `budget` USD: input is counted first (free),
+    and max_tokens is cut to what the rest of the budget pays for."""
+    messages = [{"role": "user", "content": content}]
+    counted = client.messages.count_tokens(model=model, system=SYSTEM, messages=messages,
+                                           output_config=_output_config(effort)).input_tokens
+    n_in = counted * COUNT_MARGIN
+    in_price, out_price = prices(model, n_in)
+    left_for_output = budget - n_in * in_price / 1e6
+    max_tokens = min(MAX_OUTPUT_TOKENS, max(0, int(left_for_output / out_price * 1e6)))
+    if max_tokens < MIN_OUTPUT_TOKENS:
+        need = n_in * in_price / 1e6 + MIN_OUTPUT_TOKENS * out_price / 1e6
+        raise BudgetExceeded(
+            f"stopped after {res.calls} request(s) (${res.cost_usd:.3f} spent): the next one needs "
+            f"~${need:.3f} but only ${max(budget, 0):.3f} of --max-cost is left for it. Raise --max-cost."
+        )
     with client.messages.stream(
         model=model,
-        max_tokens=MAX_OUTPUT_TOKENS,
+        max_tokens=max_tokens,
         system=SYSTEM,
-        messages=[{"role": "user", "content": content}],
+        messages=messages,
         output_config=_output_config(effort),
     ) as stream:
         msg = stream.get_final_message()
@@ -310,7 +349,9 @@ def _ask(client, model: str, content: str, effort: str | None, res: Result) -> d
         raise TriageError(f"the model refused this log (category: {getattr(d, 'category', None)}); "
                           "try a smaller excerpt or another --model")
     if msg.stop_reason == "max_tokens":
-        raise TriageError(f"the report was cut off at {MAX_OUTPUT_TOKENS} tokens; ask a narrower -q question")
+        why = ("ask a narrower -q question" if max_tokens == MAX_OUTPUT_TOKENS
+               else "that is all --max-cost allowed; raise it")
+        raise TriageError(f"the report was cut off at {max_tokens} output tokens; {why}")
     if msg.stop_reason not in ("end_turn", "stop_sequence"):
         raise TriageError(f"unexpected stop_reason {msg.stop_reason!r}")
     text = next(b.text for b in msg.content if b.type == "text")
@@ -329,17 +370,22 @@ def triage(client, compressed: Compressed, question: str, model: str = DEFAULT_M
         )
     res = Result(report={})
     if len(p.chunks) == 1:
-        res.report = _ask(client, model, _log_prompt(question, p.chunks[0]), effort, res)
+        res.report = _ask(client, model, _log_prompt(question, p.chunks[0]), effort, res, budget=max_cost)
         return res
+    # --max-cost is a hard ceiling: each part gets an equal share of what is left after
+    # keeping enough back for the merge; the merge gets whatever remains.
+    n = len(p.chunks)
+    merge_reserve = cost_usd(model, n * EXPECTED_OUTPUT_TOKENS + 2_000, EXPECTED_OUTPUT_TOKENS)
     partials = []
     for i, chunk in enumerate(p.chunks, 1):
-        part = f"This is part {i} of {len(p.chunks)} of one log; refs are global.\n\n"
-        partials.append(_ask(client, model, _log_prompt(question, chunk, part), effort, res))
+        part = f"This is part {i} of {n} of one log; refs are global.\n\n"
+        share = (max_cost - merge_reserve - res.cost_usd) / (n - i + 1)
+        partials.append(_ask(client, model, _log_prompt(question, chunk, part), effort, res, budget=share))
     ask = f"The engineer asks: {question}\n\n" if question else ""
     merge = (f"{ask}Merge these partial reports, one per consecutive part of the same log, into one report. "
              "Combine issues with the same cause (sum counts, keep the earliest first_ref and latest last_ref).\n\n"
              f"<partial reports>\n{json.dumps(partials, ensure_ascii=False)}\n</partial reports>")
-    res.report = _ask(client, model, merge, effort, res)
+    res.report = _ask(client, model, merge, effort, res, budget=max_cost - res.cost_usd)
     return res
 
 
@@ -364,14 +410,20 @@ def render_markdown(r: dict) -> str:
     return "\n".join(out)
 
 
+def source_names(paths: list[str]) -> list[str]:
+    """Short names for line refs: the file name, or the path as given when two files share a name."""
+    base = [Path(p).name for p in paths]
+    return [p if base.count(b) > 1 else b for p, b in zip(paths, base)]
+
+
 def _read_sources(paths: list[str]):
     if not paths or paths == ["-"]:
         return [("stdin", sys.stdin.read().splitlines())]
     sources = []
-    for p in paths:
+    for p, name in zip(paths, source_names(paths)):
         opener = gzip.open if p.endswith(".gz") else open
         with opener(p, "rt", encoding="utf-8", errors="replace") as f:
-            sources.append((Path(p).name, f.read().splitlines()))
+            sources.append((name, f.read().splitlines()))
     return sources
 
 
