@@ -203,10 +203,13 @@ class MetadataProcessor:
         """
         now = int(time.time())
         without_mbid = [a for a in all_artists if not a.mbid]
-        if limit:
-            without_mbid = without_mbid[:limit]  # the batch, for both sources
         candidates = [a for a in without_mbid if needs_mbid_lookup(a, now)]
         skipped = len(without_mbid) - len(candidates)
+        if limit:
+            # Each source gets its own batch: negative-cached artists don't use
+            # up MusicBrainz's, and the Last.fm fallback stays bounded too.
+            candidates = candidates[:limit]
+            without_mbid = without_mbid[:limit]
         recheck_days = MBID_RECHECK_SECONDS // 86400
 
         if not without_mbid:

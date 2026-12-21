@@ -156,7 +156,10 @@ class LastFMService:
                 # Every page but the last is full, and the last holds the rest:
                 # a short page means artists are missing, not that there are none.
                 expected = per_page if page < total_pages else total - (total_pages - 1) * per_page
-                if total and len(items) != expected:
+                if not 0 <= expected <= per_page or (total and expected == 0):
+                    raise ValueError(f'paging data contradicts itself: {total} artists, '
+                                     f'{total_pages} pages of {per_page}')
+                if len(items) != expected:
                     raise ValueError(f'page {page} of {total_pages} has {len(items)} artists, '
                                      f'expected {expected} (total {total}, {per_page} a page)')
                 lowest = self._add_artists(artists, items)

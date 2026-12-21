@@ -60,6 +60,20 @@ def _place_metadata(result: Dict) -> Dict:
     }
 
 
+# One Nominatim breaker per process and database: get_or_create_city_mapping()
+# makes a new CityNormalizer for every unmapped city, and a guard per instance
+# would never see three failures in a row.
+_INLINE_GUARDS: Dict[object, 'ProviderGuard'] = {}
+
+
+def _inline_nominatim_guard(db: Optional[Session]) -> 'ProviderGuard':
+    from services.provider_guard import ProviderGuard
+    key = id(db.get_bind()) if db is not None else None
+    if key not in _INLINE_GUARDS:
+        _INLINE_GUARDS[key] = ProviderGuard('nominatim', db, label='Nominatim')
+    return _INLINE_GUARDS[key]
+
+
 class CityNormalizer:
     """
     Normalizes city names using hybrid approach.
@@ -315,8 +329,7 @@ class CityNormalizer:
         # Nominatim cooldown like the backfill does; a skipped city keeps no
         # coordinates and the backfill fills it later.
         if self._nominatim_guard is None:
-            from services.provider_guard import ProviderGuard
-            self._nominatim_guard = ProviderGuard('nominatim', self.db, label='Nominatim')
+            self._nominatim_guard = _inline_nominatim_guard(self.db)
         if self._nominatim_guard.blocked():
             self._nominatim_guard.skip()
             self._last_was_rate_limited = True

@@ -252,6 +252,8 @@ lib, _ = lastfm(lf_library({1: lf_page([lf_artist('A', 9)], 1, 1, total=2, per_p
 check(lib.status == 'failed', 'one page with fewer artists than total → failed')
 lib, _ = lastfm(lf_library({1: p1, 2: lf_page([lf_artist('C', 100)], 2, 2, total=4, per_page=2)}))
 check(lib.status == 'partial', 'total changed between pages → partial')
+lib, _ = lastfm(lf_library({1: lf_page([], 1, 3, total=0, per_page=2)}))
+check(lib.status == 'failed', 'total=0 with 3 pages (contradictory paging) → failed, not an empty library')
 lib, _ = lastfm(lf_library({1: lf_page([{'name': 'A'}], 1, 1)}))
 check(lib.status == 'failed', 'artist without a playcount → failed')
 lib, _ = lastfm(lf_library({1: lf_page([lf_artist('', 4)], 1, 1)}))
@@ -343,10 +345,11 @@ check(not g.blocked() and http.sleeps == [20], f'a short Retry-After is waited o
 print('Nominatim inline (scan) path honours the breaker')
 with FakeHTTP() as http:
     http.on('nominatim.openstreetmap.org', reply(503))
-    norm = CityNormalizer(None)
-    got = [norm._geocode_city(c, 'Georgia') for c in ('a', 'b', 'c', 'd')]
-check(got == [None] * 4 and norm._last_was_rate_limited, 'all fail, flagged as transient')
-check(http.count('nominatim') == 9, f'the 4th city is not asked after 3 failures (calls {http.count("nominatim")})')
+    # A new normalizer per city, as get_or_create_city_mapping() does.
+    norms = [CityNormalizer(None) for _ in range(4)]
+    got = [n._geocode_city(c, 'Georgia') for n, c in zip(norms, ('a', 'b', 'c', 'd'))]
+check(got == [None] * 4 and norms[-1]._last_was_rate_limited, 'all fail, flagged as transient')
+check(http.count('nominatim') == 9, f'one breaker for all normalizers: the 4th city is not asked (calls {http.count("nominatim")})')
 
 print('retry helpers')
 check(parse_retry_after('120') == 120, 'Retry-After in seconds')
