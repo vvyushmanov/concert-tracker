@@ -23,6 +23,7 @@ MAX_REASON_LENGTH = 200     # reason, URL and name of a rejection are stored wit
 from database.models import (Artist, Concert, ArtistConcert, ConcertSource, CityMapping,
                              UserArtist, UserConcert, get_session)
 from database.normalizers.city import CityNormalizer, get_or_create_city_mapping
+from database.artist_mbid import clean_mbid, set_artist_mbid, SOURCE_LASTFM
 from database.normalizers.country import UnknownCountryError
 
 
@@ -147,12 +148,14 @@ class ConcertDatabaseWriter:
     def __exit__(self, exc_type: Optional[type], exc_val: Optional[BaseException], exc_tb: Optional[Any]) -> None:
         self.close()
     
-    def get_or_create_artist(self, name: str, mbid: Optional[str] = None) -> Artist:
+    def get_or_create_artist(self, name: str, mbid: Optional[str] = None,
+                             mbid_source: str = SOURCE_LASTFM) -> Artist:
         """Get existing artist or create new one (shared data only)
 
         Args:
             name: Artist name
             mbid: MusicBrainz ID for fetching images later
+            mbid_source: where ``mbid`` came from (the callers pass Last.fm's)
 
         Returns:
             Artist object
@@ -160,14 +163,13 @@ class ConcertDatabaseWriter:
         artist = self.session.query(Artist).filter_by(name=name).first()
         
         if artist:
-            # Update mbid if provided and changed
-            if mbid and artist.mbid != mbid:
-                artist.mbid = mbid
-                artist.updatedAt = int(datetime.now(timezone.utc).timestamp())
+            # Fill a missing MBID (never replaces a stored one)
+            if set_artist_mbid(self.session, artist, mbid, mbid_source):
                 self.stats['artists_updated'] += 1
         else:
             # Create new artist (shared data only)
-            artist = Artist(name=name, mbid=mbid)
+            mbid = clean_mbid(mbid)
+            artist = Artist(name=name, mbid=mbid, mbidSource=mbid_source if mbid else None)
             self.session.add(artist)
             self.session.flush()  # Flush to populate artist.id
             self.stats['artists_created'] += 1

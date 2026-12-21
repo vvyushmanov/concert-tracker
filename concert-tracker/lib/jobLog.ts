@@ -133,6 +133,8 @@ export function forwardJob(proc: ChildProcess, tag: string, opts: ForwardOptions
 /** Exit codes the scripts share (see scripts/fetch_metadata.py). */
 export const EXIT_PARTIAL = 2;
 export const EXIT_BUSY = 3;
+/** sync_user_artists.py: Last.fm not configured for the user, or it refused the username/key. */
+export const EXIT_NOT_CONFIGURED = 4;
 
 /** One line for a finished job, at the level its exit code deserves. */
 export function logJobExit(

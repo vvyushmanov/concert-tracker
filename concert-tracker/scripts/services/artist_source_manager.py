@@ -39,6 +39,10 @@ from utils import get_logger
 logger = get_logger(__name__)
 
 
+class LastfmUnavailable(Exception):
+    """Last.fm is configured but its library could not be fetched completely."""
+
+
 class ArtistSourceManager:
     """Manages artist sources for concert filtering
 
@@ -159,8 +163,14 @@ class ArtistSourceManager:
         if self.has_lastfm():
             logger.info(f"Fetching artists from Last.fm for user: {self.lastfm_user}")
 
-            # Fetch all user artists from Last.fm
-            overall_dict, month12_dict = self.lastfm_service.fetch_all_user_artists(self.lastfm_user)
+            # Fetch all user artists from Last.fm. The caller writes these stats
+            # back (UserArtist playcount/recent, MBIDs): an incomplete library
+            # must stop the run rather than pass for "no plays" (#63).
+            library = self.lastfm_service.fetch_all_user_artists(
+                self.lastfm_user, min_playcount=self.min_playcount)
+            if not library.ok:
+                raise LastfmUnavailable(library.detail)
+            overall_dict, month12_dict = library.overall, library.month12
 
             # Filter by playcount threshold
             # Note: overall_dict has both artist names (lowercase) and MBIDs as keys
@@ -185,16 +195,13 @@ class ArtistSourceManager:
                 if playcount > 0:
                     playcounts[artist_name] = playcount
 
-                # Get 12-month playcount
-                # Note: month12_dict uses lowercase keys
-                playcount_12m = 0
-                artist_name_lower = artist_name.lower()
-                if artist_name_lower in month12_dict:
-                    playcount_12m = month12_dict[artist_name_lower].get('playcount', 0)
-                    if playcount_12m > 0:
-                        playcounts_12month[artist_name] = playcount_12m
-                        # Track recent artists (those with recent plays)
-                        recent_artists.add(artist_name)
+                # 12-month playcount, by the shared resolver (MBID, then name)
+                _, playcount_12m, _ = self.lastfm_service.lookup_artist_playcounts(
+                    artist_name, artist_data.get('mbid'), {}, month12_dict)
+                if playcount_12m > 0:
+                    playcounts_12month[artist_name] = playcount_12m
+                    # Track recent artists (those with recent plays)
+                    recent_artists.add(artist_name)
 
                 # Store MBID if available
                 mbid = artist_data.get('mbid')

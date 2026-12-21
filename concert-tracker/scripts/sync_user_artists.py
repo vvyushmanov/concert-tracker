@@ -15,7 +15,10 @@ Usage:
 Exit codes:
     0 = success
     1 = error (bad user / DB)
-    2 = Last.fm not configured for this user (use manual follow instead)
+    2 = EXIT_PARTIAL: Last.fm failed (down, rate limit, malformed or incomplete
+        reply); nothing was changed, try again later
+    4 = EXIT_NOT_CONFIGURED: Last.fm is not configured for this user, or it
+        rejected the user name / API key (use manual follow instead)
 """
 
 import sys
@@ -28,10 +31,22 @@ from dotenv import load_dotenv
 from utils import setup_logging, get_logger
 from utils.validation import is_musicbrainz_id
 from utils.credentials import load_credentials
-from services.lastfm_service import LastFMService
+from services.lastfm_service import LastFMService, LastfmLibrary
+from services.provider_result import Outcome
 from database import ConcertDatabaseWriter
 
 logger = get_logger(__name__)
+
+EXIT_PARTIAL = 2
+EXIT_NOT_CONFIGURED = 4
+
+
+class LastfmUnavailable(Exception):
+    """The user's Last.fm library could not be fetched completely."""
+
+    def __init__(self, library: LastfmLibrary):
+        super().__init__(library.detail)
+        self.library = library
 
 
 def upsert_lastfm_artists(
@@ -49,7 +64,8 @@ def upsert_lastfm_artists(
         writer: ConcertDatabaseWriter constructed with a user_id.
         overall_dict: Last.fm overall artists, keyed by lowercase name AND mbid;
                       each value has {'name', 'playcount', 'mbid'}.
-        month12_dict: 12-month playcounts, keyed by lowercase name.
+        month12_dict: 12-month artists, same keys. Must be complete: an artist
+                      absent from it gets 0 plays for the last 12 months.
         min_playcount: only sync artists at/above this overall playcount.
 
     Returns:
@@ -71,7 +87,10 @@ def upsert_lastfm_artists(
         if not name:
             continue
         playcount = data.get("playcount", 0)
-        pc12 = month12_dict.get(name.lower(), {}).get("playcount", 0)
+        # The 12-month count by the same resolver as the metadata refresh (MBID,
+        # then name): an alias with the same MBID still counts.
+        _, pc12, _ = LastFMService.lookup_artist_playcounts(
+            name, data.get("mbid"), {}, month12_dict)
         recent = pc12 > 0
         mbid = (data.get("mbid") or "").strip() or None
 
@@ -91,12 +110,18 @@ def sync_user_artists(
     lastfm_user: str,
     min_playcount: int,
 ) -> int:
-    """Fetch the user's Last.fm artists and upsert them into UserArtist."""
-    overall_dict, month12_dict = lastfm_service.fetch_all_user_artists(lastfm_user)
-    return upsert_lastfm_artists(writer, overall_dict, month12_dict, min_playcount)
+    """Fetch the user's Last.fm artists and upsert them into UserArtist.
+
+    Raises LastfmUnavailable, writing nothing, unless the library came back
+    complete (the overall period down to min_playcount, the 12-month one whole).
+    """
+    library = lastfm_service.fetch_all_user_artists(lastfm_user, min_playcount=min_playcount)
+    if not library.ok:
+        raise LastfmUnavailable(library)
+    return upsert_lastfm_artists(writer, library.overall, library.month12, min_playcount)
 
 
-def main() -> int:
+def main(argv=None) -> int:
     load_dotenv()
 
     parser = argparse.ArgumentParser(
@@ -106,7 +131,7 @@ def main() -> int:
     parser.add_argument("--db-path", help="SQLite path (optional if DATABASE_URL set)")
     parser.add_argument("--debug", action="store_true", help="Verbose logging")
     parser.add_argument("--no-color-log", action="store_true", help="Disable colored log output")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     setup_logging(verbose=args.debug, use_colors=not args.no_color_log)
 
@@ -120,7 +145,7 @@ def main() -> int:
             "Last.fm is not configured for this user "
             "(need a Last.fm username + API key). Add artists manually instead."
         )
-        return 2
+        return EXIT_NOT_CONFIGURED
 
     logger.info(
         f"Syncing Last.fm artists for user {args.user_id} "
@@ -149,6 +174,15 @@ def main() -> int:
                 }
             )
         )
+    except LastfmUnavailable as e:
+        if e.library.outcome is Outcome.CONFIG_ERROR:
+            logger.error(f"Last.fm rejected the request ({e}); check the Last.fm user name "
+                         f"and API key. Nothing was changed.")
+            # Last.fm's own words, for the API route to show the user.
+            print("SYNC_ERROR " + json.dumps({"detail": e.library.detail}))
+            return EXIT_NOT_CONFIGURED
+        logger.error(f"Last.fm did not answer completely ({e}). Nothing was changed; try again later.")
+        return EXIT_PARTIAL
     except Exception as e:
         logger.error(f"Last.fm sync failed: {e}", exc_info=args.debug)
         return 1

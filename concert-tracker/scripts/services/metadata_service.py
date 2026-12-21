@@ -5,20 +5,75 @@ Orchestrates fetching artist metadata from Last.fm and Fanart.tv.
 Handles MBID repair, image fetching, and playcount updates.
 """
 
-import requests
-from typing import Optional, Tuple, Dict, List, Any, TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import Optional, Set, Tuple, List, Any, TYPE_CHECKING
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 
+from database.artist_mbid import set_artist_mbid, SOURCE_LASTFM, SOURCE_MUSICBRAINZ
 from database.models import Artist, UserArtist
-from services.lastfm_service import LastFMService
+
+
+def store_image(session: Session, artist_id: int, queried_mbid: str, image_url: str) -> bool:
+    """Save an image found for ``queried_mbid``, unless the artist's MBID changed meanwhile."""
+    return session.execute(
+        update(Artist).where(Artist.id == artist_id, Artist.mbid == queried_mbid)
+        .values(imageUrl=image_url, imageCheckedAt=None,
+                updatedAt=int(datetime.now(timezone.utc).timestamp()))
+        .execution_options(synchronize_session=False)
+    ).rowcount == 1
+
+
+def stamp_no_image(session: Session, artist_id: int, queried_mbid: str, now: int) -> bool:
+    """fanart.tv has no image for ``queried_mbid``: don't ask again for a while."""
+    return session.execute(
+        update(Artist).where(Artist.id == artist_id, Artist.mbid == queried_mbid,
+                             Artist.imageUrl.is_(None))
+        .values(imageCheckedAt=now)
+        .execution_options(synchronize_session=False)
+    ).rowcount == 1
+
+
+def stamp_no_mbid(session: Session, artist_id: int, now: int) -> bool:
+    """MusicBrainz has no such artist: don't ask again for a while."""
+    return session.execute(
+        update(Artist).where(Artist.id == artist_id, Artist.mbid.is_(None))
+        .values(mbidCheckedAt=now)
+        .execution_options(synchronize_session=False)
+    ).rowcount == 1
+from services.lastfm_service import LastFMService, LastfmLibrary
 from services.fanart_service import FanartService
+from services.provider_guard import ProviderGuard
+from services.provider_result import LookupResult, not_found
 from utils import get_logger
 
 if TYPE_CHECKING:
     from services.proxy import ProxyManager
 
 logger = get_logger(__name__)
+
+EXIT_PARTIAL = 2  # same meaning as fetch_metadata.EXIT_PARTIAL
+
+@dataclass
+class MbidRepairReport:
+    """What an MBID repair pass found.
+
+    ``mb_not_found``: MusicBrainz answered that it has no such artist — the only
+    artists that may be stamped mbidCheckedAt (a MusicBrainz-only negative
+    cache). ``failed_ids``: artists whose lookup failed or was skipped
+    (provider down, in cooldown, Last.fm library incomplete): retried by a
+    later run. A set, as MusicBrainz and Last.fm may both fail for one artist.
+    """
+    repaired: int = 0
+    mb_not_found: List[Artist] = field(default_factory=list)
+    failed_ids: Set[int] = field(default_factory=set)
+    lastfm_failed: bool = False  # the user's Last.fm library could not be fetched
+
+    @property
+    def failed(self) -> int:
+        return len(self.failed_ids)
+
 
 class ArtistMetadataService:
     """Service for fetching and updating artist metadata"""
@@ -38,6 +93,7 @@ class ArtistMetadataService:
         self.lastfm_user = lastfm_user
         self.proxy_manager = proxy_manager
         self.musicbrainz_service = None  # Lazy initialization
+        self._library: Optional[LastfmLibrary] = None
 
     def has_lastfm(self) -> bool:
         """Check if Last.fm is configured"""
@@ -53,239 +109,114 @@ class ArtistMetadataService:
             from services.musicbrainz_service import MusicBrainzService
             self.musicbrainz_service = MusicBrainzService(proxy_manager=self.proxy_manager)
         return self.musicbrainz_service
-    
-    def repair_mbid(self, artist: Artist, overall_dict: Optional[Dict[str, Any]] = None, month12_dict: Optional[Dict[str, Any]] = None) -> Optional[str]:
-        """Attempt to find and set MBID for an artist
 
-        Strategy:
-            1. Try MusicBrainz first (always available, no auth required)
-            2. Fall back to Last.fm if configured and MusicBrainz fails
-
-        Args:
-            artist: Artist object
-            overall_dict: Pre-fetched overall artist data (optional, from Last.fm)
-            month12_dict: Pre-fetched 12-month artist data (optional, from Last.fm)
-
-        Returns:
-            MBID if found, None otherwise
-        """
-        mbid = None
-        source = None
-
-        # Primary: Try MusicBrainz first
-        try:
-            mb_service = self._get_musicbrainz_service()
-            mbid = mb_service.get_artist_mbid(artist.name)
-            if mbid:
-                source = "MusicBrainz"
-        except Exception as e:
-            logger.warning(f"MusicBrainz lookup failed for {artist.name}: {e}")
-
-        # Fallback to Last.fm if configured and MusicBrainz failed
-        if not mbid and self.has_lastfm():
-            # Try lookup from pre-fetched data first
-            if overall_dict and month12_dict:
-                _, _, mbid = self.lastfm_service.lookup_artist_playcounts(
-                    artist.name,
-                    None,
-                    overall_dict,
-                    month12_dict
-                )
-                if mbid:
-                    source = "Last.fm (cached)"
-
-            # Fallback to artist.getinfo API call
-            if not mbid:
-                artist_info = self.lastfm_service.get_artist_info(artist.name)
-                if artist_info:
-                    mbid = artist_info.get('mbid')
-                    if mbid:
-                        source = "Last.fm (API)"
-
-        if mbid and source:
-            logger.info(f"Found MBID for {artist.name} via {source}: {mbid}")
-
-        return mbid
-    
-    def fetch_artist_image(self, artist: Artist) -> Tuple[Optional[str], Optional[str]]:
-        """Fetch artist image from Fanart.tv
-
-        Args:
-            artist: Artist object with MBID
-
-        Returns:
-            Tuple of (image_url, image_type) or (None, None)
-        """
-        if not artist.mbid:
-            return None, None
-
-        if not self.has_fanart():
-            return None, None
-
-        return self.fanart_service.fetch_artist_image(artist.mbid)
-    
-    def update_artist_metadata(self, session: Session, artist: Artist,
-                              fetch_mbid: bool = True, fetch_image: bool = True,
-                              overall_dict: Optional[Dict[str, Any]] = None, month12_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """Update artist metadata (MBID and/or image)
-
-        Args:
-            session: Database session
-            artist: Artist object
-            fetch_mbid: Whether to fetch MBID if missing
-            fetch_image: Whether to fetch image
-            overall_dict: Pre-fetched overall artist data (optional)
-            month12_dict: Pre-fetched 12-month artist data (optional)
-
-        Returns:
-            Dict with update results: {'mbid_updated': bool, 'image_updated': bool, 'mbid': str, 'image_url': str}
-        """
-        result = {
-            'mbid_updated': False,
-            'image_updated': False,
-            'mbid': artist.mbid,
-            'image_url': artist.imageUrl
-        }
-        
-        # Fetch MBID if missing and requested
-        if fetch_mbid and not artist.mbid:
-            mbid = self.repair_mbid(artist, overall_dict, month12_dict)
-            if mbid:
-                artist.mbid = mbid
-                artist.updatedAt = int(datetime.now(timezone.utc).timestamp())
-                result['mbid_updated'] = True
-                result['mbid'] = mbid
-        
-        # Fetch image if MBID available and requested
-        if fetch_image and artist.mbid:
-            image_url, image_type = self.fetch_artist_image(artist)
-            if image_url:
-                artist.imageUrl = image_url
-                artist.updatedAt = int(datetime.now(timezone.utc).timestamp())
-                result['image_updated'] = True
-                result['image_url'] = image_url
-        
-        return result
-    
-    def update_user_artist_stats(self, session: Session, user_id: int, artist: Artist,
-                                 overall_dict: Optional[Dict[str, Any]] = None, month12_dict: Optional[Dict[str, Any]] = None) -> Tuple[int, int]:
-        """Update or create UserArtist stats for a specific user
-
-        Args:
-            session: Database session
-            user_id: User ID
-            artist: Artist object
-            overall_dict: Pre-fetched overall artist data (optional, from Last.fm)
-            month12_dict: Pre-fetched 12-month artist data (optional, from Last.fm)
-
-        Returns:
-            Tuple of (overall_playcount, playcount_12month)
-        """
-        # Return zeros if Last.fm not configured
+    def get_library(self) -> Optional[LastfmLibrary]:
+        """The user's whole Last.fm library, fetched once per run; None if not configured."""
         if not self.has_lastfm():
-            logger.warning(f"Skipping playcount update for {artist.name} (Last.fm not configured)")
-            return 0, 0
+            return None
+        if self._library is None:
+            self._library = self.lastfm_service.fetch_all_user_artists(self.lastfm_user)
+        return self._library
 
-        # Lookup playcounts
-        playcount, playcount12month, mbid = self.lastfm_service.lookup_artist_playcounts(
-            artist.name,
-            artist.mbid,
-            overall_dict or {},
-            month12_dict or {}
-        )
+    def fetch_artist_image(self, artist: Artist) -> LookupResult:
+        """fanart.tv image for the artist's MBID (FOUND value: (url, type))."""
+        if not artist.mbid or not self.has_fanart():
+            return not_found('no MBID or fanart.tv not configured')
+        return self.fanart_service.lookup_image(artist.mbid)
 
-        # Update MBID if discovered during lookup
-        if mbid and not artist.mbid:
-            artist.mbid = mbid
-            artist.updatedAt = int(datetime.now(timezone.utc).timestamp())
+    def update_user_artist_stats(self, session: Session, user_id: int, artist: Artist,
+                                 library: Optional[LastfmLibrary]) -> Optional[Tuple[int, int]]:
+        """Write the user's playcounts (and ``recent``) for an artist they follow.
 
-        # Update or create UserArtist
-        user_artist = session.query(UserArtist).filter_by(
-            userId=user_id,
-            artistId=artist.id
-        ).first()
-
-        if user_artist:
-            # Update existing
-            user_artist.playcount = playcount
-            user_artist.playcount12month = playcount12month
-            user_artist.updatedAt = int(datetime.now(timezone.utc).timestamp())
-        else:
-            # Create new
-            user_artist = UserArtist(
-                userId=user_id,
-                artistId=artist.id,
-                playcount=playcount,
-                playcount12month=playcount12month,
-                recent=False  # Will be updated by parser
-            )
-            session.add(user_artist)
-
-        return playcount, playcount12month
-    
-    def bulk_repair_mbids(self, session: Session, artists: List[Artist]) -> int:
-        """Bulk repair MBIDs for multiple artists
-
-        Strategy:
-            1. Try MusicBrainz bulk fetch first (always available)
-            2. Fall back to Last.fm bulk fetch if configured
-
-        Args:
-            session: Database session
-            artists: List of Artist objects without MBIDs
-
-        Returns:
-            Number of MBIDs repaired
+        Only from a complete library: then an artist absent from it really has
+        0 plays. Updates an existing follow only and never creates one, so a
+        follow removed while the job runs stays removed. Returns the playcounts
+        written, or None if nothing was written.
         """
-        if not artists:
-            return 0
+        if library is None or not library.complete:
+            return None
 
-        repaired_count = 0
+        playcount, playcount12month, mbid = self.lastfm_service.lookup_artist_playcounts(
+            artist.name, artist.mbid, library.overall, library.month12
+        )
+        if mbid and not artist.mbid:
+            set_artist_mbid(session, artist, mbid, SOURCE_LASTFM)
 
-        # Try MusicBrainz bulk fetch first
-        try:
-            mb_service = self._get_musicbrainz_service()
-            artist_names = [a.name for a in artists if not a.mbid]
+        updated = session.execute(
+            update(UserArtist)
+            .where(UserArtist.userId == user_id, UserArtist.artistId == artist.id)
+            .values(playcount=playcount, playcount12month=playcount12month,
+                    recent=playcount12month > 0,
+                    updatedAt=int(datetime.now(timezone.utc).timestamp()))
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        return (playcount, playcount12month) if updated else None
 
-            if artist_names:
-                logger.info(f"Fetching {len(artist_names)} MBIDs from MusicBrainz...")
-                mb_results = mb_service.bulk_fetch_mbids(artist_names)
+    def lookup_mbids_on_musicbrainz(self, artists: List[Artist], guard: ProviderGuard,
+                                    report: MbidRepairReport, session: Session) -> None:
+        """MusicBrainz lookups for artists without an MBID, into ``report``.
+        Commits each MBID it sets."""
+        mb_service = self._get_musicbrainz_service()
+        todo = [a for a in artists if not a.mbid]
+        if todo:
+            logger.info(f"Looking up {len(todo)} MBIDs on MusicBrainz...")
+        for idx, artist in enumerate(todo, 1):
+            if guard.blocked():
+                guard.skip()
+                report.failed_ids.add(artist.id)
+                continue
+            result = mb_service.lookup_artist(artist.name)
+            guard.record(result)
+            if result.found:
+                if set_artist_mbid(session, artist, result.value['id'], SOURCE_MUSICBRAINZ):
+                    # Commit now: the conditional UPDATE locks the row, and this
+                    # loop runs for minutes at MusicBrainz's 1 request/second.
+                    session.commit()
+                    report.repaired += 1
+                    logger.info(f"Found MBID for {artist.name} via MusicBrainz: {artist.mbid}")
+            elif result.not_found:
+                report.mb_not_found.append(artist)
+                logger.debug(f"MusicBrainz has no {artist.name}: {result.detail}")
+            else:
+                report.failed_ids.add(artist.id)
+                logger.warning(f"MusicBrainz lookup failed for {artist.name}: {result.detail}")
+            if idx % 25 == 0:
+                logger.info(f"MusicBrainz: {idx}/{len(todo)} looked up")
 
-                for artist in artists:
-                    if artist.mbid:
-                        continue
+    def fill_mbids_from_lastfm(self, artists: List[Artist], report: MbidRepairReport,
+                               session: Session) -> bool:
+        """MBIDs Last.fm reports for the user's own artists, for any artist still
+        without one (whatever the MusicBrainz cache says). False if the user's
+        library could not be fetched: those artists wait for a later run."""
+        if not self.has_lastfm():
+            return True
+        todo = [a for a in artists if not a.mbid]
+        if not todo:
+            return True
+        library = self.get_library()
+        if not library.ok:
+            logger.warning(f"Last.fm MBIDs unavailable ({library.detail}); "
+                           f"{len(todo)} artist(s) wait for a later run")
+            report.failed_ids.update(a.id for a in todo)
+            report.lastfm_failed = True
+            return False
+        for artist in todo:
+            _, _, mbid = self.lastfm_service.lookup_artist_playcounts(
+                artist.name, None, library.overall, library.month12)
+            if mbid and set_artist_mbid(session, artist, mbid, SOURCE_LASTFM):
+                report.repaired += 1
+                report.failed_ids.discard(artist.id)  # resolved after all
+                logger.info(f"Found MBID for {artist.name} via Last.fm: {mbid}")
+        return True
 
-                    mbid = mb_results.get(artist.name)
-                    if mbid:
-                        artist.mbid = mbid
-                        artist.updatedAt = int(datetime.now(timezone.utc).timestamp())
-                        repaired_count += 1
-
-        except Exception as e:
-            logger.error(f"MusicBrainz bulk fetch failed: {e}")
-
-        # Fall back to Last.fm for artists still missing MBIDs
-        if self.has_lastfm():
-            artists_still_missing = [a for a in artists if not a.mbid]
-
-            if artists_still_missing:
-                logger.info(f"Fetching remaining {len(artists_still_missing)} MBIDs from Last.fm...")
-                overall_dict, month12_dict = self.lastfm_service.fetch_all_user_artists(self.lastfm_user)
-
-                for artist in artists_still_missing:
-                    _, _, mbid = self.lastfm_service.lookup_artist_playcounts(
-                        artist.name,
-                        None,
-                        overall_dict,
-                        month12_dict
-                    )
-
-                    if mbid:
-                        artist.mbid = mbid
-                        artist.updatedAt = int(datetime.now(timezone.utc).timestamp())
-                        repaired_count += 1
-
-        return repaired_count
+    def bulk_repair_mbids(self, session: Session, artists: List[Artist],
+                          guard: Optional[ProviderGuard] = None) -> MbidRepairReport:
+        """MusicBrainz for ``artists``, then the user's Last.fm library."""
+        report = MbidRepairReport()
+        guard = guard or ProviderGuard('musicbrainz', label='MusicBrainz')
+        self.lookup_mbids_on_musicbrainz(artists, guard, report, session)
+        self.fill_mbids_from_lastfm(artists, report, session)
+        return report
 
 
 # =============================================================================
@@ -318,7 +249,8 @@ def fetch_artist_metadata(
         batch_size: Number of artists to process before committing (default: 5)
 
     Returns:
-        0 on success, 1 on error
+        0 on success, 1 on error, EXIT_PARTIAL (2) if a provider failed for
+        some artists (nothing was stored for them; a later run retries)
 
     Example:
         >>> from services.metadata_service import fetch_artist_metadata
@@ -406,15 +338,19 @@ def fetch_artist_metadata(
         # =====================================================================
         # Phase 1: MBID Auto-Repair
         # =====================================================================
+        mb_guard = ProviderGuard('musicbrainz', session, label='MusicBrainz')
+        fanart_guard = ProviderGuard('fanart', session, label='fanart.tv')
+        lastfm_failed = False
         artists_missing_mbid = [a for a in all_artists if not a.mbid]
 
         if artists_missing_mbid:
             logger.info(f"Repairing MBIDs for {len(artists_missing_mbid)} artists...")
-            mbid_repair_count = metadata_service.bulk_repair_mbids(session, artists_missing_mbid)
+            report = metadata_service.bulk_repair_mbids(session, artists_missing_mbid, guard=mb_guard)
+            lastfm_failed = report.lastfm_failed
 
             try:
                 session.commit()
-                logger.info(f"✓ Repaired {mbid_repair_count}/{len(artists_missing_mbid)} MBIDs")
+                logger.info(f"✓ Repaired {report.repaired}/{len(artists_missing_mbid)} MBIDs")
             except Exception as e:
                 session.rollback()
                 logger.error(f"Commit failed: {e}")
@@ -435,16 +371,24 @@ def fetch_artist_metadata(
                 images_found = 0
 
                 for idx, artist in enumerate(artists_needing_images, 1):
+                    if fanart_guard.blocked():
+                        fanart_guard.skip(len(artists_needing_images) - idx + 1)
+                        break
                     logger.info(f"[{idx}/{len(artists_needing_images)}] {artist.name}")
 
-                    image_url, image_type = metadata_service.fetch_artist_image(artist)
+                    queried_mbid = artist.mbid
+                    result = metadata_service.fetch_artist_image(artist)
+                    fanart_guard.record(result)
 
-                    if image_url:
-                        artist.imageUrl = image_url
-                        images_found += 1
+                    if result.found:
+                        image_url, image_type = result.value
+                        if store_image(session, artist.id, queried_mbid, image_url):
+                            images_found += 1
                         logger.info(f"Found {image_type}: {image_url[:60]}...")
+                    elif result.not_found:
+                        logger.info("✗ No image on fanart.tv")
                     else:
-                        logger.warning("✗ No image found")
+                        logger.warning(f"✗ fanart.tv lookup failed: {result.detail}")
 
                     # Commit after each artist to prevent data loss on errors
                     try:
@@ -460,6 +404,10 @@ def fetch_artist_metadata(
 
                 logger.info(f"✓ Found {images_found}/{len(artists_needing_images)} images")
 
+        mb_guard.log_summary()
+        fanart_guard.log_summary()
+        if mb_guard.had_problems or fanart_guard.had_problems or lastfm_failed:
+            return EXIT_PARTIAL
         return 0
 
     except Exception as e:

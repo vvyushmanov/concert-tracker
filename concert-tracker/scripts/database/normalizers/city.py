@@ -21,6 +21,9 @@ from database.models import CityMapping, CityNormalized
 from database.normalizers.country import get_or_create_country
 from services.city_text_normalizer import CityTextNormalizer
 from services.http_client import HTTPClient
+from services.provider_result import (
+    LookupResult, Outcome, call_with_retries, found, not_found, retryable,
+)
 from utils import get_logger
 from utils.geo_distance import haversine_distance
 
@@ -28,6 +31,47 @@ if TYPE_CHECKING:
     from services.proxy import ProxyManager
 
 logger = get_logger(__name__)
+
+
+def _place_metadata(result: Dict) -> Dict:
+    """lat/lon and clustering hints of one Nominatim place; ValueError if malformed."""
+    if not isinstance(result, dict) or 'lat' not in result or 'lon' not in result:
+        raise ValueError('place without lat/lon')
+    lat, lon = float(result['lat']), float(result['lon'])
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError(f'coordinates out of range: {lat}, {lon}')
+    # `.get(k) or {}`: Nominatim sometimes sends "address": null.
+    address = result.get('address') or {}
+    extratags = result.get('extratags') or {}
+    try:
+        population = int(extratags.get('population', '0'))
+    except (ValueError, TypeError):
+        population = 0
+    try:
+        importance = float(result.get('importance', 0) or 0)
+    except (ValueError, TypeError):
+        importance = 0.0
+    return {
+        'lat': lat,
+        'lon': lon,
+        'municipality': address.get('municipality') or address.get('city'),
+        'population': population,
+        'importance': importance,
+    }
+
+
+# One Nominatim breaker per process and database: get_or_create_city_mapping()
+# makes a new CityNormalizer for every unmapped city, and a guard per instance
+# would never see three failures in a row.
+_INLINE_GUARDS: Dict[object, 'ProviderGuard'] = {}
+
+
+def _inline_nominatim_guard(db: Optional[Session]) -> 'ProviderGuard':
+    from services.provider_guard import ProviderGuard
+    key = id(db.get_bind()) if db is not None else None
+    if key not in _INLINE_GUARDS:
+        _INLINE_GUARDS[key] = ProviderGuard('nominatim', db, label='Nominatim')
+    return _INLINE_GUARDS[key]
 
 
 class CityNormalizer:
@@ -81,6 +125,7 @@ class CityNormalizer:
         # / no response), distinct from a clean "no match". Lets a batch caller (the
         # coordinate backfill) detect a block and stop early instead of hammering.
         self._last_was_rate_limited = False
+        self._nominatim_guard = None  # created on the first inline geocode
         self._geocode_cache = {}  # In-memory cache for current session
         self.verbose = verbose
 
@@ -275,143 +320,76 @@ class CityNormalizer:
         return normalized_text
     
     def _geocode_city(self, city: str, country: str) -> Optional[Dict]:
-        """Get coordinates and metadata for a city using Nominatim API.
+        """Coordinates and metadata for a city, or None (see geocode_result()).
 
-        Args:
-            city: City name
-            country: Country name
-
-        Returns:
-            Dict with lat, lon, municipality, population, importance or None if not found
+        Sets self._last_was_rate_limited when the call failed for a transient
+        reason (429, 5xx, timeout, malformed reply), as opposed to a real "no match".
         """
-        # Retry logic with exponential backoff
-        max_retries = 3
-        retry_delay = 2  # seconds
-        self._last_was_rate_limited = False  # reset; set below if this call is throttled
+        # The inline path (a scan making new city mappings) honours the shared
+        # Nominatim cooldown like the backfill does; a skipped city keeps no
+        # coordinates and the backfill fills it later.
+        if self._nominatim_guard is None:
+            self._nominatim_guard = _inline_nominatim_guard(self.db)
+        if self._nominatim_guard.blocked():
+            self._nominatim_guard.skip()
+            self._last_was_rate_limited = True
+            return None
+        result = self.geocode_result(city, country)
+        self._nominatim_guard.record(result)
+        self._last_was_rate_limited = result.outcome is Outcome.RETRYABLE
+        return result.value if result.found else None
 
-        for attempt in range(max_retries):
-            # Rate limiting (apply to all attempts including retries)
+    def geocode_result(self, city: str, country: str) -> LookupResult:
+        """Look a city up on Nominatim.
+
+        FOUND: value = dict with lat, lon, municipality, population, importance.
+        NOT_FOUND: Nominatim answered with no match — the only result that may
+        be stored as "no coordinates". RETRYABLE: 429, 5xx, timeout, connection
+        error, or a reply that isn't a list of places with numeric lat/lon.
+        """
+        url = 'https://nominatim.openstreetmap.org/search'
+        params = {
+            'q': f'{city}, {country}',
+            'format': 'json',
+            'limit': 1,
+            'addressdetails': 1,
+            'extratags': 1
+        }
+        headers = {'User-Agent': self.NOMINATIM_USER_AGENT}
+
+        def attempt() -> LookupResult:
+            # Rate limiting (every attempt, retries included)
             elapsed = time.time() - self.last_geocode_time
             if elapsed < self.RATE_LIMIT:
-                logger.debug(f"Rate limiting: waiting {self.RATE_LIMIT - elapsed:.2f}s")
                 time.sleep(self.RATE_LIMIT - elapsed)
-
+            logger.debug(f"Querying Nominatim: '{city}, {country}'")
+            response = self.http_client.get(url, max_retries=1, headers=headers, params=params)
+            self.last_geocode_time = time.time()
+            if response is None:
+                return self.http_client.last_failure or retryable('no response')
             try:
-                url = 'https://nominatim.openstreetmap.org/search'
-                params = {
-                    'q': f'{city}, {country}',
-                    'format': 'json',
-                    'limit': 1,
-                    'addressdetails': 1,
-                    'extratags': 1
-                }
-                headers = {
-                    'User-Agent': self.NOMINATIM_USER_AGENT
-                }
+                data = response.json()
+                if not isinstance(data, list):
+                    raise ValueError('not a list')
+                if not data:
+                    return not_found('no match')
+                return found(_place_metadata(data[0]))
+            except (ValueError, TypeError, KeyError, AttributeError) as e:
+                return retryable(f'malformed reply: {e}', status=response.status_code)
 
-                if attempt == 0:
-                    logger.debug(f"Querying Nominatim: '{city}, {country}'")
-                else:
-                    logger.warning(f"Retry attempt {attempt + 1}/{max_retries}...")
+        def on_retry(result, nxt, total, wait):
+            logger.warning(f"Geocoding '{city}, {country}': {result.detail} - retrying in {wait:.0f}s ({nxt}/{total})")
 
-                # Use HTTPClient with custom headers (includes proxy support)
-                response = self.http_client.get(
-                    url,
-                    max_retries=1,  # We handle retries in this method
-                    headers=headers,
-                    params=params
-                )
-                self.last_geocode_time = time.time()
+        result = call_with_retries(attempt, attempts=3, backoff=2.0, on_retry=on_retry)
+        if result.found:
+            meta = result.value
+            logger.debug(f"Found coordinates: {meta['lat']}, {meta['lon']}")
+        elif result.not_found:
+            logger.info(f"Nominatim has no match for '{city}, {country}' — no coordinates (will stay null)")
+        else:
+            logger.warning(f"Geocoding '{city}, {country}' failed: {result.detail} — coordinates stay null, retried later")
+        return result
 
-                if response and response.status_code == 200:
-                    data = response.json()
-                    if data:
-                        result = data[0] or {}
-                        if 'lat' not in result or 'lon' not in result:
-                            logger.info(f"Nominatim result for '{city}, {country}' has no lat/lon — no coordinates (will stay null)")
-                            return None  # malformed entry, not retryable
-                        lat, lon = float(result['lat']), float(result['lon'])
-
-                        # Extract metadata for smart clustering. NOTE: `.get(k, {})`
-                        # only defaults when the key is MISSING — Nominatim sometimes
-                        # returns "address": null / "extratags": null, so use `or {}`
-                        # to also coerce an explicit null (else `None.get(...)` throws).
-                        address = result.get('address') or {}
-                        extratags = result.get('extratags') or {}
-
-                        municipality = address.get('municipality') or address.get('city')
-                        population = extratags.get('population', '0')
-                        try:
-                            population = int(population)
-                        except (ValueError, TypeError):
-                            population = 0
-
-                        importance = float(result.get('importance', 0))
-
-                        metadata = {
-                            'lat': lat,
-                            'lon': lon,
-                            'municipality': municipality,
-                            'population': population,
-                            'importance': importance
-                        }
-
-                        logger.debug(f"Found coordinates: {lat}, {lon}")
-                        logger.debug(f"Display name: {result.get('display_name', 'N/A')}")
-                        if municipality and municipality != city:
-                            logger.debug(f"Municipality: {municipality}")
-                        if population > 0:
-                            logger.debug(f"Population: {population:,}")
-                        logger.debug(f"Importance: {importance:.3f}")
-
-                        return metadata
-                    else:
-                        logger.info(f"Nominatim has no match for '{city}, {country}' — no coordinates (will stay null)")
-                        return None  # No results, don't retry
-                elif response:
-                    # 429/5xx are transient (rate limit / server). Say so explicitly,
-                    # name the city, and note this is non-fatal (coords stay null).
-                    kind = 'rate-limited (429)' if response.status_code == 429 else f'HTTP {response.status_code}'
-                    if response.status_code == 429:
-                        self._last_was_rate_limited = True
-                    if response.status_code >= 500 or response.status_code == 429:
-                        if attempt < max_retries - 1:
-                            wait_time = retry_delay * (2 ** attempt)  # Exponential backoff
-                            logger.warning(f"Geocoding '{city}, {country}' {kind} — retrying in {wait_time}s ({attempt + 2}/{max_retries})")
-                            time.sleep(wait_time)
-                            continue
-                        logger.warning(f"Geocoding '{city}, {country}' {kind} after {max_retries} attempt(s) — leaving coordinates null")
-                    else:
-                        logger.warning(f"Geocoding '{city}, {country}' returned {kind} — leaving coordinates null")
-                    return None
-                else:
-                    # HTTPClient returned None (its own retries exhausted). In
-                    # practice this is how a 429 surfaces here — the client swallows
-                    # the status and returns None — so treat it as rate-limited.
-                    self._last_was_rate_limited = True
-                    if attempt < max_retries - 1:
-                        wait_time = retry_delay * (2 ** attempt)
-                        logger.warning(f"Geocoding '{city}, {country}' failed (no response) — retrying in {wait_time}s ({attempt + 2}/{max_retries})")
-                        time.sleep(wait_time)
-                        continue
-                    logger.warning(f"Geocoding '{city}, {country}' failed (no response) after {max_retries} attempt(s) — leaving coordinates null")
-                    return None
-
-            except Exception as e:
-                logger.warning(f"Geocoding '{city}, {country}' errored on attempt {attempt + 1}/{max_retries}: {e}")
-
-                # Retry on exceptions (timeouts, connection errors)
-                if attempt < max_retries - 1:
-                    wait_time = retry_delay * (2 ** attempt)  # Exponential backoff
-                    logger.warning(f"Retrying in {wait_time}s...")
-                    time.sleep(wait_time)
-                    continue
-
-                logger.error(f"Geocoding failed for {city}, {country} after {max_retries} attempts: {e}")
-                return None
-
-        return None  # All retries failed
-    
     def _find_exact_location_match(self, lat: float, lon: float, country: str, threshold_km: float = 1.0) -> Optional[str]:
         """Find if there's an existing city at the exact same location (within threshold)
         

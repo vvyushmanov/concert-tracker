@@ -43,6 +43,7 @@ from sqlalchemy.orm import sessionmaker
 from database.config import get_engine
 from database.models import CityMapping
 from database.normalizers.city import CityNormalizer
+from services.provider_guard import ProviderGuard
 from utils import get_logger, setup_logging
 
 logger = get_logger(__name__)
@@ -51,6 +52,7 @@ load_dotenv()
 LOCK_PATH = os.path.join(tempfile.gettempdir(), 'concert-tracker-coord-backfill.lock')
 LOCK_STALE_SECONDS = 1800  # a lock older than this is presumed orphaned (crash) and reclaimed
 EXIT_MORE_REMAIN = 10  # exit code telling the caller "I hit --limit; run me again to drain the rest"
+EXIT_PARTIAL = 2       # Nominatim failed for some cities (not stamped; a later pass retries them)
 
 # How long to wait before re-geocoding a city Nominatim returned NO match for.
 # Without this, every backfill pass re-queries the same unresolvable cities forever
@@ -104,14 +106,14 @@ def release_lock(fd: Optional[int]) -> None:
         pass
 
 
-def main() -> int:
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Backfill coordinates for offline city mappings.")
     parser.add_argument('--limit', type=int, default=300,
                         help="Max cities to geocode this run (default 300; ~1.1s each).")
     parser.add_argument('--db-path', default=None,
                         help="SQLite DB path. Omit to use DATABASE_URL (MySQL).")
     parser.add_argument('--debug', action='store_true', help="Verbose logging.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     setup_logging(verbose=args.debug)
 
@@ -149,9 +151,13 @@ def main() -> int:
         filled = 0
         missed = 0
         examined = 0
-        rl_strikes = 0  # consecutive rate-limited misses → trip the circuit breaker
-        circuit_broke = False
+        guard = ProviderGuard('nominatim', session, label='Nominatim')
         for mapping in pending:
+            if guard.blocked():
+                # Down, rate-limiting us, or in cooldown: stop, nothing stamped.
+                # The rest resumes on a later pass once the cooldown is over.
+                guard.skip(len(pending) - examined)
+                break
             examined += 1
             cn = mapping.city_normalized
             normalized_city = cn.normalizedCity if cn else None
@@ -171,9 +177,10 @@ def main() -> int:
                     session.rollback()
                 continue
 
-            metadata = normalizer._geocode_city(normalized_city, country_name)
-            if metadata:
-                rl_strikes = 0
+            result = normalizer.geocode_result(normalized_city, country_name)
+            guard.record(result)
+            if result.found:
+                metadata = result.value
                 mapping.latitude = metadata['lat']
                 mapping.longitude = metadata['lon']
                 mapping.source = 'geocoded'
@@ -186,43 +193,32 @@ def main() -> int:
                     session.rollback()
                     missed += 1
                     logger.error(f"Failed to save coordinates for '{normalized_city}, {country_name}': {e}")
+            elif result.not_found:
+                missed += 1
+                # A real "no match": stamp so we don't re-geocode this city every
+                # pass; retried only after COORDS_RECHECK_SECONDS.
+                mapping.coordsCheckedAt = int(time.time())
+                try:
+                    session.commit()
+                except Exception:
+                    session.rollback()
             else:
-                missed += 1  # _geocode_city already logged a descriptive, named reason
-                # Circuit breaker: if we're being actively rate-limited, stop now
-                # rather than grind through the rest. Hammering a server that's
-                # already throttling us only prolongs the block; the remainder
-                # resumes on the next pass once the limit clears. (Clean "no match"
-                # misses don't set this flag, so they never trip the breaker.)
-                if normalizer._last_was_rate_limited:
-                    # Transient — do NOT stamp; this city stays immediately retryable.
-                    rl_strikes += 1
-                    if rl_strikes >= 3:
-                        logger.warning(
-                            "Nominatim is rate-limiting us — backing off and stopping this pass. "
-                            "The rest will resume automatically on the next backfill."
-                        )
-                        circuit_broke = True
-                        break
-                else:
-                    rl_strikes = 0
-                    # Clean "no match" — stamp so we don't re-geocode this city every
-                    # pass; retried only after COORDS_RECHECK_SECONDS.
-                    mapping.coordsCheckedAt = int(time.time())
-                    try:
-                        session.commit()
-                    except Exception:
-                        session.rollback()
+                missed += 1  # failed lookup: not stamped, immediately retryable
 
         logger.info(
             f"Backfill done: {filled} filled, {missed} still missing (retried next pass), "
             f"of {examined} examined."
         )
 
-        # Best-effort "fill ALL": if we stopped only because we hit --limit (not a
-        # rate-limit block) and rows still need coordinates, signal the caller to run
-        # another pass so the whole backlog drains over bounded, resumable chunks.
-        # Exit 0 on a rate-limit block — don't hot-loop; the next scheduled pass picks up.
-        if not circuit_broke and examined >= args.limit:
+        # A failed lookup (or a skipped one) is EXIT_PARTIAL, never "more remain":
+        # the caller must not hot-loop against a provider that is failing.
+        guard.log_summary()
+        if guard.had_problems:
+            return EXIT_PARTIAL
+        # Best-effort "fill ALL": if we stopped only because we hit --limit and rows
+        # still need coordinates, signal the caller to run another pass so the
+        # whole backlog drains over bounded, resumable chunks.
+        if examined >= args.limit:
             remaining = session.query(CityMapping).filter(pending_coords_filter(now)).count()
             if remaining > 0:
                 logger.info(f"{remaining} city mapping(s) still need coordinates — requesting another pass.")

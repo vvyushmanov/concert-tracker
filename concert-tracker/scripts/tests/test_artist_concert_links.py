@@ -165,7 +165,7 @@ class TestArtistConcertLinks:
             artist_playcounts={'Test Artist A': 100},
             artist_playcounts_12month={'Test Artist A': 50},
             recent_artists={'Test Artist A'},
-            artist_mbids={'Test Artist A': 'test-mbid-a'}
+            artist_mbids={'Test Artist A': '0000000a-0000-4000-8000-00000000000a'}
         )
         writer.session.close()
         self.refresh_session()
@@ -178,7 +178,7 @@ class TestArtistConcertLinks:
             # Verify Artist created
             artist_a = self.session.query(Artist).filter_by(name='Test Artist A').first()
             self.assert_true(artist_a is not None, "Artist A created")
-            self.assert_equal(artist_a.mbid, 'test-mbid-a', "Artist A has correct MBID")
+            self.assert_equal(artist_a.mbid, '0000000a-0000-4000-8000-00000000000a', "Artist A has correct MBID")
             
             # Verify ArtistConcert link
             links = self.session.query(ArtistConcert).filter_by(concertId=concert.id).all()
@@ -234,7 +234,7 @@ class TestArtistConcertLinks:
             [concert_data],
             artist_playcounts={'Test Artist A': 100, 'Test Artist B': 200, 'Test Artist C': 50},
             artist_playcounts_12month={'Test Artist A': 50, 'Test Artist B': 100, 'Test Artist C': 25},
-            artist_mbids={'Test Artist A': 'test-mbid-a', 'Test Artist B': 'test-mbid-b', 'Test Artist C': 'test-mbid-c'}
+            artist_mbids={'Test Artist A': '0000000a-0000-4000-8000-00000000000a', 'Test Artist B': '0000000b-0000-4000-8000-00000000000b', 'Test Artist C': '0000000c-0000-4000-8000-00000000000c'}
         )
         writer.session.close()
         self.refresh_session()
@@ -310,7 +310,7 @@ class TestArtistConcertLinks:
             [concert_data],
             artist_playcounts={'Test Artist A': 150, 'Test Artist B': 250, 'Test Artist C': 75},
             artist_playcounts_12month={'Test Artist A': 75, 'Test Artist B': 125, 'Test Artist C': 35},
-            artist_mbids={'Test Artist A': 'test-mbid-a', 'Test Artist B': 'test-mbid-b', 'Test Artist C': 'test-mbid-c'}
+            artist_mbids={'Test Artist A': '0000000a-0000-4000-8000-00000000000a', 'Test Artist B': '0000000b-0000-4000-8000-00000000000b', 'Test Artist C': '0000000c-0000-4000-8000-00000000000c'}
         )
         writer.session.close()
         self.refresh_session()
@@ -362,7 +362,7 @@ class TestArtistConcertLinks:
             [concert_data],
             artist_playcounts={'Test Artist C': 300},
             artist_playcounts_12month={'Test Artist C': 150},
-            artist_mbids={'Test Artist C': 'test-mbid-c'}
+            artist_mbids={'Test Artist C': '0000000c-0000-4000-8000-00000000000c'}
         )
         writer.session.close()
         self.refresh_session()
@@ -439,7 +439,7 @@ class TestArtistConcertLinks:
             [concert_data],
             artist_playcounts={'Test Artist A': 100, 'Test Artist B': 200},
             artist_playcounts_12month={'Test Artist A': 50, 'Test Artist B': 100},
-            artist_mbids={'Test Artist A': 'test-mbid-a', 'Test Artist B': 'test-mbid-b'}
+            artist_mbids={'Test Artist A': '0000000a-0000-4000-8000-00000000000a', 'Test Artist B': '0000000b-0000-4000-8000-00000000000b'}
         )
         writer1.session.close()
         self.refresh_session()
@@ -458,7 +458,7 @@ class TestArtistConcertLinks:
             [concert_data],
             artist_playcounts={'Test Artist D': 500},
             artist_playcounts_12month={'Test Artist D': 250},
-            artist_mbids={'Test Artist D': 'test-mbid-d'}
+            artist_mbids={'Test Artist D': '0000000d-0000-4000-8000-00000000000d'}
         )
         writer2.session.close()
         self.refresh_session()
@@ -520,7 +520,7 @@ class TestArtistConcertLinks:
             [concert_data],
             artist_playcounts={'Test Artist A': 100, 'Test Artist B': 200},
             artist_playcounts_12month={'Test Artist A': 50, 'Test Artist B': 100},
-            artist_mbids={'Test Artist A': 'test-mbid-a', 'Test Artist B': 'test-mbid-b'}
+            artist_mbids={'Test Artist A': '0000000a-0000-4000-8000-00000000000a', 'Test Artist B': '0000000b-0000-4000-8000-00000000000b'}
         )
         writer1.session.close()
         self.refresh_session()
@@ -555,9 +555,9 @@ class TestArtistConcertLinks:
             },
             recent_artists={'Test Artist E'},  # E is recent
             artist_mbids={
-                'Test Artist A': 'test-mbid-a', 
-                'Test Artist B': 'test-mbid-b',
-                'Test Artist E': 'test-mbid-e'
+                'Test Artist A': '0000000a-0000-4000-8000-00000000000a', 
+                'Test Artist B': '0000000b-0000-4000-8000-00000000000b',
+                'Test Artist E': '0000000e-0000-4000-8000-00000000000e'
             }
         )
         writer2.session.close()
@@ -569,7 +569,7 @@ class TestArtistConcertLinks:
         # Verify Artist E was created
         artist_e = self.session.query(Artist).filter_by(name='Test Artist E').first()
         self.assert_true(artist_e is not None, "Artist E created on re-scan")
-        self.assert_equal(artist_e.mbid, 'test-mbid-e', "Artist E has correct MBID")
+        self.assert_equal(artist_e.mbid, '0000000e-0000-4000-8000-00000000000e', "Artist E has correct MBID")
         
         # Verify Artist E link added
         final_links = self.session.query(ArtistConcert).filter_by(concertId=concert.id).all()
@@ -636,7 +636,7 @@ class TestArtistConcertLinks:
             [concert_data],
             artist_playcounts={'Test Artist D': 500},
             artist_playcounts_12month={'Test Artist D': 250},
-            artist_mbids={'Test Artist D': 'test-mbid-d'}
+            artist_mbids={'Test Artist D': '0000000d-0000-4000-8000-00000000000d'}
         )
         writer.session.close()
         self.refresh_session()
