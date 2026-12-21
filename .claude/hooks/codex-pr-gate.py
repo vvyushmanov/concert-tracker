@@ -12,8 +12,12 @@ remote-tracking refs, which can be stale. The PR is allowed only if
   <git-common-dir>/codex-reviews/<head sha>_<merge-base sha>.md
 exists. tools/codex-review.sh writes that file after a successful review.
 
-Anything the gate can't pin down (unparseable quoting, a branch name built from $VARs,
-a fork head, --repo, origin unreachable) is blocked, not waved through.
+Anything the gate can't pin down (unparseable quoting, a branch name or a flag built by
+the shell, a fork head, --repo/GH_REPO, origin unreachable) is blocked, not waved through.
+
+Scope: a guardrail against skipping the review, not a sandbox. It reads the command
+statically, so a command that switches branches before an implicit-head `gh pr create`,
+a gh alias, or a script that runs gh can get past it. Pass --head to be exact.
 Standard library only, so it runs on any python3.
 """
 from __future__ import annotations
@@ -50,7 +54,8 @@ class ParseError(Exception):
 @dataclass
 class Word:
     text: str = ""
-    dynamic: bool = False  # contains $-expansion, command substitution or an unquoted glob
+    dynamic: bool = False  # contains $-expansion, command substitution or a glob
+    split: bool = False    # ...outside double quotes, so the shell may split it into several words
     started: bool = False
 
 
@@ -58,6 +63,7 @@ class Word:
 class Cmd:
     words: list[str]
     dynamic: list[bool]
+    split: list[bool]
     subs: list[list] = field(default_factory=list)  # token lists of nested $(...) / `...`
 
 
@@ -175,13 +181,14 @@ class Lexer:
         self.i = end + 1
         return body
 
-    def _dollar(self, w: Word):
+    def _dollar(self, w: Word) -> bool:
         """At a `$`: append the expansion's source text to the word and mark it dynamic."""
         s = self.s
         if s.startswith("$((", self.i) or s.startswith("$(", self.i):
             self.i += 2
             w.text += "$(" + self._sub(")") + ")"
             w.dynamic = True
+            return True
         elif s.startswith("${", self.i):
             end = s.find("}", self.i)
             if end < 0:
@@ -189,15 +196,17 @@ class Lexer:
             w.text += s[self.i:end + 1]
             w.dynamic = True
             self.i = end + 1
+            return True
         else:
             m = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])").match(s, self.i)
             if m:
                 w.text += m.group(0)
                 w.dynamic = True
                 self.i = m.end()
-            else:
-                w.text += "$"
-                self.i += 1
+                return True
+            w.text += "$"
+            self.i += 1
+            return False
 
     def _word(self) -> Word:
         s = self.s
@@ -248,14 +257,14 @@ class Lexer:
                         w.text += d
                         self.i += 1
             elif c == "$":
-                self._dollar(w)
+                w.split |= self._dollar(w)
             elif c == "`":
                 self.i += 1
                 w.text += "`" + self._sub("`") + "`"
-                w.dynamic = True
+                w.dynamic = w.split = True
             else:
                 if c in "*?[":
-                    w.dynamic = True
+                    w.dynamic = w.split = True
                 w.text += c
                 self.i += 1
         return w
@@ -263,12 +272,12 @@ class Lexer:
 
 def commands(tokens: list) -> list:
     """Split a token list into ("cmd", Cmd) and ("op", str) items, keeping ( ) for scoping."""
-    out, words, dyn, subs = [], [], [], []
+    out, words, dyn, split, subs = [], [], [], [], []
 
     def flush():
         if words or subs:
-            out.append(("cmd", Cmd(list(words), list(dyn), list(subs))))
-        words.clear(); dyn.clear(); subs.clear()
+            out.append(("cmd", Cmd(list(words), list(dyn), list(split), list(subs))))
+        words.clear(); dyn.clear(); split.clear(); subs.clear()
 
     for t in tokens:
         if t[0] == "op":
@@ -280,6 +289,7 @@ def commands(tokens: list) -> list:
             if w.started:
                 words.append(w.text)
                 dyn.append(w.dynamic)
+                split.append(w.split)
     flush()
     return out
 
@@ -291,21 +301,22 @@ class PrCreate:
     cwd: str | None  # None: a `cd` the gate couldn't follow
     args: list[str]
     dynamic: list[bool]
+    split: list[bool]
     env: dict
 
 
 ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def find_pr_creates(src: str, cwd: str | None, depth: int = 0) -> list[PrCreate]:
+def find_pr_creates(src: str, cwd: str | None, depth: int = 0, env: dict | None = None) -> list[PrCreate]:
     if depth > 5:
         raise ParseError("nested too deeply")
     found: list[PrCreate] = []
-    _walk(commands(Lexer(src).tokens()), cwd, found, depth)
+    _walk(commands(Lexer(src).tokens()), cwd, found, depth, {} if env is None else env)
     return found
 
 
-def _walk(items: list, cwd: str | None, found: list, depth: int):
+def _walk(items: list, cwd: str | None, found: list, depth: int, shell_env: dict):
     stack = []
     for kind, val in items:
         if kind == "op":
@@ -316,37 +327,69 @@ def _walk(items: list, cwd: str | None, found: list, depth: int):
             continue
         cmd: Cmd = val
         for sub in cmd.subs:
-            _walk(commands(sub), cwd, found, depth + 1)
-        words, dyn = cmd.words, cmd.dynamic
+            _walk(commands(sub), cwd, found, depth + 1, shell_env)
+        words, dyn, split = cmd.words, cmd.dynamic, cmd.split
         env = {}
         k = 0
         while k < len(words) and ASSIGN.match(words[k]):
             name, _, value = words[k].partition("=")
             env[name] = value
             k += 1
-        words, dyn = words[k:], dyn[k:]
+        words, dyn, split = words[k:], dyn[k:], split[k:]
         if not words:
+            shell_env.update(env)  # NAME=value on its own: counts for later commands
             continue
         name = os.path.basename(words[0])
         if name in ("cd", "pushd"):
             cwd = _cd(cwd, words[1:], dyn[1:])
             continue
+        if name == "popd":
+            cwd = None
+            continue
+        if name == "export":
+            shell_env.update(w.partition("=")[::2] for w in words[1:] if ASSIGN.match(w))
+            continue
         if name in SHELLS:
             script = _shell_c_arg(words, dyn)
             if script is not None:
-                found.extend(find_pr_creates(script, cwd, depth + 1))
+                found.extend(find_pr_creates(script, cwd, depth + 1, shell_env))
                 continue
         if name == "eval":
             if any(dyn[1:]) and _mentions_pr_create(" ".join(words[1:])):
                 raise ParseError("eval of a computed string that mentions gh pr create")
-            found.extend(find_pr_creates(" ".join(words[1:]), cwd, depth + 1))
+            found.extend(find_pr_creates(" ".join(words[1:]), cwd, depth + 1, shell_env))
             continue
         # Any `gh pr create` in the words counts, also behind wrappers (timeout, env, xargs...).
-        for j in range(len(words) - 2):
-            if os.path.basename(words[j]) == "gh" and words[j + 1] == "pr" and words[j + 2] == "create" \
-                    and not any(dyn[j:j + 3]):
-                found.append(PrCreate(cwd, words[j + 3:], dyn[j + 3:], env))
-                break
+        for j in range(len(words)):
+            if os.path.basename(words[j]) == "gh" and not dyn[j]:
+                idx = _gh_pr_create_args(words, dyn, j)
+                if idx is not None:
+                    found.append(PrCreate(cwd, [words[i] for i in idx], [dyn[i] for i in idx],
+                                          [split[i] for i in idx], {**shell_env, **env}))
+                    break
+
+
+def _gh_pr_create_args(words: list[str], dyn: list[bool], j: int) -> list[int] | None:
+    """If words[j:] is `gh [flags] pr [flags] create|new ...`, the indexes of its arguments
+    (flags given before the subcommand, such as -R, included)."""
+    k, pos, flags = j + 1, [], []
+    while k < len(words) and len(pos) < 2:
+        if dyn[k]:
+            if pos == ["pr"] or {"pr", "create", "new"} & set(words[k + 1:k + 3]):
+                raise ParseError("the gh subcommand is computed by the shell")
+            return None
+        w = words[k]
+        if w.startswith("-") and len(w) > 1:
+            flags.append(k)
+            if w in ("-R", "--repo") and k + 1 < len(words):
+                flags.append(k + 1)
+                k += 1
+        else:
+            pos.append(w)
+        k += 1
+    if pos in (["pr", "create"], ["pr", "new"]):
+        return flags + list(range(k, len(words)))
+    return None
 
 
 def _shell_c_arg(words: list[str], dyn: list[bool]) -> str | None:
@@ -380,41 +423,61 @@ def _cd(cwd: str | None, args: list[str], dyn: list[bool]) -> str | None:
         target = os.path.expandvars(target)
         if "$" in target:
             return None
-    return os.path.normpath(os.path.join(cwd, os.path.expanduser(target)))
+    path = os.path.normpath(os.path.join(cwd, os.path.expanduser(target)))
+    # A cd that fails leaves the shell where it was, and `cd x; gh ...` still runs gh.
+    return path if os.path.isdir(path) else None
 
 
 # --- gh pr create arguments -----------------------------------------------------------
 
-def parse_pr_args(args: list[str], dyn: list[bool]) -> dict[str, tuple[str, bool]]:
-    """{flag name: (value, dynamic)}; the last occurrence wins, as in pflag."""
+def _literal_value_flag(word: str) -> bool:
+    """`--name=<value>` or `-X<value>` whose flag part is written out (only the value is computed)."""
+    if word.startswith("--"):
+        name, eq, _ = word[2:].partition("=")
+        return bool(eq) and name in VALUE_LONG
+    return len(word) > 2 and word[0] == "-" and word[:2] in VALUE_FLAGS
+
+
+def parse_pr_args(args: list[str], dyn: list[bool], split: list[bool]) -> dict[str, tuple[str, bool]]:
+    """{flag name: (value, dynamic)}; the last occurrence wins, as in pflag.
+
+    A word the shell computes may turn into flags (`$opts` -> `--head side`), so one is
+    allowed only as the quoted value of a flag."""
     vals: dict[str, tuple[str, bool]] = {}
+
+    def value_at(k: int, flag: str) -> tuple[str, bool]:
+        if k >= len(args):
+            raise Block(f"{flag} needs a value")
+        if split[k]:
+            raise Block(f"the value of {flag} ({args[k]!r}) has an unquoted expansion that the shell may "
+                        "split into extra arguments; quote it.")
+        return args[k], dyn[k]
+
     k = 0
     while k < len(args):
         a = args[k]
+        if dyn[k] and (split[k] or not _literal_value_flag(a)):
+            raise Block(f"argument {a!r} is computed by the shell and could expand into flags such as "
+                        "--head; write it out, or quote it as the value of a flag.")
         if a == "--":
             break
         if a.startswith("--"):
             name, eq, value = a[2:].partition("=")
             if name in VALUE_LONG:
-                if not eq:
-                    k += 1
-                    if k >= len(args):
-                        raise Block(f"--{name} needs a value")
-                    value, d = args[k], dyn[k]
+                if eq:
+                    vals[name] = (value, dyn[k])
                 else:
-                    d = dyn[k]
-                vals[name] = (value, d)
+                    k += 1
+                    vals[name] = value_at(k, f"--{name}")
         elif a.startswith("-") and len(a) > 1:
             for p in range(1, len(a)):
                 flag = "-" + a[p]
                 if flag in VALUE_FLAGS:
-                    value, d = a[p + 1:], dyn[k]
-                    if not value:
+                    if a[p + 1:]:
+                        vals[VALUE_FLAGS[flag]] = (a[p + 1:], dyn[k])
+                    else:
                         k += 1
-                        if k >= len(args):
-                            raise Block(f"{flag} needs a value")
-                        value, d = args[k], dyn[k]
-                    vals[VALUE_FLAGS[flag]] = (value, d)
+                        vals[VALUE_FLAGS[flag]] = value_at(k, flag)
                     break
         k += 1
     return vals
@@ -447,11 +510,9 @@ def origin_refs(cwd: str, *refs: str) -> dict[str, str]:
 
 def check(pr: PrCreate) -> None:
     if pr.cwd is None:
-        raise Block("gh pr create runs after a `cd` the gate can't follow. "
-                    "Run it from the repository directory, with literal paths.")
-    if not os.path.isdir(pr.cwd):
-        return  # the cd fails, so gh never runs
-    a = parse_pr_args(pr.args, pr.dynamic)
+        raise Block("gh pr create runs after a `cd` the gate can't follow (computed, `-`, popd, or to a "
+                    "directory that doesn't exist yet). Run it from the repository directory, with literal paths.")
+    a = parse_pr_args(pr.args, pr.dynamic, pr.split)
     if "repo" in a or "GH_REPO" in pr.env or os.environ.get("GH_REPO"):
         raise Block("gh pr create --repo / GH_REPO: the gate only checks PRs to this repository's origin. "
                     "Drop --repo and run it from a checkout of the repository.")
@@ -517,7 +578,7 @@ def main() -> int:
     try:
         data = json.load(sys.stdin)
         cmd = (data.get("tool_input") or {}).get("command") or ""
-        if "gh" not in cmd or "create" not in cmd:  # fast path for every other Bash call
+        if "gh" not in cmd or not re.search(r"create|new", cmd):  # fast path for every other Bash call
             return 0
         cwd = data.get("cwd") or os.getcwd()
         try:

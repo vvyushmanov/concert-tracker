@@ -80,6 +80,25 @@ echo r >"$REVIEWS/${SHA}_${MB}.md"
 check "reviewed HEAD passes"                0 "$(run_gate "$REPO" 'gh pr create --fill')"
 check "explicit --base main passes"         0 "$(run_gate "$REPO" 'gh pr create --base main --fill')"
 check "--base=main passes"                  0 "$(run_gate "$REPO" 'gh pr create --base=main --fill')"
+# Declined (see the gate's Scope note): a branch switch earlier in the same line. These still hold:
+check "push before an implicit head passes"   0 "$(run_gate "$REPO" 'git push -u origin HEAD && gh pr create --fill')"
+check "body from \$(cat) with an implicit head passes" 0 "$(run_gate "$REPO" $'gh pr create --title t --body "$(cat <<\'EOF\'\nhi\nEOF\n)"')"
+check "explicit head after a switch is checked" 2 "$(run_gate "$REPO" 'git switch side && gh pr create -H side --fill')" "${SIDE:0:7}"
+# gh flags before the subcommand, and the `new` alias.
+check "gh -R before pr create is blocked"     2 "$(run_gate "$REPO" 'gh -R other/repo pr create --head side --fill')" "--repo"
+check "gh --repo= before pr create is blocked" 2 "$(run_gate "$REPO" 'gh --repo=other/repo pr create --fill')" "--repo"
+check "gh pr new is checked"                  2 "$(run_gate "$REPO" 'gh pr new --head side --fill')" "${SIDE:0:7}"
+check "exported GH_REPO is blocked"           2 "$(run_gate "$REPO" 'export GH_REPO=other/repo; gh pr create --fill')" "--repo"
+check "a computed gh subcommand is blocked"   2 "$(run_gate "$REPO" 'sub=pr; gh $sub create --fill')"
+# Unquoted expansions can split into extra flags; quoted ones are one value.
+check "unquoted \$opts in the arguments is blocked" 2 "$(run_gate "$REPO" "opts='--head side'; gh pr create \$opts --fill")" "quote"
+check "a quoted computed flag word is blocked" 2 "$(run_gate "$REPO" 'gh pr create "$flag" --fill')"
+check "unquoted computed title is blocked"    2 "$(run_gate "$REPO" 'gh pr create --title $t --fill')" "quote"
+check "quoted computed body passes"           0 "$(run_gate "$REPO" 'gh pr create --title "$t" --body "$(cat notes.md)"')"
+check "quoted --body=\$(...) passes"         0 "$(run_gate "$REPO" 'gh pr create --body="$(cat notes.md)" -t"$t"')"
+check "a quoted computed short flag is blocked" 2 "$(run_gate "$REPO" 'gh pr create "-$x" --fill')"
+# A failed cd followed by ; leaves the shell where it was.
+check "cd to a missing dir is blocked"        2 "$(run_gate "$REPO" 'cd /nonexistent-dir; gh pr create --fill')"
 check "explicit -B parent uses that range"  0 "$(run_gate "$REPO" 'gh pr create -B parent --fill')"
 git -C "$REPO" config branch.feat.gh-merge-base parent
 check "gh-merge-base config picks the base" 0 "$(run_gate "$REPO" 'gh pr create --fill')"

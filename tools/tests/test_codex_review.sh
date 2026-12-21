@@ -84,9 +84,24 @@ n="$(calls)"; rc="$(run)"
 [[ "$rc" == 0 && "$(calls)" == "$n" ]] && grep -q "against ${MB:0:7}" "$TMP/out" \
   && ok "no --base and no gh-merge-base: the default branch" || bad "default base (rc=$rc; $(cat "$TMP/out"))"
 
+# Round limit: rounds 1 and 2 against main ran (head1, head2). With a limit of 2 the next
+# commit is not sent to Codex; the marker records it as unreviewed.
+gc five
+head4="$(git -C "$REPO" rev-parse HEAD)"
+n="$(calls)"; rc="$(CODEX_REVIEW_MAX_ROUNDS=2 run --base main)"
+[[ "$rc" == 0 && "$(calls)" == "$n" ]] && grep -q 'round limit' "$REVIEWS/${head4}_${MB}.md" \
+  && ok "past the round limit: no Codex call, a marker that says so" || bad "limit (rc=$rc; calls $n -> $(calls))"
+grep -q "${head4:0:7} five" "$REVIEWS/${head4}_${MB}.md" && ok "the limit marker lists the unreviewed commits" || bad "limit list: $(cat "$REVIEWS/${head4}_${MB}.md")"
+grep -qi 'round limit' "$TMP/out" && ok "the limit is printed" || bad "limit output: $(cat "$TMP/out")"
+n="$(calls)"; rc="$(CODEX_REVIEW_MAX_ROUNDS=2 run --base main --force)"
+last_review="$(grep '^review' "$FAKE_CODEX_LOG" | tail -n1)"
+[[ "$rc" == 0 && "$(calls)" == $((n + 1)) && "$last_review" == "review --base $head2"* ]] \
+  && ok "--force runs one more round, from the last real review" || bad "force (rc=$rc; $last_review)"
+grep -q '^- round: 3' "$REVIEWS/${head4}_${MB}.md" && ok "markers record the round number" || bad "round: $(head -8 "$REVIEWS/${head4}_${MB}.md")"
+
 gc four
 head3="$(git -C "$REPO" rev-parse HEAD)"
-rc="$(FAKE_CODEX_EXIT=1 run --base main)"
+rc="$(CODEX_REVIEW_MAX_ROUNDS=9 FAKE_CODEX_EXIT=1 run --base main)"
 [[ "$rc" != 0 && ! -f "$REVIEWS/${head3}_${MB}.md" ]] && ok "failed review leaves no marker" || bad "failure path (rc=$rc)"
 [[ "$(git -C "$REPO" worktree list | wc -l)" == 1 ]] && ok "temporary worktree is removed after a failure too" || bad "worktrees left after failure"
 
