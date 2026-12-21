@@ -188,8 +188,10 @@ class ArtistMetadataService:
         """MBIDs Last.fm reports for the user's own artists, for any artist still
         without one (whatever the MusicBrainz cache says). False if the user's
         library could not be fetched: those artists wait for a later run."""
+        if not self.has_lastfm():
+            return True
         todo = [a for a in artists if not a.mbid]
-        if not todo or not self.has_lastfm():
+        if not todo:
             return True
         library = self.get_library()
         if not library.ok:

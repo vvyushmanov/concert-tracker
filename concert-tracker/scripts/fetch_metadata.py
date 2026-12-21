@@ -203,10 +203,10 @@ class MetadataProcessor:
         """
         now = int(time.time())
         without_mbid = [a for a in all_artists if not a.mbid]
+        if limit:
+            without_mbid = without_mbid[:limit]  # the batch, for both sources
         candidates = [a for a in without_mbid if needs_mbid_lookup(a, now)]
         skipped = len(without_mbid) - len(candidates)
-        if limit:
-            candidates = candidates[:limit]
         recheck_days = MBID_RECHECK_SECONDS // 86400
 
         if not without_mbid:
@@ -225,9 +225,14 @@ class MetadataProcessor:
             self.metadata_service.lookup_mbids_on_musicbrainz(
                 candidates, self.mb_guard, report, self.session)
             stamped = sum(1 for a in report.mb_not_found if stamp_no_mbid(self.session, a.id, now))
-            self._commit('MBIDs')
+            if stamped:
+                self._commit('MBIDs')
+            # A commit expires every loaded artist (a SELECT each on next read):
+            # only when something was written.
+            before = report.repaired
             self.metadata_service.fill_mbids_from_lastfm(without_mbid, report, self.session)
-            self._commit('Last.fm MBIDs')
+            if report.repaired > before:
+                self._commit('Last.fm MBIDs')
             self.lastfm_failed = self.lastfm_failed or report.lastfm_failed
             tail = (f"; {stamped} not on MusicBrainz (not asked again for {recheck_days}d)"
                     if stamped else "")

@@ -109,6 +109,8 @@ r, _ = mb(reply(200, {'artists': [{'name': 'Sabaton', 'score': 100}]}))
 outcome_is(r, Outcome.RETRYABLE, 'candidate without an id')
 r, _ = mb(reply(200, {'artists': [mb_artist('Sabaton', score=None)]}))
 outcome_is(r, Outcome.RETRYABLE, 'candidate without a score')
+r, _ = mb(reply(200, {'artists': [dict(mb_artist('Other Band'), aliases=[{'name': 42}])]}))
+outcome_is(r, Outcome.RETRYABLE, 'an alias without a text name (no crash)')
 
 
 # -- fanart.tv -----------------------------------------------------------------
@@ -152,16 +154,21 @@ r, _ = fanart(reply(200, {'artistthumb': 'https://a/1.jpg'}))
 outcome_is(r, Outcome.RETRYABLE, 'artistthumb is not a list')
 r, _ = fanart(reply(200, {'artistthumb': [{'likes': '3'}]}))
 outcome_is(r, Outcome.RETRYABLE, 'image entry without a url')
+r, _ = fanart(reply(200, {'message': 'temporarily unavailable'}))
+outcome_is(r, Outcome.RETRYABLE, 'an object that is not a fanart.tv entry (not cached as "no image")')
 
 
 # -- Last.fm -------------------------------------------------------------------
 
-def lf_page(artists, page, total_pages, total=None):
+def lf_page(artists, page, total_pages, total=None, per_page=None):
+    """One user.gettopartists page. By default every page is full (perPage =
+    this page's size) and total matches: a consistent library."""
+    n = len(artists) if isinstance(artists, list) else 1
+    per_page = per_page or max(n, 1)
     if total is None:
-        total = len(artists) if total_pages <= 1 else total_pages * 500
-    return reply(200, {'topartists': {
-        'artist': artists,
-        '@attr': {'page': str(page), 'totalPages': str(total_pages), 'total': str(total), 'perPage': '500'}}})
+        total = n if total_pages <= 1 else per_page * total_pages
+    return reply(200, {'topartists': {'artist': artists, '@attr': {
+        'page': str(page), 'totalPages': str(total_pages), 'total': str(total), 'perPage': str(per_page)}}})
 
 
 def lf_artist(name, playcount, mbid=''):
@@ -187,8 +194,8 @@ def lastfm(answer, min_playcount=None):
 
 
 print('Last.fm')
-p1 = lf_page([lf_artist('A', 900, MBID_A), lf_artist('B', 500)], 1, 2)
-p2 = lf_page([lf_artist('C', 100)], 2, 2)
+p1 = lf_page([lf_artist('A', 900, MBID_A), lf_artist('B', 500)], 1, 2, total=3, per_page=2)
+p2 = lf_page([lf_artist('C', 100)], 2, 2, total=3, per_page=2)
 m12 = {1: lf_page([lf_artist('A', 30), lf_artist('B', 12)], 1, 1)}
 lib, http = lastfm(lf_library({1: p1, 2: p2}, m12))
 check(lib.status == 'ok' and lib.complete, f'two pages + 12 months → ok, complete ({lib.status})')
@@ -232,10 +239,19 @@ lib, _ = lastfm(lf_library({1: lf_page([], 1, 1, total=40)}))
 check(lib.status == 'failed', 'an empty first page that claims artists → failed, not "empty library"')
 lib, _ = lastfm(lf_library({1: lf_page([lf_artist('A', 9)], 1, 3), 2: lf_page([], 2, 3)}))
 check(lib.status == 'partial', 'an empty page 2 of 3 → partial, not the end')
-lib, _ = lastfm(lf_library({1: p1, 2: lf_page([lf_artist('C', 100)], 1, 2)}))
+lib, _ = lastfm(lf_library({1: p1, 2: lf_page([lf_artist('C', 100)], 1, 2, total=3, per_page=2)}))
 check(lib.status == 'partial', 'asked for page 2, got page 1 → partial')
-lib, _ = lastfm(lf_library({1: p1, 2: lf_page([lf_artist('C', 100)], 2, 5)}))
+lib, _ = lastfm(lf_library({1: p1, 2: lf_page([lf_artist('C', 100)], 2, 5, total=3, per_page=2)}))
 check(lib.status == 'partial', 'totalPages changed between pages → partial')
+lib, _ = lastfm(lf_library({1: p1, 2: lf_page([], 2, 2, total=3, per_page=2)}))
+check(lib.status == 'partial', 'an empty last page when total says 1 more → partial')
+lib, _ = lastfm(lf_library({1: lf_page([lf_artist('A', 9)], 1, 2, total=4, per_page=2),
+                            2: lf_page([lf_artist('C', 1), lf_artist('D', 1)], 2, 2, total=4, per_page=2)}))
+check(lib.status == 'failed', 'a short page before the last → failed (no artists kept from it)')
+lib, _ = lastfm(lf_library({1: lf_page([lf_artist('A', 9)], 1, 1, total=2, per_page=50)}))
+check(lib.status == 'failed', 'one page with fewer artists than total → failed')
+lib, _ = lastfm(lf_library({1: p1, 2: lf_page([lf_artist('C', 100)], 2, 2, total=4, per_page=2)}))
+check(lib.status == 'partial', 'total changed between pages → partial')
 lib, _ = lastfm(lf_library({1: lf_page([{'name': 'A'}], 1, 1)}))
 check(lib.status == 'failed', 'artist without a playcount → failed')
 lib, _ = lastfm(lf_library({1: lf_page([lf_artist('', 4)], 1, 1)}))
@@ -318,6 +334,19 @@ g = ProviderGuard('test')
 g.record(found('x'))
 g.record(not_found())
 check(not g.had_problems, 'answers only: no problem')
+
+with FakeHTTP() as http:
+    g = ProviderGuard('test')
+    g.record(retryable('429', status=429, retry_after=20))
+check(not g.blocked() and http.sleeps == [20], f'a short Retry-After is waited out before the next lookup ({http.sleeps})')
+
+print('Nominatim inline (scan) path honours the breaker')
+with FakeHTTP() as http:
+    http.on('nominatim.openstreetmap.org', reply(503))
+    norm = CityNormalizer(None)
+    got = [norm._geocode_city(c, 'Georgia') for c in ('a', 'b', 'c', 'd')]
+check(got == [None] * 4 and norm._last_was_rate_limited, 'all fail, flagged as transient')
+check(http.count('nominatim') == 9, f'the 4th city is not asked after 3 failures (calls {http.count("nominatim")})')
 
 print('retry helpers')
 check(parse_retry_after('120') == 120, 'Retry-After in seconds')

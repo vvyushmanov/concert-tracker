@@ -80,6 +80,11 @@ class ProviderGuard:
             long_wait = result.retry_after is not None and result.retry_after > MAX_INLINE_WAIT
             if self.consecutive >= TRIP_AFTER or long_wait:
                 self._trip(result)
+            elif result.retry_after:
+                # A short Retry-After on the last attempt holds for the next
+                # lookup too (another artist is still the same provider).
+                logger.info(f"{self.label}: waiting {result.retry_after:.0f}s as asked (Retry-After)")
+                time.sleep(result.retry_after)
         elif result.outcome is Outcome.CONFIG_ERROR:
             self.failures += 1
             # 401/403: the key is refused, every call will fail. Another 4xx is

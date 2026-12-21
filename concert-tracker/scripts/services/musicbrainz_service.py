@@ -82,9 +82,9 @@ class MusicBrainzService:
                 if not isinstance(data, dict) or not isinstance(data.get("artists"), list):
                     raise ValueError("no 'artists' list")
                 candidates = [validate_candidate(a) for a in data["artists"]]
+                best, why = pick_match(artist_name, candidates, self.MIN_SCORE)
             except (ValueError, TypeError, AttributeError) as e:
                 return retryable(f'malformed reply: {e}', status=response.status_code)
-            best, why = pick_match(artist_name, candidates, self.MIN_SCORE)
             if best is None:
                 return not_found(why)
             return found(best)
@@ -118,6 +118,9 @@ def validate_candidate(a) -> Dict:
     aliases = a.get('aliases') or []
     if not isinstance(aliases, list):
         raise ValueError('aliases is not a list')
+    for al in aliases:
+        if not isinstance(al, dict) or not isinstance(al.get('name', ''), str):
+            raise ValueError(f'alias without a text name: {al!r}'[:120])
     return a
 
 
@@ -132,8 +135,7 @@ def pick_match(artist_name: str, candidates: List[Dict], min_score: int):
     for a in candidates:
         if a['score'] < min_score:
             continue
-        names = [a['name']] + [al.get('name') or '' for al in a.get('aliases') or []
-                               if isinstance(al, dict)]
+        names = [a['name']] + [al.get('name') or '' for al in a.get('aliases') or []]
         if any(normalize_name(n) == wanted for n in names):
             ok.append(a)
     if not ok:

@@ -66,6 +66,10 @@ class FanartService:
                     raise ValueError('not a JSON object')
                 if data.get('status') == 'error' or 'error message' in data or 'error' in data:
                     raise ValueError(f"error body: {str(data)[:120]}")
+                if data and not (_ENTRY_KEYS & data.keys()):
+                    # Not {} and nothing fanart.tv puts in an artist entry: some
+                    # other body (a maintenance notice), not an answer.
+                    raise ValueError(f"unrecognised body: {str(data)[:120]}")
                 image = pick_image(data)
             except (ValueError, TypeError, AttributeError) as e:
                 return retryable(f'malformed reply: {e}', status=response.status_code)
@@ -78,6 +82,11 @@ class FanartService:
 
         return call_with_retries(attempt, attempts=self.MAX_RETRIES,
                                  backoff=self.RETRY_BACKOFF, on_retry=on_retry)
+
+
+# Keys of a fanart.tv v3 music entry (name, its MBID, image lists).
+_ENTRY_KEYS = {'name', 'mbid_id', 'albums', 'artistthumb', 'artistbackground', 'hdmusiclogo',
+               'musiclogo', 'musicbanner', 'cdart', 'albumcover'}
 
 
 def _top(items, key):

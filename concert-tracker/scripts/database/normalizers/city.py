@@ -111,6 +111,7 @@ class CityNormalizer:
         # / no response), distinct from a clean "no match". Lets a batch caller (the
         # coordinate backfill) detect a block and stop early instead of hammering.
         self._last_was_rate_limited = False
+        self._nominatim_guard = None  # created on the first inline geocode
         self._geocode_cache = {}  # In-memory cache for current session
         self.verbose = verbose
 
@@ -310,7 +311,18 @@ class CityNormalizer:
         Sets self._last_was_rate_limited when the call failed for a transient
         reason (429, 5xx, timeout, malformed reply), as opposed to a real "no match".
         """
+        # The inline path (a scan making new city mappings) honours the shared
+        # Nominatim cooldown like the backfill does; a skipped city keeps no
+        # coordinates and the backfill fills it later.
+        if self._nominatim_guard is None:
+            from services.provider_guard import ProviderGuard
+            self._nominatim_guard = ProviderGuard('nominatim', self.db, label='Nominatim')
+        if self._nominatim_guard.blocked():
+            self._nominatim_guard.skip()
+            self._last_was_rate_limited = True
+            return None
         result = self.geocode_result(city, country)
+        self._nominatim_guard.record(result)
         self._last_was_rate_limited = result.outcome is Outcome.RETRYABLE
         return result.value if result.found else None
 

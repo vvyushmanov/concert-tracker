@@ -79,7 +79,7 @@ def cleanup():
     if user:
         session.query(UserArtist).filter_by(userId=user.id).delete()
         session.delete(user)
-    session.query(Artist).filter(Artist.name.like(PREFIX + '%')).delete(synchronize_session=False)
+    session.query(Artist).filter(Artist.name.in_(list(NAMES.values()))).delete(synchronize_session=False)
     for cn in session.query(CityNormalized).filter(CityNormalized.normalizedCity.in_(CITIES)).all():
         session.query(CityMapping).filter_by(cityNormalizedId=cn.id).delete()
         session.delete(cn)
@@ -158,10 +158,15 @@ def mb_by_name(found):
     return answer
 
 
-def lf_page(artists, page, total_pages):
-    total = len(artists) if total_pages <= 1 else total_pages * 500
+def lf_page(artists, page, total_pages, total=None, per_page=None):
+    """One user.gettopartists page. By default every page is full (perPage =
+    this page's size) and total matches: a consistent library."""
+    n = len(artists) if isinstance(artists, list) else 1
+    per_page = per_page or max(n, 1)
+    if total is None:
+        total = n if total_pages <= 1 else per_page * total_pages
     return reply(200, {'topartists': {'artist': artists, '@attr': {
-        'page': str(page), 'totalPages': str(total_pages), 'total': str(total)}}})
+        'page': str(page), 'totalPages': str(total_pages), 'total': str(total), 'perPage': str(per_page)}}})
 
 
 def lf_artist(key, playcount, mbid=''):

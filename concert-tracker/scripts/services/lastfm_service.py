@@ -135,7 +135,7 @@ class LastFMService:
         label = period or 'overall'
         artists: Dict[str, Dict] = {}
         page = 1
-        total_pages = None
+        total_pages = total_artists = None
         while True:
             params = {'method': 'user.gettopartists', 'user': user,
                       'limit': self.PAGE_SIZE, 'page': page}
@@ -145,15 +145,20 @@ class LastFMService:
             if res.failed:
                 return artists, res
             try:
-                items, got_page, pages = self._parse_page(res.value)
+                items, got_page, pages, total, per_page = self._parse_page(res.value)
                 if got_page != page:
                     raise ValueError(f'asked for page {page}, got page {got_page}')
                 if total_pages is None:
-                    total_pages = pages
-                elif pages != total_pages:
-                    raise ValueError(f'page count changed from {total_pages} to {pages}')
-                if not items and page < total_pages:
-                    raise ValueError(f'page {page} of {total_pages} is empty')
+                    total_pages, total_artists = pages, total
+                elif (pages, total) != (total_pages, total_artists):
+                    raise ValueError(f'paging changed from {total_pages} pages/{total_artists} artists '
+                                     f'to {pages}/{total}')
+                # Every page but the last is full, and the last holds the rest:
+                # a short page means artists are missing, not that there are none.
+                expected = per_page if page < total_pages else total - (total_pages - 1) * per_page
+                if total and len(items) != expected:
+                    raise ValueError(f'page {page} of {total_pages} has {len(items)} artists, '
+                                     f'expected {expected} (total {total}, {per_page} a page)')
                 lowest = self._add_artists(artists, items)
             except (TypeError, ValueError, AttributeError, KeyError) as e:
                 return artists, retryable(f'malformed reply on {label} page {page}: {e}',
@@ -169,15 +174,19 @@ class LastFMService:
             time.sleep(self.PAGE_DELAY)
 
     @staticmethod
-    def _parse_page(data: Dict) -> Tuple[List[Dict], int, int]:
-        """(artists, page, totalPages) of a user.gettopartists reply; ValueError if malformed."""
+    def _parse_page(data: Dict) -> Tuple[List[Dict], int, int, int, int]:
+        """(artists, page, totalPages, total, perPage) of a user.gettopartists
+        reply; ValueError if malformed."""
         top = data.get('topartists')
         if not isinstance(top, dict):
             raise ValueError('no topartists object')
         attr = top.get('@attr')
-        if not isinstance(attr, dict) or 'totalPages' not in attr or 'page' not in attr:
+        if not isinstance(attr, dict) or not all(k in attr for k in ('page', 'totalPages', 'total')):
             raise ValueError('no paging data')
-        page, total_pages = int(attr['page']), int(attr['totalPages'])
+        page, total_pages, total = int(attr['page']), int(attr['totalPages']), int(attr['total'])
+        per_page = int(attr.get('perPage') or LastFMService.PAGE_SIZE)
+        if per_page <= 0 or total < 0:
+            raise ValueError(f'paging data perPage={per_page} total={total}')
         if 'artist' not in top:
             raise ValueError('no artist list')
         items = top['artist']
@@ -185,11 +194,11 @@ class LastFMService:
             items = [items]
         if not isinstance(items, list):
             raise ValueError('artist is not a list')
-        if total_pages == 0 and items:
+        if total == 0 and items:
             raise ValueError('artists on a page of an empty library')
-        if not items and page == 1 and int(attr.get('total', -1)) != 0:
+        if not items and page == 1 and total != 0:
             raise ValueError('an empty first page without total=0')  # not proof of an empty library
-        return items, page, max(total_pages, 1)
+        return items, page, max(total_pages, 1), total, per_page
 
     @staticmethod
     def _add_artists(into: Dict[str, Dict], items: List[Dict]) -> Optional[int]:
