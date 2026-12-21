@@ -445,12 +445,19 @@ function requestQuit() {
   app.quit();
 }
 
+// The dashboard's "next" time: the scheduled run, or a pending load-failure
+// retry if that comes first.
+function nextRunIso() {
+  const sched = scheduler && cfg && cfg.runsPerDay > 0 && scheduler.nextRunTime ? scheduler.nextRunTime : null;
+  const next = retryAt && (!sched || retryAt < sched) ? retryAt : sched;
+  return next ? next.toISOString() : null;
+}
+
 function buildStatus() {
   const scraperExists = !!(scrapeWin && !scrapeWin.isDestroyed());
   return {
     running: scheduler ? scheduler.isRunning() : false,
-    nextRunAt: scheduler && cfg && cfg.runsPerDay > 0 && scheduler.nextRunTime
-      ? scheduler.nextRunTime.toISOString() : null,
+    nextRunAt: nextRunIso(),
     lastResult: scheduler ? scheduler.lastResult : null,
     lastError,
     scraperExists,
@@ -474,6 +481,37 @@ function saveCheckpoint(cp) {
   catch (e) { console.warn('[agent] could not write the crawl checkpoint:', e && e.message); }
 }
 function clearCheckpoint() { checkpoint.clear(checkpointDir()); }
+
+// After a page that never loaded (site or network down), the crawl stops with
+// its checkpoint kept, and this timer continues it from that page later. A
+// fresh crawl (Run now, the schedule) cancels it: that crawl starts over anyway.
+let retryTimer = null;
+let retryAt = null;
+function cancelRetry() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  retryAt = null;
+}
+function scheduleLoadRetry(cp, f) {
+  cancelRetry();
+  const what = `${f.cc} p${f.page} didn't load (${f.reason})`;
+  const delay = checkpoint.retryDelayMs(cp);
+  if (delay == null) {
+    clearCheckpoint();
+    bus.emit('error', new Error(`${what}; gave up after ${checkpoint.MAX_RESUMES_WITHOUT_PROGRESS} retries — the next scheduled crawl starts from p1`));
+    return;
+  }
+  retryAt = new Date(Date.now() + delay);
+  bus.emit('error', new Error(`${what} — crawl stopped; it continues from there at ${retryAt.toISOString()} (in ${Math.round(delay / 60000)} min) or on the next start`));
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    retryAt = null;
+    if (scheduler.isRunning()) return; // a crawl started meanwhile
+    const resume = findResumableCrawl();
+    if (resume) scheduler.runNow({ resume }).catch((e) => bus.emit('error', e));
+  }, delay);
+  sendToDash('agent:status-update', buildStatus());
+}
 
 // On start: is there an interrupted crawl to finish? Returns the resume plan, or
 // null (after deleting an unusable checkpoint and saying why).
@@ -502,6 +540,7 @@ function findResumableCrawl() {
 // page the backend already has is a no-op.
 async function runScrapeAndPush(opts = {}) {
   const resume = opts.resume || null;
+  cancelRetry(); // this crawl is the retry, or a fresh one that makes it moot
   lastError = null;
   crawlAborted = false;
   updateTray();
@@ -535,6 +574,7 @@ async function runScrapeAndPush(opts = {}) {
     bus.emit('progress', `crawl start: ${countries.join(',')} (≤${maxPages} pages each)`);
   }
 
+  let loadFailure = null; // set if a page never loaded: the crawl stopped there
   const concerts = await scraper.crawl(win, {
     ...cfg, countries, maxPages,
     startPage: resume ? resume.startPage : 1,
@@ -573,11 +613,17 @@ async function runScrapeAndPush(opts = {}) {
       cp = checkpoint.countryDone(cp, { cc, total, now: Date.now() });
       saveCheckpoint(cp);
     },
+    // The checkpoint already points at this page (it moves only past accepted
+    // pages), so keeping it is all a later retry needs.
+    onLoadFailure: (f) => { loadFailure = f; },
   });
 
   // Finished, or stopped by the user: either way there is nothing to resume.
-  // Only a quit keeps the checkpoint (the next start continues the crawl).
-  if (!isQuitting) clearCheckpoint();
+  // A quit keeps the checkpoint (the next start continues the crawl), and so
+  // does a page that never loaded (a timer continues from it, see above).
+  if (isQuitting) { /* keep it */ }
+  else if (loadFailure && !crawlAborted) scheduleLoadRetry(cp, loadFailure);
+  else clearCheckpoint();
 
   // Local debug dump of everything scraped this run.
   try {

@@ -349,6 +349,28 @@ function check(cond, msg) {
     const progressed = ckp.pageAccepted(loop, { cc: 'fr', page: 3, total: 60, counters: {}, now: T + 6000 });
     check(progressed.resumesWithoutProgress === 0 && ckp.planResume(progressed, same, T + 7000).resume !== null, 'an accepted page resets the crash-loop count');
 
+    console.log('— crawlCheckpoint: retry after a page that never loaded —');
+    {
+      const m = 60 * 1000;
+      const d = [0, 1, 2, 3].map((k) => ckp.retryDelayMs({ ...c2, resumesWithoutProgress: k }));
+      check(d[0] === 10 * m && d[1] === 20 * m && d[2] === 40 * m, 'retries after 10, 20, 40 min');
+      check(d[3] === null, 'after the 3rd retry without progress: give up');
+      // The whole cycle: fail → retry (a resume) → fail …, each resume counted.
+      let cp = c2;
+      const delays = [];
+      for (;;) {
+        const delay = ckp.retryDelayMs(cp);
+        if (delay == null) break;
+        delays.push(delay / m);
+        const p = ckp.planResume(cp, same, cp.progressAt + 1000);
+        if (!p.resume) break;
+        cp = p.resume.checkpoint; // the retry got no further and failed again
+      }
+      check(delays.join() === '10,20,40' && ckp.retryDelayMs(cp) === null, 'fail/retry cycle: 3 retries (70 min), then dropped');
+      const moved = ckp.pageAccepted(cp, { cc: 'fr', page: 3, total: 60, counters: {}, now: T });
+      check(ckp.retryDelayMs(moved) === 10 * m, 'a retry that got a page further starts the backoff over');
+    }
+
     console.log('— crawlCheckpoint: settings changed between runs —');
     const atGe = ckp.pageAccepted(c3, { cc: 'ge', page: 4, total: 70, counters: {}, now: T + 4000 }); // fr done, ge → p5
     const a = ckp.planResume(atGe, { countries: ['tr', 'ge', 'fr'], maxPages: 10 }, T + 5000);
@@ -384,19 +406,50 @@ function check(cond, msg) {
   console.log('— scraper.crawl: resume from a page, checkpoint hooks —');
   {
     const { crawl } = require('../scraper');
-    // A fake BrowserWindow: listing pages with a fixed number of events each.
-    function fakeWin(counts) {
+    // A fake BrowserWindow that emits what Electron emits. `script` maps a path
+    // to what its loads do: a number = loads fine with that many events; an
+    // array = one outcome per load, the last repeating. Outcomes besides numbers:
+    //   'net'     — the navigation fails (did-fail-load -106, Chromium's error page)
+    //   'http503' — the server answers 503 with no events on the page
+    //   'http404' — the server answers 404 with no events on the page
+    //   'timeout' — the load never stops (the 30 s safety timer has to end it)
+    //   'aborted' — ERR_ABORTED (-3), then the page loads empty with a 200
+    const { EventEmitter } = require('events');
+    function fakeWin(script) {
+      const wc = new EventEmitter();
       let url = '';
-      const wc = {
-        isDestroyed: () => false,
-        once: (_ev, cb) => setImmediate(cb),
-        getURL: () => url,
-        executeJavaScript: async () => {
-          const n = counts[new URL(url).pathname] || 0;
-          return { isChallenge: false, count: n, events: Array.from({ length: n }, (_, i) => ({ event_url: `${url}#${i}` })) };
-        },
+      let shown = { url: '', count: 0 };
+      const loads = {};
+      wc.isDestroyed = () => false;
+      wc.getURL = () => url; // like Electron: still the URL we asked for, even when the load failed
+      wc.executeJavaScript = async () => ({
+        url: shown.url, isChallenge: false, count: shown.count,
+        events: Array.from({ length: shown.count }, (_, i) => ({ event_url: `${url}#${i}` })),
+      });
+      const loadURL = async (u) => {
+        url = u;
+        const p = new URL(u).pathname;
+        const n = (loads[p] = (loads[p] || 0) + 1);
+        const seq = script[p];
+        const o = Array.isArray(seq) ? seq[Math.min(n, seq.length) - 1] : (seq || 0);
+        setImmediate(() => {
+          const ok = (status, count) => {
+            shown = { url: u, count };
+            wc.emit('did-navigate', {}, u, status, '');
+            wc.emit('did-stop-loading');
+          };
+          if (o === 'net') {
+            shown = { url: 'chrome-error://chromewebdata/', count: 0 };
+            wc.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', u, true);
+            wc.emit('did-stop-loading');
+          } else if (o === 'http503') ok(503, 0);
+          else if (o === 'http404') ok(404, 0);
+          else if (o === 'timeout') shown = { url: u, count: 0 };
+          else if (o === 'aborted') { wc.emit('did-fail-load', {}, -3, 'ERR_ABORTED', u, true); ok(200, 0); }
+          else ok(200, o);
+        });
       };
-      return { isDestroyed: () => false, webContents: wc, loadURL: async (u) => { url = u; } };
+      return { isDestroyed: () => false, webContents: wc, loadURL, loads };
     }
     // The crawl waits seconds between pages; run every timer at once instead.
     const realSetTimeout = global.setTimeout;
@@ -424,6 +477,64 @@ function check(cond, msg) {
         onCountryDone: (cc) => { done2.push(cc); },
       });
       check(done2.length === 0, 'a stop part-way through a country does not mark it finished');
+
+      console.log('— scraper: a page that did not load is not the end of pagination —');
+      const { loadFailure, getPage } = require('../scraper');
+      const u = 'https://en.concerts-metal.com/next_fr_p2.html';
+      check(/-106/.test(loadFailure({ failure: 'ERR_INTERNET_DISCONNECTED (-106)' }, { url: u, count: 0 })), 'navigation failed → load failure');
+      check(!!loadFailure({}, { url: 'chrome-error://chromewebdata/', count: 0 }), "Chromium's error page → load failure");
+      check(loadFailure({ status: 503 }, { url: u, count: 0 }) === 'HTTP 503' && !!loadFailure({ status: 429 }, { url: u, count: 0 }), 'HTTP 5xx / 429 with no events → load failure');
+      check(loadFailure({ status: 404 }, { url: u, count: 0 }) === null && loadFailure({ status: 200 }, { url: u, count: 0 }) === null, '200 or 404 with no events → a real empty listing (end of pagination)');
+      check(loadFailure({ status: 503 }, { url: u, count: 0, isChallenge: true }) === null, 'a human check (even with a 503) is left to the check handling');
+      check(loadFailure({ failure: 'x (-106)', status: 503, timedOut: true }, { url: u, count: 7 }) === null, 'a page with concerts on it is used, whatever the transport said');
+      check(!!loadFailure({ timedOut: true }, { url: u, count: 0 }), 'no events and the load never finished → load failure');
+
+      const fast = { loadRetryDelaysMs: [1, 1, 1] };
+      const retryLogs = [];
+      const w1 = fakeWin({ '/next_fr_p2.html': ['net', 'http503', 5] });
+      const r1 = await getPage(w1, u, { ...fast, onProgress: (m) => retryLogs.push(m) });
+      check(r1.count === 5 && !r1.error && w1.loads['/next_fr_p2.html'] === 3, 'fails twice, loads on the 3rd try → its events, no error');
+      check(retryLogs.filter((m) => /didn't load .* retry \d\/3/.test(m)).length === 2, 'each retry is logged with the reason');
+
+      const w2 = fakeWin({ '/next_fr_p2.html': 'net' });
+      const r2 = await getPage(w2, u, fast);
+      check(r2.loadFailed === true && /didn't load after 4 tries/.test(r2.error) && w2.loads['/next_fr_p2.html'] === 4, 'still failing after 3 retries → loadFailed, after 4 loads in all');
+      check(r2.count === 0 && r2.events.length === 0, '…with no events');
+
+      const r3 = await getPage(fakeWin({ '/next_fr_p2.html': ['timeout', 4] }), u, fast);
+      check(r3.count === 4, 'a load that hung is retried, not read as an empty page');
+      const r4 = await getPage(fakeWin({ '/next_fr_p2.html': 'aborted' }), u, fast);
+      check(!r4.error && r4.count === 0, 'ERR_ABORTED (a replaced navigation) is not a failure');
+
+      let abortNow = false;
+      const r5 = await getPage(fakeWin({ '/next_fr_p2.html': 'net' }), u, {
+        loadRetryDelaysMs: [10000], shouldAbort: () => abortNow,
+        onProgress: (m) => { if (/retry/.test(m)) abortNow = true; },
+      });
+      check(!r5.loadFailed && /stopped/.test(r5.error), 'a stop during the retry delay ends the wait at once');
+
+      console.log('— scraper.crawl: a page that never loads stops the crawl —');
+      const w3 = fakeWin({ '/next_fr_p1.html': 5, '/next_fr_p2.html': 'http503', '/next_ge_p1.html': 3 });
+      const pg = [];
+      const dn = [];
+      const lf = [];
+      const tl = [];
+      await crawl(w3, { countries: ['fr', 'ge'], maxPages: 5 }, {
+        ...fast,
+        onProgress: (m) => tl.push(m),
+        onPage: (_e, meta) => { pg.push(`${meta.cc}${meta.page}`); },
+        onCountryDone: (cc) => { dn.push(cc); },
+        onLoadFailure: (f) => { lf.push(`${f.cc} p${f.page}: ${f.reason}`); },
+      });
+      check(lf.join() === 'fr p2: HTTP 503', 'onLoadFailure names the page and the reason');
+      check(dn.length === 0, 'the country it failed in is NOT reported finished');
+      check(pg.join() === 'fr1' && !w3.loads['/next_ge_p1.html'], 'the crawl stops there: no more pages, no next country');
+      check(tl.some((m) => m.startsWith('crawl totals:')), 'still logs its totals');
+
+      const w4 = fakeWin({ '/next_fr_p1.html': 5, '/next_fr_p2.html': 'http404', '/next_ge_p1.html': 3 });
+      const dn4 = [];
+      await crawl(w4, { countries: ['fr', 'ge'], maxPages: 5 }, { ...fast, onCountryDone: (cc) => { dn4.push(cc); } });
+      check(dn4.join() === 'fr,ge', 'a 404 past the last page still ends the country normally');
     } finally {
       global.setTimeout = realSetTimeout;
     }

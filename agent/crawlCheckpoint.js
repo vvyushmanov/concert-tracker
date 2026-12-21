@@ -14,6 +14,7 @@
  *   page accepted      → pageAccepted() + write()
  *   country finished   → countryDone() + write()
  *   crawl finished     → clear()             (normal end, or "Stop this crawl")
+ *   page never loaded  → keep it; retry after retryDelayMs() (main.js)
  *   agent start        → read() → planResume() → resume, or clear() and say why
  *
  * Everything except read()/write()/clear() is a pure function over plain
@@ -45,6 +46,20 @@ const MAX_AGE_MS = 6 * 60 * 60 * 1000;
 // crash that kills the process), resuming at that page would crash-loop the
 // pod forever. After this many, the checkpoint is dropped.
 const MAX_RESUMES_WITHOUT_PROGRESS = 3;
+
+// A page that still didn't load after the scraper's own retries stops the
+// crawl, and the agent tries again from that page after 10, 20, then 40 min:
+// that rides out a site or network outage of over an hour. The same counter
+// as the crash-loop guard counts these tries (each is a resume that got no
+// further), so after the 3rd the checkpoint is dropped.
+const LOAD_RETRY_BASE_MS = 10 * 60 * 1000;
+
+/** Delay before retrying `cp` after a load failure, or null = give up. (pure) */
+function retryDelayMs(cp, maxResumes = MAX_RESUMES_WITHOUT_PROGRESS) {
+  const n = cp && Number.isInteger(cp.resumesWithoutProgress) ? cp.resumesWithoutProgress : 0;
+  if (n >= maxResumes) return null;
+  return LOAD_RETRY_BASE_MS * 2 ** n;
+}
 
 // Clocks can step back a little (NTP after a reboot). A checkpoint written
 // "in the future" by more than this is not trusted.
@@ -256,6 +271,6 @@ function clear(dir) {
 }
 
 module.exports = {
-  FILE_NAME, VERSION, MAX_AGE_MS, MAX_RESUMES_WITHOUT_PROGRESS,
-  create, pageAccepted, countryDone, invalidReason, planResume, read, write, clear,
+  FILE_NAME, VERSION, MAX_AGE_MS, MAX_RESUMES_WITHOUT_PROGRESS, LOAD_RETRY_BASE_MS,
+  create, retryDelayMs, pageAccepted, countryDone, invalidReason, planResume, read, write, clear,
 };
