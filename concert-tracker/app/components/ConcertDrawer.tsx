@@ -1,0 +1,578 @@
+'use client';
+
+/**
+ * The concert panel (#43): a drawer over the list, so the list never moves.
+ * It slides in from the right on wide screens and takes the whole screen on a
+ * phone. The open concert lives in the URL (`?concert=123`, see
+ * app/useConcertUrl.ts): Back closes it, and a shared link opens it.
+ */
+
+import { useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
+import { format } from 'date-fns';
+import { concertDay, DAY_SECONDS, isSingleDay } from '@/lib/concertDates';
+import { normalizeText } from '@/lib/concertList';
+import { artistsLabel, eventLine, formatPrice, isFestival, lowestPrice, parsePrice, rowArtists } from '@/lib/concertRow';
+import type { TicketLink } from '@/lib/ticketLinks';
+
+interface Concert {
+  id: number;
+  eventName: string;
+  eventUrl: string;
+  dateStart: number;
+  dateEnd: number;
+  venue: string;
+  cityMapping: { originalCity: string };
+  countryObj?: { name: string; code: string } | null;
+  postalCode: string | null;
+  performers: string[];
+  imageUrl: string | null;
+  organizer: string | null;
+  organizerUrl: string | null;
+  ticketLinks: TicketLink[];
+  interested: boolean;
+  notes: string | null;
+  isPrivate: boolean;
+  artists: {
+    id: number;
+    artistId: number;
+    isPrimary: boolean;
+    artist: { id: number; name: string; playcount?: number; followed?: boolean };
+  }[];
+}
+
+/** The user's state on a concert, sent to the list after every load and save. */
+export interface ConcertUserState {
+  id: number;
+  interested: boolean;
+  notes: string | null;
+  isPrivate: boolean;
+  /** performance.now() when the request that read this state was sent. */
+  readAt: number;
+}
+
+/** Another date of the same tour, from the list. */
+export interface TourDate {
+  id: number;
+  dateStart: number;
+  city: string;
+  country: string;
+  interested: boolean;
+}
+
+interface ConcertDrawerProps {
+  concertId: number | null;
+  /** The viewer's today (midnight UTC), for "in 3 weeks". */
+  today: number;
+  onClose: () => void;
+  /** Show another concert in the drawer (a date of the same tour). */
+  onOpenConcert: (id: number) => void;
+  /** Called after a load or a successful save, so the list shows the change at once. */
+  onUpdated?: (state: ConcertUserState) => void;
+  /** The list's star for this concert: a star set in the list shows here too. */
+  interested?: boolean;
+  /** Saves the star through the list, so list and drawer share one queue. */
+  onToggleInterested?: (concert: { id: number; interested: boolean }) => void;
+  /** A failed star save from the list, shown here too (the drawer covers the list on phones). */
+  starError?: string | null;
+  /** Every upcoming date of this concert's tour, this one included, by date. */
+  tourDates?: TourDate[];
+}
+
+const sectionTitle = 'text-[13px] font-semibold text-gray-600 dark:text-gray-400 mb-2';
+const button =
+  'inline-flex items-center gap-2 min-h-11 px-4 rounded-lg border font-semibold text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
+const plainButton = `${button} border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-gray-500`;
+
+/** "today", "tomorrow", "in 5 days", "in 3 weeks", "in 4 months", "2 weeks ago". */
+export function relativeDay(day: number, today: number): string {
+  const d = Math.round((day - today) / DAY_SECONDS);
+  if (d === 0) return 'today';
+  if (d === 1) return 'tomorrow';
+  if (d === -1) return 'yesterday';
+  const n = Math.abs(d);
+  const span = n < 14 ? `${n} days` : n < 63 ? `${Math.round(n / 7)} weeks` : n < 730 ? `${Math.round(n / 30.44)} months` : `${Math.round(n / 365.25)} years`;
+  return d > 0 ? `in ${span}` : `${span} ago`;
+}
+
+function Icon({ d, className = 'w-5 h-5', filled = false }: { d: string; className?: string; filled?: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className={`${className} flex-none`}
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
+const ICONS = {
+  close: 'M6 6l12 12M18 6 6 18',
+  star: 'm12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
+  ext: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  ticket: 'M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM14 6v12',
+  cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+  pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+};
+
+export default function ConcertDrawer({
+  concertId,
+  today,
+  onClose,
+  onOpenConcert,
+  onUpdated,
+  interested,
+  onToggleInterested,
+  starError,
+  tourDates = [],
+}: ConcertDrawerProps) {
+  const [concert, setConcert] = useState<Concert | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [noteSaved, setNoteSaved] = useState(false);
+  const [showImageModal, setShowImageModal] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const imageButtonRef = useRef<HTMLButtonElement>(null);
+  const closeImageButtonRef = useRef<HTMLButtonElement>(null);
+  const showImageModalRef = useRef(false);
+  showImageModalRef.current = showImageModal;
+  // The concert on screen now: a save that finishes after the user moved on
+  // must not touch the drawer (it still updates the list).
+  const activeIdRef = useRef(concertId);
+  activeIdRef.current = concertId;
+  const onUpdatedRef = useRef(onUpdated);
+  onUpdatedRef.current = onUpdated;
+
+  const closeImage = () => {
+    setShowImageModal(false);
+    requestAnimationFrame(() => imageButtonRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (showImageModal) closeImageButtonRef.current?.focus();
+  }, [showImageModal]);
+
+  useEffect(() => {
+    // Reset on every change, so a previous concert never shows under a new id.
+    setConcert(null);
+    setSaveError(null);
+    setLoadError(null);
+    setIsSaving(false);
+    setNoteSaved(false);
+    setShowImageModal(false);
+    if (!concertId) return;
+
+    // Abort the previous request: a slow response for the concert opened
+    // before must not land after the one for the concert opened now.
+    const controller = new AbortController();
+    setLoading(true);
+    (async () => {
+      try {
+        const readAt = performance.now();
+        const response = await fetch(`/api/concerts/${concertId}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        setConcert(data);
+        setNoteDraft(data.notes || '');
+        // The list may hold an older state (changed in another tab, say).
+        onUpdatedRef.current?.({ id: data.id, interested: data.interested, notes: data.notes, isPrivate: data.isPrivate, readAt });
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        console.error('Failed to load concert:', err);
+        setLoadError(
+          err instanceof Error && err.message === 'HTTP 404' ? "This concert isn't here any more." : "Couldn't load this concert."
+        );
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [concertId]);
+
+  // Move focus into the drawer when it opens or shows another concert, and
+  // to its top.
+  useEffect(() => {
+    if (!concertId) return;
+    if (drawerRef.current) drawerRef.current.scrollTop = 0;
+    closeButtonRef.current?.focus({ preventScroll: true });
+  }, [concertId]);
+
+  // Esc closes the poster first, then the drawer.
+  useEffect(() => {
+    if (!concertId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (showImageModalRef.current) closeImage();
+      else onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [concertId, onClose]);
+
+  /**
+   * PATCH the user's state; on success, tell the list and, if this concert is
+   * still on screen, update the drawer. Returns true when the drawer was updated.
+   */
+  const patch = async (body: Partial<Pick<ConcertUserState, 'interested' | 'notes' | 'isPrivate'>>) => {
+    if (!concert) return false;
+    const id = concert.id;
+    setIsSaving(true);
+    setSaveError(null);
+    const readAt = performance.now();
+    try {
+      const response = await fetch(`/api/concerts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const updated = await response.json();
+      onUpdated?.({ id: updated.id, interested: updated.interested, notes: updated.notes, isPrivate: updated.isPrivate, readAt });
+      if (activeIdRef.current !== id) return false;
+      setConcert(updated);
+      return true;
+    } catch (err) {
+      console.error('Failed to save:', err);
+      if (activeIdRef.current === id) setSaveError("Couldn't save. Try again.");
+      return false;
+    } finally {
+      if (activeIdRef.current === id) setIsSaving(false);
+    }
+  };
+
+  // The star the list shows wins: the list owns the star's saving.
+  const listOwnsStar = onToggleInterested !== undefined && interested !== undefined;
+  const isInterested = listOwnsStar ? interested : !!concert?.interested;
+  const toggleInterested = () => {
+    if (!concert) return;
+    if (listOwnsStar) onToggleInterested({ id: concert.id, interested: isInterested });
+    else patch({ interested: !concert.interested });
+  };
+  const noteDirty = concert !== null && (noteDraft.trim() || null) !== (concert.notes || null);
+  const saveNote = async () => {
+    if (await patch({ notes: noteDraft.trim() || null })) setNoteSaved(true);
+  };
+
+  const open = concertId !== null;
+  const start = concert ? concertDay(concert.dateStart) : null;
+  const end = concert ? concertDay(concert.dateEnd) : null;
+  const singleDay = concert ? isSingleDay(concert) : true;
+  // The row helpers read performers as the stored JSON text; the API parsed it.
+  const asRow = concert ? { ...concert, performers: JSON.stringify(concert.performers), ticketLinks: null } : null;
+  const names = asRow ? rowArtists(asRow) : [];
+  const title = artistsLabel(names, 6);
+  const what = asRow ? (isFestival(asRow) ? `Festival · ${asRow.eventName}` : eventLine(asRow, names.slice(0, 6))) : null;
+  const price = concert ? lowestPrice(concert.ticketLinks, concert.eventUrl) : null;
+  const followed = new Set((concert?.artists ?? []).filter((a) => a.artist.followed).map((a) => normalizeText(a.artist.name)));
+  const lineup = concert ? (concert.performers.length ? concert.performers : concert.artists.map((a) => a.artist.name)) : [];
+  const otherDates = concert && tourDates.length > 1 && tourDates.some((t) => t.id === concert.id) ? tourDates : [];
+
+  return (
+    <>
+      <aside
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby={concert ? 'concert-drawer-title' : undefined}
+        aria-label={concert ? undefined : 'Concert details'}
+        aria-hidden={!open}
+        tabIndex={-1}
+        className={`fixed inset-y-0 right-0 z-50 w-full sm:w-[460px] overflow-y-auto bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-700 shadow-[-18px_0_40px_rgba(0,0,0,0.2)] duration-200 ease-out motion-reduce:transition-none ${
+          // Opening: visible at once, so the close button can take the focus.
+          // Closing: hidden only after the slide.
+          open ? 'translate-x-0 visible transition-transform' : 'translate-x-[105%] invisible transition-[transform,visibility]'
+        }`}
+      >
+        {open && (
+          <>
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 pl-5 pr-3 py-2.5 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
+              <span className="text-[13px] text-gray-600 dark:text-gray-400 truncate">
+                {concert && start ? `${format(start, 'd MMM')} · ${concert.cityMapping.originalCity}` : 'Concert details'}
+              </span>
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={onClose}
+                aria-label="Close details"
+                title="Close (Esc)"
+                className="w-11 h-11 grid place-items-center rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+              >
+                <Icon d={ICONS.close} />
+              </button>
+            </div>
+
+            {loading ? (
+              <p className="p-5 text-gray-600 dark:text-gray-400" aria-live="polite">Loading the concert…</p>
+            ) : loadError ? (
+              <p role="alert" className="p-5 text-red-600 dark:text-red-400">{loadError}</p>
+            ) : concert && start && end ? (
+              <div className="grid gap-[18px] px-5 pt-[18px] pb-10">
+                {concert.imageUrl && (
+                  <button
+                    type="button"
+                    ref={imageButtonRef}
+                    aria-label="Enlarge the poster"
+                    onClick={() => setShowImageModal(true)}
+                    className="relative block w-full h-32 sm:h-60 rounded-xl overflow-hidden bg-gray-950 cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  >
+                    <Image src={concert.imageUrl} alt={`Poster: ${concert.eventName}`} fill sizes="460px" className="object-contain" />
+                  </button>
+                )}
+
+                <div>
+                  <h2 id="concert-drawer-title" className="text-[34px] leading-[1.05] font-bold tracking-tight">
+                    {title || concert.eventName}
+                  </h2>
+                  {what && <p className="mt-1 text-[15px] text-gray-700 dark:text-gray-300">{what}</p>}
+                </div>
+
+                <dl className="grid gap-2.5 m-0">
+                  <div className="grid grid-cols-[22px_1fr] gap-2.5">
+                    <dt className="text-gray-500 dark:text-gray-400 pt-px">
+                      <Icon d={ICONS.cal} />
+                      <span className="sr-only">Date</span>
+                    </dt>
+                    <dd className="m-0">
+                      {format(start, 'EEEE d MMMM yyyy')}
+                      {!singleDay && ` – ${format(end, 'EEEE d MMMM')}`}
+                      <small className="block text-sm text-gray-600 dark:text-gray-400">{relativeDay(concert.dateStart, today)}</small>
+                    </dd>
+                  </div>
+                  <div className="grid grid-cols-[22px_1fr] gap-2.5">
+                    <dt className="text-gray-500 dark:text-gray-400 pt-px">
+                      <Icon d={ICONS.pin} />
+                      <span className="sr-only">Place</span>
+                    </dt>
+                    <dd className="m-0">
+                      {concert.venue}, {concert.cityMapping.originalCity}
+                      {concert.countryObj?.name ? `, ${concert.countryObj.name}` : ''}
+                      {concert.postalCode && <small className="block text-sm text-gray-600 dark:text-gray-400">{concert.postalCode}</small>}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleInterested}
+                    disabled={isSaving && !listOwnsStar}
+                    aria-pressed={isInterested}
+                    className={`${button} disabled:opacity-50 ${
+                      isInterested
+                        ? 'bg-red-700 border-red-700 text-white hover:bg-red-800 dark:bg-red-400 dark:border-red-400 dark:text-gray-950 dark:hover:bg-red-300'
+                        : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-gray-500'
+                    }`}
+                  >
+                    <Icon d={ICONS.star} filled={isInterested} />
+                    {isInterested ? 'Saved' : 'Save'}
+                  </button>
+                  {concert.ticketLinks.length > 0 && (
+                    <a
+                      href={`#tickets-${concert.id}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        document.getElementById(`tickets-${concert.id}`)?.scrollIntoView({
+                          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                        });
+                      }}
+                      className={plainButton}
+                    >
+                      <Icon d={ICONS.ticket} />
+                      Tickets{price ? ` from ${formatPrice(price)}` : ''}
+                    </a>
+                  )}
+                  <a href={concert.eventUrl} target="_blank" rel="noopener noreferrer" className={plainButton}>
+                    <Icon d={ICONS.ext} />
+                    Event page
+                  </a>
+                </div>
+                {(saveError || starError) && (
+                  <p role="alert" className="-mt-2 text-sm text-red-600 dark:text-red-400">{saveError || starError}</p>
+                )}
+
+                {concert.ticketLinks.length > 0 && (
+                  <section id={`tickets-${concert.id}`} aria-labelledby={`tickets-h-${concert.id}`} className="scroll-mt-20">
+                    <h3 id={`tickets-h-${concert.id}`} className={sectionTitle}>Tickets</h3>
+                    <div className="grid gap-1.5">
+                      {concert.ticketLinks.map((link) => (
+                        <a
+                          key={link.url}
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between gap-2 min-h-11 px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-gray-900 dark:hover:border-gray-200"
+                        >
+                          <span className="truncate">{link.vendor || 'Tickets'}</span>
+                          <b className="flex items-center gap-1.5 whitespace-nowrap">
+                            {(() => {
+                              const p = parsePrice(link.price);
+                              return p ? formatPrice(p, true) : (link.price ?? '');
+                            })()}
+                            <Icon d={ICONS.ext} className="w-4 h-4" />
+                          </b>
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {lineup.length > 0 && (
+                  <section aria-labelledby="lineup-h">
+                    <h3 id="lineup-h" className={sectionTitle}>Line-up · your artists highlighted</h3>
+                    <ul className="flex flex-wrap gap-1.5 list-none p-0 m-0">
+                      {lineup.map((name, i) => {
+                        const mine = followed.has(normalizeText(name));
+                        return (
+                          <li
+                            key={`${name}-${i}`}
+                            className={`rounded-full px-2.5 py-1 text-sm ${
+                              mine ? 'bg-gray-900 text-white font-semibold dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800'
+                            }`}
+                          >
+                            {name}
+                            {mine && <span className="sr-only"> (you follow)</span>}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                )}
+
+                {otherDates.length > 0 && (
+                  <section aria-labelledby="tour-h">
+                    <h3 id="tour-h" className={sectionTitle}>All {otherDates.length} dates of this tour</h3>
+                    <div className="grid">
+                      {otherDates.map((t) => {
+                        const cur = t.id === concert.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => !cur && onOpenConcert(t.id)}
+                            aria-current={cur ? 'true' : undefined}
+                            className={`grid grid-cols-[86px_minmax(0,1fr)] gap-2.5 py-2 px-1.5 text-left border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                              cur ? 'font-bold' : ''
+                            }`}
+                          >
+                            <span>{format(concertDay(t.dateStart), 'EEE d MMM')}</span>
+                            <span className="truncate">
+                              {t.city}, {t.country}
+                              {t.interested && <span aria-label=", saved"> ★</span>}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                <section>
+                  <h3 className={sectionTitle}>
+                    <label htmlFor="concert-note">Your notes</label>
+                  </h3>
+                  <textarea
+                    id="concert-note"
+                    value={noteDraft}
+                    onChange={(e) => {
+                      setNoteDraft(e.target.value);
+                      setNoteSaved(false);
+                    }}
+                    rows={3}
+                    placeholder="Flights, who's going, anything"
+                    className="w-full p-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800"
+                  />
+                  <div className="mt-1.5 flex items-center gap-3 min-h-11" aria-live="polite">
+                    {noteDirty ? (
+                      <>
+                        <button type="button" onClick={saveNote} disabled={isSaving} className={`${plainButton} disabled:opacity-50`}>
+                          {isSaving ? 'Saving…' : 'Save note'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNoteDraft(concert.notes || '')}
+                          className="text-sm font-semibold underline underline-offset-2 text-gray-600 dark:text-gray-400"
+                        >
+                          Undo changes
+                        </button>
+                      </>
+                    ) : (
+                      noteSaved && <span className="text-sm text-gray-600 dark:text-gray-400">Note saved</span>
+                    )}
+                  </div>
+                </section>
+
+                <label className="flex items-center gap-2.5 min-h-11 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={!concert.isPrivate}
+                    disabled={isSaving}
+                    onChange={() => patch({ isPrivate: !concert.isPrivate })}
+                    className="w-5 h-5 accent-red-700 dark:accent-red-400"
+                  />
+                  Show on friends&apos; map
+                </label>
+
+                {concert.organizer && (
+                  <p className="text-sm text-gray-600 dark:text-gray-400">
+                    Organizer:{' '}
+                    {concert.organizerUrl ? (
+                      <a href={concert.organizerUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                        {concert.organizer}
+                      </a>
+                    ) : (
+                      concert.organizer
+                    )}
+                  </p>
+                )}
+              </div>
+            ) : null}
+          </>
+        )}
+      </aside>
+
+      {showImageModal && concert?.imageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Poster: ${concert.eventName}`}
+          className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/90"
+          onClick={closeImage}
+          onKeyDown={(e) => {
+            // The close button is the only control: keep Tab on it.
+            if (e.key === 'Tab') {
+              e.preventDefault();
+              closeImageButtonRef.current?.focus();
+            }
+          }}
+        >
+          <button
+            ref={closeImageButtonRef}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              closeImage();
+            }}
+            className="absolute top-4 right-4 w-11 h-11 grid place-items-center rounded-full bg-white/10 hover:bg-white/20 text-white"
+            aria-label="Close the poster"
+          >
+            <Icon d={ICONS.close} />
+          </button>
+          <div className="relative max-w-5xl max-h-[90vh] w-full h-full" onClick={(e) => e.stopPropagation()}>
+            <Image src={concert.imageUrl} alt={`Poster: ${concert.eventName}`} fill sizes="100vw" className="object-contain" />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

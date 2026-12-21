@@ -1,11 +1,14 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import ConcertDetailSidebar, { type ConcertUserState } from './components/ConcertDetailSidebar';
+import ConcertDrawer, { type ConcertUserState, type TourDate } from './components/ConcertDrawer';
+import ConcertFilterBar from './ConcertFilterBar';
 import ConcertRow from './ConcertRow';
 import rowStyles from './ConcertRow.module.css';
+import { useConcertUrl } from './useConcertUrl';
 import { isUpcoming } from '@/lib/concertDates';
-import { followedArtistOptions, matchesSearch, sortConcerts, type SortKey } from '@/lib/concertList';
+import { countryOptions, matchesFilters } from '@/lib/concertFilters';
+import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import { useViewerToday } from '@/lib/useViewerToday';
 
@@ -71,27 +74,11 @@ type ConcertGridProps = {
 
 const PAST_PAGE_SIZE = 50;
 
-const SORT_OPTIONS: { value: SortKey; label: string }[] = [
-  { value: 'date', label: 'Date' },
-  { value: 'artist', label: 'Artist name' },
-  { value: 'playcount', label: 'Your most played artists' },
-  { value: 'recent', label: 'Recently added' },
-];
-
-const selectClass =
-  'w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700';
-const labelClass = 'block text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase mb-1.5';
-
 export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGridProps) {
   const [concerts, setConcerts] = useState<Concert[]>(initialConcerts);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedArtist, setSelectedArtist] = useState<number | null>(null);
-  const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
-  const [showInterestedOnly, setShowInterestedOnly] = useState(false);
-  const [showPastEvents, setShowPastEvents] = useState(false);
-  const [sortBy, setSortBy] = useState<SortKey>('date');
-  const [selectedConcertId, setSelectedConcertId] = useState<number | null>(null);
-  const [isFilterCollapsed, setIsFilterCollapsed] = useState(false);
+  // Filters and the open concert live in the URL (app/useConcertUrl.ts).
+  const { filters, concertId: selectedConcertId, setFilters, openConcert: openInUrl, closeConcert } = useConcertUrl();
+  const { q: searchQuery, past: showPastEvents, sort: sortBy } = filters;
   const today = useViewerToday(serverToday);
 
   // Past concerts are loaded on demand, a page at a time.
@@ -144,30 +131,22 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
     if (showPastEvents && pastLoadedFor.current !== today) loadPast(0);
   }, [showPastEvents, today, loadPast]);
 
-  // Filter options from every loaded concert, past pages included.
-  const artists = useMemo(() => followedArtistOptions([...concerts, ...pastConcerts]), [concerts, pastConcerts]);
+  const allUpcoming = useMemo(() => concerts.filter((c) => isUpcoming(c, today)), [concerts, today]);
+  // The search box suggests the user's artists on the list.
+  const artistNames = useMemo(() => followedArtistOptions(allUpcoming).map((a) => a.name), [allUpcoming]);
+  // Country chips count the concerts the list shows: upcoming ones, and the
+  // loaded past ones while they're shown (a country may have only those).
   const countries = useMemo(
-    () =>
-      Array.from(new Set([...concerts, ...pastConcerts].map((c) => c.countryObj?.name).filter(Boolean) as string[])).sort(),
-    [concerts, pastConcerts]
+    () => countryOptions(showPastEvents ? [...allUpcoming, ...pastConcerts] : allUpcoming, filters, today),
+    [allUpcoming, pastConcerts, showPastEvents, filters, today]
   );
 
   const applyFilters = useCallback(
-    (list: Concert[]) =>
-      list.filter((concert) => {
-        if (searchQuery && !matchesSearch(concert, searchQuery)) return false;
-        if (selectedArtist && !concert.artists?.some((ac) => ac.artistId === selectedArtist)) return false;
-        if (selectedCountry && concert.countryObj?.name !== selectedCountry) return false;
-        if (showInterestedOnly && !concert.interested) return false;
-        return true;
-      }),
-    [searchQuery, selectedArtist, selectedCountry, showInterestedOnly]
+    (list: Concert[]) => list.filter((concert) => matchesFilters(concert, filters, today)),
+    [filters, today]
   );
 
-  const upcomingConcerts = useMemo(
-    () => sortConcerts(applyFilters(concerts.filter((c) => isUpcoming(c, today))), sortBy),
-    [concerts, today, applyFilters, sortBy]
-  );
+  const upcomingConcerts = useMemo(() => sortConcerts(applyFilters(allUpcoming), sortBy), [allUpcoming, applyFilters, sortBy]);
 
   const visiblePast = useMemo(() => {
     const filtered = applyFilters(pastConcerts);
@@ -177,14 +156,19 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
 
   const openConcert = (id: number, opener: HTMLElement) => {
     openerRef.current = opener;
-    setSelectedConcertId(id);
+    openInUrl(id);
   };
 
-  const closePanel = useCallback(() => {
-    setSelectedConcertId(null);
-    const opener = openerRef.current;
-    if (opener) requestAnimationFrame(() => opener.focus());
-  }, []);
+  // Focus goes back to the row that opened the drawer, whichever way it
+  // closed (the button, Esc, or Back).
+  const wasOpen = useRef(selectedConcertId !== null);
+  useEffect(() => {
+    if (wasOpen.current && selectedConcertId === null) {
+      const opener = openerRef.current;
+      if (opener?.isConnected) requestAnimationFrame(() => opener.focus({ preventScroll: true }));
+    }
+    wasOpen.current = selectedConcertId !== null;
+  }, [selectedConcertId]);
 
   // The star of each concert, from the row and from the panel alike: what
   // the server has (confirmed) and what the user asked for last (wanted).
@@ -257,10 +241,25 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
     [setInterestedLocal]
   );
 
-  const selectedInterested = useMemo(
-    () => [...concerts, ...pastConcerts].find((c) => c.id === selectedConcertId)?.interested,
+  const selected = useMemo(
+    () => [...concerts, ...pastConcerts].find((c) => c.id === selectedConcertId),
     [concerts, pastConcerts, selectedConcertId]
   );
+
+  // The tour's upcoming dates for the drawer: concerts with the same event name.
+  const tourDates = useMemo((): TourDate[] => {
+    if (!selected) return [];
+    return allUpcoming
+      .filter((c) => c.eventName === selected.eventName)
+      .sort((a, b) => a.dateStart - b.dateStart || a.id - b.id)
+      .map((c) => ({
+        id: c.id,
+        dateStart: c.dateStart,
+        city: c.cityMapping.originalCity,
+        country: c.countryObj?.name ?? '',
+        interested: c.interested,
+      }));
+  }, [allUpcoming, selected]);
 
   const renderRows = (list: Concert[], past: boolean, idPrefix: string) => {
     const row = (concert: Concert, underMonth: boolean) => (
@@ -282,7 +281,8 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
           <Fragment key={month.key}>
             <h3
               id={`${idPrefix}-${month.key}`}
-              className="sticky top-12 z-10 flex items-baseline justify-between gap-4 bg-gray-50 dark:bg-gray-900 pt-4 pb-1.5 border-b-2 border-gray-900 dark:border-gray-200"
+              style={{ top: 'calc(3rem + var(--concert-bar-h, 0px))' }}
+              className="sticky z-10 flex items-baseline justify-between gap-4 bg-gray-50 dark:bg-gray-900 pt-4 pb-1.5 border-b-2 border-gray-900 dark:border-gray-200"
             >
               <span className="text-xl font-bold">{month.label}</span>
               <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
@@ -296,168 +296,31 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
     );
   };
 
-  const clearAll = () => {
-    setSearchQuery('');
-    setSelectedArtist(null);
-    setSelectedCountry(null);
-    setShowInterestedOnly(false);
-    setShowPastEvents(false);
-    setSortBy('date');
-  };
-
-  // While the concert panel is open, the filters give the list their room
-  // on screens narrower than 2xl.
-  // Full class names: Tailwind finds only literal ones.
-  const filtersFit = selectedConcertId ? '2xl:block' : 'lg:block';
-  const filtersTabFit = selectedConcertId ? '2xl:flex' : 'lg:flex';
-
   return (
-    <div className="flex gap-4 transition-all duration-300 relative">
-      {/* Left Sidebar - Filters (collapsible on desktop) */}
-      {!isFilterCollapsed && (
-        <div className={`hidden w-64 flex-shrink-0 ${filtersFit}`}>
-          <section
-            aria-labelledby="filters-heading"
-            className="sticky bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 space-y-4"
-            style={{ top: '64px' }}
-          >
-            <div className="flex items-center justify-between mb-2">
-              <h2 id="filters-heading" className="text-lg font-bold">Filters</h2>
-              <button
-                onClick={() => setIsFilterCollapsed(true)}
-                className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 p-1"
-                aria-label="Hide filters"
-                aria-expanded="true"
-                title="Hide filters"
-              >
-                <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
-                </svg>
-              </button>
-            </div>
+    <div>
+      <ConcertFilterBar
+        filters={filters}
+        onChange={setFilters}
+        countries={countries}
+        artistNames={artistNames}
+        shown={upcomingConcerts.length}
+        total={allUpcoming.length}
+      />
 
-            <div>
-              <label htmlFor="concert-search" className={labelClass}>Search</label>
-              <input
-                id="concert-search"
-                type="search"
-                placeholder="Band, city, venue…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="filter-artist" className={labelClass}>Artist</label>
-              <select
-                id="filter-artist"
-                value={selectedArtist || ''}
-                onChange={(e) => setSelectedArtist(e.target.value ? parseInt(e.target.value) : null)}
-                className={selectClass}
-              >
-                <option value="">All artists</option>
-                {artists.map((artist) => (
-                  <option key={artist.id} value={artist.id}>{artist.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="filter-country" className={labelClass}>Country</label>
-              <select
-                id="filter-country"
-                value={selectedCountry || ''}
-                onChange={(e) => setSelectedCountry(e.target.value || null)}
-                className={selectClass}
-              >
-                <option value="">All countries</option>
-                {countries.map((country) => (
-                  <option key={country} value={country}>{country}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="sort-by" className={labelClass}>Sort by</label>
-              <select
-                id="sort-by"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortKey)}
-                className={selectClass}
-              >
-                {SORT_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showInterestedOnly}
-                  onChange={(e) => setShowInterestedOnly(e.target.checked)}
-                  className="w-4 h-4"
-                />
-                <span className="text-sm font-medium">Interested only</span>
-              </label>
-            </div>
-
-            <div>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showPastEvents}
-                  onChange={(e) => setShowPastEvents(e.target.checked)}
-                  className="w-4 h-4"
-                />
-                <span className="text-sm font-medium">Show past concerts</span>
-              </label>
-            </div>
-
-            <div>
-              <button
-                onClick={clearAll}
-                className="w-full px-4 py-2 text-sm bg-gray-200 dark:bg-gray-700 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
-              >
-                Clear all
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {/* Expand button when filters are collapsed - modern vertical tab design */}
-      {isFilterCollapsed && (
-        <button
-          onClick={() => setIsFilterCollapsed(false)}
-          className={`hidden ${filtersTabFit} fixed left-0 flex-col items-center gap-2 bg-white dark:bg-gray-800 rounded-r-lg shadow-lg px-2 py-4 hover:px-3 transition-all duration-200 border-r border-t border-b border-gray-200 dark:border-gray-700 group`}
-          style={{ top: '80px', zIndex: 50 }}
-          aria-expanded="false"
-          title="Show filters"
-        >
-          <svg aria-hidden="true" className="w-5 h-5 text-gray-600 dark:text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-          </svg>
-          <span className="text-xs font-medium text-gray-600 dark:text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" style={{ writingMode: 'vertical-rl' }}>
-            Filters
-          </span>
-        </button>
-      )}
-
-      {/* Main content area - shifts when sidebar opens */}
-      <div className="flex-1 space-y-6" style={{
-        marginRight: selectedConcertId ? (typeof window !== 'undefined' && window.innerWidth < 768 ? '0' : (typeof window !== 'undefined' && window.innerWidth < 1024 ? '500px' : '600px')) : '0'
-      }}>
+      <div className="space-y-6 mt-2">
         <section aria-labelledby="upcoming-heading">
-          <h2 id="upcoming-heading" className="text-xl font-bold mb-1">
-            Upcoming <span className="text-gray-500 dark:text-gray-400 font-normal">· {upcomingConcerts.length}</span>
-          </h2>
+          <h2 id="upcoming-heading" className="sr-only">Upcoming concerts</h2>
           {starError && <p role="alert" className="mb-2 text-red-600 dark:text-red-400">{starError}</p>}
           {upcomingConcerts.length === 0 ? (
             <p className="text-center py-12 text-gray-600 dark:text-gray-400">
-              No upcoming concerts match your filters.
+              No upcoming concerts match.{' '}
+              <button
+                type="button"
+                onClick={() => setFilters({ q: '', when: 0, cc: [], wknd: false, saved: false })}
+                className="font-semibold text-red-700 dark:text-red-400 underline underline-offset-[3px]"
+              >
+                Clear filters
+              </button>
             </p>
           ) : (
             renderRows(upcomingConcerts, false, 'upcoming')
@@ -493,14 +356,16 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         )}
       </div>
 
-      {/* Concert Detail Sidebar */}
-      <ConcertDetailSidebar
+      <ConcertDrawer
         concertId={selectedConcertId}
-        onClose={closePanel}
+        today={today}
+        onClose={closeConcert}
+        onOpenConcert={openInUrl}
         onUpdated={onConcertUpdated}
-        interested={selectedInterested}
+        interested={selected?.interested}
         onToggleInterested={toggleInterested}
         starError={starError}
+        tourDates={tourDates}
       />
     </div>
   );

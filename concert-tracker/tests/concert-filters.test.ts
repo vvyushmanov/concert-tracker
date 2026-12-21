@@ -1,0 +1,176 @@
+/**
+ * Unit tests for the concerts page filters (#13): URL parsing and writing,
+ * the weekend check, matching and the country options. No database.
+ *
+ *   npx tsx tests/concert-filters.test.ts
+ */
+import { DAY_SECONDS } from '@/lib/concertDates';
+import {
+  DEFAULT_FILTERS,
+  activeFilterCount,
+  countryOptions,
+  filtersToParams,
+  hasWeekendDay,
+  matchesFilters,
+  parseFilters,
+  type ConcertFilters,
+  type FilterableConcert,
+} from '@/lib/concertFilters';
+
+let passed = 0;
+let failed = 0;
+function check(cond: boolean, msg: string) {
+  if (cond) {
+    passed++;
+    console.log(`  ✅ ${msg}`);
+  } else {
+    failed++;
+    console.error(`  ❌ ${msg}`);
+  }
+}
+function eq<T>(actual: T, expected: T, msg: string) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  check(ok, ok ? msg : `${msg} — expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+
+const parse = (qs: string) => parseFilters(new URLSearchParams(qs));
+const F = (over: Partial<ConcertFilters> = {}): ConcertFilters => ({ ...DEFAULT_FILTERS, ...over });
+
+// Real days, stored as midnight UTC: 15 March 2027 is a Monday.
+const day = (d: number) => Date.UTC(2027, 2, d) / 1000;
+const MON = day(15), TUE = day(16), WED = day(17), THU = day(18), FRI = day(19), SAT = day(20), SUN = day(21);
+
+// ── parseFilters ─────────────────────────────────────────────────────────────
+console.log('\nparseFilters');
+eq(parse(''), DEFAULT_FILTERS, 'empty params give the defaults');
+eq(
+  parse('q=Paris&when=90&cc=fr,de&wknd=1&saved=1&past=1&sort=recent'),
+  { q: 'Paris', when: 90, cc: ['fr', 'de'], wknd: true, saved: true, past: true, sort: 'recent' },
+  'every key is parsed'
+);
+eq(parse('when=45').when, 0, 'when outside the options falls back to 0');
+eq(parse('when=abc').when, 0, 'a non-numeric when falls back to 0');
+eq(parse('sort=artist').sort, 'date', 'sort=artist (not offered on the page) falls back to date');
+eq(parse('sort=nope').sort, 'date', 'unknown sort falls back to date');
+eq(parse('cc=fr,,DE,xyz,fr').cc, ['fr', 'de'], 'cc drops junk, lower-cases and removes duplicates');
+eq(parse('wknd=true&saved=0&past=yes').wknd, false, 'a boolean is only "1"');
+eq(parse('q=  Düs ').q, '  Düs ', 'q is kept as typed');
+
+// ── filtersToParams ──────────────────────────────────────────────────────────
+console.log('\nfiltersToParams');
+eq(filtersToParams(DEFAULT_FILTERS).toString(), '', 'defaults leave nothing in the URL');
+const full: ConcertFilters = { q: 'Düsseldorf', when: 180, cc: ['fr', 'de'], wknd: true, saved: true, past: true, sort: 'playcount' };
+eq(parseFilters(filtersToParams(full)), full, 'a fully set filter round-trips');
+{
+  const p = filtersToParams(F({ q: 'new' }), 'concert=12&q=old');
+  eq(p.get('concert'), '12', 'other keys of the base are kept');
+  eq(p.get('q'), 'new', 'owned keys are replaced');
+}
+eq(filtersToParams(F(), 'concert=12&when=30&cc=fr').toString(), 'concert=12', 'a reset removes the old filter keys');
+eq(filtersToParams(F({ q: '   ' })).has('q'), false, 'a whitespace-only q is dropped');
+eq(filtersToParams(F({ q: ' a ' })).get('q'), ' a ', 'a real q is written as typed');
+
+// ── activeFilterCount ────────────────────────────────────────────────────────
+console.log('\nactiveFilterCount');
+eq(activeFilterCount(DEFAULT_FILTERS), 0, 'none for the defaults');
+eq(activeFilterCount(F({ q: 'x', sort: 'recent', past: true })), 0, 'search, sort and past do not count');
+eq(activeFilterCount(full), 5, 'when + 2 countries + wknd + saved = 5');
+
+// ── hasWeekendDay ────────────────────────────────────────────────────────────
+console.log('\nhasWeekendDay');
+eq(hasWeekendDay({ dateStart: WED, dateEnd: WED }), false, 'a Wednesday is not a weekend');
+eq(hasWeekendDay({ dateStart: FRI, dateEnd: FRI }), true, 'a Friday is');
+eq(hasWeekendDay({ dateStart: SAT }), true, 'a Saturday is');
+eq(hasWeekendDay({ dateStart: SUN, dateEnd: SUN }), true, 'a Sunday is');
+eq(hasWeekendDay({ dateStart: MON, dateEnd: WED }), false, 'Mon–Wed has no weekend day');
+eq(hasWeekendDay({ dateStart: WED, dateEnd: SAT }), true, 'Wed–Sat reaches the weekend');
+eq(hasWeekendDay({ dateStart: WED, dateEnd: null }), false, 'a null dateEnd is one day');
+eq(hasWeekendDay({ dateStart: WED, dateEnd: MON }), false, 'dateEnd before dateStart is one day');
+eq(hasWeekendDay({ dateStart: FRI, dateEnd: THU }), true, 'dateEnd before dateStart on a Friday is still that Friday');
+eq(hasWeekendDay({ dateStart: MON, dateEnd: MON + 60 * DAY_SECONDS }), true, 'a long run is checked over its first week');
+
+// ── matchesFilters ───────────────────────────────────────────────────────────
+console.log('\nmatchesFilters');
+const TODAY = MON;
+function mk(over: Partial<FilterableConcert> = {}): FilterableConcert {
+  return {
+    id: 1,
+    eventName: 'Some Fest',
+    venue: 'Arena',
+    dateStart: WED,
+    dateEnd: WED,
+    interested: false,
+    countryObj: { name: 'France', code: 'FR' },
+    artists: [{ artistId: 1, isPrimary: true, artist: { id: 1, name: 'Mötley Crüe' } }],
+    ...over,
+  };
+}
+check(matchesFilters(mk(), DEFAULT_FILTERS, TODAY), 'the defaults let everything through');
+check(matchesFilters(mk(), F({ q: 'motley' }), TODAY), 'search ignores diacritics and case (lineup artist)');
+check(!matchesFilters(mk(), F({ q: 'metallica' }), TODAY), 'search rejects a non-match');
+
+const inside = mk({ dateStart: TODAY + 20 * DAY_SECONDS, dateEnd: TODAY + 20 * DAY_SECONDS });
+const beyond = mk({ dateStart: TODAY + 40 * DAY_SECONDS, dateEnd: TODAY + 40 * DAY_SECONDS });
+const past = mk({ dateStart: TODAY - 10 * DAY_SECONDS, dateEnd: TODAY - 10 * DAY_SECONDS });
+check(matchesFilters(inside, F({ when: 30 }), TODAY), 'when: a concert inside the window passes');
+check(!matchesFilters(beyond, F({ when: 30 }), TODAY), 'when: an upcoming concert beyond the window fails');
+check(matchesFilters(past, F({ when: 30 }), TODAY), 'when: a past concert passes regardless');
+check(
+  matchesFilters(mk({ dateStart: TODAY + 30 * DAY_SECONDS, dateEnd: TODAY + 30 * DAY_SECONDS }), F({ when: 30 }), TODAY),
+  'when: the last day of the window is inside'
+);
+
+check(matchesFilters(mk(), F({ cc: ['fr'] }), TODAY), 'cc compares the lower-cased country code');
+check(!matchesFilters(mk(), F({ cc: ['de'] }), TODAY), 'cc rejects another country');
+check(!matchesFilters(mk({ countryObj: null }), F({ cc: ['fr'] }), TODAY), 'cc rejects a concert without a country');
+
+check(!matchesFilters(mk(), F({ wknd: true }), TODAY), 'wknd rejects a Wednesday');
+check(matchesFilters(mk({ dateStart: SAT, dateEnd: SAT }), F({ wknd: true }), TODAY), 'wknd passes a Saturday');
+
+check(!matchesFilters(mk(), F({ saved: true }), TODAY), 'saved rejects a concert that is not interested');
+check(matchesFilters(mk({ interested: true }), F({ saved: true }), TODAY), 'saved passes an interested one');
+
+{
+  const c = mk({ dateStart: TODAY + 40 * DAY_SECONDS, dateEnd: TODAY + 40 * DAY_SECONDS, countryObj: { name: 'Germany', code: 'DE' } });
+  const f = F({ when: 30, cc: ['fr'], wknd: true, saved: true });
+  check(!matchesFilters(c, f, TODAY), 'a concert failing all four facets is out');
+  check(!matchesFilters(c, f, TODAY, 'when'), 'skip=when still applies cc, wknd, saved');
+  const onlyWhen = F({ when: 30 });
+  check(matchesFilters(c, onlyWhen, TODAY, 'when'), 'skip=when leaves out only when');
+  check(matchesFilters(c, F({ cc: ['fr'] }), TODAY, 'cc'), 'skip=cc leaves out only cc');
+  check(matchesFilters(c, F({ wknd: true }), TODAY, 'wknd'), 'skip=wknd leaves out only wknd');
+  check(matchesFilters(c, F({ saved: true }), TODAY, 'saved'), 'skip=saved leaves out only saved');
+  check(!matchesFilters(c, F({ cc: ['fr'], saved: true }), TODAY, 'cc'), 'skip=cc keeps saved');
+  check(!matchesFilters(c, F({ q: 'metallica' }), TODAY, 'cc'), 'skip never leaves out the search');
+}
+
+// ── countryOptions ───────────────────────────────────────────────────────────
+console.log('\ncountryOptions');
+const fr = (id: number, over: Partial<FilterableConcert> = {}) => mk({ id, countryObj: { name: 'France', code: 'FR' }, ...over });
+const de = (id: number, over: Partial<FilterableConcert> = {}) => mk({ id, countryObj: { name: 'Germany', code: 'DE' }, ...over });
+const at = (id: number, over: Partial<FilterableConcert> = {}) => mk({ id, countryObj: { name: 'Austria', code: 'AT' }, ...over });
+const list = [fr(1), fr(2, { interested: true }), de(3), de(4, { interested: true }), at(5), mk({ id: 6, countryObj: null }), mk({ id: 7, countryObj: { name: 'Nowhere', code: '' } })];
+
+eq(
+  countryOptions(list, DEFAULT_FILTERS, TODAY),
+  [
+    { code: 'de', name: 'Germany', count: 2 },
+    { code: 'fr', name: 'France', count: 2 },
+    { code: 'at', name: 'Austria', count: 1 },
+  ].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+  'sorted by count desc then name; concerts without a code are skipped'
+);
+eq(
+  countryOptions(list, F({ cc: ['at'] }), TODAY).map((o) => [o.code, o.count]),
+  [['fr', 2], ['de', 2], ['at', 1]].sort((a, b) => (b[1] as number) - (a[1] as number)),
+  'counts ignore the cc filter'
+);
+eq(
+  countryOptions(list, F({ saved: true }), TODAY).map((o) => [o.code, o.count]),
+  [['fr', 1], ['de', 1], ['at', 0]],
+  'counts respect the other filters (a country with none left stays, at 0)'
+);
+eq(countryOptions([], DEFAULT_FILTERS, TODAY), [], 'no concerts, no options');
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
