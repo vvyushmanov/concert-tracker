@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet.markercluster';
 import { MapConcert } from '@/app/types/map';
+import { concertDay } from '@/lib/concertDates';
 import { getUserColor } from '@/app/lib/mapColors';
 
 // Fix for default marker icons in Next.js
@@ -403,7 +404,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
             📍 ${concert.cityMapping?.originalCity || 'Unknown'}, ${concert.country.name}
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
-            📅 ${new Date(concert.dateStart * 1000).toLocaleDateString()}
+            📅 ${concertDay(concert.dateStart).toLocaleDateString()}
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 8px;">
             🎪 ${concert.venue}

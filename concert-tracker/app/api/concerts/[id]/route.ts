@@ -1,6 +1,69 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
+import { normalizeTicketLinks } from '@/lib/ticketLinks';
+
+/**
+ * Load one concert with the user's state (UserConcert) and the user's artist
+ * stats, shaped for the concert panel and the concert page. GET and PATCH both
+ * return this shape, so the panel can replace its copy with the PATCH result.
+ */
+async function loadConcert(concertId: number, userId: number | null) {
+  const concert = await prisma.concert.findUnique({
+    where: { id: concertId },
+    include: {
+      artists: {
+        include: { artist: true },
+        orderBy: { isPrimary: 'desc' }, // Primary artist first
+      },
+      cityMapping: {
+        include: { cityNormalized: { include: { country: true } } },
+      },
+      countryObj: true,
+      userInteractions: userId
+        ? { where: { userId }, select: { interested: true, notes: true, isPrivate: true } }
+        : false,
+    },
+  });
+  if (!concert) return null;
+
+  // "Your artist" = the user has a UserArtist row for it (follows it), whatever
+  // the playcount. Mirrors getRelevantConcerts() so the chips are consistent.
+  let statsMap = new Map<number, { playcount: number }>();
+  if (userId) {
+    const stats = await prisma.userArtist.findMany({
+      where: { userId, artistId: { in: concert.artists.map((ac) => ac.artistId) } },
+    });
+    statsMap = new Map(stats.map((ua) => [ua.artistId, ua]));
+  }
+
+  const userInteraction = (concert as any).userInteractions?.[0];
+  return {
+    ...concert,
+    performers: JSON.parse(concert.performers),
+    ticketLinks: normalizeTicketLinks(concert.ticketLinks, concert.eventUrl),
+    interested: userInteraction?.interested ?? false,
+    notes: userInteraction?.notes || null,
+    isPrivate: userInteraction?.isPrivate ?? false,
+    userInteractions: undefined, // Remove from response
+    artists: concert.artists.map((ac) => ({
+      id: ac.id,
+      artistId: ac.artistId,
+      concertId: ac.concertId,
+      isPrimary: ac.isPrimary,
+      artist: {
+        ...ac.artist,
+        playcount: statsMap.get(ac.artistId)?.playcount ?? 0,
+        followed: statsMap.has(ac.artistId),
+      },
+    })),
+  };
+}
+
+function parseId(id: string): number | null {
+  const n = Number(id);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
 
 export async function GET(
   request: Request,
@@ -8,103 +71,19 @@ export async function GET(
 ) {
   try {
     const session = await auth();
-    const { id } = await params;
-    const concertId = parseInt(id);
-    
-    if (isNaN(concertId)) {
-      return NextResponse.json(
-        { error: 'Invalid concert ID' },
-        { status: 400 }
-      );
+    const concertId = parseId((await params).id);
+    if (concertId === null) {
+      return NextResponse.json({ error: 'Invalid concert ID' }, { status: 400 });
     }
 
-    const concert = await prisma.concert.findUnique({
-      where: { id: concertId },
-      include: {
-        artists: {
-          include: {
-            artist: true,
-          },
-          orderBy: {
-            isPrimary: 'desc', // Primary artist first
-          },
-        },
-        cityMapping: {
-          include: {
-            cityNormalized: {
-              include: { country: true }
-            }
-          }
-        },
-        countryObj: true,
-        userInteractions: session ? {
-          where: { userId: parseInt(session.user.id) },
-          select: { interested: true, notes: true, isPrivate: true }
-        } : false,
-      },
-    });
-
+    const concert = await loadConcert(concertId, session ? parseInt(session.user.id) : null);
     if (!concert) {
-      return NextResponse.json(
-        { error: 'Concert not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: 'Concert not found' }, { status: 404 });
     }
-
-    // Get user's artist stats if logged in
-    let artistStatsMap = new Map();
-    if (session) {
-      const userId = parseInt(session.user.id);
-      const artistIds = concert.artists.map((ac: any) => ac.artistId);
-      
-      const userArtistStats = await prisma.userArtist.findMany({
-        where: {
-          userId,
-          artistId: { in: artistIds }
-        }
-      });
-      
-      artistStatsMap = new Map(
-        userArtistStats.map((ua: any) => [ua.artistId, ua])
-      );
-    }
-
-    // Merge user-specific data
-    const userInteraction = concert.userInteractions?.[0];
-    
-    // Parse JSON fields and transform artists array
-    const concertWithParsedData = {
-      ...concert,
-      performers: JSON.parse(concert.performers),
-      ticketLinks: JSON.parse(concert.ticketLinks),
-      interested: userInteraction?.interested || false,
-      notes: userInteraction?.notes || '',
-      isPrivate: userInteraction?.isPrivate || false,
-      userInteractions: undefined, // Remove from response
-      // Transform artists array with user stats
-      artists: concert.artists.map((ac: any) => ({
-        id: ac.id,
-        artistId: ac.artistId,
-        concertId: ac.concertId,
-        isPrimary: ac.isPrimary,
-        artist: {
-          ...ac.artist,
-          playcount: artistStatsMap.get(ac.artistId)?.playcount || 0,
-          // Read-time "your artist" signal: the user has a UserArtist row for
-          // this artist (follows it), independent of playcount. Mirrors
-          // getRelevantConcerts() so the "Your Artists" chips are consistent.
-          followed: artistStatsMap.has(ac.artistId),
-        },
-      })),
-    };
-
-    return NextResponse.json(concertWithParsedData);
+    return NextResponse.json(concert);
   } catch (error) {
     console.error('Error fetching concert:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch concert' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to fetch concert' }, { status: 500 });
   }
 }
 
@@ -115,55 +94,44 @@ export async function PATCH(
   try {
     const session = await auth();
     if (!session) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { id } = await params;
-    const concertId = parseInt(id);
+    const concertId = parseId((await params).id);
     const userId = parseInt(session.user.id);
-    
-    if (isNaN(concertId)) {
-      return NextResponse.json(
-        { error: 'Invalid concert ID' },
-        { status: 400 }
-      );
+    if (concertId === null) {
+      return NextResponse.json({ error: 'Invalid concert ID' }, { status: 400 });
     }
 
-    const body = await request.json();
-    const { interested, notes, isPrivate } = body;
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Body must be JSON' }, { status: 400 });
+    }
+    const { interested, isPrivate } = body ?? {};
+    let { notes } = body ?? {};
 
-    // Validate input
     if (interested !== undefined && typeof interested !== 'boolean') {
-      return NextResponse.json(
-        { error: 'interested must be a boolean' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'interested must be a boolean' }, { status: 400 });
     }
-
-    if (notes !== undefined && typeof notes !== 'string') {
-      return NextResponse.json(
-        { error: 'notes must be a string' },
-        { status: 400 }
-      );
+    if (notes !== undefined && notes !== null && typeof notes !== 'string') {
+      return NextResponse.json({ error: 'notes must be a string or null' }, { status: 400 });
     }
-
     if (isPrivate !== undefined && typeof isPrivate !== 'boolean') {
-      return NextResponse.json(
-        { error: 'isPrivate must be a boolean' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'isPrivate must be a boolean' }, { status: 400 });
+    }
+    // An empty or blank note is no note: store NULL.
+    if (typeof notes === 'string' && notes.trim() === '') notes = null;
+
+    const exists = await prisma.concert.findUnique({ where: { id: concertId }, select: { id: true } });
+    if (!exists) {
+      return NextResponse.json({ error: 'Concert not found' }, { status: 404 });
     }
 
     const now = Math.floor(Date.now() / 1000);
-
-    // Upsert into UserConcert table
     await prisma.userConcert.upsert({
-      where: {
-        userId_concertId: { userId, concertId }
-      },
+      where: { userId_concertId: { userId, concertId } },
       update: {
         ...(interested !== undefined && { interested }),
         ...(notes !== undefined && { notes }),
@@ -174,88 +142,20 @@ export async function PATCH(
         userId,
         concertId,
         interested: interested ?? false,
-        notes: notes ?? '',
+        notes: notes ?? null,
         isPrivate: isPrivate ?? false,
         createdAt: now,
         updatedAt: now,
       },
     });
 
-    // Fetch updated concert with user data
-    const concert = await prisma.concert.findUnique({
-      where: { id: concertId },
-      include: {
-        artists: {
-          include: {
-            artist: true,
-          },
-          orderBy: {
-            isPrimary: 'desc', // Primary artist first
-          },
-        },
-        cityMapping: {
-          include: {
-            cityNormalized: {
-              include: { country: true }
-            }
-          }
-        },
-        countryObj: true,
-        userInteractions: {
-          where: { userId },
-          select: { interested: true, notes: true, isPrivate: true }
-        },
-      },
-    });
-
+    const concert = await loadConcert(concertId, userId);
     if (!concert) {
-      return NextResponse.json(
-        { error: 'Concert not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: 'Concert not found' }, { status: 404 });
     }
-
-    const userInteraction = concert.userInteractions[0];
-
-    // User's artist stats, so the "Your Artists" chips keep their playcount +
-    // followed flags after a PATCH re-render (parity with GET).
-    const artistIds = concert.artists.map((ac: any) => ac.artistId);
-    const userArtistStats = await prisma.userArtist.findMany({
-      where: { userId, artistId: { in: artistIds } },
-    });
-    const artistStatsMap = new Map(
-      userArtistStats.map((ua: any) => [ua.artistId, ua])
-    );
-
-    // Parse JSON fields and transform artists array
-    const concertWithParsedData = {
-      ...concert,
-      performers: JSON.parse(concert.performers),
-      ticketLinks: JSON.parse(concert.ticketLinks),
-      interested: userInteraction?.interested || false,
-      notes: userInteraction?.notes || '',
-      isPrivate: userInteraction?.isPrivate || false,
-      userInteractions: undefined,
-      // Transform artists array
-      artists: concert.artists.map((ac: any) => ({
-        id: ac.id,
-        artistId: ac.artistId,
-        concertId: ac.concertId,
-        isPrimary: ac.isPrimary,
-        artist: {
-          ...ac.artist,
-          playcount: artistStatsMap.get(ac.artistId)?.playcount || 0,
-          followed: artistStatsMap.has(ac.artistId),
-        },
-      })),
-    };
-
-    return NextResponse.json(concertWithParsedData);
+    return NextResponse.json(concert);
   } catch (error) {
     console.error('Error updating concert:', error);
-    return NextResponse.json(
-      { error: 'Failed to update concert' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to update concert' }, { status: 500 });
   }
 }

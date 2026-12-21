@@ -22,14 +22,14 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
   if (!session) {
     return (
       <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900">
-        <main className="max-w-7xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           <div className="text-center py-16">
             <h1 className="text-3xl font-bold mb-4">Please Log In</h1>
             <p className="text-gray-600 dark:text-gray-400">
               You need to be logged in to view artist details.
             </p>
           </div>
-        </main>
+        </div>
       </div>
     );
   }
@@ -65,7 +65,7 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
 
   return (
     <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900">
-      <main className="max-w-7xl mx-auto">
+      <div className="max-w-7xl mx-auto">
         {/* Back button */}
         <Link 
           href="/artists"
@@ -149,7 +149,7 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
 
         {/* Concerts */}
         <ArtistConcerts concerts={concerts} />
-      </main>
+      </div>
     </div>
   );
 }

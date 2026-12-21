@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import Image from 'next/image';
-import Link from 'next/link';
-import ConcertDetailSidebar from './components/ConcertDetailSidebar';
+import ConcertDetailSidebar, { type ConcertUserState } from './components/ConcertDetailSidebar';
+import { concertDay, isSingleDay, isUpcoming, viewerToday } from '@/lib/concertDates';
+import { matchesSearch, sortConcerts, type SortKey } from '@/lib/concertList';
 
 type Concert = {
   id: number;
@@ -12,6 +13,7 @@ type Concert = {
   imageUrl: string | null;
   dateStart: number;
   dateEnd: number;
+  createdAt: number;
   venue: string;
   cityMapping: {
     id: number;
@@ -33,11 +35,14 @@ type Concert = {
     code: string;
   } | null;
   interested: boolean;
+  notes: string | null;
+  isPrivate: boolean;
   artistId: number;
   artist: {
     id: number;
     name: string;
     playcount: number;
+    followed?: boolean;
   };
   artists?: {
     id: number;
@@ -56,198 +61,253 @@ type ConcertGridProps = {
   initialConcerts: Concert[];
   artists: { id: number; name: string }[];
   countries: string[];
+  /** Today as the server sees it (midnight UTC); the browser replaces it with the viewer's own day. */
+  serverToday: number;
 };
 
-export default function ConcertGrid({ initialConcerts, artists, countries }: ConcertGridProps) {
+const PAST_PAGE_SIZE = 50;
+
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: 'date', label: 'Date' },
+  { value: 'artist', label: 'Artist name' },
+  { value: 'playcount', label: 'Your most played artists' },
+  { value: 'recent', label: 'Recently added' },
+];
+
+const selectClass =
+  'w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700';
+const labelClass = 'block text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase mb-1.5';
+
+export default function ConcertGrid({ initialConcerts, artists, countries, serverToday }: ConcertGridProps) {
+  const [concerts, setConcerts] = useState<Concert[]>(initialConcerts);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedArtist, setSelectedArtist] = useState<number | null>(null);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
   const [showInterestedOnly, setShowInterestedOnly] = useState(false);
   const [showPastEvents, setShowPastEvents] = useState(false);
-  const [sortBy, setSortBy] = useState<'date' | 'artist' | 'playcount' | 'recent' | 'multiartist'>('date');
+  const [sortBy, setSortBy] = useState<SortKey>('date');
   const [selectedConcertId, setSelectedConcertId] = useState<number | null>(null);
   const [isFilterCollapsed, setIsFilterCollapsed] = useState(false);
+  const [today, setToday] = useState(serverToday);
 
-  const now = Math.floor(Date.now() / 1000); // Current time in Unix timestamp
+  // Past concerts are loaded on demand, a page at a time.
+  const [pastConcerts, setPastConcerts] = useState<Concert[]>([]);
+  const [pastHasMore, setPastHasMore] = useState(false);
+  const [pastLoading, setPastLoading] = useState(false);
+  const [pastError, setPastError] = useState<string | null>(null);
+  const pastLoadedFor = useRef<number | null>(null);
 
-  // Filter and sort concerts
-  const { upcomingConcerts, pastConcerts } = useMemo(() => {
-    let filtered = initialConcerts.filter(concert => {
-      // Search filter
-      if (searchQuery) {
-        const query = searchQuery.toLowerCase();
-        const matchesSearch = 
-          concert.eventName.toLowerCase().includes(query) ||
-          concert.artist.name.toLowerCase().includes(query) ||
-          concert.venue.toLowerCase().includes(query) ||
-          concert.cityMapping.originalCity.toLowerCase().includes(query);
-        if (!matchesSearch) return false;
+  // The card that opened the panel gets the focus back when the panel closes.
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setConcerts(initialConcerts);
+  }, [initialConcerts]);
+
+  // The viewer's own calendar day (the server only knows UTC).
+  useEffect(() => {
+    setToday(viewerToday());
+  }, []);
+
+  const loadPast = useCallback(
+    async (offset: number) => {
+      setPastLoading(true);
+      setPastError(null);
+      try {
+        const qs = new URLSearchParams({
+          before: String(today),
+          offset: String(offset),
+          limit: String(PAST_PAGE_SIZE),
+        });
+        const response = await fetch(`/api/concerts/past?${qs}`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        setPastConcerts((prev) => (offset === 0 ? data.concerts : [...prev, ...data.concerts]));
+        setPastHasMore(Boolean(data.hasMore));
+        pastLoadedFor.current = today;
+      } catch (err) {
+        console.error('Failed to load past concerts:', err);
+        setPastError("Couldn't load past concerts. Try again.");
+      } finally {
+        setPastLoading(false);
       }
+    },
+    [today]
+  );
 
-      // Artist filter - check if artist performs at this concert (any role)
-      if (selectedArtist && concert.artists && !concert.artists.some((ac: any) => ac.artistId === selectedArtist)) return false;
+  useEffect(() => {
+    if (showPastEvents && pastLoadedFor.current !== today) loadPast(0);
+  }, [showPastEvents, today, loadPast]);
 
-      // Country filter
-      if (selectedCountry && concert.countryObj?.name !== selectedCountry) return false;
+  const applyFilters = useCallback(
+    (list: Concert[]) =>
+      list.filter((concert) => {
+        if (searchQuery && !matchesSearch(concert, searchQuery)) return false;
+        if (selectedArtist && !concert.artists?.some((ac) => ac.artistId === selectedArtist)) return false;
+        if (selectedCountry && concert.countryObj?.name !== selectedCountry) return false;
+        if (showInterestedOnly && !concert.interested) return false;
+        return true;
+      }),
+    [searchQuery, selectedArtist, selectedCountry, showInterestedOnly]
+  );
 
-      // Interested filter
-      if (showInterestedOnly && !concert.interested) return false;
+  const upcomingConcerts = useMemo(
+    () => sortConcerts(applyFilters(concerts.filter((c) => isUpcoming(c, today))), sortBy),
+    [concerts, today, applyFilters, sortBy]
+  );
 
-      return true;
-    });
+  const visiblePast = useMemo(() => {
+    const filtered = applyFilters(pastConcerts);
+    // Newest first when sorted by date; any other sort as chosen.
+    return sortBy === 'date' ? [...filtered].sort((a, b) => b.dateStart - a.dateStart || b.id - a.id) : sortConcerts(filtered, sortBy);
+  }, [pastConcerts, applyFilters, sortBy]);
 
-    // Split into upcoming and past
-    const upcoming = filtered.filter(c => c.dateStart >= now);
-    const past = filtered.filter(c => c.dateStart < now);
+  const openConcert = (id: number, opener: HTMLElement) => {
+    openerRef.current = opener;
+    setSelectedConcertId(id);
+  };
 
-    // Sort function
-    const sortConcerts = (concerts: Concert[]) => {
-      return concerts.sort((a, b) => {
-        // Interested concerts always first
-        if (a.interested && !b.interested) return -1;
-        if (!a.interested && b.interested) return 1;
+  const closePanel = useCallback(() => {
+    setSelectedConcertId(null);
+    const opener = openerRef.current;
+    if (opener) requestAnimationFrame(() => opener.focus());
+  }, []);
 
-        switch (sortBy) {
-          case 'date':
-            return a.dateStart - b.dateStart;
-          case 'artist':
-            return a.artist.name.localeCompare(b.artist.name);
-          case 'playcount':
-            // Sort by playcount (which is actually playcount12month from server)
-            return b.artist.playcount - a.artist.playcount;
-          case 'recent':
-            return b.id - a.id;
-          case 'multiartist':
-            // Sort by number of artists (more artists = higher)
-            const aCount = a.artists?.length || 0;
-            const bCount = b.artists?.length || 0;
-            if (bCount !== aCount) return bCount - aCount;
-            // If same count, sort by date
-            return a.dateStart - b.dateStart;
-          default:
-            return 0;
-        }
-      });
-    };
+  // A change saved in the panel shows in the list at once.
+  const onConcertUpdated = useCallback((state: ConcertUserState) => {
+    const merge = (list: Concert[]) =>
+      list.map((c) =>
+        c.id === state.id ? { ...c, interested: state.interested, notes: state.notes, isPrivate: state.isPrivate } : c
+      );
+    setConcerts(merge);
+    setPastConcerts(merge);
+  }, []);
 
-    return {
-      upcomingConcerts: sortConcerts(upcoming),
-      pastConcerts: sortConcerts(past),
-    };
-  }, [initialConcerts, searchQuery, selectedArtist, selectedCountry, showInterestedOnly, sortBy, now]);
+  const clearAll = () => {
+    setSearchQuery('');
+    setSelectedArtist(null);
+    setSelectedCountry(null);
+    setShowInterestedOnly(false);
+    setShowPastEvents(false);
+    setSortBy('date');
+  };
+
+  const gridClass = `grid grid-cols-1 gap-6 ${selectedConcertId ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'}`;
 
   return (
     <div className="flex gap-4 transition-all duration-300 relative">
       {/* Left Sidebar - Filters (collapsible on desktop) */}
       {!isFilterCollapsed && (
         <div className="hidden lg:block w-64 flex-shrink-0">
-          <div className="sticky bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 space-y-4" style={{ top: '64px' }}>
+          <section
+            aria-labelledby="filters-heading"
+            className="sticky bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 space-y-4"
+            style={{ top: '64px' }}
+          >
             <div className="flex items-center justify-between mb-2">
-              <h3 className="text-lg font-bold">Filters</h3>
+              <h2 id="filters-heading" className="text-lg font-bold">Filters</h2>
               <button
                 onClick={() => setIsFilterCollapsed(true)}
                 className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 p-1"
-                title="Collapse filters"
+                aria-label="Hide filters"
+                aria-expanded="true"
+                title="Hide filters"
               >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
                 </svg>
               </button>
             </div>
-          
-          <div>
-            <input
-              type="text"
-              placeholder="Search..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-1.5">Artist</label>
-            <select
-              value={selectedArtist || ''}
-              onChange={(e) => setSelectedArtist(e.target.value ? parseInt(e.target.value) : null)}
-              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
-            >
-              <option value="">All Artists</option>
-              {artists.map(artist => (
-                <option key={artist.id} value={artist.id}>{artist.name}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-1.5">Country</label>
-            <select
-              value={selectedCountry || ''}
-              onChange={(e) => setSelectedCountry(e.target.value || null)}
-              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
-            >
-              <option value="">All Countries</option>
-              {countries.map(country => (
-                <option key={country} value={country}>{country}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-1.5">Sort By</label>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
-            >
-              <option value="date">Date</option>
-              <option value="artist">Artist Name</option>
-              <option value="playcount">Artist Popularity</option>
-              <option value="recent">Recently Added</option>
-              <option value="multiartist">Multi-artist First</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="flex items-center gap-2 cursor-pointer">
+            <div>
+              <label htmlFor="concert-search" className={labelClass}>Search</label>
               <input
-                type="checkbox"
-                checked={showInterestedOnly}
-                onChange={(e) => setShowInterestedOnly(e.target.checked)}
-                className="w-4 h-4"
+                id="concert-search"
+                type="search"
+                placeholder="Band, city, venue…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               />
-              <span className="text-sm font-medium">Interested Only</span>
-            </label>
-          </div>
+            </div>
 
-          <div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showPastEvents}
-                onChange={(e) => setShowPastEvents(e.target.checked)}
-                className="w-4 h-4"
-              />
-              <span className="text-sm font-medium">Show Past Events</span>
-            </label>
-          </div>
+            <div>
+              <label htmlFor="filter-artist" className={labelClass}>Artist</label>
+              <select
+                id="filter-artist"
+                value={selectedArtist || ''}
+                onChange={(e) => setSelectedArtist(e.target.value ? parseInt(e.target.value) : null)}
+                className={selectClass}
+              >
+                <option value="">All artists</option>
+                {artists.map((artist) => (
+                  <option key={artist.id} value={artist.id}>{artist.name}</option>
+                ))}
+              </select>
+            </div>
 
-          <div>
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedArtist(null);
-                setSelectedCountry(null);
-                setShowInterestedOnly(false);
-                setShowPastEvents(false);
-                setSortBy('date');
-              }}
-              className="w-full px-4 py-2 text-sm bg-gray-200 dark:bg-gray-700 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
-            >
-              Clear All
-            </button>
-          </div>
-          </div>
+            <div>
+              <label htmlFor="filter-country" className={labelClass}>Country</label>
+              <select
+                id="filter-country"
+                value={selectedCountry || ''}
+                onChange={(e) => setSelectedCountry(e.target.value || null)}
+                className={selectClass}
+              >
+                <option value="">All countries</option>
+                {countries.map((country) => (
+                  <option key={country} value={country}>{country}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="sort-by" className={labelClass}>Sort by</label>
+              <select
+                id="sort-by"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortKey)}
+                className={selectClass}
+              >
+                {SORT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showInterestedOnly}
+                  onChange={(e) => setShowInterestedOnly(e.target.checked)}
+                  className="w-4 h-4"
+                />
+                <span className="text-sm font-medium">Interested only</span>
+              </label>
+            </div>
+
+            <div>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showPastEvents}
+                  onChange={(e) => setShowPastEvents(e.target.checked)}
+                  className="w-4 h-4"
+                />
+                <span className="text-sm font-medium">Show past concerts</span>
+              </label>
+            </div>
+
+            <div>
+              <button
+                onClick={clearAll}
+                className="w-full px-4 py-2 text-sm bg-gray-200 dark:bg-gray-700 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
+              >
+                Clear all
+              </button>
+            </div>
+          </section>
         </div>
       )}
 
@@ -257,9 +317,10 @@ export default function ConcertGrid({ initialConcerts, artists, countries }: Con
           onClick={() => setIsFilterCollapsed(false)}
           className="hidden lg:flex fixed left-0 flex-col items-center gap-2 bg-white dark:bg-gray-800 rounded-r-lg shadow-lg px-2 py-4 hover:px-3 transition-all duration-200 border-r border-t border-b border-gray-200 dark:border-gray-700 group"
           style={{ top: '80px', zIndex: 50 }}
+          aria-expanded="false"
           title="Show filters"
         >
-          <svg className="w-5 h-5 text-gray-600 dark:text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg aria-hidden="true" className="w-5 h-5 text-gray-600 dark:text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
           </svg>
           <span className="text-xs font-medium text-gray-600 dark:text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" style={{ writingMode: 'vertical-rl' }}>
@@ -269,183 +330,145 @@ export default function ConcertGrid({ initialConcerts, artists, countries }: Con
       )}
 
       {/* Main content area - shifts when sidebar opens */}
-      <div className={`flex-1 space-y-6`} style={{
+      <div className="flex-1 space-y-6" style={{
         marginRight: selectedConcertId ? (typeof window !== 'undefined' && window.innerWidth < 768 ? '0' : (typeof window !== 'undefined' && window.innerWidth < 1024 ? '500px' : '600px')) : '0'
       }}>
+        <section aria-labelledby="upcoming-heading">
+          <h2 id="upcoming-heading" className="text-xl font-bold mb-4">
+            Upcoming <span className="text-gray-500 dark:text-gray-400 font-normal">· {upcomingConcerts.length}</span>
+          </h2>
+          <div className={gridClass}>
+            {upcomingConcerts.length === 0 ? (
+              <p className="col-span-full text-center py-12 text-gray-600 dark:text-gray-400">
+                No upcoming concerts match your filters.
+              </p>
+            ) : (
+              upcomingConcerts.map((concert) => (
+                <ConcertCard key={concert.id} concert={concert} onOpen={openConcert} />
+              ))
+            )}
+          </div>
+        </section>
 
-      {/* Upcoming Concerts Grid */}
-      <div>
-        <h2 className="text-xl font-bold mb-4">Upcoming Concerts</h2>
-        <div className={`grid grid-cols-1 gap-6 ${
-          selectedConcertId ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'
-        }`}>
-          {upcomingConcerts.length === 0 ? (
-            <div className="col-span-full text-center py-12 text-gray-500 dark:text-gray-400">
-              No upcoming concerts found matching your filters.
-            </div>
-          ) : (
-            upcomingConcerts.map((concert) => {
-            const startDate = new Date(concert.dateStart * 1000);
-            const endDate = new Date(concert.dateEnd * 1000);
-            const isSameDay = concert.dateStart === concert.dateEnd;
-            
-            return (
-              <div
-                key={concert.id}
-                onClick={() => setSelectedConcertId(concert.id)}
-                className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow cursor-pointer relative"
-              >
-                {concert.interested && (
-                  <div className="absolute top-2 right-2 z-10 bg-yellow-400 text-yellow-900 px-2 py-1 rounded-full text-xs font-bold">
-                    ⭐ Pinned
-                  </div>
-                )}
-                {concert.imageUrl && (
-                  <div className="w-full h-48 relative">
-                    <Image
-                      src={concert.imageUrl} 
-                      alt={concert.eventName}
-                      fill
-                      className="object-cover"
-                      sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                    />
-                  </div>
-                )}
-                <div className="p-6">
-                  <h2 className="text-lg font-bold mb-3 line-clamp-2">
-                    {concert.eventName}
-                  </h2>
-                  <div className="text-sm text-gray-600 dark:text-gray-400 space-y-2">
-                    <p className="flex items-start gap-2">
-                      <span className="text-base">📅</span>
-                      <span>
-                        {format(startDate, 'MMM dd, yyyy')}
-                        {!isSameDay && ` - ${format(endDate, 'MMM dd, yyyy')}`}
-                      </span>
-                    </p>
-                    <p className="flex items-start gap-2">
-                      <span className="text-base">📍</span>
-                      <span>{concert.venue}, {concert.cityMapping.originalCity}, {concert.countryObj?.name}</span>
-                    </p>
-                    {concert.artists && concert.artists.length > 0 && (
-                      <div className="pt-2 border-t border-gray-200 dark:border-gray-700">
-                        <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">🎸 Your Artists:</p>
-                        <div className="flex flex-wrap gap-1">
-                          {concert.artists
-                            .filter(ac => ac.artist.followed)
-                            .map(ac => (
-                              <span
-                                key={ac.id}
-                                className={`text-xs px-2 py-0.5 rounded-full ${
-                                  ac.isPrimary
-                                    ? 'bg-blue-600 text-white'
-                                    : 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300'
-                                }`}
-                              >
-                                {ac.artist.name}
-                              </span>
-                            ))
-                          }
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
+        {showPastEvents && (
+          <section aria-labelledby="past-heading" className="mb-8">
+            <h2 id="past-heading" className="text-xl font-bold mb-4 text-gray-600 dark:text-gray-400">Past concerts</h2>
+            {pastError && <p role="alert" className="mb-4 text-red-600 dark:text-red-400">{pastError}</p>}
+            {visiblePast.length > 0 ? (
+              <div className={gridClass}>
+                {visiblePast.map((concert) => (
+                  <ConcertCard key={concert.id} concert={concert} onOpen={openConcert} past />
+                ))}
               </div>
-            );
-          })
+            ) : (
+              !pastLoading && !pastError && (
+                <p className="text-center py-12 text-gray-600 dark:text-gray-400">
+                  {pastConcerts.length === 0 ? 'No past concerts yet.' : 'No loaded past concerts match your filters.'}
+                </p>
+              )
+            )}
+            <div className="mt-6 text-center" aria-live="polite">
+              {pastLoading ? (
+                <span className="text-gray-600 dark:text-gray-400">Loading past concerts…</span>
+              ) : pastHasMore ? (
+                <button
+                  onClick={() => loadPast(pastConcerts.length)}
+                  className="px-4 py-2 text-sm bg-gray-200 dark:bg-gray-700 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
+                >
+                  Load older concerts
+                </button>
+              ) : null}
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* Concert Detail Sidebar */}
+      <ConcertDetailSidebar
+        concertId={selectedConcertId}
+        onClose={closePanel}
+        onUpdated={onConcertUpdated}
+      />
+    </div>
+  );
+}
+
+function ConcertCard({
+  concert,
+  onOpen,
+  past = false,
+}: {
+  concert: Concert;
+  onOpen: (id: number, opener: HTMLElement) => void;
+  past?: boolean;
+}) {
+  const startDate = concertDay(concert.dateStart);
+  const endDate = concertDay(concert.dateEnd);
+  const followed = concert.artists?.filter((ac) => ac.artist.followed) ?? [];
+
+  return (
+    // The title button stretches over the whole card (after:inset-0), so the
+    // card is one keyboard stop and one click target.
+    <article className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow relative focus-within:ring-2 focus-within:ring-blue-600 focus-within:ring-offset-2 dark:focus-within:ring-offset-gray-900">
+      {concert.interested && (
+        <div className="absolute top-2 right-2 z-10 bg-amber-100 text-amber-900 ring-1 ring-amber-500 px-2 py-1 rounded-full text-xs font-bold">
+          <span aria-hidden="true">★</span> Interested
+        </div>
+      )}
+      {concert.imageUrl && (
+        <div className={`w-full h-48 relative ${past ? 'grayscale' : ''}`}>
+          <Image
+            src={concert.imageUrl}
+            alt=""
+            fill
+            className="object-cover"
+            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+          />
+        </div>
+      )}
+      <div className="p-6">
+        <h3 className="text-lg font-bold mb-3 line-clamp-2">
+          <button
+            type="button"
+            onClick={(e) => onOpen(concert.id, e.currentTarget)}
+            className="text-left after:absolute after:inset-0 after:content-[''] focus:outline-none"
+          >
+            {concert.eventName}
+          </button>
+        </h3>
+        <div className="text-sm text-gray-600 dark:text-gray-400 space-y-2">
+          <p className="flex items-start gap-2">
+            <span className="text-base" aria-hidden="true">📅</span>
+            <span>
+              {format(startDate, 'MMM dd, yyyy')}
+              {!isSingleDay(concert) && ` – ${format(endDate, 'MMM dd, yyyy')}`}
+            </span>
+          </p>
+          <p className="flex items-start gap-2">
+            <span className="text-base" aria-hidden="true">📍</span>
+            <span>{concert.venue}, {concert.cityMapping.originalCity}, {concert.countryObj?.name}</span>
+          </p>
+          {followed.length > 0 && (
+            <div className="pt-2 border-t border-gray-200 dark:border-gray-700">
+              <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Your artists:</p>
+              <ul className="flex flex-wrap gap-1">
+                {followed.map((ac) => (
+                  <li
+                    key={ac.id}
+                    className={`text-xs px-2 py-0.5 rounded-full ${
+                      ac.isPrimary
+                        ? 'bg-blue-700 text-white'
+                        : 'bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200'
+                    }`}
+                  >
+                    {ac.artist.name}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
       </div>
-
-      {/* Past Events Section */}
-      {showPastEvents && pastConcerts.length > 0 && (
-        <div className="mb-8">
-          <h2 className="text-2xl font-bold mb-4 text-gray-500 dark:text-gray-400">Past Events</h2>
-          <div className={`grid grid-cols-1 gap-6 ${
-            selectedConcertId ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'
-          }`}>
-            {pastConcerts.map((concert) => {
-              const startDate = new Date(concert.dateStart * 1000);
-              const endDate = new Date(concert.dateEnd * 1000);
-              const isSameDay = concert.dateStart === concert.dateEnd;
-              
-              return (
-                <div
-                  key={concert.id}
-                  onClick={() => setSelectedConcertId(concert.id)}
-                  className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow cursor-pointer relative"
-                >
-                  {concert.interested && (
-                    <div className="absolute top-2 right-2 z-10 bg-yellow-400 text-yellow-900 px-2 py-1 rounded-full text-xs font-bold">
-                      ⭐ Pinned
-                    </div>
-                  )}
-                  {concert.imageUrl && (
-                    <div className="w-full h-48 relative grayscale">
-                      <Image
-                        src={concert.imageUrl} 
-                        alt={concert.eventName}
-                        fill
-                        className="object-cover"
-                        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                      />
-                    </div>
-                  )}
-                  <div className="p-6">
-                    <h2 className="text-lg font-bold mb-3 line-clamp-2">
-                      {concert.eventName}
-                    </h2>
-                    <div className="text-sm text-gray-600 dark:text-gray-400 space-y-2">
-                      <p className="flex items-start gap-2">
-                        <span className="text-base">📅</span>
-                        <span>
-                          {format(startDate, 'MMM dd, yyyy')}
-                          {!isSameDay && ` - ${format(endDate, 'MMM dd, yyyy')}`}
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <span className="text-base">📍</span>
-                        <span>{concert.venue}, {concert.cityMapping.originalCity}, {concert.countryObj?.name}</span>
-                      </p>
-                      {concert.artists && concert.artists.length > 0 && (
-                        <div className="pt-2 border-t border-gray-200 dark:border-gray-700">
-                          <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">🎸 Your Artists:</p>
-                          <div className="flex flex-wrap gap-1">
-                            {concert.artists
-                              .filter(ac => ac.artist.followed)
-                              .map(ac => (
-                                <span
-                                  key={ac.id}
-                                  className={`text-xs px-2 py-0.5 rounded-full ${
-                                    ac.isPrimary
-                                      ? 'bg-blue-600 text-white'
-                                      : 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300'
-                                  }`}
-                                >
-                                  {ac.artist.name}
-                                </span>
-                              ))
-                            }
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      
-      </div>
-      
-      {/* Concert Detail Sidebar */}
-      <ConcertDetailSidebar 
-        concertId={selectedConcertId}
-        onClose={() => setSelectedConcertId(null)}
-      />
-    </div>
+    </article>
   );
 }

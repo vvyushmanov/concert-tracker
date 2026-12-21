@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { MapConcert } from '@/app/types/map';
+import { concertDay } from '@/lib/concertDates';
 import { getUserColor, isConcertShared, SHARED_CONCERT_EMOJI } from '@/app/lib/mapColors';
 
 interface ConcertSidebarProps {
@@ -90,7 +91,7 @@ export default function ConcertSidebar({
 
   // Format date
   const formatDate = (timestamp: number) => {
-    const date = new Date(timestamp * 1000);
+    const date = concertDay(timestamp);
     return date.toLocaleDateString('en-US', { 
       month: 'short', 
       day: 'numeric', 

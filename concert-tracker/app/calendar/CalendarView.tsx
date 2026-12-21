@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOfWeek, endOfWeek, addMonths, subMonths, isToday, isBefore, startOfDay } from 'date-fns';
+import { concertDay, concertDayKey, isUpcoming, viewerToday } from '@/lib/concertDates';
 import Link from 'next/link';
 
 type Concert = {
@@ -58,7 +59,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
   const [showInterestedOnly, setShowInterestedOnly] = useState(false);
   const [showPastEvents, setShowPastEvents] = useState(false);
 
-  const now = Math.floor(Date.now() / 1000); // Current time in Unix timestamp
+  const today = viewerToday();
 
   // Filter cities based on selected country
   const availableCities = selectedCountry
@@ -95,7 +96,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
 
   // Group concerts by date
   const concertsByDate = filteredConcerts.reduce((acc, concert) => {
-    const dateKey = format(new Date(concert.dateStart * 1000), 'yyyy-MM-dd');
+    const dateKey = concertDayKey(concert.dateStart);
     if (!acc[dateKey]) {
       acc[dateKey] = [];
     }
@@ -109,8 +110,8 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
     : [];
 
   // Split into upcoming and past
-  const upcomingConcerts = filteredConcerts.filter(c => c.dateStart >= now);
-  const pastConcerts = filteredConcerts.filter(c => c.dateStart < now);
+  const upcomingConcerts = filteredConcerts.filter(c => isUpcoming(c, today));
+  const pastConcerts = filteredConcerts.filter(c => !isUpcoming(c, today));
 
   return (
     <div className="flex gap-4 flex-1 overflow-hidden">
@@ -341,7 +342,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                   <p className="text-gray-500 dark:text-gray-400">No upcoming concerts found.</p>
                 ) : (
                   upcomingConcerts.map((concert) => {
-                    const startDate = new Date(concert.dateStart * 1000);
+                    const startDate = concertDay(concert.dateStart);
 
                     return (
                       <div
@@ -390,7 +391,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                   </h3>
                   <div className="space-y-2 opacity-75">
                     {pastConcerts.map((concert) => {
-                      const startDate = new Date(concert.dateStart * 1000);
+                      const startDate = concertDay(concert.dateStart);
 
                       return (
                         <div

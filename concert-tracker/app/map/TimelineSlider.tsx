@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { concertDay } from '@/lib/concertDates';
 
 interface TimelineSliderProps {
   startDate: number; // Unix timestamp
@@ -214,7 +215,7 @@ export default function TimelineSlider({
         {/* Selected range display */}
         <div className="mt-4 text-center text-sm text-gray-700 dark:text-gray-300">
           <span className="font-medium">
-            {new Date(startDate * 1000).toLocaleDateString('en-US', { 
+            {concertDay(startDate).toLocaleDateString('en-US', { 
               month: 'short', 
               day: 'numeric', 
               year: 'numeric' 
@@ -222,7 +223,7 @@ export default function TimelineSlider({
           </span>
           {' → '}
           <span className="font-medium">
-            {new Date(endDate * 1000).toLocaleDateString('en-US', { 
+            {concertDay(endDate).toLocaleDateString('en-US', { 
               month: 'short', 
               day: 'numeric', 
               year: 'numeric' 
@@ -245,9 +246,9 @@ export default function TimelineSlider({
             zIndex: 99999,
           }}
         >
-          {isDragging === 'start' && new Date(displayStartDate * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-          {isDragging === 'end' && new Date(displayEndDate * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-          {isDragging === 'range' && `${new Date(displayStartDate * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} → ${new Date(displayEndDate * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}
+          {isDragging === 'start' && concertDay(displayStartDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+          {isDragging === 'end' && concertDay(displayEndDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+          {isDragging === 'range' && `${concertDay(displayStartDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} → ${concertDay(displayEndDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}
         </div>,
         document.body
       )}

@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { format } from 'date-fns';
+import { concertDay, isSingleDay, isUpcoming, viewerToday } from '@/lib/concertDates';
 import Link from 'next/link';
 import Image from 'next/image';
 
@@ -53,7 +54,7 @@ export default function CountryConcerts({ concerts }: CountryConcertsProps) {
   const [showInterestedOnly, setShowInterestedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'date' | 'artist' | 'playcount' | 'recent' | 'multiartist'>('date');
   
-  const now = Math.floor(Date.now() / 1000);
+  const today = viewerToday();
   
   // Get unique artists and cities for filters
   const artists = useMemo(() => {
@@ -100,8 +101,8 @@ export default function CountryConcerts({ concerts }: CountryConcertsProps) {
     });
 
     // Split into upcoming and past
-    const upcoming = filtered.filter(c => c.dateStart >= now);
-    const past = filtered.filter(c => c.dateStart < now);
+    const upcoming = filtered.filter(c => isUpcoming(c, today));
+    const past = filtered.filter(c => !isUpcoming(c, today));
 
     // Sort function
     const sortConcerts = (concertList: Concert[]) => {
@@ -137,7 +138,7 @@ export default function CountryConcerts({ concerts }: CountryConcertsProps) {
       pastConcerts: sortConcerts(past),
       totalFiltered: showInterestedOnly ? filtered.filter(c => c.interested).length : filtered.length,
     };
-  }, [concerts, searchQuery, selectedArtist, selectedCity, showInterestedOnly, sortBy, now]);
+  }, [concerts, searchQuery, selectedArtist, selectedCity, showInterestedOnly, sortBy, today]);
   
   // Group by normalized city
   const groupByCity = (concertList: Concert[]) => {
@@ -155,9 +156,9 @@ export default function CountryConcerts({ concerts }: CountryConcertsProps) {
   const pastByCity = groupByCity(pastConcerts);
   
   const renderConcertCard = (concert: Concert, isPast: boolean = false) => {
-    const startDate = new Date(concert.dateStart * 1000);
-    const endDate = new Date(concert.dateEnd * 1000);
-    const isSameDay = concert.dateStart === concert.dateEnd;
+    const startDate = concertDay(concert.dateStart);
+    const endDate = concertDay(concert.dateEnd);
+    const isSameDay = isSingleDay(concert);
     
     return (
       <Link

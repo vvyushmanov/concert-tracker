@@ -15,7 +15,7 @@ export default async function AdminUsersPage() {
 
   return (
     <div className="p-8 bg-gray-50 dark:bg-gray-900" style={{ minHeight: 'calc(100vh - 3rem)' }}>
-      <main className="max-w-7xl mx-auto">
+      <div className="max-w-7xl mx-auto">
         <div className="mb-8">
           <h1 className="text-3xl font-bold mb-2">User Management</h1>
           <p className="text-gray-600 dark:text-gray-400">
@@ -24,7 +24,7 @@ export default async function AdminUsersPage() {
         </div>
 
         <UsersManagement />
-      </main>
+      </div>
     </div>
   );
 }

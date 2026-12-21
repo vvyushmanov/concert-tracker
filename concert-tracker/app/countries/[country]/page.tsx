@@ -35,7 +35,7 @@ export default async function CountryDetailPage({ params }: { params: Promise<{ 
 
   return (
     <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900">
-      <main className="max-w-7xl mx-auto">
+      <div className="max-w-7xl mx-auto">
         {/* Back button */}
         <Link 
           href="/countries"
@@ -69,7 +69,7 @@ export default async function CountryDetailPage({ params }: { params: Promise<{ 
 
         {/* Concerts */}
         <CountryConcerts concerts={transformedConcerts} />
-      </main>
+      </div>
     </div>
   );
 }
