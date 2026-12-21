@@ -17,9 +17,13 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+MAX_EVENT_URL_LENGTH = 500  # Concert.eventUrl is VARCHAR(500)
+MAX_REASON_LENGTH = 300     # a rejection reason is stored with the batch
+
 from database.models import (Artist, Concert, ArtistConcert, ConcertSource, CityMapping,
                              UserArtist, UserConcert, get_session)
 from database.normalizers.city import CityNormalizer, get_or_create_city_mapping
+from database.normalizers.country import UnknownCountryError
 
 
 _SOURCE_HOST = 'concerts-metal.com'
@@ -93,6 +97,10 @@ class ConcertDatabaseWriter:
             'cities_normalized': 0,
             'errors': 0
         }
+        # One entry per input record that was not written: its position in the
+        # input, URL and name if any, why, and whether it was refused as invalid
+        # (retrying won't help) or failed while writing (a retry may).
+        self.rejected: List[Dict[str, Any]] = []
     
     def _add_common_manual_mappings(self) -> None:
         """Add common manual city mappings for known metropolitan areas"""
@@ -620,6 +628,51 @@ class ConcertDatabaseWriter:
                 return c
         return None
 
+    @staticmethod
+    def record_problem(concert_data: Any) -> Optional[str]:
+        """Why a scraped record can't be written as it is, or None if it can.
+
+        Shape only: a missing field the writer can live with (no venue, no date)
+        is not a problem here.
+        """
+        if not isinstance(concert_data, dict):
+            return f"record is {type(concert_data).__name__}, not an object"
+        url = concert_data.get('event_url')
+        if not isinstance(url, str) or not url.strip():
+            return "no event_url"
+        if len(url) > MAX_EVENT_URL_LENGTH:
+            return f"event_url longer than {MAX_EVENT_URL_LENGTH} characters"
+        for key in ('event_name', 'date_start', 'date_end', 'venue', 'city', 'country',
+                    'postal_code', 'image_url', 'organizer', 'organizer_url'):
+            value = concert_data.get(key)
+            if value is not None and not isinstance(value, str):
+                return f"{key} is {type(value).__name__}, not a string"
+        for key in ('performers', 'matched_artists'):
+            value = concert_data.get(key)
+            if value is not None and not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
+                return f"{key} is not a list of strings"
+        ticket_links = concert_data.get('ticket_links')
+        if ticket_links is not None and not isinstance(ticket_links, list):
+            return "ticket_links is not a list"
+        if not concert_data.get('performers') and not concert_data.get('matched_artists'):
+            return "no performers"
+        for key in ('city', 'country'):  # a concert needs a city mapping (NOT NULL)
+            if not (concert_data.get(key) or '').strip():
+                return f"no {key}"
+        return None
+
+    def _reject(self, index: int, concert_data: Any, reason: str, kind: str) -> None:
+        record = concert_data if isinstance(concert_data, dict) else {}
+        url = record.get('event_url')
+        name = record.get('event_name')
+        self.rejected.append({
+            'index': index,
+            'event_url': url if isinstance(url, str) else None,
+            'event_name': name if isinstance(name, str) else None,
+            'reason': reason[:MAX_REASON_LENGTH],
+            'kind': kind,
+        })
+
     def write_concerts(
         self,
         concerts: List[Dict[str, Any]],
@@ -657,7 +710,12 @@ class ConcertDatabaseWriter:
             logger.debug(f"  - MBIDs available: {'Yes' if has_mbids else 'No'}")
             logger.debug(f"  - Recent artists marked: {'Yes' if has_recent else 'No'}")
         
-        for concert_data in concerts:
+        for index, concert_data in enumerate(concerts):
+            problem = self.record_problem(concert_data)
+            if problem:
+                logger.warning(f"Rejected record {index}: {problem}")
+                self._reject(index, concert_data, problem, 'invalid')
+                continue
             try:
                 # Get matched artists (primary artist for this concert)
                 # In filter mode: matched_artists is set by parser
@@ -677,12 +735,8 @@ class ConcertDatabaseWriter:
                     logger.debug(f"  Mode: {mode}")
                     logger.debug(f"  Matched artists: {', '.join(matched_artists) if matched_artists else 'NONE'}")
 
-                if not matched_artists:
-                    # Skip concerts without any artists at all
-                    if self.debug:
-                        logger.debug("SKIPPED: No artists (no performers)")
-                    continue
-                
+                # (A record without performers was rejected by record_problem above.)
+
                 # Upsert concert
                 # Note: Artist creation is handled in link_artists_to_concert() below
                 concert = self.upsert_concert(concert_data)
@@ -724,7 +778,11 @@ class ConcertDatabaseWriter:
                 self.session.commit()
                 
             except Exception as e:
-                logger.error(f"Error writing concert {concert_data.get('event_name', 'Unknown')}: {e}")
+                # The DB driver's own message, not SQLAlchemy's wrapper with the SQL
+                # statement and parameters: short, and no payload values in it.
+                cause = getattr(e, 'orig', None) or e
+                reason = f"{type(cause).__name__}: {str(cause).splitlines()[0] if str(cause) else ''}"
+                logger.error(f"Error writing concert {concert_data.get('event_name', 'Unknown')}: {reason}")
                 # Only show full traceback in debug mode
                 if self.debug:
                     logger.debug(traceback.format_exc())
@@ -732,6 +790,10 @@ class ConcertDatabaseWriter:
                 # This prevents PendingRollbackError on subsequent operations
                 self.session.rollback()
                 self.stats['errors'] += 1
+                # A country no ISO entry or alias knows won't resolve on a retry:
+                # it waits as PARTIAL until the alias is added (#32).
+                self._reject(index, concert_data, reason,
+                             'invalid' if isinstance(cause, UnknownCountryError) else 'failed')
                 continue
 
         # Commit all changes

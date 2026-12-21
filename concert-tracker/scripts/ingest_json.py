@@ -106,6 +106,9 @@ def main() -> int:
             'artists_created': writer.stats.get('artists_created', 0),
             'artist_concert_links_created': writer.stats.get('artist_concert_links_created', 0),
             'errors': writer.stats.get('errors', 0),
+            # Every record not written, with its index in the input and why. The
+            # worker keeps these records for a retry instead of dropping them.
+            'rejected': writer.rejected,
         }
     finally:
         writer.close()
@@ -115,7 +118,8 @@ def main() -> int:
 
     logger.info(
         f"Ingest done: received={result['received']} new={result['new']} "
-        f"(before={result['before']} after={result['after']}) errors={result['errors']}"
+        f"(before={result['before']} after={result['after']}) errors={result['errors']} "
+        f"rejected={len(result['rejected'])}"
     )
     # The one line the caller (route / test) parses. Keep it last and alone.
     print("INGEST_RESULT " + json.dumps(result))

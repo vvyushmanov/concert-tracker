@@ -12,7 +12,7 @@ const assert = require('assert');
 const vm = require('vm');
 const { nextRunAt } = require('../scheduler');
 const { buildPageUrl, isListingUrl } = require('../scraper');
-const { pushBatch, postConcerts } = require('../ingestClient');
+const { pushBatch, postConcerts, ackProblem } = require('../ingestClient');
 const {
   isLoginUrl, isLimitUrl, loginUrlFor, isLoggedInProfileUrl, isSignedInLanding,
   buildLoginPageProbeScript, buildLoginAutofillScript,
@@ -84,6 +84,22 @@ function check(cond, msg) {
   await throwsWith(() => postConcerts([], {}), 'ingestUrl not configured', 'missing url throws');
   await throwsWith(() => postConcerts([], { url: 'http://x' }), 'ingestToken not configured', 'missing token throws');
   await throwsWith(() => postConcerts('nope', { url: 'http://x', token: 't' }), 'must be an array', 'non-array payload throws');
+
+  console.log('\n— ingestClient.ackProblem —');
+  check(ackProblem({ accepted: true, batchId: 'r1-fr-p1', status: 'PENDING' }, 'r1-fr-p1') === null, 'the route\'s own reply for this batch is an acknowledgement');
+  check(ackProblem({ accepted: true, batchId: 'auto-1' }, undefined) === null, 'no batchId sent: any accepted reply counts');
+  check(/not an ingest acknowledgement/.test(ackProblem({ raw: '<!DOCTYPE html><title>Sign in</title>' }, 'r1-fr-p1')), 'an HTML page answering 200 is not an acknowledgement');
+  check(/not an ingest acknowledgement/.test(ackProblem({}, 'r1-fr-p1')), 'JSON without accepted:true is not an acknowledgement');
+  check(/acknowledged batch "other"/.test(ackProblem({ accepted: true, batchId: 'other' }, 'r1-fr-p1')), 'an acknowledgement of another batch is not one for this batch');
+  {
+    const http = require('http');
+    const srv = http.createServer((req, res) => { req.resume(); res.writeHead(200, { 'Content-Type': 'text/html', Connection: 'close' }); res.end('<html>login</html>'); });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${srv.address().port}/api/ingest`;
+    await throwsWith(() => pushBatch([{}], { url, token: 't', batchId: 'r1-fr-p1', maxRetries: 0 }), 'not acknowledged', 'pushBatch rejects a 200 HTML page instead of reporting it delivered');
+    srv.closeAllConnections();
+    await new Promise((r) => srv.close(r));
+  }
 
   console.log('\n— ingestClient.pushBatch guards (fail fast, before any retry) —');
   await throwsWith(() => pushBatch([], {}), 'ingestUrl not configured', 'missing url throws');

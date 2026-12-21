@@ -6,6 +6,8 @@ import { kickWorker } from './worker';
 
 export const dynamic = 'force-dynamic';
 
+const MAX_CONCERTS = 1000; // a page holds ~25
+
 /**
  * POST /api/ingest — async delivery entry point for the desktop scraper agent.
  *
@@ -61,6 +63,14 @@ export async function POST(request: Request) {
       { error: 'Body must be a JSON array of concerts, or {batchId, concerts:[...]}' },
       { status: 400 }
     );
+  }
+  // Shape of each record is checked per record by the writer (one bad record
+  // must not cost the page); here only what would fail the insert as a whole.
+  if (concerts.length > MAX_CONCERTS) {
+    return NextResponse.json({ error: `At most ${MAX_CONCERTS} concerts per batch` }, { status: 400 });
+  }
+  if ((batchId?.length ?? 0) > 255 || (source?.length ?? 0) > 255) {
+    return NextResponse.json({ error: 'batchId and source are at most 255 characters' }, { status: 400 });
   }
   if (!batchId) batchId = `auto-${Date.now()}-${randomUUID()}`; // bare-array / non-agent callers
 
