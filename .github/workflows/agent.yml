@@ -82,24 +82,35 @@ jobs:
           provenance: false
 
       # 2. Smoke test: the image starts the agent the way the pod does (Xvfb,
-      #    then Electron under tini) and stops it the way Kubernetes does
-      #    (SIGTERM). Catches a missing shared library, a broken Electron
-      #    download, a crash on start, a shutdown that loses the profile.
+      #    x11vnc with the noVNC page, then Electron under tini) and stops it
+      #    the way Kubernetes does (SIGTERM). Catches a missing shared library,
+      #    a broken Electron download, a crash on start, a missing noVNC page,
+      #    a shutdown that loses the profile.
       #    CM_AUTOSTART=0: no launch crawl, so nothing is fetched from the site.
       #    /data is a tmpfs here, a PersistentVolume in the cluster.
       - name: smoke test
         run: |
           docker run -d --name agent-smoke --shm-size=512m \
             --tmpfs /data:uid=1000,gid=1000 -e CM_AUTOSTART=0 \
-            agent:ci sh -c 'Xvfb :99 -nolisten tcp & sleep 1; exec /app/node_modules/.bin/electron /app --no-sandbox'
+            agent:ci sh -c 'Xvfb :99 -nolisten tcp & sleep 1
+              x11vnc -display :99 -rfbport 5901 -httpdir /opt/novnc -httpport 6080 -nopw -shared -forever -quiet -bg
+              exec /app/node_modules/.bin/electron /app --no-sandbox'
           ready=""
           for i in $(seq 1 30); do
             if docker logs agent-smoke 2>&1 | grep -q '^\[agent\] next run'; then ready=yes; break; fi
             sleep 2
           done
+          novnc=""
+          docker exec agent-smoke node -e '
+            (async () => {
+              const page = await fetch("http://127.0.0.1:6080/vnc.html");
+              const defaults = await (await fetch("http://127.0.0.1:6080/defaults.json")).json();
+              if (page.status !== 200 || defaults.port !== 5901) throw new Error(`vnc.html ${page.status}, port ${defaults.port}`);
+            })().catch((e) => { console.error(e.message); process.exit(1); });' && novnc=yes
           docker stop --time 20 agent-smoke >/dev/null
           echo "::group::agent log"; docker logs agent-smoke 2>&1; echo "::endgroup::"
           test -n "$ready" || { echo "::error::the agent did not start (no 'next run' line)"; exit 1; }
+          test -n "$novnc" || { echo "::error::x11vnc does not serve the noVNC page"; exit 1; }
           docker logs agent-smoke 2>&1 | grep -q '^\[agent\] profile saved — quitting' \
             || { echo "::error::SIGTERM did not lead to a clean quit"; exit 1; }
 

@@ -7,10 +7,19 @@
 # (Kubernetes sidecars), so nothing here needs a process supervisor:
 #   Xvfb :99          virtual framebuffer: the "screen" the windows draw on
 #   openbox           window manager: lets you move/raise/close windows over VNC
-#   x11vnc            serves that screen over VNC
+#   x11vnc            serves that screen over VNC, and noVNC (a VNC client in the
+#                     browser) over HTTP, so no VNC app is needed
 #   electron          the agent itself (default CMD)
 # They share the X socket through a /tmp volume, so DISPLAY=:99 works in each.
 #
+# noVNC, the browser VNC client: plain static files, fetched from the release
+# tag and checked against a pinned checksum (a tag can be moved, the hash
+# can't). To upgrade: new version in the URL, new sha256 of that tarball.
+# This stage only holds the download; the final image keeps none of it.
+FROM scratch AS novnc-release
+ADD --checksum=sha256:b1003a11b6e6e8d8f7f5e5586daae7f8ca651d8aee0aa155ff9ac841c48f52c6 \
+    https://github.com/novnc/noVNC/archive/refs/tags/v1.7.0.tar.gz /novnc.tar.gz
+
 # Debian (glibc) rather than Alpine: Electron's prebuilt binary links against glibc.
 FROM node:24-bookworm-slim
 
@@ -24,6 +33,21 @@ RUN apt-get update \
       libxdamage1 libxrandr2 libxtst6 libpango-1.0-0 libcairo2 libsecret-1-0 \
       fonts-liberation fonts-dejavu-core fonts-noto-color-emoji ca-certificates \
  && rm -rf /var/lib/apt/lists/*
+
+# Only the parts a browser loads (and the licence). x11vnc serves them with
+# -httpdir; it also speaks WebSocket on its VNC port, so the page connects
+# straight to x11vnc: no websockify proxy, no Python in the image.
+RUN --mount=type=bind,from=novnc-release,source=/novnc.tar.gz,target=/tmp/novnc.tar.gz \
+    mkdir /opt/novnc \
+ && tar -xzf /tmp/novnc.tar.gz -C /opt/novnc --strip-components=1 \
+      noVNC-1.7.0/app noVNC-1.7.0/core noVNC-1.7.0/vendor \
+      noVNC-1.7.0/vnc.html noVNC-1.7.0/LICENSE.txt
+# Defaults for the page (any of them can still be overridden in the URL, e.g.
+# vnc.html?resize=off). The page is served on one port (6080) while the
+# WebSocket lives on the VNC port (5901), so the port must be given here.
+COPY <<'EOF' /opt/novnc/defaults.json
+{ "port": 5901, "autoconnect": true, "reconnect": true, "resize": "scale" }
+EOF
 
 WORKDIR /app
 

@@ -152,15 +152,21 @@ A Chromium window opens on `https://en.concerts-metal.com/next_<cc>_p<page>.html
 |---|---|---|
 | `xvfb` (sidecar) | `Xvfb :99` | a virtual screen for the browser to draw on |
 | `wm` (sidecar) | `openbox` | lets you move and close windows over VNC |
-| `vnc` (sidecar) | `x11vnc` on 5901 | you watch and drive the browser from any VNC client |
+| `vnc` (sidecar) | `x11vnc`: VNC + WebSocket on 5901, the noVNC page on 6080 | you watch and drive the browser from a web browser or any VNC client |
 | `agent` | Electron (`--no-sandbox`) | the agent; profile on a PersistentVolume at `/data` |
 
 They share the X socket through an `emptyDir` at `/tmp`. `tini` is PID 1 in each, so SIGTERM
 reaches the agent, which saves the profile before it exits (`profile saved — quitting`).
 Chromium renders in software (SwiftShader), no GPU needed, Turnstile included.
 
-When a crawl pauses on the check: open a VNC client on `homeserver:5901` (LAN or tailnet), tick
-the box, done.
+When a crawl pauses on the check, open **http://homeserver:6080/vnc.html** (LAN or tailnet, any
+browser, a phone too), tick the box, done. A VNC app works as well: `homeserver:5901`.
+
+The page is [noVNC](https://github.com/novnc/noVNC), a VNC client written in JavaScript. Its files
+are baked into the image (pinned release + checksum) and served by x11vnc itself (`-httpdir`).
+x11vnc's library also accepts WebSocket connections on the VNC port, so the page talks to it
+directly: no websockify proxy. `defaults.json` in the image points the page at port 5901 and turns
+on autoconnect, reconnect and scaling to the screen.
 
 ## Note on WSL
 
