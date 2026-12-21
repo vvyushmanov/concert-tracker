@@ -21,6 +21,7 @@ Grew out of the PoC ([git history of `main.js`]); now split into modules.
 | `scheduler.js`    | `nextRunAt()` cadence math + daily-with-jitter loop, no-overlap guard |
 | `interference.js` | shared event bus (`challenge`/`progress`/`pushed`/`done`/`error`) |
 | `loginAutofill.js`| pure helpers for the sign-in flow: detect limit/login/profile URLs + build the page-probe and the fill/submit scripts |
+| `crawlCheckpoint.js` | how far the current crawl got (`userData/crawl-checkpoint.json`), so a restarted agent finishes it; pure planning functions + atomic file I/O (see *Resuming an interrupted crawl*) |
 | `sessionCookies.js` | saves the site's session cookies (PHPSESSID) to `userData` and restores them on start: Chromium never writes session cookies to disk |
 | `countries.js`    | pure country code↔name helpers (ICU-backed), shared by `config.js` and the Settings renderer: `resolveCountry`, `allCountries`, `normalizeCountryState` |
 | `dashboard.*` / `settings.*` | the control window (status + activity + run) and the separate tabbed Settings window (Connection / Sign-in / Crawl) |
@@ -146,6 +147,71 @@ A Chromium window opens on `https://en.concerts-metal.com/next_<cc>_p<page>.html
   `off` mode, or the agent can't tell where it ended up.
 - Console logs `[agent] …` progress and, on success, `[agent] ✅ ingested → {received, before, after, new, …}`.
 - A debug copy of the last crawl is written to `out/last-run.json`.
+
+## Resuming an interrupted crawl
+
+A rollout, a pod crash or OOM kill, a homeserver reboot, or a Quit used to throw away the crawl in
+progress: the next one came with the schedule and started at p1. Now the agent writes down how far
+it got and, on the next start, **finishes that crawl from the page it stopped at**, without waiting
+for the schedule.
+
+**The checkpoint** is `userData/crawl-checkpoint.json` (the `/data` volume in the pod). It holds the
+run's `runId`, its countries and `maxPages`, the country and page to continue with, the finished
+countries, per-country totals, the push counters and timestamps. It is rewritten (temp file +
+`rename`, so a kill mid-write leaves the old or the new file, never half of one):
+
+- when the crawl starts (a kill on p1 resumes too);
+- after **every page the backend accepted** → "continue with the next page";
+- when a country is finished → "continue with the next country, p1".
+
+It has to be written as the crawl goes, not on exit: a SIGKILL or an OOM kill runs no exit code at
+all. A page whose push failed doesn't move the checkpoint.
+
+**On start**, after the site session is restored, the agent reads it (`planResume`) and, if it is
+usable, starts the crawl through `scheduler.runNow({ resume })`, the same no-overlap guard as a
+scheduled run. It does this whatever *Run a crawl on launch* says (the crawl was already running and
+nobody stopped it), and instead of the launch crawl. The log says:
+
+```
+[agent] resuming crawl 1766300000000-123456 from fr p9 (left: fr,ge,de,tr; ≤50 pages each)
+```
+
+**Why a repeated page is harmless.** The resume keeps the `runId`, so a page's `batchId`
+(`<runId>-fr-p9`) is the same as in the first attempt. If the agent died after the backend took the
+page but before the checkpoint was written, the page is pushed again, and `/api/ingest` ignores a
+`batchId` it already has. (The writer also dedups concerts by `eventUrl`.) The final
+`crawl totals` line and the push summary include what the first attempt did.
+
+**When the checkpoint is deleted (no resume):**
+
+| what happened | next start |
+|---|---|
+| the crawl finished | nothing to resume |
+| **Stop this crawl** (a manual stop means "don't continue") | nothing to resume |
+| rollout / crash / OOM / reboot / Quit, also while paused on a check or a sign-in | **resumes** |
+| last progress more than **6 h** ago | dropped (`not resuming: … too old …`), next scheduled crawl starts at p1 |
+| resumed 3× in a row without getting a page further (a page that crashes the agent every time) | dropped, so the pod can't crash-loop on it |
+| unreadable / unknown format | dropped |
+
+Why 6 h: every interruption above is over in minutes (an hour or two at worst). The listings are
+sorted by date and shift as concerts pass, so over hours "p9" moves by a few rows (overlap is free:
+dedup), but over a day a resume could skip real concerts. And 6 h is half the default 12 h cadence:
+past that, a full scheduled crawl is near anyway.
+
+**Settings changed between the two starts?** The rest of the crawl runs under the **current**
+settings, without redoing what is done:
+
+- a country unticked since → not crawled, even if it was planned (or was the one in progress);
+- a country newly ticked → added after the others;
+- the country in progress goes first, the rest in Settings order;
+- `maxPages` lowered below the page it stopped at → that country counts as finished; raised →
+  it goes deeper.
+
+The log lists each change: `settings changed since the crawl started — no longer ticked, skipped: de`.
+If nothing is left, nothing is resumed. Settings saved *during* a crawl don't change that crawl (it
+keeps its plan); they matter only if it gets interrupted.
+
+`out/last-run.json` (debug dump) holds only what the current process scraped.
 
 ## The proof (M2 acceptance)
 
