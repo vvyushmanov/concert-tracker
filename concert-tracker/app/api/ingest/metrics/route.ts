@@ -1,0 +1,50 @@
+import { NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { metricsBearerOk } from '../auth';
+import { renderIngestMetrics } from '@/lib/metricsText';
+import pkg from '../../../../package.json';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * GET /api/ingest/metrics — Prometheus text metrics for the ingest queue.
+ * Own read-only bearer (METRICS_TOKEN): unset → 503, wrong → 401. Counts and
+ * timestamps only; no batch ids, URLs or error text.
+ */
+export async function GET(request: Request) {
+  const auth = metricsBearerOk(request);
+  if (auth === 'unconfigured') {
+    return NextResponse.json({ error: 'Metrics endpoint not configured (METRICS_TOKEN unset)' }, { status: 503 });
+  }
+  if (!auth) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  try {
+    const [grouped, pending, processing, done, failed] = await Promise.all([
+      prisma.ingestBatch.groupBy({ by: ['status'], _count: { _all: true } }),
+      prisma.ingestBatch.aggregate({ where: { status: 'PENDING' }, _min: { createdAt: true } }),
+      prisma.ingestBatch.aggregate({ where: { status: 'PROCESSING' }, _min: { startedAt: true } }),
+      prisma.ingestBatch.aggregate({ where: { status: 'DONE' }, _max: { finishedAt: true } }),
+      prisma.ingestBatch.aggregate({ where: { status: { in: ['PARTIAL', 'ERROR'] } }, _max: { finishedAt: true } }),
+    ]);
+    const counts: Record<string, number> = {};
+    for (const g of grouped) counts[g.status] = g._count._all;
+
+    const body = renderIngestMetrics({
+      counts,
+      oldestPendingCreatedAt: pending._min.createdAt,
+      oldestProcessingStartedAt: processing._min.startedAt,
+      lastDoneAt: done._max.finishedAt,
+      lastFailureAt: failed._max.finishedAt,
+      now: Math.floor(Date.now() / 1000),
+      version: pkg.version,
+    });
+    return new NextResponse(body, {
+      status: 200,
+      headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  } catch {
+    return NextResponse.json({ error: 'metrics query failed' }, { status: 500 });
+  }
+}

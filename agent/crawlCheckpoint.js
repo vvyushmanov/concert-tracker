@@ -103,13 +103,16 @@ function pageAccepted(cp, { cc, page, total, counters, now }) {
 }
 
 /** Country `cc` is finished (last page, empty page, or an error that ends it). */
-function countryDone(cp, { cc, total, now }) {
+function countryDone(cp, { cc, total, error, now }) {
   const done = cp.done.includes(cc) ? cp.done : [...cp.done, cc];
   const next = cp.countries.find((c) => !done.includes(c)) || null;
   return {
     ...cp,
     done,
     totals: { ...cp.totals, [cc]: total },
+    // Countries that ended on an error, so a resumed run is not reported complete.
+    // Absent in checkpoints written before this field: read as 0.
+    counters: { ...cp.counters, countryErrors: (cp.counters.countryErrors || 0) + (error ? 1 : 0) },
     cc: next,
     nextPage: 1,
     updatedAt: now,

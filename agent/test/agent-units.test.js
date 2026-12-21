@@ -19,6 +19,7 @@ const {
 } = require('../loginAutofill');
 const { resolveCountry, countryName, allCountries, normalizeCountryState } = require('../countries');
 const sessionCookies = require('../sessionCookies');
+const agentMetrics = require('../metrics');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -363,6 +364,13 @@ function check(cond, msg) {
     check(ckp.invalidReason({ ...c2, cc: 'it' }) !== null, 'current country outside the plan is invalid');
     check(ckp.invalidReason({ ...c2, totals: { fr: -1 } }) !== null, 'negative totals are invalid');
     check(ckp.invalidReason({ ...c2, counters: { queued: 1 } }) !== null, 'incomplete counters are invalid');
+    const ce = ckp.countryDone(c2, { cc: 'fr', total: 3, error: 'paused', now: T + 4000 });
+    check(ce.counters.countryErrors === 1 && ckp.countryDone(c2, { cc: 'fr', total: 3, now: T }).counters.countryErrors === 0, 'countryDone records a country that ended on an error');
+    const rr = ckp.planResume(ce, { countries: ['fr', 'ge', 'de'], maxPages: 3 }, T + 5000);
+    check(rr.resume && rr.resume.counters.countryErrors === 1, 'the country-error count survives into a resume');
+    const { countryErrors: _drop, ...oldCounters } = c2.counters;
+    const oldCp = { ...c2, counters: oldCounters };
+    check(ckp.invalidReason(oldCp) === null && ckp.countryDone(oldCp, { cc: 'fr', total: 1, now: T }).counters.countryErrors === 0, 'a checkpoint without the field still loads (as 0)');
     check(ckp.planResume('garbage', { countries: ['fr'], maxPages: 3 }, T).resume === null, 'planResume on garbage: no resume, no throw');
 
     console.log('— crawlCheckpoint: freshness —');
@@ -579,6 +587,55 @@ function check(cond, msg) {
       check(dn4.join() === 'fr,ge', 'a 404 past the last page still ends the country normally');
     } finally {
       global.setTimeout = realSetTimeout;
+    }
+  }
+
+
+  console.log('— metrics —');
+  {
+    const m = agentMetrics.createMetrics(() => 1700000000000);
+    let txt = m.render();
+    check(txt.includes('# TYPE agent_crawl_runs_total counter') && txt.includes('# HELP agent_awaiting_verification '), 'render has HELP/TYPE lines');
+    check(txt.includes('agent_crawl_runs_total{result="complete"} 0') && txt.includes('agent_pages_pushed_total 0'), 'fresh: zero counters present');
+    check(!txt.includes('agent_last_complete_crawl_timestamp_seconds '), 'no complete crawl yet: timestamp omitted');
+    m.verificationStarted();
+    check(m.render().includes('agent_awaiting_verification 1'), 'verification pause: gauge 1');
+    m.verificationEnded('timeout');
+    m.verificationStarted(); m.verificationEnded('manual');
+    txt = m.render();
+    check(txt.includes('agent_awaiting_verification 0') && txt.includes('agent_verification_timeouts_total 1'), 'only a timeout counts; gauge back to 0');
+    m.crawlStarted();
+    check(m.render().includes('agent_crawl_running 1'), 'crawl running: gauge 1');
+    m.pagePushed(); m.pagePushed(); m.pagePushFailed();
+    m.crawlEnded('partial'); m.crawlEnded('complete'); m.crawlEnded('failed'); m.crawlEnded(null);
+    txt = m.render();
+    check(txt.includes('agent_crawl_running 0') && txt.includes('agent_crawl_runs_total{result="partial"} 1')
+      && txt.includes('agent_crawl_runs_total{result="failed"} 1'), 'run results counted, null ignored');
+    check(txt.includes('agent_last_complete_crawl_timestamp_seconds 1700000000'), 'complete run stamps the timestamp');
+    check(txt.includes('agent_pages_pushed_total 2') && txt.includes('agent_page_push_failures_total 1'), 'page counters');
+
+    check(agentMetrics.resolvePort(undefined) === 9464 && agentMetrics.resolvePort('off') === null
+      && agentMetrics.resolvePort('0') === null && agentMetrics.resolvePort('9999') === 9999 && agentMetrics.resolvePort('x') === 9464, 'resolvePort');
+    check(agentMetrics.authOk(undefined, '') && agentMetrics.authOk('Bearer t', 't') && !agentMetrics.authOk('Bearer x', 't') && !agentMetrics.authOk(undefined, 't'), 'authOk');
+
+    check(agentMetrics.isLoopback('127.0.0.1') && agentMetrics.isLoopback('localhost') && !agentMetrics.isLoopback('0.0.0.0') && !agentMetrics.isLoopback('127.metrics.example'), 'isLoopback (IP literals only)');
+    check(agentMetrics.startServer({ metrics: m, port: 0, host: '0.0.0.0' }) === null, 'non-loopback host without a token: refuses to start');
+    const get = async (srv, headers) => {
+      const r = await fetch(`http://127.0.0.1:${srv.address().port}/metrics`, { headers });
+      return { status: r.status, type: r.headers.get('content-type'), body: await r.text() };
+    };
+    const listening = (srv) => new Promise((r) => (srv.listening ? r() : srv.once('listening', r)));
+    const open = agentMetrics.startServer({ metrics: m, port: 0, host: '127.0.0.1' });
+    const locked = agentMetrics.startServer({ metrics: m, port: 0, host: '127.0.0.1', token: 'secret' });
+    await Promise.all([listening(open), listening(locked)]);
+    try {
+      const r = await get(open);
+      check(r.status === 200 && /^text\/plain; version=0\.0\.4/.test(r.type) && r.body.includes('agent_pages_pushed_total 2'), 'GET /metrics serves the text format');
+      check((await get(locked)).status === 401, 'token set, none sent: 401');
+      check((await get(locked, { Authorization: 'Bearer nope' })).status === 401, 'wrong token: 401');
+      check((await get(locked, { Authorization: 'Bearer secret' })).status === 200, 'right token: 200');
+    } finally {
+      for (const srv of [open, locked]) { srv.closeAllConnections(); srv.close(); }
     }
   }
 

@@ -34,6 +34,7 @@ const { createScheduler } = require('./scheduler');
 const bus = require('./interference');
 const sessionCookies = require('./sessionCookies');
 const checkpoint = require('./crawlCheckpoint');
+const agentMetrics = require('./metrics');
 const {
   isLoginUrl, isLimitUrl, loginUrlFor, isSignedInLanding,
   buildLoginPageProbeScript, buildLoginAutofillScript,
@@ -79,6 +80,8 @@ function requestContinue(reason, timeoutMs = 900000) {
   if (awaitContinue) resolveContinue('superseded');
   return new Promise((resolve) => {
     awaitContinue = resolve;
+    agentMetrics.metrics.verificationStarted();
+    console.log(`[agent] verification: waiting (reason=${String(reason || '').split(' — ')[0]})`);
     sendToDash('agent:awaiting', { waiting: true, reason });
     updateTray();
     if (scrapeWin && !scrapeWin.isDestroyed()) { scrapeWin.show(); scrapeWin.focus(); }
@@ -137,6 +140,13 @@ function resolveContinue(how) {
   const r = awaitContinue;
   awaitContinue = null;
   closePauseWindow(); // tear down the floating prompt so it never lingers post-resume
+  agentMetrics.metrics.verificationEnded(how);
+  // how: 'timeout' | 'stop' | 'superseded' | 'manual' (the Continue button) |
+  // 'auto' (listing reached by itself) | 'signed-in' (sign-in detected)
+  console.log(how === 'timeout' ? '[agent] verification: timed out'
+    : how === 'stop' || how === 'superseded' ? `[agent] verification: ended (${how})`
+    : how === 'manual' ? '[agent] verification: resumed by user'
+    : '[agent] verification: passed');
   sendToDash('agent:awaiting', { waiting: false });
   updateTray();
   r(how);
@@ -195,7 +205,7 @@ function onScraperLoaded(wc) {
   }
   // (The sign-in can also finish BEFORE the crawl pauses; resumeIfSignedIn
   // covers that case.)
-  if (signedInAt(url) && resolveContinue('manual')) bus.emit('progress', 'signed in — resuming crawl');
+  if (signedInAt(url) && resolveContinue('signed-in')) bus.emit('progress', 'signed in — resuming crawl');
 }
 
 // The crawl is about to pause because it didn't land on the listing it asked
@@ -547,6 +557,19 @@ function findResumableCrawl() {
 // runId, so every batchId is the same as in the first attempt and re-pushing a
 // page the backend already has is a no-op.
 async function runScrapeAndPush(opts = {}) {
+  agentMetrics.metrics.crawlStarted();
+  let result;
+  try {
+    result = await runScrapeAndPushInner(opts);
+  } catch (e) {
+    agentMetrics.metrics.crawlEnded('failed');
+    throw e;
+  }
+  agentMetrics.metrics.crawlEnded(result.crawlOutcome); // null (nothing to crawl) is not counted
+  return result;
+}
+
+async function runScrapeAndPushInner(opts = {}) {
   const resume = opts.resume || null;
   cancelRetry(); // this crawl is the retry, or a fresh one that makes it moot
   lastError = null;
@@ -556,7 +579,7 @@ async function runScrapeAndPush(opts = {}) {
   // instead of opening the scraper window for an empty loop.
   if (!resume && (!cfg.countries || cfg.countries.length === 0)) {
     bus.emit('progress', 'no active countries — tick at least one in Settings → Crawl');
-    const empty = { received: 0, scraped: 0, batches: 0, pushErrors: 0 };
+    const empty = { received: 0, scraped: 0, batches: 0, pushErrors: 0, crawlOutcome: null };
     bus.emit('done', empty);
     return empty;
   }
@@ -582,6 +605,8 @@ async function runScrapeAndPush(opts = {}) {
     bus.emit('progress', `crawl start: ${countries.join(',')} (≤${maxPages} pages each)`);
   }
 
+  let countriesDone = 0;
+  let countryErrors = resume ? (resume.counters.countryErrors || 0) : 0; // carried over a resume
   let loadFailure = null; // set if a page never loaded: the crawl stopped there
   const concerts = await scraper.crawl(win, {
     ...cfg, countries, maxPages,
@@ -603,6 +628,7 @@ async function runScrapeAndPush(opts = {}) {
         const res = await ingest.pushBatch(events, {
           url: cfg.ingestUrl, token: cfg.ingestToken, batchId, source: `${meta.cc} p${meta.page}`,
         });
+        agentMetrics.metrics.pagePushed();
         queued += events.length;
         batches += 1;
         bus.emit('progress', `  ↑ queued ${meta.cc} p${meta.page}: ${events.length} (${(res && res.status) || 'accepted'})`);
@@ -614,11 +640,14 @@ async function runScrapeAndPush(opts = {}) {
         saveCheckpoint(cp);
       } catch (err) {
         pushErrors += 1;
+        agentMetrics.metrics.pagePushFailed();
         bus.emit('progress', `  ⚠ push ${meta.cc} p${meta.page} failed: ${err.message}`);
       }
     },
-    onCountryDone: (cc, { total }) => {
-      cp = checkpoint.countryDone(cp, { cc, total, now: Date.now() });
+    onCountryDone: (cc, { total, error }) => {
+      countriesDone += 1;
+      if (error) countryErrors += 1;
+      cp = checkpoint.countryDone(cp, { cc, total, error: !!error, now: Date.now() });
       saveCheckpoint(cp);
     },
     // The checkpoint already points at this page (it moves only past accepted
@@ -645,7 +674,13 @@ async function runScrapeAndPush(opts = {}) {
   if (pushErrors > 0) {
     bus.emit('error', new Error(`${pushErrors} page push(es) failed this run — see log; they'll re-send next crawl`));
   }
-  const result = { received: queued, scraped: concerts.length, batches, pushErrors };
+  // Complete = every country of this run finished without giving up on one: no
+  // page that never loaded, no country ended by an error (verification timeout,
+  // closed window...), no page lost to a failed push, no stop or quit.
+  const complete = !isQuitting && !crawlAborted && !loadFailure && pushErrors === 0
+    && countryErrors === 0 && countriesDone === countries.length;
+  const result = { received: queued, scraped: concerts.length, batches, pushErrors,
+    crawlOutcome: complete ? 'complete' : 'partial' };
   bus.emit('pushed', result);
   bus.emit('done', result);
   return result;
@@ -661,6 +696,8 @@ app.whenReady().then(() => {
     console.warn('[agent] WARNING: ingestToken not set (CM_INGEST_TOKEN or in the dashboard) — pushes will fail.');
   }
   createDashboardWindow();
+  const metricsPort = agentMetrics.resolvePort(process.env.CM_METRICS_PORT);
+  if (metricsPort) agentMetrics.startServer({ port: metricsPort, host: process.env.CM_METRICS_HOST, token: process.env.CM_METRICS_TOKEN });
 
   // interference bus → console + dashboard
   bus.on('progress', (m) => { console.log('[agent]', m); sendToDash('agent:log', { level: 'info', msg: m }); });
