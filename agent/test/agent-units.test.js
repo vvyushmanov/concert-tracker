@@ -176,13 +176,32 @@ function check(cond, msg) {
     (() => { try { new vm.Script(buildLoginAutofillScript('u@e.com', 'pw', true)); return true; } catch { return false; } })(),
     'submit-mode script is also syntactically valid JS'
   );
-  // The no-creds branch returns before touching the DOM, so it runs in a bare sandbox.
+  // The page checks and the no-creds branch return before touching the DOM, so
+  // they run in a sandbox with only window.location.
+  const at = (href) => ({ window: { location: new URL(href) } });
+  const SIGNIN = 'https://en.concerts-metal.com/login.html';
   check(
-    vm.runInNewContext(buildLoginAutofillScript('', '')) === 'no-creds',
+    vm.runInNewContext(buildLoginAutofillScript('u@e.com', 'pw', true), at('https://evil.example/login.html')) === 'wrong-page',
+    'refuses to fill when the page has moved to another site'
+  );
+  check(
+    vm.runInNewContext(buildLoginAutofillScript('u@e.com', 'pw', true), at('https://concerts-metal.com.evil.example/login.html')) === 'wrong-page',
+    'refuses a look-alike host'
+  );
+  check(
+    vm.runInNewContext(buildLoginAutofillScript('u@e.com', 'pw', true), at('http://en.concerts-metal.com/login.html')) === 'wrong-page',
+    'refuses plain http'
+  );
+  check(
+    vm.runInNewContext(buildLoginAutofillScript('u@e.com', 'pw', true), at('https://en.concerts-metal.com/next_fr_p2.html')) === 'wrong-page',
+    'refuses a site page that is not the sign-in page'
+  );
+  check(
+    vm.runInNewContext(buildLoginAutofillScript('', ''), at(SIGNIN)) === 'no-creds',
     'returns "no-creds" when both fields are empty'
   );
   check(
-    vm.runInNewContext(buildLoginAutofillScript('', '', true)) === 'no-creds',
+    vm.runInNewContext(buildLoginAutofillScript('', '', true), at(SIGNIN)) === 'no-creds',
     'returns "no-creds" with submit=true and empty creds'
   );
 

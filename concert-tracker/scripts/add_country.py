@@ -16,13 +16,16 @@ from utils import get_logger, setup_logging
 logger = get_logger(__name__)
 setup_logging()
 
-def add_or_update_country(input_value: str, active: bool = True) -> dict:
+def add_or_update_country(input_value: str, active: bool = True, create_only: bool = False) -> dict:
     """
     Add or update a country by name or code
 
     Args:
         input_value: Country name or code
         active: Global active status (default: True)
+        create_only: Apply `active` only to a country this call creates; an
+            existing one is returned unchanged. A user adding a country to their
+            own list must not switch it off (or on) for everyone.
 
     Returns:
         Dict with success status and country info
@@ -32,6 +35,13 @@ def add_or_update_country(input_value: str, active: bool = True) -> dict:
         engine = get_engine()
         Session = sessionmaker(bind=engine)
         session = Session()
+        known_ids = {cid for (cid,) in session.query(Country.id).all()}
+
+        def set_active(country) -> None:
+            if create_only and country.id in known_ids:
+                return
+            country.active = active
+            country.updatedAt = int(datetime.now(timezone.utc).timestamp())
 
         # Determine if input is a country code (2 chars) or country name
         input_clean = input_value.strip()
@@ -45,8 +55,7 @@ def add_or_update_country(input_value: str, active: bool = True) -> dict:
 
             if existing_country:
                 # Country already exists - update active status
-                existing_country.active = active
-                existing_country.updatedAt = int(datetime.now(timezone.utc).timestamp())
+                set_active(existing_country)
                 session.commit()
 
                 return {
@@ -66,8 +75,7 @@ def add_or_update_country(input_value: str, active: bool = True) -> dict:
                     country_name, resolved_code = api_result
                     # Create new country
                     country = get_or_create_country(session, country_name, verbose=False)
-                    country.active = active
-                    country.updatedAt = int(datetime.now(timezone.utc).timestamp())
+                    set_active(country)
                     session.commit()
 
                     return {
@@ -94,8 +102,7 @@ def add_or_update_country(input_value: str, active: bool = True) -> dict:
 
             if existing_country:
                 # Country already exists - update active status
-                existing_country.active = active
-                existing_country.updatedAt = int(datetime.now(timezone.utc).timestamp())
+                set_active(existing_country)
                 session.commit()
 
                 return {
@@ -111,8 +118,7 @@ def add_or_update_country(input_value: str, active: bool = True) -> dict:
             else:
                 # Create new country using country_helper
                 country = get_or_create_country(session, country_name, verbose=False)
-                country.active = active
-                country.updatedAt = int(datetime.now(timezone.utc).timestamp())
+                set_active(country)
                 session.commit()
 
                 return {
@@ -137,23 +143,25 @@ def add_or_update_country(input_value: str, active: bool = True) -> dict:
 
 def main():
     """Main function for command line usage"""
-    if len(sys.argv) < 2:
+    create_only = '--create-only' in sys.argv[1:]
+    args = [a for a in sys.argv[1:] if a != '--create-only']
+    if not args:
         # Output clean JSON for API consumption (no logger formatting)
         print(json.dumps({
             'success': False,
-            'error': 'Usage: python add_country.py <country_name_or_code> [active]'
+            'error': 'Usage: python add_country.py <country_name_or_code> [active] [--create-only]'
         }))
         sys.exit(1)
 
-    input_value = sys.argv[1]
+    input_value = args[0]
 
     # Parse active parameter (default: True)
     active = True
-    if len(sys.argv) >= 3:
-        active_str = sys.argv[2].lower()
+    if len(args) >= 2:
+        active_str = args[1].lower()
         active = active_str in ('true', '1', 'yes', 'on')
 
-    result = add_or_update_country(input_value, active)
+    result = add_or_update_country(input_value, active, create_only)
     # Output clean JSON for API consumption (no logger formatting)
     print(json.dumps(result))
 

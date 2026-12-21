@@ -268,6 +268,7 @@ function fillLoginForm(wc, mode) {
       if (r === 'submitted') bus.emit('progress', `sign-in submitted (attempt ${autoLoginAttempts}/${AUTOLOGIN_MAX})`);
       else if (typeof r === 'string' && r.indexOf('filled') === 0) { surfaceScraper(); bus.emit('progress', 'sign-in form filled — click Sign in in the scraper window'); }
       else if (r === 'no-form') bus.emit('progress', 'on login.html but found no sign-in form to fill');
+      else if (r === 'wrong-page') bus.emit('progress', 'the page changed before the sign-in form was filled — nothing filled');
     })
     .catch((e) => bus.emit('progress', 'sign-in auto-fill failed: ' + (e && e.message)));
 }

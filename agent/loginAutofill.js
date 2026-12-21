@@ -122,6 +122,12 @@ function buildLoginAutofillScript(email, password, submit) {
   return '(function(){'
     + 'var EMAIL=' + JSON.stringify(email || '') + ',PASS=' + JSON.stringify(password || '')
     + ',SUBMIT=' + (submit ? 'true' : 'false') + ';'
+    // The page may have navigated since main.js checked its URL: executeJavaScript
+    // runs in whatever document is current. `location` can't be redefined by page
+    // script, so check it here, before touching anything the page could hook.
+    + 'var L=window.location,H=String(L.hostname).toLowerCase();'
+    + 'if(L.protocol!=="https:"||!(H===' + JSON.stringify(SITE_DOMAIN) + '||H.slice(-' + (SITE_DOMAIN.length + 1) + ')===' + JSON.stringify('.' + SITE_DOMAIN) + ')'
+    + '||String(L.pathname).toLowerCase().slice(-' + LOGIN_PATH.length + ')!==' + JSON.stringify(LOGIN_PATH) + ')return "wrong-page";'
     + 'if(!EMAIL&&!PASS)return "no-creds";'
     + 'function setVal(el,val){try{var p=el.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;'
     + 'var s=Object.getOwnPropertyDescriptor(p,"value").set;s.call(el,val);'
