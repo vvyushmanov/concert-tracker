@@ -12,6 +12,7 @@ import { useViewerToday } from '@/lib/useViewerToday';
 type Concert = {
   id: number;
   eventName: string;
+  eventUrl: string;
   imageUrl: string | null;
   dateStart: number;
   dateEnd: number;
@@ -185,48 +186,72 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
     if (opener) requestAnimationFrame(() => opener.focus());
   }, []);
 
-  // A change saved in the panel shows in the list at once.
+  // The star of each concert: what the server has (confirmed) and what the
+  // user asked for last (wanted). One request at a time per concert, until
+  // the two agree, so the last click is what ends up saved.
+  const starSync = useRef(new Map<number, { confirmed: boolean; wanted: boolean; busy: boolean }>());
+  const [starError, setStarError] = useState<string | null>(null);
+
+  const setInterestedLocal = useCallback((id: number, value: boolean) => {
+    const merge = (list: Concert[]) => list.map((c) => (c.id === id ? { ...c, interested: value } : c));
+    setConcerts(merge);
+    setPastConcerts(merge);
+  }, []);
+
+  // State from the panel: loaded from the server, or saved there. The list
+  // shows it, unless a star save of this concert is still running.
   const onConcertUpdated = useCallback((state: ConcertUserState) => {
+    const sync = starSync.current.get(state.id);
+    if (sync) sync.confirmed = state.interested;
+    const keepStar = sync?.busy ?? false;
+    if (sync && !keepStar) sync.wanted = state.interested;
     const merge = (list: Concert[]) =>
       list.map((c) =>
-        c.id === state.id ? { ...c, interested: state.interested, notes: state.notes, isPrivate: state.isPrivate } : c
+        c.id === state.id
+          ? { ...c, interested: keepStar ? c.interested : state.interested, notes: state.notes, isPrivate: state.isPrivate }
+          : c
       );
     setConcerts(merge);
     setPastConcerts(merge);
   }, []);
 
-  // The star in a row: shown at once, put back if the save fails. Only the
-  // latest click on a concert may settle it.
-  const [starError, setStarError] = useState<string | null>(null);
-  const starRequests = useRef(new Map<number, number>());
   const toggleInterested = useCallback(
-    async (concert: { id: number; interested: boolean }) => {
+    (concert: { id: number; interested: boolean }) => {
       const id = concert.id;
-      const next = !concert.interested;
-      const request = (starRequests.current.get(id) ?? 0) + 1;
-      starRequests.current.set(id, request);
-      const setInterested = (value: boolean) => {
-        const merge = (list: Concert[]) => list.map((c) => (c.id === id ? { ...c, interested: value } : c));
-        setConcerts(merge);
-        setPastConcerts(merge);
-      };
-      setStarError(null);
-      setInterested(next);
-      try {
-        const response = await fetch(`/api/concerts/${id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ interested: next }),
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      } catch (err) {
-        if (starRequests.current.get(id) !== request) return;
-        console.error('Failed to save:', err);
-        setInterested(!next);
-        setStarError("Couldn't save the star. Try again.");
+      let sync = starSync.current.get(id);
+      if (!sync) {
+        sync = { confirmed: concert.interested, wanted: concert.interested, busy: false };
+        starSync.current.set(id, sync);
       }
+      const s = sync;
+      s.wanted = !concert.interested;
+      setStarError(null);
+      setInterestedLocal(id, s.wanted);
+      if (s.busy) return;
+      s.busy = true;
+      (async () => {
+        try {
+          while (s.wanted !== s.confirmed) {
+            const value = s.wanted;
+            const response = await fetch(`/api/concerts/${id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ interested: value }),
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            s.confirmed = value;
+          }
+        } catch (err) {
+          console.error('Failed to save:', err);
+          s.wanted = s.confirmed;
+          setInterestedLocal(id, s.confirmed);
+          setStarError("Couldn't save the star. Try again.");
+        } finally {
+          s.busy = false;
+        }
+      })();
     },
-    []
+    [setInterestedLocal]
   );
 
   const selectedInterested = useMemo(
@@ -254,7 +279,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
           <Fragment key={month.key}>
             <h3
               id={`${idPrefix}-${month.key}`}
-              className="sticky top-12 z-10 flex items-baseline justify-between gap-4 bg-gray-50 dark:bg-gray-900 pt-4 pb-1.5 border-b-2 border-gray-900 dark:border-gray-200"
+              className="sticky top-12 z-10 flex items-baseline justify-between gap-4 bg-gray-50 dark:bg-gray-900 pt-4 pb-1.5 border-b border-gray-400 dark:border-gray-500"
             >
               <span className="text-xl font-bold">{month.label}</span>
               <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
@@ -280,8 +305,10 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
   return (
     <div className="flex gap-4 transition-all duration-300 relative">
       {/* Left Sidebar - Filters (collapsible on desktop) */}
+      {/* While the concert panel is open, the filters give the list their room
+          on screens narrower than 2xl. */}
       {!isFilterCollapsed && (
-        <div className="hidden lg:block w-64 flex-shrink-0">
+        <div className={`hidden w-64 flex-shrink-0 ${selectedConcertId ? '2xl:block' : 'lg:block'}`}>
           <section
             aria-labelledby="filters-heading"
             className="sticky bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 space-y-4"

@@ -167,6 +167,8 @@ const own: RowConcert = { eventName: 'Loved Band', dateStart: D, dateEnd: D, art
 eq(eventLine(own, rowArtists(own)), null, 'no event line when it would repeat the artist');
 const ownTour: RowConcert = { ...own, eventName: 'Loved Band - Winter Tour' };
 eq(eventLine(ownTour, rowArtists(ownTour)), 'Winter Tour', 'a followed headliner: just the tour');
+eq(eventLine({ ...own, eventName: 'Loved Band - Tour 2027' }, ['Loved Band']), null, '"Tour 2027" says nothing');
+eq(eventLine({ ...tour, eventName: 'Big Head - Tour 2027' }, ['Loved Band']), 'with headliner Big Head', 'headliner without a generic tour name');
 const many: RowConcert = {
   eventName: 'Hellish Gathering 2027',
   dateStart: D,
@@ -187,8 +189,22 @@ const tickets = JSON.stringify([
   { vendor: 'D', url: 'lkt_4.html', price: '20 GBP' },
   { vendor: 'E', url: 'lkt_5.html' },
 ]);
-eq(lowestPrice(tickets), { amount: 45, currency: 'EUR' }, 'lowest price in the main currency; zero means unknown');
-eq(lowestPrice('[]'), null, 'no prices');
+const EV = 'https://en.concerts-metal.com/concert_1.html';
+eq(lowestPrice(tickets, EV), { amount: 45, currency: 'EUR' }, 'lowest price in the main currency; zero means unknown');
+eq(
+  lowestPrice(JSON.stringify([{ url: 'javascript:alert(1)', price: '5 EUR' }, { url: 'lkt_9.html', price: '30 EUR' }]), EV),
+  { amount: 30, currency: 'EUR' },
+  'an offer without a usable link has no price'
+);
+eq(
+  lowestPrice(JSON.stringify([
+    { url: 'lkt_1.html', price: '9 GBP' }, { url: 'lkt_1.html', price: '9 GBP' }, { url: 'lkt_1.html', price: '9 GBP' },
+    { url: 'lkt_2.html', price: '40 EUR' }, { url: 'lkt_3.html', price: '50 EUR' },
+  ]), EV),
+  { amount: 40, currency: 'EUR' },
+  'duplicate offers count once when choosing the currency'
+);
+eq(lowestPrice('[]', EV), null, 'no prices');
 eq(lowestPrice('not json'), null, 'broken JSON');
 eq(formatPrice({ amount: 45.4, currency: 'EUR' }), '€45', 'price format');
 const months = groupByMonth([

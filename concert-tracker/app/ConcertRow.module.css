@@ -23,9 +23,23 @@
   padding: 0.5rem 0.25rem;
 }
 
+/* Very narrow (a small window with the concert panel open): no thumbnail. */
+@container (max-width: 319px) {
+  .row {
+    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+    grid-template-areas:
+      'date who star'
+      'date where star';
+    column-gap: 0.5rem;
+  }
+  .thumb {
+    display: none;
+  }
+}
+
 @container (min-width: 600px) {
   .row {
-    grid-template-columns: 3.25rem 3rem minmax(0, 1.6fr) minmax(0, 1.1fr) 2.75rem;
+    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 2.75rem;
     grid-template-areas: 'date thumb who where star';
     column-gap: 0.875rem;
   }
@@ -33,7 +47,8 @@
 
 @container (min-width: 860px) {
   .row {
-    grid-template-columns: 3.25rem 3rem minmax(0, 1.6fr) minmax(0, 1.1fr) 6.5rem 2.75rem;
+    /* The artists column stops growing, so the place stays near them. */
+    grid-template-columns: 3.5rem 3rem minmax(0, 28rem) minmax(0, 1fr) 6.5rem 2.75rem;
     grid-template-areas: 'date thumb who where price star';
   }
 }
@@ -87,14 +102,22 @@
   }
 }
 
-/* The venue sits on its own line from the medium layout on. */
+/* The venue sits on its own line from the medium layout on. On a narrow
+   row it takes the event line's place when there is no event line. */
 .venue {
   display: none;
+}
+
+.venueAsEvent {
+  display: block;
 }
 
 @container (min-width: 600px) {
   .venue {
     display: block;
+  }
+  .venueAsEvent {
+    display: none;
   }
 }
 

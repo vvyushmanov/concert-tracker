@@ -6,6 +6,7 @@
 
 import { concertDay, utcDayStart } from './concertDates';
 import { normalizeText, type ListArtist } from './concertList';
+import { normalizeTicketLinks } from './ticketLinks';
 
 export interface RowConcert {
   eventName: string;
@@ -87,14 +88,21 @@ export function tourName(c: RowConcert): string {
   return c.eventName;
 }
 
+/** "Tour 2027", "Tour", "2027": a tour name that tells nothing about the show. */
+export function isGenericTour(name: string): boolean {
+  return /^(tour)?\s*(\d{4})?$/i.test(name.trim());
+}
+
 /**
  * The line under the artists: "Festival · Name", "with headliner X · Tour",
- * the tour name, or null when it would only repeat the artists.
+ * the tour name, or null when it would only repeat the artists or say
+ * nothing ("Tour 2027").
  */
 export function eventLine(c: RowConcert, shownArtists: string[]): string | null {
   if (isFestival(c)) return `Festival · ${c.eventName}`;
   const primary = primaryArtist(c);
-  const tour = tourName(c);
+  const raw = tourName(c);
+  const tour = isGenericTour(raw) ? '' : raw;
   const shown = new Set(shownArtists.map(normalizeText));
   if (primary && !shown.has(normalizeText(primary.name))) {
     return tour && normalizeText(tour) !== normalizeText(primary.name)
@@ -119,10 +127,13 @@ function parsePrice(raw: unknown): Price | null {
   return amount > 0 ? { amount, currency: m[2].toUpperCase() } : null;
 }
 
-/** The lowest ticket price, in the currency most offers use. */
-export function lowestPrice(ticketLinks: string | null | undefined): Price | null {
-  const prices = parseJsonArray(ticketLinks)
-    .map((t) => (t && typeof t === 'object' ? parsePrice((t as { price?: unknown }).price) : null))
+/**
+ * The lowest ticket price, in the currency most offers use. Counts the same
+ * offers the concert panel lists: usable URLs, each once.
+ */
+export function lowestPrice(ticketLinks: string | null | undefined, eventUrl?: string | null): Price | null {
+  const prices = normalizeTicketLinks(ticketLinks, eventUrl)
+    .map((t) => parsePrice(t.price))
     .filter((p): p is Price => p !== null);
   if (prices.length === 0) return null;
   const count = new Map<string, number>();

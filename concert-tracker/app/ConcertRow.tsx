@@ -3,11 +3,21 @@
 import Image from 'next/image';
 import { format } from 'date-fns';
 import { concertDay, concertDayKey, isSingleDay } from '@/lib/concertDates';
-import { artistsLabel, eventLine, formatPrice, lowestPrice, rowArtists, type RowConcert } from '@/lib/concertRow';
+import {
+  artistsLabel,
+  eventLine,
+  formatPrice,
+  isFestival,
+  lowestPrice,
+  ROW_MAX_ARTISTS,
+  rowArtists,
+  type RowConcert,
+} from '@/lib/concertRow';
 import styles from './ConcertRow.module.css';
 
 export interface ConcertRowData extends RowConcert {
   id: number;
+  eventUrl: string;
   imageUrl: string | null;
   venue: string;
   dateEnd: number;
@@ -58,8 +68,10 @@ export default function ConcertRow({
   const singleDay = isSingleDay(concert);
   const names = rowArtists(concert, query);
   const who = artistsLabel(names);
-  const what = eventLine(concert, names);
-  const price = lowestPrice(concert.ticketLinks);
+  const festival = isFestival(concert);
+  // Compare with the names the row shows: a headliner behind "+N" is named.
+  const what = festival ? concert.eventName : eventLine(concert, names.slice(0, ROW_MAX_ARTISTS));
+  const price = lowestPrice(concert.ticketLinks, concert.eventUrl);
   const city = concert.cityMapping.originalCity;
   const countryCode = concert.countryObj?.code?.toUpperCase();
   const weekday = singleDay ? format(start, 'EEE') : `${format(start, 'EEE')}–${format(end, 'EEE')}`;
@@ -77,11 +89,15 @@ export default function ConcertRow({
       }`}
     >
       <time dateTime={concertDayKey(concert.dateStart)} className={styles.date}>
-        <span aria-hidden="true" className="block text-2xl font-bold tabular-nums">
-          {format(start, 'dd')}
+        <span
+          aria-hidden="true"
+          className={`block font-bold tabular-nums whitespace-nowrap ${singleDay ? 'text-2xl' : 'text-lg tracking-tight'}`}
+        >
+          {singleDay ? format(start, 'dd') : `${format(start, 'd')}–${format(end, 'd')}`}
         </span>
         <span aria-hidden="true" className="block mt-0.5 text-xs font-semibold text-gray-600 dark:text-gray-400 whitespace-nowrap">
-          {underMonth ? weekday : `${format(start, 'MMM')} ${weekday}`}
+          {/* Without a month header, the month and year take the weekday's place. */}
+          {underMonth ? weekday : format(start, "MMM ''yy")}
         </span>
         <span className="sr-only">{fullDate}</span>
       </time>
@@ -110,7 +126,18 @@ export default function ConcertRow({
             {who}
           </button>
         </Title>
-        {what && <p className="text-sm text-gray-600 dark:text-gray-400 truncate">{what}</p>}
+        {what ? (
+          <p className="text-sm text-gray-600 dark:text-gray-400 truncate">
+            {festival && (
+              <span className="mr-1.5 text-[11px] font-bold uppercase tracking-wide text-purple-800 dark:text-purple-300 bg-purple-100 dark:bg-purple-950 rounded px-1 py-px">
+                Festival
+              </span>
+            )}
+            {what}
+          </p>
+        ) : (
+          <p className={`${styles.venueAsEvent} text-sm text-gray-600 dark:text-gray-400 truncate`}>{concert.venue}</p>
+        )}
       </div>
 
       <div className={`${styles.where} min-w-0 text-sm leading-snug`}>
@@ -120,7 +147,7 @@ export default function ConcertRow({
           {countryCode && (
             <abbr
               title={concert.countryObj?.name}
-              className="flex-none no-underline text-[11px] font-bold text-gray-600 dark:text-gray-400 border border-gray-300 dark:border-gray-600 rounded px-1"
+              className="flex-none no-underline text-xs font-bold text-gray-600 dark:text-gray-400 border border-gray-300 dark:border-gray-600 rounded px-1"
             >
               {countryCode}
             </abbr>

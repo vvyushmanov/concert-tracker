@@ -124,6 +124,8 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, in
         if (controller.signal.aborted) return;
         setConcert(data);
         setEditNotes(data.notes || '');
+        // The list may hold an older state (changed in another tab, say).
+        onUpdatedRef.current?.({ id: data.id, interested: data.interested, notes: data.notes, isPrivate: data.isPrivate });
       } catch (err) {
         if (controller.signal.aborted) return;
         console.error('Failed to load concert:', err);
@@ -135,11 +137,17 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, in
     return () => controller.abort();
   }, [concertId]);
 
-  // A star toggled in the list while this concert is open.
+  // A star toggled in the list while this concert is open. Only a change of
+  // the list's value counts: a fresh load must not be overwritten by an
+  // older list value.
+  const concertIdRef = useRef(concertId);
+  concertIdRef.current = concertId;
+  const onUpdatedRef = useRef(onUpdated);
+  onUpdatedRef.current = onUpdated;
   useEffect(() => {
     if (interested === undefined) return;
-    setConcert((c) => (c && c.id === concertId && c.interested !== interested ? { ...c, interested } : c));
-  }, [interested, concertId, concert?.id]);
+    setConcert((c) => (c && c.id === concertIdRef.current && c.interested !== interested ? { ...c, interested } : c));
+  }, [interested]);
 
   // Move focus into the panel when it opens or shows another concert.
   useEffect(() => {
