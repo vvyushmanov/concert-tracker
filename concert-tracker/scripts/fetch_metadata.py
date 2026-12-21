@@ -22,6 +22,7 @@ Usage:
 import argparse
 import atexit
 import fcntl
+import stat
 import os
 import tempfile
 import time
@@ -92,7 +93,12 @@ def acquire_lock() -> Optional[int]:
     killed, so a dead run never blocks the next one and two contenders can never
     both win (the old create-a-file lock had to guess staleness).
     """
-    fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o644)
+    # O_NOFOLLOW + regular-file check: a symlink planted at the path can't make
+    # us truncate another file.
+    fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o644)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise RuntimeError(f"{LOCK_PATH} is not a regular file")
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
