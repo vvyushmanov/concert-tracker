@@ -105,6 +105,11 @@ export default function ConcertRow({
           {/* Without a month header, the month and year take the weekday's place. */}
           {underMonth || crossMonth ? weekday : format(start, "MMM ''yy")}
         </span>
+        {!underMonth && crossMonth && (
+          <span aria-hidden="true" className="block text-xs font-semibold text-gray-600 dark:text-gray-400">
+            {format(start, "''yy")}
+          </span>
+        )}
         <span className="sr-only">{fullDate}</span>
       </time>
 

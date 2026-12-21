@@ -75,6 +75,8 @@ interface ConcertDetailSidebarProps {
   interested?: boolean;
   /** Saves the star through the list, so list and panel share one queue. */
   onToggleInterested?: (concert: { id: number; interested: boolean }) => void;
+  /** A failed star save from the list, shown here too (the panel covers the list on phones). */
+  starError?: string | null;
 }
 
 export default function ConcertDetailSidebar({
@@ -83,6 +85,7 @@ export default function ConcertDetailSidebar({
   onUpdated,
   interested,
   onToggleInterested,
+  starError,
 }: ConcertDetailSidebarProps) {
   const [concert, setConcert] = useState<Concert | null>(null);
   const [loading, setLoading] = useState(false);
@@ -349,8 +352,8 @@ export default function ConcertDetailSidebar({
                 </button>
               </div>
             </div>
-            {saveError && (
-              <p role="alert" className="-mt-2 mb-4 text-sm text-red-600 dark:text-red-400">{saveError}</p>
+            {(saveError || starError) && (
+              <p role="alert" className="-mt-2 mb-4 text-sm text-red-600 dark:text-red-400">{saveError || starError}</p>
             )}
 
             {/* Event Details */}

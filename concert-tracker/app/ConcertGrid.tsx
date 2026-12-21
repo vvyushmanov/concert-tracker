@@ -191,7 +191,8 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
   // One request at a time per concert, until the two agree, so the last
   // click is what ends up saved. An entry lives only while saving.
   const starSync = useRef(new Map<number, { confirmed: boolean; wanted: boolean }>());
-  // When the user last clicked a concert's star: state read before that is old.
+  // When a concert's star last changed (a click, or a save finishing): state
+  // read before that is old.
   const starClickedAt = useRef(new Map<number, number>());
   const [starError, setStarError] = useState<string | null>(null);
 
@@ -249,6 +250,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
           setStarError("Couldn't save the star. Try again.");
         } finally {
           starSync.current.delete(id);
+          starClickedAt.current.set(id, performance.now());
         }
       })();
     },
@@ -305,7 +307,9 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
 
   // While the concert panel is open, the filters give the list their room
   // on screens narrower than 2xl.
+  // Full class names: Tailwind finds only literal ones.
   const filtersFit = selectedConcertId ? '2xl:block' : 'lg:block';
+  const filtersTabFit = selectedConcertId ? '2xl:flex' : 'lg:flex';
 
   return (
     <div className="flex gap-4 transition-all duration-300 relative">
@@ -428,7 +432,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
       {isFilterCollapsed && (
         <button
           onClick={() => setIsFilterCollapsed(false)}
-          className={`hidden ${filtersFit.replace('block', 'flex')} fixed left-0 flex-col items-center gap-2 bg-white dark:bg-gray-800 rounded-r-lg shadow-lg px-2 py-4 hover:px-3 transition-all duration-200 border-r border-t border-b border-gray-200 dark:border-gray-700 group`}
+          className={`hidden ${filtersTabFit} fixed left-0 flex-col items-center gap-2 bg-white dark:bg-gray-800 rounded-r-lg shadow-lg px-2 py-4 hover:px-3 transition-all duration-200 border-r border-t border-b border-gray-200 dark:border-gray-700 group`}
           style={{ top: '80px', zIndex: 50 }}
           aria-expanded="false"
           title="Show filters"
@@ -496,6 +500,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         onUpdated={onConcertUpdated}
         interested={selectedInterested}
         onToggleInterested={toggleInterested}
+        starError={starError}
       />
     </div>
   );
