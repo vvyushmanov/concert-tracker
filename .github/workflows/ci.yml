@@ -117,7 +117,8 @@ jobs:
           INGEST_GEOCODE: "0"
         run: |
           for t in test_artist_concert_links test_global_population_decoupled \
-                   test_ingest_json test_phase3_database_fixes test_concert_dates; do
+                   test_ingest_json test_phase3_database_fixes test_concert_dates \
+                   test_concert_dedup; do
             echo "::group::$t"
             python "tests/$t.py"
             echo "::endgroup::"

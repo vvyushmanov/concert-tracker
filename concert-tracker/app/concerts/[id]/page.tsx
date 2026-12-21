@@ -76,6 +76,10 @@ export default function ConcertDetailPage() {
           throw new Error('Concert not found');
         }
         const data = await response.json();
+        // An old id of a merged duplicate: the API returned the surviving one.
+        if (data.id !== Number(params.id)) {
+          router.replace(`/concerts/${data.id}${window.location.search}`);
+        }
         setConcert(data);
         setEditNotes(data.notes || '');
       } catch (err) {

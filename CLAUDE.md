@@ -148,7 +148,7 @@ lastfm-parser/
 
 ## Database Schema
 
-### Core Models (15 tables)
+### Core Models (17 tables)
 
 ```
 User
@@ -184,6 +184,16 @@ ArtistConcert (Junction)
 ├── concertId (FK)
 ├── isPrimary (Boolean - marks headliner)
 └── unique constraint: (artistId, concertId)
+
+ConcertSource (one listing on the source site)
+├── sourceId (PK, "cm:<number>" from the URL's trailing -<number>.html)
+├── concertId (FK), eventUrl, lastSeenAt
+└── the writer finds a concert by this first, then by eventUrl: a renamed
+    listing keeps its number, a reposted show adds a second listing (#33)
+
+ConcertAlias
+├── oldId (PK, id of a duplicate merged away), concertId (FK)
+└── old links (/?concert=<oldId>, /concerts/<oldId>) resolve to the survivor
 
 UserConcert
 ├── userId (FK)

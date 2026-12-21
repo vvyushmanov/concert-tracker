@@ -136,6 +136,8 @@ model Concert {
 
   artists          ArtistConcert[]  // Many-to-many through junction
   userInteractions UserConcert[]
+  sources          ConcertSource[]  // The source listings this concert is (#33)
+  aliases          ConcertAlias[]   // Ids of duplicates merged into it (#33)
 
   @@index([countryId])
   @@index([dateStart])
@@ -293,6 +295,31 @@ model Notification {
 
   @@index([userId, read])
   @@index([createdAt])
+}
+
+// One listing on the source site, by its own number (`cm:233624` from
+// `…/concert_-_<slug>-233624.html`). The number survives renames (the slug
+// changes); a show the source posted twice has two listings, one concert.
+// The writer finds a concert by this first, then by eventUrl (#33).
+model ConcertSource {
+  sourceId   String  @id @db.VarChar(64)
+  concertId  Int
+  eventUrl   String  @db.VarChar(500) // the listing's URL as last seen
+  lastSeenAt Int                      // Unix ts the writer last met this listing
+  concert    Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
+
+  @@index([concertId])
+}
+
+// The id of a concert row merged into another as a duplicate: old links
+// (`/?concert=<oldId>`) still find the concert (#33).
+model ConcertAlias {
+  oldId     Int     @id
+  concertId Int
+  createdAt Int
+  concert   Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
+
+  @@index([concertId])
 }
 
 model ArtistConcert {

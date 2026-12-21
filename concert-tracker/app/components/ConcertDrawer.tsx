@@ -152,6 +152,8 @@ export default function ConcertDrawer({
   activeIdRef.current = concertId;
   const onUpdatedRef = useRef(onUpdated);
   onUpdatedRef.current = onUpdated;
+  const onOpenConcertRef = useRef(onOpenConcert);
+  onOpenConcertRef.current = onOpenConcert;
 
   const closeImage = () => {
     setShowImageModal(false);
@@ -183,6 +185,10 @@ export default function ConcertDrawer({
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         if (controller.signal.aborted) return;
+        // An old id of a merged duplicate: the API returned the surviving
+        // concert. Show it and swap the URL to the canonical id (a replace);
+        // the effect then re-runs for that id, and the PATCH uses data.id.
+        if (data.id !== concertId) onOpenConcertRef.current(data.id);
         setConcert(data);
         setNoteDraft(data.notes || '');
         // The list may hold an older state (changed in another tab, say).
