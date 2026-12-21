@@ -38,16 +38,21 @@ export default async function Home() {
   const upcoming = concertsWithUserData.filter((c) => isUpcoming(c, today));
   const stats = {
     total: upcoming.length,
+    // A tour is the concerts that share an event name (as in the drawer).
+    tours: new Set(upcoming.map((c) => c.eventName)).size,
     artists: followedArtistOptions(upcoming).length,
+    countries: new Set(upcoming.map((c) => c.countryObj?.code).filter(Boolean)).size,
   };
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <div className="p-4 sm:p-8">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold mb-2">Concerts</h1>
+      <div className="px-4 sm:px-8 pb-8">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5 pt-6 pb-3.5">
+          <h1 className="text-4xl font-bold tracking-tight">Concerts</h1>
           <p className="text-gray-600 dark:text-gray-400">
-            {stats.total} concerts from {stats.artists} of your artists
+            {plural(stats.total, 'upcoming show', 'upcoming shows')} · {plural(stats.tours, 'tour or festival', 'tours and festivals')} ·{' '}
+            {stats.artists} of your artists · {plural(stats.countries, 'country', 'countries')}
           </p>
         </div>
 

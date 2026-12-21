@@ -1,0 +1,278 @@
+'use client';
+
+/**
+ * The concerts page's filter bar (#13), as in the UX-review prototype: a
+ * sticky row under the top bar with the search and the filter chips. On a
+ * phone the chips move into a bottom sheet behind a "Filters" button. Under
+ * the bar, a status line names each active filter, with a way to remove it.
+ */
+
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  activeFilterCount,
+  DEFAULT_FILTERS,
+  type ConcertFilters,
+  type CountryOption,
+  type ListSort,
+  type WhenDays,
+} from '@/lib/concertFilters';
+
+const WHEN_LABELS: [WhenDays, string][] = [
+  [0, 'Any time'],
+  [30, '30 days'],
+  [90, '3 months'],
+  [180, '6 months'],
+];
+
+const SORT_LABELS: [ListSort, string][] = [
+  ['date', 'Date'],
+  ['playcount', 'Most listened'],
+  ['recent', 'Recently added'],
+];
+
+const chipBase =
+  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 min-h-11 md:min-h-9 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
+const chipOff = 'bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600 hover:border-gray-500 dark:hover:border-gray-400';
+const chipOn = 'bg-gray-900 text-white border-gray-900 dark:bg-gray-100 dark:text-gray-900 dark:border-gray-100';
+const chip = (on: boolean) => `${chipBase} ${on ? chipOn : chipOff}`;
+const groupLabel = 'text-[13px] text-gray-600 dark:text-gray-400 mr-0.5 max-md:w-full max-md:font-semibold max-md:text-gray-900 max-md:dark:text-gray-100 max-md:text-sm';
+const linkButton = 'px-1 py-1.5 font-semibold text-red-700 dark:text-red-400 underline underline-offset-[3px]';
+
+function Icon({ d, className = 'w-4 h-4' }: { d: string; className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={`${className} flex-none`} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  );
+}
+const X = 'M6 6l12 12M18 6 6 18';
+
+interface ConcertFilterBarProps {
+  filters: ConcertFilters;
+  onChange: (patch: Partial<ConcertFilters>) => void;
+  countries: CountryOption[];
+  /** Names for the search box's suggestions: the user's artists on the list. */
+  artistNames: string[];
+  /** Upcoming concerts that pass the filters, and all upcoming concerts. */
+  shown: number;
+  total: number;
+}
+
+export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total }: ConcertFilterBarProps) {
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const sheetCloseRef = useRef<HTMLButtonElement>(null);
+  const filtersButtonRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+
+  // The search box keeps what is typed; the URL gets it as it changes. A
+  // change from outside (Back, "Clear all") is copied back in.
+  const [q, setQ] = useState(filters.q);
+  useEffect(() => {
+    setQ((typed) => (typed.trim() === filters.q.trim() ? typed : filters.q));
+  }, [filters.q]);
+
+  // The month headers stick right under the bar: publish its height.
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const set = () => document.documentElement.style.setProperty('--concert-bar-h', `${bar.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, []);
+
+  const closeSheet = () => {
+    setSheetOpen(false);
+    requestAnimationFrame(() => filtersButtonRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!sheetOpen) return;
+    sheetCloseRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // The sheet is on top: Esc closes it, not the concert drawer.
+      e.preventDefault();
+      closeSheet();
+    };
+    // Capture: runs before the drawer's own Esc handler.
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+    // closeSheet only touches state setters and a ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetOpen]);
+
+  const count = activeFilterCount(filters);
+  const clearAll = () => {
+    setQ('');
+    onChange({ ...DEFAULT_FILTERS, past: filters.past, sort: filters.sort });
+  };
+  const toggleCountry = (code: string) =>
+    onChange({ cc: filters.cc.includes(code) ? filters.cc.filter((c) => c !== code) : [...filters.cc, code] });
+
+  // What the status line lists, each with its own remove button.
+  const active: { key: string; label: string; remove: () => void }[] = [];
+  if (filters.q.trim()) active.push({ key: 'q', label: `“${filters.q.trim()}”`, remove: () => { setQ(''); onChange({ q: '' }); } });
+  if (filters.when) active.push({ key: 'when', label: `next ${filters.when} days`, remove: () => onChange({ when: 0 }) });
+  for (const code of filters.cc) {
+    const name = countries.find((c) => c.code === code)?.name ?? code.toUpperCase();
+    active.push({ key: `cc:${code}`, label: name, remove: () => toggleCountry(code) });
+  }
+  if (filters.wknd) active.push({ key: 'wknd', label: 'Fri–Sun', remove: () => onChange({ wknd: false }) });
+  if (filters.saved) active.push({ key: 'saved', label: 'saved', remove: () => onChange({ saved: false }) });
+
+  return (
+    <>
+      <div
+        ref={barRef}
+        className="sticky top-12 z-20 -mx-4 sm:-mx-8 px-4 sm:px-8 py-2.5 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center gap-x-2.5 gap-y-2"
+      >
+        <label className="flex flex-1 basis-0 md:basis-[260px] items-center gap-2 min-h-11 px-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 focus-within:border-red-700 dark:focus-within:border-red-400">
+          <Icon d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5" className="w-5 h-5 text-gray-500" />
+          <span className="sr-only">Search</span>
+          <input
+            type="search"
+            list={listId}
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              onChange({ q: e.target.value });
+            }}
+            placeholder="Artist, city, venue…"
+            autoComplete="off"
+            className="w-full bg-transparent border-0 outline-none py-2.5 text-base"
+          />
+        </label>
+        <datalist id={listId}>
+          {artistNames.map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+
+        <button
+          ref={filtersButtonRef}
+          type="button"
+          onClick={() => setSheetOpen(true)}
+          aria-expanded={sheetOpen}
+          className={`${chip(false)} md:hidden`}
+        >
+          <Icon d="M4 6h16M7 12h10M10 18h4" />
+          Filters{count > 0 && <small className="text-xs">({count})</small>}
+        </button>
+
+        {sheetOpen && <div className="md:hidden fixed inset-0 z-[55] bg-black/40" onClick={closeSheet} aria-hidden="true" />}
+
+        <div
+          role={sheetOpen ? 'dialog' : 'group'}
+          aria-modal={sheetOpen ? true : undefined}
+          aria-label="Filters"
+          className={
+            sheetOpen
+              ? 'max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-[60] max-md:max-h-[85vh] max-md:overflow-y-auto max-md:flex max-md:flex-col max-md:items-stretch max-md:gap-4 max-md:rounded-t-2xl max-md:bg-white max-md:dark:bg-gray-900 max-md:px-4 max-md:pt-4 max-md:shadow-[0_-10px_40px_rgba(0,0,0,0.35)] md:contents'
+              : 'hidden md:contents'
+          }
+        >
+          <div className="md:hidden flex items-center justify-between">
+            <b className="text-lg">Filters</b>
+            <button
+              ref={sheetCloseRef}
+              type="button"
+              onClick={closeSheet}
+              aria-label="Close filters"
+              className="w-11 h-11 grid place-items-center rounded-lg bg-gray-100 dark:bg-gray-800"
+            >
+              <Icon d={X} className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div role="group" aria-label="When" className="flex flex-wrap items-center gap-1.5">
+            <span className={groupLabel} aria-hidden="true">When</span>
+            {WHEN_LABELS.map(([days, label]) => (
+              <button key={days} type="button" aria-pressed={filters.when === days} onClick={() => onChange({ when: days })} className={chip(filters.when === days)}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {countries.length > 1 && (
+            <div role="group" aria-label="Countries" className="flex flex-wrap items-center gap-1.5">
+              <span className={groupLabel} aria-hidden="true">Countries</span>
+              {countries.map((c) => {
+                const on = filters.cc.includes(c.code);
+                return (
+                  <button key={c.code} type="button" aria-pressed={on} onClick={() => toggleCountry(c.code)} className={chip(on)}>
+                    {c.name}
+                    <small className={`text-xs ${on ? 'opacity-75' : 'text-gray-600 dark:text-gray-400'}`}>{c.count}</small>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div role="group" aria-label="Show" className="flex flex-wrap items-center gap-1.5">
+            <span className={groupLabel} aria-hidden="true">Show</span>
+            <button type="button" aria-pressed={filters.wknd} onClick={() => onChange({ wknd: !filters.wknd })} className={chip(filters.wknd)}>
+              Fri–Sun only
+            </button>
+            <button type="button" aria-pressed={filters.saved} onClick={() => onChange({ saved: !filters.saved })} className={chip(filters.saved)}>
+              Saved
+            </button>
+            <button type="button" aria-pressed={filters.past} onClick={() => onChange({ past: !filters.past })} className={chip(filters.past)}>
+              Past concerts
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <label htmlFor="concert-sort" className={groupLabel}>Sort</label>
+            <select
+              id="concert-sort"
+              value={filters.sort}
+              onChange={(e) => onChange({ sort: e.target.value as ListSort })}
+              className={`${chip(false)} pr-2`}
+            >
+              {SORT_LABELS.map(([v, label]) => (
+                <option key={v} value={v}>{label}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:hidden sticky bottom-0 flex gap-2.5 bg-white dark:bg-gray-900 pt-3 pb-4 border-t border-gray-200 dark:border-gray-700">
+            <button
+              type="button"
+              onClick={clearAll}
+              className="min-h-11 px-4 rounded-lg border border-gray-200 dark:border-gray-700 font-semibold"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={closeSheet}
+              className="flex-1 min-h-11 px-4 rounded-lg bg-red-700 text-white dark:bg-red-400 dark:text-gray-950 font-semibold"
+            >
+              Show {shown} {shown === 1 ? 'concert' : 'concerts'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {active.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-2 text-sm text-gray-600 dark:text-gray-400" aria-live="polite">
+          <span>
+            <b className="text-gray-900 dark:text-gray-100">{shown}</b> of {total} concerts
+          </span>
+          {active.map((a) => (
+            <button key={a.key} type="button" onClick={a.remove} aria-label={`Remove filter ${a.label}`} className={chip(false)}>
+              {a.label}
+              <Icon d={X} className="w-3.5 h-3.5" />
+            </button>
+          ))}
+          <button type="button" onClick={clearAll} className={linkButton}>
+            Clear all
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

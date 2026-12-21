@@ -119,7 +119,7 @@ export interface Price {
 }
 
 /** "66.4 EUR" → { amount: 66.4, currency: "EUR" }; a zero price means unknown. */
-function parsePrice(raw: unknown): Price | null {
+export function parsePrice(raw: unknown): Price | null {
   if (typeof raw !== 'string') return null;
   const m = raw.trim().match(/^(\d+(?:[.,]\d+)?)\s*([A-Za-z]{3})$/);
   if (!m) return null;
@@ -129,9 +129,10 @@ function parsePrice(raw: unknown): Price | null {
 
 /**
  * The lowest ticket price, in the currency most offers use. Counts the same
- * offers the concert panel lists: usable URLs, each once.
+ * offers the concert panel lists: usable URLs, each once. Takes the stored
+ * JSON text or the links the API already parsed.
  */
-export function lowestPrice(ticketLinks: string | null | undefined, eventUrl?: string | null): Price | null {
+export function lowestPrice(ticketLinks: string | unknown[] | null | undefined, eventUrl?: string | null): Price | null {
   const prices = normalizeTicketLinks(ticketLinks, eventUrl)
     .map((t) => parsePrice(t.price))
     .filter((p): p is Price => p !== null);
