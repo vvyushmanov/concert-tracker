@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { spawn } from 'child_process';
 import { auth } from '@/auth';
 import { globalMetadataRefreshState } from '../../../state';
+import { forwardJob, jobTag, logJobExit } from '@/lib/jobLog';
 
 /**
  * Admin-only GLOBAL metadata refresh: enriches ALL artists (MBID + images) with
@@ -27,21 +28,15 @@ export async function POST() {
     globalMetadataRefreshState.process = proc;
     globalMetadataRefreshState.startTime = Date.now();
 
-    proc.stdout.on('data', (d) => {
-      const out = d.toString().trim();
-      if (out) console.log('🌍 Global Metadata Refresh:', out);
-    });
-    proc.stderr.on('data', (d) => {
-      const out = d.toString().trim();
-      if (out) console.error('⚠️  Global Metadata Refresh stderr:', out);
-    });
+    const tag = jobTag('metadata-global');
+    forwardJob(proc, tag);
     proc.on('close', (code) => {
-      console.log(`✅ Global metadata refresh exited with code ${code}`);
+      logJobExit(tag, code);
       globalMetadataRefreshState.isRefreshing = false;
       globalMetadataRefreshState.process = null;
     });
     proc.on('error', (err) => {
-      console.error('❌ Global metadata refresh error:', err);
+      console.error('[job=metadata-global] spawn error:', err);
       globalMetadataRefreshState.isRefreshing = false;
       globalMetadataRefreshState.process = null;
     });

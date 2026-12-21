@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import urllib3
-from utils import get_logger
+from utils import get_logger, redact
 
 logger = get_logger(__name__)
 
@@ -92,7 +92,10 @@ class ProxyManager:
                 self._validate_all_proxies()
 
         except Exception as e:
-            logger.error(f"Error downloading from Webshare: {e}")
+            # The exception text holds the download URL, whose path is the token.
+            status = getattr(getattr(e, 'response', None), 'status_code', None)
+            logger.error(f"Error downloading the Webshare proxy list: {type(e).__name__}"
+                         + (f" (HTTP {status})" if status else ""))
     
     def _load_from_file(self, filepath: str, validate: bool = True):
         """Load proxies from file
@@ -151,7 +154,7 @@ class ProxyManager:
             
             return ProxyInfo(url=url, protocol=protocol)
         except Exception as e:
-            logger.warning(f"Failed to parse proxy line '{line}': {e}")
+            logger.warning(f"Failed to parse a proxy line: {redact(str(e))}")  # the line holds credentials
             return None
     
     
@@ -202,7 +205,7 @@ class ProxyManager:
                 try:
                     if future.result():
                         working.append(proxy)
-                        logger.debug(f"Working proxy {tested}/{len(self.proxies)}: {proxy.url} ({proxy.response_time:.2f}s)")
+                        logger.debug(f"Working proxy {tested}/{len(self.proxies)}: {redact(proxy.url)} ({proxy.response_time:.2f}s)")
                     else:
                         if tested % 100 == 0:  # Only log progress every 100 dead proxies
                             logger.info(f"Tested {tested}/{len(self.proxies)}, found {len(working)} working...")
@@ -289,7 +292,7 @@ class ProxyManager:
                     if proxy_info.failures >= self.MAX_FAILURES:
                         proxy_info.is_working = False
                         self.dead_proxies.add(proxy_url)
-                        logger.warning(f"Proxy marked as dead: {proxy_url}")
+                        logger.warning(f"Proxy marked as dead: {redact(proxy_url)}")
                     break
     
     def mark_proxy_success(self, proxy_dict: Dict[str, str]):

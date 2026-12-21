@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { spawn } from 'child_process';
 import { auth } from '@/auth';
 import { metadataRefreshState } from '../../state';
+import { forwardJob, jobTag, logJobExit } from '@/lib/jobLog';
 
 export async function POST() {
   const session = await auth();
@@ -38,30 +39,15 @@ export async function POST() {
       startTime: Date.now()
     });
 
-    // Capture stdout and log to container logs
-    process.stdout.on('data', (data) => {
-      const output = data.toString().trim();
-      if (output) {
-        console.log(`🔄 Metadata Refresh [User ${userId}]:`, output);
-      }
-    });
-
-    // Capture stderr and log to container logs
-    process.stderr.on('data', (data) => {
-      const output = data.toString().trim();
-      if (output) {
-        console.error(`⚠️  Metadata Refresh stderr [User ${userId}]:`, output);
-      }
-    });
-
-    // Handle process completion
+    const tag = jobTag('metadata-user', `u${userId}`);
+    forwardJob(process, tag);
     process.on('close', (code: number) => {
-      console.log(`✅ Metadata refresh [User ${userId}] exited with code ${code}`);
+      logJobExit(tag, code);
       metadataRefreshState.delete(userId);
     });
 
     process.on('error', (error: Error) => {
-      console.error(`❌ Metadata refresh [User ${userId}] error:`, error);
+      console.error(`[job=metadata-user id=u${userId}] spawn error:`, error);
       metadataRefreshState.delete(userId);
     });
 
