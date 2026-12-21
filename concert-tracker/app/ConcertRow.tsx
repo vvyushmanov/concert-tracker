@@ -74,7 +74,13 @@ export default function ConcertRow({
   const price = lowestPrice(concert.ticketLinks, concert.eventUrl);
   const city = concert.cityMapping.originalCity;
   const countryCode = concert.countryObj?.code?.toUpperCase();
-  const weekday = singleDay ? format(start, 'EEE') : `${format(start, 'EEE')}–${format(end, 'EEE')}`;
+  const crossMonth = !singleDay && format(start, 'yyyy-MM') !== format(end, 'yyyy-MM');
+  // The small line: weekdays, or the months when a range crosses one.
+  const weekday = singleDay
+    ? format(start, 'EEE')
+    : crossMonth
+      ? `${format(start, 'MMM')}–${format(end, 'MMM')}`
+      : `${format(start, 'EEE')}–${format(end, 'EEE')}`;
   const fullDate = singleDay
     ? format(start, 'EEEE d MMMM yyyy')
     : `${format(start, 'EEEE d MMMM')} – ${format(end, 'EEEE d MMMM yyyy')}`;
@@ -97,7 +103,7 @@ export default function ConcertRow({
         </span>
         <span aria-hidden="true" className="block mt-0.5 text-xs font-semibold text-gray-600 dark:text-gray-400 whitespace-nowrap">
           {/* Without a month header, the month and year take the weekday's place. */}
-          {underMonth ? weekday : format(start, "MMM ''yy")}
+          {underMonth || crossMonth ? weekday : format(start, "MMM ''yy")}
         </span>
         <span className="sr-only">{fullDate}</span>
       </time>

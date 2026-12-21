@@ -62,6 +62,8 @@ export interface ConcertUserState {
   interested: boolean;
   notes: string | null;
   isPrivate: boolean;
+  /** performance.now() when the request that read this state was sent. */
+  readAt: number;
 }
 
 interface ConcertDetailSidebarProps {
@@ -71,9 +73,17 @@ interface ConcertDetailSidebarProps {
   onUpdated?: (state: ConcertUserState) => void;
   /** The list's "Interested" for this concert: a star set in the list shows here too. */
   interested?: boolean;
+  /** Saves the star through the list, so list and panel share one queue. */
+  onToggleInterested?: (concert: { id: number; interested: boolean }) => void;
 }
 
-export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, interested }: ConcertDetailSidebarProps) {
+export default function ConcertDetailSidebar({
+  concertId,
+  onClose,
+  onUpdated,
+  interested,
+  onToggleInterested,
+}: ConcertDetailSidebarProps) {
   const [concert, setConcert] = useState<Concert | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -118,6 +128,7 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, in
     setLoading(true);
     (async () => {
       try {
+        const readAt = performance.now();
         const response = await fetch(`/api/concerts/${concertId}`, { signal: controller.signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
@@ -125,7 +136,13 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, in
         setConcert(data);
         setEditNotes(data.notes || '');
         // The list may hold an older state (changed in another tab, say).
-        onUpdatedRef.current?.({ id: data.id, interested: data.interested, notes: data.notes, isPrivate: data.isPrivate });
+        onUpdatedRef.current?.({
+          id: data.id,
+          interested: data.interested,
+          notes: data.notes,
+          isPrivate: data.isPrivate,
+          readAt,
+        });
       } catch (err) {
         if (controller.signal.aborted) return;
         console.error('Failed to load concert:', err);
@@ -137,17 +154,8 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, in
     return () => controller.abort();
   }, [concertId]);
 
-  // A star toggled in the list while this concert is open. Only a change of
-  // the list's value counts: a fresh load must not be overwritten by an
-  // older list value.
-  const concertIdRef = useRef(concertId);
-  concertIdRef.current = concertId;
   const onUpdatedRef = useRef(onUpdated);
   onUpdatedRef.current = onUpdated;
-  useEffect(() => {
-    if (interested === undefined) return;
-    setConcert((c) => (c && c.id === concertIdRef.current && c.interested !== interested ? { ...c, interested } : c));
-  }, [interested]);
 
   // Move focus into the panel when it opens or shows another concert.
   useEffect(() => {
@@ -178,6 +186,7 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, in
     const id = concert.id;
     setIsSaving(true);
     setSaveError(null);
+    const readAt = performance.now();
     try {
       const response = await fetch(`/api/concerts/${id}`, {
         method: 'PATCH',
@@ -191,6 +200,7 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, in
         interested: updated.interested,
         notes: updated.notes,
         isPrivate: updated.isPrivate,
+        readAt,
       });
       if (activeIdRef.current !== id) return false;
       setConcert(updated);
@@ -204,7 +214,16 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, in
     }
   };
 
-  const toggleInterested = () => patch({ interested: !concert?.interested });
+  // The star the list shows wins: the list owns the star's saving.
+  const isInterested = onToggleInterested && interested !== undefined ? interested : !!concert?.interested;
+  const toggleInterested = () => {
+    if (!concert) return;
+    if (onToggleInterested && interested !== undefined) {
+      onToggleInterested({ id: concert.id, interested: isInterested });
+    } else {
+      patch({ interested: !concert.interested });
+    }
+  };
   const togglePrivacy = () => patch({ isPrivate: !concert?.isPrivate });
   const saveNotes = async () => {
     if (await patch({ notes: editNotes.trim() || null })) setIsEditing(false);
@@ -305,15 +324,15 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, in
                 <button
                   onClick={toggleInterested}
                   disabled={isSaving}
-                  aria-pressed={concert.interested}
-                  title={concert.interested ? 'You marked this concert as interesting. Click to undo.' : 'Mark this concert as interesting'}
+                  aria-pressed={isInterested}
+                  title={isInterested ? 'You marked this concert as interesting. Click to undo.' : 'Mark this concert as interesting'}
                   className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    concert.interested
+                    isInterested
                       ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-100 ring-1 ring-amber-500 hover:bg-amber-200 dark:hover:bg-amber-900/60'
                       : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
                   } disabled:opacity-50`}
                 >
-                  <span aria-hidden="true">{concert.interested ? '★' : '☆'}</span> Interested
+                  <span aria-hidden="true">{isInterested ? '★' : '☆'}</span> Interested
                 </button>
                 <button
                   onClick={togglePrivacy}

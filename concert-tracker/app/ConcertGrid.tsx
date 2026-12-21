@@ -186,10 +186,13 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
     if (opener) requestAnimationFrame(() => opener.focus());
   }, []);
 
-  // The star of each concert: what the server has (confirmed) and what the
-  // user asked for last (wanted). One request at a time per concert, until
-  // the two agree, so the last click is what ends up saved.
-  const starSync = useRef(new Map<number, { confirmed: boolean; wanted: boolean; busy: boolean }>());
+  // The star of each concert, from the row and from the panel alike: what
+  // the server has (confirmed) and what the user asked for last (wanted).
+  // One request at a time per concert, until the two agree, so the last
+  // click is what ends up saved. An entry lives only while saving.
+  const starSync = useRef(new Map<number, { confirmed: boolean; wanted: boolean }>());
+  // When the user last clicked a concert's star: state read before that is old.
+  const starClickedAt = useRef(new Map<number, number>());
   const [starError, setStarError] = useState<string | null>(null);
 
   const setInterestedLocal = useCallback((id: number, value: boolean) => {
@@ -198,13 +201,12 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
     setPastConcerts(merge);
   }, []);
 
-  // State from the panel: loaded from the server, or saved there. The list
-  // shows it, unless a star save of this concert is still running.
+  // State from the panel: loaded from the server, or notes and privacy saved
+  // there. Its star counts only if it was read after the last star click and
+  // no star save is running.
   const onConcertUpdated = useCallback((state: ConcertUserState) => {
-    const sync = starSync.current.get(state.id);
-    if (sync) sync.confirmed = state.interested;
-    const keepStar = sync?.busy ?? false;
-    if (sync && !keepStar) sync.wanted = state.interested;
+    const keepStar =
+      starSync.current.has(state.id) || (starClickedAt.current.get(state.id) ?? -Infinity) >= state.readAt;
     const merge = (list: Concert[]) =>
       list.map((c) =>
         c.id === state.id
@@ -218,17 +220,16 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
   const toggleInterested = useCallback(
     (concert: { id: number; interested: boolean }) => {
       const id = concert.id;
-      let sync = starSync.current.get(id);
-      if (!sync) {
-        sync = { confirmed: concert.interested, wanted: concert.interested, busy: false };
-        starSync.current.set(id, sync);
-      }
-      const s = sync;
-      s.wanted = !concert.interested;
+      starClickedAt.current.set(id, performance.now());
       setStarError(null);
-      setInterestedLocal(id, s.wanted);
-      if (s.busy) return;
-      s.busy = true;
+      setInterestedLocal(id, !concert.interested);
+      const running = starSync.current.get(id);
+      if (running) {
+        running.wanted = !concert.interested;
+        return;
+      }
+      const s = { confirmed: concert.interested, wanted: !concert.interested };
+      starSync.current.set(id, s);
       (async () => {
         try {
           while (s.wanted !== s.confirmed) {
@@ -247,7 +248,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
           setInterestedLocal(id, s.confirmed);
           setStarError("Couldn't save the star. Try again.");
         } finally {
-          s.busy = false;
+          starSync.current.delete(id);
         }
       })();
     },
@@ -279,7 +280,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
           <Fragment key={month.key}>
             <h3
               id={`${idPrefix}-${month.key}`}
-              className="sticky top-12 z-10 flex items-baseline justify-between gap-4 bg-gray-50 dark:bg-gray-900 pt-4 pb-1.5 border-b border-gray-400 dark:border-gray-500"
+              className="sticky top-12 z-10 flex items-baseline justify-between gap-4 bg-gray-50 dark:bg-gray-900 pt-4 pb-1.5 border-b-2 border-gray-900 dark:border-gray-200"
             >
               <span className="text-xl font-bold">{month.label}</span>
               <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
@@ -302,13 +303,15 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
     setSortBy('date');
   };
 
+  // While the concert panel is open, the filters give the list their room
+  // on screens narrower than 2xl.
+  const filtersFit = selectedConcertId ? '2xl:block' : 'lg:block';
+
   return (
     <div className="flex gap-4 transition-all duration-300 relative">
       {/* Left Sidebar - Filters (collapsible on desktop) */}
-      {/* While the concert panel is open, the filters give the list their room
-          on screens narrower than 2xl. */}
       {!isFilterCollapsed && (
-        <div className={`hidden w-64 flex-shrink-0 ${selectedConcertId ? '2xl:block' : 'lg:block'}`}>
+        <div className={`hidden w-64 flex-shrink-0 ${filtersFit}`}>
           <section
             aria-labelledby="filters-heading"
             className="sticky bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 space-y-4"
@@ -425,7 +428,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
       {isFilterCollapsed && (
         <button
           onClick={() => setIsFilterCollapsed(false)}
-          className="hidden lg:flex fixed left-0 flex-col items-center gap-2 bg-white dark:bg-gray-800 rounded-r-lg shadow-lg px-2 py-4 hover:px-3 transition-all duration-200 border-r border-t border-b border-gray-200 dark:border-gray-700 group"
+          className={`hidden ${filtersFit.replace('block', 'flex')} fixed left-0 flex-col items-center gap-2 bg-white dark:bg-gray-800 rounded-r-lg shadow-lg px-2 py-4 hover:px-3 transition-all duration-200 border-r border-t border-b border-gray-200 dark:border-gray-700 group`}
           style={{ top: '80px', zIndex: 50 }}
           aria-expanded="false"
           title="Show filters"
@@ -492,6 +495,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         onClose={closePanel}
         onUpdated={onConcertUpdated}
         interested={selectedInterested}
+        onToggleInterested={toggleInterested}
       />
     </div>
   );

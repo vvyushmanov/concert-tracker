@@ -47,9 +47,15 @@
 
 @container (min-width: 860px) {
   .row {
-    /* The artists column stops growing, so the place stays near them. */
-    grid-template-columns: 3.5rem 3rem minmax(0, 28rem) minmax(0, 1fr) 6.5rem 2.75rem;
+    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 6.5rem 2.75rem;
     grid-template-areas: 'date thumb who where price star';
+  }
+}
+
+/* Wide: the artists column stops growing, so the place stays near them. */
+@container (min-width: 1200px) {
+  .row {
+    grid-template-columns: 3.5rem 3rem minmax(0, 28rem) minmax(0, 1fr) 6.5rem 2.75rem;
   }
 }
 
