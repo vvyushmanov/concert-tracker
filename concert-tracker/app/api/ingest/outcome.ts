@@ -36,6 +36,7 @@ export interface BatchUpdate {
 export const MAX_STORED_REJECTIONS = 20;
 // result is a TEXT column (64 KB): 20 rejections × 3 fields × 200 chars × 4 bytes fit.
 const MAX_FIELD_LENGTH = 200;
+const MAX_RESULT_BYTES = 60_000; // under MariaDB TEXT's 65,535
 const clip = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, MAX_FIELD_LENGTH) : null);
 const MAX_ERROR_LENGTH = 1000;
 
@@ -96,11 +97,19 @@ export function planBatchUpdate(args: {
     ...(rejected.length > MAX_STORED_REJECTIONS ? { rejectedTotal: rejected.length } : {}),
   };
 
+  // Fit the TEXT column by encoded size (JSON escapes can grow a string 6×):
+  // drop stored details from the end until it fits; the payload still has all.
+  let resultJson = JSON.stringify(stored);
+  while (Buffer.byteLength(resultJson, 'utf8') > MAX_RESULT_BYTES && stored.rejected.length > 0) {
+    stored.rejected.pop();
+    resultJson = JSON.stringify({ ...stored, rejectedTotal: rejected.length });
+  }
+
   if (rejected.length === 0) {
     // Everything written: the payload is dead weight (~25 KB a page).
     return {
       status: 'DONE', payload: '', received: records.length, attempts,
-      result: JSON.stringify(stored), error: null, startedAt: null, finishedAt: now,
+      result: resultJson, error: null, startedAt: null, finishedAt: now,
     };
   }
 
@@ -114,7 +123,7 @@ export function planBatchUpdate(args: {
     payload: JSON.stringify(kept),
     received: kept.length,
     attempts: nextAttempts,
-    result: JSON.stringify(stored),
+    result: resultJson,
     error: summarizeRejections(rejected, records.length),
     startedAt: null,
     finishedAt: retry ? null : now,

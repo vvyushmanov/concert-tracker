@@ -59,6 +59,15 @@ console.log('— many rejections —');
   check(r.event_url!.length === 200 && r.event_name!.length === 200 && r.reason.length === 200, 'stored fields clipped (result is a TEXT column)');
 }
 
+{
+  const ctl = '\u0001'.repeat(200); // 6 bytes each once JSON-escaped
+  const many = Array.from({ length: 20 }, (_, i) => ({ event_url: `c${i}` }));
+  const rj = many.map((_, i) => ({ index: i, event_url: ctl, event_name: ctl, reason: ctl, kind: 'invalid' }));
+  const u = planBatchUpdate({ ...base, payload: JSON.stringify(many), result: { rejected: rj } });
+  check(Buffer.byteLength(u.result, 'utf8') <= 60000, `result fits by bytes (${Buffer.byteLength(u.result, 'utf8')})`);
+  check(JSON.parse(u.result).rejectedTotal === 20 && JSON.parse(u.payload).length === 20, 'total and payload kept');
+}
+
 console.log('— a malformed result throws (the whole batch is retried, payload intact) —');
 throws(() => planBatchUpdate({ ...base, result: { new: 1 } }), 'no rejected list', 'missing rejected');
 throws(() => parseRejected({ rejected: [{ index: 3 }] }, 3), 'bad index', 'index out of range');
