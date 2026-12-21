@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
-import { getRelevantConcerts } from '@/lib/concerts';
+import { dayWindowWhere, getRelevantConcerts } from '@/lib/concerts';
+import { DAY_SECONDS, earliestToday } from '@/lib/concertDates';
 
 export async function GET(request: Request) {
   try {
@@ -14,9 +15,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
 
     // Parse query parameters
-    const now = Math.floor(Date.now() / 1000);
-    const startDate = parseInt(searchParams.get('startDate') || String(now));
-    const endDate = parseInt(searchParams.get('endDate') || String(now + 7776000)); // Default: 90 days
+    // Days in the concert encoding (lib/concertDates.ts). Default: from today, 90 days.
+    const today = earliestToday();
+    const startDate = parseInt(searchParams.get('startDate') || String(today));
+    const endDate = parseInt(searchParams.get('endDate') || String(today + 90 * DAY_SECONDS));
     const friendIds = searchParams.get('friendIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
     const artistIds = searchParams.get('artistIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
     const countryIds = searchParams.get('countryIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
@@ -60,7 +62,7 @@ export async function GET(request: Request) {
     const friendConcerts = friendIds.length
       ? await prisma.concert.findMany({
           where: {
-            dateStart: { gte: startDate, lte: endDate },
+            ...dayWindowWhere(startDate, endDate),
             ...(effectiveCountryIds.length > 0 && { countryId: { in: effectiveCountryIds } }),
             ...(artistIds.length > 0 && { artists: { some: { artistId: { in: artistIds } } } }),
             userInteractions: { some: { userId: { in: friendIds }, interested: true } },

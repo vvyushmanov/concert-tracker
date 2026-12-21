@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
+import { DAY_SECONDS, viewerToday } from '@/lib/concertDates';
 import { useSession } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import { MapFilters, MapConcert, MapFriend, TIMELINE_PRESETS } from '@/app/types/map';
@@ -30,10 +31,11 @@ const unixToDateString = (unixTimestamp: number): string => {
     const date = new Date(unixTimestamp * 1000);
     if (isNaN(date.getTime())) return '';
     
-    // Use local date components to avoid timezone issues
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
+    // Map dates are days in the concert encoding (midnight UTC, see
+    // lib/concertDates.ts): read the UTC components.
+    const year = date.getUTCFullYear();
+    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(date.getUTCDate()).padStart(2, '0');
     
     return `${year}-${month}-${day}`;
   } catch {
@@ -56,22 +58,17 @@ const dateStringToUnix = (dateString: string, endOfDay: boolean = false): number
     if (month < 1 || month > 12) return null;
     if (day < 1 || day > 31) return null;
     
-    // Create date in local timezone
-    const date = new Date(year, month - 1, day);
+    // The picked day in the concert encoding: midnight UTC of that date.
+    const date = new Date(Date.UTC(year, month - 1, day));
     
     // Verify the date is valid (handles invalid dates like Feb 30)
     if (isNaN(date.getTime())) return null;
-    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
       return null;
     }
     
-    if (endOfDay) {
-      date.setHours(23, 59, 59, 999);
-    } else {
-      date.setHours(0, 0, 0, 0);
-    }
-    
-    return Math.floor(date.getTime() / 1000);
+    const seconds = date.getTime() / 1000;
+    return endOfDay ? seconds + DAY_SECONDS - 1 : seconds;
   } catch {
     return null;
   }
@@ -94,8 +91,8 @@ export default function MapClient() {
 
   // Filter state
   const [filters, setFilters] = useState<MapFilters>({
-    startDate: Math.floor(Date.now() / 1000),
-    endDate: Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60), // 1 year (matches timeline max)
+    startDate: viewerToday(),
+    endDate: viewerToday() + 365 * DAY_SECONDS - 1, // 1 year (matches timeline max)
     friendIds: [],
     artistIds: [],
     countryIds: [],
@@ -249,11 +246,11 @@ export default function MapClient() {
                   <button
                     key={preset.label}
                     onClick={() => {
-                      const now = Math.floor(Date.now() / 1000);
+                      const today = viewerToday();
                       setFilters({
                         ...filters,
-                        startDate: now,
-                        endDate: now + (preset.days * 24 * 60 * 60),
+                        startDate: today,
+                        endDate: today + preset.days * DAY_SECONDS - 1,
                       });
                       setSelectedPreset(preset.label);
                       setShowCustomDateRange(false);
@@ -304,7 +301,7 @@ export default function MapClient() {
                           }));
                         }
                       }}
-                      min={unixToDateString(Math.floor(Date.now() / 1000))}
+                      min={unixToDateString(viewerToday())}
                       max={unixToDateString(filters.endDate)}
                       className="w-full px-2 py-1 text-sm rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100"
                     />
@@ -330,7 +327,7 @@ export default function MapClient() {
                         }
                       }}
                       min={unixToDateString(filters.startDate)}
-                      max={unixToDateString(Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60))} // 1 year from now
+                      max={unixToDateString(viewerToday() + 365 * DAY_SECONDS - 1)} // 1 year from today
                       className="w-full px-2 py-1 text-sm rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100"
                     />
                   </div>
@@ -461,10 +458,10 @@ export default function MapClient() {
             {(filters.friendIds.length > 0 || filters.interestedOnly || filters.sharedOnly) && (
               <button
                 onClick={() => {
-                  const now = Math.floor(Date.now() / 1000);
+                  const today = viewerToday();
                   setFilters({
-                    startDate: now,
-                    endDate: now + (90 * 24 * 60 * 60),
+                    startDate: today,
+                    endDate: today + 90 * DAY_SECONDS - 1,
                     friendIds: [],
                     artistIds: [],
                     countryIds: [],
@@ -539,8 +536,8 @@ export default function MapClient() {
                 <TimelineSlider
                   startDate={filters.startDate}
                   endDate={filters.endDate}
-                  minDate={Math.floor(Date.now() / 1000)}
-                  maxDate={Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60)} // 1 year
+                  minDate={viewerToday()}
+                  maxDate={viewerToday() + 365 * DAY_SECONDS - 1} // 1 year
                   onChange={(start, end) => {
                     setFilters({ ...filters, startDate: start, endDate: end });
                     setSelectedPreset('Custom');

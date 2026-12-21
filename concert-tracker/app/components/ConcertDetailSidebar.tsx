@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { format } from 'date-fns';
+import { concertDay, isSingleDay } from '@/lib/concertDates';
+import type { TicketLink } from '@/lib/ticketLinks';
 
 interface Concert {
   id: number;
@@ -36,7 +38,7 @@ interface Concert {
   imageUrl: string | null;
   organizer: string | null;
   organizerUrl: string | null;
-  ticketLinks: string[];
+  ticketLinks: TicketLink[];
   interested: boolean;
   notes: string | null;
   isPrivate: boolean;
@@ -54,121 +56,156 @@ interface Concert {
   }[];
 }
 
+/** The user's state on a concert, sent to the list after every successful PATCH. */
+export interface ConcertUserState {
+  id: number;
+  interested: boolean;
+  notes: string | null;
+  isPrivate: boolean;
+}
+
 interface ConcertDetailSidebarProps {
   concertId: number | null;
   onClose: () => void;
+  /** Called after a successful save, so the list can show the change at once. */
+  onUpdated?: (state: ConcertUserState) => void;
 }
 
-export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDetailSidebarProps) {
+export default function ConcertDetailSidebar({ concertId, onClose, onUpdated }: ConcertDetailSidebarProps) {
   const [concert, setConcert] = useState<Concert | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editNotes, setEditNotes] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [showImageModal, setShowImageModal] = useState(false);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const imageButtonRef = useRef<HTMLButtonElement>(null);
+  const closeImageButtonRef = useRef<HTMLButtonElement>(null);
+  const showImageModalRef = useRef(false);
+  showImageModalRef.current = showImageModal;
+  // The concert on screen now: a save that finishes after the user moved on
+  // must not touch the panel (it still updates the list).
+  const activeIdRef = useRef(concertId);
+  activeIdRef.current = concertId;
+
+  const closeImage = () => {
+    setShowImageModal(false);
+    requestAnimationFrame(() => imageButtonRef.current?.focus());
+  };
+
+  // Focus the poster's close button when it opens.
+  useEffect(() => {
+    if (showImageModal) closeImageButtonRef.current?.focus();
+  }, [showImageModal]);
 
   useEffect(() => {
-    if (!concertId) {
-      setConcert(null);
-      return;
-    }
+    // Reset on every change, so a previous concert never shows under a new id.
+    setConcert(null);
+    setIsEditing(false);
+    setSaveError(null);
+    setLoadError(null);
+    setIsSaving(false);
+    setShowImageModal(false);
+    if (!concertId) return;
 
-    const fetchConcert = async () => {
-      setLoading(true);
+    // Abort the previous request: a slow response for the concert clicked
+    // before must not land after the one for the concert clicked now.
+    const controller = new AbortController();
+    setLoading(true);
+    (async () => {
       try {
-        const response = await fetch(`/api/concerts/${concertId}`);
-        if (response.ok) {
-          const data = await response.json();
-          setConcert(data);
-          setEditNotes(data.notes || '');
-        }
+        const response = await fetch(`/api/concerts/${concertId}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        setConcert(data);
+        setEditNotes(data.notes || '');
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error('Failed to load concert:', err);
+        setLoadError("Couldn't load this concert.");
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
-    };
-
-    fetchConcert();
+    })();
+    return () => controller.abort();
   }, [concertId]);
 
-  const toggleInterested = async () => {
-    if (!concert) return;
-    
+  // Move focus into the panel when it opens or shows another concert.
+  useEffect(() => {
+    if (concertId) closeButtonRef.current?.focus();
+  }, [concertId]);
+
+  // Esc closes the image first, then the panel.
+  useEffect(() => {
+    if (!concertId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showImageModalRef.current) {
+        closeImage();
+      } else {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [concertId, onClose]);
+
+  /**
+   * PATCH the user's state; on success, tell the list and, if this concert is
+   * still on screen, update the panel. Returns true when the panel was updated.
+   */
+  const patch = async (body: Partial<Pick<ConcertUserState, 'interested' | 'notes' | 'isPrivate'>>) => {
+    if (!concert) return false;
+    const id = concert.id;
     setIsSaving(true);
+    setSaveError(null);
     try {
-      const response = await fetch(`/api/concerts/${concert.id}`, {
+      const response = await fetch(`/api/concerts/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ interested: !concert.interested }),
+        body: JSON.stringify(body),
       });
-      
-      if (response.ok) {
-        const updated = await response.json();
-        setConcert(updated);
-      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const updated = await response.json();
+      onUpdated?.({
+        id: updated.id,
+        interested: updated.interested,
+        notes: updated.notes,
+        isPrivate: updated.isPrivate,
+      });
+      if (activeIdRef.current !== id) return false;
+      setConcert(updated);
+      return true;
     } catch (err) {
-      console.error('Failed to update interested status:', err);
+      console.error('Failed to save:', err);
+      if (activeIdRef.current === id) setSaveError("Couldn't save. Try again.");
+      return false;
     } finally {
-      setIsSaving(false);
+      if (activeIdRef.current === id) setIsSaving(false);
     }
   };
 
-  const togglePrivacy = async () => {
-    if (!concert) return;
-    
-    setIsSaving(true);
-    try {
-      const response = await fetch(`/api/concerts/${concert.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isPrivate: !concert.isPrivate }),
-      });
-      
-      if (response.ok) {
-        const updated = await response.json();
-        setConcert(updated);
-      }
-    } catch (err) {
-      console.error('Failed to update privacy status:', err);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
+  const toggleInterested = () => patch({ interested: !concert?.interested });
+  const togglePrivacy = () => patch({ isPrivate: !concert?.isPrivate });
   const saveNotes = async () => {
-    if (!concert) return;
-    
-    setIsSaving(true);
-    try {
-      const response = await fetch(`/api/concerts/${concert.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes: editNotes || null }),
-      });
-      
-      if (response.ok) {
-        const updated = await response.json();
-        setConcert(updated);
-        setIsEditing(false);
-      }
-    } catch (err) {
-      console.error('Failed to save notes:', err);
-    } finally {
-      setIsSaving(false);
-    }
+    if (await patch({ notes: editNotes.trim() || null })) setIsEditing(false);
   };
 
   if (!concertId) return null;
 
-  const startDate = concert ? new Date(concert.dateStart * 1000) : null;
-  const endDate = concert ? new Date(concert.dateEnd * 1000) : null;
-  const isSameDay = concert ? concert.dateStart === concert.dateEnd : true;
+  const startDate = concert ? concertDay(concert.dateStart) : null;
+  const endDate = concert ? concertDay(concert.dateEnd) : null;
+  const isSameDay = concert ? isSingleDay(concert) : true;
 
   return (
     <>
       {/* Side-panel with slide animation - no backdrop */}
-      <div 
+      <div
+        role="dialog"
+        aria-labelledby="concert-panel-title"
         className={`bg-white dark:bg-gray-800 shadow-2xl overflow-y-auto transition-all duration-300 ease-out border-l border-gray-200 dark:border-gray-700 ${
           concertId ? 'translate-x-0' : 'translate-x-full'
         }`}
@@ -183,11 +220,13 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
       >
         {/* Close button - inside panel header */}
         <div className="sticky top-0 z-10 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Concert Details</h2>
+          <div className="text-lg font-semibold text-gray-900 dark:text-gray-100">Concert details</div>
           <button
+            ref={closeButtonRef}
             onClick={onClose}
             className="bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-full p-2 hover:bg-gray-200 dark:hover:bg-gray-600 transition-all duration-200 group"
-            aria-label="Close"
+            aria-label="Close concert details"
+            title="Close (Esc)"
           >
             <svg className="w-5 h-5 group-hover:rotate-90 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
@@ -204,12 +243,17 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
             </div>
             <div className="text-lg font-medium text-gray-600 dark:text-gray-400">Loading concert details...</div>
           </div>
+        ) : loadError ? (
+          <p role="alert" className="p-6 text-red-600 dark:text-red-400">{loadError}</p>
         ) : concert ? (
           <div className="p-6">
             {/* Concert Image */}
             {concert.imageUrl && (
-              <div 
-                className="w-full h-56 relative bg-gray-900 rounded-lg overflow-hidden mb-6 cursor-pointer group"
+              <button
+                type="button"
+                ref={imageButtonRef}
+                aria-label="Enlarge the poster"
+                className="block w-full h-56 relative bg-gray-900 rounded-lg overflow-hidden mb-6 cursor-pointer group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 onClick={() => setShowImageModal(true)}
               >
                 <Image
@@ -226,18 +270,18 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
                     </svg>
                   </div>
                 </div>
-              </div>
+              </button>
             )}
 
             {/* Header: Title + Action Buttons */}
             <div className="flex items-start justify-between gap-4 mb-4 pb-4 border-b border-gray-200 dark:border-gray-700">
               <div className="flex-1 min-w-0">
                 <Link href={`/concerts/${concert.id}`} target="_blank" rel="noopener noreferrer" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
-                  <h1 className="text-2xl font-bold mb-2">{concert.eventName}</h1>
+                  <h2 id="concert-panel-title" className="text-2xl font-bold mb-2">{concert.eventName}</h2>
                 </Link>
                 {concert.isPrivate && (
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 rounded text-xs font-medium">
-                    🔒 Hidden from friends
+                    <span aria-hidden="true">🔒</span> Hidden from friends
                   </div>
                 )}
               </div>
@@ -245,13 +289,15 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
                 <button
                   onClick={toggleInterested}
                   disabled={isSaving}
+                  aria-pressed={concert.interested}
+                  title={concert.interested ? 'You marked this concert as interesting. Click to undo.' : 'Mark this concert as interesting'}
                   className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                     concert.interested
-                      ? 'bg-yellow-400 dark:bg-yellow-600 text-yellow-900 dark:text-yellow-100 hover:bg-yellow-500 dark:hover:bg-yellow-700'
+                      ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-100 ring-1 ring-amber-500 hover:bg-amber-200 dark:hover:bg-amber-900/60'
                       : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
                   } disabled:opacity-50`}
                 >
-                  {concert.interested ? '⭐' : '☆'}
+                  <span aria-hidden="true">{concert.interested ? '★' : '☆'}</span> Interested
                 </button>
                 <button
                   onClick={togglePrivacy}
@@ -261,19 +307,23 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
                       ? 'bg-purple-500 dark:bg-purple-600 text-white hover:bg-purple-600 dark:hover:bg-purple-700'
                       : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
                   } disabled:opacity-50`}
-                  title={concert.isPrivate ? 'Hidden from friends on map' : 'Visible to friends on map'}
+                  aria-pressed={concert.isPrivate}
+                  title={concert.isPrivate ? 'Friends don\'t see this concert on the map. Click to show it.' : 'Friends see this concert on the map. Click to hide it.'}
                 >
-                  {concert.isPrivate ? '🔒' : '🌐'}
+                  <span aria-hidden="true">{concert.isPrivate ? '🔒' : '🌐'}</span> Hide from friends
                 </button>
               </div>
             </div>
+            {saveError && (
+              <p role="alert" className="-mt-2 mb-4 text-sm text-red-600 dark:text-red-400">{saveError}</p>
+            )}
 
             {/* Event Details */}
             <div className="space-y-4 mb-6">
               {/* Your Artists */}
               {concert.artists && concert.artists.length > 0 && (
                 <div>
-                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">🎸 Your Artists</div>
+                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2"><span aria-hidden="true">🎸</span> Your Artists</div>
                   <div className="flex flex-wrap gap-2">
                     {concert.artists
                       .filter(ac => ac.artist.followed)
@@ -298,7 +348,7 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
 
               {/* Date */}
               <div>
-                <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">📅 Date</div>
+                <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2"><span aria-hidden="true">📅</span> Date</div>
                 <div className="text-gray-900 dark:text-gray-100">
                   {startDate && format(startDate, 'EEEE, MMMM dd, yyyy')}
                   {!isSameDay && endDate && (
@@ -312,7 +362,7 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
 
               {/* Location */}
               <div>
-                <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">📍 Location</div>
+                <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2"><span aria-hidden="true">📍</span> Location</div>
                 <div className="text-gray-900 dark:text-gray-100">
                   {concert.venue}
                   <br />
@@ -326,7 +376,7 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
               {/* Performers */}
               {concert.performers.length > 0 && (
                 <div>
-                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">🎤 Performers</div>
+                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2"><span aria-hidden="true">🎤</span> Performers</div>
                   <div className="text-gray-900 dark:text-gray-100">
                     {concert.performers.join(', ')}
                   </div>
@@ -336,7 +386,7 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
               {/* Organizer */}
               {concert.organizer && (
                 <div>
-                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">🎪 Organizer</div>
+                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2"><span aria-hidden="true">🎪</span> Organizer</div>
                   <div className="text-gray-900 dark:text-gray-100">
                     {concert.organizerUrl ? (
                       <a
@@ -356,17 +406,17 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
 
               {/* Tickets & Event Link */}
               <div>
-                <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">🎫 Tickets & Info</div>
+                <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2"><span aria-hidden="true">🎫</span> Tickets & Info</div>
                 <div className="flex flex-wrap gap-2">
-                  {concert.ticketLinks.length > 0 && concert.ticketLinks.map((link, index) => (
+                  {concert.ticketLinks.map((link) => (
                     <a
-                      key={index}
-                      href={link}
+                      key={link.url}
+                      href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
                     >
-                      🎫 Tickets {concert.ticketLinks.length > 1 && `#${index + 1}`}
+                      <span aria-hidden="true">🎫&nbsp;</span>{link.label}
                     </a>
                   ))}
                   <a
@@ -375,7 +425,7 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
                     rel="noopener noreferrer"
                     className="inline-flex items-center px-4 py-2 text-sm bg-gray-700 dark:bg-gray-600 text-white rounded-lg hover:bg-gray-800 dark:hover:bg-gray-700 transition-colors font-medium"
                   >
-                    🔗 Event Details
+                    <span aria-hidden="true">🔗</span> Event Details
                   </a>
                 </div>
               </div>
@@ -383,7 +433,7 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
 
             {/* Personal Notes */}
             <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
-              <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">📝 Personal Notes</div>
+              <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3"><span aria-hidden="true">📝</span> Personal Notes</div>
               {isEditing ? (
                 <div>
                   <textarea
@@ -392,6 +442,7 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
                     className="w-full p-2.5 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white mb-2.5"
                     rows={3}
                     placeholder="Add your personal notes about this concert..."
+                    aria-label="Personal notes"
                   />
                   <div className="flex gap-2">
                     <button
@@ -404,6 +455,7 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
                     <button
                       onClick={() => {
                         setIsEditing(false);
+                        setSaveError(null);
                         setEditNotes(concert.notes || '');
                       }}
                       className="px-4 py-2 text-sm bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors font-medium"
@@ -438,7 +490,10 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
 
       {/* Image Modal/Lightbox */}
       {showImageModal && concert?.imageUrl && (
-        <div 
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Poster: ${concert.eventName}`}
           className="bg-black/90 backdrop-blur-sm flex items-center justify-center animate-in fade-in duration-200"
           style={{ 
             position: 'fixed',
@@ -451,10 +506,21 @@ export default function ConcertDetailSidebar({ concertId, onClose }: ConcertDeta
             bottom: 0,
             zIndex: 10000 
           }}
-          onClick={() => setShowImageModal(false)}
+          onClick={closeImage}
+          onKeyDown={(e) => {
+            // The close button is the only control: keep Tab on it.
+            if (e.key === 'Tab') {
+              e.preventDefault();
+              closeImageButtonRef.current?.focus();
+            }
+          }}
         >
           <button
-            onClick={() => setShowImageModal(false)}
+            ref={closeImageButtonRef}
+            onClick={(e) => {
+              e.stopPropagation();
+              closeImage();
+            }}
             className="absolute top-4 right-4 bg-white/10 hover:bg-white/20 text-white rounded-full p-3 transition-all duration-200 group"
             aria-label="Close image"
           >

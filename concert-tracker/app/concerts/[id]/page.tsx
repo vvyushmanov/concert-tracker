@@ -5,6 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import { format } from 'date-fns';
+import { concertDay, isSingleDay } from '@/lib/concertDates';
+import type { TicketLink } from '@/lib/ticketLinks';
 
 interface Concert {
   id: number;
@@ -37,7 +39,7 @@ interface Concert {
   imageUrl: string | null;
   organizer: string | null;
   organizerUrl: string | null;
-  ticketLinks: string[];
+  ticketLinks: TicketLink[];
   interested: boolean;
   notes: string | null;
   isPrivate: boolean;
@@ -64,6 +66,7 @@ export default function ConcertDetailPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [editNotes, setEditNotes] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchConcert = async () => {
@@ -133,20 +136,25 @@ export default function ConcertDetailPage() {
     if (!concert) return;
     
     setIsSaving(true);
+    setSaveError(null);
     try {
       const response = await fetch(`/api/concerts/${concert.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes: editNotes || null }),
+        body: JSON.stringify({ notes: editNotes.trim() || null }),
       });
       
       if (response.ok) {
         const updated = await response.json();
         setConcert(updated);
+        setEditNotes(updated.notes || '');
         setIsEditing(false);
+      } else {
+        setSaveError("Couldn't save the note. Try again.");
       }
     } catch (err) {
       console.error('Failed to save notes:', err);
+      setSaveError("Couldn't save the note. Check your connection and try again.");
     } finally {
       setIsSaving(false);
     }
@@ -177,9 +185,9 @@ export default function ConcertDetailPage() {
     );
   }
 
-  const startDate = new Date(concert.dateStart * 1000);
-  const endDate = new Date(concert.dateEnd * 1000);
-  const isSameDay = concert.dateStart === concert.dateEnd;
+  const startDate = concertDay(concert.dateStart);
+  const endDate = concertDay(concert.dateEnd);
+  const isSameDay = isSingleDay(concert);
 
   return (
     <div className="bg-gray-50 dark:bg-gray-900">
@@ -194,7 +202,7 @@ export default function ConcertDetailPage() {
       </div>
 
       {/* Main content - account for navbar (3rem) and back button (~44px) */}
-      <main className="px-40 py-10" style={{ height: 'calc(100vh - 3rem - 44px)' }}>
+      <div className="px-40 py-10" style={{ height: 'calc(100vh - 3rem - 44px)' }}>
         <div className="h-full bg-white dark:bg-gray-800 rounded-xl shadow-xl overflow-hidden">
           {/* Horizontal layout: image left (poster ratio ~0.8:1), content right */}
           <div className="flex flex-col lg:flex-row h-full p-6">
@@ -344,15 +352,15 @@ export default function ConcertDetailPage() {
                 <div>
                   <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">🎫 Tickets & Info</div>
                   <div className="flex flex-wrap gap-2">
-                    {concert.ticketLinks.length > 0 && concert.ticketLinks.map((link, index) => (
+                    {concert.ticketLinks.map((link) => (
                       <a
-                        key={index}
-                        href={link}
+                        key={link.url}
+                        href={link.url}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
                       >
-                        🎫 Tickets {concert.ticketLinks.length > 1 && `#${index + 1}`}
+                        <span aria-hidden="true">🎫&nbsp;</span>{link.label}
                       </a>
                     ))}
                     <a
@@ -379,7 +387,11 @@ export default function ConcertDetailPage() {
                     className="w-full p-2.5 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white mb-2.5"
                     rows={3}
                     placeholder="Add your personal notes about this concert..."
+                    aria-label="Personal notes"
                   />
+                  {saveError && (
+                    <p role="alert" className="text-sm text-red-600 dark:text-red-400 mb-2.5">{saveError}</p>
+                  )}
                   <div className="flex gap-2">
                     <button
                       onClick={saveNotes}
@@ -391,6 +403,7 @@ export default function ConcertDetailPage() {
                     <button
                       onClick={() => {
                         setIsEditing(false);
+                        setSaveError(null);
                         setEditNotes(concert.notes || '');
                       }}
                       className="px-4 py-2 text-sm bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors font-medium"
@@ -422,7 +435,7 @@ export default function ConcertDetailPage() {
             </div>
           </div>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

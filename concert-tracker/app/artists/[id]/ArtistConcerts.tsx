@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { format } from 'date-fns';
+import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
+import { useViewerToday } from '@/lib/useViewerToday';
 import Link from 'next/link';
 import Image from 'next/image';
 
@@ -36,16 +38,18 @@ type Concert = {
 
 type ArtistConcertsProps = {
   concerts: Concert[];
+  /** Today as the server sees it; the browser switches to the viewer's own day. */
+  serverToday: number;
 };
 
-export default function ArtistConcerts({ concerts }: ArtistConcertsProps) {
+export default function ArtistConcerts({ concerts, serverToday }: ArtistConcertsProps) {
   const [showPastEvents, setShowPastEvents] = useState(false);
   
-  const now = Math.floor(Date.now() / 1000);
+  const today = useViewerToday(serverToday);
   
   // Split concerts into upcoming and past
-  const upcomingConcerts = concerts.filter(c => c.dateStart >= now);
-  const pastConcerts = concerts.filter(c => c.dateStart < now);
+  const upcomingConcerts = concerts.filter(c => isUpcoming(c, today));
+  const pastConcerts = concerts.filter(c => !isUpcoming(c, today));
   
   // Group by country
   const groupByCountry = (concertList: Concert[]) => {
@@ -63,9 +67,9 @@ export default function ArtistConcerts({ concerts }: ArtistConcertsProps) {
   const pastByCountry = groupByCountry(pastConcerts);
   
   const renderConcertCard = (concert: Concert, isPast: boolean = false) => {
-    const startDate = new Date(concert.dateStart * 1000);
-    const endDate = new Date(concert.dateEnd * 1000);
-    const isSameDay = concert.dateStart === concert.dateEnd;
+    const startDate = concertDay(concert.dateStart);
+    const endDate = concertDay(concert.dateEnd);
+    const isSameDay = isSingleDay(concert);
     
     return (
       <Link

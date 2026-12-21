@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import ConcertGrid from './ConcertGrid';
+import { followedArtistOptions } from '@/lib/concertList';
+import { isUpcoming, serverToday } from '@/lib/concertDates';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,14 +14,14 @@ export default async function Home() {
   if (!session) {
     return (
       <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900">
-        <main className="max-w-7xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           <div className="text-center py-16">
             <h1 className="text-3xl font-bold mb-4">Please Log In</h1>
             <p className="text-gray-600 dark:text-gray-400">
               You need to be logged in to view your concerts.
             </p>
           </div>
-        </main>
+        </div>
       </div>
     );
   }
@@ -29,37 +31,27 @@ export default async function Home() {
   // Personalized read: global concerts filtered by the user's followed artists
   // and active countries (see lib/concerts.ts). Reflects preference changes
   // instantly — no re-scan required.
-  const { concerts: concertsWithUserData } = await getRelevantConcerts(userId);
+  const { concerts: concertsWithUserData, followedArtistIds } = await getRelevantConcerts(userId);
+  const today = serverToday();
 
-  // Unique primary artists (for the filter dropdown)
-  const uniqueArtistIds = new Set(
-    concertsWithUserData.map((c) => c.artistId).filter(Boolean) as number[]
-  );
-  const uniqueArtists = Array.from(uniqueArtistIds)
-    .map((id) => concertsWithUserData.find((c) => c.artistId === id)?.artist)
-    .filter(Boolean);
-
-  // Get unique countries from user's concerts for filters
-  const uniqueCountryNames = Array.from(
-    new Set(concertsWithUserData.map((c) => c.countryObj?.name).filter(Boolean))
-  ) as string[];
-
+  // Counts by the server's day: the list itself trims to the viewer's day.
+  const upcoming = concertsWithUserData.filter((c) => isUpcoming(c, today));
   const stats = {
-    total: concertsWithUserData.length,
-    artists: uniqueArtistIds.size,
+    total: upcoming.length,
+    artists: followedArtistOptions(upcoming).length,
   };
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <main className="p-8">
+      <div className="p-8">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold mb-2">All Concerts</h1>
+          <h1 className="text-3xl font-bold mb-2">Concerts</h1>
           <p className="text-gray-600 dark:text-gray-400">
-            {stats.total} concerts from {stats.artists} artists
+            {stats.total} concerts from {stats.artists} of your artists
           </p>
         </div>
 
-        {concertsWithUserData.length === 0 ? (
+        {followedArtistIds.length === 0 ? (
           <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">
             <h2 className="text-2xl font-semibold mb-4">No matching concerts yet</h2>
             <p className="text-gray-600 dark:text-gray-400 mb-6">
@@ -75,11 +67,10 @@ export default async function Home() {
         ) : (
           <ConcertGrid
             initialConcerts={concertsWithUserData}
-            artists={uniqueArtists}
-            countries={uniqueCountryNames}
+            serverToday={today}
           />
         )}
-      </main>
+      </div>
     </div>
   );
 }

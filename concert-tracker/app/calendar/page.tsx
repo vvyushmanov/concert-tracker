@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { serverToday } from '@/lib/concertDates';
 import CalendarView from './CalendarView';
 
 export const dynamic = 'force-dynamic';
@@ -12,14 +13,14 @@ export default async function CalendarPage() {
   if (!session) {
     return (
       <div className="bg-gray-50 dark:bg-gray-900 p-8 h-full" style={{ height: 'calc(100vh - 3rem)' }}>
-        <main className="h-full">
+        <div className="h-full">
           <div className="text-center py-16">
             <h1 className="text-3xl font-bold mb-4">Please Log In</h1>
             <p className="text-gray-600 dark:text-gray-400">
               You need to be logged in to view your concert calendar.
             </p>
           </div>
-        </main>
+        </div>
       </div>
     );
   }
@@ -83,6 +84,7 @@ export default async function CalendarPage() {
             artists={uniqueArtists}
             countries={uniqueCountryNames}
             cities={cities}
+            serverToday={serverToday()}
           />
         )}
       </div>

@@ -53,6 +53,7 @@ jobs:
       - run: npx prisma generate
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run test:unit
       # Repo tooling (Codex PR gate, API log triage): fakes only, no network, no keys.
       - name: tool tests
         working-directory: .
@@ -115,7 +116,7 @@ jobs:
           INGEST_GEOCODE: "0"
         run: |
           for t in test_artist_concert_links test_global_population_decoupled \
-                   test_ingest_json test_phase3_database_fixes; do
+                   test_ingest_json test_phase3_database_fixes test_concert_dates; do
             echo "::group::$t"
             python "tests/$t.py"
             echo "::endgroup::"

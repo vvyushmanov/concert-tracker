@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { dayWindowWhere } from '@/lib/concerts';
+import { serverToday } from '@/lib/concertDates';
 import { FriendshipStatus, NotificationType } from '@prisma/client';
 
 // Helper: Keep only last 100 notifications per user
@@ -50,7 +52,6 @@ export async function GET() {
   // Get stats for each friend
   const friendsWithStats = await Promise.all(
     friendUsers.map(async (friend) => {
-      const now = Math.floor(Date.now() / 1000);
       
       // UserConcert is now pure user-state: only count concerts the friend has
       // explicitly marked interested (legacy materialized rows have interested=false
@@ -62,7 +63,9 @@ export async function GET() {
           where: {
             userId: friend.id,
             interested: true,
-            concert: { dateStart: { gte: now } }
+            // Upcoming by concert day, not by the current instant. A server-side
+            // count can't know the viewer's zone: use the UTC day (lib/concertDates.ts).
+            concert: dayWindowWhere(serverToday())
           }
         })
       ]);

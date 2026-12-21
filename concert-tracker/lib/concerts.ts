@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { earliestToday, utcDayStart } from '@/lib/concertDates';
 
 /**
  * Read-time personalization core (Milestone 1).
@@ -31,11 +32,45 @@ export interface RelevantConcertsOptions {
    * with the user's followed set — only followed artists are ever relevant.
    */
   artistIds?: number[];
-  /** Only future concerts (dateStart >= now). Default true. Ignored if a date window is given. */
+  /**
+   * Only concerts whose last day is today or later. Default true. Ignored if a
+   * date window or `endedBefore` is given. "Today" is the earliest today any
+   * viewer can have (see lib/concertDates.ts); the browser trims the rest.
+   */
   upcomingOnly?: boolean;
-  /** Explicit unix-seconds window (used by the map). Overrides `upcomingOnly`. */
+  /**
+   * The first day that counts as upcoming. Default earliestToday(): a buffer of
+   * one day for lists the browser trims to the viewer's day. Counts computed
+   * on the server pass serverToday() instead.
+   */
+  upcomingFrom?: number;
+  /** Past concerts: the last day is before this day (unix seconds, midnight UTC). Newest first. */
+  endedBefore?: number;
+  /** Paging, for the past-concerts list. */
+  take?: number;
+  skip?: number;
+  /**
+   * Explicit window of days (used by the map). Overrides `upcomingOnly`. A
+   * concert is in it when it overlaps: its last day is on or after the day of
+   * `startDate` and it starts by `endDate`.
+   */
   startDate?: number;
   endDate?: number;
+}
+
+/**
+ * Prisma `where` for concerts that overlap a window of days. `startDate` is
+ * floored to its day (older clients send "now"); the last day of a concert is
+ * the later of dateStart and dateEnd.
+ */
+export function dayWindowWhere(startDate?: number, endDate?: number): Record<string, unknown> {
+  const where: Record<string, unknown> = {};
+  if (startDate !== undefined) {
+    const day = utcDayStart(startDate);
+    where.OR = [{ dateEnd: { gte: day } }, { dateStart: { gte: day } }];
+  }
+  if (endDate !== undefined) where.dateStart = { lte: endDate };
+  return where;
 }
 
 export interface RelevantArtist {
@@ -107,7 +142,6 @@ export async function getRelevantConcerts(
   userId: number,
   opts: RelevantConcertsOptions = {}
 ): Promise<RelevantConcertsResult> {
-  const now = Math.floor(Date.now() / 1000);
   const upcomingOnly = opts.upcomingOnly ?? true;
 
   // 1. Followed artists (UserArtist) + per-artist stats map.
@@ -139,20 +173,22 @@ export async function getRelevantConcerts(
     countryIds = active.map((ac) => ac.countryId);
   }
 
-  // 3. Date window.
-  const dateFilter: { gte?: number; lte?: number } = {};
-  if (opts.startDate !== undefined || opts.endDate !== undefined) {
-    if (opts.startDate !== undefined) dateFilter.gte = opts.startDate;
-    if (opts.endDate !== undefined) dateFilter.lte = opts.endDate;
-  } else if (upcomingOnly) {
-    dateFilter.gte = now;
-  }
-
-  // 4. Build the where clause and query the GLOBAL concert table.
+  // 3. Build the where clause and query the GLOBAL concert table.
   const where: any = {
     artists: { some: { artistId: { in: queryArtistIds } } },
   };
-  if (Object.keys(dateFilter).length > 0) where.dateStart = dateFilter;
+
+  // 4. Date window. Concert dates are calendar days (lib/concertDates.ts), so
+  // "upcoming" compares the last day with today, never dateStart with now.
+  if (opts.startDate !== undefined || opts.endDate !== undefined) {
+    Object.assign(where, dayWindowWhere(opts.startDate, opts.endDate));
+  } else if (opts.endedBefore !== undefined) {
+    where.dateEnd = { lt: opts.endedBefore };
+    where.dateStart = { lt: opts.endedBefore };
+  } else if (upcomingOnly) {
+    const today = opts.upcomingFrom ?? earliestToday();
+    where.OR = [{ dateEnd: { gte: today } }, { dateStart: { gte: today } }];
+  }
   if (countryIds.length > 0) where.countryId = { in: countryIds };
   if (opts.countryName) where.countryObj = { name: opts.countryName };
   if (opts.city) where.cityMapping = { originalCity: opts.city };
@@ -169,7 +205,12 @@ export async function getRelevantConcerts(
       },
       countryObj: true,
     },
-    orderBy: { dateStart: 'asc' },
+    orderBy:
+      opts.endedBefore !== undefined
+        ? [{ dateStart: 'desc' }, { id: 'desc' }]
+        : [{ dateStart: 'asc' }, { id: 'asc' }],
+    ...(opts.take !== undefined && { take: opts.take }),
+    ...(opts.skip !== undefined && { skip: opts.skip }),
   });
 
   // 5. Left-join the user's interaction state (UserConcert) for these concerts.

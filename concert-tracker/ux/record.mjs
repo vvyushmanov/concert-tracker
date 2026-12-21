@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BASE, OUT, launchLoggedIn, newContext, smoothScroll, sleep } from './lib.mjs';
 
-const CARD = 'div.cursor-pointer.relative';
+const CARD = 'article h3 button'; // the concert card's stretched title button
 
 /** Open the nth concert card (or the last one if there are fewer); false if none. */
 async function openCard(page, n) {
