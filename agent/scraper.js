@@ -80,6 +80,14 @@ function buildPageUrl(cc, page) {
   return `https://en.concerts-metal.com/next_${cc}_p${page}.html`;
 }
 
+/** True if `url` is a concert listing page (any country/page). (pure / testable) */
+function isListingUrl(url) {
+  try {
+    const u = new URL(url);
+    return /(^|\.)concerts-metal\.com$/.test(u.hostname) && /^\/next_[a-z]{2}_p\d+\.html$/.test(u.pathname);
+  } catch { return false; }
+}
+
 function isDead(win) {
   return !win || win.isDestroyed() || win.webContents.isDestroyed();
 }
@@ -208,4 +216,4 @@ async function crawl(win, cfg, hooks = {}) {
   return all;
 }
 
-module.exports = { EXTRACTOR, buildPageUrl, loadURL, extract, getPage, crawl };
+module.exports = { EXTRACTOR, buildPageUrl, isListingUrl, loadURL, extract, getPage, crawl };

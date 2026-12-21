@@ -10,13 +10,17 @@
 const assert = require('assert');
 const vm = require('vm');
 const { nextRunAt } = require('../scheduler');
-const { buildPageUrl } = require('../scraper');
+const { buildPageUrl, isListingUrl } = require('../scraper');
 const { pushBatch, postConcerts } = require('../ingestClient');
 const {
   isLoginUrl, isLimitUrl, loginUrlFor, isLoggedInProfileUrl,
   buildLoginPageProbeScript, buildLoginAutofillScript,
 } = require('../loginAutofill');
 const { resolveCountry, countryName, allCountries, normalizeCountryState } = require('../countries');
+const sessionCookies = require('../sessionCookies');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 let passed = 0;
 let failed = 0;
@@ -214,6 +218,52 @@ function check(cond, msg) {
     const d = normalizeCountryState(['FR', 'fr'], [{ code: 'FR', name: 'France' }, { code: 'fr' }]);
     check(d.countries.length === 1 && d.countries[0] === 'fr', 'duplicate/upper-case active codes collapse to one lower-case');
     check(d.countryRoster.length === 1, 'duplicate roster codes collapse to one');
+  }
+
+
+  console.log('— scraper.isListingUrl —');
+  check(isListingUrl('https://en.concerts-metal.com/next_ge_p1.html'), 'listing page is recognised');
+  check(isListingUrl('https://en.concerts-metal.com/next_fr_p12.html'), 'any country and page number');
+  check(!isListingUrl('https://en.concerts-metal.com/check_bot.html'), 'the check page is not a listing');
+  check(!isListingUrl('https://en.concerts-metal.com/login.html'), 'the sign-in page is not a listing');
+  check(!isListingUrl('https://evil.example/next_ge_p1.html'), 'another site is not a listing');
+  check(!isListingUrl('not a url'), 'garbage is not a listing');
+
+  console.log('— sessionCookies —');
+  {
+    const { pickSessionCookies, toSetDetails, parseSaved, save, restore, FILE_NAME, MAX_AGE_MS } = sessionCookies;
+    const php = { name: 'PHPSESSID', value: 'abc', domain: 'en.concerts-metal.com', hostOnly: true, path: '/', secure: true, httpOnly: false, session: true, sameSite: 'unspecified' };
+    const ui = { name: 'ui', value: '1', domain: '.concerts-metal.com', hostOnly: false, path: '/', secure: true, httpOnly: false, session: true, sameSite: 'lax' };
+    const clearance = { name: 'cf_clearance', value: 'x', domain: '.concerts-metal.com', hostOnly: false, path: '/', secure: true, httpOnly: true, session: false, expirationDate: 1e10 };
+    const other = { name: 'sid', value: 'y', domain: 'example.com', hostOnly: true, path: '/', secure: true, session: true };
+    const lookalike = { name: 'sid', value: 'z', domain: 'evilconcerts-metal.com', hostOnly: true, path: '/', session: true };
+
+    const picked = pickSessionCookies([php, ui, clearance, other, lookalike]).map((c) => c.name);
+    check(picked.join(',') === 'PHPSESSID,ui', 'picks only session cookies of concerts-metal.com and its subdomains');
+
+    const d1 = toSetDetails(php);
+    check(d1.url === 'https://en.concerts-metal.com/' && !('domain' in d1), 'host-only cookie: URL of its host, no domain (stays host-only)');
+    check(!('expirationDate' in d1) && !('sameSite' in d1), 'restored without expiry (still a session cookie), unspecified SameSite left out');
+    const d2 = toSetDetails(ui);
+    check(d2.domain === '.concerts-metal.com' && d2.url === 'https://concerts-metal.com/' && d2.sameSite === 'lax', 'domain cookie keeps its domain and SameSite');
+
+    const now = 1_800_000_000_000;
+    check(parseSaved(JSON.stringify({ savedAt: now - 60_000, cookies: [php, clearance] }), now).cookies.length === 1, 'fresh file: restores the session cookies only');
+    check(parseSaved(JSON.stringify({ savedAt: now - MAX_AGE_MS - 1, cookies: [php] }), now).reason === 'too old', 'stale file is not restored');
+    check(parseSaved('{oops', now).reason === 'unreadable', 'broken file is ignored, not thrown');
+
+    // Round trip through a temp dir with a fake cookie store.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-sc-'));
+    const setCalls = [];
+    const store = { get: async () => [php, ui, clearance, other], set: async (d) => { setCalls.push(d); } };
+    const saved = await save(store, dir, now);
+    const mode = fs.statSync(path.join(dir, FILE_NAME)).mode & 0o777;
+    check(saved.join(',') === 'PHPSESSID,ui' && mode === 0o600, 'save writes the site session cookies to a 0600 file');
+    const r = await restore(store, dir, now + 5_000);
+    check(r.reason === 'ok' && setCalls.length === 2 && setCalls[0].name === 'PHPSESSID', 'restore puts them back into the store');
+    const none = await restore(store, fs.mkdtempSync(path.join(os.tmpdir(), 'agent-sc-')), now);
+    check(none.reason === 'none saved' && none.names.length === 0, 'no saved file: nothing restored, no error');
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 
   console.log(`\nTotal: ${passed + failed}, Passed: ${passed}, Failed: ${failed}`);
