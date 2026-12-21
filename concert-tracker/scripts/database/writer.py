@@ -246,7 +246,8 @@ class ConcertDatabaseWriter:
         artist_mbids: Optional[Dict[str, str]] = None,
         artist_playcounts: Optional[Dict[str, int]] = None,
         artist_playcounts_12month: Optional[Dict[str, int]] = None,
-        recent_artists: Optional[Set[str]] = None
+        recent_artists: Optional[Set[str]] = None,
+        allow_primary: bool = True
     ) -> None:
         """Create ArtistConcert links for all matched artists
 
@@ -341,7 +342,7 @@ class ConcertDatabaseWriter:
         for idx, artist_name, artist in artist_objects:
             # Determine if this should be primary
             # Only mark as primary if: it's first in list AND no primary exists yet
-            is_primary = (idx == 0) and (existing_primary is None)
+            is_primary = allow_primary and (idx == 0) and (existing_primary is None)
 
             if self.debug:
                 if idx == 0 and existing_primary:
@@ -699,6 +700,18 @@ class ConcertDatabaseWriter:
                             artist_playcounts,
                             artist_playcounts_12month,
                             recent_artists
+                        )
+                    else:
+                        # Same show under another listing: link only matched artists that
+                        # are in the surviving lineup (exact names), never as primary.
+                        try:
+                            lineup = set(json.loads(concert.performers or '[]'))
+                        except ValueError:
+                            lineup = set()
+                        in_lineup = [a for a in matched_artists if a in lineup]
+                        self.link_artists_to_concert(
+                            concert, in_lineup, artist_mbids, artist_playcounts,
+                            artist_playcounts_12month, recent_artists, allow_primary=False
                         )
                     
                     # If user_id is set, create UserConcert link

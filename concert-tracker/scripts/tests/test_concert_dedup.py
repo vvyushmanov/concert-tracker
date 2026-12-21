@@ -215,6 +215,18 @@ def run(t):
         check(linked == {xa}, f'links stay {{X}} (got {sorted(linked)})')
         t.cleanup()
 
+        t.cleanup()
+        print("12b. a repost links matched artists from the surviving lineup, never as primary")
+        t.writer.write_concerts([t.data(url('x', 'A'), performers=[xa, xb], matched_artists=[xa])])
+        t.writer.write_concerts([t.data(url('x', 'B'), performers=[xa, xb], matched_artists=[xb])])
+        t.s.expire_all()
+        cid = t.concerts()[0].id
+        links = {a.artist.name: a.isPrimary for a in t.s.query(ArtistConcert).filter_by(concertId=cid).all()}
+        check(len(t.concerts()) == 1, 'one concert')
+        check(set(links) == {xa, xb}, f'both linked (got {sorted(links)})')
+        check(links.get(xa) is True and links.get(xb) is False, 'primary unchanged')
+        t.cleanup()
+
         print("13. an un-numbered row is never a repost target")
         t.up(t.data(f'https://other.example/{P}plain'))
         t.up(t.data(url('x', 'A')))

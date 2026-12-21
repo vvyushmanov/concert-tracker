@@ -165,7 +165,12 @@ FROM `ArtistConcert` ac
 JOIN `_dd_map` m ON m.`id` = ac.`concertId` AND m.`id` <> m.`keeper`
 JOIN `Artist` a ON a.`id` = ac.`artistId`
 JOIN `Concert` k ON k.`id` = m.`keeper`
-WHERE JSON_SEARCH(k.`performers`, 'one', a.`name`) IS NOT NULL
+-- Element by element, not JSON_SEARCH: that one treats % and _ as wildcards.
+-- Compared in Artist.name's collation (the one that keeps names unique):
+-- JSON_TABLE's columns get the server default, which = refuses to mix.
+WHERE EXISTS (SELECT 1 FROM JSON_TABLE(k.`performers`, '$[*]'
+                COLUMNS (`n` VARCHAR(500) PATH '$')) jt
+              WHERE jt.`n` COLLATE utf8mb4_unicode_ci = a.`name`)
   AND NOT EXISTS (SELECT 1 FROM `ArtistConcert` x
                   WHERE x.`concertId` = m.`keeper` AND x.`artistId` = ac.`artistId`)
 GROUP BY ac.`artistId`, m.`keeper`;
