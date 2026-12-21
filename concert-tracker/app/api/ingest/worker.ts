@@ -22,6 +22,7 @@ import { writeFile, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { prisma } from '@/lib/prisma';
+import { workerEnabled } from '@/lib/ingestSwitch';
 
 const SCRIPTS_DIR = '/app/scripts';
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
@@ -272,11 +273,16 @@ async function drainLoop(): Promise<void> {
 
 /** Kick the worker (event-driven, called by the route after enqueue). Non-blocking. */
 export function kickWorker(): void {
+  if (!workerEnabled()) return;
   drainLoop().catch((e) => console.error('[ingest-worker] kick failed:', e));
 }
 
 /** Boot hook (from instrumentation.ts): reclaim stale work, drain once, and arm a safety interval. */
 export function startWorker(): void {
+  if (!workerEnabled()) {
+    console.log('[ingest-worker] disabled (INGEST_WORKER_ENABLED=false): batches are stored, not processed');
+    return;
+  }
   if (state.interval) return; // already armed (survives HMR)
   state.interval = setInterval(() => kickWorker(), SAFETY_INTERVAL_MS);
   if (typeof state.interval.unref === 'function') state.interval.unref();

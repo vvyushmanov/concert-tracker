@@ -1,0 +1,130 @@
+# Release = promote an image that already exists to production.
+#
+#   merge to main ─▶ ci.yml builds ghcr.io/…/concert-tracker:main-<sha>-<ts> + sha-<full sha>
+#                       └─▶ Flux rolls it out to staging (ImagePolicy concert-tracker-staging)
+#   publish release vX.Y.Z on a commit of main ─▶ this workflow
+#                       adds tag vX.Y.Z to that commit's image (no rebuild)
+#                       └─▶ Flux rolls it out to production (ImagePolicy concert-tracker-prod)
+#
+# Nothing is built here. A rebuild could pull newer base images or
+# dependencies and produce something staging never ran; a new tag on the same
+# digest cannot. Production therefore runs byte for byte what staging ran.
+#
+# To release:  gh release create v1.2.0 --target <sha on main> --generate-notes
+# Pre-releases are skipped: production only takes plain vX.Y.Z.
+# The release event runs this file as it is at the tagged commit, so the
+# commit must already contain it. To (re)promote an existing release tag with
+# today's version of this file: Actions → release → Run workflow, tag vX.Y.Z.
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to promote (vX.Y.Z)
+        required: true
+
+permissions:
+  contents: read
+
+# One promotion per tag at a time; a re-run waits instead of racing.
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  promote:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write        # add a tag in GHCR with the built-in GITHUB_TOKEN
+      attestations: read     # check the image's build provenance before promoting it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0       # full history and tags: the checks below need them
+
+      # Only vX.Y.Z (what production's ImagePolicy accepts), and only a commit
+      # of main: only main is built into sha-* images and only main went
+      # through staging.
+      - name: check the release
+        id: release
+        run: |
+          if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Release tag '$TAG' is not vX.Y.Z"; exit 1
+          fi
+          SHA=$(git rev-list -n 1 "refs/tags/$TAG")
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::$TAG points at $SHA, which is not on main"; exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A release published right after a merge can be faster than ci.yml:
+      # wait for the commit's image (up to 30 min) instead of failing.
+      - name: find the image of the release commit
+        id: image
+        env:
+          SOURCE: ${{ env.IMAGE }}:sha-${{ steps.release.outputs.sha }}
+        run: |
+          for i in $(seq 1 60); do
+            if DIGEST=$(docker buildx imagetools inspect "$SOURCE" --format '{{json .Manifest}}' 2>/dev/null | jq -er .digest); then
+              echo "found $SOURCE = $DIGEST"
+              echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "waiting for $SOURCE (ci.yml may still be building it) … $i/60"
+            sleep 30
+          done
+          echo "::error::No image $SOURCE after 30 min. Did ci.yml pass on that commit?"; exit 1
+
+      # Signed provenance from ci.yml: this digest was built by this repo's
+      # ci.yml from this very commit. Refuse anything else.
+      - name: verify the image's provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ env.IMAGE }}@${{ steps.image.outputs.digest }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          gh attestation verify "oci://$REF" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+            --source-digest "$SHA"
+
+      # New tag, same digest: imagetools copies the index (with its SBOM and
+      # provenance) by reference, so nothing is rebuilt or re-uploaded.
+      # A release tag already pointing at another image is never moved:
+      # production may be running it.
+      - name: tag the image
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          TARGET="$IMAGE:$TAG"
+          if OLD=$(docker buildx imagetools inspect "$TARGET" --format '{{json .Manifest}}' 2>/dev/null | jq -er .digest); then
+            if [ "$OLD" != "$DIGEST" ]; then
+              echo "::error::$TARGET already exists as $OLD, not $DIGEST. Release tags are never moved: publish a new version."; exit 1
+            fi
+            echo "$TARGET already is $DIGEST: nothing to do"
+          else
+            docker buildx imagetools create --tag "$TARGET" "$IMAGE@$DIGEST"
+            NEW=$(docker buildx imagetools inspect "$TARGET" --format '{{json .Manifest}}' | jq -r .digest)
+            test "$NEW" = "$DIGEST"
+          fi
+          {
+            echo "### Promoted to production"
+            echo "\`$TARGET\` = \`$DIGEST\`, commit $SHA."
+            echo "Flux rolls it out within minutes."
+          } >> "$GITHUB_STEP_SUMMARY"

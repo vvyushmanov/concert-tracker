@@ -7,7 +7,8 @@
 #
 #   push main ─▶ check ─┐
 #                test  ─┴▶ image: ghcr.io/vvyushmanov/concert-tracker:main-<sha>-<UTC timestamp>
-#                                    └─▶ Flux ImagePolicy picks the newest timestamp
+#                                    └─▶ Flux rolls the newest one out to staging
+#   release vX.Y.Z ─▶ release.yml tags that commit's image vX.Y.Z ─▶ Flux: production
 #
 # Pull requests run the same checks and build the image without pushing it, so
 # a broken Dockerfile is caught before it reaches main.
@@ -144,6 +145,7 @@ jobs:
       #   main-<sha>-<YYYYMMDDHHmmss>  sortable by the timestamp, so "newest" is
       #                                unambiguous; the sha says which commit
       #   sha-<sha>                    stable handle for one commit (rollbacks, debugging)
+      #   sha-<full 40-char sha>       the same, collision-free: release.yml promotes by it
       # No "latest": a moving tag hides what is actually deployed.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -152,6 +154,7 @@ jobs:
           tags: |
             type=raw,value=main-{{sha}}-{{date 'YYYYMMDDHHmmss' tz='UTC'}},enable={{is_default_branch}}
             type=sha,prefix=sha-,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=long,enable={{is_default_branch}}
             type=ref,event=pr
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
