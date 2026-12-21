@@ -40,6 +40,10 @@ model Artist {
   id        Int       @id @default(autoincrement())
   name      String    @unique @db.VarChar(255)
   mbid      String?   @db.VarChar(255)
+  // Where the MBID came from: 'musicbrainz' (an exact-name match) | 'lastfm'.
+  // null = set before #64, when MusicBrainz's top-scored artist was taken even
+  // without a name match.
+  mbidSource String?  @db.VarChar(20)
   // Unix ts of the most recent MBID lookup that found NOTHING (MusicBrainz +
   // Last.fm). null = never looked up. Lets the metadata pass skip artists it has
   // already failed to resolve instead of re-querying the whole no-MBID backlog
@@ -310,6 +314,16 @@ model ConcertSource {
   concert    Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
 
   @@index([concertId])
+}
+
+// No call to this provider before nextAttemptAt (#64). A job writes it when its
+// breaker trips on repeated provider failures (429, 5xx, timeouts); every job
+// reads it before calling the provider, so the pause holds across processes.
+model ProviderCooldown {
+  provider      String @id @db.VarChar(32) // 'musicbrainz' | 'fanart' | 'nominatim'
+  nextAttemptAt Int                        // Unix ts
+  reason        String @db.VarChar(255)
+  updatedAt     Int
 }
 
 // The id of a concert row merged into another as a duplicate: old links

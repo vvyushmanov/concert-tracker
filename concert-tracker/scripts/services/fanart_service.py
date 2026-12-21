@@ -3,9 +3,12 @@ Fanart.tv API service for fetching artist images
 """
 
 import requests
-import time
 from typing import Optional, Tuple
 from utils import get_logger
+from services.provider_result import (
+    LookupResult, call_with_retries, classify_exception, found, not_found,
+    result_from_response, retryable,
+)
 
 logger = get_logger(__name__)
 
@@ -27,86 +30,84 @@ class FanartService:
         self.api_key = api_key
         self.timeout = timeout
     
-    def fetch_artist_image(self, mbid: str, verbose: bool = False) -> Tuple[Optional[str], Optional[str]]:
-        """Fetch artist image from fanart.tv with fallback options and retry logic
+    def lookup_image(self, mbid: str) -> LookupResult:
+        """Find an image for an MBID.
 
-        Args:
-            mbid: MusicBrainz ID
-            verbose: If True, print retry attempts
-
-        Returns:
-            Tuple of (image_url, image_type) or (None, None) if not found
-            Priority: artistthumb > artistbackground > hdmusiclogo > albumcover
+        FOUND: value = (image_url, image_type), by priority artistthumb >
+        artistbackground > hdmusiclogo > newest albumcover. NOT_FOUND: fanart.tv
+        answered that it has no images (v3: 200 {} or an entry without image
+        lists; its JSON "Not found" 404). RETRYABLE: 429, 5xx, timeout,
+        connection error, a malformed or error body, a bare 404. CONFIG_ERROR:
+        401/403 (key) or another 4xx. Only NOT_FOUND may be cached as "no image".
         """
         url = f"{self.BASE_URL}/{mbid}"
         params = {'api_key': self.api_key}
 
-        for attempt in range(self.MAX_RETRIES):
+        def attempt() -> LookupResult:
             try:
                 response = requests.get(url, params=params, timeout=self.timeout)
-
-                if response.status_code == 404:
-                    return None, None  # Artist not found in fanart.tv
-
-                response.raise_for_status()
-                data = response.json()
-
-                # Priority 1: artistthumb (best for artist cards)
-                artist_thumbs = data.get('artistthumb', [])
-                if artist_thumbs:
-                    sorted_thumbs = sorted(artist_thumbs, key=lambda x: int(x.get('likes', 0)), reverse=True)
-                    return sorted_thumbs[0].get('url'), 'artistthumb'
-
-                # Priority 2: artistbackground (fallback)
-                artist_backgrounds = data.get('artistbackground', [])
-                if artist_backgrounds:
-                    sorted_backgrounds = sorted(artist_backgrounds, key=lambda x: int(x.get('likes', 0)), reverse=True)
-                    return sorted_backgrounds[0].get('url'), 'artistbackground'
-
-                # Priority 3: hdmusiclogo
-                hd_logos = data.get('hdmusiclogo', [])
-                if hd_logos:
-                    sorted_logos = sorted(hd_logos, key=lambda x: int(x.get('likes', 0)), reverse=True)
-                    return sorted_logos[0].get('url'), 'hdmusiclogo'
-
-                # Priority 4: albumcover (last resort - use newest album with highest ID)
-                albums = data.get('albums', {})
-                all_album_covers = []
-                for album_id, album_data in albums.items():
-                    album_covers = album_data.get('albumcover', [])
-                    all_album_covers.extend(album_covers)
-
-                if all_album_covers:
-                    # Sort by ID (descending) to get the newest/highest ID
-                    sorted_covers = sorted(all_album_covers, key=lambda x: int(x.get('id', 0)), reverse=True)
-                    return sorted_covers[0].get('url'), 'albumcover'
-
-                return None, None
-
-            except requests.exceptions.Timeout:
-                if attempt < self.MAX_RETRIES - 1:
-                    logger.warning(f"Timeout, retrying... (attempt {attempt + 2}/{self.MAX_RETRIES})")
-                    wait_time = self.RETRY_BACKOFF ** attempt
-                    time.sleep(wait_time)
-                    continue
-                return None, None
-            except requests.exceptions.HTTPError as e:
-                # Don't retry on 4xx errors (client errors)
-                if e.response is not None and 400 <= e.response.status_code < 500:
-                    return None, None
-                # Retry on 5xx errors (server errors)
-                if attempt < self.MAX_RETRIES - 1:
-                    logger.warning(f"HTTP {e.response.status_code if e.response else 'error'}, retrying... (attempt {attempt + 2}/{self.MAX_RETRIES})")
-                    wait_time = self.RETRY_BACKOFF ** attempt
-                    time.sleep(wait_time)
-                    continue
-                return None, None
             except requests.RequestException as e:
-                if attempt < self.MAX_RETRIES - 1:
-                    logger.warning(f"Error: {e}, retrying... (attempt {attempt + 2}/{self.MAX_RETRIES})")
-                    wait_time = self.RETRY_BACKOFF ** attempt
-                    time.sleep(wait_time)
-                    continue
-                return None, None
+                return classify_exception(e)
+            try:
+                data = response.json()
+            except ValueError:
+                data = None
+            if response.status_code == 404:
+                # fanart.tv's own "no such entry" (JSON); a bare 404 page is a
+                # proxy or URL problem, not an answer about this MBID.
+                if isinstance(data, dict) and 'not found' in str(data.get('error message', '')).lower():
+                    return not_found('no entry (404)')
+                return retryable('HTTP 404 without fanart.tv\'s not-found body', status=404)
+            bad = result_from_response(response)
+            if bad is not None:
+                return bad
+            try:
+                if not isinstance(data, dict):
+                    raise ValueError('not a JSON object')
+                if data.get('status') == 'error' or 'error message' in data or 'error' in data:
+                    raise ValueError(f"error body: {str(data)[:120]}")
+                image = pick_image(data)
+            except (ValueError, TypeError, AttributeError) as e:
+                return retryable(f'malformed reply: {e}', status=response.status_code)
+            # v3 answers an unknown MBID with 200 {} and a known one without
+            # images with no image lists: both are a real "no image".
+            return found(image) if image else not_found('no images')
 
-        return None, None
+        def on_retry(result, nxt, total, wait):
+            logger.warning(f"fanart.tv {mbid}: {result.detail} - retrying in {wait:.0f}s ({nxt}/{total})")
+
+        return call_with_retries(attempt, attempts=self.MAX_RETRIES,
+                                 backoff=self.RETRY_BACKOFF, on_retry=on_retry)
+
+
+def _top(items, key):
+    """The item with the highest ``key``; ValueError on a malformed list."""
+    if items is None:
+        return None
+    if not isinstance(items, list):
+        raise ValueError('image list is not a list')
+    for i in items:
+        if not isinstance(i, dict) or not isinstance(i.get('url'), str) or not i['url'].startswith('http'):
+            raise ValueError('image entry without a url')
+    return max(items, key=lambda x: int(x.get(key, 0) or 0)) if items else None
+
+
+def pick_image(data: dict) -> Optional[Tuple[str, str]]:
+    """(url, type) of the best image in a fanart.tv music reply, or None."""
+    for kind in ('artistthumb', 'artistbackground', 'hdmusiclogo'):
+        best = _top(data.get(kind), 'likes')
+        if best:
+            return best['url'], kind
+    covers = []
+    albums = data.get('albums') or {}
+    if not isinstance(albums, dict):
+        raise ValueError('albums is not an object')
+    for album in albums.values():
+        if not isinstance(album, dict):
+            raise ValueError('album is not an object')
+        album_covers = album.get('albumcover') or []
+        if not isinstance(album_covers, list):
+            raise ValueError('albumcover is not a list')
+        covers.extend(album_covers)
+    best = _top(covers, 'id')  # newest album (highest id)
+    return (best['url'], 'albumcover') if best else None

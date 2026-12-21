@@ -11,6 +11,10 @@ from typing import Optional, List, Union
 from requests.adapters import HTTPAdapter
 from utils import get_logger, redact
 from services.proxy import ProxyManager
+from services.provider_result import (
+    MAX_INLINE_WAIT, classify_exception, is_retryable_status, parse_retry_after,
+    result_from_response, retryable as retryable_result,
+)
 
 logger = get_logger(__name__)
 
@@ -84,6 +88,7 @@ class HTTPClient:
         self.proxy_manager = proxy_manager
         self.session = self._create_session(pool_connections, pool_maxsize)
         self._last_url = None
+        self.last_failure = None  # LookupResult for the last get() that returned None
 
         # Get FlareSolverr configuration at runtime
         self.flaresolverr_url, flaresolverr_enabled = get_flaresolverr_config()
@@ -353,6 +358,10 @@ class HTTPClient:
         Returns:
             Response object or None if all retries failed
         """
+        # Why the last get() returned None: a LookupResult (status, Retry-After),
+        # so callers can tell a provider outage from "nothing there".
+        self.last_failure = None
+
         # Use FlareSolverr if enabled or forced
         if self.use_flaresolverr or force_flaresolverr:
             return self._flaresolverr_request(url, max_retries)
@@ -408,9 +417,15 @@ class HTTPClient:
                 # Determine error details for logging
                 error_detail = str(e)
                 cloudflare_detected = False
+                retry_after = None
+                retryable = True
 
                 if hasattr(e, 'response') and e.response is not None:
                     status_code = e.response.status_code
+                    retry_after = parse_retry_after(e.response.headers.get('Retry-After'))
+                    retryable = is_retryable_status(status_code)
+                    self.last_failure = result_from_response(e.response) or retryable_result(
+                        f'HTTP {status_code}', status=status_code)
                     error_detail = f"HTTP {status_code}"
 
                     # Check for Cloudflare/Turnstile protection
@@ -430,8 +445,12 @@ class HTTPClient:
                         error_detail += " (not found)"
                 elif isinstance(e, requests.Timeout):
                     error_detail = f"Timeout after {self.timeout}s"
+                    self.last_failure = classify_exception(e)
                 elif isinstance(e, requests.ConnectionError):
                     error_detail = "Connection error"
+                    self.last_failure = classify_exception(e)
+                else:
+                    self.last_failure = classify_exception(e)
 
                 # If Cloudflare detected and FlareSolverr available, try it
                 _, flaresolverr_enabled = get_flaresolverr_config()
@@ -439,9 +458,20 @@ class HTTPClient:
                     logger.warning(f"{error_detail} - attempting with FlareSolverr...")
                     return self._flaresolverr_request(url, max_retries)
 
+                # A 4xx other than 408/425/429 answers the same every time: don't
+                # retry it. A Retry-After longer than we'd wait inline ends the
+                # attempts too; the caller decides when to come back.
+                # (With a proxy pool a 403/404 may be one banned IP: the next attempt
+                # goes out through another proxy, so keep retrying then.)
+                if (not retryable and not self.proxy_manager) or (
+                        retry_after is not None and retry_after > MAX_INLINE_WAIT):
+                    (logger.warning if max_retries > 1 else logger.debug)(
+                        f"Request failed: {error_detail} - not retrying")
+                    return None
+
                 # Retry if we have attempts left
                 if attempt < max_retries - 1:
-                    retry_delay = 1 + attempt  # Increasing delay: 1s, 2s, 3s...
+                    retry_delay = max(1 + attempt, retry_after or 0)  # 1s, 2s, 3s... or Retry-After
                     logger.warning(
                         f"Request failed (attempt {attempt + 1}/{max_retries}): {error_detail} - "
                         f"retrying in {retry_delay}s..."
@@ -449,10 +479,11 @@ class HTTPClient:
                     time.sleep(retry_delay)
                     continue
 
-                # All retries exhausted
-                logger.error(
-                    f"Request failed after {max_retries} attempts: {error_detail}"
-                )
+                # All retries exhausted. With max_retries=1 the caller retries and
+                # logs the outcome itself (provider lookups): one attempt failing
+                # is not yet an error.
+                log = logger.error if max_retries > 1 else logger.debug
+                log(f"Request failed after {max_retries} attempts: {error_detail}")
                 return None
 
         return None

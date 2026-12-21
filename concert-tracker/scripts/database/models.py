@@ -37,6 +37,8 @@ class Artist(TimestampMixin, Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String, unique=True, nullable=False, index=True)
     mbid = Column(String, nullable=True)  # MusicBrainz ID
+    # Where the MBID came from: 'musicbrainz' | 'lastfm'; null = set before #64.
+    mbidSource = Column(String(20), nullable=True)
     # Unix ts of the last MBID lookup that found nothing; null = never checked.
     # Throttles re-querying MusicBrainz for artists it has no entry for.
     mbidCheckedAt = Column(Integer, nullable=True)
@@ -161,6 +163,21 @@ class ConcertSource(Base):
     lastSeenAt = Column(Integer, nullable=False)
 
     concert = relationship('Concert', back_populates='sources')
+
+
+class ProviderCooldown(Base):
+    """No call to this provider before nextAttemptAt (#64).
+
+    Written when a job's breaker trips on repeated provider failures (429, 5xx,
+    timeouts), read by every job before it calls the provider, so the pause
+    holds across processes. Mirrors prisma ProviderCooldown.
+    """
+    __tablename__ = 'ProviderCooldown'
+
+    provider = Column(String(32), primary_key=True)  # 'musicbrainz' | 'fanart' | 'nominatim'
+    nextAttemptAt = Column(Integer, nullable=False)
+    reason = Column(String(255), nullable=False)
+    updatedAt = Column(Integer, nullable=False)
 
 
 class ConcertAlias(Base):

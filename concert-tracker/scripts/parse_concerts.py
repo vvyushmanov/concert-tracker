@@ -36,6 +36,7 @@ from parsers import CountryConcertParser, GracefulShutdown
 logger = get_logger(__name__)
 from services import ProxyManager, ArtistSourceManager, LastFMService
 from services.metadata_service import fetch_artist_metadata
+from services.artist_source_manager import LastfmUnavailable
 from config import ConfigManager
 from utils.validation import validate_artist_sources
 from utils.credentials import load_credentials
@@ -362,9 +363,14 @@ def main():
                 logger.info(f"Last.fm user: {lastfm_user}")
             logger.info(f"Minimum playcount threshold: {min_playcount}")
 
-            # Fetch artists from all available sources
-            filtering_artists, recent_artists, artist_playcounts, artist_playcounts_12month, artist_mbids = \
-                manager.fetch_filtering_artists()
+            # Fetch artists from all available sources. If Last.fm is configured
+            # but fails, stop: its stats would be written back as user data.
+            try:
+                filtering_artists, recent_artists, artist_playcounts, artist_playcounts_12month, artist_mbids = \
+                    manager.fetch_filtering_artists()
+            except LastfmUnavailable as e:
+                logger.error(f"Last.fm failed ({e}); nothing scraped or written. Try again later.")
+                return 2  # EXIT_PARTIAL
 
             if not filtering_artists:
                 logger.error("No artists loaded from any source, exiting")

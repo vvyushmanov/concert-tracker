@@ -138,7 +138,8 @@ def test_scenario_e_mbid_repair_without_lastfm():
         artists_missing_mbid = [artist for artist, _ in test_artists if not artist.mbid]
 
         print(f"   Processing {len(artists_missing_mbid)} artists...")
-        repaired_count = metadata_service.bulk_repair_mbids(session, artists_missing_mbid)
+        report = metadata_service.bulk_repair_mbids(session, artists_missing_mbid)
+        repaired_count = report.repaired
 
         print(f"\n   Repair results:")
         print(f"   - Artists processed: {len(artists_missing_mbid)}")
@@ -304,10 +305,10 @@ def test_scenario_e_full_script_simulation():
 
 def test_scenario_e_repair_mbid_method():
     """
-    Test repair_mbid() method specifically (MusicBrainz → Last.fm fallback)
+    Test bulk_repair_mbids() on one artist (MusicBrainz, no Last.fm)
     """
     print("\n" + "=" * 80)
-    print("SCENARIO E (UNIT): repair_mbid() Method Test")
+    print("SCENARIO E (UNIT): single-artist MBID repair")
     print("=" * 80)
 
     engine = get_engine()
@@ -344,15 +345,18 @@ def test_scenario_e_repair_mbid_method():
         print(f"   ✓ Test artist created: {artist.name}")
 
         # Test repair_mbid WITHOUT Last.fm
-        print("\n2. Testing repair_mbid() without Last.fm...")
+        print("\n2. Testing bulk_repair_mbids() without Last.fm...")
         metadata_service = ArtistMetadataService(
             lastfm_api_key=None,
             fanart_api_key=None,
             lastfm_user=None
         )
 
-        mbid = metadata_service.repair_mbid(artist)  # Returns MBID or None
-        success = mbid is not None
+        report = metadata_service.bulk_repair_mbids(session, [artist])
+        session.refresh(artist)
+        success = artist.mbid is not None
+        if report.failed:
+            print(f"   ⚠️  MusicBrainz failed for {report.failed} artist(s) (not cached)")
 
         if success:
             print(f"   ✓ MBID repaired: {artist.mbid}")

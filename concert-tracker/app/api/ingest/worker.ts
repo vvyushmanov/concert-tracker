@@ -26,7 +26,7 @@ import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { workerEnabled } from '@/lib/ingestSwitch';
 import { planBatchUpdate } from './outcome';
-import { createLineForwarder, forwardJob, jobTag, logJobExit } from '@/lib/jobLog';
+import { createLineForwarder, forwardJob, jobTag, logJobExit, EXIT_PARTIAL } from '@/lib/jobLog';
 
 const SCRIPTS_DIR = '/app/scripts';
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
@@ -40,6 +40,9 @@ interface WorkerState {
   newSinceMeta: boolean; // a batch added new concerts since the last metadata run → schedule one
   metaTimer: NodeJS.Timeout | null;
   interval: NodeJS.Timeout | null;
+  // A pass that exited EXIT_PARTIAL (a provider failed; nothing stored for those
+  // rows) is run again later, a bounded number of times in a row (by job name).
+  partialRetries?: Record<string, { timer: NodeJS.Timeout | null; count: number }>;
 }
 
 const g = globalThis as unknown as { __ingestWorker?: WorkerState };
@@ -115,11 +118,39 @@ function spawnStreamed(
 }
 
 const BACKFILL_MORE_REMAIN = 10; // backfill exit code: hit --limit, more rows still need coords
+const PARTIAL_RETRY_MS = 30 * 60 * 1000; // rerun a pass that exited EXIT_PARTIAL this much later
+const MAX_PARTIAL_RETRIES = 4; // ...at most this many times in a row; new concerts start it again anyway
+
+/**
+ * After a pass exits, decide whether to run it again later. EXIT_PARTIAL means
+ * a provider (MusicBrainz, Fanart, Last.fm, Nominatim) failed and those rows
+ * were left for a later run: schedule one retry PARTIAL_RETRY_MS out, at most
+ * MAX_PARTIAL_RETRIES in a row. A provider in cooldown makes the retry exit
+ * quickly, so a long outage costs a few short runs, not a hot loop.
+ */
+function retryIfPartial(job: string, code: number | null, run: () => void): void {
+  const retries = (state.partialRetries ??= {});
+  const r = (retries[job] ??= { timer: null, count: 0 });
+  if (code !== EXIT_PARTIAL) {
+    if (code === 0 || code === BACKFILL_MORE_REMAIN) r.count = 0;
+    return;
+  }
+  if (r.timer) return; // one already pending
+  if (r.count >= MAX_PARTIAL_RETRIES) {
+    console.warn(`[ingest-worker] ${job}: still failing after ${r.count} retries; the next ingest runs it again`);
+    r.count = 0;
+    return;
+  }
+  r.count += 1;
+  console.log(`[ingest-worker] ${job}: retrying in ${PARTIAL_RETRY_MS / 60000} min (${r.count}/${MAX_PARTIAL_RETRIES})`);
+  r.timer = setTimeout(() => { r.timer = null; run(); }, PARTIAL_RETRY_MS);
+  r.timer.unref?.();
+}
 
 /** Global metadata enrichment (MBID repair + images, via MusicBrainz/Fanart). */
 function spawnMetadataRefresh(): void {
   console.log('[ingest-worker] queue drained — running fetch_metadata.py (MBID repair + images)');
-  spawnStreamed('fetch_metadata.py', 'metadata');
+  spawnStreamed('fetch_metadata.py', 'metadata', (code) => retryIfPartial('metadata', code, spawnMetadataRefresh));
 }
 
 /**
@@ -127,13 +158,14 @@ function spawnMetadataRefresh(): void {
  * Ingest itself never geocodes (so it never hits a rate limit); this single,
  * self-excluding, ~1 req/s pass attaches coordinates afterward. The pass is
  * --limit-bounded, so if it exits BACKFILL_MORE_REMAIN we run it again to drain
- * the whole backlog over bounded, resumable chunks (it stops re-triggering on a
- * rate-limit block — exit 0 — and resumes on the next drain or safety tick).
+ * the whole backlog over bounded, resumable chunks. When Nominatim fails it exits
+ * EXIT_PARTIAL instead (never "more remain"), and retryIfPartial runs it later.
  */
 function spawnCoordBackfill(): void {
   console.log('[ingest-worker] queue settled — running coordinate backfill');
   spawnStreamed('backfill_city_coords.py', 'coord-backfill', (code) => {
     if (code === BACKFILL_MORE_REMAIN) spawnCoordBackfill();
+    retryIfPartial('coord-backfill', code, spawnCoordBackfill);
   }, { [BACKFILL_MORE_REMAIN]: 'more rows remain, next pass starts' });
 }
 

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { spawn } from 'child_process';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
-import { createLineForwarder, jobTag } from '@/lib/jobLog';
+import { createLineForwarder, jobTag, EXIT_NOT_CONFIGURED, EXIT_PARTIAL } from '@/lib/jobLog';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300; // a Last.fm pull can take a while for big libraries
@@ -38,11 +38,18 @@ export async function POST() {
     });
   });
 
-  // Exit code 2 = Last.fm not configured for this user.
-  if (result.code === 2) {
+  // Not configured, or Last.fm refused the username/API key: the user can fix it.
+  if (result.code === EXIT_NOT_CONFIGURED) {
     return NextResponse.json(
-      { error: 'Last.fm is not configured for your account. Add a Last.fm username in Settings, or follow artists manually.' },
+      { error: 'Last.fm is not configured for your account, or it rejected the username. Check your Last.fm username in Settings, or follow artists manually.' },
       { status: 400 }
+    );
+  }
+  // Last.fm failed (down, rate limit, broken reply): nothing was changed.
+  if (result.code === EXIT_PARTIAL) {
+    return NextResponse.json(
+      { error: 'Last.fm did not respond; your artists were not changed. Try again later.' },
+      { status: 503 }
     );
   }
   if (result.code !== 0) {

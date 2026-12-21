@@ -3,9 +3,14 @@ MusicBrainz service for fetching artist data
 """
 
 import time
-from typing import List, Dict, Set, Tuple, Optional, TYPE_CHECKING
+import unicodedata
+from typing import List, Dict, Optional, TYPE_CHECKING
 from utils import get_logger
 from services.http_client import HTTPClient
+from utils.validation import is_musicbrainz_id
+from services.provider_result import (
+    LookupResult, call_with_retries, found, not_found, retryable,
+)
 
 if TYPE_CHECKING:
     from services.proxy import ProxyManager
@@ -51,114 +56,90 @@ class MusicBrainzService:
         self.last_request_time = time.time()
         self.request_count += 1
 
-    def fetch_artist_info(self, artist_name: str, verbose: bool = False) -> Optional[Dict]:
-        """
-        Fetch an artist from MusicBrainz with filters:
-        - exact name match (case-insensitive)
-        - highest score wins
-        - automatic retries with exponential backoff
+    MIN_SCORE = 90  # MusicBrainz search score (0-100) a match must reach
 
-        Args:
-            artist_name: Name of the artist to look up
-            verbose: If True, print retry attempts
+    def lookup_artist(self, artist_name: str) -> LookupResult:
+        """Look an artist up by name.
 
-        Returns:
-            Artist info dict or None if not found
+        FOUND (value = the MusicBrainz artist dict) only for a candidate whose
+        name or one of its aliases equals ``artist_name`` once case, diacritics
+        and spacing are ignored, with a score of at least MIN_SCORE; the
+        highest-scored such candidate wins. NOT_FOUND when MusicBrainz answered
+        and nothing qualifies (its top-scored unrelated artist is not taken).
+        RETRYABLE/CONFIG_ERROR when it did not answer: nothing may be stored.
         """
         url = self.BASE_URL + "artist"
-        params = {
-            "query": f'artist:"{artist_name}"',
-            "fmt": "json"
-        }
-        headers = {
-            "User-Agent": self.USER_AGENT
-        }
+        params = {"query": f'artist:"{artist_name}"', "fmt": "json"}
+        headers = {"User-Agent": self.USER_AGENT}
 
-        for attempt in range(self.MAX_RETRIES):
+        def attempt() -> LookupResult:
+            self._rate_limit_wait()
+            response = self.http_client.get(url, max_retries=1, headers=headers, params=params)
+            if response is None:
+                return self.http_client.last_failure or retryable('no response')
             try:
-                # Apply rate limiting before each request
-                self._rate_limit_wait()
-
-                # Use HTTPClient with custom headers and params
-                response = self.http_client.get(
-                    url,
-                    max_retries=1,  # We handle retries in this method
-                    headers=headers,
-                    params=params
-                )
-
-                if not response:
-                    # HTTPClient returned None (failed after retries)
-                    if attempt < self.MAX_RETRIES - 1:
-                        logger.warning(f"Request failed, retrying... (attempt {attempt + 2}/{self.MAX_RETRIES})")
-                        wait_time = self.RETRY_BACKOFF ** attempt
-                        time.sleep(wait_time)
-                        continue
-                    return None
-
-                response.raise_for_status()
                 data = response.json()
+                if not isinstance(data, dict) or not isinstance(data.get("artists"), list):
+                    raise ValueError("no 'artists' list")
+                candidates = [validate_candidate(a) for a in data["artists"]]
+            except (ValueError, TypeError, AttributeError) as e:
+                return retryable(f'malformed reply: {e}', status=response.status_code)
+            best, why = pick_match(artist_name, candidates, self.MIN_SCORE)
+            if best is None:
+                return not_found(why)
+            return found(best)
 
-                artists = data.get("artists", [])
-                if not artists:
-                    return None
+        def on_retry(result, nxt, total, wait):
+            logger.warning(f"MusicBrainz '{artist_name}': {result.detail} - retrying in {wait:.0f}s ({nxt}/{total})")
 
-                # Filter to exact (case-insensitive) name matches
-                exact_matches = [
-                    a for a in artists
-                    if a.get("name", "").lower() == artist_name.lower()
-                ]
+        return call_with_retries(attempt, attempts=self.MAX_RETRIES,
+                                 backoff=self.RETRY_BACKOFF, on_retry=on_retry)
 
-                # If no exact matches, fall back to the best scored result
-                if exact_matches:
-                    best = max(exact_matches, key=lambda a: a.get("score", 0))
-                else:
-                    best = max(artists, key=lambda a: a.get("score", 0))
 
-                return best
+def normalize_name(name: str) -> str:
+    """Case, diacritics and spacing folded: 'Mötley  Crüe' -> 'motley crue'."""
+    decomposed = unicodedata.normalize('NFKD', name or '')
+    stripped = ''.join(c for c in decomposed if not unicodedata.combining(c))
+    return ' '.join(stripped.casefold().split())
 
-            except Exception as e:
-                # Handle any exceptions (JSON parsing errors, etc.)
-                if attempt < self.MAX_RETRIES - 1:
-                    logger.warning(f"Error: {e}, retrying... (attempt {attempt + 2}/{self.MAX_RETRIES})")
-                    wait_time = self.RETRY_BACKOFF ** attempt
-                    time.sleep(wait_time)
-                    continue
-                return None
 
-        return None
+def validate_candidate(a) -> Dict:
+    """A search result with a valid MBID, a name and a whole-number score, or ValueError."""
+    if not isinstance(a, dict):
+        raise ValueError('candidate is not an object')
+    if not is_musicbrainz_id(a.get('id') or ''):
+        raise ValueError(f"candidate without a valid id: {a.get('id')!r}")
+    if not isinstance(a.get('name'), str):
+        raise ValueError('candidate without a name')
+    score = a.get('score')
+    if isinstance(score, bool) or not isinstance(score, (int, str)):
+        raise ValueError(f'candidate score {score!r}')
+    a = dict(a, score=int(score))
+    aliases = a.get('aliases') or []
+    if not isinstance(aliases, list):
+        raise ValueError('aliases is not a list')
+    return a
 
-    def get_artist_mbid(self, artist_name: str, verbose: bool = False) -> Optional[str]:
-        """Get MBID for an artist by name with retry logic
 
-        Args:
-            artist_name: Artist name to look up
-            verbose: If True, print retry attempts
-
-        Returns:
-            MusicBrainz ID (MBID) if found, None otherwise
-        """
-        artist_info = self.fetch_artist_info(artist_name, verbose=verbose)
-        if artist_info:
-            return artist_info.get("id", "")
-        return None
-
-    def bulk_fetch_mbids(self, artist_names: List[str]) -> Dict[str, Optional[str]]:
-        """Fetch MBIDs for multiple artists with rate limiting
-
-        Args:
-            artist_names: List of artist names
-
-        Returns:
-            Dict mapping artist_name → mbid (or None if not found)
-        """
-        result = {}
-        total = len(artist_names)
-
-        for idx, artist_name in enumerate(artist_names, 1):
-            mbid = self.get_artist_mbid(artist_name)
-            result[artist_name] = mbid
-            logger.info(f"MusicBrainz: Fetched {idx}/{total} MBIDs...")
-            logger.debug(f"  {artist_name} -> {mbid}")
-
-        return result
+def pick_match(artist_name: str, candidates: List[Dict], min_score: int):
+    """(candidate, '') for the one candidate named ``artist_name`` (or with it as an
+    alias) at the top score, else (None, why). Two such candidates at the same
+    top score are ambiguous: no MBID beats a wrong one."""
+    wanted = normalize_name(artist_name)
+    if not wanted:
+        return None, 'empty name'
+    ok = []
+    for a in candidates:
+        if a['score'] < min_score:
+            continue
+        names = [a['name']] + [al.get('name') or '' for al in a.get('aliases') or []
+                               if isinstance(al, dict)]
+        if any(normalize_name(n) == wanted for n in names):
+            ok.append(a)
+    if not ok:
+        return None, f'{len(candidates)} candidate(s), none named so with score >= {min_score}'
+    top = max(a['score'] for a in ok)
+    best = [a for a in ok if a['score'] == top]
+    if len({a['id'] for a in best}) > 1:
+        return None, f'ambiguous: {len(best)} artists named so at score {top}'
+    return best[0], ''
