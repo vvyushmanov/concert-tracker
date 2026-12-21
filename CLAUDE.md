@@ -1028,6 +1028,8 @@ Recent commits show:
 
 Roadmap and backlog: GitHub Issues + the "Concert Tracker Roadmap" Project, not markdown files.
 
+**Everything goes on GitHub, in English.** Every bug, feature and planned piece of work that comes up gets an issue in this repo. The issue is added to the "Concert Tracker Roadmap" project (`gh project item-add 3 --owner vvyushmanov --url <issue>`, Status `Todo`). It does not stay only in a chat, a report or a local file. Before filing, search the open issues so you don't create a duplicate. Use the existing shape (`## Why`, `## Scope` checkboxes, `## Done when`) and labels (`bug` / `enhancement` / `epic` / `cleanup`, plus `area:*`). Group bigger work as sub-issues of an epic. Everything written on GitHub is in English: issues, comments, commits, PR titles and bodies. The repo is public: never write down weaknesses of the running deployment (credentials, exposed ports and the like).
+
 ## Second Opinions and Log Triage
 
 Two helpers besides Claude Code itself. Each has its own trigger and its own budget.
