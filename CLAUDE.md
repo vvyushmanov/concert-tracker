@@ -70,7 +70,6 @@ lastfm-parser/
 │   │   ├── parse_concerts.py       # Main concert parser (CLI)
 │   │   ├── fetch_metadata.py       # Metadata enrichment (CLI)
 │   │   ├── add_country.py          # Add countries to DB
-│   │   ├── invalidate_cache.py     # Cache management
 │   │   ├── config/                 # Configuration management
 │   │   │   ├── manager.py          # DB-first config (singleton)
 │   │   │   └── user.py             # User-specific config
@@ -722,9 +721,6 @@ python add_country.py tr                    # Add by ISO code
 python add_country.py "Turkey"              # Add by name
 python add_country.py "Germany" true        # Set active status
 
-# === invalidate_cache.py ===
-python invalidate_cache.py                  # Invalidate all cache
-python invalidate_cache.py LASTFM_API_KEY   # Invalidate specific key
 ```
 
 **Parser Constants:**

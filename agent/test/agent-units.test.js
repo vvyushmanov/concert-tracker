@@ -92,7 +92,13 @@ function check(cond, msg) {
 
   console.log('\n— loginAutofill.isLoginUrl / isLimitUrl —');
   check(isLoginUrl('https://en.concerts-metal.com/login.html'), 'matches the en sign-in page');
-  check(isLoginUrl('https://www.concerts-metal.com/login.html'), 'matches any host');
+  check(isLoginUrl('https://www.concerts-metal.com/login.html'), 'matches the www host');
+  check(isLoginUrl('https://concerts-metal.com/login.html'), 'matches the bare domain');
+  check(!isLoginUrl('https://evil.example/login.html'), 'rejects another site with the same path');
+  check(!isLoginUrl('https://concerts-metal.com.evil.example/login.html'), 'rejects a look-alike host');
+  check(!isLoginUrl('https://notconcerts-metal.com/login.html'), 'rejects a host that only ends with the name');
+  check(!isLoginUrl('http://en.concerts-metal.com/login.html'), 'rejects plain http');
+  check(!isLimitUrl('https://evil.example/limit.html'), 'isLimitUrl rejects another site');
   check(!isLoginUrl('https://en.concerts-metal.com/next_fr_p1.html'), 'rejects a listing page');
   check(!isLoginUrl('https://en.concerts-metal.com/login.html.foo'), 'rejects a non-login path that contains login.html');
   check(!isLoginUrl('not a url'), 'rejects a non-URL string');
@@ -103,6 +109,7 @@ function check(cond, msg) {
   check(loginUrlFor('https://en.concerts-metal.com/limit.html') === 'https://en.concerts-metal.com/login.html', 'en limit → en login');
   check(loginUrlFor('https://www.concerts-metal.com/limit.html') === 'https://www.concerts-metal.com/login.html', 'www limit → www login (same host)');
   check(loginUrlFor('garbage') === 'https://en.concerts-metal.com/login.html', 'falls back to en host on a bad URL');
+  check(loginUrlFor('https://evil.example/limit.html') === 'https://en.concerts-metal.com/login.html', 'never builds a sign-in URL on another site');
 
   console.log('\n— loginAutofill.isLoggedInProfileUrl —');
   check(isLoggedInProfileUrl('https://en.concerts-metal.com/u25849__Headbanger', 'u25849__Headbanger'), 'exact slug marker matches');

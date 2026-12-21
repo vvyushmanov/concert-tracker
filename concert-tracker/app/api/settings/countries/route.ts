@@ -1,6 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { spawn } from 'child_process';
+
+/** Adding, removing or (de)activating a country changes it for everyone: admins only. */
+async function forbidUnlessAdmin(): Promise<NextResponse | null> {
+  const session = await auth();
+  if (!session || session.user.role !== 'ADMIN') {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+  return null;
+}
 
 /**
  * GET /api/settings/countries
@@ -30,6 +40,8 @@ export async function GET() {
  * Remove a country if it has no related records
  */
 export async function DELETE(request: NextRequest) {
+  const forbidden = await forbidUnlessAdmin();
+  if (forbidden) return forbidden;
   try {
     const { id } = await request.json();
 
@@ -93,6 +105,8 @@ export async function DELETE(request: NextRequest) {
  * Add a new country by name or code using country_helper.py
  */
 export async function POST(request: NextRequest) {
+  const forbidden = await forbidUnlessAdmin();
+  if (forbidden) return forbidden;
   try {
     const { input, active = true } = await request.json();
     
@@ -132,6 +146,8 @@ export async function POST(request: NextRequest) {
  * Update active status of multiple countries
  */
 export async function PATCH(request: NextRequest) {
+  const forbidden = await forbidUnlessAdmin();
+  if (forbidden) return forbidden;
   try {
     const { updates } = await request.json();
     

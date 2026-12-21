@@ -13,23 +13,34 @@
 
 const LOGIN_PATH = '/login.html';
 const LIMIT_PATH = '/limit.html';
+const SITE_DOMAIN = 'concerts-metal.com';
+const DEFAULT_LOGIN_URL = 'https://en.' + SITE_DOMAIN + LOGIN_PATH;
 
-/** True when `u` is concerts-metal's sign-in page (any host/scheme). */
-function isLoginUrl(u) {
-  try { return new URL(u).pathname.toLowerCase().endsWith(LOGIN_PATH); }
-  catch { return false; }
+/**
+ * True when `u` is an https page of concerts-metal.com or one of its subdomains
+ * (en., www.). The saved password is typed only into such a page: a path match
+ * alone would hand it to any site with a /login.html.
+ */
+function isSiteUrl(u) {
+  let url;
+  try { url = new URL(u); } catch { return false; }
+  const host = url.hostname.toLowerCase();
+  return url.protocol === 'https:' && (host === SITE_DOMAIN || host.endsWith('.' + SITE_DOMAIN));
 }
 
-/** True when `u` is the "limit reached" interstitial Cloudflare drops us on. */
+/** True when `u` is concerts-metal's sign-in page. */
+function isLoginUrl(u) {
+  return isSiteUrl(u) && new URL(u).pathname.toLowerCase().endsWith(LOGIN_PATH);
+}
+
+/** True when `u` is the site's "limit reached" interstitial. */
 function isLimitUrl(u) {
-  try { return new URL(u).pathname.toLowerCase().endsWith(LIMIT_PATH); }
-  catch { return false; }
+  return isSiteUrl(u) && new URL(u).pathname.toLowerCase().endsWith(LIMIT_PATH);
 }
 
 /** The sign-in URL on the SAME origin as `currentUrl` (preserves en/www host). */
 function loginUrlFor(currentUrl) {
-  try { return new URL(LOGIN_PATH, currentUrl).href; }
-  catch { return 'https://en.concerts-metal.com' + LOGIN_PATH; }
+  return isSiteUrl(currentUrl) ? new URL(LOGIN_PATH, currentUrl).href : DEFAULT_LOGIN_URL;
 }
 
 /**
@@ -153,6 +164,6 @@ function buildLoginAutofillScript(email, password, submit) {
 }
 
 module.exports = {
-  LOGIN_PATH, LIMIT_PATH, isLoginUrl, isLimitUrl, loginUrlFor,
+  LOGIN_PATH, LIMIT_PATH, isSiteUrl, isLoginUrl, isLimitUrl, loginUrlFor,
   isLoggedInProfileUrl, isSignedInLanding, buildLoginPageProbeScript, buildLoginAutofillScript,
 };

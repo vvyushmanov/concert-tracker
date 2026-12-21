@@ -258,6 +258,9 @@ function handleLoginPage(wc) {
 // auto-submit so a bad password can't loop limit→login→submit endlessly.
 function fillLoginForm(wc, mode) {
   loginReloads = 0; // a real form means Cloudflare cleared
+  // The probe ran a moment ago; check the page is still the site's sign-in page
+  // right before the password goes into it.
+  if (wc.isDestroyed() || !isLoginUrl(wc.getURL())) return;
   const submit = mode === 'auto' && autoLoginAttempts < AUTOLOGIN_MAX;
   if (submit) autoLoginAttempts += 1;
   wc.executeJavaScript(buildLoginAutofillScript(cfg.loginEmail, cfg.loginPassword, submit), true)
