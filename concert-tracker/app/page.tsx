@@ -43,7 +43,7 @@ export default async function Home() {
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <div className="p-8">
+      <div className="p-4 sm:p-8">
         <div className="mb-6">
           <h1 className="text-3xl font-bold mb-2">Concerts</h1>
           <p className="text-gray-600 dark:text-gray-400">

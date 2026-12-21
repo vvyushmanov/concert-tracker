@@ -1,0 +1,171 @@
+/**
+ * What a concert row on the concerts page says: who, what event, the lowest
+ * ticket price, and the month it falls in. Pure functions, unit-tested in
+ * tests/concert-helpers.test.ts.
+ */
+
+import { concertDay, utcDayStart } from './concertDates';
+import { normalizeText, type ListArtist } from './concertList';
+
+export interface RowConcert {
+  eventName: string;
+  dateStart: number;
+  dateEnd?: number | null;
+  /** JSON array as text, as stored in Concert.performers. */
+  performers?: string | null;
+  /** JSON array as text, as stored in Concert.ticketLinks. */
+  ticketLinks?: string | null;
+  artists?: { isPrimary: boolean; artist: ListArtist }[];
+}
+
+/** A festival lists at least this many performers (or runs over several days). */
+export const FESTIVAL_MIN_PERFORMERS = 8;
+
+/** How many artist names a row shows before "+N". */
+export const ROW_MAX_ARTISTS = 3;
+
+function parseJsonArray(raw: string | null | undefined): unknown[] {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+function primaryArtist(c: RowConcert): ListArtist | null {
+  const list = c.artists ?? [];
+  return (list.find((a) => a.isPrimary) ?? list[0])?.artist ?? null;
+}
+
+/**
+ * A festival runs over several days or lists many performers. Neither a
+ * "Fest" in the name (tours are called "Shred Fest 2027") nor the source's
+ * event type (not stored) is a reliable sign.
+ */
+export function isFestival(c: RowConcert): boolean {
+  if (c.dateEnd != null && utcDayStart(c.dateEnd) > utcDayStart(c.dateStart)) return true;
+  const performers = parseJsonArray(c.performers).length;
+  return Math.max(performers, c.artists?.length ?? 0) >= FESTIVAL_MIN_PERFORMERS;
+}
+
+/**
+ * The artists a row is titled with: the ones the user follows, most played
+ * first. When the search matches performers, those come first, followed or
+ * not: the user is looking for them.
+ */
+export function rowArtists(c: RowConcert, query = ''): string[] {
+  const all = (c.artists ?? []).map((a) => a.artist);
+  const followed = all.filter((a) => a.followed).sort((a, b) => (b.playcount ?? 0) - (a.playcount ?? 0));
+  const q = normalizeText(query.trim());
+  const matched = q ? all.filter((a) => normalizeText(a.name).includes(q)) : [];
+  const names = [...matched, ...followed].map((a) => a.name);
+  const unique = Array.from(new Set(names));
+  if (unique.length > 0) return unique;
+  // Not one followed artist on the concert (shouldn't happen on this page):
+  // fall back to the headliner.
+  const primary = primaryArtist(c);
+  return primary ? [primary.name] : [];
+}
+
+/** "A · B · C +2". */
+export function artistsLabel(names: string[], max = ROW_MAX_ARTISTS): string {
+  if (names.length <= max) return names.join(' · ');
+  return `${names.slice(0, max).join(' · ')} +${names.length - max}`;
+}
+
+/** The event name without the "Headliner - " prefix the source puts on tours. */
+export function tourName(c: RowConcert): string {
+  const primary = primaryArtist(c);
+  if (primary) {
+    const prefix = `${primary.name} - `;
+    if (c.eventName.toLowerCase().startsWith(prefix.toLowerCase())) {
+      return c.eventName.slice(prefix.length).trim();
+    }
+  }
+  return c.eventName;
+}
+
+/**
+ * The line under the artists: "Festival · Name", "with headliner X · Tour",
+ * the tour name, or null when it would only repeat the artists.
+ */
+export function eventLine(c: RowConcert, shownArtists: string[]): string | null {
+  if (isFestival(c)) return `Festival · ${c.eventName}`;
+  const primary = primaryArtist(c);
+  const tour = tourName(c);
+  const shown = new Set(shownArtists.map(normalizeText));
+  if (primary && !shown.has(normalizeText(primary.name))) {
+    return tour && normalizeText(tour) !== normalizeText(primary.name)
+      ? `with headliner ${primary.name} · ${tour}`
+      : `with headliner ${primary.name}`;
+  }
+  if (!tour || shown.has(normalizeText(tour))) return null;
+  return tour;
+}
+
+export interface Price {
+  amount: number;
+  currency: string;
+}
+
+/** "66.4 EUR" → { amount: 66.4, currency: "EUR" }; a zero price means unknown. */
+function parsePrice(raw: unknown): Price | null {
+  if (typeof raw !== 'string') return null;
+  const m = raw.trim().match(/^(\d+(?:[.,]\d+)?)\s*([A-Za-z]{3})$/);
+  if (!m) return null;
+  const amount = Number(m[1].replace(',', '.'));
+  return amount > 0 ? { amount, currency: m[2].toUpperCase() } : null;
+}
+
+/** The lowest ticket price, in the currency most offers use. */
+export function lowestPrice(ticketLinks: string | null | undefined): Price | null {
+  const prices = parseJsonArray(ticketLinks)
+    .map((t) => (t && typeof t === 'object' ? parsePrice((t as { price?: unknown }).price) : null))
+    .filter((p): p is Price => p !== null);
+  if (prices.length === 0) return null;
+  const count = new Map<string, number>();
+  for (const p of prices) count.set(p.currency, (count.get(p.currency) ?? 0) + 1);
+  const currency = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+  const amount = Math.min(...prices.filter((p) => p.currency === currency).map((p) => p.amount));
+  return { amount, currency };
+}
+
+/** "€66", or "66 GBP" for a currency Intl doesn't know. */
+export function formatPrice(p: Price): string {
+  try {
+    return new Intl.NumberFormat('en-GB', {
+      style: 'currency',
+      currency: p.currency,
+      maximumFractionDigits: 0,
+    }).format(Math.round(p.amount));
+  } catch {
+    return `${Math.round(p.amount)} ${p.currency}`;
+  }
+}
+
+export interface MonthGroup<T> {
+  /** "2027-01". */
+  key: string;
+  /** "January 2027". */
+  label: string;
+  items: T[];
+}
+
+/** Consecutive concerts of the same month, in the order given. */
+export function groupByMonth<T extends { dateStart: number }>(list: T[]): MonthGroup<T>[] {
+  const groups: MonthGroup<T>[] = [];
+  for (const c of list) {
+    const day = concertDay(c.dateStart);
+    const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}`;
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) {
+      last.items.push(c);
+    } else {
+      const label = day.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+      groups.push({ key, label, items: [c] });
+    }
+  }
+  return groups;
+}

@@ -1,6 +1,7 @@
 /**
  * Unit tests for the pure concert helpers: dates (#31), ticket links (#25),
- * search, artist options and sorting (#27, #36). No database.
+ * search, artist options and sorting (#27, #36), concert rows (#41, #42).
+ * No database.
  *
  *   npx tsx tests/concert-helpers.test.ts
  */
@@ -21,6 +22,17 @@ import {
   userArtistOn,
   type ListConcert,
 } from '@/lib/concertList';
+import {
+  artistsLabel,
+  eventLine,
+  formatPrice,
+  groupByMonth,
+  isFestival,
+  lowestPrice,
+  rowArtists,
+  tourName,
+  type RowConcert,
+} from '@/lib/concertRow';
 import { format } from 'date-fns';
 
 let passed = 0;
@@ -132,6 +144,59 @@ eq(sortConcerts(concerts, 'recent').map((c) => c.id), [11, 12, 10], 'recently ad
 eq(sortConcerts(concerts, 'artist').map((c) => c.id), [10, 11, 12], "artist name uses the user's artist");
 eq(sortConcerts(concerts, 'playcount').map((c) => c.id), [10, 11, 12], "popularity uses the user's artist");
 check(sortConcerts(concerts, 'date') !== concerts, 'sorting returns a copy');
+
+// ---- Concert rows (#41, #42) ----
+const D = Date.UTC(2027, 0, 12) / 1000;
+const art = (name: string, followed: boolean, playcount = 0, isPrimary = false) => ({
+  isPrimary,
+  artist: { id: name.length, name, followed, playcount },
+});
+const tour: RowConcert = {
+  eventName: 'Big Head - Europe 2027',
+  dateStart: D,
+  dateEnd: D,
+  performers: JSON.stringify(['Big Head', 'Small One', 'Loved Band']),
+  artists: [art('Big Head', false, 0, true), art('Small One', true, 10), art('Loved Band', true, 500)],
+};
+eq(rowArtists(tour), ['Loved Band', 'Small One'], 'row title: followed artists, most played first');
+eq(rowArtists(tour, 'big'), ['Big Head', 'Loved Band', 'Small One'], 'a searched artist comes first');
+eq(rowArtists(tour, 'small'), ['Small One', 'Loved Band'], 'a searched followed artist is not listed twice');
+eq(tourName(tour), 'Europe 2027', 'tour name drops the "Headliner - " prefix');
+eq(eventLine(tour, rowArtists(tour)), 'with headliner Big Head · Europe 2027', 'an unfollowed headliner is named');
+const own: RowConcert = { eventName: 'Loved Band', dateStart: D, dateEnd: D, artists: [art('Loved Band', true, 5, true)] };
+eq(eventLine(own, rowArtists(own)), null, 'no event line when it would repeat the artist');
+const ownTour: RowConcert = { ...own, eventName: 'Loved Band - Winter Tour' };
+eq(eventLine(ownTour, rowArtists(ownTour)), 'Winter Tour', 'a followed headliner: just the tour');
+const many: RowConcert = {
+  eventName: 'Hellish Gathering 2027',
+  dateStart: D,
+  dateEnd: D,
+  performers: JSON.stringify(Array.from({ length: 12 }, (_, i) => `Band ${i}`)),
+  artists: [art('Band 0', false, 0, true), art('Band 5', true, 3)],
+};
+check(isFestival(many), 'many performers make a festival');
+check(isFestival({ ...own, dateEnd: D + 2 * DAY_SECONDS }), 'several days make a festival');
+check(!isFestival({ ...tour, eventName: 'Shred Fest 2027' }), '"Fest" in the name alone is not a festival');
+eq(eventLine(many, rowArtists(many)), 'Festival · Hellish Gathering 2027', 'festival line');
+eq(artistsLabel(['A', 'B', 'C', 'D', 'E']), 'A · B · C +2', 'more than three artists collapse to +N');
+eq(artistsLabel(['A', 'B']), 'A · B', 'two artists');
+const tickets = JSON.stringify([
+  { vendor: 'A', url: 'lkt_1.html', price: '66.4 EUR' },
+  { vendor: 'B', url: 'lkt_2.html', price: '0 EUR' },
+  { vendor: 'C', url: 'lkt_3.html', price: '45 EUR' },
+  { vendor: 'D', url: 'lkt_4.html', price: '20 GBP' },
+  { vendor: 'E', url: 'lkt_5.html' },
+]);
+eq(lowestPrice(tickets), { amount: 45, currency: 'EUR' }, 'lowest price in the main currency; zero means unknown');
+eq(lowestPrice('[]'), null, 'no prices');
+eq(lowestPrice('not json'), null, 'broken JSON');
+eq(formatPrice({ amount: 45.4, currency: 'EUR' }), '€45', 'price format');
+const months = groupByMonth([
+  { dateStart: Date.UTC(2027, 0, 31) / 1000 },
+  { dateStart: Date.UTC(2027, 1, 1) / 1000 },
+  { dateStart: Date.UTC(2027, 1, 20) / 1000 },
+]);
+eq(months.map((m) => [m.label, m.items.length]), [['January 2027', 1], ['February 2027', 2]], 'month groups by concert day');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

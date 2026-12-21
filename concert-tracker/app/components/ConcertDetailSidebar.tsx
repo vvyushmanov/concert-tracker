@@ -69,9 +69,11 @@ interface ConcertDetailSidebarProps {
   onClose: () => void;
   /** Called after a successful save, so the list can show the change at once. */
   onUpdated?: (state: ConcertUserState) => void;
+  /** The list's "Interested" for this concert: a star set in the list shows here too. */
+  interested?: boolean;
 }
 
-export default function ConcertDetailSidebar({ concertId, onClose, onUpdated }: ConcertDetailSidebarProps) {
+export default function ConcertDetailSidebar({ concertId, onClose, onUpdated, interested }: ConcertDetailSidebarProps) {
   const [concert, setConcert] = useState<Concert | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -132,6 +134,12 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated }: 
     })();
     return () => controller.abort();
   }, [concertId]);
+
+  // A star toggled in the list while this concert is open.
+  useEffect(() => {
+    if (interested === undefined) return;
+    setConcert((c) => (c && c.id === concertId && c.interested !== interested ? { ...c, interested } : c));
+  }, [interested, concertId, concert?.id]);
 
   // Move focus into the panel when it opens or shows another concert.
   useEffect(() => {
