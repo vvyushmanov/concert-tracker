@@ -7,6 +7,7 @@
  * singleton. Labels are fixed strings only: never URLs, tokens or error text.
  */
 const http = require('http');
+const net = require('net');
 const { createHash, timingSafeEqual } = require('crypto');
 
 const RESULTS = ['complete', 'partial', 'failed'];
@@ -92,7 +93,8 @@ function resolvePort(raw) {
 
 /** True for hosts that only this machine can reach. */
 function isLoopback(host) {
-  return host === 'localhost' || host === '::1' || /^127\./.test(host);
+  // An IP literal only (net.isIPv4), so a hostname like "127.example" can't pass.
+  return host === 'localhost' || host === '::1' || (net.isIPv4(host) && host.startsWith('127.'));
 }
 
 /**

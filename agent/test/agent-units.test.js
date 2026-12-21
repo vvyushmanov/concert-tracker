@@ -618,7 +618,7 @@ function check(cond, msg) {
       && agentMetrics.resolvePort('0') === null && agentMetrics.resolvePort('9999') === 9999 && agentMetrics.resolvePort('x') === 9464, 'resolvePort');
     check(agentMetrics.authOk(undefined, '') && agentMetrics.authOk('Bearer t', 't') && !agentMetrics.authOk('Bearer x', 't') && !agentMetrics.authOk(undefined, 't'), 'authOk');
 
-    check(agentMetrics.isLoopback('127.0.0.1') && agentMetrics.isLoopback('localhost') && !agentMetrics.isLoopback('0.0.0.0'), 'isLoopback');
+    check(agentMetrics.isLoopback('127.0.0.1') && agentMetrics.isLoopback('localhost') && !agentMetrics.isLoopback('0.0.0.0') && !agentMetrics.isLoopback('127.metrics.example'), 'isLoopback (IP literals only)');
     check(agentMetrics.startServer({ metrics: m, port: 0, host: '0.0.0.0' }) === null, 'non-loopback host without a token: refuses to start');
     const get = async (srv, headers) => {
       const r = await fetch(`http://127.0.0.1:${srv.address().port}/metrics`, { headers });
