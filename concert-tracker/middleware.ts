@@ -21,7 +21,8 @@ export default auth((req) => {
   // All other routes require authentication
   if (!session) {
     const loginUrl = new URL('/login', req.url);
-    loginUrl.searchParams.set('callbackUrl', pathname);
+    // The query too: a shared link (`/?concert=123&cc=fr`) opens after sign-in.
+    loginUrl.searchParams.set('callbackUrl', pathname + req.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
 

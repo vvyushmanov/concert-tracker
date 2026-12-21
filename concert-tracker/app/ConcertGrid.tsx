@@ -134,8 +134,12 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
   const allUpcoming = useMemo(() => concerts.filter((c) => isUpcoming(c, today)), [concerts, today]);
   // The search box suggests the user's artists on the list.
   const artistNames = useMemo(() => followedArtistOptions(allUpcoming).map((a) => a.name), [allUpcoming]);
-  // Country chips count upcoming concerts: what the list shows.
-  const countries = useMemo(() => countryOptions(allUpcoming, filters, today), [allUpcoming, filters, today]);
+  // Country chips count the concerts the list shows: upcoming ones, and the
+  // loaded past ones while they're shown (a country may have only those).
+  const countries = useMemo(
+    () => countryOptions(showPastEvents ? [...allUpcoming, ...pastConcerts] : allUpcoming, filters, today),
+    [allUpcoming, pastConcerts, showPastEvents, filters, today]
+  );
 
   const applyFilters = useCallback(
     (list: Concert[]) => list.filter((concert) => matchesFilters(concert, filters, today)),

@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import LoginForm from './LoginForm';
+import { safeCallbackUrl } from '@/lib/safeCallback';
 
 export default async function LoginPage({
   searchParams,
@@ -12,7 +13,7 @@ export default async function LoginPage({
   
   // If already logged in, redirect to home or callback URL
   if (session) {
-    redirect(params.callbackUrl || '/');
+    redirect(safeCallbackUrl(params.callbackUrl));
   }
 
   return (
@@ -26,7 +27,7 @@ export default async function LoginPage({
             Sign in to your account
           </p>
         </div>
-        <LoginForm callbackUrl={params.callbackUrl} />
+        <LoginForm callbackUrl={safeCallbackUrl(params.callbackUrl)} />
       </div>
     </div>
   );

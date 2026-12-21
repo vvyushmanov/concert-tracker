@@ -144,16 +144,21 @@ export function lowestPrice(ticketLinks: string | unknown[] | null | undefined, 
   return { amount, currency };
 }
 
-/** "€66", or "66 GBP" for a currency Intl doesn't know. */
-export function formatPrice(p: Price): string {
+/**
+ * "€66", or "66 GBP" for a currency Intl doesn't know. `exact` keeps the
+ * cents ("€66.40", one ticket offer); the default rounds ("from €66").
+ */
+export function formatPrice(p: Price, exact = false): string {
+  const amount = exact ? p.amount : Math.round(p.amount);
   try {
     return new Intl.NumberFormat('en-GB', {
       style: 'currency',
       currency: p.currency,
-      maximumFractionDigits: 0,
-    }).format(Math.round(p.amount));
+      minimumFractionDigits: exact && !Number.isInteger(amount) ? 2 : 0,
+      maximumFractionDigits: exact ? 2 : 0,
+    }).format(amount);
   } catch {
-    return `${Math.round(p.amount)} ${p.currency}`;
+    return `${amount} ${p.currency}`;
   }
 }
 

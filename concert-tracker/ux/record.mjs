@@ -31,17 +31,18 @@ const flows = {
     }
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
     await sleep(1500);
-    const artistSelect = page.locator('select').first();
-    const options = await artistSelect.locator('option').allTextContents();
-    if (options.length > 1) {
-      await artistSelect.selectOption({ label: options[Math.min(3, options.length - 1)] });
+    // "Is <artist> touring?": type an artist the search box suggests.
+    const search = page.locator('input[type=search]');
+    const names = await page.locator(`datalist#${await search.getAttribute('list')} option`).evaluateAll((os) => os.map((o) => o.value));
+    if (names.length) {
+      await search.pressSequentially(names[Math.min(3, names.length - 1)], { delay: 60 });
       await sleep(1800);
     }
     if (await openCard(page, 0)) {
       await page.mouse.move(1100, 600);
       await smoothScroll(page, 900);
       await sleep(1200);
-      await page.getByLabel('Close').click();
+      await page.getByRole('button', { name: 'Close details' }).click();
       await sleep(800);
     }
   },
@@ -52,7 +53,7 @@ const flows = {
       await sleep(700);
     }
     if (await openCard(page, 12)) {
-      await page.getByLabel('Close').click();
+      await page.getByRole('button', { name: 'Close details' }).click();
       await sleep(800);
     }
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));

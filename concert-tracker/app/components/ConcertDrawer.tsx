@@ -402,7 +402,7 @@ export default function ConcertDrawer({
                 )}
 
                 {concert.ticketLinks.length > 0 && (
-                  <section id={`tickets-${concert.id}`} aria-labelledby={`tickets-h-${concert.id}`}>
+                  <section id={`tickets-${concert.id}`} aria-labelledby={`tickets-h-${concert.id}`} className="scroll-mt-20">
                     <h3 id={`tickets-h-${concert.id}`} className={sectionTitle}>Tickets</h3>
                     <div className="grid gap-1.5">
                       {concert.ticketLinks.map((link) => (
@@ -417,7 +417,7 @@ export default function ConcertDrawer({
                           <b className="flex items-center gap-1.5 whitespace-nowrap">
                             {(() => {
                               const p = parsePrice(link.price);
-                              return p ? formatPrice(p) : (link.price ?? '');
+                              return p ? formatPrice(p, true) : (link.price ?? '');
                             })()}
                             <Icon d={ICONS.ext} className="w-4 h-4" />
                           </b>

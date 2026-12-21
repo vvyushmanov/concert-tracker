@@ -22,7 +22,10 @@ import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { filtersToParams, parseFilters, type ConcertFilters } from '@/lib/concertFilters';
 
-/** Marks a history entry this page pushed to open the drawer. */
+/**
+ * Marks a history entry this page pushed to open the drawer. Its value is the
+ * query the page had before (without `concert`): Back returns to it.
+ */
 const PANEL_STATE_KEY = 'concertPanel';
 
 /**
@@ -33,7 +36,7 @@ const PANEL_STATE_KEY = 'concertPanel';
  */
 function ownState(): Record<string, unknown> {
   const s = window.history.state;
-  return s && typeof s === 'object' && s[PANEL_STATE_KEY] ? { [PANEL_STATE_KEY]: true } : {};
+  return s && typeof s === 'object' && typeof s[PANEL_STATE_KEY] === 'string' ? { [PANEL_STATE_KEY]: s[PANEL_STATE_KEY] } : {};
 }
 
 function write(params: URLSearchParams, mode: 'push' | 'replace', state?: Record<string, unknown>) {
@@ -65,19 +68,22 @@ export function useConcertUrl() {
   const openConcert = useCallback((id: number) => {
     const p = currentParams();
     const wasOpen = p.has('concert');
+    const before = p.toString();
     p.set('concert', String(id));
     if (wasOpen) write(p, 'replace');
-    else write(p, 'push', { [PANEL_STATE_KEY]: true });
+    else write(p, 'push', { [PANEL_STATE_KEY]: before });
   }, []);
 
   const closeConcert = useCallback(() => {
-    if (window.history.state?.[PANEL_STATE_KEY]) {
+    const p = currentParams();
+    p.delete('concert');
+    // Back, when it leads to the very same view. If the filters changed while
+    // the drawer was open, Back would undo them: drop `concert` in place.
+    if (window.history.state?.[PANEL_STATE_KEY] === p.toString()) {
       window.history.back();
       return;
     }
-    const p = currentParams();
-    p.delete('concert');
-    write(p, 'replace');
+    write(p, 'replace', {});
   }, []);
 
   return { filters, concertId, setFilters, openConcert, closeConcert };

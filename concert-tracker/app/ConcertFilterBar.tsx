@@ -61,6 +61,7 @@ interface ConcertFilterBarProps {
 export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total }: ConcertFilterBarProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const sheetCloseRef = useRef<HTMLButtonElement>(null);
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
@@ -92,14 +93,39 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
     if (!sheetOpen) return;
     sheetCloseRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // The sheet is on top: Esc closes it, not the concert drawer.
-      e.preventDefault();
-      closeSheet();
+      if (e.key === 'Escape') {
+        // The sheet is on top: Esc closes it, not the concert drawer.
+        e.preventDefault();
+        closeSheet();
+        return;
+      }
+      if (e.key !== 'Tab' || !sheetRef.current) return;
+      // A modal sheet: Tab cycles inside it, never into the list behind.
+      const items = Array.from(
+        sheetRef.current.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')
+      ).filter((el) => !el.hasAttribute('disabled') && el.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const inside = sheetRef.current.contains(document.activeElement);
+      if (e.shiftKey && (document.activeElement === first || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !inside)) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     // Capture: runs before the drawer's own Esc handler.
     document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
+    // The sheet exists only on phones: widening the window closes it.
+    const wide = window.matchMedia('(min-width: 768px)');
+    const onWide = () => wide.matches && setSheetOpen(false);
+    wide.addEventListener('change', onWide);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      wide.removeEventListener('change', onWide);
+    };
     // closeSheet only touches state setters and a ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetOpen]);
@@ -127,7 +153,8 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
     <>
       <div
         ref={barRef}
-        className="sticky top-12 z-20 -mx-4 sm:-mx-8 px-4 sm:px-8 py-2.5 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center gap-x-2.5 gap-y-2"
+        // Open, the sheet (inside this sticky bar) must cover the app's top bar and menu.
+        className={`sticky top-12 ${sheetOpen ? 'max-md:z-[60] z-20' : 'z-20'} -mx-4 sm:-mx-8 px-4 sm:px-8 py-2.5 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center gap-x-2.5 gap-y-2`}
       >
         <label className="flex flex-1 basis-0 md:basis-[260px] items-center gap-2 min-h-11 px-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 focus-within:border-red-700 dark:focus-within:border-red-400">
           <Icon d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5" className="w-5 h-5 text-gray-500" />
@@ -165,6 +192,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
         {sheetOpen && <div className="md:hidden fixed inset-0 z-[55] bg-black/40" onClick={closeSheet} aria-hidden="true" />}
 
         <div
+          ref={sheetRef}
           role={sheetOpen ? 'dialog' : 'group'}
           aria-modal={sheetOpen ? true : undefined}
           aria-label="Filters"

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import ConcertGrid from './ConcertGrid';
+import SharedConcertDrawer from './SharedConcertDrawer';
 import { followedArtistOptions } from '@/lib/concertList';
 import { isUpcoming, serverToday } from '@/lib/concertDates';
 
@@ -57,18 +58,21 @@ export default async function Home() {
         </div>
 
         {followedArtistIds.length === 0 ? (
-          <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">
-            <h2 className="text-2xl font-semibold mb-4">No matching concerts yet</h2>
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Follow some artists (or sync your Last.fm) and pick your countries to see relevant concerts. 🎵
-            </p>
-            <Link
-              href="/artists"
-              className="inline-block px-6 py-3 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
-            >
-              Manage Artists
-            </Link>
-          </div>
+          <>
+            <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">
+              <h2 className="text-2xl font-semibold mb-4">No matching concerts yet</h2>
+              <p className="text-gray-600 dark:text-gray-400 mb-6">
+                Follow some artists (or sync your Last.fm) and pick your countries to see relevant concerts. 🎵
+              </p>
+              <Link
+                href="/artists"
+                className="inline-block px-6 py-3 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
+              >
+                Manage Artists
+              </Link>
+            </div>
+            <SharedConcertDrawer serverToday={today} />
+          </>
         ) : (
           <ConcertGrid
             initialConcerts={concertsWithUserData}
