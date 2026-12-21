@@ -143,11 +143,13 @@ def add_or_update_country(input_value: str, active: bool = True, create_only: bo
 
 def main():
     """Main function for command line usage"""
-    # Strictly positional: <input> [active] [--create-only]. The input comes from
-    # a user, so it is never read as a flag.
-    args = sys.argv[1:]
-    create_only = len(args) >= 3 and args[2] == '--create-only'
-    if not args or len(args) > 3 or (len(args) == 3 and not create_only):
+    # <input> [active] [--create-only]. The input comes from a user, so it is
+    # never read as a flag; the flag counts anywhere after it.
+    input_and_rest = sys.argv[1:]
+    rest = input_and_rest[1:]
+    create_only = '--create-only' in rest
+    args = input_and_rest[:1] + [a for a in rest if a != '--create-only']
+    if not args or len(args) > 2:
         # Output clean JSON for API consumption (no logger formatting)
         print(json.dumps({
             'success': False,
