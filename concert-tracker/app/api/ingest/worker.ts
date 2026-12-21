@@ -26,6 +26,7 @@ import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { workerEnabled } from '@/lib/ingestSwitch';
 import { planBatchUpdate } from './outcome';
+import { createLineForwarder, forwardJob, jobTag, logJobExit } from '@/lib/jobLog';
 
 const SCRIPTS_DIR = '/app/scripts';
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
@@ -50,45 +51,30 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 
 /**
  * Run ingest_json.py on a JSON file and resolve its parsed INGEST_RESULT line.
- * The subprocess's stdout+stderr are streamed line-by-line to the server console
- * (prefixed `[ingest:<label>]`) so the actual per-concert processing — city
- * normalization, artist links, writer progress — is visible in the backend logs,
- * not just the HTTP status. The INGEST_RESULT marker line is parsed, not echoed.
+ * Its log lines (stderr) are forwarded to the server log at their own level and
+ * tagged `[job=ingest id=<batch id>]` (lib/jobLog.ts); the INGEST_RESULT line on
+ * stdout is parsed, not echoed. How much it logs is LOG_LEVEL on the Deployment
+ * (DEBUG: per concert, artist and city); INGEST_VERBOSE=1 still forces DEBUG.
  */
-function runIngest(inputPath: string, label: string, observedAt: number): Promise<Record<string, unknown>> {
+function runIngest(inputPath: string, tag: string, observedAt: number): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
-    // --debug makes ingest_json.py + the writer log per-concert / per-artist /
-    // per-city progress (and a stats summary) instead of one line per batch.
-    // On by default for dev visibility; set INGEST_VERBOSE=0 to quiet it.
     // --observed-at: the records are as of the enqueue time, so a retried (old)
     // batch never overwrites what a later scrape of the same listing wrote.
     const argv = ['-u', `${SCRIPTS_DIR}/ingest_json.py`, '--input-json', inputPath, '--observed-at', String(observedAt)];
-    if (process.env.INGEST_VERBOSE !== '0') argv.push('--debug');
+    if (process.env.INGEST_VERBOSE === '1') argv.push('--debug');
     const proc = spawn('python3', argv, { cwd: SCRIPTS_DIR });
     let stdout = '';
     let stderrTail = '';
 
-    // Forward a stream line-by-line; `capture` also accumulates it for parsing /
-    // error reporting. Python's structured logger writes to stderr — we want that.
-    const forward = (stream: NodeJS.ReadableStream, capture: (s: string) => void) => {
-      let buf = '';
-      stream.on('data', (d) => {
-        const s = d.toString();
-        capture(s);
-        buf += s;
-        let nl;
-        while ((nl = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, nl);
-          buf = buf.slice(nl + 1);
-          if (line.trim() && !line.startsWith('INGEST_RESULT ')) console.log(`[ingest:${label}] ${line}`);
-        }
-      });
-    };
-    forward(proc.stdout, (s) => { stdout += s; });
-    forward(proc.stderr, (s) => { stderrTail = (stderrTail + s).slice(-2000); });
+    const out = createLineForwarder(tag, { skip: (l) => l.startsWith('INGEST_RESULT ') });
+    const err = createLineForwarder(tag);
+    proc.stdout.on('data', (d) => { const s = d.toString(); stdout += s; out.push(s); });
+    proc.stderr.on('data', (d) => { const s = d.toString(); stderrTail = (stderrTail + s).slice(-2000); err.push(s); });
 
     proc.on('error', reject);
     proc.on('close', (code) => {
+      out.end();
+      err.end();
       if (code !== 0) return reject(new Error(`ingest_json.py exited ${code}: ${stderrTail.slice(-800)}`));
       const line = stdout.split('\n').find((l) => l.startsWith('INGEST_RESULT '));
       if (!line) return reject(new Error('ingest_json.py produced no INGEST_RESULT line'));
@@ -102,32 +88,20 @@ function runIngest(inputPath: string, label: string, observedAt: number): Promis
 }
 
 /**
- * Spawn a Python enrichment pass, streaming its stdout+stderr to the server console
- * line-by-line (prefixed) so its progress and any failures are VISIBLE — not
- * swallowed. Fire-and-forget: it never blocks the drain, and if the server restarts
- * the child dies, which is fine because these passes are idempotent/resumable (they
- * re-select the work that still needs doing on the next run).
+ * Spawn a Python enrichment pass with its output forwarded (lib/jobLog.ts), so
+ * its progress and failures are visible at their level. Fire-and-forget: it
+ * never blocks the drain, and if the server restarts the child dies, which is
+ * fine because these passes are idempotent/resumable (they re-select the work
+ * that still needs doing on the next run).
  */
-function spawnStreamed(script: string, label: string, onClose?: (code: number | null) => void): void {
+function spawnStreamed(script: string, job: string, onClose?: (code: number | null) => void): void {
+  const tag = jobTag(job);
   try {
     const proc = spawn('python3', ['-u', `${SCRIPTS_DIR}/${script}`], { cwd: SCRIPTS_DIR });
-    const forward = (stream: NodeJS.ReadableStream) => {
-      let buf = '';
-      stream.on('data', (d) => {
-        buf += d.toString();
-        let nl;
-        while ((nl = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, nl);
-          buf = buf.slice(nl + 1);
-          if (line.trim()) console.log(`[${label}] ${line}`);
-        }
-      });
-    };
-    forward(proc.stdout);
-    forward(proc.stderr);
-    proc.on('error', (e) => console.error(`[ingest-worker] ${label} spawn error:`, e));
+    forwardJob(proc, tag);
+    proc.on('error', (e) => console.error(`${tag} spawn error:`, e));
     proc.on('close', (code) => {
-      console.log(`[ingest-worker] ${label} finished (exit ${code})`);
+      logJobExit(tag, code);
       onClose?.(code);
     });
   } catch (e) {
@@ -199,7 +173,7 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
   console.log(`[ingest-worker] ▶ batch ${batch.id} [${label}] — ${batch.received} concert(s)${retry}`);
   try {
     await writeFile(inputPath, batch.payload, 'utf-8'); // payload is already a JSON array string
-    const result = await runIngest(inputPath, label, batch.createdAt);
+    const result = await runIngest(inputPath, jobTag('ingest', batch.id), batch.createdAt);
     // Whatever was written stays written; records that weren't stay in the row
     // with their reasons (see ./outcome.ts). A malformed result throws → the
     // whole batch is retried below, payload intact.

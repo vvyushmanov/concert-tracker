@@ -15,8 +15,35 @@ Usage:
 """
 
 import logging
+import os
+import re
 import sys
 from typing import Optional
+
+
+# --- Secrets never reach a log line -------------------------------------------
+# Applied to every formatted line, tracebacks included, by every handler that
+# setup_logging() installs. The sources also avoid logging secrets (see
+# services/proxy.py); this is the safety net for exception text, third-party
+# messages and anything missed.
+_REDACTIONS = [
+    # scheme://user:password@host  ->  scheme://***@host
+    (re.compile(r'(\b[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s:@]+:[^@\s/]+@'), r'\1***@'),
+    # a bare user:password@host:port proxy line
+    (re.compile(r'(?<![/\w])[\w.%-]+:[^@\s/:]+@(?=[\w.-]+:\d+)'), '***@'),
+    # ?api_key=...&token=...  (query strings, form bodies, key=value in messages)
+    (re.compile(r'(?i)\b(api_?key|apikey|access_?token|token|password|passwd|secret|client_secret|auth)=([^&\s\'"]+)'),
+     r'\1=***'),
+    # Authorization: Bearer xxx / Basic xxx
+    (re.compile(r'(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}'), r'\1 ***'),
+]
+
+
+def redact(text: str) -> str:
+    """Mask credentials in a string: URL userinfo, key=value secrets, bearer tokens."""
+    for pattern, repl in _REDACTIONS:
+        text = pattern.sub(repl, text)
+    return text
 
 
 class LogColors:
@@ -30,8 +57,15 @@ class LogColors:
     BOLD = '\033[1m'
 
 
-class ColoredFormatter(logging.Formatter):
-    """Custom formatter with colors for terminal output"""
+class RedactingFormatter(logging.Formatter):
+    """Formatter whose output (message and traceback) has secrets masked."""
+
+    def format(self, record):
+        return redact(super().format(record))
+
+
+class ColoredFormatter(RedactingFormatter):
+    """Coloured level names, for a terminal only."""
 
     COLORS = {
         logging.DEBUG: LogColors.GRAY,
@@ -42,63 +76,73 @@ class ColoredFormatter(logging.Formatter):
     }
 
     def format(self, record):
-        # Apply color to level name
         color = self.COLORS.get(record.levelno, LogColors.RESET)
-        record.levelname = f"{color}{record.levelname}{LogColors.RESET}"
-        return super().format(record)
+        original = record.levelname
+        record.levelname = f"{color}{original}{LogColors.RESET}"
+        try:
+            return super().format(record)
+        finally:
+            record.levelname = original  # other handlers see the plain name
+
+
+def level_from_env(default: int = logging.INFO) -> int:
+    """LOG_LEVEL=DEBUG|INFO|WARNING|ERROR (case-insensitive); anything else: default."""
+    name = (os.environ.get('LOG_LEVEL') or '').strip().upper()
+    level = logging.getLevelName(name) if name else None
+    return level if isinstance(level, int) else default
 
 
 def setup_logging(
-    level: int = logging.INFO,
+    level: Optional[int] = None,
     log_file: Optional[str] = None,
     verbose: bool = False,
     format_string: Optional[str] = None,
     use_colors: bool = True
 ) -> None:
     """
-    Configure logging for the application.
+    Configure logging for a script. Call once at start.
 
-    Args:
-        level: Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
-        log_file: Optional file path to write logs to
-        verbose: If True, set level to DEBUG
-        format_string: Optional custom format string
-        use_colors: If True, use colored output for console (default: True)
+    - Level: DEBUG if `verbose` (a script's --debug/--verbose), else `level`,
+      else the LOG_LEVEL environment variable, else INFO.
+    - Logs go to **stderr**. stdout is the script's result only (JSON, the
+      INGEST_RESULT line), which the web app parses.
+    - Colours only on a terminal (never in pod logs), and not with NO_COLOR.
+    - Every line has secrets masked (see redact()).
+
+    Each line starts with the level name, so the web app can forward a job's
+    errors as errors: `LEVEL [module]: message`.
     """
     if verbose:
         level = logging.DEBUG
+    elif level is None:
+        level = level_from_env()
 
-    # Default format strings
-    # %(name)s shows the logger name (module path like "database.writer")
     console_format = format_string or '%(levelname)s [%(module)s]: %(message)s'
     file_format = '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 
-    # Create formatters
-    if use_colors:
-        console_formatter = ColoredFormatter(console_format)
-    else:
-        console_formatter = logging.Formatter(console_format)
-    file_formatter = logging.Formatter(file_format, datefmt='%Y-%m-%d %H:%M:%S')
+    stream = sys.stderr
+    colors = use_colors and not os.environ.get('NO_COLOR') and hasattr(stream, 'isatty') and stream.isatty()
+    console_formatter = ColoredFormatter(console_format) if colors else RedactingFormatter(console_format)
+    file_formatter = RedactingFormatter(file_format, datefmt='%Y-%m-%d %H:%M:%S')
 
-    # Configure root logger
     root_logger = logging.getLogger()
     root_logger.setLevel(level)
-
-    # Remove existing handlers to avoid duplicates
     root_logger.handlers.clear()
 
-    # Console handler
-    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler = logging.StreamHandler(stream)
     console_handler.setLevel(level)
     console_handler.setFormatter(console_formatter)
     root_logger.addHandler(console_handler)
 
-    # File handler (optional)
     if log_file:
         file_handler = logging.FileHandler(log_file)
         file_handler.setLevel(logging.DEBUG)  # Always log everything to file
         file_handler.setFormatter(file_formatter)
         root_logger.addHandler(file_handler)
+
+    # Third-party loggers that echo full request URLs (with query strings) at DEBUG.
+    for noisy in ('urllib3', 'requests', 'musicbrainzngs'):
+        logging.getLogger(noisy).setLevel(max(level, logging.INFO))
 
 
 def get_logger(name: str) -> logging.Logger:

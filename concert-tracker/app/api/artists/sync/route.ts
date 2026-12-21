@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { spawn } from 'child_process';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
+import { createLineForwarder, jobTag } from '@/lib/jobLog';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300; // a Last.fm pull can take a while for big libraries
@@ -18,6 +19,7 @@ export async function POST() {
   }
   const userId = parseInt(session.user.id);
 
+  const tag = jobTag('artist-sync', `u${userId}`);
   const result = await new Promise<{ code: number; out: string; err: string }>((resolve) => {
     const proc = spawn(
       'python3',
@@ -26,9 +28,10 @@ export async function POST() {
     );
     let out = '';
     let err = '';
-    proc.stdout.on('data', (d) => (out += d.toString()));
-    proc.stderr.on('data', (d) => (err += d.toString()));
-    proc.on('close', (code) => resolve({ code: code ?? -1, out, err }));
+    const log = createLineForwarder(tag, { skip: (l) => l.startsWith('SYNC_RESULT ') });
+    proc.stdout.on('data', (d) => { out += d.toString(); log.push(d.toString()); });
+    proc.stderr.on('data', (d) => { err += d.toString(); log.push(d.toString()); });
+    proc.on('close', (code) => { log.end(); resolve({ code: code ?? -1, out, err }); });
     proc.on('error', (e) => resolve({ code: -1, out, err: String(e) }));
   });
 
@@ -40,7 +43,7 @@ export async function POST() {
     );
   }
   if (result.code !== 0) {
-    console.error(`artist sync failed for user ${userId}:`, result.err.slice(-1000));
+    console.error(`${tag} failed (exit ${result.code})`); // its own lines are above, at their level
     return NextResponse.json({ error: 'Sync failed. Check server logs.' }, { status: 500 });
   }
 

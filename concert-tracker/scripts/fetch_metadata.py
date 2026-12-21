@@ -54,6 +54,11 @@ LOCK_STALE_SECONDS = 3 * 60 * 60  # 3h — longer than any realistic full pass
 # no entry for. Without this, every crawl re-runs the FULL no-MBID backlog through
 # MusicBrainz (~1 req/s) — thousands of obscure acts it will never have. They're
 # retried after this window in case MusicBrainz has since added them.
+# Exit codes: 0 done, 1 failed, EXIT_PARTIAL some artists failed (the rest are
+# written), EXIT_BUSY another pass holds the lock (nothing done).
+EXIT_PARTIAL = 2
+EXIT_BUSY = 3
+
 MBID_RECHECK_SECONDS = 30 * 24 * 60 * 60  # 30 days
 
 # Mirror of MBID_RECHECK_SECONDS for fanart.tv images. Without this, every metadata
@@ -80,6 +85,26 @@ def needs_image_lookup(artist, now: int) -> bool:
     return checked is None or checked < now - IMAGE_RECHECK_SECONDS
 
 
+def _lock_holder_pid() -> Optional[int]:
+    try:
+        with open(LOCK_PATH) as f:
+            return int(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _pid_alive(pid: int) -> bool:
+    """A killed run leaves its lock behind; without this check it blocked every
+    pass until LOCK_STALE_SECONDS. (Same host: the lock is in the pod's /tmp.)"""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def acquire_lock() -> Optional[int]:
     """Atomically create the lock file. Returns its fd, or None if a live run holds it."""
     for _ in range(2):
@@ -92,8 +117,11 @@ def acquire_lock() -> Optional[int]:
                 age = time.time() - os.path.getmtime(LOCK_PATH)
             except OSError:
                 return None
-            if age > LOCK_STALE_SECONDS:
-                logger.warning(f"Removing stale metadata lock ({age:.0f}s old)")
+            holder = _lock_holder_pid()
+            dead = holder is not None and not _pid_alive(holder)
+            if dead or age > LOCK_STALE_SECONDS:
+                why = f"its process {holder} is gone" if dead else f"{age:.0f}s old"
+                logger.warning(f"Removing stale metadata lock ({why})")
                 try:
                     os.unlink(LOCK_PATH)
                 except OSError:
@@ -176,7 +204,7 @@ class MetadataProcessor:
         self.current_index = 0
         self.total_count = 0
 
-    def phase_0_mbid_repair(self, all_artists: List[Artist]) -> int:
+    def phase_0_mbid_repair(self, all_artists: List[Artist], limit: Optional[int] = None) -> int:
         """
         Phase 0: Automatic MBID repair for artists missing MBIDs.
 
@@ -195,6 +223,8 @@ class MetadataProcessor:
         # each crawl doesn't re-query the whole no-MBID backlog through MusicBrainz.
         candidates = [a for a in without_mbid if needs_mbid_lookup(a, now)]
         skipped = len(without_mbid) - len(candidates)
+        if limit:
+            candidates = candidates[:limit]
         recheck_days = MBID_RECHECK_SECONDS // 86400
 
         if not candidates:
@@ -277,15 +307,19 @@ class MetadataProcessor:
             if force:
                 logger.info("Force mode: Will re-fetch metadata for all artists")
 
-            artists_without_mbid = [a for a in all_artists if not a.mbid]
+            # Phase 0 already looked up every artist without an MBID that was due;
+            # one still without an MBID has nothing for the later phases to do
+            # (they need the MBID). Counting them made "Total: N to process" and
+            # --limit pick artists that were then skipped ("processed: 0").
+            artists_without_mbid = []
+            unresolved = sum(1 for a in all_artists if not a.mbid)
+            if unresolved:
+                logger.info(f"{unresolved} artists still have no MBID after Phase 0: skipped")
             artists_with_mbid = [a for a in all_artists if a.mbid and (force or needs_image_lookup(a, now))]
 
             if limit:
-                total_artists = artists_without_mbid + artists_with_mbid
-                artists_without_mbid = [a for a in total_artists if not a.mbid][:limit]
-                remaining = limit - len(artists_without_mbid)
-                artists_with_mbid = [a for a in total_artists if a.mbid][:remaining] if remaining > 0 else []
-                logger.info(f"Limiting to {limit} artists total")
+                artists_with_mbid = artists_with_mbid[:limit]
+                logger.info(f"Limiting to {limit} artists")
 
         if throttled_images:
             logger.info(
@@ -582,7 +616,7 @@ def main():
     lock_fd = acquire_lock()
     if lock_fd is None:
         logger.info("Another metadata pass is already running — exiting.")
-        return 0
+        return EXIT_BUSY
     atexit.register(release_lock, lock_fd)
 
     # Load credentials using centralized loader
@@ -650,7 +684,7 @@ def main():
         if args.db_path:
             logger.info(f"Connecting to database: {args.db_path}")
         else:
-            logger.info(f"Connecting to database via DB_TYPE configuration")
+            logger.info("Connecting to the database (DATABASE_URL)")
         engine = get_engine(args.db_path)
     except ValueError as e:
         logger.error(f"Error: {e}")
@@ -692,7 +726,7 @@ def main():
     )
 
     # Phase 0: MBID Auto-Repair (always runs)
-    processor.phase_0_mbid_repair(all_artists)
+    processor.phase_0_mbid_repair(all_artists, limit=args.limit)
 
     # Categorize artists for processing
     processor.categorize_artists(
@@ -722,6 +756,9 @@ def main():
     # Print summary
     processor.print_summary()
 
+    if processor.stats['errors']:
+        logger.error(f"{processor.stats['errors']} artist update(s) failed and were rolled back")
+        return EXIT_PARTIAL
     return 0
 
 if __name__ == '__main__':
