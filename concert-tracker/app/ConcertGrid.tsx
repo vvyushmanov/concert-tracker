@@ -95,6 +95,9 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
   const [pastLoading, setPastLoading] = useState(false);
   const [pastError, setPastError] = useState<string | null>(null);
   const pastLoadedFor = useRef<number | null>(null);
+  // Only the latest past-concert request may touch the list: one started for
+  // yesterday's cutoff must not land after the one for today's.
+  const pastRequest = useRef(0);
 
   // The card that opened the panel gets the focus back when the panel closes.
   const openerRef = useRef<HTMLElement | null>(null);
@@ -105,6 +108,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
 
   const loadPast = useCallback(
     async (offset: number) => {
+      const request = ++pastRequest.current;
       setPastLoading(true);
       setPastError(null);
       try {
@@ -116,14 +120,16 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         const response = await fetch(`/api/concerts/past?${qs}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
+        if (request !== pastRequest.current) return;
         setPastConcerts((prev) => (offset === 0 ? data.concerts : [...prev, ...data.concerts]));
         setPastHasMore(Boolean(data.hasMore));
         pastLoadedFor.current = today;
       } catch (err) {
+        if (request !== pastRequest.current) return;
         console.error('Failed to load past concerts:', err);
         setPastError("Couldn't load past concerts. Try again.");
       } finally {
-        setPastLoading(false);
+        if (request === pastRequest.current) setPastLoading(false);
       }
     },
     [today]
