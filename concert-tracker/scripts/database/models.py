@@ -140,9 +140,36 @@ class Concert(TimestampMixin, Base):
     city_mapping = relationship('CityMapping', back_populates='concerts')
     artists = relationship('ArtistConcert', back_populates='concert', cascade='all, delete-orphan')
     user_interactions = relationship('UserConcert', back_populates='concert', cascade='all, delete-orphan')
+    sources = relationship('ConcertSource', back_populates='concert', cascade='all, delete-orphan')
     
     def __repr__(self):
         return f"<Concert(id={self.id}, name='{self.eventName}', date={self.dateStart})>"
+
+
+class ConcertSource(Base):
+    """One listing on the source site, keyed by its own number (`cm:233624`).
+
+    The number survives renames (only the URL slug changes), and a show the
+    source posted twice has two listings for one concert. The writer looks a
+    concert up by this first, then by eventUrl (#33). Mirrors prisma ConcertSource.
+    """
+    __tablename__ = 'ConcertSource'
+
+    sourceId = Column(String(64), primary_key=True)
+    concertId = Column(Integer, ForeignKey('Concert.id', ondelete='CASCADE'), nullable=False, index=True)
+    eventUrl = Column(String(500), nullable=False)
+    lastSeenAt = Column(Integer, nullable=False)
+
+    concert = relationship('Concert', back_populates='sources')
+
+
+class ConcertAlias(Base):
+    """The id of a duplicate concert merged into another; old links still resolve (#33)."""
+    __tablename__ = 'ConcertAlias'
+
+    oldId = Column(Integer, primary_key=True, autoincrement=False)
+    concertId = Column(Integer, ForeignKey('Concert.id', ondelete='CASCADE'), nullable=False, index=True)
+    createdAt = Column(Integer, nullable=False)
 
 
 class Setting(TimestampMixin, Base):

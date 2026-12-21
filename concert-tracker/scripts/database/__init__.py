@@ -8,6 +8,8 @@ Provides models, database writer, configuration, and normalizers.
 from database.models import (
     Artist,
     Concert,
+    ConcertSource,
+    ConcertAlias,
     UserArtist,
     UserConcert,
     User,
@@ -35,6 +37,8 @@ __all__ = [
     # Models
     'Artist',
     'Concert',
+    'ConcertSource',
+    'ConcertAlias',
     'UserArtist',
     'UserConcert',
     'User',

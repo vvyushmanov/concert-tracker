@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
+import { resolveConcertId } from '@/lib/concertAlias';
 
 /**
  * Load one concert with the user's state (UserConcert) and the user's artist
@@ -71,10 +72,11 @@ export async function GET(
 ) {
   try {
     const session = await auth();
-    const concertId = parseId((await params).id);
-    if (concertId === null) {
+    const requestedId = parseId((await params).id);
+    if (requestedId === null) {
       return NextResponse.json({ error: 'Invalid concert ID' }, { status: 400 });
     }
+    const concertId = await resolveConcertId(requestedId);
 
     const concert = await loadConcert(concertId, session ? parseInt(session.user.id) : null);
     if (!concert) {
@@ -97,11 +99,12 @@ export async function PATCH(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const concertId = parseId((await params).id);
+    const requestedId = parseId((await params).id);
     const userId = parseInt(session.user.id);
-    if (concertId === null) {
+    if (requestedId === null) {
       return NextResponse.json({ error: 'Invalid concert ID' }, { status: 400 });
     }
+    const concertId = await resolveConcertId(requestedId);
 
     let body: any;
     try {

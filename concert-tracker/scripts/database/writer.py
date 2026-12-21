@@ -4,9 +4,10 @@ Handles upserts and data conversion from parser format to database format
 """
 
 import json
-
+import re
 import traceback
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from typing import List, Dict, Set, Optional, Any, TYPE_CHECKING
 from sqlalchemy.exc import IntegrityError
 from utils import get_logger
@@ -16,8 +17,34 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-from database.models import Artist, Concert, ArtistConcert, UserArtist, UserConcert, get_session
+from database.models import (Artist, Concert, ArtistConcert, ConcertSource, CityMapping,
+                             UserArtist, UserConcert, get_session)
 from database.normalizers.city import CityNormalizer, get_or_create_city_mapping
+
+
+_SOURCE_HOST = 'concerts-metal.com'
+_SOURCE_PATH_RE = re.compile(r'-(\d+)\.html$')
+# A listing stops being the primary one when the source hasn't shown it for this long.
+PRIMARY_STALE_SECONDS = 7 * 86400
+
+
+def source_id_from_url(url: Optional[str]) -> Optional[str]:
+    """`cm:<number>` for a concerts-metal.com listing URL, else None.
+
+    The number at the end of the URL survives a rename of the event (only the
+    slug changes). Other hosts, or paths without `-<digits>.html`, give None.
+    """
+    if not url:
+        return None
+    try:
+        parts = urlsplit(url.strip())
+        host = (parts.hostname or '').lower()
+    except ValueError:
+        return None
+    if host != _SOURCE_HOST and not host.endswith('.' + _SOURCE_HOST):
+        return None
+    m = _SOURCE_PATH_RE.search(parts.path)
+    return f'cm:{m.group(1)}' if m else None
 
 
 class ConcertDatabaseWriter:
@@ -56,6 +83,8 @@ class ConcertDatabaseWriter:
             'artists_updated': 0,
             'concerts_created': 0,
             'concerts_updated': 0,
+            'concerts_renamed': 0,
+            'concerts_matched_repost': 0,
             'user_artists_created': 0,
             'user_artists_updated': 0,
             'user_concerts_created': 0,
@@ -217,7 +246,8 @@ class ConcertDatabaseWriter:
         artist_mbids: Optional[Dict[str, str]] = None,
         artist_playcounts: Optional[Dict[str, int]] = None,
         artist_playcounts_12month: Optional[Dict[str, int]] = None,
-        recent_artists: Optional[Set[str]] = None
+        recent_artists: Optional[Set[str]] = None,
+        allow_primary: bool = True
     ) -> None:
         """Create ArtistConcert links for all matched artists
 
@@ -312,7 +342,7 @@ class ConcertDatabaseWriter:
         for idx, artist_name, artist in artist_objects:
             # Determine if this should be primary
             # Only mark as primary if: it's first in list AND no primary exists yet
-            is_primary = (idx == 0) and (existing_primary is None)
+            is_primary = allow_primary and (idx == 0) and (existing_primary is None)
 
             if self.debug:
                 if idx == 0 and existing_primary:
@@ -384,115 +414,212 @@ class ConcertDatabaseWriter:
     def upsert_concert(
         self,
         concert_data: Dict[str, Any]
-    ) -> None:
-        """Insert or update concert in database
+    ) -> Concert:
+        """Insert or update a concert and return it.
+
+        Lookup order (#33): the source listing number (ConcertSource), then the
+        exact eventUrl (rows from before ConcertSource), then a repost of an
+        already known show (same day, city, venue and performers under another
+        number), else a new row.
 
         NOTE: Primary artist (artistId field) is preserved on updates to maintain
         consistency across scans. The primary artist is determined during the initial
-        concert creation and stored in ArtistConcert.isPrimary. This prevents data
-        inconsistency when concerts are rescanned.
+        concert creation and stored in ArtistConcert.isPrimary.
 
         Args:
             concert_data: Concert data from parser
+
+        Returns:
+            The Concert the listing belongs to.
         """
         event_url = concert_data.get('event_url')
         if not event_url:
             raise ValueError("Concert must have event_url")
-        
-        # Check if concert already exists
-        concert = self.session.query(Concert).filter_by(eventUrl=event_url).first()
-        
+
+        now = int(datetime.now(timezone.utc).timestamp())
+        sid = source_id_from_url(event_url)
+        # Whether this listing owns the concert's content (lineup included). False for a
+        # non-primary listing or a repost: the caller must not link its artists.
+        self.last_owns_content = True
+
         # Prepare data
         date_start, date_end = self.parse_date_range(concert_data)
         performers_json = json.dumps(concert_data.get('performers', []))
         ticket_links_json = json.dumps(concert_data.get('ticket_links', []))
-        
+
         # Get or create city mapping (this handles normalization internally)
         original_city = concert_data.get('city', '')
         country_name = concert_data.get('country', '')
         city_mapping = get_or_create_city_mapping(self.session, original_city, country_name,
                                                    proxy_manager=self.proxy_manager, verbose=self.debug,
                                                    geocode=self.geocode)
-        
+
         if city_mapping:
             city_mapping_id = city_mapping.id
             country_id = city_mapping.countryId
             self.stats['cities_normalized'] += 1
         else:
-            # Fallback if city mapping creation failed
             # We cannot insert a concert without a valid cityMappingId (NOT NULL constraint)
             if self.debug:
                 logger.debug(f"Skipping concert - failed to create city mapping for '{original_city}' in '{country_name}'")
             raise ValueError(f"Failed to create city mapping for '{original_city}' in '{country_name}'")
-        
-        if concert:
-            # Check if any fields have changed
-            has_changes = False
-            changed_fields = []
-            
-            new_values = {
-                'eventName': concert_data.get('event_name', ''),
-                'dateStart': date_start,
-                'dateEnd': date_end,
-                'venue': concert_data.get('venue', ''),
-                'cityMappingId': city_mapping_id,
-                'countryId': country_id,
-                'postalCode': concert_data.get('postal_code'),
-                'performers': performers_json,
-                'imageUrl': concert_data.get('image_url'),
-                'organizer': concert_data.get('organizer'),
-                'organizerUrl': concert_data.get('organizer_url'),
-                'ticketLinks': ticket_links_json,
-            }
 
-            # Check each field for changes
-            for field, new_value in new_values.items():
-                old_value = getattr(concert, field)
-                if old_value != new_value:
-                    has_changes = True
-                    changed_fields.append(f"{field}: '{old_value}' → '{new_value}'")
-                    setattr(concert, field, new_value)
-            
-            # Only update timestamp and increment counter if there were actual changes
-            if has_changes:
-                concert.updatedAt = int(datetime.now(timezone.utc).timestamp())
-                self.stats['concerts_updated'] += 1
-                if self.debug:
-                    logger.debug(f"Updated concert: {concert_data.get('event_name', 'Unknown')}")
-                    for change in changed_fields:
-                        logger.debug(f"  - {change}")
+        new_values = {
+            'eventName': concert_data.get('event_name', ''),
+            'dateStart': date_start,
+            'dateEnd': date_end,
+            'venue': concert_data.get('venue', ''),
+            'cityMappingId': city_mapping_id,
+            'countryId': country_id,
+            'postalCode': concert_data.get('postal_code'),
+            'performers': performers_json,
+            'imageUrl': concert_data.get('image_url'),
+            'organizer': concert_data.get('organizer'),
+            'organizerUrl': concert_data.get('organizer_url'),
+            'ticketLinks': ticket_links_json,
+        }
+
+        # a. by the listing number
+        source = self.session.get(ConcertSource, sid) if sid else None
+        if source is not None:
+            concert = source.concert
+            source.lastSeenAt = now
+            source.eventUrl = event_url
+            if self._is_primary_listing(concert, sid, now):
+                self._apply_changes(concert, new_values, event_url, concert_data)
             else:
+                self.last_owns_content = False
                 if self.debug:
-                    logger.debug(f"No changes for concert: {concert_data.get('event_name', 'Unknown')} (skipped update)")
-        else:
-            # Create new concert (without interested/notes - those are in UserConcert now)
-            concert = Concert(
-                eventName=concert_data.get('event_name', ''),
-                eventUrl=event_url,
-                dateStart=date_start,
-                dateEnd=date_end,
-                venue=concert_data.get('venue', ''),
-                cityMappingId=city_mapping_id,
-                countryId=country_id,
-                postalCode=concert_data.get('postal_code'),
-                performers=performers_json,
-                imageUrl=concert_data.get('image_url'),
-                organizer=concert_data.get('organizer'),
-                organizerUrl=concert_data.get('organizer_url'),
-                ticketLinks=ticket_links_json
-            )
-            self.session.add(concert)
-            self.stats['concerts_created'] += 1
+                    logger.debug(f"Secondary listing {sid} of concert {concert.id}: no changes applied")
+            return concert
+
+        # b. by exact URL (rows from before ConcertSource)
+        concert = self.session.query(Concert).filter_by(eventUrl=event_url).first()
+        if concert is not None:
+            self._apply_changes(concert, new_values, event_url, concert_data)
+            if sid:
+                self.session.add(ConcertSource(sourceId=sid, concertId=concert.id,
+                                               eventUrl=event_url, lastSeenAt=now))
+                self.session.flush()
+            return concert
+
+        # c. a repost of a show we already have under another number
+        if sid and self._is_solid(concert_data):
+            repost = self._find_repost(date_start, date_end, city_mapping.cityNormalizedId,
+                                       new_values['venue'], performers_json)
+            if repost is not None:
+                self.session.add(ConcertSource(sourceId=sid, concertId=repost.id,
+                                               eventUrl=event_url, lastSeenAt=now))
+                self.session.flush()
+                self.stats['concerts_matched_repost'] += 1
+                self.last_owns_content = False
+                logger.info(f"Listing {sid} is a repost of concert {repost.id}")
+                return repost
+
+        # d. new concert (without interested/notes - those are in UserConcert now)
+        concert = Concert(eventUrl=event_url, **new_values)
+        self.session.add(concert)
+        self.session.flush()
+        if sid:
+            self.session.add(ConcertSource(sourceId=sid, concertId=concert.id,
+                                           eventUrl=event_url, lastSeenAt=now))
+            self.session.flush()
+        self.stats['concerts_created'] += 1
+        if self.debug:
+            normalized = city_mapping.city_normalized.normalizedCity if city_mapping and city_mapping.city_normalized else 'Unknown'
+            logger.debug(f"Created new concert: {concert_data.get('event_name', 'Unknown')}")
+            logger.debug(f"  - Date: {concert_data.get('date_start')}")
+            logger.debug(f"  - Venue: {concert_data.get('venue', 'Unknown')}")
+            logger.debug(f"  - City: {original_city} → {normalized}")
+            logger.debug(f"  - Country: {country_name}")
+        return concert
+
+    def _is_primary_listing(self, concert: Concert, sid: str, now: int) -> bool:
+        """Whether listing `sid` is the one that owns the concert's content.
+
+        It is when the concert's eventUrl is this listing's, or when the listing
+        the eventUrl belongs to has not been seen for 7 days (or has no
+        ConcertSource row at all): then this one takes over.
+        """
+        primary_sid = source_id_from_url(concert.eventUrl)
+        if primary_sid == sid:
+            return True
+        primary = self.session.get(ConcertSource, primary_sid) if primary_sid else None
+        return primary is None or primary.lastSeenAt < now - PRIMARY_STALE_SECONDS
+
+    def _apply_changes(self, concert: Concert, new_values: Dict[str, Any], event_url: str,
+                       concert_data: Dict[str, Any]) -> None:
+        """Write changed fields (and a changed eventUrl) onto an existing concert."""
+        changed_fields = []
+        for field, new_value in new_values.items():
+            old_value = getattr(concert, field)
+            if old_value != new_value:
+                changed_fields.append(f"{field}: '{old_value}' → '{new_value}'")
+                setattr(concert, field, new_value)
+
+        if concert.eventUrl != event_url:
+            taken = self.session.query(Concert.id).filter(
+                Concert.eventUrl == event_url, Concert.id != concert.id).first()
+            if taken:
+                logger.warning(f"Concert {concert.id}: not moving eventUrl to {event_url}; "
+                               f"concert {taken[0]} already has it")
+            else:
+                changed_fields.append(f"eventUrl: '{concert.eventUrl}' → '{event_url}'")
+                concert.eventUrl = event_url
+                self.stats['concerts_renamed'] += 1
+
+        if changed_fields:
+            concert.updatedAt = int(datetime.now(timezone.utc).timestamp())
+            self.stats['concerts_updated'] += 1
             if self.debug:
-                normalized = city_mapping.city_normalized.normalizedCity if city_mapping and city_mapping.city_normalized else 'Unknown'
-                logger.debug(f"Created new concert: {concert_data.get('event_name', 'Unknown')}")
-                logger.debug(f"  - Date: {concert_data.get('date_start')}")
-                logger.debug(f"  - Venue: {concert_data.get('venue', 'Unknown')}")
-                logger.debug(f"  - City: {original_city} → {normalized}")
-                logger.debug(f"  - Country: {country_name}")
-        
-        return
-    
+                logger.debug(f"Updated concert: {concert_data.get('event_name', 'Unknown')}")
+                for change in changed_fields:
+                    logger.debug(f"  - {change}")
+        elif self.debug:
+            logger.debug(f"No changes for concert: {concert_data.get('event_name', 'Unknown')} (skipped update)")
+
+    @staticmethod
+    def _is_solid(concert_data: Dict[str, Any]) -> bool:
+        """Enough real data to call two listings the same show: a parsed date,
+        a venue that is not TBD, and at least one performer."""
+        try:
+            datetime.strptime(concert_data.get('date_start') or '', '%Y-%m-%d')
+        except ValueError:
+            return False
+        venue = (concert_data.get('venue') or '').strip().lower()
+        if not venue or venue == 'tbd':
+            return False
+        return bool(concert_data.get('performers'))
+
+    def _find_repost(self, date_start: int, date_end: int, city_normalized_id: int,
+                     venue: str, performers_json: str) -> Optional[Concert]:
+        """A Concert with the same days, city, venue and performers, or None.
+
+        Venue and performers are compared here, not in SQL: the column collation
+        (utf8mb4_unicode_ci) ignores case and accents.
+        """
+        candidates = (
+            self.session.query(Concert)
+            .join(CityMapping, Concert.cityMappingId == CityMapping.id)
+            .filter(Concert.dateStart == date_start, Concert.dateEnd == date_end,
+                    CityMapping.cityNormalizedId == city_normalized_id)
+            .order_by(Concert.id)
+            .all()
+        )
+        want = venue.lower().strip()
+        for c in candidates:
+            # Only numbered source listings: a row from another host must never get a
+            # source attached and then be overwritten.
+            if source_id_from_url(c.eventUrl) is None:
+                continue
+            # parse_date() stores the ingest day for a bad date, so a row whose start is
+            # the UTC midnight of its own createdAt day may hold a fallback date, not a real one.
+            if c.dateStart == (c.createdAt // 86400) * 86400:
+                continue
+            if (c.venue or '').lower().strip() == want and c.performers == performers_json:
+                return c
+        return None
+
     def write_concerts(
         self,
         concerts: List[Dict[str, Any]],
@@ -558,23 +685,37 @@ class ConcertDatabaseWriter:
                 
                 # Upsert concert
                 # Note: Artist creation is handled in link_artists_to_concert() below
-                self.upsert_concert(concert_data)
-                
-                # Get the concert object after upsert for additional operations
-                event_url = concert_data.get('event_url')
-                concert = self.session.query(Concert).filter_by(eventUrl=event_url).first()
+                concert = self.upsert_concert(concert_data)
                 
                 if concert:
                     # Create ArtistConcert links for all matched artists
-                    # Also creates/updates UserArtist records for all matched artists
-                    self.link_artists_to_concert(
-                        concert, 
-                        matched_artists, 
-                        artist_mbids,
-                        artist_playcounts,
-                        artist_playcounts_12month,
-                        recent_artists
-                    )
+                    # Also creates/updates UserArtist records for all matched artists.
+                    # Only the listing that owns the content does this: a repost or a
+                    # non-primary listing must not add its own lineup to the concert.
+                    if self.last_owns_content:
+                        self.link_artists_to_concert(
+                            concert, 
+                            matched_artists, 
+                            artist_mbids,
+                            artist_playcounts,
+                            artist_playcounts_12month,
+                            recent_artists
+                        )
+                    else:
+                        # Same show under another listing: link only matched artists that
+                        # are in the surviving lineup, never as primary. Names compared the
+                        # way the parser matches them (lower, stripped): a matched name
+                        # carries Last.fm's spelling, the lineup the source's.
+                        try:
+                            lineup = {str(p).lower().strip()
+                                      for p in json.loads(concert.performers or '[]')}
+                        except ValueError:
+                            lineup = set()
+                        in_lineup = [a for a in matched_artists if a.lower().strip() in lineup]
+                        self.link_artists_to_concert(
+                            concert, in_lineup, artist_mbids, artist_playcounts,
+                            artist_playcounts_12month, recent_artists, allow_primary=False
+                        )
                     
                     # If user_id is set, create UserConcert link
                     if self.user_id:
@@ -610,6 +751,8 @@ class ConcertDatabaseWriter:
         logger.info(f"Artists updated: {self.stats['artists_updated']}")
         logger.info(f"Concerts created: {self.stats['concerts_created']}")
         logger.info(f"Concerts updated: {self.stats['concerts_updated']}")
+        logger.info(f"Concerts renamed (new URL): {self.stats['concerts_renamed']}")
+        logger.info(f"Concerts matched as reposts: {self.stats['concerts_matched_repost']}")
         logger.info(f"Artist-Concert links created: {self.stats['artist_concert_links_created']}")
         logger.info(f"Artist-Concert links skipped: {self.stats['artist_concert_links_skipped']}")
         if self.user_id:

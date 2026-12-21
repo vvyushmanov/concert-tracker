@@ -69,24 +69,33 @@ export default function ConcertDetailPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const search = window.location.search;
     const fetchConcert = async () => {
       try {
-        const response = await fetch(`/api/concerts/${params.id}`);
+        const response = await fetch(`/api/concerts/${params.id}`, { signal: controller.signal });
         if (!response.ok) {
           throw new Error('Concert not found');
         }
         const data = await response.json();
+        if (controller.signal.aborted) return;
+        // An old id of a merged duplicate: the API returned the surviving one.
+        if (data.id !== Number(params.id)) {
+          router.replace(`/concerts/${data.id}${search}`);
+        }
         setConcert(data);
         setEditNotes(data.notes || '');
       } catch (err) {
+        if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Failed to load concert');
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     fetchConcert();
-  }, [params.id]);
+    return () => controller.abort();
+  }, [params.id, router]);
 
   const toggleInterested = async () => {
     if (!concert) return;
