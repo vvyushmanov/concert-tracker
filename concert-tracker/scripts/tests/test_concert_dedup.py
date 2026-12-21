@@ -217,8 +217,9 @@ def run(t):
 
         t.cleanup()
         print("12b. a repost links matched artists from the surviving lineup, never as primary")
-        t.writer.write_concerts([t.data(url('x', 'A'), performers=[xa, xb], matched_artists=[xa])])
-        t.writer.write_concerts([t.data(url('x', 'B'), performers=[xa, xb], matched_artists=[xb])])
+        # The source spells B in capitals; the match carries the Last.fm spelling.
+        t.writer.write_concerts([t.data(url('x', 'A'), performers=[xa, xb.upper()], matched_artists=[xa])])
+        t.writer.write_concerts([t.data(url('x', 'B'), performers=[xa, xb.upper()], matched_artists=[xb])])
         t.s.expire_all()
         cid = t.concerts()[0].id
         links = {a.artist.name: a.isPrimary for a in t.s.query(ArtistConcert).filter_by(concertId=cid).all()}

@@ -47,8 +47,11 @@ fleet repo:
 - **Staging** runs every build of `main`, a few minutes after the merge. Its
   database is a copy of production's, refreshed on demand. Its ingest worker is
   off (`INGEST_WORKER_ENABLED=false`), so it never processes the copied queue.
-- **Production** runs releases only. Publish a GitHub release `vX.Y.Z` on a
-  commit of `main` that you checked on staging:
+- **Production** runs releases only. First take a backup of production's
+  database (nightly ones exist too; the fleet repo's README has the command
+  and the restore steps): a release runs its migrations on production's data,
+  and migrations are not rolled back. Then publish a GitHub release `vX.Y.Z`
+  on a commit of `main` that you checked on staging:
 
   ```bash
   gh release create v1.2.0 --target <sha> --generate-notes

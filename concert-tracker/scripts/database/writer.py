@@ -703,12 +703,15 @@ class ConcertDatabaseWriter:
                         )
                     else:
                         # Same show under another listing: link only matched artists that
-                        # are in the surviving lineup (exact names), never as primary.
+                        # are in the surviving lineup, never as primary. Names compared the
+                        # way the parser matches them (lower, stripped): a matched name
+                        # carries Last.fm's spelling, the lineup the source's.
                         try:
-                            lineup = set(json.loads(concert.performers or '[]'))
+                            lineup = {str(p).lower().strip()
+                                      for p in json.loads(concert.performers or '[]')}
                         except ValueError:
                             lineup = set()
-                        in_lineup = [a for a in matched_artists if a in lineup]
+                        in_lineup = [a for a in matched_artists if a.lower().strip() in lineup]
                         self.link_artists_to_concert(
                             concert, in_lineup, artist_mbids, artist_playcounts,
                             artist_playcounts_12month, recent_artists, allow_primary=False
