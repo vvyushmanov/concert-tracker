@@ -11,3 +11,6 @@ backups/
 agent/node_modules/
 agent/out/
 agent/dist/
+# Claude Code: per-user settings and session worktrees stay local
+.claude/settings.local.json
+.claude/worktrees/

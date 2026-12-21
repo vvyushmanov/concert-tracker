@@ -101,10 +101,12 @@ the two ways to break it, both of which throw the profile away.
 
 ## Status
 
-A personal project running on my own hardware. There is no CI and no hosted
-instance. 26 Python test modules and 6 TypeScript suites cover the parsers, the
-services, the ingest route, the multi-user paths and the agent.
+A personal project running on my own hardware, with no public instance. Every
+pull request runs lint, typecheck and the test suites against MariaDB in GitHub
+Actions (`.github/workflows/ci.yml`); a merge to `main` publishes an image that
+Flux rolls out to the cluster. 26 Python test modules and 6 TypeScript suites
+cover the parsers, the services, the ingest route, the multi-user paths and the
+agent.
 
-Planned, not built: Spotify as a third artist source (OAuth, followed artists,
-top tracks). The design is in `docs/SPOTIFY_INTEGRATION.md`; none of it is
-implemented yet.
+The roadmap lives in [GitHub Issues](https://github.com/vvyushmanov/concert-tracker/issues):
+Telegram notifications, Spotify, pagination, a UI redesign and the rest.
