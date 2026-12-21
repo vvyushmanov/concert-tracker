@@ -7,8 +7,9 @@
 # (Kubernetes sidecars), so nothing here needs a process supervisor:
 #   Xvfb :99          virtual framebuffer: the "screen" the windows draw on
 #   openbox           window manager: lets you move/raise/close windows over VNC
-#   x11vnc            serves that screen over VNC, and noVNC (a VNC client in the
-#                     browser) over HTTP, so no VNC app is needed
+#   x11vnc            serves that screen over VNC (5901), plain and over WebSocket
+#   nginx             serves noVNC, a VNC client in the browser, on 6080, and
+#                     passes its WebSocket on to x11vnc (novnc-nginx.conf)
 #   electron          the agent itself (default CMD)
 # They share the X socket through a /tmp volume, so DISPLAY=:99 works in each.
 #
@@ -27,41 +28,28 @@ FROM node:24-bookworm-slim
 # No GPU in the pod: Chromium falls back to software rendering (SwiftShader).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      tini xvfb x11vnc openbox \
+      tini xvfb x11vnc openbox nginx \
       libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgtk-3-0 \
       libgbm1 libasound2 libxss1 libxshmfence1 libxkbcommon0 libxcomposite1 \
       libxdamage1 libxrandr2 libxtst6 libpango-1.0-0 libcairo2 libsecret-1-0 \
       fonts-liberation fonts-dejavu-core fonts-noto-color-emoji ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-# Only the parts a browser loads (and the licence). x11vnc serves them with
-# -httpdir; it also speaks WebSocket on its VNC port, so the page connects
-# straight to x11vnc: no websockify proxy, no Python in the image.
+# Only the parts a browser loads (and the licence). nginx serves them and
+# passes /websockify on to x11vnc, which speaks VNC over WebSocket itself: no
+# websockify, so no Python in the image.
 RUN --mount=type=bind,from=novnc-release,source=/novnc.tar.gz,target=/tmp/novnc.tar.gz \
     mkdir /opt/novnc \
  && tar -xzf /tmp/novnc.tar.gz -C /opt/novnc --strip-components=1 \
       noVNC-1.7.0/app noVNC-1.7.0/core noVNC-1.7.0/vendor noVNC-1.7.0/vnc.html \
       noVNC-1.7.0/mandatory.json noVNC-1.7.0/package.json noVNC-1.7.0/LICENSE.txt
-# The page is served on 6080, but the WebSocket lives on the VNC port, 5901.
-# defaults.json gives that port (and autoconnect, reconnect, scale-to-screen);
-# a URL parameter still wins, e.g. vnc.html?resize=off.
+# Page and WebSocket share one origin, so noVNC needs no host or port. Just
+# connect at once, reconnect, and scale to the window. A URL parameter still
+# wins, e.g. /?view_only=1.
 COPY <<'EOF' /opt/novnc/defaults.json
-{ "port": 5901, "autoconnect": true, "reconnect": true, "resize": "scale" }
+{ "autoconnect": true, "reconnect": true, "resize": "scale" }
 EOF
-# noVNC uses the port only together with a host, and the host is whatever name
-# the browser used (homeserver, its IP, the tailnet name), so it can't be fixed
-# in defaults.json. x11vnc serves index.vnc for "/": it forwards to vnc.html
-# with that host, so http://homeserver:6080/ just works. Extra parameters pass
-# through: /?view_only=1.
-COPY <<'EOF' /opt/novnc/index.vnc
-<!DOCTYPE html>
-<meta charset="utf-8">
-<title>Agent screen</title>
-<script>
-  location.replace('vnc.html?host=' + encodeURIComponent(location.hostname) + location.search.replace('?', '&'));
-</script>
-<noscript>Open vnc.html?host=SERVER-NAME (this page needs JavaScript).</noscript>
-EOF
+COPY novnc-nginx.conf /etc/nginx/novnc.conf
 
 WORKDIR /app
 

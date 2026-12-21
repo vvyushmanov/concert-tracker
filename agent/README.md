@@ -159,13 +159,14 @@ A Chromium window opens on `https://en.concerts-metal.com/next_<cc>_p<page>.html
 `Dockerfile` builds an image that runs the same agent without a desktop. CI
 (`.github/workflows/agent.yml`) tests, smoke-tests and publishes it as
 `ghcr.io/vvyushmanov/concert-tracker-agent`; the fleet repo (`homeserver-fleet`,
-`apps/concert-tracker/agent.yaml`) runs it on homeserver. One pod, four containers of this image:
+`apps/concert-tracker/agent.yaml`) runs it on homeserver. One pod, five containers of this image:
 
 | container | runs | why |
 |---|---|---|
 | `xvfb` (sidecar) | `Xvfb :99` | a virtual screen for the browser to draw on |
 | `wm` (sidecar) | `openbox` | lets you move and close windows over VNC |
-| `vnc` (sidecar) | `x11vnc`: VNC + WebSocket on 5901, the noVNC page on 6080 | you watch and drive the browser from a web browser or any VNC client |
+| `vnc` (sidecar) | `x11vnc` on 5901: VNC, plain and over WebSocket | you watch and drive the browser from any VNC client |
+| `novnc` (sidecar) | `nginx` on 6080 (`novnc-nginx.conf`) | the same from a web browser: the noVNC page, and its WebSocket passed on to 5901 |
 | `agent` | Electron (`--no-sandbox`) | the agent; profile on a PersistentVolume at `/data` |
 
 They share the X socket through an `emptyDir` at `/tmp`. `tini` is PID 1 in each, so SIGTERM
@@ -176,17 +177,22 @@ When a crawl pauses on the check, open **http://homeserver:6080/** (LAN or tailn
 a phone too), tick the box, done. A VNC app works as well: `homeserver:5901`.
 
 The page is [noVNC](https://github.com/novnc/noVNC), a VNC client written in JavaScript. Its files
-are baked into the image (pinned release + checksum) and served by x11vnc itself (`-httpdir`).
-x11vnc's library also accepts WebSocket connections on the VNC port, so the page talks to it
-directly: no websockify proxy. So the page and the WebSocket sit on different ports (6080 and
-5901), and that needs two small files in the image:
+are baked into the image (pinned release + checksum). How the browser reaches the screen:
 
-- `defaults.json` tells the page to connect to port 5901, and turns on autoconnect, reconnect and
-  scaling to the screen.
-- noVNC only uses that port together with a host name. The host is whatever name the browser used
-  (`homeserver`, its IP, the tailnet name), so it can't be fixed in a file. `index.vnc`, which x11vnc
-  serves for `/`, forwards to `vnc.html?host=<that name>`. Extra parameters pass through, e.g.
-  `/?view_only=1`.
+```
+browser ──> nginx :6080 ─┬─ /            the noVNC page (/opt/novnc)
+                         └─ /websockify  WebSocket ──> x11vnc :5901 ──> Xvfb :99
+```
+
+- x11vnc speaks VNC over WebSocket by itself, so nginx only has to pass the connection on: no
+  websockify, no Python in the image.
+- Page and WebSocket share one origin, so noVNC needs no host or port. `defaults.json` only turns on
+  autoconnect, reconnect and scaling to the window. URL parameters still win, e.g. `/?view_only=1`.
+- Why not x11vnc's own web server (`-httpdir`): it serves one connection at a time and closes any
+  idle connection as soon as another one arrives. Browsers open connections ahead of time, so now
+  and then one of noVNC's modules came back empty and the page never started.
+- x11vnc drops a WebSocket handshake without an `Origin` header. Browsers always send one; Node's
+  built-in `WebSocket` doesn't, which is why the CI smoke test does the handshake by hand.
 
 ## Note on WSL
 
