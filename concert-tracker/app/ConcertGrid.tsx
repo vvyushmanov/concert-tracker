@@ -1,21 +1,26 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { format } from 'date-fns';
-import Image from 'next/image';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ConcertDetailSidebar, { type ConcertUserState } from './components/ConcertDetailSidebar';
-import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
+import ConcertRow from './ConcertRow';
+import rowStyles from './ConcertRow.module.css';
+import { isUpcoming } from '@/lib/concertDates';
 import { followedArtistOptions, matchesSearch, sortConcerts, type SortKey } from '@/lib/concertList';
+import { groupByMonth } from '@/lib/concertRow';
 import { useViewerToday } from '@/lib/useViewerToday';
 
 type Concert = {
   id: number;
   eventName: string;
+  eventUrl: string;
   imageUrl: string | null;
   dateStart: number;
   dateEnd: number;
   createdAt: number;
   venue: string;
+  /** JSON arrays as text, as stored. */
+  performers: string;
+  ticketLinks: string;
   cityMapping: {
     id: number;
     originalCity: string;
@@ -181,15 +186,115 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
     if (opener) requestAnimationFrame(() => opener.focus());
   }, []);
 
-  // A change saved in the panel shows in the list at once.
+  // The star of each concert, from the row and from the panel alike: what
+  // the server has (confirmed) and what the user asked for last (wanted).
+  // One request at a time per concert, until the two agree, so the last
+  // click is what ends up saved. An entry lives only while saving.
+  const starSync = useRef(new Map<number, { confirmed: boolean; wanted: boolean }>());
+  // When a concert's star last changed (a click, or a save finishing): state
+  // read before that is old.
+  const starClickedAt = useRef(new Map<number, number>());
+  const [starError, setStarError] = useState<string | null>(null);
+
+  const setInterestedLocal = useCallback((id: number, value: boolean) => {
+    const merge = (list: Concert[]) => list.map((c) => (c.id === id ? { ...c, interested: value } : c));
+    setConcerts(merge);
+    setPastConcerts(merge);
+  }, []);
+
+  // State from the panel: loaded from the server, or notes and privacy saved
+  // there. Its star counts only if it was read after the last star click and
+  // no star save is running.
   const onConcertUpdated = useCallback((state: ConcertUserState) => {
+    const keepStar =
+      starSync.current.has(state.id) || (starClickedAt.current.get(state.id) ?? -Infinity) >= state.readAt;
     const merge = (list: Concert[]) =>
       list.map((c) =>
-        c.id === state.id ? { ...c, interested: state.interested, notes: state.notes, isPrivate: state.isPrivate } : c
+        c.id === state.id
+          ? { ...c, interested: keepStar ? c.interested : state.interested, notes: state.notes, isPrivate: state.isPrivate }
+          : c
       );
     setConcerts(merge);
     setPastConcerts(merge);
   }, []);
+
+  const toggleInterested = useCallback(
+    (concert: { id: number; interested: boolean }) => {
+      const id = concert.id;
+      starClickedAt.current.set(id, performance.now());
+      setStarError(null);
+      setInterestedLocal(id, !concert.interested);
+      const running = starSync.current.get(id);
+      if (running) {
+        running.wanted = !concert.interested;
+        return;
+      }
+      const s = { confirmed: concert.interested, wanted: !concert.interested };
+      starSync.current.set(id, s);
+      (async () => {
+        try {
+          while (s.wanted !== s.confirmed) {
+            const value = s.wanted;
+            const response = await fetch(`/api/concerts/${id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ interested: value }),
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            s.confirmed = value;
+          }
+        } catch (err) {
+          console.error('Failed to save:', err);
+          s.wanted = s.confirmed;
+          setInterestedLocal(id, s.confirmed);
+          setStarError("Couldn't save the star. Try again.");
+        } finally {
+          starSync.current.delete(id);
+          starClickedAt.current.set(id, performance.now());
+        }
+      })();
+    },
+    [setInterestedLocal]
+  );
+
+  const selectedInterested = useMemo(
+    () => [...concerts, ...pastConcerts].find((c) => c.id === selectedConcertId)?.interested,
+    [concerts, pastConcerts, selectedConcertId]
+  );
+
+  const renderRows = (list: Concert[], past: boolean, idPrefix: string) => {
+    const row = (concert: Concert, underMonth: boolean) => (
+      <ConcertRow
+        key={concert.id}
+        concert={concert}
+        query={searchQuery}
+        underMonth={underMonth}
+        selected={concert.id === selectedConcertId}
+        past={past}
+        onOpen={openConcert}
+        onToggleInterested={toggleInterested}
+      />
+    );
+    if (sortBy !== 'date') return <div className={rowStyles.list}>{list.map((c) => row(c, false))}</div>;
+    return (
+      <div className={rowStyles.list}>
+        {groupByMonth(list).map((month) => (
+          <Fragment key={month.key}>
+            <h3
+              id={`${idPrefix}-${month.key}`}
+              className="sticky top-12 z-10 flex items-baseline justify-between gap-4 bg-gray-50 dark:bg-gray-900 pt-4 pb-1.5 border-b-2 border-gray-900 dark:border-gray-200"
+            >
+              <span className="text-xl font-bold">{month.label}</span>
+              <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
+                {month.items.length} {month.items.length === 1 ? 'concert' : 'concerts'}
+              </span>
+            </h3>
+            {month.items.map((c) => row(c, true))}
+          </Fragment>
+        ))}
+      </div>
+    );
+  };
 
   const clearAll = () => {
     setSearchQuery('');
@@ -200,13 +305,17 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
     setSortBy('date');
   };
 
-  const gridClass = `grid grid-cols-1 gap-6 ${selectedConcertId ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'}`;
+  // While the concert panel is open, the filters give the list their room
+  // on screens narrower than 2xl.
+  // Full class names: Tailwind finds only literal ones.
+  const filtersFit = selectedConcertId ? '2xl:block' : 'lg:block';
+  const filtersTabFit = selectedConcertId ? '2xl:flex' : 'lg:flex';
 
   return (
     <div className="flex gap-4 transition-all duration-300 relative">
       {/* Left Sidebar - Filters (collapsible on desktop) */}
       {!isFilterCollapsed && (
-        <div className="hidden lg:block w-64 flex-shrink-0">
+        <div className={`hidden w-64 flex-shrink-0 ${filtersFit}`}>
           <section
             aria-labelledby="filters-heading"
             className="sticky bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 space-y-4"
@@ -323,7 +432,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
       {isFilterCollapsed && (
         <button
           onClick={() => setIsFilterCollapsed(false)}
-          className="hidden lg:flex fixed left-0 flex-col items-center gap-2 bg-white dark:bg-gray-800 rounded-r-lg shadow-lg px-2 py-4 hover:px-3 transition-all duration-200 border-r border-t border-b border-gray-200 dark:border-gray-700 group"
+          className={`hidden ${filtersTabFit} fixed left-0 flex-col items-center gap-2 bg-white dark:bg-gray-800 rounded-r-lg shadow-lg px-2 py-4 hover:px-3 transition-all duration-200 border-r border-t border-b border-gray-200 dark:border-gray-700 group`}
           style={{ top: '80px', zIndex: 50 }}
           aria-expanded="false"
           title="Show filters"
@@ -342,20 +451,17 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         marginRight: selectedConcertId ? (typeof window !== 'undefined' && window.innerWidth < 768 ? '0' : (typeof window !== 'undefined' && window.innerWidth < 1024 ? '500px' : '600px')) : '0'
       }}>
         <section aria-labelledby="upcoming-heading">
-          <h2 id="upcoming-heading" className="text-xl font-bold mb-4">
+          <h2 id="upcoming-heading" className="text-xl font-bold mb-1">
             Upcoming <span className="text-gray-500 dark:text-gray-400 font-normal">· {upcomingConcerts.length}</span>
           </h2>
-          <div className={gridClass}>
-            {upcomingConcerts.length === 0 ? (
-              <p className="col-span-full text-center py-12 text-gray-600 dark:text-gray-400">
-                No upcoming concerts match your filters.
-              </p>
-            ) : (
-              upcomingConcerts.map((concert) => (
-                <ConcertCard key={concert.id} concert={concert} onOpen={openConcert} />
-              ))
-            )}
-          </div>
+          {starError && <p role="alert" className="mb-2 text-red-600 dark:text-red-400">{starError}</p>}
+          {upcomingConcerts.length === 0 ? (
+            <p className="text-center py-12 text-gray-600 dark:text-gray-400">
+              No upcoming concerts match your filters.
+            </p>
+          ) : (
+            renderRows(upcomingConcerts, false, 'upcoming')
+          )}
         </section>
 
         {showPastEvents && (
@@ -363,11 +469,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
             <h2 id="past-heading" className="text-xl font-bold mb-4 text-gray-600 dark:text-gray-400">Past concerts</h2>
             {pastError && <p role="alert" className="mb-4 text-red-600 dark:text-red-400">{pastError}</p>}
             {visiblePast.length > 0 ? (
-              <div className={gridClass}>
-                {visiblePast.map((concert) => (
-                  <ConcertCard key={concert.id} concert={concert} onOpen={openConcert} past />
-                ))}
-              </div>
+              renderRows(visiblePast, true, 'past')
             ) : (
               !pastLoading && !pastError && (
                 <p className="text-center py-12 text-gray-600 dark:text-gray-400">
@@ -396,87 +498,10 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         concertId={selectedConcertId}
         onClose={closePanel}
         onUpdated={onConcertUpdated}
+        interested={selectedInterested}
+        onToggleInterested={toggleInterested}
+        starError={starError}
       />
     </div>
-  );
-}
-
-function ConcertCard({
-  concert,
-  onOpen,
-  past = false,
-}: {
-  concert: Concert;
-  onOpen: (id: number, opener: HTMLElement) => void;
-  past?: boolean;
-}) {
-  const startDate = concertDay(concert.dateStart);
-  const endDate = concertDay(concert.dateEnd);
-  const followed = concert.artists?.filter((ac) => ac.artist.followed) ?? [];
-
-  return (
-    // The title button stretches over the whole card (after:inset-0), so the
-    // card is one keyboard stop and one click target.
-    <article className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow relative focus-within:ring-2 focus-within:ring-blue-600 focus-within:ring-offset-2 dark:focus-within:ring-offset-gray-900">
-      {concert.interested && (
-        <div className="absolute top-2 right-2 z-10 bg-amber-100 text-amber-900 ring-1 ring-amber-500 px-2 py-1 rounded-full text-xs font-bold">
-          <span aria-hidden="true">★</span> Interested
-        </div>
-      )}
-      {concert.imageUrl && (
-        <div className={`w-full h-48 relative ${past ? 'grayscale' : ''}`}>
-          <Image
-            src={concert.imageUrl}
-            alt=""
-            fill
-            className="object-cover"
-            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-          />
-        </div>
-      )}
-      <div className="p-6">
-        <h3 className="text-lg font-bold mb-3 line-clamp-2">
-          <button
-            type="button"
-            onClick={(e) => onOpen(concert.id, e.currentTarget)}
-            className="text-left after:absolute after:inset-0 after:content-[''] focus:outline-none"
-          >
-            {concert.eventName}
-          </button>
-        </h3>
-        <div className="text-sm text-gray-600 dark:text-gray-400 space-y-2">
-          <p className="flex items-start gap-2">
-            <span className="text-base" aria-hidden="true">📅</span>
-            <span>
-              {format(startDate, 'MMM dd, yyyy')}
-              {!isSingleDay(concert) && ` – ${format(endDate, 'MMM dd, yyyy')}`}
-            </span>
-          </p>
-          <p className="flex items-start gap-2">
-            <span className="text-base" aria-hidden="true">📍</span>
-            <span>{concert.venue}, {concert.cityMapping.originalCity}, {concert.countryObj?.name}</span>
-          </p>
-          {followed.length > 0 && (
-            <div className="pt-2 border-t border-gray-200 dark:border-gray-700">
-              <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Your artists:</p>
-              <ul className="flex flex-wrap gap-1">
-                {followed.map((ac) => (
-                  <li
-                    key={ac.id}
-                    className={`text-xs px-2 py-0.5 rounded-full ${
-                      ac.isPrimary
-                        ? 'bg-blue-700 text-white'
-                        : 'bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200'
-                    }`}
-                  >
-                    {ac.artist.name}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      </div>
-    </article>
   );
 }
