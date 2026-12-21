@@ -2,10 +2,13 @@
 """
 Helper functions for Country table operations
 Used during migration and by parser to handle country lookups and creation
-Includes REST Countries API fallback for automatic country code resolution
+Country names resolve to ISO 3166-1 codes from bundled data (iso3166.json):
+no network, and never a made-up code.
 """
 
-import requests
+import json
+import os
+import unicodedata
 from datetime import datetime, timezone
 from typing import Optional, Tuple
 from database.models import Country
@@ -14,7 +17,7 @@ from sqlalchemy.orm import Session
 
 logger = get_logger(__name__)
 
-# Country name to ISO code mapping
+# Extra aliases / preferred names on top of the bundled ISO data
 COUNTRY_NAME_TO_CODE = {
     'Turkey': 'tr',
     'France': 'fr',
@@ -62,151 +65,99 @@ COUNTRY_NAME_TO_CODE = {
 }
 
 
-def lookup_country_by_name(country_name: str) -> Optional[Tuple[str, str]]:
-    """
-    Look up country code using REST Countries API by name
-    
-    Args:
-        country_name: Full country name (e.g., "Turkey", "France")
-        
-    Returns:
-        Tuple of (name, code) if found, None otherwise
-    """
-    try:
-        # Use fullText=true for exact match
-        url = f"https://restcountries.com/v3.1/name/{country_name}?fullText=true"
-        response = requests.get(url, timeout=5)
-        
-        if response.status_code == 200:
-            data = response.json()
-            if data and len(data) > 0:
-                country_data = data[0]  # Take first match
-                name = country_data.get('name', {}).get('common', country_name)
-                code = country_data.get('cca2', '').lower()  # ISO 3166-1 alpha-2
-                
-                if code:
-                    return (name, code)
-    except Exception as e:
-        logger.debug(f"REST Countries API lookup failed for name '{country_name}': {e}")
+class UnknownCountryError(ValueError):
+    """The name matches no ISO 3166-1 country or alias."""
 
-    return None
+    def __init__(self, name: str):
+        super().__init__(f"unknown country '{name}'")
+        self.country_name = name
+
+
+def _fold(text: str) -> str:
+    """Case- and accent-insensitive key: 'Türkiye' -> 'turkiye'."""
+    decomposed = unicodedata.normalize('NFKD', text.strip())
+    stripped = ''.join(c for c in decomposed if not unicodedata.combining(c))
+    return ' '.join(stripped.casefold().split())
+
+
+_INDEX = None  # (folded text -> code, code -> canonical name)
+
+
+def _load_index():
+    global _INDEX
+    if _INDEX is not None:
+        return _INDEX
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'iso3166.json')
+    with open(path, encoding='utf-8') as f:
+        rows = json.load(f)
+    by_text, names = {}, {}
+    for r in rows:
+        code = r['alpha_2']
+        names[code] = r['name']
+        for key in ('name', 'official_name', 'common_name', 'alpha_2', 'alpha_3'):
+            if r.get(key):
+                by_text.setdefault(_fold(r[key]), code)
+    for alias, code in COUNTRY_NAME_TO_CODE.items():
+        by_text[_fold(alias)] = code
+        names[code] = alias  # keep the names already in use ("Turkey", "Czech Republic")
+    _INDEX = (by_text, names)
+    return _INDEX
+
+
+def lookup_country_by_name(country_name: str) -> Optional[Tuple[str, str]]:
+    """Resolve a name, official name, alpha-2 or alpha-3 to (canonical name, code); None if unknown."""
+    if not country_name or not country_name.strip():
+        return None
+    by_text, names = _load_index()
+    code = by_text.get(_fold(country_name))
+    return (names[code], code) if code else None
 
 
 def lookup_country_by_code(country_code: str) -> Optional[Tuple[str, str]]:
-    """
-    Look up country name using REST Countries API by code
-    
-    Args:
-        country_code: ISO country code (e.g., "tr", "fr")
-        
-    Returns:
-        Tuple of (name, code) if found, None otherwise
-    """
-    try:
-        url = f"https://restcountries.com/v3.1/alpha/{country_code}"
-        response = requests.get(url, timeout=5)
-        
-        if response.status_code == 200:
-            data = response.json()
-            if data and len(data) > 0:
-                country_data = data[0]
-                name = country_data.get('name', {}).get('common', '')
-                code = country_data.get('cca2', '').lower()  # ISO 3166-1 alpha-2
-                
-                if name and code:
-                    return (name, code)
-    except Exception as e:
-        logger.debug(f"REST Countries API lookup failed for code '{country_code}': {e}")
-
-    return None
+    """Resolve an alpha-2 or alpha-3 code to (canonical name, code); None if unknown."""
+    if not country_code or len(country_code.strip()) not in (2, 3):
+        return None
+    return lookup_country_by_name(country_code)
 
 
 def resolve_country_info(country_name: str) -> Tuple[str, str]:
+    """Resolve a country name to (canonical name, ISO alpha-2 code).
+
+    Raises UnknownCountryError when nothing matches.
     """
-    Resolve country name and code using multiple strategies:
-    1. Check hardcoded mapping
-    2. Try REST Countries API by name
-    3. Fallback to 'xx' code
-    
-    Args:
-        country_name: Full country name
-        
-    Returns:
-        Tuple of (name, code)
-    """
-    # Strategy 1: Check hardcoded mapping
-    if country_name in COUNTRY_NAME_TO_CODE:
-        return (country_name, COUNTRY_NAME_TO_CODE[country_name])
-    
-    # Strategy 2: Try REST Countries API
-    api_result = lookup_country_by_name(country_name)
-    if api_result:
-        return api_result
-    
-    # Strategy 3: Fallback to unknown
-    return (country_name, 'xx')
+    result = lookup_country_by_name(country_name)
+    if not result:
+        raise UnknownCountryError(country_name)
+    return result
 
 
 def get_or_create_country(session: Session, country_name: str, verbose: bool = False) -> Country:
     """
-    Get existing country or create new one with automatic code resolution
-    
-    Uses multiple strategies to resolve country code:
-    1. Check database for existing country
-    2. Use hardcoded mapping
-    3. Query REST Countries API
-    4. Fallback to 'xx' for unknown
-    
-    Args:
-        session: SQLAlchemy session
-        country_name: Full country name (e.g., "Turkey", "France")
-        verbose: If True, print resolution details
-        
-    Returns:
-        Country object or None if country_name is empty
+    Get the Country row for a name, creating it from the bundled ISO data.
+
+    Order: existing row by exact name -> ISO resolution -> existing row with the
+    resolved code (same country under another spelling) -> create.
+
+    Returns None for an empty name; raises UnknownCountryError for an unknown one.
     """
     if not country_name:
         return None
-    
-    # Try to find existing country by name
+
     country = session.query(Country).filter_by(name=country_name).first()
-    
     if country:
         logger.debug(f"Found existing: {country.name} ({country.code})")
         return country
 
-    # Resolve country name and code using multiple strategies
     resolved_name, country_code = resolve_country_info(country_name)
 
-    if country_code != 'xx':
-        logger.debug(f"Resolved '{country_name}' -> {resolved_name} ({country_code})")
-    else:
-        logger.debug(f"Unknown country '{country_name}', using code 'xx'")
-    
+    country = session.query(Country).filter_by(code=country_code).first()
+    if country:
+        logger.debug(f"'{country_name}' is {country.name} ({country.code})")
+        return country
+
     now = int(datetime.now(timezone.utc).timestamp())
-    
-    # Check if code already exists (handle duplicates)
-    existing_code = session.query(Country).filter_by(code=country_code).first()
-    if existing_code and country_code != 'xx':
-        # Append counter to make unique
-        counter = 1
-        while session.query(Country).filter_by(code=f"{country_code}_{counter}").first():
-            counter += 1
-        original_code = country_code
-        country_code = f"{country_code}_{counter}"
-        logger.debug(f"Code '{original_code}' already exists, using '{country_code}'")
-    
-    # Create new country
-    country = Country(
-        name=resolved_name,  # Use resolved name (may be normalized by API)
-        code=country_code,
-        createdAt=now,
-        updatedAt=now
-    )
-    
+    country = Country(name=resolved_name, code=country_code, createdAt=now, updatedAt=now)
     session.add(country)
-    session.flush()  # Get the ID immediately
-
+    session.flush()
     logger.debug(f"Created: {country.name} ({country.code}) with ID {country.id}")
-
     return country

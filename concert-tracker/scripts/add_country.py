@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import sessionmaker
 from database.config import get_engine
 from database.models import Country
-from database.normalizers.country import get_or_create_country, lookup_country_by_code
+from database.normalizers.country import UnknownCountryError, get_or_create_country, lookup_country_by_code
 from utils import get_logger, setup_logging
 
 logger = get_logger(__name__)
@@ -132,6 +132,8 @@ def add_or_update_country(input_value: str, active: bool = True, create_only: bo
                     'message': f'Added {country.name} ({country.code})'
                 }
 
+    except UnknownCountryError as e:
+        return {'success': False, 'error': str(e)}
     except Exception as e:
         return {
             'success': False,
