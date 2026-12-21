@@ -20,3 +20,19 @@ export function bearerOk(request: Request): boolean | 'unconfigured' {
   const b = createHash('sha256').update(expected).digest();
   return timingSafeEqual(a, b);
 }
+
+/**
+ * Bearer check for GET /api/ingest/metrics: its own read-only METRICS_TOKEN, so
+ * a scraper of metrics never holds the INGEST_TOKEN that can write. Same
+ * constant-time digest compare and the same 'unconfigured' → 503 contract.
+ */
+export function metricsBearerOk(request: Request): boolean | 'unconfigured' {
+  const expected = process.env.METRICS_TOKEN;
+  if (!expected) return 'unconfigured';
+  const header = request.headers.get('authorization') || '';
+  const m = header.match(/^Bearer (.+)$/);
+  if (!m) return false;
+  const a = createHash('sha256').update(m[1]).digest();
+  const b = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(a, b);
+}

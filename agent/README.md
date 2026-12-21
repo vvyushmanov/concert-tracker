@@ -72,6 +72,8 @@ npm start
 | `CM_MAX_PAGES`     | pages per country | `3` |
 | `CM_RUNS_PER_DAY`  | `1` (once) or `2` (twice) daily | `2` |
 | `CM_RUN_ONCE`      | crawl once, push, then quit (no scheduling) | — |
+| `CM_METRICS_PORT`  | Prometheus `/metrics` listener port; `0` or `off` disables | `9464` |
+| `CM_METRICS_TOKEN` | optional bearer token required on `/metrics` (unset: no auth) | — |
 | `CM_LOGIN_EMAIL`   | concerts-metal sign-in email | — |
 | `CM_LOGIN_PASSWORD`| concerts-metal sign-in password | — |
 | `CM_LOGIN_MODE`    | `auto` / `fill` / `off` (see below) | `auto` |
