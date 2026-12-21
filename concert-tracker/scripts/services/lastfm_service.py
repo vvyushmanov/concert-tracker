@@ -23,7 +23,10 @@ logger = get_logger(__name__)
 # Last.fm API error codes (https://www.last.fm/api/errorcodes). They come in a
 # JSON body {"error": n, "message": ...}, also on HTTP 200.
 _RETRYABLE_CODES = {8, 11, 16, 29}           # operation failed, offline, temporary, rate limit
-_CONFIG_CODES = {2, 3, 4, 5, 9, 10, 13, 14, 15, 26, 27}  # bad method/format/key/session/signature
+# Bad method/format/key/session/signature; 33: the key's owner needs a Pro
+# subscription for this method (#77). Any other code sent with HTTP 401/403 is
+# a refusal too: retrying it can't help.
+_CONFIG_CODES = {2, 3, 4, 5, 9, 10, 13, 14, 15, 26, 27, 33}
 LASTFM_INVALID_PARAMETERS = 6                # user/artist not found, among others
 
 
@@ -104,7 +107,8 @@ class LastFMService:
         detail = f"Last.fm error {code}: {data.get('message', '')}".strip()
         if code in not_found_codes:
             return not_found(detail)
-        if code in _CONFIG_CODES or code == LASTFM_INVALID_PARAMETERS:
+        if (code in _CONFIG_CODES or code == LASTFM_INVALID_PARAMETERS
+                or (code not in _RETRYABLE_CODES and response.status_code in (401, 403))):
             return config_error(detail, status=response.status_code)
         return retryable(detail, status=response.status_code,
                          retry_after=parse_retry_after(response.headers.get('Retry-After')))

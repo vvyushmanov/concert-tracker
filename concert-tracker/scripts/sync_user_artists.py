@@ -178,6 +178,8 @@ def main(argv=None) -> int:
         if e.library.outcome is Outcome.CONFIG_ERROR:
             logger.error(f"Last.fm rejected the request ({e}); check the Last.fm user name "
                          f"and API key. Nothing was changed.")
+            # Last.fm's own words, for the API route to show the user.
+            print("SYNC_ERROR " + json.dumps({"detail": e.library.detail}))
             return EXIT_NOT_CONFIGURED
         logger.error(f"Last.fm did not answer completely ({e}). Nothing was changed; try again later.")
         return EXIT_PARTIAL

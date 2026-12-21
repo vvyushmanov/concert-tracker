@@ -20,6 +20,8 @@ and the ProviderCooldown rows, which it removes.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_provider_outage_db.py
 """
+import contextlib
+import io
 import os
 import re
 import sys
@@ -283,6 +285,12 @@ code = run_sync(uid, [lambda p: lf_page(GOOD_OVERALL, 1, 2) if p['page'] == 1 el
 check(code == 2 and plays(uid) == start_plays(), 'a failed page → exit 2, nothing changed')
 code = run_sync(uid, [reply(400, {'error': 6, 'message': 'User not found'})])
 check(code == 4, f'unknown Last.fm user → exit 4 (got {code})')
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    code = run_sync(uid, [reply(403, {'error': 33, 'message': 'Pro Required'})])
+check(code == 4 and 'SYNC_ERROR' in out.getvalue() and 'Pro Required' in out.getvalue(),
+      f'refused key (error 33) → exit 4 with Last.fm\'s message for the UI (got {code})')
+check(plays(uid) == start_plays(), 'nothing changed')
 code = run_sync(uid, [reply(500)], lastfm_user=None)
 check(code == 4, f'not configured → exit 4 (got {code})')
 code = run_sync(uid, [lastfm_library()])

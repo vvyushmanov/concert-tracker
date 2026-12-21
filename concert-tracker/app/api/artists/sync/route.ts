@@ -28,7 +28,7 @@ export async function POST() {
     );
     let out = '';
     let err = '';
-    const log = createLineForwarder(tag, { skip: (l) => l.startsWith('SYNC_RESULT ') });
+    const log = createLineForwarder(tag, { skip: (l) => l.startsWith('SYNC_RESULT ') || l.startsWith('SYNC_ERROR ') });
     proc.stdout.on('data', (d) => { out += d.toString(); log.push(d.toString()); });
     proc.stderr.on('data', (d) => { err += d.toString(); log.push(d.toString()); });
     proc.on('close', (code) => { log.end(); resolve({ code: code ?? -1, out, err }); });
@@ -38,10 +38,22 @@ export async function POST() {
     });
   });
 
-  // Not configured, or Last.fm refused the username/API key: the user can fix it.
+  // Not configured, or Last.fm refused the request (unknown user, refused API
+  // key, a Pro-only method: #77). Nothing was changed.
   if (result.code === EXIT_NOT_CONFIGURED) {
+    const refused = result.out.match(/SYNC_ERROR (\{.*\})/);
+    let detail: string | undefined;
+    try {
+      detail = refused ? JSON.parse(refused[1]).detail : undefined;
+    } catch {
+      detail = undefined;
+    }
     return NextResponse.json(
-      { error: 'Last.fm is not configured for your account, or it rejected the username. Check your Last.fm username in Settings, or follow artists manually.' },
+      {
+        error: detail
+          ? `Last.fm refused the request (${detail}); your artists were not changed. Check your Last.fm username in Settings, or follow artists manually.`
+          : 'Last.fm is not configured for your account. Add a Last.fm username in Settings, or follow artists manually.',
+      },
       { status: 400 }
     );
   }
