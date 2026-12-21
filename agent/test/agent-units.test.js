@@ -13,7 +13,7 @@ const { nextRunAt } = require('../scheduler');
 const { buildPageUrl, isListingUrl } = require('../scraper');
 const { pushBatch, postConcerts } = require('../ingestClient');
 const {
-  isLoginUrl, isLimitUrl, loginUrlFor, isLoggedInProfileUrl,
+  isLoginUrl, isLimitUrl, loginUrlFor, isLoggedInProfileUrl, isSignedInLanding,
   buildLoginPageProbeScript, buildLoginAutofillScript,
 } = require('../loginAutofill');
 const { resolveCountry, countryName, allCountries, normalizeCountryState } = require('../countries');
@@ -110,6 +110,15 @@ function check(cond, msg) {
   check(isLoggedInProfileUrl('https://en.concerts-metal.com/u25849__Headbanger', ''), 'blank marker auto-detects any /u…__ profile');
   check(!isLoggedInProfileUrl('https://en.concerts-metal.com/next_fr_p1.html', ''), 'a listing page is not a profile');
   check(!isLoggedInProfileUrl('https://en.concerts-metal.com/limit.html', ''), 'the limit page is not a profile');
+
+  console.log('\n— loginAutofill.isSignedInLanding —');
+  const profile = 'https://en.concerts-metal.com/u25849__Headbanger';
+  check(isSignedInLanding(profile, { mode: 'auto', marker: '' }), 'auto mode, on the profile page → carry on');
+  check(isSignedInLanding(profile, { mode: 'fill', marker: 'u25849' }), 'fill mode, on our own profile → carry on');
+  check(!isSignedInLanding(profile, { mode: 'off', marker: '' }), 'off mode never carries on by itself');
+  check(!isSignedInLanding(profile, { mode: 'auto', marker: 'u9999' }), "someone else's profile is not our sign-in");
+  check(!isSignedInLanding('https://en.concerts-metal.com/login.html', { mode: 'auto' }), 'still on the sign-in page → keep waiting');
+  check(!isSignedInLanding('', { mode: 'auto' }), 'no URL → keep waiting');
 
   console.log('\n— loginAutofill.buildLoginPageProbeScript —');
   // Run the probe against a stub `document` so we can assert each classification

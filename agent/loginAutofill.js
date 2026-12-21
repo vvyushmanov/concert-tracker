@@ -46,6 +46,17 @@ function isLoggedInProfileUrl(u, marker) {
 }
 
 /**
+ * True when the sign-in has gone through and the crawl may carry on by itself:
+ * the window is on the member's profile page and sign-in automation is on.
+ * In 'off' (fully manual) the user decides with Continue.
+ * @param {string} u  the scraper window's URL
+ * @param {{mode?: string, marker?: string}} opts  cfg.loginMode, cfg.loginSuccessMarker
+ */
+function isSignedInLanding(u, { mode, marker } = {}) {
+  return mode !== 'off' && isLoggedInProfileUrl(u, marker);
+}
+
+/**
  * Build a self-contained probe (run in the sign-in page) that classifies what
  * actually rendered there, so main.js can decide what to do BEFORE touching it.
  * Returns one of:
@@ -143,5 +154,5 @@ function buildLoginAutofillScript(email, password, submit) {
 
 module.exports = {
   LOGIN_PATH, LIMIT_PATH, isLoginUrl, isLimitUrl, loginUrlFor,
-  isLoggedInProfileUrl, buildLoginPageProbeScript, buildLoginAutofillScript,
+  isLoggedInProfileUrl, isSignedInLanding, buildLoginPageProbeScript, buildLoginAutofillScript,
 };

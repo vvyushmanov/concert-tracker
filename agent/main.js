@@ -34,7 +34,7 @@ const { createScheduler } = require('./scheduler');
 const bus = require('./interference');
 const sessionCookies = require('./sessionCookies');
 const {
-  isLoginUrl, isLimitUrl, loginUrlFor, isLoggedInProfileUrl,
+  isLoginUrl, isLimitUrl, loginUrlFor, isSignedInLanding,
   buildLoginPageProbeScript, buildLoginAutofillScript,
 } = require('./loginAutofill');
 
@@ -168,6 +168,9 @@ let loginReloads = 0;       // blank-login-page reload nudges
 
 function haveLoginCreds() { return !!(cfg && (cfg.loginEmail || cfg.loginPassword)); }
 function loginMode() { return (cfg && cfg.loginMode) || 'auto'; }
+function signedInAt(url) {
+  return isSignedInLanding(url, { mode: loginMode(), marker: cfg && cfg.loginSuccessMarker });
+}
 function surfaceScraper() {
   if (scrapeWin && !scrapeWin.isDestroyed()) { scrapeWin.show(); scrapeWin.focus(); }
 }
@@ -189,9 +192,23 @@ function onScraperLoaded(wc) {
     bus.emit('progress', 'check passed — resuming the crawl');
     return;
   }
-  if (loginMode() !== 'off' && isLoggedInProfileUrl(url, cfg && cfg.loginSuccessMarker)) {
-    if (resolveContinue('manual')) bus.emit('progress', 'signed in — resuming crawl');
-  }
+  // (The sign-in can also finish BEFORE the crawl pauses; resumeIfSignedIn
+  // covers that case.)
+  if (signedInAt(url) && resolveContinue('manual')) bus.emit('progress', 'signed in — resuming crawl');
+}
+
+// The crawl is about to pause because it didn't land on the listing it asked
+// for. If the window is already on the member's profile page, the sign-in has
+// finished: limit → login → Sign in → profile can all happen within the 2.5 s
+// the crawl lets a page settle. The profile page's load then fired while
+// nothing was paused, so onScraperLoaded had nothing to resume, and no later
+// load would come. So look at where the window is now, and carry on. Bounded:
+// getPage gives up after 5 tries, so a site that keeps bouncing us can't loop.
+function resumeIfSignedIn(win) {
+  const url = (() => { try { return win.webContents.getURL(); } catch { return ''; } })();
+  if (!signedInAt(url)) return null;
+  bus.emit('progress', 'signed in — resuming crawl');
+  return Promise.resolve('auto');
 }
 
 function handleLimitPage(wc, url) {
@@ -465,7 +482,7 @@ async function runScrapeAndPush() {
     onChallenge: () => bus.emit('challenge'),
     onProgress: (m) => bus.emit('progress', m),
     // Pause the crawl and wait for the user to act in the scraper window.
-    waitForContinue: (reason) => requestContinue(reason),
+    waitForContinue: (reason) => resumeIfSignedIn(win) || requestContinue(reason),
     // True once the user picks "Stop this crawl" — bails the whole crawl.
     shouldAbort: () => crawlAborted,
     // Async delivery: push each scraped page to the backend queue, then scrape on.

@@ -115,6 +115,10 @@ function currentUrl(win) {
   try { return (!isDead(win) && win.webContents.getURL()) || ''; } catch { return ''; }
 }
 
+function pathOf(u) {
+  try { return new URL(u).pathname; } catch { return '?'; }
+}
+
 /** True if `landed` is the same page (by path) we asked for. */
 function samePath(requested, landed) {
   try { return new URL(landed).pathname === new URL(requested).pathname; }
@@ -162,7 +166,9 @@ async function getPage(win, url, hooks = {}) {
     const reason = res.isChallenge
       ? 'verification needed — solve it in the scraper window, then Continue'
       : 'redirected — sign in / register in the scraper window, then Continue';
-    if (hooks.onProgress) hooks.onProgress('paused — ' + reason);
+    // Where we ended up, by path: tells a sign-in page from a check from a
+    // profile page when reading the log afterwards.
+    if (hooks.onProgress) hooks.onProgress(`paused — ${reason} (at ${pathOf(currentUrl(win))})`);
     const how = await hooks.waitForContinue(reason);
     if (how === 'timeout' || how === 'stop') {
       return {

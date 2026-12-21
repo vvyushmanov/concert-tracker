@@ -123,14 +123,27 @@ the widget. So when a check is required you get the interactive challenge, not a
 (`loginSuccessMarker`) to your member id or slug (`u25849` is enough) so the agent recognises that
 page and auto-resumes a paused crawl. Leave it blank to auto-detect any `/u<digits>__…` profile path.
 
+The agent checks for that page at two moments, because the sign-in can finish on either side of
+the pause:
+
+- **The profile page loads while the crawl is paused** (a slow sign-in, or you signed in by hand):
+  the load resumes the crawl.
+- **The sign-in finishes before the crawl pauses.** The crawl gives each page 2.5 s to settle;
+  `limit → login → Sign in → profile` can be faster than that. Then the profile page's load came
+  while nothing was paused, so it resumed nothing. That's why the crawl, just before it pauses, also
+  looks at where the window already is. If that's the profile page, it doesn't pause at all.
+
+Every pause is logged with the path it stopped at, e.g. `paused — redirected — … (at /login.html)`.
+
 ### What you'll see
 
 A Chromium window opens on `https://en.concerts-metal.com/next_<cc>_p<page>.html`.
 
 - If a **Turnstile / "Human Verification"** appears → **solve it in the window**. The agent
   surfaces the window and pauses; as soon as the window reaches a listing again (the check passed,
-  with or without a click) it resumes on its own. Continue is only needed after sign-in/register
-  detours.
+  with or without a click) it resumes on its own. With sign-in creds set, a sign-in resumes it
+  too (see *Resume signal*). Continue is only needed when you sign in or register by hand in
+  `off` mode, or the agent can't tell where it ended up.
 - Console logs `[agent] …` progress and, on success, `[agent] ✅ ingested → {received, before, after, new, …}`.
 - A debug copy of the last crawl is written to `out/last-run.json`.
 
