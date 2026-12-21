@@ -25,6 +25,7 @@ while [[ "$1" != "review" && $# -gt 0 ]]; do   # global options come before the 
   esac
 done
 echo "$*" >>"$FAKE_CODEX_LOG"
+echo "$#" >>"$FAKE_CODEX_LOG.argc"
 echo "model=$model effort=$effort" >>"$FAKE_CODEX_MODEL"
 echo "head=$(git rev-parse HEAD) dirty=$(git status --porcelain | wc -l | tr -d ' ') top=$(git rev-parse --show-toplevel)" >>"$FAKE_CODEX_SEEN"
 echo "progress noise" >&2
@@ -86,6 +87,18 @@ rc="$(run --base main)"
 last_review="$(grep '^review' "$FAKE_CODEX_LOG" | tail -n1)"
 [[ "$last_review" == "review --base $head1"* ]] && ok "follow-up reviews only the new commits" || bad "incremental base: $last_review"
 [[ "$(tail -n1 "$FAKE_CODEX_MODEL")" == "model=gpt-6.2-sol effort=medium" ]] && ok "a follow-up uses the fast model at medium effort" || bad "follow-up model: $(tail -n1 "$FAKE_CODEX_MODEL")"
+
+# Extra words are review instructions, passed as one prompt. An option the script
+# doesn't know is refused, so it can't change the model or effort behind the marker.
+rm "$REVIEWS/${head2}_${MB}.md"
+n="$(calls)"
+rc="$(run --base main -c model_reasoning_effort=low)"
+[[ "$rc" != 0 && "$(calls)" == "$n" && ! -f "$REVIEWS/${head2}_${MB}.md" ]] \
+  && ok "an unknown option is refused before Codex runs" || bad "unknown option (rc=$rc, calls $n -> $(calls))"
+rc="$(run --base main focus on the parser edge cases)"
+[[ "$rc" == 0 && "$(tail -n1 "$FAKE_CODEX_LOG")" == "review --base $head1 focus on the parser edge cases" \
+   && "$(tail -n1 "$FAKE_CODEX_LOG.argc")" == 4 ]] \
+  && ok "extra words reach Codex as one prompt" || bad "prompt (rc=$rc): $(tail -n1 "$FAKE_CODEX_LOG")"
 
 # CODEX_REVIEW_MODEL / CODEX_REVIEW_EFFORT override both kinds of round.
 rm "$REVIEWS/${head2}_${MB}.md"
