@@ -39,6 +39,25 @@ data, the web container peaks around 180 MB (plus ~55 MB while a Python ingest
 runs) and MariaDB sits near 110 MB; the images are about 360 MB (web) and
 460 MB (MariaDB). Each container also has a hard `mem_limit`.
 
+## Staging and releases
+
+The deployed app runs in two environments, both rolled out by Flux from the
+fleet repo:
+
+- **Staging** runs every build of `main`, a few minutes after the merge. Its
+  database is a copy of production's, refreshed on demand. Its ingest worker is
+  off (`INGEST_WORKER_ENABLED=false`), so it never processes the copied queue.
+- **Production** runs releases only. Publish a GitHub release `vX.Y.Z` on a
+  commit of `main` that you checked on staging:
+
+  ```bash
+  gh release create v1.2.0 --target <sha> --generate-notes
+  ```
+
+  `release.yml` adds the tag `v1.2.0` to the image CI already built and tested
+  for that commit, after checking its signed provenance. Nothing is rebuilt, so
+  production runs exactly what staging ran. Flux picks the highest `vX.Y.Z`.
+
 ## Database
 
 MariaDB 11.8 through Prisma's `mysql` provider, with a low-memory profile in

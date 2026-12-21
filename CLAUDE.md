@@ -1011,7 +1011,7 @@ Key docs in `/docs/`:
 Main branch: `main`
 - Uses conventional commits
 - Test before pushing
-- Deploy via docker-compose
+- Deploy: a merge to `main` goes to staging; a GitHub release `vX.Y.Z` promotes that commit's image to production (`.github/workflows/release.yml`, README "Staging and releases"). Check a change on staging before releasing it.
 - **A branch merged into `main` is deleted, always.** GitHub does it on origin: the repo has "Automatically delete head branches" on, so merging a PR removes its branch. Locally, after a merge: `git fetch --prune` and `git branch -d <branch>`, and remove the worktree it was checked out in. `-d` (not `-D`) refuses to delete unmerged work. Never keep a merged branch around "just in case": main has all of it.
 
 Recent commits show:

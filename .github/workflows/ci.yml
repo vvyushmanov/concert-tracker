@@ -7,7 +7,8 @@
 #
 #   push main ─▶ check ─┐
 #                test  ─┴▶ image: ghcr.io/vvyushmanov/concert-tracker:main-<sha>-<UTC timestamp>
-#                                    └─▶ Flux ImagePolicy picks the newest timestamp
+#                                    └─▶ Flux rolls the newest one out to staging
+#   release vX.Y.Z ─▶ release.yml tags that commit's image vX.Y.Z ─▶ Flux: production
 #
 # Pull requests run the same checks and build the image without pushing it, so
 # a broken Dockerfile is caught before it reaches main.
@@ -140,20 +141,56 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # One image per commit of main. A re-run of this workflow for a commit
+      # that already has one doesn't rebuild it: staging may have checked that
+      # image, and a release must promote exactly it (release.yml). A rebuild
+      # would pull newer base images and could differ. An existing image
+      # without this workflow's provenance for this commit fails the job: CI
+      # never signs an image it didn't just build (a rare half-finished run:
+      # delete the sha-* tags of that commit in GHCR, then re-run). Only "not
+      # found" means absent; any other lookup error fails the job too.
+      - name: already built?
+        id: existing
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ env.IMAGE }}:sha-${{ github.sha }}
+        run: |
+          if OUT=$(docker buildx imagetools inspect "$REF" --format '{{json .Manifest}}' 2>&1); then
+            DIGEST=$(jq -er .digest <<<"$OUT")
+            echo "$REF exists ($DIGEST): this commit is built already, not rebuilding"
+            echo "built=true" >> "$GITHUB_OUTPUT"
+            if gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" \
+                 --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+                 --source-digest "$GITHUB_SHA" >/dev/null 2>&1; then
+              echo "its provenance checks out"
+            else
+              echo "::error::$REF exists but has no provenance from ci.yml for $GITHUB_SHA. Delete this commit's sha-* tags in GHCR and re-run."
+              exit 1
+            fi
+          elif grep -qi 'not found' <<<"$OUT"; then
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not check $REF: $OUT"; exit 1
+          fi
       # Tag scheme, chosen for Flux's ImagePolicy:
       #   main-<sha>-<YYYYMMDDHHmmss>  sortable by the timestamp, so "newest" is
       #                                unambiguous; the sha says which commit
       #   sha-<sha>                    stable handle for one commit (rollbacks, debugging)
+      #   sha-<full 40-char sha>       the same, collision-free: release.yml promotes by it
       # No "latest": a moving tag hides what is actually deployed.
       - id: meta
+        if: steps.existing.outputs.built != 'true'
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=main-{{sha}}-{{date 'YYYYMMDDHHmmss' tz='UTC'}},enable={{is_default_branch}}
             type=sha,prefix=sha-,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=long,enable={{is_default_branch}}
             type=ref,event=pr
       - id: build
+        if: steps.existing.outputs.built != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: concert-tracker
@@ -171,7 +208,7 @@ jobs:
       # Signed "this image was built by this workflow from this commit" record,
       # checkable with: gh attestation verify oci://<image> -R vvyushmanov/concert-tracker
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.existing.outputs.built != 'true'
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.build.outputs.digest }}
