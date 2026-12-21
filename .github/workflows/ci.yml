@@ -144,10 +144,11 @@ jobs:
       # One image per commit of main. A re-run of this workflow for a commit
       # that already has one doesn't rebuild it: staging may have checked that
       # image, and a release must promote exactly it (release.yml). A rebuild
-      # would pull newer base images and could differ. If the first run pushed
-      # the image but failed before its provenance, the re-run adds the
-      # provenance to that same digest. Only "not found" means absent; any
-      # other lookup error fails the job instead of guessing.
+      # would pull newer base images and could differ. An existing image
+      # without this workflow's provenance for this commit fails the job: CI
+      # never signs an image it didn't just build (a rare half-finished run:
+      # delete the sha-* tags of that commit in GHCR, then re-run). Only "not
+      # found" means absent; any other lookup error fails the job too.
       - name: already built?
         id: existing
         if: github.event_name != 'pull_request'
@@ -159,14 +160,13 @@ jobs:
             DIGEST=$(jq -er .digest <<<"$OUT")
             echo "$REF exists ($DIGEST): this commit is built already, not rebuilding"
             echo "built=true" >> "$GITHUB_OUTPUT"
-            echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
             if gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" \
                  --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
                  --source-digest "$GITHUB_SHA" >/dev/null 2>&1; then
-              echo "attested=true" >> "$GITHUB_OUTPUT"
+              echo "its provenance checks out"
             else
-              echo "its provenance is missing: adding it below"
-              echo "attested=false" >> "$GITHUB_OUTPUT"
+              echo "::error::$REF exists but has no provenance from ci.yml for $GITHUB_SHA. Delete this commit's sha-* tags in GHCR and re-run."
+              exit 1
             fi
           elif grep -qi 'not found' <<<"$OUT"; then
             echo "built=false" >> "$GITHUB_OUTPUT"
@@ -208,8 +208,8 @@ jobs:
       # Signed "this image was built by this workflow from this commit" record,
       # checkable with: gh attestation verify oci://<image> -R vvyushmanov/concert-tracker
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: github.event_name != 'pull_request' && steps.existing.outputs.attested != 'true'
+        if: github.event_name != 'pull_request' && steps.existing.outputs.built != 'true'
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.build.outputs.digest || steps.existing.outputs.digest }}
+          subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
