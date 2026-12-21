@@ -192,6 +192,7 @@ page but before the checkpoint was written, the page is pushed again, and `/api/
 | last progress more than **6 h** ago | dropped (`not resuming: … too old …`), next scheduled crawl starts at p1 |
 | resumed 3× in a row without getting a page further (a page that crashes the agent every time) | dropped, so the pod can't crash-loop on it |
 | unreadable / unknown format | dropped |
+| a page didn't load, even after retries (site or network down) | **kept**: the agent continues from that page after 10, 20, then 40 min, see below |
 
 Why 6 h: every interruption above is over in minutes (an hour or two at worst). The listings are
 sorted by date and shift as concerts pass, so over hours "p9" moves by a few rows (overlap is free:
@@ -212,6 +213,43 @@ If nothing is left, nothing is resumed. Settings saved *during* a crawl don't ch
 keeps its plan); they matter only if it gets interrupted.
 
 `out/last-run.json` (debug dump) holds only what the current process scraped.
+
+### A page that doesn't load is not the end of a country
+
+A country ends on the first page with no concerts: that is how the end of the listing looks. A
+page that failed to load used to look the same. Chromium shows its own error page, which has no
+concerts on it, and `webContents.getURL()` still reports the URL that was asked for. So a network
+blip, a 502 from the site or a hung load silently cut the country short, and the crawl moved on as
+if it had no more pages.
+
+The DOM can't tell these apart, but the browser knows how the load went. `loadURL()` now records
+it: `did-fail-load` (main frame; `ERR_ABORTED` is ignored, that's a redirect replacing the
+navigation), the HTTP status from `did-navigate`, and whether the 30 s safety timer had to end the
+load. `loadFailure()` (pure, unit-tested) decides, for a page with no concerts on it:
+
+| what happened | meaning |
+|---|---|
+| navigation failed, Chromium's `chrome-error:` page, HTTP 5xx / 429 / 408, or the load never finished | **didn't load**: retry |
+| a human check, even one served with a 503 | the check handling, as before |
+| 200 or 404 with no concerts | **end of the listing**: the country is done |
+
+A page with concerts on it is used whatever the transport said.
+
+**What happens when a page didn't load:**
+1. `getPage()` tries it again after 10 s, 30 s and 60 s. Each retry is logged
+   (`/next_fr_p12.html didn't load (ERR_INTERNET_DISCONNECTED (-106)) — retry 1/3 in 10 s`).
+   This rides out short blips. A stop or a quit cuts the wait short.
+2. If it still doesn't load, **the whole crawl stops there**, and not just the country. If the site
+   or the network is down for minutes, every next page fails the same way, and ending each country
+   on it would throw away the rest of the run.
+3. The checkpoint already points at that page (it only moves past pages the backend accepted), so it
+   is kept. The agent continues from that page after **10, then 20, then 40 min** (≈70 min of
+   outage covered). The error panel and the log say when; the dashboard's *Next scheduled* shows the
+   retry time if it comes first. A restart in the meantime continues at once. Each retry is a
+   resume and counts toward the same 3-resumes-without-progress limit, so after the third failed
+   retry the checkpoint is dropped and the next scheduled crawl starts from p1. A retry that gets
+   at least a page further starts the backoff over.
+4. A fresh crawl (Run now, the schedule) cancels a pending retry: it starts over anyway.
 
 ## The proof (M2 acceptance)
 
