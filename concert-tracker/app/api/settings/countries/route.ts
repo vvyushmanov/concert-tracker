@@ -241,9 +241,15 @@ async function addCountryViaPython(input: string, active: boolean): Promise<{
           });
         }
       } else {
+        // A refused input (e.g. an unknown country) exits 1 with {success:false, error} on stdout.
+        let scriptError: string | undefined;
+        try {
+          const parsed = JSON.parse(output.trim());
+          if (parsed && typeof parsed.error === 'string') scriptError = parsed.error;
+        } catch { /* not JSON: fall back to stderr */ }
         resolve({
           success: false,
-          error: errorOutput || 'Python script failed'
+          error: scriptError || errorOutput || 'Python script failed'
         });
       }
     });

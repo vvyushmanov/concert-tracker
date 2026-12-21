@@ -64,6 +64,9 @@ def main() -> int:
     parser.add_argument('--db-path', default=None,
                         help="SQLite DB path. Omit to use DATABASE_URL (MySQL).")
     parser.add_argument('--debug', action='store_true', help="Verbose logging.")
+    parser.add_argument('--observed-at', type=int, default=None,
+                        help="Unix time the records were scraped (the batch's enqueue time). "
+                             "A listing seen after it keeps its newer data. Default: now.")
     args = parser.parse_args()
 
     setup_logging(verbose=args.debug)
@@ -90,6 +93,7 @@ def main() -> int:
     # single, properly-paced pass. Set INGEST_GEOCODE=1 to force inline geocoding.
     geocode_inline = os.getenv('INGEST_GEOCODE', '0') == '1'
     writer = ConcertDatabaseWriter(user_id=None, db_path=args.db_path, debug=args.debug, geocode=geocode_inline)
+    writer.observed_at = args.observed_at
     try:
         before = writer.session.query(Concert).count()
         writer.write_concerts(concerts)
@@ -106,6 +110,9 @@ def main() -> int:
             'artists_created': writer.stats.get('artists_created', 0),
             'artist_concert_links_created': writer.stats.get('artist_concert_links_created', 0),
             'errors': writer.stats.get('errors', 0),
+            # Every record not written, with its index in the input and why. The
+            # worker keeps these records for a retry instead of dropping them.
+            'rejected': writer.rejected,
         }
     finally:
         writer.close()
@@ -115,7 +122,8 @@ def main() -> int:
 
     logger.info(
         f"Ingest done: received={result['received']} new={result['new']} "
-        f"(before={result['before']} after={result['after']}) errors={result['errors']}"
+        f"(before={result['before']} after={result['after']}) errors={result['errors']} "
+        f"rejected={len(result['rejected'])}"
     )
     # The one line the caller (route / test) parses. Keep it last and alone.
     print("INGEST_RESULT " + json.dumps(result))

@@ -44,6 +44,20 @@ async function postJson(body, opts) {
 }
 
 /**
+ * Why a 200/202 reply is not an acknowledgement of this batch, or null if it is.
+ * A proxy or sign-in page can answer 200 with HTML; only the route's own JSON
+ * ({accepted: true, batchId}) means the batch is queued.
+ */
+function ackProblem(json, batchId) {
+  if (!json || json.accepted !== true) {
+    const raw = json && typeof json.raw === 'string' ? ` (body: ${json.raw.slice(0, 80).replace(/\s+/g, ' ')})` : '';
+    return `reply is not an ingest acknowledgement${raw}`;
+  }
+  if (batchId && json.batchId !== batchId) return `acknowledged batch ${JSON.stringify(json.batchId)}, sent ${JSON.stringify(batchId)}`;
+  return null;
+}
+
+/**
  * Enqueue one batch of concerts (a scraped page). Retries on transient failures
  * (network error, 5xx, 429); a 4xx (bad token/body) fails fast. A 202/200 means
  * accepted — including an idempotent duplicate of a batchId already queued/done.
@@ -65,7 +79,15 @@ async function pushBatch(concerts, opts) {
   while (attempt <= maxRetries) {
     try {
       const { status, json } = await postJson(body, opts);
-      if (status === 202 || status === 200) return json; // accepted (or idempotent dup)
+      if (status === 202 || status === 200) {
+        const problem = ackProblem(json, batchId);
+        if (!problem) return json; // accepted (or idempotent dup)
+        // Not the ingest route answering (a login page, a proxy): retrying the
+        // same URL won't change that, and treating it as delivered loses the page.
+        const err = new Error(`ingest not acknowledged: HTTP ${status}, ${problem}`);
+        err.status = 422;
+        throw err;
+      }
       if (status >= 400 && status < 500 && status !== 429) {
         const detail = json && (json.error || json.detail) ? `${json.error || ''} ${json.detail || ''}`.trim() : '';
         const err = new Error(`ingest rejected: HTTP ${status}${detail ? ' — ' + detail : ''}`);
@@ -91,4 +113,5 @@ function postConcerts(concerts, opts) {
   return pushBatch(concerts, opts);
 }
 
-module.exports = { pushBatch, postConcerts };
+module.exports = {
+  ackProblem, pushBatch, postConcerts };

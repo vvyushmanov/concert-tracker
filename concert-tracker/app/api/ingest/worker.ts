@@ -6,7 +6,9 @@
  * runs INSIDE the Next.js process and processes batches at its own pace:
  *
  *   claim PENDING (atomic) → ingest_json.py on its payload → DONE (+stats)
- *                          ↘ on failure: attempts++ → PENDING (retry) | ERROR
+ *                          ↘ some records not written: keep only those, with
+ *                            reasons → PENDING (retry) | PARTIAL (see ./outcome.ts)
+ *                          ↘ the run itself failed: attempts++ → PENDING (retry) | ERROR
  *
  * Why in-process (not a separate service): one home agent, ~250 idempotent msgs/
  * day, single backend — a DB-backed queue + in-process worker is the right-sized
@@ -23,6 +25,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { workerEnabled } from '@/lib/ingestSwitch';
+import { planBatchUpdate } from './outcome';
 
 const SCRIPTS_DIR = '/app/scripts';
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
@@ -52,12 +55,14 @@ const nowSec = () => Math.floor(Date.now() / 1000);
  * normalization, artist links, writer progress — is visible in the backend logs,
  * not just the HTTP status. The INGEST_RESULT marker line is parsed, not echoed.
  */
-function runIngest(inputPath: string, label: string): Promise<Record<string, unknown>> {
+function runIngest(inputPath: string, label: string, observedAt: number): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     // --debug makes ingest_json.py + the writer log per-concert / per-artist /
     // per-city progress (and a stats summary) instead of one line per batch.
     // On by default for dev visibility; set INGEST_VERBOSE=0 to quiet it.
-    const argv = ['-u', `${SCRIPTS_DIR}/ingest_json.py`, '--input-json', inputPath];
+    // --observed-at: the records are as of the enqueue time, so a retried (old)
+    // batch never overwrites what a later scrape of the same listing wrote.
+    const argv = ['-u', `${SCRIPTS_DIR}/ingest_json.py`, '--input-json', inputPath, '--observed-at', String(observedAt)];
     if (process.env.INGEST_VERBOSE !== '0') argv.push('--debug');
     const proc = spawn('python3', argv, { cwd: SCRIPTS_DIR });
     let stdout = '';
@@ -168,7 +173,7 @@ async function recoverStale(): Promise<void> {
  * updateMany guard (status still PENDING) makes the claim race-safe even if a
  * second drain ever ran. Returns the claimed row or null when none remain.
  */
-type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; attempts: number; received: number };
+type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; attempts: number; received: number; createdAt: number };
 
 async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   const where = deferred.size > 0
@@ -183,7 +188,7 @@ async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   if (claim.count !== 1) return claimNext(deferred); // lost the race — try the next one
   return prisma.ingestBatch.findUnique({
     where: { id: cand.id },
-    select: { id: true, batchId: true, source: true, payload: true, attempts: true, received: true },
+    select: { id: true, batchId: true, source: true, payload: true, attempts: true, received: true, createdAt: true },
   });
 }
 
@@ -194,18 +199,25 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
   console.log(`[ingest-worker] ▶ batch ${batch.id} [${label}] — ${batch.received} concert(s)${retry}`);
   try {
     await writeFile(inputPath, batch.payload, 'utf-8'); // payload is already a JSON array string
-    const result = await runIngest(inputPath, label);
-    await prisma.ingestBatch.update({
-      where: { id: batch.id },
-      // Payload is dead weight once written (~25 KB/page, ~250 pages/day); ERROR rows keep theirs for replay
-      data: { status: 'DONE', result: JSON.stringify(result), finishedAt: nowSec(), error: null, payload: '' },
+    const result = await runIngest(inputPath, label, batch.createdAt);
+    // Whatever was written stays written; records that weren't stay in the row
+    // with their reasons (see ./outcome.ts). A malformed result throws → the
+    // whole batch is retried below, payload intact.
+    const update = planBatchUpdate({
+      result, payload: batch.payload, attempts: batch.attempts, maxAttempts: MAX_ATTEMPTS, now: nowSec(),
     });
-    const errs = typeof result.errors === 'number' ? result.errors : 0;
-    console.log(
-      `[ingest-worker] ${errs > 0 ? '⚠' : '✓'} batch ${batch.id} [${label}] done — `
-      + `received=${result.received ?? '?'} new=${result.new ?? '?'} errors=${errs} (total ${result.before ?? '?'}→${result.after ?? '?'})`
-    );
+    await prisma.ingestBatch.update({ where: { id: batch.id }, data: update });
     if (typeof result.new === 'number' && result.new > 0) state.newSinceMeta = true;
+    const totals = `received=${result.received ?? '?'} new=${result.new ?? '?'} (total ${result.before ?? '?'}→${result.after ?? '?'})`;
+    if (update.status === 'DONE') {
+      console.log(`[ingest-worker] ✓ batch ${batch.id} [${label}] done — ${totals}`);
+    } else {
+      if (update.status === 'PENDING') deferred.add(batch.id); // retry the failed records on a later drain
+      const next = update.status === 'PENDING'
+        ? `will retry ${update.received} record(s) (attempt ${update.attempts}/${MAX_ATTEMPTS})`
+        : `${update.received} record(s) kept as PARTIAL — fix the cause, then POST /api/ingest/retry`;
+      console.error(`[ingest-worker] ⚠ batch ${batch.id} [${label}] ${totals} — ${update.error} → ${next}`);
+    }
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     const attempts = batch.attempts + 1;
