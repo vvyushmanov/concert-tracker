@@ -11,6 +11,15 @@ import { BASE, OUT, launchLoggedIn, newContext, smoothScroll, sleep } from './li
 
 const CARD = 'div.cursor-pointer.relative';
 
+/** Open the nth concert card (or the last one if there are fewer); false if none. */
+async function openCard(page, n) {
+  const count = await page.locator(CARD).count();
+  if (!count) return false;
+  await page.locator(CARD).nth(Math.min(n, count - 1)).click();
+  await sleep(1800);
+  return true;
+}
+
 const flows = {
   // "What's on soon?" then "Is <artist> touring?" then open one concert.
   'desktop-1440': async (page) => {
@@ -28,13 +37,13 @@ const flows = {
       await artistSelect.selectOption({ label: options[Math.min(3, options.length - 1)] });
       await sleep(1800);
     }
-    await page.locator(CARD).first().click();
-    await sleep(2000);
-    await page.mouse.move(1100, 600);
-    await smoothScroll(page, 900);
-    await sleep(1200);
-    await page.getByLabel('Close').click();
-    await sleep(800);
+    if (await openCard(page, 0)) {
+      await page.mouse.move(1100, 600);
+      await smoothScroll(page, 900);
+      await sleep(1200);
+      await page.getByLabel('Close').click();
+      await sleep(800);
+    }
   },
   'mobile-390': async (page) => {
     await sleep(1500);
@@ -42,10 +51,10 @@ const flows = {
       await page.evaluate(() => window.scrollBy({ top: 700, behavior: 'smooth' }));
       await sleep(700);
     }
-    await page.locator(CARD).nth(12).click();
-    await sleep(1800);
-    await page.getByLabel('Close').click();
-    await sleep(800);
+    if (await openCard(page, 12)) {
+      await page.getByLabel('Close').click();
+      await sleep(800);
+    }
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
     await sleep(1500);
     await page.locator('button[title="Open menu"]').click();
@@ -53,7 +62,7 @@ const flows = {
   },
 };
 
-const { browser, statePath } = await launchLoggedIn();
+const { browser, state } = await launchLoggedIn();
 let ffmpeg = true;
 try {
   execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
@@ -63,7 +72,7 @@ try {
 
 for (const [name, flow] of Object.entries(flows)) {
   const dir = path.join(OUT, `video-${name}`);
-  const ctx = await newContext(browser, statePath, name, { recordVideo: { dir } });
+  const ctx = await newContext(browser, state, name, { recordVideo: { dir } });
   const page = await ctx.newPage();
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
   await flow(page);
@@ -73,7 +82,8 @@ for (const [name, flow] of Object.entries(flows)) {
   if (ffmpeg) {
     const mp4 = path.join(OUT, `${name}.mp4`);
     execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '26', '-movflags', '+faststart', mp4]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(webm, { force: true }); // only this run's file: UX_OUT may be reused
+    try { fs.rmdirSync(dir); } catch { /* not empty: older recordings stay */ }
     console.log(mp4);
   } else {
     console.log(webm);

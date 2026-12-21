@@ -8,23 +8,24 @@
 import AxeBuilder from '@axe-core/playwright';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BASE, OUT, VIEWPORTS, launchLoggedIn, newContext, fullPageShot, sleep } from './lib.mjs';
+import { BASE, OUT, VIEWPORTS, launchLoggedIn, newContext, fullPageShot, loadLazyImages, sleep } from './lib.mjs';
 
 const route = process.argv[2] || '/';
 const names = process.env.UX_VIEWPORTS ? process.env.UX_VIEWPORTS.split(',') : Object.keys(VIEWPORTS);
+// axe runs once: on desktop-1440 when it's requested, else on the first viewport.
+const axeOn = names.includes('desktop-1440') ? 'desktop-1440' : names[0];
 
-const { browser, statePath } = await launchLoggedIn();
+const { browser, state } = await launchLoggedIn();
 const metrics = { url: `${BASE}${route}`, takenAt: new Date().toISOString(), viewports: {} };
 
 for (const name of names) {
-  const ctx = await newContext(browser, statePath, name);
+  const ctx = await newContext(browser, state, name);
   const page = await ctx.newPage();
   const t0 = Date.now();
   const resp = await page.goto(`${BASE}${route}`, { waitUntil: 'networkidle' });
   const loadMs = Date.now() - t0;
   await sleep(800);
   await page.screenshot({ path: path.join(OUT, `${name}-fold.png`) });
-  await fullPageShot(page, path.join(OUT, `${name}-full.png`));
 
   const m = await page.evaluate(() => {
     const imgs = [...document.images];
@@ -40,7 +41,11 @@ for (const name of names) {
   });
   metrics.viewports[name] = { status: resp.status(), loadMs, ...m };
 
-  if (name === 'desktop-1440' || names.length === 1) {
+  // Metrics above are for the first load; now load every lazy image for the full shot.
+  await loadLazyImages(page);
+  await fullPageShot(page, path.join(OUT, `${name}-full.png`));
+
+  if (name === axeOn) {
     const axe = await new AxeBuilder({ page }).analyze();
     const violations = axe.violations.map((v) => ({
       id: v.id,
