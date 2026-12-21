@@ -183,42 +183,56 @@ async function getPage(win, url, hooks = {}) {
 /**
  * Crawl the configured countries/pages and return the combined concerts array.
  * @param {BrowserWindow} win
- * @param {{countries:string[], maxPages:number, pageDelayMs?:number}} cfg
+ * @param {{countries:string[], maxPages:number, pageDelayMs?:number,
+ *          startPage?:number, priorTotals?:Object<string,number>}} cfg
+ *   startPage / priorTotals continue an interrupted run (see crawlCheckpoint.js):
+ *   the FIRST country starts at startPage, and priorTotals (finished countries
+ *   plus the running total of the first one) are carried into the totals line.
  * @param {{onChallenge?:Function, onProgress?:(m:string)=>void, shouldAbort?:()=>boolean,
- *          onPage?:(events:object[], meta:{cc:string,page:number})=>Promise<void>|void}} hooks
+ *          onPage?:(events:object[], meta:{cc:string,page:number,total:number})=>Promise<void>|void,
+ *          onCountryDone?:(cc:string, meta:{total:number, error:string|null})=>Promise<void>|void}} hooks
  *   onPage is awaited after each non-empty page — the agent uses it to push that
- *   page's batch to the backend before moving on (async delivery).
+ *   page's batch to the backend before moving on (async delivery); `total` is the
+ *   country's running total including this page. onCountryDone is awaited when a
+ *   country is finished (last page, empty page, or an error that ends it) — NOT
+ *   when the crawl is stopped part-way through it.
  */
 async function crawl(win, cfg, hooks = {}) {
   const countries = cfg.countries || ['fr', 'ge', 'de', 'tr'];
   const maxPages = cfg.maxPages || 3;
   const baseDelay = cfg.pageDelayMs || 2200;
+  const startPage = cfg.startPage || 1;
+  const priorTotals = cfg.priorTotals || {};
   const all = [];
-  const perCountry = {};
+  const perCountry = { ...priorTotals };
   const aborted = () => !!(hooks.shouldAbort && hooks.shouldAbort());
 
-  for (const cc of countries) {
-    if (aborted()) { if (hooks.onProgress) hooks.onProgress('crawl stopped by user'); break; }
-    let page = 1;
-    let total = 0;
+  for (let i = 0; i < countries.length; i++) {
+    const cc = countries[i];
+    if (aborted()) { if (hooks.onProgress) hooks.onProgress('crawl stopped (by the user, or the agent is quitting)'); break; }
+    let page = i === 0 ? startPage : 1;
+    let total = i === 0 ? (priorTotals[cc] || 0) : 0;
+    let error = null;
     while (page <= maxPages) {
       if (aborted()) break;
       const url = buildPageUrl(cc, page);
       if (hooks.onProgress) hooks.onProgress(`→ ${cc} p${page} …`);
       const res = await getPage(win, url, hooks);
-      if (res.error) { if (hooks.onProgress) hooks.onProgress(`  ${cc} p${page} error: ${res.error}`); break; }
+      if (res.error) { error = res.error; if (hooks.onProgress) hooks.onProgress(`  ${cc} p${page} error: ${res.error}`); break; }
       if (hooks.onProgress) hooks.onProgress(`  ${cc} p${page}: ${res.count} events`);
       if (res.count === 0) break;
       for (const e of res.events) { e._sourceCountry = cc; all.push(e); }
       total += res.count;
       // Hand this page's batch to the caller to push now, before scraping on.
-      if (hooks.onPage) await hooks.onPage(res.events, { cc, page });
+      if (hooks.onPage) await hooks.onPage(res.events, { cc, page, total });
       page += 1;
       await wait(baseDelay + Math.floor(Math.random() * 1600)); // human-paced jitter
     }
     perCountry[cc] = total;
+    if (!aborted() && hooks.onCountryDone) await hooks.onCountryDone(cc, { total, error });
   }
-  if (hooks.onProgress) hooks.onProgress(`crawl totals: ${JSON.stringify(perCountry)} → ${all.length} concerts`);
+  const sum = Object.values(perCountry).reduce((a, b) => a + b, 0);
+  if (hooks.onProgress) hooks.onProgress(`crawl totals: ${JSON.stringify(perCountry)} → ${sum} concerts`);
   return all;
 }
 

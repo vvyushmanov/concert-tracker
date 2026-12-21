@@ -41,7 +41,7 @@ function nextRunAt(now, opts = {}) {
 /**
  * Create a scheduler around a runJob() that resolves when a crawl+push is done.
  * @param {{runsPerDay?:number, anchorHour?:number, jitterMinutes?:number,
- *          runJob:()=>Promise<any>, log?:(m:string)=>void, randomFn?:()=>number}} cfg
+ *          runJob:(opts?:object)=>Promise<any>, log?:(m:string)=>void, randomFn?:()=>number}} cfg
  */
 function createScheduler(cfg) {
   const { runJob } = cfg;
@@ -78,11 +78,14 @@ function createScheduler(cfg) {
     scheduleNext();
   }
 
-  async function run() {
+  // `opts` reaches runJob as is: a scheduled tick passes nothing (a fresh
+  // crawl), runNow({ resume }) continues an interrupted one. Either way it goes
+  // through the same `running` guard, so the two can never overlap.
+  async function run(opts) {
     running = true;
     notify(); // crawl started
     try {
-      lastResult = await runJob();
+      lastResult = await runJob(opts);
       return lastResult;
     } catch (e) {
       log('crawl job failed: ' + (e && e.message ? e.message : String(e)));
@@ -97,9 +100,9 @@ function createScheduler(cfg) {
     start() { scheduleNext(); },
     stop() { if (timer) clearTimeout(timer); timer = null; },
     /** Manual trigger; ignored (returns last result) if a crawl is in flight. */
-    async runNow() {
+    async runNow(opts) {
       if (running) { log('runNow ignored — a crawl is already running'); return lastResult; }
-      return run();
+      return run(opts);
     },
     isRunning() { return running; },
     get lastResult() { return lastResult; },

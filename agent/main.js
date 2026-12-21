@@ -33,6 +33,7 @@ const ingest = require('./ingestClient');
 const { createScheduler } = require('./scheduler');
 const bus = require('./interference');
 const sessionCookies = require('./sessionCookies');
+const checkpoint = require('./crawlCheckpoint');
 const {
   isLoginUrl, isLimitUrl, loginUrlFor, isSignedInLanding,
   buildLoginPageProbeScript, buildLoginAutofillScript,
@@ -434,7 +435,9 @@ function requestQuit() {
       cancelId: 0,
       title: 'Crawl in progress',
       message: 'A crawl is currently running.',
-      detail: 'Concerts already pushed to the backend are saved. Quitting now stops the rest of this crawl.',
+      detail: 'Concerts already pushed to the backend are saved. The rest of this crawl continues '
+        + 'from where it stopped when the agent starts again (within 6 h). To drop it instead, '
+        + 'use "Stop this crawl" first.',
     });
     if (choice === 0) return; // user chose to keep it running
   }
@@ -455,36 +458,95 @@ function buildStatus() {
   };
 }
 
+// ── crawl checkpoint (see crawlCheckpoint.js) ──────────────────────────────
+// The checkpoint is rewritten each time the crawl moves forward, so a restart
+// (rollout, crash, reboot, quit) can carry on from there. Two moments must not
+// touch it: after the user picked "Stop this crawl" (it's cleared then, and the
+// rest of that crawl must not bring it back), and once the app is quitting (the
+// windows are being torn down; the crawl loop may still race through its
+// remaining countries with "window closed" errors, and must not record them as
+// finished or delete the checkpoint the next start needs).
+function checkpointDir() { return app.getPath('userData'); }
+function checkpointFrozen() { return isQuitting || crawlAborted; }
+function saveCheckpoint(cp) {
+  if (checkpointFrozen()) return;
+  try { checkpoint.write(checkpointDir(), cp); }
+  catch (e) { console.warn('[agent] could not write the crawl checkpoint:', e && e.message); }
+}
+function clearCheckpoint() { checkpoint.clear(checkpointDir()); }
+
+// On start: is there an interrupted crawl to finish? Returns the resume plan, or
+// null (after deleting an unusable checkpoint and saying why).
+function findResumableCrawl() {
+  const { cp, reason } = checkpoint.read(checkpointDir());
+  if (!cp) {
+    if (reason === 'unreadable') {
+      bus.emit('progress', 'crawl checkpoint unreadable — dropped it');
+      clearCheckpoint();
+    }
+    return null;
+  }
+  const plan = checkpoint.planResume(cp, { countries: cfg.countries, maxPages: cfg.maxPages }, Date.now());
+  for (const c of plan.changes) bus.emit('progress', `settings changed since the crawl started — ${c}`);
+  if (!plan.resume) {
+    bus.emit('progress', `not resuming: ${plan.reason}`);
+    clearCheckpoint();
+    return null;
+  }
+  return plan.resume;
+}
+
 // ── one crawl + push cycle ──────────────────────────────────────────────────
-async function runScrapeAndPush() {
+// opts.resume (from findResumableCrawl) continues an interrupted crawl: same
+// runId, so every batchId is the same as in the first attempt and re-pushing a
+// page the backend already has is a no-op.
+async function runScrapeAndPush(opts = {}) {
+  const resume = opts.resume || null;
   lastError = null;
   crawlAborted = false;
   updateTray();
   // Nothing ticked in Settings → nothing to crawl. Bail with a clear message
   // instead of opening the scraper window for an empty loop.
-  if (!cfg.countries || cfg.countries.length === 0) {
+  if (!resume && (!cfg.countries || cfg.countries.length === 0)) {
     bus.emit('progress', 'no active countries — tick at least one in Settings → Crawl');
     const empty = { received: 0, scraped: 0, batches: 0, pushErrors: 0 };
     bus.emit('done', empty);
     return empty;
   }
   const win = ensureScrapeWindow();
-  bus.emit('progress', `crawl start: ${cfg.countries.join(',')} (≤${cfg.maxPages} pages each)`);
 
   // runId namespaces this crawl's batch ids so a re-run re-enqueues fresh batches
   // (page batchIds are idempotent WITHIN a run, so a retried push never dupes).
-  const runId = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-  let queued = 0;      // concerts the backend accepted
-  let batches = 0;     // pages successfully enqueued
-  let pushErrors = 0;  // pages that failed to enqueue (after retries)
+  const runId = resume ? resume.runId : `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  const countries = resume ? resume.countries : cfg.countries;
+  const maxPages = resume ? resume.maxPages : cfg.maxPages;
+  // Counters carry over a resume, so the final summary covers the whole run.
+  let queued = resume ? resume.counters.queued : 0;         // concerts the backend accepted
+  let batches = resume ? resume.counters.batches : 0;       // pages successfully enqueued
+  let pushErrors = resume ? resume.counters.pushErrors : 0; // pages that failed to enqueue (after retries)
 
-  const concerts = await scraper.crawl(win, cfg, {
+  let cp = resume ? resume.checkpoint
+    : checkpoint.create({ runId, countries, maxPages, now: Date.now() });
+  saveCheckpoint(cp); // before the first page: a kill on p1 resumes too
+  if (resume) {
+    bus.emit('progress', `resuming crawl ${runId} from ${resume.from.cc} p${resume.from.page}`
+      + ` (left: ${countries.join(',')}; ≤${maxPages} pages each)`);
+  } else {
+    bus.emit('progress', `crawl start: ${countries.join(',')} (≤${maxPages} pages each)`);
+  }
+
+  const concerts = await scraper.crawl(win, {
+    ...cfg, countries, maxPages,
+    startPage: resume ? resume.startPage : 1,
+    priorTotals: resume ? resume.priorTotals : {},
+  }, {
     onChallenge: () => bus.emit('challenge'),
     onProgress: (m) => bus.emit('progress', m),
     // Pause the crawl and wait for the user to act in the scraper window.
     waitForContinue: (reason) => resumeIfSignedIn(win) || requestContinue(reason),
-    // True once the user picks "Stop this crawl" — bails the whole crawl.
-    shouldAbort: () => crawlAborted,
+    // True once the user picks "Stop this crawl" — bails the whole crawl. Also
+    // true once the app is quitting: don't start pages in a dying window.
+    shouldAbort: () => crawlAborted || isQuitting,
     // Async delivery: push each scraped page to the backend queue, then scrape on.
     onPage: async (events, meta) => {
       if (!events.length) return;
@@ -496,12 +558,26 @@ async function runScrapeAndPush() {
         queued += events.length;
         batches += 1;
         bus.emit('progress', `  ↑ queued ${meta.cc} p${meta.page}: ${events.length} (${(res && res.status) || 'accepted'})`);
+        // The backend has this page: the next start continues after it.
+        cp = checkpoint.pageAccepted(cp, {
+          cc: meta.cc, page: meta.page, total: meta.total,
+          counters: { queued, batches, pushErrors }, now: Date.now(),
+        });
+        saveCheckpoint(cp);
       } catch (err) {
         pushErrors += 1;
         bus.emit('progress', `  ⚠ push ${meta.cc} p${meta.page} failed: ${err.message}`);
       }
     },
+    onCountryDone: (cc, { total }) => {
+      cp = checkpoint.countryDone(cp, { cc, total, now: Date.now() });
+      saveCheckpoint(cp);
+    },
   });
+
+  // Finished, or stopped by the user: either way there is nothing to resume.
+  // Only a quit keeps the checkpoint (the next start continues the crawl).
+  if (!isQuitting) clearCheckpoint();
 
   // Local debug dump of everything scraped this run.
   try {
@@ -622,6 +698,7 @@ app.whenReady().then(() => {
   ipcMain.handle('agent:stop', () => {
     if (!scheduler || !scheduler.isRunning()) return { ok: false, error: 'no crawl running' };
     crawlAborted = true;
+    clearCheckpoint(); // a manual stop means "don't continue this crawl", even after a restart
     const wasPaused = resolveContinue('stop');
     bus.emit('progress', wasPaused
       ? 'stop requested — halting the paused crawl'
@@ -634,16 +711,25 @@ app.whenReady().then(() => {
   // Runtime flags (always honored, independent of saved config):
   //   CM_RUN_ONCE  → crawl once then quit (headless test)
   //   CM_AUTOSTART=0 → open the dashboard WITHOUT a launch crawl (dev)
+  //
+  // An interrupted crawl (see crawlCheckpoint.js) is resumed on every start,
+  // whatever autoStartOnLaunch says: it was already running, and the user
+  // didn't stop it. It takes the place of the launch crawl. It starts after the
+  // site session is restored (or the first page meets the check again), and
+  // through scheduler.runNow(), the same no-overlap guard as scheduled runs.
   const launchCrawl = !!process.env.CM_RUN_ONCE ||
     (cfg.autoStartOnLaunch && process.env.CM_AUTOSTART !== '0');
-  if (launchCrawl) {
-    setTimeout(() => {
-      siteSessionRestored
-        .then(() => scheduler.runNow())
-        .catch((e) => bus.emit('error', e))
-        .finally(() => { if (process.env.CM_RUN_ONCE) { isQuitting = true; console.log('[agent] CM_RUN_ONCE — quitting'); app.quit(); } });
-    }, 3000);
-  }
+  setTimeout(() => {
+    siteSessionRestored
+      .then(() => {
+        const resume = findResumableCrawl();
+        if (resume) return scheduler.runNow({ resume });
+        if (launchCrawl) return scheduler.runNow();
+        return null;
+      })
+      .catch((e) => bus.emit('error', e))
+      .finally(() => { if (process.env.CM_RUN_ONCE) { isQuitting = true; console.log('[agent] CM_RUN_ONCE — quitting'); app.quit(); } });
+  }, 3000);
 
   // Scheduled cadence runs only when enabled (runsPerDay > 0) and not headless.
   if (!process.env.CM_RUN_ONCE && cfg.runsPerDay > 0) scheduler.start();
