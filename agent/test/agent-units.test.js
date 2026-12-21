@@ -92,7 +92,13 @@ function check(cond, msg) {
 
   console.log('\n— loginAutofill.isLoginUrl / isLimitUrl —');
   check(isLoginUrl('https://en.concerts-metal.com/login.html'), 'matches the en sign-in page');
-  check(isLoginUrl('https://www.concerts-metal.com/login.html'), 'matches any host');
+  check(isLoginUrl('https://www.concerts-metal.com/login.html'), 'matches the www host');
+  check(isLoginUrl('https://concerts-metal.com/login.html'), 'matches the bare domain');
+  check(!isLoginUrl('https://evil.example/login.html'), 'rejects another site with the same path');
+  check(!isLoginUrl('https://concerts-metal.com.evil.example/login.html'), 'rejects a look-alike host');
+  check(!isLoginUrl('https://notconcerts-metal.com/login.html'), 'rejects a host that only ends with the name');
+  check(!isLoginUrl('http://en.concerts-metal.com/login.html'), 'rejects plain http');
+  check(!isLimitUrl('https://evil.example/limit.html'), 'isLimitUrl rejects another site');
   check(!isLoginUrl('https://en.concerts-metal.com/next_fr_p1.html'), 'rejects a listing page');
   check(!isLoginUrl('https://en.concerts-metal.com/login.html.foo'), 'rejects a non-login path that contains login.html');
   check(!isLoginUrl('not a url'), 'rejects a non-URL string');
@@ -103,6 +109,7 @@ function check(cond, msg) {
   check(loginUrlFor('https://en.concerts-metal.com/limit.html') === 'https://en.concerts-metal.com/login.html', 'en limit → en login');
   check(loginUrlFor('https://www.concerts-metal.com/limit.html') === 'https://www.concerts-metal.com/login.html', 'www limit → www login (same host)');
   check(loginUrlFor('garbage') === 'https://en.concerts-metal.com/login.html', 'falls back to en host on a bad URL');
+  check(loginUrlFor('https://evil.example/limit.html') === 'https://en.concerts-metal.com/login.html', 'never builds a sign-in URL on another site');
 
   console.log('\n— loginAutofill.isLoggedInProfileUrl —');
   check(isLoggedInProfileUrl('https://en.concerts-metal.com/u25849__Headbanger', 'u25849__Headbanger'), 'exact slug marker matches');
@@ -169,13 +176,32 @@ function check(cond, msg) {
     (() => { try { new vm.Script(buildLoginAutofillScript('u@e.com', 'pw', true)); return true; } catch { return false; } })(),
     'submit-mode script is also syntactically valid JS'
   );
-  // The no-creds branch returns before touching the DOM, so it runs in a bare sandbox.
+  // The page checks and the no-creds branch return before touching the DOM, so
+  // they run in a sandbox with only window.location.
+  const at = (href) => ({ window: { location: new URL(href) } });
+  const SIGNIN = 'https://en.concerts-metal.com/login.html';
   check(
-    vm.runInNewContext(buildLoginAutofillScript('', '')) === 'no-creds',
+    vm.runInNewContext(buildLoginAutofillScript('u@e.com', 'pw', true), at('https://evil.example/login.html')) === 'wrong-page',
+    'refuses to fill when the page has moved to another site'
+  );
+  check(
+    vm.runInNewContext(buildLoginAutofillScript('u@e.com', 'pw', true), at('https://concerts-metal.com.evil.example/login.html')) === 'wrong-page',
+    'refuses a look-alike host'
+  );
+  check(
+    vm.runInNewContext(buildLoginAutofillScript('u@e.com', 'pw', true), at('http://en.concerts-metal.com/login.html')) === 'wrong-page',
+    'refuses plain http'
+  );
+  check(
+    vm.runInNewContext(buildLoginAutofillScript('u@e.com', 'pw', true), at('https://en.concerts-metal.com/next_fr_p2.html')) === 'wrong-page',
+    'refuses a site page that is not the sign-in page'
+  );
+  check(
+    vm.runInNewContext(buildLoginAutofillScript('', ''), at(SIGNIN)) === 'no-creds',
     'returns "no-creds" when both fields are empty'
   );
   check(
-    vm.runInNewContext(buildLoginAutofillScript('', '', true)) === 'no-creds',
+    vm.runInNewContext(buildLoginAutofillScript('', '', true), at(SIGNIN)) === 'no-creds',
     'returns "no-creds" with submit=true and empty creds'
   );
 

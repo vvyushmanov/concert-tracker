@@ -213,7 +213,10 @@ async function addCountryViaPython(input: string, active: boolean): Promise<{
     const process = spawn('python', [
       '/app/scripts/add_country.py',
       input,
-      active ? 'true' : 'false'
+      active ? 'true' : 'false',
+      // A user adding a country to their own list must not change its global
+      // active flag: `active` applies only if this call creates the country.
+      '--create-only'
     ]);
     
     let output = '';
