@@ -196,6 +196,9 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
             ))}
           </div>
 
+          {/* Wide screens: search and When on the first line, the rest on the second (as in the prototype). */}
+          <div aria-hidden="true" className="hidden md:block basis-full h-0" />
+
           {countries.length > 1 && (
             <div role="group" aria-label="Countries" className="flex flex-wrap items-center gap-1.5">
               <span className={groupLabel} aria-hidden="true">Countries</span>

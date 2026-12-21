@@ -47,10 +47,10 @@ export default async function Home() {
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <div className="px-4 sm:px-8 pb-8">
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5 pt-6 pb-3.5">
-          <h1 className="text-4xl font-bold tracking-tight">Concerts</h1>
-          <p className="text-gray-600 dark:text-gray-400">
+      <div className="max-w-[1240px] mx-auto px-4 sm:px-8 pb-8">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pt-4 sm:pt-6 pb-2.5 sm:pb-3.5">
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Concerts</h1>
+          <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400">
             {plural(stats.total, 'upcoming show', 'upcoming shows')} · {plural(stats.tours, 'tour or festival', 'tours and festivals')} ·{' '}
             {stats.artists} of your artists · {plural(stats.countries, 'country', 'countries')}
           </p>
