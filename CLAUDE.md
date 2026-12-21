@@ -194,6 +194,14 @@ ConcertAlias
 ├── oldId (PK, id of a duplicate merged away), concertId (FK)
 └── old links (/?concert=<oldId>, /concerts/<oldId>) resolve to the survivor
 
+ProviderCooldown (#64)
+├── provider (PK: musicbrainz | fanart | nominatim), nextAttemptAt, reason
+└── written by ProviderGuard after repeated failures; every job skips the
+    provider until nextAttemptAt. A provider lookup is FOUND / NOT_FOUND /
+    RETRYABLE / CONFIG_ERROR (services/provider_result.py): only NOT_FOUND
+    may be cached (mbidCheckedAt, imageCheckedAt, coordsCheckedAt); a failure
+    stores nothing and the job exits 2 (EXIT_PARTIAL)
+
 UserConcert
 ├── userId (FK)
 ├── concertId (FK)
