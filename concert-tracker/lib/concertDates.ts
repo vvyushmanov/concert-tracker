@@ -1,0 +1,69 @@
+/**
+ * Concert dates are calendar days, not instants.
+ *
+ * The sources give a day without a start time, so `Concert.dateStart` and
+ * `Concert.dateEnd` hold that day as midnight UTC (unix seconds). The day is the
+ * local day at the venue; the timestamp is only its encoding. Never format it
+ * in the viewer's time zone (a viewer west of UTC would see the day before),
+ * and never compare it with "now" (the concert would vanish at 00:00 UTC on its
+ * own day). Use the helpers below instead.
+ *
+ * Pure functions, safe on the server and in the browser.
+ */
+
+export const DAY_SECONDS = 86400;
+
+/** Midnight UTC of the UTC day that contains `unixSeconds`. */
+export function utcDayStart(unixSeconds: number): number {
+  return Math.floor(unixSeconds / DAY_SECONDS) * DAY_SECONDS;
+}
+
+/**
+ * The viewer's "today" in the same encoding as concert days: their local
+ * calendar date, as midnight UTC. Pass `now` for tests.
+ */
+export function viewerToday(now: Date = new Date()): number {
+  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 1000;
+}
+
+/**
+ * The earliest "today" any viewer on Earth can have right now (UTC−12 is at most
+ * one calendar day behind UTC). The server can't know the viewer's time zone, so
+ * it keeps everything from this day on and the browser trims with viewerToday().
+ */
+export function earliestToday(nowSeconds: number = Math.floor(Date.now() / 1000)): number {
+  return utcDayStart(nowSeconds) - DAY_SECONDS;
+}
+
+/** A concert's last day; falls back to its first day when dateEnd is missing or before it. */
+export function lastDay(concert: { dateStart: number; dateEnd?: number | null }): number {
+  const end = concert.dateEnd ?? concert.dateStart;
+  return end >= concert.dateStart ? end : concert.dateStart;
+}
+
+/** Upcoming means the concert's last day is today or later (for the given today). */
+export function isUpcoming(
+  concert: { dateStart: number; dateEnd?: number | null },
+  today: number
+): boolean {
+  return lastDay(concert) >= today;
+}
+
+/**
+ * A Date in the viewer's local zone that shows the concert's calendar day, for
+ * date-fns `format()` and `toLocaleDateString()`. Only use it for display.
+ */
+export function concertDay(unixSeconds: number): Date {
+  const d = new Date(unixSeconds * 1000);
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/** `yyyy-MM-dd` of the concert's calendar day (for grouping by day). */
+export function concertDayKey(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toISOString().slice(0, 10);
+}
+
+/** True when the concert starts and ends on the same calendar day. */
+export function isSingleDay(concert: { dateStart: number; dateEnd?: number | null }): boolean {
+  return utcDayStart(lastDay(concert)) === utcDayStart(concert.dateStart);
+}
