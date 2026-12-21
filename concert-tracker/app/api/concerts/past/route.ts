@@ -20,7 +20,8 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const before = Number(searchParams.get('before'));
+  const beforeRaw = searchParams.get('before')?.trim();
+  const before = beforeRaw ? Number(beforeRaw) : NaN;
   const offset = Number(searchParams.get('offset') ?? '0');
   const limit = Number(searchParams.get('limit') ?? '50');
   if (!Number.isInteger(before) || before % DAY_SECONDS !== 0) {

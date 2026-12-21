@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import Image from 'next/image';
 import ConcertDetailSidebar, { type ConcertUserState } from './components/ConcertDetailSidebar';
-import { concertDay, isSingleDay, isUpcoming, viewerToday } from '@/lib/concertDates';
-import { matchesSearch, sortConcerts, type SortKey } from '@/lib/concertList';
+import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
+import { followedArtistOptions, matchesSearch, sortConcerts, type SortKey } from '@/lib/concertList';
+import { useViewerToday } from '@/lib/useViewerToday';
 
 type Concert = {
   id: number;
@@ -59,8 +60,6 @@ type Concert = {
 
 type ConcertGridProps = {
   initialConcerts: Concert[];
-  artists: { id: number; name: string }[];
-  countries: string[];
   /** Today as the server sees it (midnight UTC); the browser replaces it with the viewer's own day. */
   serverToday: number;
 };
@@ -78,7 +77,7 @@ const selectClass =
   'w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700';
 const labelClass = 'block text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase mb-1.5';
 
-export default function ConcertGrid({ initialConcerts, artists, countries, serverToday }: ConcertGridProps) {
+export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGridProps) {
   const [concerts, setConcerts] = useState<Concert[]>(initialConcerts);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedArtist, setSelectedArtist] = useState<number | null>(null);
@@ -88,7 +87,7 @@ export default function ConcertGrid({ initialConcerts, artists, countries, serve
   const [sortBy, setSortBy] = useState<SortKey>('date');
   const [selectedConcertId, setSelectedConcertId] = useState<number | null>(null);
   const [isFilterCollapsed, setIsFilterCollapsed] = useState(false);
-  const [today, setToday] = useState(serverToday);
+  const today = useViewerToday(serverToday);
 
   // Past concerts are loaded on demand, a page at a time.
   const [pastConcerts, setPastConcerts] = useState<Concert[]>([]);
@@ -103,11 +102,6 @@ export default function ConcertGrid({ initialConcerts, artists, countries, serve
   useEffect(() => {
     setConcerts(initialConcerts);
   }, [initialConcerts]);
-
-  // The viewer's own calendar day (the server only knows UTC).
-  useEffect(() => {
-    setToday(viewerToday());
-  }, []);
 
   const loadPast = useCallback(
     async (offset: number) => {
@@ -138,6 +132,14 @@ export default function ConcertGrid({ initialConcerts, artists, countries, serve
   useEffect(() => {
     if (showPastEvents && pastLoadedFor.current !== today) loadPast(0);
   }, [showPastEvents, today, loadPast]);
+
+  // Filter options from every loaded concert, past pages included.
+  const artists = useMemo(() => followedArtistOptions([...concerts, ...pastConcerts]), [concerts, pastConcerts]);
+  const countries = useMemo(
+    () =>
+      Array.from(new Set([...concerts, ...pastConcerts].map((c) => c.countryObj?.name).filter(Boolean) as string[])).sort(),
+    [concerts, pastConcerts]
+  );
 
   const applyFilters = useCallback(
     (list: Concert[]) =>

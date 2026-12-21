@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { serverToday } from '@/lib/concertDates';
 import ArtistsList from './ArtistsList';
 import ArtistManager from './ArtistManager';
 
@@ -29,7 +30,7 @@ export default async function ArtistsPage() {
 
   // Personalized read: relevant (upcoming) concerts for this user, then group by
   // the user's FOLLOWED artists that appear on them (see lib/concerts.ts).
-  const { concerts, followedArtistIds } = await getRelevantConcerts(userId);
+  const { concerts, followedArtistIds } = await getRelevantConcerts(userId, { upcomingFrom: serverToday() });
   const followedSet = new Set(followedArtistIds);
 
   const artistMap = new Map<number, { artist: any; concerts: any[] }>();

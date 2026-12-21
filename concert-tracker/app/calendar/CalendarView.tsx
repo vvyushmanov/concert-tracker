@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOfWeek, endOfWeek, addMonths, subMonths, isToday, isBefore, startOfDay } from 'date-fns';
-import { concertDay, concertDayKey, isUpcoming, viewerToday } from '@/lib/concertDates';
+import { concertDay, concertDayKey, isUpcoming } from '@/lib/concertDates';
+import { useViewerToday } from '@/lib/useViewerToday';
 import Link from 'next/link';
 
 type Concert = {
@@ -48,9 +49,11 @@ type CalendarViewProps = {
   artists: { id: number; name: string }[];
   countries: string[];
   cities: { city: string; country: string }[];
+  /** Today as the server sees it; the browser switches to the viewer's own day. */
+  serverToday: number;
 };
 
-export default function CalendarView({ initialConcerts, artists, countries, cities }: CalendarViewProps) {
+export default function CalendarView({ initialConcerts, artists, countries, cities, serverToday }: CalendarViewProps) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedArtist, setSelectedArtist] = useState<number | null>(null);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
@@ -59,7 +62,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
   const [showInterestedOnly, setShowInterestedOnly] = useState(false);
   const [showPastEvents, setShowPastEvents] = useState(false);
 
-  const today = viewerToday();
+  const today = useViewerToday(serverToday);
 
   // Filter cities based on selected country
   const availableCities = selectedCountry

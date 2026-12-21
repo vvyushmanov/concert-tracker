@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import CountryConcerts from './CountryConcerts';
@@ -68,7 +69,7 @@ export default async function CountryDetailPage({ params }: { params: Promise<{ 
         </div>
 
         {/* Concerts */}
-        <CountryConcerts concerts={transformedConcerts} />
+        <CountryConcerts concerts={transformedConcerts} serverToday={serverToday()} />
       </div>
     </div>
   );

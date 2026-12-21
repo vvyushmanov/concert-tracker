@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { serverToday } from '@/lib/concertDates';
 import CalendarView from './CalendarView';
 
 export const dynamic = 'force-dynamic';
@@ -83,6 +84,7 @@ export default async function CalendarPage() {
             artists={uniqueArtists}
             countries={uniqueCountryNames}
             cities={cities}
+            serverToday={serverToday()}
           />
         )}
       </div>

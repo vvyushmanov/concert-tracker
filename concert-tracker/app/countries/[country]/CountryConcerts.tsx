@@ -2,7 +2,8 @@
 
 import { useState, useMemo } from 'react';
 import { format } from 'date-fns';
-import { concertDay, isSingleDay, isUpcoming, viewerToday } from '@/lib/concertDates';
+import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
+import { useViewerToday } from '@/lib/useViewerToday';
 import Link from 'next/link';
 import Image from 'next/image';
 
@@ -44,9 +45,11 @@ type Concert = {
 
 type CountryConcertsProps = {
   concerts: Concert[];
+  /** Today as the server sees it; the browser switches to the viewer's own day. */
+  serverToday: number;
 };
 
-export default function CountryConcerts({ concerts }: CountryConcertsProps) {
+export default function CountryConcerts({ concerts, serverToday }: CountryConcertsProps) {
   const [showPastEvents, setShowPastEvents] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedArtist, setSelectedArtist] = useState<number | null>(null);
@@ -54,7 +57,7 @@ export default function CountryConcerts({ concerts }: CountryConcertsProps) {
   const [showInterestedOnly, setShowInterestedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'date' | 'artist' | 'playcount' | 'recent' | 'multiartist'>('date');
   
-  const today = viewerToday();
+  const today = useViewerToday(serverToday);
   
   // Get unique artists and cities for filters
   const artists = useMemo(() => {

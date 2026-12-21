@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { format } from 'date-fns';
-import { concertDay, isSingleDay, isUpcoming, viewerToday } from '@/lib/concertDates';
+import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
+import { useViewerToday } from '@/lib/useViewerToday';
 import Link from 'next/link';
 import Image from 'next/image';
 
@@ -37,12 +38,14 @@ type Concert = {
 
 type ArtistConcertsProps = {
   concerts: Concert[];
+  /** Today as the server sees it; the browser switches to the viewer's own day. */
+  serverToday: number;
 };
 
-export default function ArtistConcerts({ concerts }: ArtistConcertsProps) {
+export default function ArtistConcerts({ concerts, serverToday }: ArtistConcertsProps) {
   const [showPastEvents, setShowPastEvents] = useState(false);
   
-  const today = viewerToday();
+  const today = useViewerToday(serverToday);
   
   // Split concerts into upcoming and past
   const upcomingConcerts = concerts.filter(c => isUpcoming(c, today));

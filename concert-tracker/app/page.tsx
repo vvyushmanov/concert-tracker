@@ -3,7 +3,7 @@ import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import ConcertGrid from './ConcertGrid';
 import { followedArtistOptions } from '@/lib/concertList';
-import { utcDayStart } from '@/lib/concertDates';
+import { isUpcoming, serverToday } from '@/lib/concertDates';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,20 +31,14 @@ export default async function Home() {
   // Personalized read: global concerts filtered by the user's followed artists
   // and active countries (see lib/concerts.ts). Reflects preference changes
   // instantly — no re-scan required.
-  const { concerts: concertsWithUserData } = await getRelevantConcerts(userId);
+  const { concerts: concertsWithUserData, followedArtistIds } = await getRelevantConcerts(userId);
+  const today = serverToday();
 
-  // Every followed artist that plays one of the concerts, headliner or not
-  // (for the Artist filter).
-  const followedArtists = followedArtistOptions(concertsWithUserData);
-
-  // Get unique countries from user's concerts for filters
-  const uniqueCountryNames = Array.from(
-    new Set(concertsWithUserData.map((c) => c.countryObj?.name).filter(Boolean))
-  ) as string[];
-
+  // Counts by the server's day: the list itself trims to the viewer's day.
+  const upcoming = concertsWithUserData.filter((c) => isUpcoming(c, today));
   const stats = {
-    total: concertsWithUserData.length,
-    artists: followedArtists.length,
+    total: upcoming.length,
+    artists: followedArtistOptions(upcoming).length,
   };
 
   return (
@@ -57,7 +51,7 @@ export default async function Home() {
           </p>
         </div>
 
-        {concertsWithUserData.length === 0 ? (
+        {followedArtistIds.length === 0 ? (
           <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">
             <h2 className="text-2xl font-semibold mb-4">No matching concerts yet</h2>
             <p className="text-gray-600 dark:text-gray-400 mb-6">
@@ -73,9 +67,7 @@ export default async function Home() {
         ) : (
           <ConcertGrid
             initialConcerts={concertsWithUserData}
-            artists={followedArtists}
-            countries={uniqueCountryNames.sort()}
-            serverToday={utcDayStart(Math.floor(Date.now() / 1000))}
+            serverToday={today}
           />
         )}
       </div>

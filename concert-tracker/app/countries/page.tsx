@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,7 @@ export default async function CountriesPage() {
 
   // Personalized read: global concerts filtered by the user's followed artists
   // and active countries (see lib/concerts.ts).
-  const { concerts } = await getRelevantConcerts(userId);
+  const { concerts } = await getRelevantConcerts(userId, { upcomingFrom: serverToday() });
 
   // Group concerts by country
   type CountryAgg = { count: number; cities: Set<string>; artists: Set<string> };

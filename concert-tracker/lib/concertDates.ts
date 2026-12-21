@@ -67,3 +67,12 @@ export function concertDayKey(unixSeconds: number): string {
 export function isSingleDay(concert: { dateStart: number; dateEnd?: number | null }): boolean {
   return utcDayStart(lastDay(concert)) === utcDayStart(concert.dateStart);
 }
+
+/**
+ * Today as the server sees it: the current UTC day. For counts computed on the
+ * server (no browser to trim the earliestToday() buffer) and as the first
+ * render's day of client lists, so server and browser render the same markup.
+ */
+export function serverToday(nowSeconds: number = Math.floor(Date.now() / 1000)): number {
+  return utcDayStart(nowSeconds);
+}

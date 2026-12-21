@@ -38,6 +38,12 @@ export interface RelevantConcertsOptions {
    * viewer can have (see lib/concertDates.ts); the browser trims the rest.
    */
   upcomingOnly?: boolean;
+  /**
+   * The first day that counts as upcoming. Default earliestToday(): a buffer of
+   * one day for lists the browser trims to the viewer's day. Counts computed
+   * on the server pass serverToday() instead.
+   */
+  upcomingFrom?: number;
   /** Past concerts: the last day is before this day (unix seconds, midnight UTC). Newest first. */
   endedBefore?: number;
   /** Paging, for the past-concerts list. */
@@ -180,7 +186,7 @@ export async function getRelevantConcerts(
     where.dateEnd = { lt: opts.endedBefore };
     where.dateStart = { lt: opts.endedBefore };
   } else if (upcomingOnly) {
-    const today = earliestToday();
+    const today = opts.upcomingFrom ?? earliestToday();
     where.OR = [{ dateEnd: { gte: today } }, { dateStart: { gte: today } }];
   }
   if (countryIds.length > 0) where.countryId = { in: countryIds };

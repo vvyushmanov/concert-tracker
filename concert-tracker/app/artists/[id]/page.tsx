@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
@@ -148,7 +149,7 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
         </div>
 
         {/* Concerts */}
-        <ArtistConcerts concerts={concerts} />
+        <ArtistConcerts concerts={concerts} serverToday={serverToday()} />
       </div>
     </div>
   );

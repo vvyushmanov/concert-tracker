@@ -327,7 +327,7 @@ export default function MapClient() {
                         }
                       }}
                       min={unixToDateString(filters.startDate)}
-                      max={unixToDateString(Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60))} // 1 year from now
+                      max={unixToDateString(viewerToday() + 365 * DAY_SECONDS - 1)} // 1 year from today
                       className="w-full px-2 py-1 text-sm rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100"
                     />
                   </div>
@@ -458,10 +458,10 @@ export default function MapClient() {
             {(filters.friendIds.length > 0 || filters.interestedOnly || filters.sharedOnly) && (
               <button
                 onClick={() => {
-                  const now = Math.floor(Date.now() / 1000);
+                  const today = viewerToday();
                   setFilters({
-                    startDate: now,
-                    endDate: now + (90 * 24 * 60 * 60),
+                    startDate: today,
+                    endDate: today + 90 * DAY_SECONDS - 1,
                     friendIds: [],
                     artistIds: [],
                     countryIds: [],
@@ -536,8 +536,8 @@ export default function MapClient() {
                 <TimelineSlider
                   startDate={filters.startDate}
                   endDate={filters.endDate}
-                  minDate={Math.floor(Date.now() / 1000)}
-                  maxDate={Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60)} // 1 year
+                  minDate={viewerToday()}
+                  maxDate={viewerToday() + 365 * DAY_SECONDS - 1} // 1 year
                   onChange={(start, end) => {
                     setFilters({ ...filters, startDate: start, endDate: end });
                     setSelectedPreset('Custom');

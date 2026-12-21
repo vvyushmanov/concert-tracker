@@ -82,8 +82,23 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated }: 
   const [showImageModal, setShowImageModal] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const imageButtonRef = useRef<HTMLButtonElement>(null);
+  const closeImageButtonRef = useRef<HTMLButtonElement>(null);
   const showImageModalRef = useRef(false);
   showImageModalRef.current = showImageModal;
+  // The concert on screen now: a save that finishes after the user moved on
+  // must not touch the panel (it still updates the list).
+  const activeIdRef = useRef(concertId);
+  activeIdRef.current = concertId;
+
+  const closeImage = () => {
+    setShowImageModal(false);
+    requestAnimationFrame(() => imageButtonRef.current?.focus());
+  };
+
+  // Focus the poster's close button when it opens.
+  useEffect(() => {
+    if (showImageModal) closeImageButtonRef.current?.focus();
+  }, [showImageModal]);
 
   useEffect(() => {
     // Reset on every change, so a previous concert never shows under a new id.
@@ -91,6 +106,7 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated }: 
     setIsEditing(false);
     setSaveError(null);
     setLoadError(null);
+    setIsSaving(false);
     setShowImageModal(false);
     if (!concertId) return;
 
@@ -128,8 +144,7 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated }: 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (showImageModalRef.current) {
-        setShowImageModal(false);
-        imageButtonRef.current?.focus();
+        closeImage();
       } else {
         onClose();
       }
@@ -138,33 +153,38 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated }: 
     return () => document.removeEventListener('keydown', onKey);
   }, [concertId, onClose]);
 
-  /** PATCH the user's state; on success, update the panel and tell the list. */
+  /**
+   * PATCH the user's state; on success, tell the list and, if this concert is
+   * still on screen, update the panel. Returns true when the panel was updated.
+   */
   const patch = async (body: Partial<Pick<ConcertUserState, 'interested' | 'notes' | 'isPrivate'>>) => {
     if (!concert) return false;
+    const id = concert.id;
     setIsSaving(true);
     setSaveError(null);
     try {
-      const response = await fetch(`/api/concerts/${concert.id}`, {
+      const response = await fetch(`/api/concerts/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const updated = await response.json();
-      setConcert(updated);
       onUpdated?.({
         id: updated.id,
         interested: updated.interested,
         notes: updated.notes,
         isPrivate: updated.isPrivate,
       });
+      if (activeIdRef.current !== id) return false;
+      setConcert(updated);
       return true;
     } catch (err) {
       console.error('Failed to save:', err);
-      setSaveError("Couldn't save. Try again.");
+      if (activeIdRef.current === id) setSaveError("Couldn't save. Try again.");
       return false;
     } finally {
-      setIsSaving(false);
+      if (activeIdRef.current === id) setIsSaving(false);
     }
   };
 
@@ -486,10 +506,21 @@ export default function ConcertDetailSidebar({ concertId, onClose, onUpdated }: 
             bottom: 0,
             zIndex: 10000 
           }}
-          onClick={() => setShowImageModal(false)}
+          onClick={closeImage}
+          onKeyDown={(e) => {
+            // The close button is the only control: keep Tab on it.
+            if (e.key === 'Tab') {
+              e.preventDefault();
+              closeImageButtonRef.current?.focus();
+            }
+          }}
         >
           <button
-            onClick={() => setShowImageModal(false)}
+            ref={closeImageButtonRef}
+            onClick={(e) => {
+              e.stopPropagation();
+              closeImage();
+            }}
             className="absolute top-4 right-4 bg-white/10 hover:bg-white/20 text-white rounded-full p-3 transition-all duration-200 group"
             aria-label="Close image"
           >
