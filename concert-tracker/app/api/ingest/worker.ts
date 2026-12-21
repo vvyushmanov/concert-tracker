@@ -55,12 +55,14 @@ const nowSec = () => Math.floor(Date.now() / 1000);
  * normalization, artist links, writer progress — is visible in the backend logs,
  * not just the HTTP status. The INGEST_RESULT marker line is parsed, not echoed.
  */
-function runIngest(inputPath: string, label: string): Promise<Record<string, unknown>> {
+function runIngest(inputPath: string, label: string, observedAt: number): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     // --debug makes ingest_json.py + the writer log per-concert / per-artist /
     // per-city progress (and a stats summary) instead of one line per batch.
     // On by default for dev visibility; set INGEST_VERBOSE=0 to quiet it.
-    const argv = ['-u', `${SCRIPTS_DIR}/ingest_json.py`, '--input-json', inputPath];
+    // --observed-at: the records are as of the enqueue time, so a retried (old)
+    // batch never overwrites what a later scrape of the same listing wrote.
+    const argv = ['-u', `${SCRIPTS_DIR}/ingest_json.py`, '--input-json', inputPath, '--observed-at', String(observedAt)];
     if (process.env.INGEST_VERBOSE !== '0') argv.push('--debug');
     const proc = spawn('python3', argv, { cwd: SCRIPTS_DIR });
     let stdout = '';
@@ -171,7 +173,7 @@ async function recoverStale(): Promise<void> {
  * updateMany guard (status still PENDING) makes the claim race-safe even if a
  * second drain ever ran. Returns the claimed row or null when none remain.
  */
-type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; attempts: number; received: number };
+type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; attempts: number; received: number; createdAt: number };
 
 async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   const where = deferred.size > 0
@@ -186,7 +188,7 @@ async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   if (claim.count !== 1) return claimNext(deferred); // lost the race — try the next one
   return prisma.ingestBatch.findUnique({
     where: { id: cand.id },
-    select: { id: true, batchId: true, source: true, payload: true, attempts: true, received: true },
+    select: { id: true, batchId: true, source: true, payload: true, attempts: true, received: true, createdAt: true },
   });
 }
 
@@ -197,7 +199,7 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
   console.log(`[ingest-worker] ▶ batch ${batch.id} [${label}] — ${batch.received} concert(s)${retry}`);
   try {
     await writeFile(inputPath, batch.payload, 'utf-8'); // payload is already a JSON array string
-    const result = await runIngest(inputPath, label);
+    const result = await runIngest(inputPath, label, batch.createdAt);
     // Whatever was written stays written; records that weren't stay in the row
     // with their reasons (see ./outcome.ts). A malformed result throws → the
     // whole batch is retried below, payload intact.

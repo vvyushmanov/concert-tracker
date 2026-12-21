@@ -7,6 +7,7 @@ import { kickWorker } from '../worker';
 export const dynamic = 'force-dynamic';
 
 const MAX_BATCH_IDS = 500;
+const USAGE = `Body must be {"batchIds": [1-${MAX_BATCH_IDS} strings]} or {"all": true}`;
 
 /**
  * POST /api/ingest/retry — put PARTIAL and ERROR batches back in the queue,
@@ -16,8 +17,8 @@ const MAX_BATCH_IDS = 500;
  * Auth: the agent's bearer token, or a signed-in admin (middleware lets every
  * /api/ingest/* path through, so the check is here).
  *
- * Body (optional): { "batchIds": ["<batchId>", ...] } — only these. Without it,
- * every PARTIAL and ERROR batch is requeued.
+ * Body: { "batchIds": ["<batchId>", ...] } — only these; or { "all": true } —
+ * every PARTIAL and ERROR batch.
  */
 export async function POST(request: Request) {
   const bearer = bearerOk(request);
@@ -28,25 +29,27 @@ export async function POST(request: Request) {
     }
   }
 
+  // Exactly one of: {"batchIds": [...]} for those batches, or {"all": true}.
+  // Anything else is refused, so a typo never requeues everything.
+  let body: unknown;
+  try {
+    body = JSON.parse(await request.text());
+  } catch {
+    return NextResponse.json({ error: USAGE }, { status: 400 });
+  }
+  const o = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  const keys = o ? Object.keys(o) : [];
   let batchIds: string[] | undefined;
-  const text = await request.text();
-  if (text.trim()) {
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      return NextResponse.json({ error: 'Body must be valid JSON' }, { status: 400 });
-    }
-    const ids = (body as Record<string, unknown> | null)?.batchIds;
-    if (ids !== undefined) {
-      if (!Array.isArray(ids) || ids.length > MAX_BATCH_IDS || !ids.every((id) => typeof id === 'string')) {
-        return NextResponse.json(
-          { error: `batchIds must be an array of at most ${MAX_BATCH_IDS} strings` },
-          { status: 400 }
-        );
-      }
-      batchIds = ids;
-    }
+  if (o && keys.length === 1 && keys[0] === 'all' && o.all === true) {
+    batchIds = undefined;
+  } else if (
+    o && keys.length === 1 && keys[0] === 'batchIds' && Array.isArray(o.batchIds)
+    && o.batchIds.length > 0 && o.batchIds.length <= MAX_BATCH_IDS
+    && o.batchIds.every((id) => typeof id === 'string')
+  ) {
+    batchIds = o.batchIds as string[];
+  } else {
+    return NextResponse.json({ error: USAGE }, { status: 400 });
   }
 
   const { count } = await prisma.ingestBatch.updateMany({

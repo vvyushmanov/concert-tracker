@@ -53,6 +53,12 @@ console.log('— many rejections —');
   check(JSON.parse(u.payload).length === 40, 'payload still keeps every record');
 }
 
+{
+  const long = 'x'.repeat(70000);
+  const r = parseRejected({ rejected: [{ index: 0, event_url: long, event_name: long, reason: long }] }, 1)[0];
+  check(r.event_url!.length === 200 && r.event_name!.length === 200 && r.reason.length === 200, 'stored fields clipped (result is a TEXT column)');
+}
+
 console.log('— a malformed result throws (the whole batch is retried, payload intact) —');
 throws(() => planBatchUpdate({ ...base, result: { new: 1 } }), 'no rejected list', 'missing rejected');
 throws(() => parseRejected({ rejected: [{ index: 3 }] }, 3), 'bad index', 'index out of range');

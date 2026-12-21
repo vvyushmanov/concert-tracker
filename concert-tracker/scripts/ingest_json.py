@@ -64,6 +64,9 @@ def main() -> int:
     parser.add_argument('--db-path', default=None,
                         help="SQLite DB path. Omit to use DATABASE_URL (MySQL).")
     parser.add_argument('--debug', action='store_true', help="Verbose logging.")
+    parser.add_argument('--observed-at', type=int, default=None,
+                        help="Unix time the records were scraped (the batch's enqueue time). "
+                             "A listing seen after it keeps its newer data. Default: now.")
     args = parser.parse_args()
 
     setup_logging(verbose=args.debug)
@@ -90,6 +93,7 @@ def main() -> int:
     # single, properly-paced pass. Set INGEST_GEOCODE=1 to force inline geocoding.
     geocode_inline = os.getenv('INGEST_GEOCODE', '0') == '1'
     writer = ConcertDatabaseWriter(user_id=None, db_path=args.db_path, debug=args.debug, geocode=geocode_inline)
+    writer.observed_at = args.observed_at
     try:
         before = writer.session.query(Concert).count()
         writer.write_concerts(concerts)

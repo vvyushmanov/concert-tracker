@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 MAX_EVENT_URL_LENGTH = 500  # Concert.eventUrl is VARCHAR(500)
-MAX_REASON_LENGTH = 300     # a rejection reason is stored with the batch
+MAX_REASON_LENGTH = 200     # reason, URL and name of a rejection are stored with the batch
 
 from database.models import (Artist, Concert, ArtistConcert, ConcertSource, CityMapping,
                              UserArtist, UserConcert, get_session)
@@ -95,12 +95,15 @@ class ConcertDatabaseWriter:
             'artist_concert_links_created': 0,
             'artist_concert_links_skipped': 0,
             'cities_normalized': 0,
+            'concerts_stale_skipped': 0,
             'errors': 0
         }
         # One entry per input record that was not written: its position in the
         # input, URL and name if any, why, and whether it was refused as invalid
         # (retrying won't help) or failed while writing (a retry may).
         self.rejected: List[Dict[str, Any]] = []
+        # Unix time the records were scraped at; None = now (see upsert_concert).
+        self.observed_at: Optional[int] = None
     
     def _add_common_manual_mappings(self) -> None:
         """Add common manual city mappings for known metropolitan areas"""
@@ -444,7 +447,10 @@ class ConcertDatabaseWriter:
         if not event_url:
             raise ValueError("Concert must have event_url")
 
-        now = int(datetime.now(timezone.utc).timestamp())
+        # When the record was scraped: now, or the batch's enqueue time for a
+        # queued (possibly retried) batch. A listing seen later than that keeps
+        # what that later observation wrote.
+        now = self.observed_at or int(datetime.now(timezone.utc).timestamp())
         sid = source_id_from_url(event_url)
         # Whether this listing owns the concert's content (lineup included). False for a
         # non-primary listing or a repost: the caller must not link its artists.
@@ -473,10 +479,10 @@ class ConcertDatabaseWriter:
             raise ValueError(f"Failed to create city mapping for '{original_city}' in '{country_name}'")
 
         new_values = {
-            'eventName': concert_data.get('event_name', ''),
+            'eventName': concert_data.get('event_name') or '',  # the agent sends null for a missing one
             'dateStart': date_start,
             'dateEnd': date_end,
-            'venue': concert_data.get('venue', ''),
+            'venue': concert_data.get('venue') or '',
             'cityMappingId': city_mapping_id,
             'countryId': country_id,
             'postalCode': concert_data.get('postal_code'),
@@ -491,6 +497,12 @@ class ConcertDatabaseWriter:
         source = self.session.get(ConcertSource, sid) if sid else None
         if source is not None:
             concert = source.concert
+            if source.lastSeenAt > now:
+                # A replay of an older observation (a retried batch): newer data wins.
+                self.last_owns_content = False
+                self.stats['concerts_stale_skipped'] += 1
+                logger.info(f"Listing {sid} was seen after this record was scraped; keeping the newer data")
+                return concert
             source.lastSeenAt = now
             source.eventUrl = event_url
             if self._is_primary_listing(concert, sid, now):
@@ -667,8 +679,8 @@ class ConcertDatabaseWriter:
         name = record.get('event_name')
         self.rejected.append({
             'index': index,
-            'event_url': url if isinstance(url, str) else None,
-            'event_name': name if isinstance(name, str) else None,
+            'event_url': url[:MAX_REASON_LENGTH] if isinstance(url, str) else None,
+            'event_name': name[:MAX_REASON_LENGTH] if isinstance(name, str) else None,
             'reason': reason[:MAX_REASON_LENGTH],
             'kind': kind,
         })

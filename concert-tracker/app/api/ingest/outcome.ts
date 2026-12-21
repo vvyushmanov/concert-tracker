@@ -33,7 +33,10 @@ export interface BatchUpdate {
 }
 
 /** Rejections stored in `result` are capped; the payload keeps every record. */
-export const MAX_STORED_REJECTIONS = 25;
+export const MAX_STORED_REJECTIONS = 20;
+// result is a TEXT column (64 KB): 20 rejections × 3 fields × 200 chars × 4 bytes fit.
+const MAX_FIELD_LENGTH = 200;
+const clip = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, MAX_FIELD_LENGTH) : null);
 const MAX_ERROR_LENGTH = 1000;
 
 /** The `rejected` list from an INGEST_RESULT, checked. Throws if it is missing or malformed. */
@@ -50,9 +53,9 @@ export function parseRejected(result: Record<string, unknown>, received: number)
     seen.add(index);
     return {
       index,
-      event_url: typeof o.event_url === 'string' ? o.event_url : null,
-      event_name: typeof o.event_name === 'string' ? o.event_name : null,
-      reason: typeof o.reason === 'string' && o.reason ? o.reason : 'no reason given',
+      event_url: clip(o.event_url),
+      event_name: clip(o.event_name),
+      reason: clip(o.reason) || 'no reason given',
       kind: o.kind === 'invalid' ? 'invalid' : 'failed',
     };
   });

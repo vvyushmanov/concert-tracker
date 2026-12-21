@@ -33,14 +33,23 @@ def check(cond, msg):
         failures.append(msg)
 
 
+N = 10  # fixture records __test_rej_0 .. __test_rej_9
+
+
+def fixture_names():
+    return [f'{P}{n}' for n in range(N)], [f'{P}Band {n}' for n in range(N)]
+
+
 def cleanup(s):
+    """Delete exactly the fixture rows (no LIKE: '_' is a wildcard there)."""
     s.rollback()
-    ids = [c.id for c in s.query(Concert).filter(Concert.eventName.like(P + '%')).all()]
+    names, bands = fixture_names()
+    ids = [c.id for c in s.query(Concert).filter(Concert.eventName.in_(names)).all()]
     if ids:
         s.query(ConcertSource).filter(ConcertSource.concertId.in_(ids)).delete(synchronize_session=False)
         s.query(ArtistConcert).filter(ArtistConcert.concertId.in_(ids)).delete(synchronize_session=False)
-    s.query(Artist).filter(Artist.name.like(P + '%')).delete(synchronize_session=False)
-    s.query(Concert).filter(Concert.eventName.like(P + '%')).delete(synchronize_session=False)
+        s.query(Concert).filter(Concert.id.in_(ids)).delete(synchronize_session=False)
+    s.query(Artist).filter(Artist.name.in_(bands)).delete(synchronize_session=False)
     s.commit()
 
 
@@ -87,9 +96,29 @@ def main():
         check(by_index[1]['event_url'] is None and by_index[5]['event_url'].endswith('9950001.html'),
               'URL kept when there is one')
         s.expire_all()
-        written = s.query(Concert).filter(Concert.eventName.like(P + '%')).all()
+        written = s.query(Concert).filter(Concert.eventName.in_(fixture_names()[0])).all()
         check(sorted(c.eventName for c in written) == [P + '0', P + '7'], 'the good records around them were written')
         check(s.query(Country).count() == countries_before, 'no country row created for Narnia')
+
+        print("2. a missing venue (null from the agent) is written, not retried")
+        writer.rejected = []
+        writer.write_concerts([rec(8, venue=None)])
+        s.expire_all()
+        c8 = s.query(Concert).filter_by(eventName=P + '8').first()
+        check(not writer.rejected and c8 is not None and c8.venue == '', 'null venue stored as empty')
+
+        print("3. replaying an older observation keeps the newer data")
+        import time
+        now = int(time.time())
+        writer.observed_at = now
+        writer.write_concerts([rec(9, venue=P + 'new venue')])
+        writer.observed_at = now - 3600  # a batch from an hour ago, retried now
+        writer.write_concerts([rec(9, venue=P + 'old venue')])
+        writer.observed_at = None
+        s.expire_all()
+        c9 = s.query(Concert).filter_by(eventName=P + '9').first()
+        check(c9 is not None and c9.venue == P + 'new venue', 'venue from the later scrape kept')
+        check(writer.stats['concerts_stale_skipped'] == 1, 'counted as a stale replay')
 
         print("2. ingest_json.py reports rejected in INGEST_RESULT")
         with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:

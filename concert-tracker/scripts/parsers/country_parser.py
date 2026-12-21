@@ -355,7 +355,10 @@ class CountryConcertParser:
                 city_display = f"{concert['city']} → {concert['normalizedCity']}"
             # Or use normalizer to show what it would be normalized to (for dry-run/preview)
             elif normalizer and concert.get('city') and concert.get('country'):
-                normalized = normalizer.normalize(concert['city'], concert['country'])
+                try:
+                    normalized = normalizer.normalize(concert['city'], concert['country'])
+                except ValueError:  # e.g. UnknownCountryError: the writer reports it per record
+                    normalized = concert['city']
                 if normalized != concert['city']:
                     city_display = f"{concert['city']} → {normalized}"
             logger.info(f"   Location: {city_display}, {concert['country']}")
