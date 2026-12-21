@@ -7,6 +7,7 @@ directly with listing URLs of the form .../concert_-_<slug>-<number>.html.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_concert_dedup.py
 """
+import json
 import os
 import sys
 import time
@@ -14,7 +15,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from database.config import get_engine  # noqa: E402
-from database.models import Concert, ConcertAlias, ConcertSource, CityMapping, Country  # noqa: E402
+from database.models import Artist, ArtistConcert, Concert, ConcertAlias, ConcertSource, CityMapping, Country  # noqa: E402
 from database.writer import ConcertDatabaseWriter, source_id_from_url  # noqa: E402
 
 P = '__test_dedup_'
@@ -84,6 +85,9 @@ class Suite:
         if ids:
             self.s.query(ConcertSource).filter(ConcertSource.concertId.in_(ids)).delete(synchronize_session=False)
         self.s.query(ConcertSource).filter(ConcertSource.eventUrl.like('%' + P + '%')).delete(synchronize_session=False)
+        if ids:
+            self.s.query(ArtistConcert).filter(ArtistConcert.concertId.in_(ids)).delete(synchronize_session=False)
+        self.s.query(Artist).filter(Artist.name.like(P + '%')).delete(synchronize_session=False)
         self.s.query(Concert).filter(Concert.eventName.like(P + '%')).delete(synchronize_session=False)
         self.s.commit()
 
@@ -197,6 +201,38 @@ def run(t):
         check(len(t.sources()) == 1, 'source row created for the old row')
         t.up(t.data(url('x', 'D'), venue='TBD', performers=[]))
         check(len(t.concerts()) == 2, 'TBD venue / no performers: no repost match')
+
+        t.cleanup()
+        print("12. a secondary listing's lineup is not linked to the concert")
+        xa, xb = P + 'ArtistX', P + 'ArtistY'
+        t.writer.write_concerts([t.data(url('x', 'A'), performers=[xa])])
+        t.writer.write_concerts([t.data(url('x', 'B'), performers=[xa])])
+        t.writer.write_concerts([t.data(url('x', 'B'), performers=[xb])])
+        t.s.expire_all()
+        cid = t.concerts()[0].id
+        linked = {a.artist.name for a in t.s.query(ArtistConcert).filter_by(concertId=cid).all()}
+        check(len(t.concerts()) == 1, 'one concert')
+        check(linked == {xa}, f'links stay {{X}} (got {sorted(linked)})')
+        t.cleanup()
+
+        print("13. an un-numbered row is never a repost target")
+        t.up(t.data(f'https://other.example/{P}plain'))
+        t.up(t.data(url('x', 'A')))
+        check(len(t.concerts()) == 2, 'two concerts')
+        check(len(t.sources()) == 1, 'only the numbered listing has a source')
+        t.cleanup()
+
+        print("14. a row dated on its own ingest day is not a repost target")
+        now = int(time.time())
+        today = (now // 86400) * 86400
+        t.s.add(Concert(eventName=P + 'Event', eventUrl=url('x', 'A'), dateStart=today, dateEnd=today,
+                        venue=P + 'Venue', cityMappingId=t.city0.id, countryId=t.city0.countryId,
+                        performers=json.dumps([P + 'Headliner', P + 'Support']), ticketLinks='[]',
+                        createdAt=now))
+        t.s.commit()
+        d = time.strftime('%Y-%m-%d', time.gmtime(today))
+        t.up(t.data(url('x', 'B'), date_start=d, date_end=d))
+        check(len(t.concerts()) == 2, 'two concerts')
     finally:
         t.cleanup()
 

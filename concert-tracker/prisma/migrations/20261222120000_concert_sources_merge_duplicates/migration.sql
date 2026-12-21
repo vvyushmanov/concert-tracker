@@ -142,9 +142,12 @@ JOIN `_dd_map` m ON m.`id` = uc.`concertId`
 WHERE m.`id` <> m.`keeper`;
 
 -- One listing row per number, on its surviving concert, with the URL of the
--- newest row for that number.
+-- newest row for that number. lastSeenAt starts at now, not at updatedAt: the
+-- old writer left updatedAt alone when nothing changed, so it says nothing
+-- about when the listing was last seen, and a listing that looks stale could
+-- lose its concert to a repost at the first crawl.
 INSERT INTO `ConcertSource` (`sourceId`, `concertId`, `eventUrl`, `lastSeenAt`)
-SELECT c.`sid`, m.`keeper`, c.`eventUrl`, c.`updatedAt`
+SELECT c.`sid`, m.`keeper`, c.`eventUrl`, UNIX_TIMESTAMP()
 FROM `_dd_c` c
 JOIN `_dd_k1` k ON k.`id` = c.`id` AND k.`k1` = c.`id`
 JOIN `_dd_map` m ON m.`id` = c.`id`
@@ -153,8 +156,31 @@ WHERE c.`sid` IS NOT NULL;
 INSERT INTO `ConcertAlias` (`oldId`, `concertId`, `createdAt`)
 SELECT `id`, `keeper`, UNIX_TIMESTAMP() FROM `_dd_map` WHERE `id` <> `keeper`;
 
--- Their artist links go with them (ON DELETE CASCADE); the survivor has the
--- current lineup's links. A user row left behind would fail this (RESTRICT).
+-- A filtered crawl links only the matched artists, so a merged row can hold a
+-- link the survivor lacks. Copy it when the artist is still in the survivor's
+-- lineup; links of artists dropped from the lineup go with the old row.
+INSERT INTO `ArtistConcert` (`artistId`, `concertId`, `isPrimary`, `createdAt`, `updatedAt`)
+SELECT ac.`artistId`, m.`keeper`, 0, MIN(ac.`createdAt`), UNIX_TIMESTAMP()
+FROM `ArtistConcert` ac
+JOIN `_dd_map` m ON m.`id` = ac.`concertId` AND m.`id` <> m.`keeper`
+JOIN `Artist` a ON a.`id` = ac.`artistId`
+JOIN `Concert` k ON k.`id` = m.`keeper`
+WHERE JSON_SEARCH(k.`performers`, 'one', a.`name`) IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM `ArtistConcert` x
+                  WHERE x.`concertId` = m.`keeper` AND x.`artistId` = ac.`artistId`)
+GROUP BY ac.`artistId`, m.`keeper`;
+
+-- A survivor that had no links of its own gets a primary artist again.
+UPDATE `ArtistConcert` ac
+JOIN (SELECT x.`concertId`, MIN(x.`id`) AS `id`
+      FROM `ArtistConcert` x
+      JOIN (SELECT DISTINCT `keeper` FROM `_dd_map` WHERE `id` <> `keeper`) k ON k.`keeper` = x.`concertId`
+      GROUP BY x.`concertId`
+      HAVING MAX(x.`isPrimary`) = 0) p ON p.`id` = ac.`id`
+SET ac.`isPrimary` = 1;
+
+-- The old rows' own links go with them (ON DELETE CASCADE). A user row left
+-- behind would fail this (RESTRICT).
 DELETE c FROM `Concert` c
 JOIN `_dd_map` m ON m.`id` = c.`id`
 WHERE m.`id` <> m.`keeper`;

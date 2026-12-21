@@ -437,6 +437,9 @@ class ConcertDatabaseWriter:
 
         now = int(datetime.now(timezone.utc).timestamp())
         sid = source_id_from_url(event_url)
+        # Whether this listing owns the concert's content (lineup included). False for a
+        # non-primary listing or a repost: the caller must not link its artists.
+        self.last_owns_content = True
 
         # Prepare data
         date_start, date_end = self.parse_date_range(concert_data)
@@ -483,8 +486,10 @@ class ConcertDatabaseWriter:
             source.eventUrl = event_url
             if self._is_primary_listing(concert, sid, now):
                 self._apply_changes(concert, new_values, event_url, concert_data)
-            elif self.debug:
-                logger.debug(f"Secondary listing {sid} of concert {concert.id}: no changes applied")
+            else:
+                self.last_owns_content = False
+                if self.debug:
+                    logger.debug(f"Secondary listing {sid} of concert {concert.id}: no changes applied")
             return concert
 
         # b. by exact URL (rows from before ConcertSource)
@@ -506,6 +511,7 @@ class ConcertDatabaseWriter:
                                                eventUrl=event_url, lastSeenAt=now))
                 self.session.flush()
                 self.stats['concerts_matched_repost'] += 1
+                self.last_owns_content = False
                 logger.info(f"Listing {sid} is a repost of concert {repost.id}")
                 return repost
 
@@ -601,6 +607,14 @@ class ConcertDatabaseWriter:
         )
         want = venue.lower().strip()
         for c in candidates:
+            # Only numbered source listings: a row from another host must never get a
+            # source attached and then be overwritten.
+            if source_id_from_url(c.eventUrl) is None:
+                continue
+            # parse_date() stores the ingest day for a bad date, so a row whose start is
+            # the UTC midnight of its own createdAt day may hold a fallback date, not a real one.
+            if c.dateStart == (c.createdAt // 86400) * 86400:
+                continue
             if (c.venue or '').lower().strip() == want and c.performers == performers_json:
                 return c
         return None
@@ -674,15 +688,18 @@ class ConcertDatabaseWriter:
                 
                 if concert:
                     # Create ArtistConcert links for all matched artists
-                    # Also creates/updates UserArtist records for all matched artists
-                    self.link_artists_to_concert(
-                        concert, 
-                        matched_artists, 
-                        artist_mbids,
-                        artist_playcounts,
-                        artist_playcounts_12month,
-                        recent_artists
-                    )
+                    # Also creates/updates UserArtist records for all matched artists.
+                    # Only the listing that owns the content does this: a repost or a
+                    # non-primary listing must not add its own lineup to the concert.
+                    if self.last_owns_content:
+                        self.link_artists_to_concert(
+                            concert, 
+                            matched_artists, 
+                            artist_mbids,
+                            artist_playcounts,
+                            artist_playcounts_12month,
+                            recent_artists
+                        )
                     
                     # If user_id is set, create UserConcert link
                     if self.user_id:
