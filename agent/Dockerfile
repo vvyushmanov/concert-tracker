@@ -1,0 +1,56 @@
+# syntax=docker/dockerfile:1
+#
+# The scraper agent as a container: a real Chromium (Electron) drawing into a
+# virtual X display that you can watch and drive over VNC.
+#
+# One image, several processes, each run as its own container of the same pod
+# (Kubernetes sidecars), so nothing here needs a process supervisor:
+#   Xvfb :99          virtual framebuffer: the "screen" the windows draw on
+#   openbox           window manager: lets you move/raise/close windows over VNC
+#   x11vnc            serves that screen over VNC
+#   electron          the agent itself (default CMD)
+# They share the X socket through a /tmp volume, so DISPLAY=:99 works in each.
+#
+# Debian (glibc) rather than Alpine: Electron's prebuilt binary links against glibc.
+FROM node:24-bookworm-slim
+
+# Display stack + the shared libraries Electron's Chromium loads at runtime.
+# No GPU in the pod: Chromium falls back to software rendering (SwiftShader).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      tini xvfb x11vnc openbox \
+      libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgtk-3-0 \
+      libgbm1 libasound2 libxss1 libxshmfence1 libxkbcommon0 libxcomposite1 \
+      libxdamage1 libxrandr2 libxtst6 libpango-1.0-0 libcairo2 libsecret-1-0 \
+      fonts-liberation fonts-dejavu-core fonts-noto-color-emoji ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Dependencies first so this layer is cached until package*.json change.
+# Electron is a devDependency; its postinstall downloads the Chromium build.
+COPY package.json package-lock.json ./
+RUN npm ci && npm cache clean --force
+
+COPY . .
+# The agent writes its debug dump to /app/out; everything else stays root-owned.
+RUN mkdir -p out && chown node:node out
+
+# The image's built-in unprivileged user (uid 1000).
+USER node
+ENV DISPLAY=:99 \
+    # Electron puts userData (profile + agent-config.json) under XDG_CONFIG_HOME:
+    # mount a persistent volume at /data so the site's "you are human" state
+    # (cf_clearance, the saved PHP session) survives restarts.
+    XDG_CONFIG_HOME=/data/config
+
+# tini as PID 1 (what `docker run --init` does). The kernel gives PID 1 no
+# default signal handling, and every orphaned process is re-parented to it. tini
+# forwards SIGTERM to the agent (which saves its profile and quits) and reaps
+# whatever Chromium's helper processes leave behind, so no zombies pile up.
+ENTRYPOINT ["/usr/bin/tini", "--"]
+
+# --no-sandbox: Chromium's own sandbox needs unprivileged user namespaces, which
+# both the pod's seccomp profile and Ubuntu's AppArmor policy forbid. The
+# container (non-root, no capabilities, seccomp, AppArmor) is the sandbox here.
+CMD ["/app/node_modules/.bin/electron", "/app", "--no-sandbox"]
