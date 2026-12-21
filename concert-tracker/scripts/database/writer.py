@@ -346,24 +346,41 @@ class ConcertDatabaseWriter:
             if self.debug:
                 logger.debug(f"Created link (isPrimary={is_primary})")
     
-    def parse_date(self, date_str: Optional[str]) -> int:
-        """Parse date string to Unix timestamp
+    @staticmethod
+    def parse_date(date_str: Optional[str]) -> int:
+        """Parse a concert day (YYYY-MM-DD) into midnight UTC, as unix seconds.
+
+        Concert dates are calendar days at the venue; the sources give no start
+        time. The day is stored as midnight UTC, whatever the time zone of the
+        process: a naive strptime().timestamp() would use the local zone, and a
+        process at UTC+4 then stores the day before (20:00 UTC).
+        The web app reads it the same way (concert-tracker/lib/concertDates.ts).
 
         Args:
             date_str: Date string in format YYYY-MM-DD, or None
 
         Returns:
-            Unix timestamp (seconds since epoch), or current timestamp if date_str is None/invalid
+            Midnight UTC of that day. For a missing or invalid date: midnight
+            UTC of today, with a warning.
         """
         try:
             if date_str is None:
-                return int(datetime.now(timezone.utc).timestamp())
-            dt = datetime.strptime(date_str, '%Y-%m-%d')
+                raise ValueError("no date")
+            dt = datetime.strptime(date_str, '%Y-%m-%d').replace(tzinfo=timezone.utc)
             return int(dt.timestamp())
         except (ValueError, TypeError):
-            # Fallback to current date if parsing fails
-            return int(datetime.now(timezone.utc).timestamp())
-    
+            logger.warning(f"Invalid concert date {date_str!r}; using today")
+            today = datetime.now(timezone.utc).date()
+            return int(datetime(today.year, today.month, today.day, tzinfo=timezone.utc).timestamp())
+
+    @classmethod
+    def parse_date_range(cls, concert_data: Dict[str, Any]) -> tuple:
+        """(dateStart, dateEnd) as concert days; a missing or earlier end is the start day."""
+        start = cls.parse_date(concert_data.get('date_start'))
+        end_str = concert_data.get('date_end')
+        end = cls.parse_date(end_str) if end_str else start
+        return start, max(start, end)
+
     def upsert_concert(
         self,
         concert_data: Dict[str, Any]
@@ -386,6 +403,7 @@ class ConcertDatabaseWriter:
         concert = self.session.query(Concert).filter_by(eventUrl=event_url).first()
         
         # Prepare data
+        date_start, date_end = self.parse_date_range(concert_data)
         performers_json = json.dumps(concert_data.get('performers', []))
         ticket_links_json = json.dumps(concert_data.get('ticket_links', []))
         
@@ -414,8 +432,8 @@ class ConcertDatabaseWriter:
             
             new_values = {
                 'eventName': concert_data.get('event_name', ''),
-                'dateStart': self.parse_date(concert_data.get('date_start')),
-                'dateEnd': self.parse_date(concert_data.get('date_end')),
+                'dateStart': date_start,
+                'dateEnd': date_end,
                 'venue': concert_data.get('venue', ''),
                 'cityMappingId': city_mapping_id,
                 'countryId': country_id,
@@ -451,8 +469,8 @@ class ConcertDatabaseWriter:
             concert = Concert(
                 eventName=concert_data.get('event_name', ''),
                 eventUrl=event_url,
-                dateStart=self.parse_date(concert_data.get('date_start')),
-                dateEnd=self.parse_date(concert_data.get('date_end')),
+                dateStart=date_start,
+                dateEnd=date_end,
                 venue=concert_data.get('venue', ''),
                 cityMappingId=city_mapping_id,
                 countryId=country_id,
