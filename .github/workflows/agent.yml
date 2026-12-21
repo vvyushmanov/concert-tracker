@@ -105,7 +105,9 @@ jobs:
             (async () => {
               const page = await fetch("http://127.0.0.1:6080/vnc.html");
               const defaults = await (await fetch("http://127.0.0.1:6080/defaults.json")).json();
+              const start = await (await fetch("http://127.0.0.1:6080/")).text();
               if (page.status !== 200 || defaults.port !== 5901) throw new Error(`vnc.html ${page.status}, port ${defaults.port}`);
+              if (!start.includes("vnc.html?host=")) throw new Error("/ does not forward to vnc.html with the host");
             })().catch((e) => { console.error(e.message); process.exit(1); });' && novnc=yes
           docker stop --time 20 agent-smoke >/dev/null
           echo "::group::agent log"; docker logs agent-smoke 2>&1; echo "::endgroup::"

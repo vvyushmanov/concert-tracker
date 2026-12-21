@@ -159,14 +159,21 @@ They share the X socket through an `emptyDir` at `/tmp`. `tini` is PID 1 in each
 reaches the agent, which saves the profile before it exits (`profile saved — quitting`).
 Chromium renders in software (SwiftShader), no GPU needed, Turnstile included.
 
-When a crawl pauses on the check, open **http://homeserver:6080/vnc.html** (LAN or tailnet, any
-browser, a phone too), tick the box, done. A VNC app works as well: `homeserver:5901`.
+When a crawl pauses on the check, open **http://homeserver:6080/** (LAN or tailnet, any browser,
+a phone too), tick the box, done. A VNC app works as well: `homeserver:5901`.
 
 The page is [noVNC](https://github.com/novnc/noVNC), a VNC client written in JavaScript. Its files
 are baked into the image (pinned release + checksum) and served by x11vnc itself (`-httpdir`).
 x11vnc's library also accepts WebSocket connections on the VNC port, so the page talks to it
-directly: no websockify proxy. `defaults.json` in the image points the page at port 5901 and turns
-on autoconnect, reconnect and scaling to the screen.
+directly: no websockify proxy. So the page and the WebSocket sit on different ports (6080 and
+5901), and that needs two small files in the image:
+
+- `defaults.json` tells the page to connect to port 5901, and turns on autoconnect, reconnect and
+  scaling to the screen.
+- noVNC only uses that port together with a host name. The host is whatever name the browser used
+  (`homeserver`, its IP, the tailnet name), so it can't be fixed in a file. `index.vnc`, which x11vnc
+  serves for `/`, forwards to `vnc.html?host=<that name>`. Extra parameters pass through, e.g.
+  `/?view_only=1`.
 
 ## Note on WSL
 

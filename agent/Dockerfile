@@ -40,13 +40,27 @@ RUN apt-get update \
 RUN --mount=type=bind,from=novnc-release,source=/novnc.tar.gz,target=/tmp/novnc.tar.gz \
     mkdir /opt/novnc \
  && tar -xzf /tmp/novnc.tar.gz -C /opt/novnc --strip-components=1 \
-      noVNC-1.7.0/app noVNC-1.7.0/core noVNC-1.7.0/vendor \
-      noVNC-1.7.0/vnc.html noVNC-1.7.0/LICENSE.txt
-# Defaults for the page (any of them can still be overridden in the URL, e.g.
-# vnc.html?resize=off). The page is served on one port (6080) while the
-# WebSocket lives on the VNC port (5901), so the port must be given here.
+      noVNC-1.7.0/app noVNC-1.7.0/core noVNC-1.7.0/vendor noVNC-1.7.0/vnc.html \
+      noVNC-1.7.0/mandatory.json noVNC-1.7.0/package.json noVNC-1.7.0/LICENSE.txt
+# The page is served on 6080, but the WebSocket lives on the VNC port, 5901.
+# defaults.json gives that port (and autoconnect, reconnect, scale-to-screen);
+# a URL parameter still wins, e.g. vnc.html?resize=off.
 COPY <<'EOF' /opt/novnc/defaults.json
 { "port": 5901, "autoconnect": true, "reconnect": true, "resize": "scale" }
+EOF
+# noVNC uses the port only together with a host, and the host is whatever name
+# the browser used (homeserver, its IP, the tailnet name), so it can't be fixed
+# in defaults.json. x11vnc serves index.vnc for "/": it forwards to vnc.html
+# with that host, so http://homeserver:6080/ just works. Extra parameters pass
+# through: /?view_only=1.
+COPY <<'EOF' /opt/novnc/index.vnc
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Agent screen</title>
+<script>
+  location.replace('vnc.html?host=' + encodeURIComponent(location.hostname) + location.search.replace('?', '&'));
+</script>
+<noscript>Open vnc.html?host=SERVER-NAME (this page needs JavaScript).</noscript>
 EOF
 
 WORKDIR /app
