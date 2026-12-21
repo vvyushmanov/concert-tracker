@@ -93,7 +93,8 @@ jobs:
           docker run -d --name agent-smoke --shm-size=512m \
             --tmpfs /data:uid=1000,gid=1000 -e CM_AUTOSTART=0 \
             agent:ci sh -c 'Xvfb :99 -nolisten tcp & sleep 1
-              x11vnc -display :99 -rfbport 5901 -httpdir /opt/novnc -httpport 6080 -nopw -shared -forever -quiet -bg
+              x11vnc -display :99 -rfbport 5901 -nopw -shared -forever -quiet -bg
+              nginx -c /etc/nginx/novnc.conf -e stderr &
               exec /app/node_modules/.bin/electron /app --no-sandbox'
           ready=""
           for i in $(seq 1 30); do
@@ -101,18 +102,32 @@ jobs:
             sleep 2
           done
           novnc=""
+          # The noVNC page on "/", and a WebSocket through nginx all the way to
+          # x11vnc: the first thing a VNC server sends is its "RFB 003.008" greeting.
+          # A raw, browser-style handshake: x11vnc drops one without an Origin
+          # header, and Node's built-in WebSocket sends none (browsers always do).
           docker exec agent-smoke node -e '
+            const net = require("net");
             (async () => {
-              const page = await fetch("http://127.0.0.1:6080/vnc.html");
-              const defaults = await (await fetch("http://127.0.0.1:6080/defaults.json")).json();
-              const start = await (await fetch("http://127.0.0.1:6080/")).text();
-              if (page.status !== 200 || defaults.port !== 5901) throw new Error(`vnc.html ${page.status}, port ${defaults.port}`);
-              if (!start.includes("vnc.html?host=")) throw new Error("/ does not forward to vnc.html with the host");
+              const page = await fetch("http://127.0.0.1:6080/");
+              if (page.status !== 200 || !(await page.text()).includes("noVNC")) throw new Error(`/ ${page.status}`);
+              const reply = await new Promise((resolve, reject) => {
+                const s = net.connect(6080, "127.0.0.1", () => s.write(
+                  "GET /websockify HTTP/1.1\r\nHost: 127.0.0.1:6080\r\nOrigin: http://127.0.0.1:6080\r\n" +
+                  "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n" +
+                  "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"));
+                let buf = "";
+                s.on("data", (d) => { buf += d.toString("latin1"); if (buf.includes("RFB ")) { s.destroy(); resolve(buf); } });
+                s.on("close", () => resolve(buf));
+                s.on("error", reject);
+                setTimeout(() => { s.destroy(); resolve(buf); }, 5000);
+              });
+              if (!reply.startsWith("HTTP/1.1 101") || !reply.includes("RFB ")) throw new Error(`WebSocket via nginx: ${JSON.stringify(reply.slice(0, 80))}`);
             })().catch((e) => { console.error(e.message); process.exit(1); });' && novnc=yes
           docker stop --time 20 agent-smoke >/dev/null
           echo "::group::agent log"; docker logs agent-smoke 2>&1; echo "::endgroup::"
           test -n "$ready" || { echo "::error::the agent did not start (no 'next run' line)"; exit 1; }
-          test -n "$novnc" || { echo "::error::x11vnc does not serve the noVNC page"; exit 1; }
+          test -n "$novnc" || { echo "::error::noVNC: no page on 6080, or no VNC over its WebSocket"; exit 1; }
           docker logs agent-smoke 2>&1 | grep -q '^\[agent\] profile saved — quitting' \
             || { echo "::error::SIGTERM did not lead to a clean quit"; exit 1; }
 
