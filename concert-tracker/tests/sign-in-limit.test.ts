@@ -156,6 +156,7 @@ function theMessage() {
   eq(waitMessage(waitCode(MINUTE + 1)), 'Too many attempts. Wait 2 minutes, then try again.', 'rounded up');
   eq([waitMessage('credentials'), waitMessage(undefined), waitMessage('wait-'), waitMessage('wait-0')], [null, null, null, null], 'any other code is none');
   eq(foldUsername(`Zoë${' '.repeat(200)}`), 'zoe', 'spaces at the end of a name');
+  eq(foldUsername('\uFDFA'.repeat(100)).length, 100, 'a name that grows when folded is cut too');
 }
 
 async function main() {
