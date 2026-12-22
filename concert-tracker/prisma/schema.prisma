@@ -221,8 +221,8 @@ model UserConcert {
   userId     Int
   concertId  Int
   status     ConcertStatus @default(NONE)
-  // Write-only copy of `status <> NONE`: the image before #35 reads it, during
-  // a rollout and after a rollback. Nothing here reads it; #86 drops it.
+  // Write-only copy of `status <> NONE`. Images up to v1.4.0 overwrite `status`
+  // from it when they start, so a rollback to one needs it. #86 has the steps that drop it.
   interested Boolean @default(false)
   notes      String? @db.Text
   isPrivate  Boolean @default(false)
