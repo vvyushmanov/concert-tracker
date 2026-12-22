@@ -28,6 +28,7 @@ from database.models import (Artist, Concert, ArtistConcert, ConcertSource, City
 from database.normalizers.city import CityNormalizer
 from database.artist_mbid import clean_mbid, set_artist_mbid, SOURCE_LASTFM
 from database.normalizers.country import UnknownCountryError
+from database.same_show import Show, find_show, knows_better, no_venue
 from database.transaction import run_in_transaction
 
 
@@ -54,6 +55,17 @@ def source_id_from_url(url: Optional[str]) -> Optional[str]:
         return None
     m = _SOURCE_PATH_RE.search(parts.path)
     return f'cm:{m.group(1)}' if m else None
+
+
+def can_be_merged(concert: Concert) -> bool:
+    """Only a numbered listing's concert, and one whose date is surely its own.
+
+    A row from another host must never get a source attached and then be overwritten.
+    Before #68 a record with a bad date got the ingest day: a row whose start is the
+    UTC midnight of its own createdAt day may hold that, not a real date.
+    """
+    return (source_id_from_url(concert.eventUrl) is not None
+            and concert.dateStart != (concert.createdAt // 86400) * 86400)
 
 
 # The fields that say which show it is and who plays: a second listing that differs
@@ -476,9 +488,8 @@ class ConcertDatabaseWriter:
         """Insert or update a concert and return it.
 
         Lookup order (#33): the source listing number (ConcertSource), then the
-        exact eventUrl (rows from before ConcertSource), then a repost of an
-        already known show (same day, city, venue and performers under another
-        number), else a new row.
+        exact eventUrl (rows from before ConcertSource), then an already known show
+        posted under another number (database/same_show.py), else a new row.
 
         Args:
             concert_data: Concert data from parser
@@ -543,9 +554,12 @@ class ConcertDatabaseWriter:
                 self.stats['concerts_stale_skipped'] += 1
                 logger.info(f"Listing {sid} was seen after this record was scraped; keeping the newer data")
                 return concert
+            takes_over = self._is_primary_listing(concert, source, new_values['venue'])
             source.lastSeenAt = now
             source.eventUrl = event_url
-            if self._is_primary_listing(concert, sid, now):
+            if takes_over:
+                if no_venue(new_values['venue']) and source_id_from_url(concert.eventUrl) != sid:
+                    new_values['venue'] = None  # it takes over, but the other one knew the venue
                 self._apply_changes(concert, self._keep_known(concert, new_values, city_mapping), event_url)
             else:
                 self.last_owns_content = False
@@ -566,26 +580,28 @@ class ConcertDatabaseWriter:
                 self.session.flush()
             return concert
 
+        # c. a show we already have under another number
+        listing = Show.of(date_start, date_start if date_end is None else date_end, city_mapping.cityNormalizedId,
+                          new_values['venue'], new_values['performers'], sid)
+        concert = self._find_show(listing) if sid else None
+        if concert is not None:
+            self.session.add(ConcertSource(sourceId=sid, concertId=concert.id,
+                                           eventUrl=event_url, lastSeenAt=now))
+            self.session.flush()
+            self.stats['concerts_matched_repost'] += 1
+            self.last_owns_content = knows_better(listing, self._show_of(concert))
+            logger.info(f"Listing {sid} is concert {concert.id} posted again"
+                        f"{', and knows more about it' if self.last_owns_content else ''}")
+            if self.last_owns_content:
+                self._apply_changes(concert, self._keep_known(concert, new_values, city_mapping), event_url)
+            return concert
+
+        # d. new concert (without status/notes - those are in UserConcert now)
         # Nothing stored to keep: what the record doesn't say is empty
         for field, empty in (('eventName', ''), ('dateEnd', date_start), ('venue', ''),
                              ('performers', '[]'), ('ticketLinks', '[]')):
             if new_values[field] is None:
                 new_values[field] = empty
-
-        # c. a repost of a show we already have under another number
-        if sid and self._is_solid(concert_data):
-            repost = self._find_repost(date_start, new_values['dateEnd'], city_mapping.cityNormalizedId,
-                                       new_values['venue'], new_values['performers'])
-            if repost is not None:
-                self.session.add(ConcertSource(sourceId=sid, concertId=repost.id,
-                                               eventUrl=event_url, lastSeenAt=now))
-                self.session.flush()
-                self.stats['concerts_matched_repost'] += 1
-                self.last_owns_content = False
-                logger.info(f"Listing {sid} is a repost of concert {repost.id}")
-                return repost
-
-        # d. new concert (without status/notes - those are in UserConcert now)
         concert = Concert(eventUrl=event_url, **new_values)
         self.session.add(concert)
         self.session.flush()
@@ -598,18 +614,20 @@ class ConcertDatabaseWriter:
                          f"{concert.venue or 'no venue'}, {original_city}, {country_name}")
         return concert
 
-    def _is_primary_listing(self, concert: Concert, sid: str, now: int) -> bool:
-        """Whether listing `sid` is the one that owns the concert's content.
+    def _is_primary_listing(self, concert: Concert, source: ConcertSource, venue: Optional[str]) -> bool:
+        """Whether this listing is the one that owns the concert's content.
 
-        It is when the concert's eventUrl is this listing's, or when the listing
-        the eventUrl belongs to has not been seen for 7 days (or has no
-        ConcertSource row at all): then this one takes over.
+        It is when the concert's eventUrl is this listing's. It takes over when it knows
+        the venue and the concert has none, or when the listing the eventUrl belongs to
+        was last seen 7 days before this one (or has no ConcertSource row at all).
+        `source` still says when this one was seen before today: after a break in the
+        crawls the old listing of a moved show may only come first, not alone.
         """
         primary_sid = source_id_from_url(concert.eventUrl)
-        if primary_sid == sid:
+        if primary_sid == source.sourceId or (no_venue(concert.venue) and not no_venue(venue)):
             return True
         primary = self.session.get(ConcertSource, primary_sid) if primary_sid else None
-        return primary is None or primary.lastSeenAt < now - PRIMARY_STALE_SECONDS
+        return primary is None or primary.lastSeenAt < source.lastSeenAt - PRIMARY_STALE_SECONDS
 
     def _in_city(self, concert: Concert, city_mapping: CityMapping) -> bool:
         """Is the concert stored in this city, however either is spelled?"""
@@ -647,14 +665,14 @@ class ConcertDatabaseWriter:
     def _disagreements(self, concert: Concert, new_values: Dict[str, Any], city_mapping: CityMapping) -> List[str]:
         """What a second listing says differently about the show, for the log.
 
-        Equal here is what _find_repost calls equal (the venue's case, a city's
-        spelling), or such a pair would be logged on every crawl.
+        Not the venue's case, a missing venue or a city's spelling: such a pair would be
+        logged on every crawl.
         """
         out = []
         for field, old, new in self._changes(concert, new_values):
             if field not in SHOW_FIELDS:
                 continue
-            if field == 'venue' and self._same_venue(old, new):
+            if field == 'venue' and (self._same_venue(old, new) or no_venue(new)):
                 continue
             if field == 'cityMappingId':
                 if self._in_city(concert, city_mapping):
@@ -705,42 +723,28 @@ class ConcertDatabaseWriter:
         else:
             logger.debug(f"No changes: concert {concert.id} '{concert.eventName}'")
 
-    @staticmethod
-    def _is_solid(concert_data: Dict[str, Any]) -> bool:
-        """Enough real data to call two listings the same show: a venue that is not
-        TBD, and at least one performer."""
-        venue = (concert_data.get('venue') or '').strip().lower()
-        if not venue or venue == 'tbd':
-            return False
-        return bool(concert_data.get('performers'))
+    def _show_of(self, concert: Concert) -> Show:
+        """A stored concert, to compare a listing with."""
+        return Show.of(concert.dateStart, concert.dateEnd, self.session.get(CityMapping, concert.cityMappingId).cityNormalizedId,
+                       concert.venue, concert.performers, source_id_from_url(concert.eventUrl))
 
-    def _find_repost(self, date_start: int, date_end: int, city_normalized_id: int,
-                     venue: str, performers_json: str) -> Optional[Concert]:
-        """A Concert with the same days, city, venue and performers, or None.
+    def _find_show(self, listing: Show) -> Optional[Concert]:
+        """The stored concert this listing is another posting of, or None.
 
-        Venue and performers are compared here, not in SQL: the column collation
-        (utf8mb4_unicode_ci) ignores case and accents.
+        `listed_at` stays out of it: when a listing is new, a page of the same crawl
+        may still bring the other one.
         """
         candidates = (
             self.session.query(Concert)
             .join(CityMapping, Concert.cityMappingId == CityMapping.id)
-            .filter(Concert.dateStart == date_start, Concert.dateEnd == date_end,
-                    CityMapping.cityNormalizedId == city_normalized_id)
+            .filter(Concert.dateStart == listing.start, Concert.dateEnd == listing.end,
+                    CityMapping.cityNormalizedId == listing.city_id)
             .order_by(Concert.id)
             .all()
         )
-        for c in candidates:
-            # Only numbered source listings: a row from another host must never get a
-            # source attached and then be overwritten.
-            if source_id_from_url(c.eventUrl) is None:
-                continue
-            # Before #68 a record with a bad date got the ingest day: a row whose start is the
-            # UTC midnight of its own createdAt day may hold that, not a real date.
-            if c.dateStart == (c.createdAt // 86400) * 86400:
-                continue
-            if self._same_venue(c.venue, venue) and c.performers == performers_json:
-                return c
-        return None
+        concerts = [c for c in candidates if can_be_merged(c)]
+        found = find_show(listing, [self._show_of(c) for c in concerts])
+        return None if found is None else concerts[found]
 
     @staticmethod
     def record_problem(concert_data: Any) -> Optional[str]:

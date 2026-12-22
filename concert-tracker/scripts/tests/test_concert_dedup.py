@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Concert dedup by source listing number (#33): renames, reposts, stale primaries.
+Concert dedup by source listing number (#33): renames, reposts, stale primaries; one
+show posted again with its venue, or at another one (#89).
 
 Needs a test database (tools/test-db.sh). Calls ConcertDatabaseWriter.upsert_concert
 directly with listing URLs of the form .../concert_-_<slug>-<number>.html.
@@ -18,7 +19,8 @@ from database.writer import ConcertDatabaseWriter, source_id_from_url  # noqa: E
 
 P = '__test_dedup_'
 # Listing numbers far above anything real, so a leftover real row can't collide.
-N = {k: str(9_000_000 + i) for i, k in enumerate('ABCDEFGHIJ')}
+# X, Y and Z were posted weeks after A to J.
+N = {k: str(9_000_000 + i) for i, k in enumerate('ABCDEFGHIJ')} | {k: str(9_005_000 + i) for i, k in enumerate('XYZ')}
 HOST = 'https://en.concerts-metal.com/concert_-_'
 
 failures = []
@@ -147,16 +149,26 @@ def run(t):
         check(len(t.sources()) == 0, 'no source rows')
         t.cleanup()
 
-        print("7. same day/venue/headliner, different support")
+        print("7. same day, venue and headliner, another lineup")
+        head, sup, other = P + 'Headliner', P + 'Support', P + 'OtherSupport'
+        for second, expected, what in (([head, sup, other], [head, sup, other], 'a fuller lineup is taken'),
+                                       ([head], [head, sup], 'a shorter one is not'),
+                                       ([head, other], [head, other], 'of two different ones the later')):
+            t.up(t.data(url('x', 'A')))
+            t.up(t.data(url('x', 'B'), performers=second))
+            cs = t.concerts()
+            check(len(cs) == 1 and json.loads(cs[0].performers) == expected, f'one concert, {what}')
+            t.cleanup()
         t.up(t.data(url('x', 'A')))
-        t.up(t.data(url('x', 'B'), performers=[P + 'Headliner', P + 'OtherSupport']))
-        check(len(t.concerts()) == 2, 'two concerts')
+        t.up(t.data(url('x', 'B'), performers=[other, head]))
+        check(len(t.concerts()) == 2, 'another headliner: two concerts')
         t.cleanup()
 
         print("8. venue differs only in case/accents")
         t.up(t.data(url('x', 'A'), venue=P + 'Zenith'))
-        t.up(t.data(url('x', 'B'), venue=P + 'Zénith'))
-        check(len(t.concerts()) == 2, 'not a repost: two concerts')
+        t.up(t.data(url('x', 'B'), venue=P + 'ZÉNITH '))
+        cs = t.concerts()
+        check(len(cs) == 1 and cs[0].venue == P + 'Zenith', 'one concert, as it was')
         t.cleanup()
 
         print("9. stale primary: the other listing takes over")
@@ -178,7 +190,7 @@ def run(t):
         check(t.concerts()[0].venue == P + 'Venue', 'content unchanged')
         t.cleanup()
 
-        print("11. pre-existing row (no ConcertSource) gets one; TBD venue is never a repost")
+        print("11. pre-existing row (no ConcertSource) gets one; without a headliner nothing is a repost")
         t.s.add(Concert(eventName=P + 'Event', eventUrl=url('x', 'C'), dateStart=d_may, dateEnd=d_may,
                         venue='TBD', cityMappingId=t.city0.id, countryId=t.city0.countryId,
                         performers='[]', ticketLinks='[]'))
@@ -186,7 +198,7 @@ def run(t):
         t.up(t.data(url('x', 'C'), venue='TBD', performers=[]))
         check(len(t.sources()) == 1, 'source row created for the old row')
         t.up(t.data(url('x', 'D'), venue='TBD', performers=[]))
-        check(len(t.concerts()) == 2, 'TBD venue / no performers: no repost match')
+        check(len(t.concerts()) == 2, 'no performers: no match')
 
         t.cleanup()
         print("12. a secondary listing's lineup is not linked to the concert")
@@ -232,6 +244,93 @@ def run(t):
         d = time.strftime('%Y-%m-%d', time.gmtime(today))
         t.up(t.data(url('x', 'B'), date_start=d, date_end=d))
         check(len(t.concerts()) == 2, 'two concerts')
+        t.cleanup()
+
+        hall, club, arena = P + 'Hall', P + 'Club', P + 'Arena'
+
+        def crawls(*listings, times=2):
+            """Every listing on the source, page order and the other way round."""
+            for i in range(times):
+                for d in listings if i % 2 == 0 else reversed(listings):
+                    t.writer.write_concerts([d])
+
+        def is_one(event_url, venue, sources, what):
+            cs = t.concerts()
+            check(len(cs) == 1 and cs[0].venue == venue and cs[0].eventUrl == event_url and len(t.sources()) == sources,
+                  f'{what} (got {[(c.venue, c.eventUrl) for c in cs]}, {len(t.sources())} listings)')
+
+        for unknown in ('TBD', 'tbc', 'T.B.A.', 'Venue TBA', 'To be announced', '', None):
+            print(f"15. the venue was unknown ({unknown!r}), then it is posted again with one")
+            nowhere = t.data(url('nowhere', 'A'), venue=unknown, performers=[head])
+            t.writer.write_concerts([nowhere])
+            first = t.concerts()[0].id
+            known = t.data(url('hall', 'B'), venue=hall, performers=[head, sup])
+            t.writer.write_concerts([known])
+            is_one(url('hall', 'B'), hall, 2, 'one concert at the venue')
+            check(t.concerts()[0].id == first, 'the first row stays')
+            links = {a.artist.name: a.isPrimary for a in t.s.query(ArtistConcert).filter_by(concertId=first)}
+            check(links == {head: True, sup: False}, f'with the lineup of the listing that knows more: {links}')
+            crawls(nowhere, known)
+            is_one(url('hall', 'B'), hall, 2, 'later crawls change nothing')
+            t.cleanup()
+
+        print("16. the other way round: the listing without a venue comes second")
+        known, nowhere = t.data(url('hall', 'A'), venue=hall), t.data(url('nowhere', 'X'), venue='TBD')
+        crawls(known, nowhere)
+        is_one(url('hall', 'A'), hall, 2, 'one concert, the venue stays')
+        t.s.query(ConcertSource).filter_by(sourceId=f"cm:{N['A']}").update({'lastSeenAt': old})
+        t.s.commit()
+        t.up(nowhere)
+        is_one(url('nowhere', 'X'), hall, 2, 'also once the first listing is gone')
+        t.cleanup()
+
+        print("17. both without a venue, then one learns it")
+        a, b = t.data(url('a', 'A'), venue='TBD'), t.data(url('b', 'B'), venue='TBC')
+        crawls(a, b)
+        is_one(url('a', 'A'), 'TBD', 2, 'one concert')
+        crawls(a, t.data(url('b', 'B'), venue=hall))
+        is_one(url('b', 'B'), hall, 2, 'the venue comes from the listing that has it')
+        t.cleanup()
+
+        print("18. a move: posted again at another venue weeks later, the old listing stays up")
+        before, after = t.data(url('hall', 'A'), venue=hall), t.data(url('club', 'X'), venue=club)
+        crawls(before, after, times=4)
+        is_one(url('club', 'X'), club, 2, 'one concert at the new venue, crawl after crawl')
+        t.s.query(ConcertSource).filter(ConcertSource.concertId == t.concerts()[0].id).update({'lastSeenAt': old})
+        t.s.commit()
+        crawls(before, after)
+        is_one(url('club', 'X'), club, 2, 'also after a break in the crawls, with the old listing first')
+        t.cleanup()
+        crawls(after, before)
+        is_one(url('club', 'X'), club, 2, 'the same when the later listing is met first')
+        t.cleanup()
+
+        print("19. two shows on one day, posted together")
+        early, late = t.data(url('hall', 'A'), venue=hall), t.data(url('club', 'B'), venue=club)
+        crawls(early, late)
+        check(sorted(c.venue for c in t.concerts()) == [club, hall], 'two concerts')
+        crawls(early, late, t.data(url('club2', 'Y'), venue=club), t.data(url('hall2', 'Z'), venue=hall))
+        cs = {c.venue: {s.eventUrl for s in c.sources} for c in t.concerts()}
+        check(cs == {hall: {url('hall', 'A'), url('hall2', 'Z')}, club: {url('club', 'B'), url('club2', 'Y')}},
+              f'each is posted again: to the concert at its own venue ({cs})')
+        t.up(t.data(url('arena', 'X'), venue=arena))
+        check(len(t.concerts()) == 3, 'a third venue: which of the two moved is unknown, so a third concert')
+        t.cleanup()
+
+        print("20. what else must be the same")
+        t.up(t.data(url('hall', 'A'), venue='TBD'))
+        t.up(t.data(url('x', 'X'), venue=hall, date_start='2027-05-21', date_end='2027-05-21'))
+        t.up(t.data(url('y', 'Y'), venue=hall, date_end='2027-05-22'))
+        t.up(t.data(url('z', 'Z'), venue=hall, city=t.cities[1][0], country=t.cities[1][1]))
+        check(len(t.concerts()) == 4, 'the day, the last day, the city')
+        t.cleanup()
+
+        print("21. a listing crawled for one user's artists brings the venue, and removes nobody")
+        t.writer.write_concerts([t.data(url('a', 'A'), venue='TBD')])
+        t.writer.write_concerts([t.data(url('b', 'B'), venue=hall, matched_artists=[sup])])
+        is_one(url('b', 'B'), hall, 2, 'one concert at the venue')
+        links = {a.artist.name: a.isPrimary for a in t.s.query(ArtistConcert).filter_by(concertId=t.concerts()[0].id)}
+        check(links == {head: True, sup: False}, f'both artists still linked: {links}')
     finally:
         t.cleanup()
 
