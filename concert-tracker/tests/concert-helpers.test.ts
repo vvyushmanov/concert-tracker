@@ -12,6 +12,7 @@ import {
   earliestToday,
   isSingleDay,
   isUpcoming,
+  localDay,
   viewerToday,
 } from '@/lib/concertDates';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
@@ -61,6 +62,8 @@ for (const tz of ['America/New_York', 'UTC', 'Asia/Tbilisi']) {
   process.env.TZ = tz; // Node re-reads TZ on change
   eq(format(concertDay(MAR15), 'yyyy-MM-dd'), '2027-03-15', `${tz}: shows the concert's own day`);
   eq(concertDayKey(MAR15), '2027-03-15', `${tz}: day key`);
+  eq(localDay(concertDay(MAR15)), MAR15, `${tz}: a day of the calendar is the concert's day`);
+  eq(localDay(new Date(2027, 2, 15, 23, 59, 59)), MAR15, `${tz}: to its last second`);
 
   // Every hour of the viewer's local 15 March: still upcoming. Local 16 March: not.
   let allDay = true;
