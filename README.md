@@ -40,6 +40,9 @@ docker compose -f docker-compose.dev.yml logs web | grep -A3 'created one'
 The variable is only read at that moment. Changing it later does nothing: an
 existing admin is never touched, and passwords are reset on the Users page.
 
+After five wrong passwords in a row the next attempt has to wait: a minute at
+first, 15 at most. The sign-in page says how long.
+
 ### On one machine, without a cluster
 
 The deployed app runs on Kubernetes (next section). The same image also runs

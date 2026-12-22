@@ -135,6 +135,14 @@ export const EXIT_BUSY = 3;
 /** sync_user_artists.py: Last.fm not configured for the user, or it refused the username/key. */
 export const EXIT_NOT_CONFIGURED = 4;
 
+/**
+ * Did the job do its work? If not, it is worth another try later: a write or a
+ * provider failed, another run held the lock, or it was killed (code null).
+ */
+export function endedWell(code: number | null, okCodes: Record<number, string> = {}): boolean {
+  return code === 0 || (code !== null && code in okCodes);
+}
+
 /** One line for a finished job, at the level its exit code deserves. */
 export function logJobExit(
   tag: string,
