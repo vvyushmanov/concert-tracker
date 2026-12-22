@@ -2,7 +2,7 @@
  * The concerts page's filters (#13): what they are, how they live in the URL,
  * and which concerts pass them. Pure functions, no React.
  *
- * The URL is the state: `/?q=paris&when=90&cc=fr,de&wknd=1&saved=1&near=1&past=1&sort=recent`.
+ * The URL is the state: `/?lens=saved&q=paris&when=90&cc=fr,de&wknd=1&past=1&sort=recent`.
  * A default value is left out, so the plain page is `/`. Other keys (the open
  * concert, `concert=123`) are kept as they are.
  */
@@ -18,7 +18,21 @@ export type WhenDays = (typeof WHEN_OPTIONS)[number];
 export const LIST_SORTS = ['date', 'playcount', 'recent', 'distance'] as const satisfies readonly SortKey[];
 export type ListSort = (typeof LIST_SORTS)[number];
 
+/**
+ * The lenses (#45): one-tap answers to "what's coming soon", "where can I
+ * travel" and "what did I pick". One at a time. "Coming up" is no state of its
+ * own: it is `when=30` without another lens, so the card and the "30 days" chip
+ * always agree.
+ */
+export const LENSES = ['soon', 'near', 'saved'] as const;
+export type Lens = (typeof LENSES)[number];
+/** The lenses the URL holds as `lens=`. */
+export type UrlLens = Exclude<Lens, 'soon'>;
+const URL_LENSES: readonly string[] = LENSES.filter((l) => l !== 'soon');
+
 export interface ConcertFilters {
+  /** Closer to home (#38) or saved (interested or going); see activeLens() for "coming up". */
+  lens: UrlLens | null;
   /** Search text, as typed. */
   q: string;
   /** Only concerts that start within this many days from today; 0 is any time. */
@@ -27,28 +41,23 @@ export interface ConcertFilters {
   cc: string[];
   /** Only concerts with a Friday, Saturday or Sunday among their days. */
   wknd: boolean;
-  /** Only saved concerts: interested or going. */
-  saved: boolean;
-  /** Only concerts closer to home (#38). Means nothing without a home city: see withoutHome(). */
-  near: boolean;
   /** Show past concerts under the upcoming ones. */
   past: boolean;
   sort: ListSort;
 }
 
 export const DEFAULT_FILTERS: ConcertFilters = {
+  lens: null,
   q: '',
   when: 0,
   cc: [],
   wknd: false,
-  saved: false,
-  near: false,
   past: false,
   sort: 'date',
 };
 
-/** The URL keys this module owns. */
-export const FILTER_KEYS = ['q', 'when', 'cc', 'wknd', 'saved', 'near', 'past', 'sort'] as const;
+/** The URL keys this module owns. `saved` and `near` are only read: links from before the lenses. */
+export const FILTER_KEYS = ['lens', 'q', 'when', 'cc', 'wknd', 'saved', 'near', 'past', 'sort'] as const;
 
 interface ParamsLike {
   get(name: string): string | null;
@@ -58,17 +67,17 @@ interface ParamsLike {
 export function parseFilters(params: ParamsLike): ConcertFilters {
   const when = Number(params.get('when'));
   const sort = params.get('sort');
+  const lens = params.get('lens') ?? (params.get('saved') === '1' ? 'saved' : params.get('near') === '1' ? 'near' : '');
   const cc = (params.get('cc') ?? '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter((s) => /^[a-z]{2}$/.test(s));
   return {
+    lens: URL_LENSES.includes(lens) ? (lens as UrlLens) : null,
     q: params.get('q') ?? '',
     when: (WHEN_OPTIONS as readonly number[]).includes(when) ? (when as WhenDays) : 0,
     cc: Array.from(new Set(cc)),
     wknd: params.get('wknd') === '1',
-    saved: params.get('saved') === '1',
-    near: params.get('near') === '1',
     past: params.get('past') === '1',
     sort: (LIST_SORTS as readonly string[]).includes(sort ?? '') ? (sort as ListSort) : 'date',
   };
@@ -81,26 +90,55 @@ export function parseFilters(params: ParamsLike): ConcertFilters {
 export function filtersToParams(f: ConcertFilters, base?: string | URLSearchParams): URLSearchParams {
   const p = new URLSearchParams(base);
   for (const k of FILTER_KEYS) p.delete(k);
+  if (f.lens) p.set('lens', f.lens);
   const q = f.q.trim() ? f.q : '';
   if (q) p.set('q', q);
   if (f.when) p.set('when', String(f.when));
   if (f.cc.length) p.set('cc', f.cc.join(','));
   if (f.wknd) p.set('wknd', '1');
-  if (f.saved) p.set('saved', '1');
-  if (f.near) p.set('near', '1');
   if (f.past) p.set('past', '1');
   if (f.sort !== 'date') p.set('sort', f.sort);
   return p;
 }
 
-/** How many filters narrow the list (search and sort don't count; "past" adds, it doesn't narrow). */
+/**
+ * How many of the filters behind the "Filters" button narrow the list. The
+ * search, the sort and the lens have their own place; "past" adds, it doesn't narrow.
+ */
 export function activeFilterCount(f: ConcertFilters): number {
-  return (f.when ? 1 : 0) + f.cc.length + (f.wknd ? 1 : 0) + (f.saved ? 1 : 0) + (f.near ? 1 : 0);
+  return (f.when ? 1 : 0) + f.cc.length + (f.wknd ? 1 : 0);
 }
 
-/** The filters for a user with no home city: a link's `near` and `sort=distance` do nothing. */
+export function activeLens(f: ConcertFilters): Lens | null {
+  return f.lens ?? (f.when === 30 ? 'soon' : null);
+}
+
+/**
+ * Tap a lens: it replaces the one that is on, or goes off when it is on. The
+ * rest stays. "Closer to home" also sorts by distance while it is on, unless
+ * another sort was chosen.
+ */
+export function toggleLens(f: ConcertFilters, lens: Lens): ConcertFilters {
+  const was = activeLens(f);
+  const next: ConcertFilters = { ...f, lens: null };
+  if (was === 'soon') next.when = 0;
+  if (was === 'near' && f.sort === 'distance') next.sort = 'date';
+  if (was === lens) return next;
+  if (lens === 'soon') return { ...next, when: 30 };
+  if (lens === 'near' && next.sort === 'date') next.sort = 'distance';
+  return { ...next, lens };
+}
+
+/** Everything that narrows the list off; past concerts and a chosen sort stay. */
+export function clearedFilters(f: ConcertFilters): ConcertFilters {
+  const lens = activeLens(f);
+  const base = lens ? toggleLens(f, lens) : f;
+  return { ...DEFAULT_FILTERS, past: base.past, sort: base.sort };
+}
+
+/** The filters for a user with no home city: a link's `lens=near` and `sort=distance` do nothing. */
 export function withoutHome(f: ConcertFilters): ConcertFilters {
-  return { ...f, near: false, sort: f.sort === 'distance' ? 'date' : f.sort };
+  return { ...f, lens: f.lens === 'near' ? null : f.lens, sort: f.sort === 'distance' ? 'date' : f.sort };
 }
 
 /** Does any of the concert's days (the first week of a long one) fall on Friday, Saturday or Sunday? */
@@ -121,7 +159,7 @@ export interface FilterableConcert extends ListConcert {
 }
 
 /** A filter left out of the check: to count what choosing it would give. */
-export type FilterFacet = 'when' | 'cc' | 'wknd' | 'saved' | 'near';
+export type FilterFacet = 'when' | 'cc' | 'wknd' | 'lens';
 
 /**
  * Does the concert pass the filters? `today` is midnight UTC of the viewer's
@@ -137,9 +175,18 @@ export function matchesFilters(
   if (skip !== 'when' && f.when && isUpcoming(c, today) && c.dateStart > today + f.when * DAY_SECONDS) return false;
   if (skip !== 'cc' && f.cc.length && !f.cc.includes((c.countryObj?.code ?? '').toLowerCase())) return false;
   if (skip !== 'wknd' && f.wknd && !hasWeekendDay(c)) return false;
-  if (skip !== 'saved' && f.saved && !isSaved(c.status)) return false;
-  if (skip !== 'near' && f.near && !c.near) return false;
+  if (skip !== 'lens' && f.lens === 'saved' && !isSaved(c.status)) return false;
+  if (skip !== 'lens' && f.lens === 'near' && !c.near) return false;
   return true;
+}
+
+/** How many concerts each lens would show, with the search and the other filters as they are. */
+export function lensCounts(concerts: FilterableConcert[], f: ConcertFilters, today: number): Record<Lens, number> {
+  const count = (lens: Lens) => {
+    const on = activeLens(f) === lens ? f : toggleLens(f, lens);
+    return concerts.filter((c) => matchesFilters(c, on, today)).length;
+  };
+  return Object.fromEntries(LENSES.map((l) => [l, count(l)])) as Record<Lens, number>;
 }
 
 export interface CountryOption {

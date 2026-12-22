@@ -7,12 +7,17 @@
 import { DAY_SECONDS } from '@/lib/concertDates';
 import {
   DEFAULT_FILTERS,
+  LENSES,
   activeFilterCount,
+  activeLens,
+  clearedFilters,
   countryOptions,
   filtersToParams,
   hasWeekendDay,
+  lensCounts,
   matchesFilters,
   parseFilters,
+  toggleLens,
   withoutHome,
   type ConcertFilters,
   type FilterableConcert,
@@ -45,10 +50,14 @@ const MON = day(15), TUE = day(16), WED = day(17), THU = day(18), FRI = day(19),
 console.log('\nparseFilters');
 eq(parse(''), DEFAULT_FILTERS, 'empty params give the defaults');
 eq(
-  parse('q=Paris&when=90&cc=fr,de&wknd=1&saved=1&near=1&past=1&sort=recent'),
-  { q: 'Paris', when: 90, cc: ['fr', 'de'], wknd: true, saved: true, near: true, past: true, sort: 'recent' },
+  parse('lens=near&q=Paris&when=90&cc=fr,de&wknd=1&past=1&sort=recent'),
+  { lens: 'near', q: 'Paris', when: 90, cc: ['fr', 'de'], wknd: true, past: true, sort: 'recent' },
   'every key is parsed'
 );
+eq(parse('saved=1').lens, 'saved', 'a link from before the lenses: saved=1 is the Saved lens');
+eq(parse('near=1&sort=distance').lens, 'near', 'and near=1 is Closer to home');
+eq(parse('lens=near&saved=1').lens, 'near', 'lens wins over the old key');
+eq([parse('lens=soon').lens, parse('lens=nope').lens], [null, null], '"soon" (it is when=30) and junk are no lens');
 eq(parse('when=45').when, 0, 'when outside the options falls back to 0');
 eq(parse('when=abc').when, 0, 'a non-numeric when falls back to 0');
 eq(parse('sort=artist').sort, 'date', 'sort=artist (not offered on the page) falls back to date');
@@ -60,7 +69,7 @@ eq(parse('q=  Düs ').q, '  Düs ', 'q is kept as typed');
 // ── filtersToParams ──────────────────────────────────────────────────────────
 console.log('\nfiltersToParams');
 eq(filtersToParams(DEFAULT_FILTERS).toString(), '', 'defaults leave nothing in the URL');
-const full: ConcertFilters = { q: 'Düsseldorf', when: 180, cc: ['fr', 'de'], wknd: true, saved: true, near: true, past: true, sort: 'distance' };
+const full: ConcertFilters = { lens: 'near', q: 'Düsseldorf', when: 180, cc: ['fr', 'de'], wknd: true, past: true, sort: 'distance' };
 eq(parseFilters(filtersToParams(full)), full, 'a fully set filter round-trips');
 {
   const p = filtersToParams(F({ q: 'new' }), 'concert=12&q=old');
@@ -75,9 +84,24 @@ eq(filtersToParams(F({ q: ' a ' })).get('q'), ' a ', 'a real q is written as typ
 console.log('\nactiveFilterCount');
 eq(activeFilterCount(DEFAULT_FILTERS), 0, 'none for the defaults');
 eq(activeFilterCount(F({ q: 'x', sort: 'recent', past: true })), 0, 'search, sort and past do not count');
-eq(activeFilterCount(full), 6, 'when + 2 countries + wknd + saved + near = 6');
-eq(withoutHome(full), { ...full, near: false, sort: 'date' }, 'no home city: near and the distance sort do nothing');
+eq(activeFilterCount(full), 4, 'when + 2 countries + wknd = 4; the lens is not behind the button');
+eq(filtersToParams(F(), 'saved=1&near=1&concert=3').toString(), 'concert=3', 'the old keys go with the next change');
+eq(withoutHome(full), { ...full, lens: null, sort: 'date' }, 'no home city: the near lens and the distance sort do nothing');
 eq(withoutHome(F({ sort: 'recent' })).sort, 'recent', 'no home city: other sorts stay');
+
+// ── lenses ───────────────────────────────────────────────────────────────────
+console.log('\nlenses');
+eq([activeLens(F()), activeLens(F({ when: 30 })), activeLens(F({ when: 90 })), activeLens(F({ when: 30, lens: 'saved' }))], [null, 'soon', null, 'saved'], '"coming up" is 30 days without another lens');
+eq(toggleLens(F({ cc: ['fr'] }), 'soon'), F({ cc: ['fr'], when: 30 }), 'coming up sets 30 days, the rest stays');
+eq(toggleLens(F({ when: 90 }), 'saved'), F({ when: 90, lens: 'saved' }), 'another lens keeps the chosen period');
+eq(toggleLens(F({ when: 30 }), 'saved'), F({ lens: 'saved' }), 'one at a time: saved replaces coming up');
+eq(toggleLens(F({ lens: 'saved' }), 'saved'), F(), 'a second tap turns it off');
+eq(toggleLens(F(), 'near'), F({ lens: 'near', sort: 'distance' }), 'closer to home sorts by distance');
+eq(toggleLens(toggleLens(F(), 'near'), 'near'), F(), 'and gives the date order back');
+eq(toggleLens(toggleLens(F(), 'near'), 'soon'), F({ when: 30 }), 'also when another lens takes over');
+eq(toggleLens(F({ sort: 'playcount' }), 'near'), F({ lens: 'near', sort: 'playcount' }), 'a chosen sort stays');
+eq(clearedFilters(F({ lens: 'near', sort: 'distance', cc: ['fr'], q: 'x', past: true })), F({ past: true }), 'clear all: past stays, the lens takes its sort along');
+eq(clearedFilters(F({ sort: 'recent', wknd: true })), F({ sort: 'recent' }), 'clear all: a chosen sort stays');
 
 // ── hasWeekendDay ────────────────────────────────────────────────────────────
 console.log('\nhasWeekendDay');
@@ -130,23 +154,23 @@ check(!matchesFilters(mk({ countryObj: null }), F({ cc: ['fr'] }), TODAY), 'cc r
 check(!matchesFilters(mk(), F({ wknd: true }), TODAY), 'wknd rejects a Wednesday');
 check(matchesFilters(mk({ dateStart: SAT, dateEnd: SAT }), F({ wknd: true }), TODAY), 'wknd passes a Saturday');
 
-check(!matchesFilters(mk(), F({ saved: true }), TODAY), 'saved rejects a concert without a mark');
-check(matchesFilters(mk({ status: 'INTERESTED' }), F({ saved: true }), TODAY), 'saved passes an interested one');
-check(matchesFilters(mk({ status: 'GOING' }), F({ saved: true }), TODAY), 'saved passes a going one');
-check(!matchesFilters(mk(), F({ near: true }), TODAY), 'near rejects a concert with an unknown distance');
-check(matchesFilters(mk({ near: true }), F({ near: true }), TODAY), 'near passes one within the threshold');
+check(!matchesFilters(mk(), F({ lens: 'saved' }), TODAY), 'saved rejects a concert without a mark');
+check(matchesFilters(mk({ status: 'INTERESTED' }), F({ lens: 'saved' }), TODAY), 'saved passes an interested one');
+check(matchesFilters(mk({ status: 'GOING' }), F({ lens: 'saved' }), TODAY), 'saved passes a going one');
+check(!matchesFilters(mk(), F({ lens: 'near' }), TODAY), 'near rejects a concert with an unknown distance');
+check(matchesFilters(mk({ near: true }), F({ lens: 'near' }), TODAY), 'near passes one within the threshold');
 
 {
   const c = mk({ dateStart: TODAY + 40 * DAY_SECONDS, dateEnd: TODAY + 40 * DAY_SECONDS, countryObj: { name: 'Germany', code: 'DE' } });
-  const f = F({ when: 30, cc: ['fr'], wknd: true, saved: true });
+  const f = F({ when: 30, cc: ['fr'], wknd: true, lens: 'saved' });
   check(!matchesFilters(c, f, TODAY), 'a concert failing all four facets is out');
-  check(!matchesFilters(c, f, TODAY, 'when'), 'skip=when still applies cc, wknd, saved');
+  check(!matchesFilters(c, f, TODAY, 'when'), 'skip=when still applies cc, wknd, lens');
   const onlyWhen = F({ when: 30 });
   check(matchesFilters(c, onlyWhen, TODAY, 'when'), 'skip=when leaves out only when');
   check(matchesFilters(c, F({ cc: ['fr'] }), TODAY, 'cc'), 'skip=cc leaves out only cc');
   check(matchesFilters(c, F({ wknd: true }), TODAY, 'wknd'), 'skip=wknd leaves out only wknd');
-  check(matchesFilters(c, F({ saved: true }), TODAY, 'saved'), 'skip=saved leaves out only saved');
-  check(!matchesFilters(c, F({ cc: ['fr'], saved: true }), TODAY, 'cc'), 'skip=cc keeps saved');
+  check(matchesFilters(c, F({ lens: 'saved' }), TODAY, 'lens'), 'skip=lens leaves out only the lens');
+  check(!matchesFilters(c, F({ cc: ['fr'], lens: 'saved' }), TODAY, 'cc'), 'skip=cc keeps the lens');
   check(!matchesFilters(c, F({ q: 'metallica' }), TODAY, 'cc'), 'skip never leaves out the search');
 }
 
@@ -172,11 +196,25 @@ eq(
   'counts ignore the cc filter'
 );
 eq(
-  countryOptions(list, F({ saved: true }), TODAY).map((o) => [o.code, o.count]),
+  countryOptions(list, F({ lens: 'saved' }), TODAY).map((o) => [o.code, o.count]),
   [['fr', 1], ['de', 1], ['at', 0]],
   'counts respect the other filters (a country with none left stays, at 0)'
 );
 eq(countryOptions([], DEFAULT_FILTERS, TODAY), [], 'no concerts, no options');
+
+// ── lensCounts ───────────────────────────────────────────────────────────────
+console.log('\nlensCounts');
+{
+  const far = { dateStart: TODAY + 60 * DAY_SECONDS, dateEnd: TODAY + 60 * DAY_SECONDS };
+  const all = [fr(1, { near: true }), fr(2, { status: 'GOING', ...far }), de(3, { status: 'INTERESTED' }), de(4, { near: true, ...far })];
+  eq(lensCounts(all, F(), TODAY), { soon: 2, near: 2, saved: 2 }, 'over the whole list');
+  eq(lensCounts(all, F({ cc: ['fr'] }), TODAY), { soon: 1, near: 1, saved: 1 }, 'with the other filters');
+  for (const f of [F(), F({ cc: ['de'] }), F({ when: 30 }), F({ lens: 'near', sort: 'distance' }), F({ when: 90, lens: 'saved' })]) {
+    const counts = lensCounts(all, f, TODAY);
+    const opened = LENSES.map((l) => all.filter((c) => matchesFilters(c, activeLens(f) === l ? f : toggleLens(f, l), TODAY)).length);
+    eq(LENSES.map((l) => counts[l]), opened, `each count is the length of the list it opens (${filtersToParams(f) || 'no filters'})`);
+  }
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
