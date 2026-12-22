@@ -402,8 +402,12 @@ test('a marker lists all concerts of its place, also those a filter had hidden',
   await expect(page.locator('.custom-concert-marker')).toHaveCount(1);
   await inFilters(page, isMobile, () => page.getByRole('button', { name: 'Saved', exact: true }).click());
   await shows(page, 'Map', 3);
-  // All in one hall: the group opens into its three markers.
-  await page.locator('.custom-cluster-icon').click();
+  // All in one hall: the group opens into its three markers. Not while they still slide into it:
+  // for those 0.2 s the map ignores a click.
+  const group = page.locator('.custom-cluster-icon');
+  await expect(group).toHaveText('3');
+  await expect(page.locator('.leaflet-cluster-anim')).toHaveCount(0);
+  await group.click();
   await expect(page.locator('.custom-concert-marker')).toHaveCount(3);
   await page.getByRole('button', { name: 'Glass Cathedral - European Tour' }).click();
   await expect(page.getByText('3 concerts at selected location')).toBeAttached();
