@@ -119,9 +119,9 @@
   display: block;
 }
 
-/* A small phone has room for the km, not for the flight time. */
+/* A small phone has no room for both: the flight time decides. */
 @container (max-width: 339px) {
-  .metaInline .flight {
+  .metaInline .km {
     display: none;
   }
 }

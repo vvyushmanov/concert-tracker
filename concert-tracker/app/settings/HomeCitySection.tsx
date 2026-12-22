@@ -166,6 +166,10 @@ export default function HomeCitySection() {
         </form>
       )}
 
+      <p role="status" className={`text-sm ${message ? 'mt-3' : ''} ${message?.error ? 'text-red-700' : 'text-gray-700'}`}>
+        {message?.text}
+      </p>
+
       {showSearch && places && (
         <ul className="mt-3 divide-y divide-gray-200 border border-gray-200 rounded-md" aria-label="Cities found">
           {places.map((p) => (
@@ -174,18 +178,17 @@ export default function HomeCitySection() {
                 type="button"
                 disabled={saving}
                 onClick={() => save({ home: p }, `Saved: ${p.name}.`)}
-                className="w-full min-h-[44px] px-3 py-2 text-left text-sm hover:bg-blue-50 focus-visible:bg-blue-50 disabled:opacity-60"
+                className="flex items-center justify-between gap-3 w-full min-h-[44px] px-3 py-2 text-left text-sm hover:bg-blue-50 focus-visible:bg-blue-50 disabled:opacity-60"
               >
                 {p.name}
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="w-4 h-4 flex-none text-gray-500" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m9 6 6 6-6 6" />
+                </svg>
               </button>
             </li>
           ))}
         </ul>
       )}
-
-      <p role="status" className={`text-sm ${message ? 'mt-3' : ''} ${message?.error ? 'text-red-700' : 'text-gray-700'}`}>
-        {message?.text}
-      </p>
 
       {home && info && (
         <div className="mt-5 border-t border-gray-200 pt-5">
@@ -205,6 +208,7 @@ export default function HomeCitySection() {
               </option>
             ))}
           </select>
+          <p className="mt-1.5 text-xs text-gray-600">Saved as soon as you choose.</p>
         </div>
       )}
     </section>

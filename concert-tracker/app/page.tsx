@@ -57,8 +57,8 @@ export default async function Home() {
             {stats.artists} of your artists · {plural(stats.countries, 'country', 'countries')}
           </p>
           {!home.home && stats.total > 0 && (
-            <Link href="/settings" className="py-1 text-sm font-semibold text-red-700 dark:text-red-400 underline underline-offset-[3px]">
-              Set your home city to see distances
+            <Link href="/settings" className="py-1 text-sm font-medium text-gray-800 dark:text-gray-200 underline underline-offset-[3px]">
+              Set your home city to see distances and flight times
             </Link>
           )}
         </div>

@@ -14,10 +14,10 @@ import { concertDay, DAY_SECONDS, isSingleDay } from '@/lib/concertDates';
 import { normalizeText } from '@/lib/concertList';
 import { artistsLabel, eventLine, formatPrice, isFestival, parsePrice, rowArtists } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
-import { formatKm } from '@/lib/distance';
+import { formatFlight, formatKm } from '@/lib/distance';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
-import DistanceFromHome from './DistanceFromHome';
+import DistanceFromHome, { distanceColor, FlightTime } from './DistanceFromHome';
 
 interface Concert {
   id: number;
@@ -462,8 +462,8 @@ export default function ConcertDrawer({
                               )}
                             </span>
                             {t.distanceKm !== null && (
-                              <span className={`text-sm font-normal ${t.near ? 'text-green-800 dark:text-green-300' : 'text-gray-600 dark:text-gray-400'}`}>
-                                {formatKm(t.distanceKm)}
+                              <span className={`text-sm ${distanceColor(t.near)} ${t.near ? '' : 'font-normal'}`}>
+                                {formatFlight(t.distanceKm) ? <FlightTime km={t.distanceKm} /> : formatKm(t.distanceKm)}
                               </span>
                             )}
                           </button>

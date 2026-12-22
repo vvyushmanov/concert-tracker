@@ -7,7 +7,7 @@ import ConcertRow from './ConcertRow';
 import rowStyles from './ConcertRow.module.css';
 import { useConcertUrl } from './useConcertUrl';
 import { isUpcoming } from '@/lib/concertDates';
-import { countryOptions, matchesFilters, withoutHome } from '@/lib/concertFilters';
+import { countryOptions, matchesFilters, withoutHome, type ListSort } from '@/lib/concertFilters';
 import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
@@ -79,6 +79,12 @@ type ConcertGridProps = {
 };
 
 const PAST_PAGE_SIZE = 50;
+
+const SORT_NOTES: Record<Exclude<ListSort, 'date'>, (city: string) => string> = {
+  playcount: () => 'Most listened artists first',
+  recent: () => 'Recently added first',
+  distance: (city) => `Closest to ${city} first`,
+};
 
 export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: ConcertGridProps) {
   const [concerts, setConcerts] = useState<Concert[]>(initialConcerts);
@@ -275,6 +281,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: 
         selected={concert.id === selectedConcertId}
         past={past}
         showDistance={homeCity !== null}
+        markNear={!filters.near}
         onOpen={openConcert}
         onSetStatus={setStatus}
       />
@@ -329,7 +336,13 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: 
               </button>
             </p>
           ) : (
-            renderRows(upcomingConcerts, false, 'upcoming')
+            <>
+              {/* Without month headers the order needs a name: on a phone the sort is behind "Filters". */}
+              {sortBy !== 'date' && (
+                <p className="pt-2 pb-1.5 text-[13px] text-gray-600 dark:text-gray-400">{SORT_NOTES[sortBy](homeCity ?? '')}</p>
+              )}
+              {renderRows(upcomingConcerts, false, 'upcoming')}
+            </>
           )}
         </section>
 

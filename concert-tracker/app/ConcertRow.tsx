@@ -15,6 +15,7 @@ import {
 } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { formatFlight, formatKm } from '@/lib/distance';
+import { distanceColor, FlightTime } from './components/DistanceFromHome';
 import { StatusButtons } from './components/ConcertStatus';
 import styles from './ConcertRow.module.css';
 
@@ -41,6 +42,8 @@ interface ConcertRowProps {
   past?: boolean;
   /** The user has a home city: rows show how far the concert is (#38). */
   showDistance?: boolean;
+  /** Mark the concerts closer to home; off when the list has only those. */
+  markNear?: boolean;
   onOpen: (id: number, opener: HTMLElement) => void;
   onSetStatus: (concert: ConcertRowData, next: ConcertStatus) => void;
 }
@@ -52,6 +55,7 @@ export default function ConcertRow({
   selected,
   past = false,
   showDistance = false,
+  markNear = true,
   onOpen,
   onSetStatus,
 }: ConcertRowProps) {
@@ -78,17 +82,16 @@ export default function ConcertRow({
     : `${format(start, 'EEEE d MMMM')} – ${format(end, 'EEEE d MMMM yyyy')}`;
   const shortDate = format(start, 'd MMM');
   const km = showDistance ? concert.distanceKm : null;
-  const flight = km === null ? null : formatFlight(km);
-  const distance = km !== null && (
-    <span className={concert.near ? 'font-semibold text-green-800 dark:text-green-300' : ''}>
-      {formatKm(km)}
-      {flight && (
-        <span className={styles.flight}>
-          {' · '}
-          <span className="sr-only">flight </span>
-          {flight}
-        </span>
-      )}
+  const distance = !showDistance ? null : km === null ? (
+    <span>distance unknown</span>
+  ) : (
+    <span className={distanceColor(markNear && concert.near)}>
+      {/* On a small phone the flight time stays and the km go. */}
+      <span className={formatFlight(km) ? styles.km : ''}>
+        {formatKm(km)}
+        {formatFlight(km) && ' · '}
+      </span>
+      <FlightTime km={km} />
     </span>
   );
   // Under a month header (h3) the row title is an h4; otherwise an h3.
@@ -176,10 +179,10 @@ export default function ConcertRow({
           )}
         </p>
         <p className={`${styles.venue} text-gray-600 dark:text-gray-400 truncate`}>{concert.venue}</p>
-        {showDistance && (km !== null || price) && (
+        {showDistance && (
           <p className={`${styles.metaInline} text-[13px] text-gray-600 dark:text-gray-400 whitespace-nowrap`}>
             {distance}
-            {distance && price && ' · '}
+            {price && ' · '}
             {price && <><span className="sr-only">from </span>{formatPrice(price)}</>}
           </p>
         )}

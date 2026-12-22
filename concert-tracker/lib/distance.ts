@@ -59,8 +59,9 @@ export function kmForHours(hours: number): number {
   return Math.max(0, (hours - FLIGHT_FIXED_HOURS) * CRUISE_KM_PER_HOUR);
 }
 
+/** Compares the hours as shown, so a trip that reads "4.0 h" is within 4 h. */
 export function isNear(km: number | null | undefined, nearHours: number): boolean {
-  return km != null && flightHours(km) <= nearHours;
+  return km != null && Math.round(flightHours(km) * 10) / 10 <= nearHours;
 }
 
 /** "2,690 km", or "Home city". */
@@ -68,14 +69,9 @@ export function formatKm(km: number): string {
   return km < HOME_KM ? 'Home city' : `${Math.round(km).toLocaleString('en-US')} km`;
 }
 
-/** "≈ 4.6 h", or null where nobody would fly. */
+/** The estimated flight, "4.6 h"; null where nobody would fly. */
 export function formatFlight(km: number): string | null {
-  return km < NO_FLIGHT_KM ? null : `≈ ${flightHours(km).toFixed(1)} h`;
-}
-
-/** "2,690 km · ≈ 4.6 h" */
-export function formatDistance(km: number): string {
-  return [formatKm(km), formatFlight(km)].filter(Boolean).join(' · ');
+  return km < NO_FLIGHT_KM ? null : `${flightHours(km).toFixed(1)} h`;
 }
 
 /** The city alone, without region and country: "Lisbon". */

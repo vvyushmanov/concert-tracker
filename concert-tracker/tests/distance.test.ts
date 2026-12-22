@@ -7,7 +7,8 @@ import {
   distanceFromHome,
   distanceKm,
   flightHours,
-  formatDistance,
+  formatFlight,
+  formatKm,
   isNear,
   isNearHours,
   kmForHours,
@@ -42,15 +43,15 @@ eq(distanceFromHome(null, { latitude: 1, longitude: 1 }), null, 'no home: null')
 
 console.log('\nflight time and wording');
 eq(flightHours(700), 1.75, '0.75 h + km / 700');
-eq(formatDistance(2690), '2,690 km · ≈ 4.6 h', 'far: km and hours');
-eq(formatDistance(149), '149 km', 'nobody flies 149 km');
-eq(formatDistance(150), '150 km · ≈ 1.0 h', 'from 150 km on, a flight time');
-eq(formatDistance(9), 'Home city', 'under 10 km: the home city');
+eq([formatKm(2690), formatFlight(2690)], ['2,690 km', '4.6 h'], 'far: km and hours');
+eq([formatKm(149), formatFlight(149)], ['149 km', null], 'nobody flies 149 km');
+eq(formatFlight(150), '1.0 h', 'from 150 km on, a flight time');
+eq(formatKm(9), 'Home city', 'under 10 km: the home city');
 eq(shortPlace({ name: 'Paris, Texas, United States', lat: 0, lon: 0 }), 'Paris', 'the city alone');
 
 console.log('\ncloser to home');
 eq(Math.round(kmForHours(4)), 2275, '4 h is about 2,300 km');
-eq([isNear(2275, 4), isNear(2276, 4), isNear(null, 4), isNear(0, 2)], [true, false, false, true], 'at or under the threshold; unknown is not near');
+eq([isNear(2275, 4), isNear(2298, 4), isNear(2312, 4), isNear(null, 4), isNear(0, 2)], [true, true, false, false, true], 'what reads "4.0 h" is within 4 h; unknown is not near');
 eq([isNearHours(4), isNearHours(7), isNearHours('4'), isNearHours(NaN)], [true, false, false, false], 'only the offered thresholds');
 
 console.log('\nparsePlace: what the browser or the settings hold');
