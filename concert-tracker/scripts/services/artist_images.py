@@ -15,7 +15,9 @@ window and replace it when they have something.
 ``Artist.imageCheckedAt`` is when every source better than the stored image (all
 of them, for an artist without one) last answered "nothing". It is written only
 if each of them really answered (#64): a source that failed or was paused
-leaves it empty, so the next run asks again.
+leaves it empty, so the next run asks again. A source without a key has not
+answered either: an artist nobody else has an image of is then asked about once
+a day, so a key added later takes effect by the next day.
 """
 
 import time
@@ -36,7 +38,8 @@ FANART = 'fanart'
 COVERART = 'coverart'
 RANKING = (FANART, COVERART)  # best first
 
-RECHECK_SECONDS = 30 * 24 * 60 * 60  # 30 days between two rounds of "nothing"
+RECHECK_SECONDS = 30 * 24 * 60 * 60   # 30 days between two rounds of "nothing"
+RECHECK_UNCONFIGURED_SECONDS = 24 * 60 * 60  # a day, while a better source has no key
 
 
 def is_fallback(source: Optional[str]) -> bool:
@@ -60,6 +63,7 @@ class ImageLookup:
     kind: str = ''
     source: Optional[str] = None
     failures: List[str] = field(default_factory=list)  # sources that gave no answer
+    unconfigured: bool = False  # a better source was not asked: it has no key
     stored: bool = False
 
     @property
@@ -68,7 +72,7 @@ class ImageLookup:
 
     @property
     def complete(self) -> bool:
-        """Every source asked before this result really answered "nothing"."""
+        """No source that was asked failed: those before this result answered "nothing"."""
         return not self.failures
 
 
@@ -76,7 +80,8 @@ class ImageFinder:
     """Asks the configured sources in order until one has an image."""
 
     def __init__(self, sources: List[ImageSource]):
-        self.sources = sorted(sources, key=lambda s: RANKING.index(s.name))
+        self._by_name = {s.name: s for s in sources}
+        self.sources = [self._by_name[name] for name in RANKING if name in self._by_name]
 
     @property
     def guards(self) -> List[ProviderGuard]:
@@ -95,16 +100,32 @@ class ImageFinder:
             if guard.blocked():
                 guard.skip(n)
 
+    def needs_lookup(self, artist: Artist, now: int) -> bool:
+        """True if the artist has an MBID and no image, or a fallback one, and a
+        source that could give a (better) one hasn't said "nothing" within
+        RECHECK_SECONDS. Without that, every run would ask again about thousands
+        of obscure acts nobody has an image of."""
+        if not artist.mbid:
+            return False
+        if artist.imageUrl:
+            if not is_fallback(artist.imageSource):
+                return False
+            if not any(name in self._by_name for name in _better_than(artist.imageSource)):
+                return False
+        checked = artist.imageCheckedAt
+        return checked is None or checked < now - RECHECK_SECONDS
+
     def find(self, mbid: str, current: Optional[str] = None, again: bool = False) -> ImageLookup:
         """The best image for an MBID. With ``current`` (the source of the image
         the artist has), only better sources are asked; ``again`` asks that
         source too."""
+        names = RANKING if current is None else _better_than(current) + ((current,) if again else ())
         result = ImageLookup()
-        for source in self.sources:
-            if current is not None:
-                rank, have = RANKING.index(source.name), RANKING.index(current)
-                if rank > have or (rank == have and not again):
-                    break
+        for name in names:
+            source = self._by_name.get(name)
+            if source is None:
+                result.unconfigured = True
+                continue
             blocked = [g for g in source.guards if g.blocked()]
             if blocked:
                 for guard in blocked:
@@ -119,6 +140,10 @@ class ImageFinder:
             if answer.failed:
                 result.failures.append(f'{source.label}: {answer.detail}')
         return result
+
+
+def _better_than(source: str) -> Tuple[str, ...]:
+    return RANKING[:RANKING.index(source)]
 
 
 def fanart_source(service: FanartService, guard: ProviderGuard) -> ImageSource:
@@ -160,16 +185,6 @@ def build_image_finder(session: Session, fanart: Optional[FanartService], musicb
     return ImageFinder(sources)
 
 
-def needs_image_lookup(artist: Artist, now: int) -> bool:
-    """True if the artist has an MBID and no image, or a fallback one, and the
-    better sources haven't said "nothing" within RECHECK_SECONDS. Without that, every
-    run would ask again about thousands of obscure acts nobody has an image of."""
-    if not artist.mbid or (artist.imageUrl and not is_fallback(artist.imageSource)):
-        return False
-    checked = artist.imageCheckedAt
-    return checked is None or checked < now - RECHECK_SECONDS
-
-
 def refresh_artist_image(session: Session, artist: Artist, finder: ImageFinder,
                          force: bool = False) -> ImageLookup:
     """Look the artist's image up and store what came of it; the caller commits.
@@ -186,10 +201,13 @@ def refresh_artist_image(session: Session, artist: Artist, finder: ImageFinder,
     now = int(time.time())
 
     if lookup.found:
+        settled = is_fallback(lookup.source) and lookup.complete and not lookup.unconfigured
         values = {'imageUrl': lookup.url, 'imageSource': lookup.source, 'updatedAt': now,
-                  'imageCheckedAt': now if is_fallback(lookup.source) and lookup.complete else None}
+                  'imageCheckedAt': now if settled else None}
     elif lookup.complete and (current is None or is_fallback(current)):
-        values = {'imageCheckedAt': now}
+        # Without a better source's key the stamp is dated so that it runs out in a day.
+        early = RECHECK_SECONDS - RECHECK_UNCONFIGURED_SECONDS if lookup.unconfigured else 0
+        values = {'imageCheckedAt': now - early}
     else:
         return lookup
     # Only if neither the MBID nor the image changed since we read them: another
