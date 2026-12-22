@@ -92,6 +92,8 @@ export interface RelevantArtist {
   recent: boolean;
   /** True when this artist is in the user's followed set. */
   followed: boolean;
+  /** One of the user's favorites (#15). */
+  favorite: boolean;
 }
 
 export interface RelevantConcert {
@@ -147,6 +149,8 @@ export interface RelevantConcertsResult {
   concerts: any[];
   /** The user's followed artist ids (UserArtist), for callers that need the set. */
   followedArtistIds: number[];
+  /** The user has marked one of them as a favorite (#15). */
+  hasFavorites: boolean;
   /** The user's home city and threshold, as used for the distances. */
   home: HomeInfo;
 }
@@ -164,6 +168,7 @@ export async function getRelevantConcerts(
   // 1. Followed artists (UserArtist) + per-artist stats map, and the home city.
   const [userArtists, home] = await Promise.all([prisma.userArtist.findMany({ where: { userId } }), getHome(userId)]);
   const followedArtistIds = userArtists.map((ua) => ua.artistId);
+  const hasFavorites = userArtists.some((ua) => ua.favorite);
   const statsMap = new Map(userArtists.map((ua) => [ua.artistId, ua]));
 
   // Optionally restrict to a requested subset (intersected with followed).
@@ -173,7 +178,7 @@ export async function getRelevantConcerts(
     const requested = new Set(opts.artistIds);
     queryArtistIds = followedArtistIds.filter((id) => requested.has(id));
     if (queryArtistIds.length === 0) {
-      return { concerts: [], followedArtistIds, home };
+      return { concerts: [], followedArtistIds, hasFavorites, home };
     }
   }
 
@@ -253,6 +258,7 @@ export async function getRelevantConcerts(
           playcount12month: stats?.playcount12month ?? 0,
           recent: stats?.recent ?? false,
           followed: statsMap.has(ac.artistId),
+          favorite: stats?.favorite ?? false,
         } as RelevantArtist,
       };
     });
@@ -272,5 +278,5 @@ export async function getRelevantConcerts(
     };
   });
 
-  return { concerts: shaped, followedArtistIds, home };
+  return { concerts: shaped, followedArtistIds, hasFavorites, home };
 }

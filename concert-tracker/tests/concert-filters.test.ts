@@ -63,8 +63,8 @@ const MON = day(15), TUE = day(16), WED = day(17), THU = day(18), FRI = day(19),
 console.log('\nparseFilters');
 eq(parse(''), DEFAULT_FILTERS, 'empty params give the defaults');
 eq(
-  parse('lens=near&q=Paris&when=90&cc=fr,de&wknd=1&past=1&sort=recent&period=30&friends=7,3&shared=1'),
-  { lens: 'near', q: 'Paris', when: 90, cc: ['fr', 'de'], wknd: true, past: true, sort: 'recent', view: 'timeline', tsort: null, period: 30, friends: [7, 3], shared: true },
+  parse('lens=near&q=Paris&when=90&cc=fr,de&fav=1&wknd=1&past=1&sort=recent&period=30&friends=7,3&shared=1'),
+  { lens: 'near', q: 'Paris', when: 90, cc: ['fr', 'de'], fav: true, wknd: true, past: true, sort: 'recent', view: 'timeline', tsort: null, period: 30, friends: [7, 3], shared: true },
   'every key is parsed'
 );
 eq(parse('saved=1').lens, 'saved', 'a link from before the lenses: saved=1 is the Saved lens');
@@ -91,7 +91,7 @@ eq(parse('friends=3,x,-1,0,3,1e3,99999999999,4,5,6,7,8').friends, [3, 4, 5, 6, 7
 console.log('\nfiltersToParams');
 eq(filtersToParams(DEFAULT_FILTERS).toString(), '', 'defaults leave nothing in the URL');
 const full: ConcertFilters = {
-  lens: 'near', q: 'Düsseldorf', when: 180, cc: ['fr', 'de'], wknd: true, past: true, sort: 'distance', view: 'tours', tsort: 'distance',
+  lens: 'near', q: 'Düsseldorf', when: 180, cc: ['fr', 'de'], fav: true, wknd: true, past: true, sort: 'distance', view: 'tours', tsort: 'distance',
   period: [MON, SAT], friends: [4, 2], shared: true,
 };
 eq(parseFilters(filtersToParams(full)), full, 'a fully set filter round-trips');
@@ -110,7 +110,7 @@ eq(filtersToParams(F({ q: ' a ' })).get('q'), ' a ', 'a real q is written as typ
 console.log('\nactiveFilterCount');
 eq(activeFilterCount(DEFAULT_FILTERS), 0, 'none for the defaults');
 eq(activeFilterCount(F({ q: 'x', sort: 'recent', past: true })), 0, 'search, sort and past do not count');
-eq(activeFilterCount(full), 4, 'when + 2 countries + wknd = 4; the lens is not behind the button');
+eq(activeFilterCount(full), 5, 'when + 2 countries + favorites + wknd = 5; the lens is not behind the button');
 eq(filtersToParams(F(), 'saved=1&near=1&concert=3').toString(), 'concert=3', 'the old keys go with the next change');
 eq(withoutHome(full), { ...full, lens: null, sort: null, tsort: null }, 'no home city: the near lens and the distance sort do nothing');
 eq(withoutHome(F({ sort: 'recent' })).sort, 'recent', 'no home city: other sorts stay');
@@ -119,7 +119,7 @@ eq(withoutHome(F({ sort: 'recent' })).sort, 'recent', 'no home city: other sorts
 console.log('\nConcerts, Calendar and Map');
 {
   const NOW = MON;
-  const shared = { q: 'Düsseldorf', cc: ['fr', 'de'], wknd: true };
+  const shared = { q: 'Düsseldorf', cc: ['fr', 'de'], fav: true, wknd: true };
   eq(forCalendar(full), F({ ...shared, lens: 'near', past: true }), "the calendar: not the list's period and orders, not what is the map's");
   eq(forMap(full, [2, 4], NOW), F({ ...shared, lens: 'near', period: [MON, SAT], friends: [4, 2], shared: true }), "the map: with its own, without the list's");
   eq([forCalendar(F({ lens: 'new' })).lens, forMap(F({ lens: 'new' }), [], NOW).lens], [null, null], '"new since last visit" is only on the list');
@@ -138,8 +138,8 @@ console.log('\nConcerts, Calendar and Map');
     ['map', pageFilterCount(forMap(clearedOnMap(full), [2, 4], NOW))],
     ['list', activeFilterCount(clearedFilters(full))],
   ]) eq(count, 0, `nothing is counted after Reset: ${page}`);
-  eq(pageFilterCount(forCalendar(full)), 5, 'the calendar counts the search, 2 countries, the weekend, the lens');
-  eq(pageFilterCount(forMap(full, [2, 4], NOW)), 9, 'the map also the period, 2 friends, "shared"');
+  eq(pageFilterCount(forCalendar(full)), 6, 'the calendar counts the search, 2 countries, the favorites, the weekend, the lens');
+  eq(pageFilterCount(forMap(full, [2, 4], NOW)), 10, 'the map also the period, 2 friends, "shared"');
   eq(pageFilterCount(forCalendar(F({ q: '  ', past: true }))), 0, 'an empty search and past concerts are no filter');
 
   const query = filtersToParams(full).toString();
@@ -242,6 +242,12 @@ check(!matchesFilters(mk({ countryObj: null }), F({ cc: ['fr'] }), TODAY), 'cc r
 
 check(!matchesFilters(mk(), F({ wknd: true }), TODAY), 'wknd rejects a Wednesday');
 check(matchesFilters(mk({ dateStart: SAT, dateEnd: SAT }), F({ wknd: true }), TODAY), 'wknd passes a Saturday');
+
+{
+  const artist = (id: number, favorite?: boolean) => ({ artistId: id, isPrimary: id === 1, artist: { id, name: `Band ${id}`, followed: true, favorite } });
+  check(!matchesFilters(mk({ artists: [artist(1), artist(2, false)] }), F({ fav: true }), TODAY), 'fav rejects a concert without a favorite artist');
+  check(matchesFilters(mk({ artists: [artist(1), artist(2, true)] }), F({ fav: true }), TODAY), 'fav passes one with a favorite, headliner or not');
+}
 
 check(!matchesFilters(mk(), F({ lens: 'saved' }), TODAY), 'saved rejects a concert without a mark');
 check(matchesFilters(mk({ status: 'INTERESTED' }), F({ lens: 'saved' }), TODAY), 'saved passes an interested one');

@@ -52,7 +52,7 @@ export function groupTours<T extends TourDateConcert>(concerts: T[], passes: (c:
   }).filter((t) => t.matching.length > 0);
 }
 
-/** The followed artists of all the dates, most played first: supports change along a tour. */
+/** The followed artists of all the dates, in the order of a row: supports change along a tour. */
 export function tourArtists(dates: TourConcert[], query = ''): string[] {
   const artists = new Map(dates.flatMap((c) => c.artists ?? []).map((a) => [a.artist.id, a]));
   return rowArtists({ ...dates[0], artists: Array.from(artists.values()) }, query);

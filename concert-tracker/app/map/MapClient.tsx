@@ -89,13 +89,15 @@ interface MapClientProps {
   userId: number;
   /** What "closer to home" means, null without a home city. */
   nearHome: string | null;
+  /** The user has marked an artist as a favorite (#15). */
+  hasFavorites: boolean;
   /** By lower-case code. */
   countryNames: Record<string, string>;
   /** Today as the server sees it; the browser switches to the viewer's own day. */
   serverToday: number;
 }
 
-export default function MapClient({ userId, nearHome, countryNames, serverToday }: MapClientProps) {
+export default function MapClient({ userId, nearHome, hasFavorites, countryNames, serverToday }: MapClientProps) {
   const [concerts, setConcerts] = useState<ShownConcert[]>([]);
   /** Null until they are loaded. */
   const [friends, setFriends] = useState<MapFriend[] | null>(null);
@@ -261,6 +263,7 @@ export default function MapClient({ userId, nearHome, countryNames, serverToday 
               {loading ? 'Loading...' : `${filteredConcerts.length} concerts found`}
               {filters.lens === 'saved' && ' • Saved only'}
               {filters.lens === 'near' && ' • Closer to home'}
+              {filters.fav && ' • Favorite artists'}
               {filters.shared && ' • Shared only'}
               {filters.friends.length > 0 && ` • ${filters.friends.length} friend${filters.friends.length > 1 ? 's' : ''}`}
             </p>
@@ -377,6 +380,7 @@ export default function MapClient({ userId, nearHome, countryNames, serverToday 
               countries={countries}
               artistNames={artistNames}
               nearHome={nearHome}
+              hasFavorites={hasFavorites}
               searchInSheetOnly
             />
 

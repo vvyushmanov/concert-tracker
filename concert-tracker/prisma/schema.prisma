@@ -246,6 +246,8 @@ model UserArtist {
   playcount        Int     @default(0)
   playcount12month Int     @default(0)
   recent           Boolean @default(false)
+  /// One of the user's favorites (#15). Goes with the follow.
+  favorite         Boolean @default(false)
   createdAt        Int
   updatedAt        Int
 

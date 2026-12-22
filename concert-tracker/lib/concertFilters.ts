@@ -2,14 +2,14 @@
  * The filters of Concerts, Calendar and Map (#13): what they are, how they live in
  * the URL, and which concerts pass them. Pure functions, no React.
  *
- * The URL is the state: `/?lens=saved&q=paris&when=90&cc=fr,de&wknd=1&past=1&sort=recent`.
+ * The URL is the state: `/?lens=saved&q=paris&when=90&cc=fr,de&fav=1&wknd=1&past=1&sort=recent`.
  * A default value is left out, so the plain page is `/`. Other keys (the open
  * concert, `concert=123`) are kept as they are.
  *
  * The three pages have one state. The links between them carry all of it
  * (filterPageHref), and each page applies what it has a control for:
  *
- *   all three          q, cc, wknd, lens=saved, lens=near
+ *   all three          q, cc, fav, wknd, lens=saved, lens=near
  *   Concerts, Calendar past
  *   Concerts           when, lens=new, sort, view, tsort
  *   Map                period, friends, shared
@@ -62,6 +62,8 @@ export interface ConcertFilters {
   when: WhenDays;
   /** Country codes, lower case; empty is every country. */
   cc: string[];
+  /** Only concerts with one of the user's favorite artists (#15). */
+  fav: boolean;
   /** Only concerts with a Friday, Saturday or Sunday among their days. */
   wknd: boolean;
   /** Show past concerts under the upcoming ones. */
@@ -85,6 +87,7 @@ export const DEFAULT_FILTERS: ConcertFilters = {
   q: '',
   when: 0,
   cc: [],
+  fav: false,
   wknd: false,
   past: false,
   sort: null,
@@ -96,7 +99,7 @@ export const DEFAULT_FILTERS: ConcertFilters = {
 };
 
 /** The URL keys this module owns. `saved` and `near` are only read: links from before the lenses. */
-export const FILTER_KEYS = ['lens', 'q', 'when', 'cc', 'wknd', 'saved', 'near', 'past', 'sort', 'view', 'tsort', 'period', 'friends', 'shared'] as const;
+export const FILTER_KEYS = ['lens', 'q', 'when', 'cc', 'fav', 'wknd', 'saved', 'near', 'past', 'sort', 'view', 'tsort', 'period', 'friends', 'shared'] as const;
 
 interface ParamsLike {
   get(name: string): string | null;
@@ -126,6 +129,7 @@ export function parseFilters(params: ParamsLike): ConcertFilters {
     q: params.get('q') ?? '',
     when: (WHEN_OPTIONS as readonly number[]).includes(when) ? (when as WhenDays) : 0,
     cc: Array.from(new Set(cc)),
+    fav: params.get('fav') === '1',
     wknd: params.get('wknd') === '1',
     past: params.get('past') === '1',
     sort: (LIST_SORTS as readonly string[]).includes(sort ?? '') ? (sort as ListSort) : null,
@@ -149,6 +153,7 @@ export function filtersToParams(f: ConcertFilters, base?: string | URLSearchPara
   if (q) p.set('q', q);
   if (f.when) p.set('when', String(f.when));
   if (f.cc.length) p.set('cc', f.cc.join(','));
+  if (f.fav) p.set('fav', '1');
   if (f.wknd) p.set('wknd', '1');
   if (f.past) p.set('past', '1');
   if (f.sort) p.set('sort', f.sort);
@@ -172,8 +177,8 @@ export function filterPageHref(href: string, query: string): string {
 export const concertHref = (id: number, query: string): string => `/?${query ? `${query}&` : ''}concert=${id}`;
 
 /** What the calendar applies of the filters; the rest is as if it weren't chosen. */
-export function forCalendar({ q, cc, wknd, past, lens }: ConcertFilters): ConcertFilters {
-  return { ...DEFAULT_FILTERS, q, cc, wknd, past, lens: lens === 'new' ? null : lens };
+export function forCalendar({ q, cc, fav, wknd, past, lens }: ConcertFilters): ConcertFilters {
+  return { ...DEFAULT_FILTERS, q, cc, fav, wknd, past, lens: lens === 'new' ? null : lens };
 }
 
 /**
@@ -216,13 +221,13 @@ export function periodWindow(period: Period, today: number): { startDate: number
  * search, the sort and the lens have their own place; "past" adds, it doesn't narrow.
  */
 export function activeFilterCount(f: ConcertFilters): number {
-  return (f.when ? 1 : 0) + f.cc.length + (f.wknd ? 1 : 0);
+  return (f.when ? 1 : 0) + f.cc.length + (f.fav ? 1 : 0) + (f.wknd ? 1 : 0);
 }
 
 /** The same for the calendar and the map, given what they apply: there the button has the search and the lens too. */
 export function pageFilterCount(f: ConcertFilters): number {
   return (
-    (f.q.trim() ? 1 : 0) + f.cc.length + (f.wknd ? 1 : 0) + (f.lens ? 1 : 0) +
+    (f.q.trim() ? 1 : 0) + f.cc.length + (f.fav ? 1 : 0) + (f.wknd ? 1 : 0) + (f.lens ? 1 : 0) +
     (f.period !== YEAR ? 1 : 0) + f.friends.length + (f.shared ? 1 : 0)
   );
 }
@@ -261,12 +266,12 @@ export function toggleLens(f: ConcertFilters, lens: Lens): ConcertFilters {
 
 /** Everything that narrows the list off; past concerts, the view, a chosen sort and what is only the map's stay. */
 export function clearedFilters(f: ConcertFilters): ConcertFilters {
-  return { ...f, q: '', cc: [], wknd: false, lens: null, when: 0 };
+  return { ...f, q: '', cc: [], fav: false, wknd: false, lens: null, when: 0 };
 }
 
 /** The same on the calendar: what is only the list's stays. */
 export function clearedOnCalendar(f: ConcertFilters): ConcertFilters {
-  return { ...f, q: '', cc: [], wknd: false, lens: f.lens === 'new' ? f.lens : null };
+  return { ...f, q: '', cc: [], fav: false, wknd: false, lens: f.lens === 'new' ? f.lens : null };
 }
 
 export function clearedOnMap(f: ConcertFilters): ConcertFilters {
@@ -293,6 +298,9 @@ export function hasWeekendDay(c: { dateStart: number; dateEnd?: number | null })
   return false;
 }
 
+/** Does one of the user's favorite artists play? */
+export const hasFavorite = (c: Pick<ListConcert, 'artists'>): boolean => (c.artists ?? []).some((a) => a.artist.favorite);
+
 export interface FilterableConcert extends ListConcert {
   dateEnd?: number | null;
   status: ConcertStatus;
@@ -317,6 +325,7 @@ export function matchesFilters(
   if (f.q && !matchesSearch(c, f.q)) return false;
   if (skip !== 'when' && f.when && isUpcoming(c, today) && c.dateStart > today + f.when * DAY_SECONDS) return false;
   if (skip !== 'cc' && f.cc.length && !f.cc.includes((c.countryObj?.code ?? '').toLowerCase())) return false;
+  if (f.fav && !hasFavorite(c)) return false;
   if (skip !== 'wknd' && f.wknd && !hasWeekendDay(c)) return false;
   if (skip !== 'lens' && f.lens === 'saved' && !isSaved(c.status)) return false;
   if (skip !== 'lens' && f.lens === 'near' && !c.near) return false;

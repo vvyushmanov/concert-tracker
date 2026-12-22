@@ -82,6 +82,7 @@ type Concert = {
       name: string;
       playcount: number;
       followed?: boolean;
+      favorite?: boolean;
     };
   }[];
 };
@@ -92,6 +93,8 @@ type ConcertGridProps = {
   serverToday: number;
   /** The user's home city, "Lisbon"; null when none is set: no distances then. */
   homeCity: string | null;
+  /** The user has marked an artist as a favorite (#15). */
+  hasFavorites: boolean;
   /** "Closer to home" is a non-stop flight of up to about this many hours. */
   nearHours: number;
   /** By lower-case code. */
@@ -107,7 +110,7 @@ const SORT_NOTES: Record<Exclude<ListSort, 'date'>, (city: string) => string> = 
   distance: (city) => `Closest to ${city} first`,
 };
 
-export default function ConcertGrid({ initialConcerts, serverToday, homeCity, nearHours, countryNames, visit }: ConcertGridProps) {
+export default function ConcertGrid({ initialConcerts, serverToday, homeCity, hasFavorites, nearHours, countryNames, visit }: ConcertGridProps) {
   const [concerts, setConcerts] = useState<Concert[]>(() => withSavedMarks(initialConcerts));
   /** "6 concerts marked as seen", for a few seconds. */
   const [notice, setNotice] = useState<string | null>(null);
@@ -423,6 +426,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
         shown={upcomingConcerts.length}
         total={allUpcoming.length}
         tours={byTour ? { shown: tours.length, total: tourTotal } : null}
+        hasFavorites={hasFavorites}
         homeCity={homeCity}
         lensContext={lensContext}
         lensDetail={lensDetail}

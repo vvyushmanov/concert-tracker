@@ -1,6 +1,6 @@
 /** Concerts, Calendar and Map have one filter state (#13): what is chosen on one page holds on the others. */
 import type { Page } from '@playwright/test';
-import { concertId, expect, noSeriousProblems, panel, prisma, sideways, test } from './fixtures';
+import { concertId, expect, noSeriousProblems, opener, panel, prisma, row, sideways, test } from './fixtures';
 
 const DAY = 86400;
 const PAGES = ['Concerts', 'Calendar', 'Map'] as const;
@@ -84,6 +84,70 @@ test('a filter chosen on one page holds on the others, until it is reset', async
     await shows(page, where, 39);
   }
   await expect(page).toHaveURL('/calendar');
+});
+
+test('favorite artists: chosen from the filters, then a filter on all three pages (#15)', async ({ page, isMobile }) => {
+  await page.goto('/');
+  await shows(page, 'Concerts', 39);
+  if (isMobile) await filtersButton(page).click();
+  // Without a favorite the filter would only empty the page: it leads to where they are chosen.
+  await page.getByRole('link', { name: 'Choose favorite artists' }).click();
+  await expect(page).toHaveURL('/artists?show=favorites');
+  await expect(page.getByText('No favorites yet.')).toBeVisible();
+  await page.getByRole('button', { name: /^With concerts/ }).click();
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  await page.getByRole('button', { name: 'Favorite: Vow of Salt' }).click();
+  expect((await saved).ok()).toBe(true);
+
+  // They support Ashen Meridian on tour, and play one festival: named all the same.
+  await go(page, 'Concerts');
+  const chip = page.getByRole('button', { name: 'Favorite artists', exact: true });
+  await inFilters(page, isMobile, () => chip.click());
+  await shows(page, 'Concerts', 12);
+  await expect(page).toHaveURL('/?fav=1');
+  const wien = opener(row(page, 'Ashen Meridian', 'Wien'));
+  await expect(wien).toHaveText(/^Vow of Salt · Ashen Meridian/);
+  await wien.click();
+  await expect(panel(page).getByRole('heading', { level: 2 }).first()).toHaveText(/^Vow of Salt · Ashen Meridian/);
+  await page.goBack();
+  await expect(panel(page)).toBeHidden();
+
+  await page.getByRole('button', { name: 'Remove filter Favorite artists' }).click();
+  await shows(page, 'Concerts', 39);
+  await expect(page).toHaveURL('/');
+  await inFilters(page, isMobile, () => chip.click());
+  await shows(page, 'Concerts', 12);
+
+  await go(page, 'Calendar');
+  await shows(page, 'Calendar', 12);
+  await expect(page.getByRole('link', { name: /Vow of Salt.*Hollow Sun Tour.*Wien/ })).toBeVisible();
+  await noSeriousProblems(page);
+
+  await go(page, 'Map');
+  expect(await foundOnMap(page, /Favorite artists/)).toBe(12);
+  if (isMobile) await page.getByRole('button', { name: /^List/ }).click();
+  await expect(page.getByRole('img', { name: 'Favorite:' }).first()).toBeVisible();
+  await noSeriousProblems(page);
+  if (isMobile) await page.keyboard.press('Escape');
+
+  await inFilters(page, isMobile, () => chip.click());
+  await shows(page, 'Map', 39);
+});
+
+test('a festival with many favorites names three of them on the calendar and the map', async ({ page, isMobile, user }) => {
+  const names = ['Glass Cathedral', 'Northlane Ghosts', 'Saint Voltage', 'Hollow Kin'];
+  const { count } = await prisma.userArtist.updateMany({ where: { userId: user.id, artist: { name: { in: names } } }, data: { favorite: true } });
+  expect(count).toBe(4);
+  const plays = await prisma.userArtist.findMany({ where: { userId: user.id, favorite: true }, orderBy: { playcount: 'desc' }, select: { artist: { select: { name: true } } } });
+  const three = `${plays.slice(0, 3).map((p) => p.artist.name).join(' · ')} +1`;
+
+  await page.goto('/calendar?q=rust+valley');
+  await shows(page, 'Calendar', 1);
+  await expect(page.getByRole('link').filter({ hasText: 'Rust Valley Open Air' }).filter({ hasText: three })).toBeVisible();
+  await go(page, 'Map');
+  await shows(page, 'Map', 1);
+  if (isMobile) await page.getByRole('button', { name: /^List/ }).click();
+  await expect(page.getByText(three, { exact: true }).filter({ visible: true })).toBeVisible();
 });
 
 test('the search is the same on all three pages', async ({ page, isMobile }) => {
@@ -338,8 +402,12 @@ test('a marker lists all concerts of its place, also those a filter had hidden',
   await expect(page.locator('.custom-concert-marker')).toHaveCount(1);
   await inFilters(page, isMobile, () => page.getByRole('button', { name: 'Saved', exact: true }).click());
   await shows(page, 'Map', 3);
-  // All in one hall: the group opens into its three markers.
-  await page.locator('.custom-cluster-icon').click();
+  // All in one hall: the group opens into its three markers. Not while they still slide into it:
+  // for those 0.2 s the map ignores a click.
+  const group = page.locator('.custom-cluster-icon');
+  await expect(group).toHaveText('3');
+  await expect(page.locator('.leaflet-cluster-anim')).toHaveCount(0);
+  await group.click();
   await expect(page.locator('.custom-concert-marker')).toHaveCount(3);
   await page.getByRole('button', { name: 'Glass Cathedral - European Tour' }).click();
   await expect(page.getByText('3 concerts at selected location')).toBeAttached();

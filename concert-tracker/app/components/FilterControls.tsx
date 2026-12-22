@@ -7,7 +7,8 @@
  */
 
 import { useId } from 'react';
-import { Search } from 'lucide-react';
+import Link from 'next/link';
+import { Heart, Search } from 'lucide-react';
 import { useSearchText, type FilterChange } from '@/app/useConcertUrl';
 import type { ConcertFilters, CountryOption, UrlLens } from '@/lib/concertFilters';
 
@@ -79,6 +80,32 @@ export function CountryChips({ chosen, countries, onChange, below }: CountryChip
   });
 }
 
+interface FavoriteChipProps {
+  on: boolean;
+  /** Without a favorite there is nothing to filter by: the chip leads to where they are chosen. */
+  hasFavorites: boolean;
+  onChange: (change: FilterChange) => void;
+  below?: keyof typeof TALL;
+}
+
+export function FavoriteChip({ on, hasFavorites, onChange, below }: FavoriteChipProps) {
+  const heart = <Heart aria-hidden="true" className={`h-4 w-4 flex-none ${on ? 'fill-current' : ''}`} />;
+  if (!on && !hasFavorites) {
+    return (
+      <Link href="/artists?show=favorites" className={`${chip(false, below)} border-dashed`}>
+        {heart}
+        Choose favorite artists
+      </Link>
+    );
+  }
+  return (
+    <button type="button" aria-pressed={on} onClick={() => onChange((now) => ({ fav: !now.fav }))} className={chip(on, below)}>
+      {heart}
+      Favorite artists
+    </button>
+  );
+}
+
 interface SharedFiltersProps {
   /** What the page applies: forCalendar() or forMap(). */
   filters: ConcertFilters;
@@ -87,11 +114,13 @@ interface SharedFiltersProps {
   artistNames: string[];
   /** "within 2,300 km of Lisbon"; null without a home city, and there is nothing to be close to. */
   nearHome: string | null;
+  /** The user has marked an artist as a favorite. */
+  hasFavorites: boolean;
   /** The page has another search box on a wide screen. */
   searchInSheetOnly?: boolean;
 }
 
-export default function SharedFilters({ filters, onChange, countries, artistNames, nearHome, searchInSheetOnly }: SharedFiltersProps) {
+export default function SharedFilters({ filters, onChange, countries, artistNames, nearHome, hasFavorites, searchInSheetOnly }: SharedFiltersProps) {
   const lenses: { key: UrlLens; label: string; title: string }[] = [
     { key: 'saved', label: 'Saved', title: 'interested or going' },
     ...(nearHome ? [{ key: 'near' as const, label: 'Closer to home', title: nearHome }] : []),
@@ -116,6 +145,7 @@ export default function SharedFilters({ filters, onChange, countries, artistName
               {label}
             </button>
           ))}
+          <FavoriteChip on={filters.fav} hasFavorites={hasFavorites} onChange={onChange} below="lg" />
           <button type="button" aria-pressed={filters.wknd} onClick={() => onChange((now) => ({ wknd: !now.wknd }))} className={chip(filters.wknd, 'lg')}>
             Fri–Sun only
           </button>

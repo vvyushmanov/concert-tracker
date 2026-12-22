@@ -31,7 +31,7 @@ export default async function CalendarPage() {
 
   // Personalized read: global concerts filtered by the user's followed artists
   // and active countries (see lib/concerts.ts). No re-scan needed on pref change.
-  const [{ concerts: concertsWithUserData, home }, countryNames] = await Promise.all([getRelevantConcerts(userId), getCountryNames()]);
+  const [{ concerts: concertsWithUserData, hasFavorites, home }, countryNames] = await Promise.all([getRelevantConcerts(userId), getCountryNames()]);
 
   return (
     <div className="bg-gray-50 dark:bg-gray-900 px-4 sm:px-8 py-4 lg:py-6 min-h-page lg:h-page lg:min-h-0">
@@ -60,6 +60,7 @@ export default async function CalendarPage() {
           <CalendarView
             initialConcerts={concertsWithUserData}
             nearHome={nearHomeText(home)}
+            hasFavorites={hasFavorites}
             countryNames={countryNames}
             serverToday={serverToday()}
           />

@@ -280,6 +280,7 @@ class UserArtist(TimestampMixin, Base):
     playcount = Column(Integer, nullable=False, default=0)
     playcount12month = Column(Integer, nullable=False, default=0)
     recent = Column(Boolean, nullable=False, default=False)
+    favorite = Column(Boolean, nullable=False, default=False)  # The user's own choice: only the web app sets it (#15)
 
     user = relationship('User', back_populates='artists')
     artist = relationship('Artist', back_populates='user_stats')

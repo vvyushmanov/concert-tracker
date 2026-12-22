@@ -43,7 +43,7 @@ export default async function Home() {
   // instantly — no re-scan required.
   // The visit first: a concert added while the list loads stays new next time.
   const visit = await getVisit(userId, Math.floor(Date.now() / 1000));
-  const { concerts: relevant, followedArtistIds, home } = await getRelevantConcerts(userId);
+  const { concerts: relevant, followedArtistIds, hasFavorites, home } = await getRelevantConcerts(userId);
   const [news, flights, countryNames] = await Promise.all([
     getNews(userId, relevant, visit.seenUntil),
     flightsFor(home.departures, relevant),
@@ -104,6 +104,7 @@ export default async function Home() {
             initialConcerts={concertsWithUserData}
             serverToday={today}
             homeCity={home.home ? shortPlace(home.home) : null}
+            hasFavorites={hasFavorites}
             nearHours={home.nearHours}
             countryNames={countryNames}
             visit={visit}

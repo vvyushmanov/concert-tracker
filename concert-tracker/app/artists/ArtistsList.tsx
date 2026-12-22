@@ -1,10 +1,13 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Globe, Headphones, Music, Volume2, X } from 'lucide-react';
+import { Globe, Headphones, Heart, Music, Volume2, X } from 'lucide-react';
+import FavoriteButton from './FavoriteButton';
+import FavoritesByPlays from './FavoritesByPlays';
+import { useFavorites } from './useFavorites';
 
 type Artist = {
   id: number;
@@ -13,23 +16,43 @@ type Artist = {
   playcount: number;
   playcount12month: number;
   recent: boolean;
+  favorite: boolean;
   upcomingConcertCount: number;
   countryCount: number;
   countries: string[];
 };
 
+/** Which of the followed artists: those with upcoming concerts, the favorites (#15), or all. */
+type Show = 'concerts' | 'favorites' | 'all';
+
 type ArtistsListProps = {
   artists: Artist[];
+  /** What the page opens with. */
+  show?: Show;
 };
 
-export default function ArtistsList({ artists }: ArtistsListProps) {
+export default function ArtistsList({ artists: loaded, show: opensWith = 'concerts' }: ArtistsListProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'playcount' | 'playcount12month' | 'concerts'>('playcount12month');
-  const [showAll, setShowAll] = useState(false); // false = only artists with upcoming concerts
+  const [show, setShow] = useState<Show>(opensWith);
+  /** Whose mark came off in this view of the favorites: they stay in it, so that nothing jumps under the finger. */
+  const [justRemoved, setJustRemoved] = useState<number[]>([]);
   const [unfollowingId, setUnfollowingId] = useState<number | null>(null);
   const router = useRouter();
 
-  const withConcertsCount = useMemo(() => artists.filter((a) => a.upcomingConcertCount > 0).length, [artists]);
+  const { isFavorite, setFavorite, error: favoriteError } = useFavorites();
+  const artists = loaded.map((a) => ({ ...a, favorite: isFavorite(a) }));
+  const shows: Record<Show, (a: Artist) => boolean> = {
+    concerts: (a) => a.upcomingConcertCount > 0,
+    favorites: (a) => a.favorite,
+    all: () => true,
+  };
+  const counts = {
+    concerts: artists.filter(shows.concerts).length,
+    favorites: artists.filter(shows.favorites).length,
+    all: artists.length,
+  };
+  const switches: [Show, string][] = [['concerts', 'With concerts'], ['favorites', 'Favorites'], ['all', 'All followed']];
 
   const handleUnfollow = async (e: React.MouseEvent, artistId: number) => {
     e.preventDefault();
@@ -43,15 +66,16 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
     }
   };
 
-  // Filter and sort artists
-  const filteredArtists = useMemo(() => {
-    const filtered = artists.filter((artist) => {
-      if (!showAll && artist.upcomingConcertCount === 0) return false;
-      if (searchQuery) return artist.name.toLowerCase().includes(searchQuery.toLowerCase());
-      return true;
-    });
+  const mark = (id: number, on: boolean) => {
+    if (!on) setJustRemoved((ids) => [...ids, id]);
+    setFavorite([id], on);
+  };
 
-    filtered.sort((a, b) => {
+  // Filter and sort artists
+  const inView = artists.filter((a) => shows[show](a) || (show === 'favorites' && justRemoved.includes(a.id)));
+  const filteredArtists = inView
+    .filter((a) => a.name.toLowerCase().includes(searchQuery.toLowerCase()))
+    .sort((a, b) => {
       switch (sortBy) {
         case 'name':
           return a.name.localeCompare(b.name);
@@ -65,8 +89,6 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
           return 0;
       }
     });
-    return filtered;
-  }, [artists, searchQuery, sortBy, showAll]);
 
   return (
     <div className="space-y-6">
@@ -101,27 +123,39 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
           </div>
         </div>
 
-        {/* Show-all toggle */}
-        <div className="mt-4 inline-flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden text-sm">
-          <button
-            onClick={() => setShowAll(false)}
-            className={`px-4 py-2 transition-colors ${!showAll ? 'bg-blue-600 text-white' : 'bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300'}`}
-          >
-            With concerts ({withConcertsCount})
-          </button>
-          <button
-            onClick={() => setShowAll(true)}
-            className={`px-4 py-2 transition-colors ${showAll ? 'bg-blue-600 text-white' : 'bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300'}`}
-          >
-            All followed ({artists.length})
-          </button>
+        <div role="group" aria-label="Which artists" className="mt-4 flex w-fit rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden text-sm">
+          {switches.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={show === key}
+              onClick={() => {
+                setShow(key);
+                setJustRemoved([]);
+              }}
+              className={`px-2.5 sm:px-4 py-2 transition-colors ${show === key ? 'bg-blue-600 text-white' : 'bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300'}`}
+            >
+              {label} ({counts[key]})
+            </button>
+          ))}
         </div>
+
+        {show === 'favorites' && (
+          <div className="mt-4 space-y-3">
+            <p className="text-sm text-gray-600 dark:text-gray-400">
+              Mark an artist with <Heart role="img" aria-label="the heart" className="inline h-4 w-4 align-text-bottom" />, then press
+              “Favorite artists” in the filters of Concerts, Calendar or Map to see only their shows.
+            </p>
+            {artists.some((a) => a.playcount > 0) && <FavoritesByPlays artists={artists} setFavorite={setFavorite} />}
+          </div>
+        )}
+        {favoriteError && <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">Couldn&apos;t save your favorites. Try again.</p>}
 
         {/* Stats Row */}
         <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between">
           <div className="text-sm text-gray-600 dark:text-gray-400">
             Showing <span className="font-semibold text-gray-900 dark:text-gray-100">{filteredArtists.length}</span> of{' '}
-            <span className="font-semibold text-gray-900 dark:text-gray-100">{showAll ? artists.length : withConcertsCount}</span> artists
+            <span className="font-semibold text-gray-900 dark:text-gray-100">{inView.length}</span> artists
           </div>
           {searchQuery && (
             <button onClick={() => setSearchQuery('')} className="text-sm text-blue-600 dark:text-blue-400 hover:underline">
@@ -135,8 +169,10 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredArtists.length === 0 ? (
           <div className="col-span-full text-center py-12 text-gray-500 dark:text-gray-400">
-            {!showAll && withConcertsCount === 0 && artists.length > 0 ? (
-              <>None of your followed artists have upcoming concerts. Switch to <button onClick={() => setShowAll(true)} className="text-blue-600 dark:text-blue-400 hover:underline">All followed</button> to manage them.</>
+            {show === 'favorites' && inView.length === 0 ? (
+              'No favorites yet.'
+            ) : show === 'concerts' && counts.concerts === 0 ? (
+              <>None of your followed artists have upcoming concerts. Switch to <button onClick={() => setShow('all')} className="text-blue-600 dark:text-blue-400 hover:underline">All followed</button> to manage them.</>
             ) : (
               'No artists found matching your search.'
             )}
@@ -148,7 +184,6 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
               href={`/artists/${artist.id}`}
               className="relative bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow"
             >
-              {/* Unfollow button */}
               <button
                 onClick={(e) => handleUnfollow(e, artist.id)}
                 disabled={unfollowingId === artist.id}
@@ -176,8 +211,11 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
               )}
 
               <div className="p-6">
-                {/* Without a picture the Unfollow button is beside the name */}
-                <h2 className={`mb-3 text-xl font-bold ${artist.imageUrl ? '' : 'pr-20'}`}>{artist.name}</h2>
+                {/* The heart on the left, away from Unfollow: that one takes the mark with it */}
+                <div className={`-ml-2 mb-3 flex items-center gap-2 ${artist.imageUrl ? '' : 'pr-20'}`}>
+                  <FavoriteButton name={artist.name} on={artist.favorite} onChange={(on) => mark(artist.id, on)} />
+                  <h2 className="min-w-0 break-words text-xl font-bold">{artist.name}</h2>
+                </div>
 
                 <div className="space-y-2 text-sm text-gray-600 dark:text-gray-400">
                   <div className="flex items-center gap-2">
