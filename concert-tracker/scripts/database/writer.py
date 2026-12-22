@@ -966,6 +966,8 @@ class ConcertDatabaseWriter:
                              'invalid' if isinstance(cause, UnknownCountryError) else 'failed')
                 continue
 
+        self.session.commit()  # no record written: the caller's own read ends here
+
     def print_stats(self) -> None:
         """Print statistics about database operations"""
         logger.info("=" * 80)

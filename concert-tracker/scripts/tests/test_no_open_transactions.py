@@ -202,6 +202,11 @@ with SlowProviders() as http:
         http.report('nominatim.openstreetmap.org', 'overpass-api.de')
         check(blocked_tables() == [], 'nothing stays open after the last record')
         check(writer.stats['concerts_created'] == 2, 'both concerts stored')
+        # A filtered crawl saves an empty list until it meets a followed artist
+        writer.session.query(Artist).count()
+        check(blocked_tables() == ['Artist'], 'a read of the caller holds its table')
+        writer.write_concerts([])
+        check(blocked_tables() == [], 'and ends with the next save, also of nothing')
 
 migrations.close()
 print()
