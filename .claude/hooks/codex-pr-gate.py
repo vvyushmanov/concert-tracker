@@ -597,7 +597,8 @@ def check_ui_tests(cwd: str, base_sha: str, head_sha: str, a: dict[str, tuple[st
             args += ["--body-file", body.name]
         r = subprocess.run(args, cwd=git(cwd, "rev-parse", "--show-toplevel") or cwd, capture_output=True, text=True)
     if r.returncode != 0:
-        unread = "" if text is not None or r.returncode != 1 else (
+        known = text is not None and not ("body" in a and "body-file" not in a and a["body"][1])
+        unread = "" if known or r.returncode != 1 else (
             "\n(The PR's text was not read: write it to a file and pass --body-file <file>.)")
         raise Block((r.stdout + r.stderr).strip() + unread)
 

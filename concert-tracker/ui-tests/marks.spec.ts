@@ -24,6 +24,17 @@ test('a mark is set, moved, and taken off again', async ({ page }) => {
   await expect(mark(concert, 'Going')).toHaveAttribute('aria-pressed', OFF);
 });
 
+/** Holds the saves back until `release()`. */
+async function holdSaves(page: Page) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/concerts/*', async (route) => {
+    if (route.request().method() === 'PATCH') await held;
+    await route.continue();
+  });
+  return () => release();
+}
+
 test('a mark pressed while the page is just coming to life stays', async ({ page }) => {
   // The page takes taps a little before its effects run. The report of the visit is one of
   // them: here is a tap right before that.
@@ -37,10 +48,28 @@ test('a mark pressed while the page is just coming to life stays', async ({ page
       return fetch(...args);
     };
   });
+  const release = await holdSaves(page);
   const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
   await page.goto('/');
+  const going = mark(row(page, 'Saint Voltage', 'Berlin'), 'Going');
+  await expect(going).toHaveAttribute('aria-pressed', ON);
+  release();
   expect((await saved).ok(), 'the mark is saved').toBe(true);
-  await expect(mark(row(page, 'Saint Voltage', 'Berlin'), 'Going')).toHaveAttribute('aria-pressed', ON);
+  await expect(going).toHaveAttribute('aria-pressed', ON);
+});
+
+test('a mark stays when the list is loaded again while it is being saved', async ({ page }) => {
+  await page.goto('/');
+  const release = await holdSaves(page);
+  const going = mark(row(page, 'Saint Voltage', 'Berlin'), 'Going');
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  await going.click();
+  const list = page.waitForResponse((r) => r.request().headers()['rsc'] === '1' && new URL(r.url()).pathname === '/');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Concerts' }).click();
+  await (await list).finished();
+  release();
+  expect((await saved).ok(), 'the mark is saved').toBe(true);
+  await expect(going).toHaveAttribute('aria-pressed', ON);
 });
 
 test('a mark is there after leaving the page and coming Back', async ({ page }) => {
@@ -54,12 +83,7 @@ test('a mark is there after leaving the page and coming Back', async ({ page }) 
 
 test('so is one that was still being saved', async ({ page }) => {
   await page.goto('/');
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route('**/api/concerts/*', async (route) => {
-    if (route.request().method() === 'PATCH') await held;
-    await route.continue();
-  });
+  const release = await holdSaves(page);
   const concert = row(page, 'Saint Voltage', 'Berlin');
   const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
   await mark(concert, 'Going').click();

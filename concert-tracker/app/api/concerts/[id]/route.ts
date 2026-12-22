@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { retryWrite } from '@/lib/retryWrite';
 import { auth } from '@/auth';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
 import { resolveConcertId } from '@/lib/concertAlias';
@@ -152,25 +153,27 @@ export async function PATCH(
     }
 
     const now = Math.floor(Date.now() / 1000);
-    await prisma.userConcert.upsert({
-      where: { userId_concertId: { userId, concertId } },
-      update: {
-        ...(status !== undefined && { status, interested: isSaved(status) }),
-        ...(notes !== undefined && { notes }),
-        ...(isPrivate !== undefined && { isPrivate }),
-        updatedAt: now,
-      },
-      create: {
-        userId,
-        concertId,
-        status: status ?? 'NONE',
-        interested: isSaved(status ?? 'NONE'), // for the image before #35, see schema.prisma
-        notes: notes ?? null,
-        isPrivate: isPrivate ?? false,
-        createdAt: now,
-        updatedAt: now,
-      },
-    });
+    await retryWrite(() =>
+      prisma.userConcert.upsert({
+        where: { userId_concertId: { userId, concertId } },
+        update: {
+          ...(status !== undefined && { status, interested: isSaved(status) }),
+          ...(notes !== undefined && { notes }),
+          ...(isPrivate !== undefined && { isPrivate }),
+          updatedAt: now,
+        },
+        create: {
+          userId,
+          concertId,
+          status: status ?? 'NONE',
+          interested: isSaved(status ?? 'NONE'), // for the image before #35, see schema.prisma
+          notes: notes ?? null,
+          isPrivate: isPrivate ?? false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      })
+    );
 
     // A saved concert gets a live flight price.
     if (status !== undefined && isSaved(status)) kickFlights();

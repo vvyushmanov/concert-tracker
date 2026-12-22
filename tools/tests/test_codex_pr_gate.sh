@@ -148,6 +148,7 @@ printf 'Text\n\nNo UI test: only renames a variable.\n' >"$TMP/reason.md"
 echo Text >"$TMP/plain.md"
 check "an interface change without a UI test is blocked" 2 "$(run_gate "$REPO" "gh pr create -H ui --body-file $TMP/plain.md")" "app/Row.tsx"
 check "...also when the text is not known"    2 "$(run_gate "$REPO" 'gh pr create -H ui --fill')" "--body-file"
+check "...or computed by the shell"           2 "$(run_gate "$REPO" "gh pr create -H ui --body \"\$(cat $TMP/reason.md)\"")" "--body-file"
 check "...with a reason in the body file it passes" 0 "$(run_gate "$REPO" "gh pr create -H ui --body-file $TMP/reason.md")"
 check "...with a reason in --body it passes"  0 "$(run_gate "$REPO" "gh pr create -H ui --body 'No UI test: only renames a variable.'")"
 echo 1 >"$REPO/concert-tracker/ui-tests/row.spec.ts" && git -C "$REPO" add -A && gc "$REPO" test

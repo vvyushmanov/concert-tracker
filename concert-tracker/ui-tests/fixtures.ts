@@ -135,6 +135,8 @@ export const sideways = (page: Page) => page.evaluate(() => document.documentEle
 
 /** What axe calls serious or critical, in the light and in the dark colours: text nobody can read, a button without a name. */
 export async function noSeriousProblems(page: Page) {
+  // Colours halfway from light to dark are nobody's problem.
+  await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important }' });
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     const axe = new AxeBuilder({ page }).exclude('.leaflet-container');

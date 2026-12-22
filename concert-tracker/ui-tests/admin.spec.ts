@@ -29,8 +29,8 @@ test('an audit entry opens with the keyboard', async ({ page, user }) => {
   await prisma.settingAuditLog.create({ data: { userId: user.id, key: name, oldValue: null, newValue: '40', createdAt: Math.floor(Date.now() / 1000) } });
   await page.goto('/admin/audit');
   await page.getByLabel('Filter by Setting Key').fill(name);
+  await expect(page.getByRole('row')).toHaveCount(2); // the headings and the entry
   const entry = page.getByRole('row').filter({ hasText: name });
-  await expect(entry).toHaveCount(1);
   await entry.getByRole('button').focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Audit Log Details' })).toBeVisible();

@@ -266,8 +266,12 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
     setPastConcerts(merge);
   }, []);
 
-  // A save that began before this page was left and brought back ends here too.
-  useEffect(() => onSaved(onConcertUpdated), [onConcertUpdated]);
+  // A save that began before this page was left and brought back ends here too,
+  // also when it ended while the page was coming back.
+  useEffect(() => {
+    setConcerts((list) => withSavedMarks(list));
+    return onSaved(onConcertUpdated);
+  }, [onConcertUpdated]);
 
   const setStatus = useCallback(
     (concert: { id: number; status: ConcertStatus }, next: ConcertStatus) => {
