@@ -37,6 +37,12 @@ test('an admin sees what the agent delivered and retries what was not written', 
     await prisma.ingestBatch.update({ where: { batchId: run('new-de-p1') }, data: { received: 1, result: JSON.stringify({ received: 1, new: 1 }) } });
     await page.reload();
     await expect(page.getByText(/^Last page: Germany, page 1, written .+ \(25 concerts\)\./)).toBeVisible();
+    // Without a stored number of its concerts the page says none
+    await prisma.ingestBatch.update({ where: { batchId: run('new-de-p1') }, data: { listings: null } });
+    await page.reload();
+    await expect(page.getByText(/^Last page: Germany, page 1, written [^()]+\./)).toBeVisible();
+    await prisma.ingestBatch.update({ where: { batchId: run('new-de-p1') }, data: { listings: 25 } });
+    await page.reload();
 
     const country = (name: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name }) });
     await expect(country('Germany')).toHaveText('Germanyabout 3 hours ago235');
