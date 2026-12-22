@@ -13,7 +13,7 @@ This module coordinates:
 
 import re
 import time
-from typing import Optional, Tuple, Dict, TYPE_CHECKING
+from typing import Callable, List, Optional, Tuple, Dict, TYPE_CHECKING
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -26,6 +26,7 @@ from services.provider_result import (
 )
 from utils import get_logger
 from utils.geo_distance import haversine_distance
+from utils.shared_clock import wait_turn
 
 if TYPE_CHECKING:
     from services.proxy import ProxyManager
@@ -58,6 +59,21 @@ def _place_metadata(result: Dict) -> Dict:
         'population': population,
         'importance': importance,
     }
+
+
+def _place_option(place: Dict) -> Dict:
+    """A place to choose from: {name, lat, lon}; ValueError if malformed."""
+    meta = _place_metadata(place)
+    address = place.get('address') or {}
+    name = place.get('name') or str(place.get('display_name') or '').split(',')[0].strip()
+    if not name:
+        raise ValueError('place without a name')
+    # The state tells apart cities of the same name; skip it when it repeats the city.
+    parts = [name]
+    for part in (address.get('state'), address.get('country')):
+        if part and part not in parts:
+            parts.append(part)
+    return {'name': ', '.join(parts), 'lat': round(meta['lat'], 5), 'lon': round(meta['lon'], 5)}
 
 
 # One Nominatim breaker per process and database: get_or_create_city_mapping()
@@ -119,7 +135,6 @@ class CityNormalizer:
         """
         self.db = db_session
         self.geocode_enabled = geocode
-        self.last_geocode_time = 0
         self.last_overpass_time = 0
         # Set by _geocode_city() when its LAST call failed due to rate limiting (429
         # / no response), distinct from a clean "no match". Lets a batch caller (the
@@ -339,6 +354,37 @@ class CityNormalizer:
         self._last_was_rate_limited = result.outcome is Outcome.RETRYABLE
         return result.value if result.found else None
 
+    def _query_nominatim(self, label: str, params: Dict, parse: Callable[[List], LookupResult],
+                         attempts: int = 3) -> LookupResult:
+        """One Nominatim search, at its rate limit and with retries.
+
+        parse() gets the list of places; a ValueError, TypeError, KeyError or
+        AttributeError from it means a malformed reply (RETRYABLE).
+        """
+        url = 'https://nominatim.openstreetmap.org/search'
+        headers = {'User-Agent': self.NOMINATIM_USER_AGENT}
+
+        def attempt() -> LookupResult:
+            # Rate limiting (every attempt, retries included), shared with other
+            # processes: a user may look up a place while the backfill runs.
+            wait_turn('nominatim', self.RATE_LIMIT)
+            logger.debug(f"Querying Nominatim: '{label}'")
+            response = self.http_client.get(url, max_retries=1, headers=headers, params=params)
+            if response is None:
+                return self.http_client.last_failure or retryable('no response')
+            try:
+                data = response.json()
+                if not isinstance(data, list):
+                    raise ValueError('not a list')
+                return parse(data) if data else not_found('no match')
+            except (ValueError, TypeError, KeyError, AttributeError) as e:
+                return retryable(f'malformed reply: {e}', status=response.status_code)
+
+        def on_retry(result, nxt, total, wait):
+            logger.warning(f"Geocoding '{label}': {result.detail} - retrying in {wait:.0f}s ({nxt}/{total})")
+
+        return call_with_retries(attempt, attempts=attempts, backoff=2.0, on_retry=on_retry)
+
     def geocode_result(self, city: str, country: str) -> LookupResult:
         """Look a city up on Nominatim.
 
@@ -347,48 +393,45 @@ class CityNormalizer:
         be stored as "no coordinates". RETRYABLE: 429, 5xx, timeout, connection
         error, or a reply that isn't a list of places with numeric lat/lon.
         """
-        url = 'https://nominatim.openstreetmap.org/search'
-        params = {
-            'q': f'{city}, {country}',
-            'format': 'json',
-            'limit': 1,
-            'addressdetails': 1,
-            'extratags': 1
-        }
-        headers = {'User-Agent': self.NOMINATIM_USER_AGENT}
-
-        def attempt() -> LookupResult:
-            # Rate limiting (every attempt, retries included)
-            elapsed = time.time() - self.last_geocode_time
-            if elapsed < self.RATE_LIMIT:
-                time.sleep(self.RATE_LIMIT - elapsed)
-            logger.debug(f"Querying Nominatim: '{city}, {country}'")
-            response = self.http_client.get(url, max_retries=1, headers=headers, params=params)
-            self.last_geocode_time = time.time()
-            if response is None:
-                return self.http_client.last_failure or retryable('no response')
-            try:
-                data = response.json()
-                if not isinstance(data, list):
-                    raise ValueError('not a list')
-                if not data:
-                    return not_found('no match')
-                return found(_place_metadata(data[0]))
-            except (ValueError, TypeError, KeyError, AttributeError) as e:
-                return retryable(f'malformed reply: {e}', status=response.status_code)
-
-        def on_retry(result, nxt, total, wait):
-            logger.warning(f"Geocoding '{city}, {country}': {result.detail} - retrying in {wait:.0f}s ({nxt}/{total})")
-
-        result = call_with_retries(attempt, attempts=3, backoff=2.0, on_retry=on_retry)
+        label = f'{city}, {country}'
+        result = self._query_nominatim(
+            label,
+            {'q': label, 'format': 'json', 'limit': 1, 'addressdetails': 1, 'extratags': 1},
+            lambda places: found(_place_metadata(places[0])),
+        )
         if result.found:
             meta = result.value
             logger.debug(f"Found coordinates: {meta['lat']}, {meta['lon']}")
         elif result.not_found:
-            logger.info(f"Nominatim has no match for '{city}, {country}' — no coordinates (will stay null)")
+            logger.info(f"Nominatim has no match for '{label}' — no coordinates (will stay null)")
         else:
-            logger.warning(f"Geocoding '{city}, {country}' failed: {result.detail} — coordinates stay null, retried later")
+            logger.warning(f"Geocoding '{label}' failed: {result.detail} — coordinates stay null, retried later")
         return result
+
+    def search_places(self, query: str, limit: int = 5) -> LookupResult:
+        """Cities, towns and villages a person may mean by `query` (#38).
+
+        FOUND: value = a list of {name, lat, lon}, the best match first, names in
+        English ("Paris, Texas, United States"). One attempt only: someone is waiting
+        for the answer, and they can press Search again.
+        """
+        def parse(places: List) -> LookupResult:
+            result: List[Dict] = []
+            for place in places:
+                item = _place_option(place)
+                # Nominatim lists a city as a boundary and again as a point.
+                if any(haversine_distance(item['lat'], item['lon'], r['lat'], r['lon']) < 15
+                       and r['name'].split(',')[0] == item['name'].split(',')[0] for r in result):
+                    continue
+                result.append(item)
+            return found(result[:limit])
+
+        return self._query_nominatim(
+            query,
+            {'q': query, 'format': 'jsonv2', 'limit': limit * 2, 'addressdetails': 1,
+             'featureType': 'settlement', 'accept-language': 'en'},
+            parse, attempts=1,
+        )
 
     def _find_exact_location_match(self, lat: float, lon: float, country: str, threshold_km: float = 1.0) -> Optional[str]:
         """Find if there's an existing city at the exact same location (within threshold)

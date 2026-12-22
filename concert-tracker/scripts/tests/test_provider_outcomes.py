@@ -12,6 +12,9 @@ errors, empty and malformed replies, Last.fm's error envelope, broken paging.
 """
 import os
 import sys
+import tempfile
+import time
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,6 +31,7 @@ from services.musicbrainz_service import MusicBrainzService  # noqa: E402
 from services.provider_guard import ProviderGuard  # noqa: E402
 from services.provider_result import (  # noqa: E402
     MAX_INLINE_WAIT, Outcome, call_with_retries, parse_retry_after, retryable)
+from utils.shared_clock import wait_turn  # noqa: E402
 
 failures = []
 
@@ -305,6 +309,55 @@ r, _ = nominatim(reply(200, [{'display_name': 'x'}]))
 outcome_is(r, Outcome.RETRYABLE, 'a place without coordinates')
 r, _ = nominatim(reply(200, [dict(place, lat='991')]))
 outcome_is(r, Outcome.RETRYABLE, 'coordinates out of range')
+
+
+def places(*replies, query='Paris', limit=5):
+    with FakeHTTP() as http:
+        http.on('nominatim.openstreetmap.org', *replies)
+        result = CityNormalizer(None).search_places(query, limit)
+    return result, http
+
+
+print('Nominatim place search (#38)')
+paris = {'lat': '48.8588897', 'lon': '2.3200410', 'name': 'Paris',
+         'address': {'state': 'Ile-de-France', 'country': 'France'}}
+paris_node = dict(paris, lat='48.8534951', lon='2.3483915')
+texas = {'lat': '33.6617962', 'lon': '-95.555513', 'name': 'Paris',
+         'address': {'state': 'Texas', 'country': 'United States'}}
+r, http = places(reply(200, [paris, paris_node, texas]))
+check(r.found and [p['name'] for p in r.value] == ['Paris, Ile-de-France, France', 'Paris, Texas, United States'],
+      f'places to choose from, the doubled one once (got {r.value})')
+check(r.value[0]['lat'] == 48.85889 and r.value[0]['lon'] == 2.32004, 'coordinates are numbers')
+check(http.calls[0][2]['q'] == 'Paris' and http.calls[0][2]['accept-language'] == 'en', 'asked in English')
+r, _ = places(reply(200, [{'lat': '38.71', 'lon': '-9.14', 'name': 'Lisbon', 'address': {'state': 'Lisbon', 'country': 'Portugal'}}]))
+check(r.value == [{'name': 'Lisbon, Portugal', 'lat': 38.71, 'lon': -9.14}], 'a state named like the city is left out')
+r, _ = places(reply(200, [paris, texas]), limit=1)
+check(len(r.value) == 1, 'at most `limit` places')
+r, _ = places(reply(200, []))
+outcome_is(r, Outcome.NOT_FOUND, 'nothing by that name')
+r, http = places(reply(503), reply(200, [paris]))
+outcome_is(r, Outcome.RETRYABLE, '503: one attempt, someone is waiting')
+check(http.count('nominatim') == 1, f'no retry (calls {http.count("nominatim")})')
+r, _ = places(reply(200, [{'lat': '1', 'lon': '2'}]))
+outcome_is(r, Outcome.RETRYABLE, 'a place without a name')
+
+print('shared request clock')
+with tempfile.TemporaryDirectory() as tmp, mock.patch('tempfile.gettempdir', lambda: tmp), FakeHTTP() as http:
+    wait_turn('test', 1.1)
+    first = list(http.sleeps)
+    wait_turn('test', 1.1)
+    check(first == [] and len(http.sleeps) == 1 and 1.0 < http.sleeps[0] <= 1.1,
+          f'the first call goes at once, the next waits its turn (got {http.sleeps})')
+    wait_turn('other', 1.1)
+    check(len(http.sleeps) == 1, 'another provider has its own clock')
+    with open(os.path.join(tmp, 'concert-tracker-test.clock'), 'w') as f:
+        f.write(str(time.time() + 9999))
+    wait_turn('test', 1.1)
+    check(http.sleeps[-1] == 1.1, 'a stamp from the future waits one interval, not hours')
+    with open(os.path.join(tmp, 'concert-tracker-test.clock'), 'w') as f:
+        f.write('junk')
+    wait_turn('test', 1.1)
+    check(len(http.sleeps) == 2, 'a damaged file starts over')
 
 
 # -- the per-run breaker and retry helpers -------------------------------------

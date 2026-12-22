@@ -163,6 +163,13 @@ async function main() {
   await prisma.friendship.deleteMany();
 
   const admin = await user('admin', 'test-admin', 'ADMIN');
+  // A home city, so rows show distances (#38). Delete the row to see the page without one.
+  await prisma.userSetting.create({
+    data: {
+      userId: admin.id, key: 'HOME_CITY', value: JSON.stringify({ name: 'Lisbon, Portugal', lat: 38.7223, lon: -9.1393 }),
+      valueType: 'json', ...stamps,
+    },
+  });
   const friends = { mira: await user('mira', 'mira', 'USER'), jonas: await user('jonas', 'jonas', 'USER') };
   for (const f of Object.values(friends)) {
     await prisma.friendship.create({ data: { userId: admin.id, friendId: f.id, status: 'ACCEPTED', ...stamps } });

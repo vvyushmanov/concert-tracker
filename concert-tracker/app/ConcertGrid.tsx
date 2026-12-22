@@ -7,7 +7,7 @@ import ConcertRow from './ConcertRow';
 import rowStyles from './ConcertRow.module.css';
 import { useConcertUrl } from './useConcertUrl';
 import { isUpcoming } from '@/lib/concertDates';
-import { countryOptions, matchesFilters } from '@/lib/concertFilters';
+import { countryOptions, matchesFilters, withoutHome } from '@/lib/concertFilters';
 import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
@@ -48,6 +48,8 @@ type Concert = {
   status: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
+  distanceKm: number | null;
+  near: boolean;
   artistId: number;
   artist: {
     id: number;
@@ -72,14 +74,17 @@ type ConcertGridProps = {
   initialConcerts: Concert[];
   /** Today as the server sees it (midnight UTC); the browser replaces it with the viewer's own day. */
   serverToday: number;
+  /** The user's home city, "Lisbon"; null when none is set: no distances then. */
+  homeCity: string | null;
 };
 
 const PAST_PAGE_SIZE = 50;
 
-export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGridProps) {
+export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: ConcertGridProps) {
   const [concerts, setConcerts] = useState<Concert[]>(initialConcerts);
   // Filters and the open concert live in the URL (app/useConcertUrl.ts).
-  const { filters, concertId: selectedConcertId, setFilters, openConcert: openInUrl, closeConcert } = useConcertUrl();
+  const { filters: urlFilters, concertId: selectedConcertId, setFilters, openConcert: openInUrl, closeConcert } = useConcertUrl();
+  const filters = useMemo(() => (homeCity ? urlFilters : withoutHome(urlFilters)), [urlFilters, homeCity]);
   const { q: searchQuery, past: showPastEvents, sort: sortBy } = filters;
   const today = useViewerToday(serverToday);
 
@@ -255,6 +260,8 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         city: c.cityMapping.originalCity,
         country: c.countryObj?.name ?? '',
         status: c.status,
+        distanceKm: c.distanceKm,
+        near: c.near,
       }));
   }, [allUpcoming, selected]);
 
@@ -267,6 +274,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         underMonth={underMonth}
         selected={concert.id === selectedConcertId}
         past={past}
+        showDistance={homeCity !== null}
         onOpen={openConcert}
         onSetStatus={setStatus}
       />
@@ -302,6 +310,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         artistNames={artistNames}
         shown={upcomingConcerts.length}
         total={allUpcoming.length}
+        homeCity={homeCity}
       />
 
       <div className="space-y-6 mt-2">
@@ -313,7 +322,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
               No upcoming concerts match.{' '}
               <button
                 type="button"
-                onClick={() => setFilters({ q: '', when: 0, cc: [], wknd: false, saved: false })}
+                onClick={() => setFilters({ q: '', when: 0, cc: [], wknd: false, saved: false, near: false })}
                 className="font-semibold text-red-700 dark:text-red-400 underline underline-offset-[3px]"
               >
                 Clear filters

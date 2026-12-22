@@ -29,6 +29,8 @@ const SORT_LABELS: [ListSort, string][] = [
   ['playcount', 'Most listened'],
   ['recent', 'Recently added'],
 ];
+/** Offered only with a home city. */
+const DISTANCE_SORT = (city: string): [ListSort, string] => ['distance', `Closest to ${city}`];
 
 const chipBase =
   'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 min-h-11 md:min-h-9 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
@@ -56,9 +58,11 @@ interface ConcertFilterBarProps {
   /** Upcoming concerts that pass the filters, and all upcoming concerts. */
   shown: number;
   total: number;
+  /** The user's home city; null hides what needs a distance. */
+  homeCity: string | null;
 }
 
-export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total }: ConcertFilterBarProps) {
+export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, homeCity }: ConcertFilterBarProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -148,6 +152,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
   }
   if (filters.wknd) active.push({ key: 'wknd', label: 'Fri–Sun', remove: () => onChange({ wknd: false }) });
   if (filters.saved) active.push({ key: 'saved', label: 'interested + going', remove: () => onChange({ saved: false }) });
+  if (filters.near) active.push({ key: 'near', label: 'closer to home', remove: () => onChange({ near: false }) });
 
   return (
     <>
@@ -250,6 +255,11 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
             <button type="button" aria-pressed={filters.saved} onClick={() => onChange({ saved: !filters.saved })} className={chip(filters.saved)}>
               Saved
             </button>
+            {homeCity && (
+              <button type="button" aria-pressed={filters.near} onClick={() => onChange({ near: !filters.near })} className={chip(filters.near)}>
+                Closer to home
+              </button>
+            )}
             <button type="button" aria-pressed={filters.past} onClick={() => onChange({ past: !filters.past })} className={chip(filters.past)}>
               Past concerts
             </button>
@@ -263,7 +273,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
               onChange={(e) => onChange({ sort: e.target.value as ListSort })}
               className={`${chip(false)} pr-2`}
             >
-              {SORT_LABELS.map(([v, label]) => (
+              {(homeCity ? [...SORT_LABELS, DISTANCE_SORT(homeCity)] : SORT_LABELS).map(([v, label]) => (
                 <option key={v} value={v}>{label}</option>
               ))}
             </select>

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { shortPlace } from '@/lib/distance';
 import ConcertGrid from './ConcertGrid';
 import SharedConcertDrawer from './SharedConcertDrawer';
 import { followedArtistOptions } from '@/lib/concertList';
@@ -32,7 +33,7 @@ export default async function Home() {
   // Personalized read: global concerts filtered by the user's followed artists
   // and active countries (see lib/concerts.ts). Reflects preference changes
   // instantly — no re-scan required.
-  const { concerts: concertsWithUserData, followedArtistIds } = await getRelevantConcerts(userId);
+  const { concerts: concertsWithUserData, followedArtistIds, home } = await getRelevantConcerts(userId);
   const today = serverToday();
 
   // Counts by the server's day: the list itself trims to the viewer's day.
@@ -55,6 +56,11 @@ export default async function Home() {
             {plural(stats.total, 'upcoming show', 'upcoming shows')} · {plural(stats.tours, 'tour or festival', 'tours and festivals')} ·{' '}
             {stats.artists} of your artists · {plural(stats.countries, 'country', 'countries')}
           </p>
+          {!home.home && stats.total > 0 && (
+            <Link href="/settings" className="py-1 text-sm font-semibold text-red-700 dark:text-red-400 underline underline-offset-[3px]">
+              Set your home city to see distances
+            </Link>
+          )}
         </div>
 
         {followedArtistIds.length === 0 ? (
@@ -77,6 +83,7 @@ export default async function Home() {
           <ConcertGrid
             initialConcerts={concertsWithUserData}
             serverToday={today}
+            homeCity={home.home ? shortPlace(home.home) : null}
           />
         )}
       </div>

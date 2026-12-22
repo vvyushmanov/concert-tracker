@@ -4,6 +4,8 @@ import { auth } from '@/auth';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
 import { resolveConcertId } from '@/lib/concertAlias';
 import { CONCERT_STATUSES, isConcertStatus, isSaved } from '@/lib/concertStatus';
+import { distanceFromHome, isNear, shortPlace } from '@/lib/distance';
+import { getHome } from '@/lib/homeCity';
 
 /**
  * Load one concert with the user's state (UserConcert) and the user's artist
@@ -39,6 +41,9 @@ async function loadConcert(concertId: number, userId: number | null) {
     statsMap = new Map(stats.map((ua) => [ua.artistId, ua]));
   }
 
+  const { home, nearHours } = userId ? await getHome(userId) : { home: null, nearHours: 0 };
+  const distanceKm = distanceFromHome(home, concert.cityMapping);
+
   const userInteraction = (concert as any).userInteractions?.[0];
   return {
     ...concert,
@@ -47,6 +52,9 @@ async function loadConcert(concertId: number, userId: number | null) {
     status: userInteraction?.status ?? 'NONE',
     notes: userInteraction?.notes || null,
     isPrivate: userInteraction?.isPrivate ?? false,
+    distanceKm,
+    near: isNear(distanceKm, nearHours),
+    homeCity: home ? shortPlace(home) : null,
     userInteractions: undefined, // Remove from response
     artists: concert.artists.map((ac) => ({
       id: ac.id,

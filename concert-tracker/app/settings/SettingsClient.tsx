@@ -6,6 +6,7 @@ import CountriesTab from './CountriesTab';
 import AuditLogTab from './AuditLogTab';
 import PrivacyTab from './PrivacyTab';
 import AdminSettingsTab from './AdminSettingsTab';
+import HomeCitySection from './HomeCitySection';
 
 interface Setting {
   key: string;
@@ -244,6 +245,8 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
         <AdminSettingsTab />
       ) : (
         <>
+          <HomeCitySection />
+
           {message && (
             <div
               className={`mb-6 p-4 rounded-md ${
