@@ -372,6 +372,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       // Create marker with concert data attached
       const marker = L.marker([lat, lng], { 
         icon: customIcon,
+        title: concert.eventName, // the marker's name: it has no text of its own
         concertData: concert,
       } as any);
 

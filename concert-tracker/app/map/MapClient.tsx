@@ -237,9 +237,9 @@ export default function MapClient({ userId }: { userId: number }) {
           <div className="p-6 space-y-6">
             {/* Timeline Selector */}
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
                 Timeline
-              </h3>
+              </h2>
               <div className="grid grid-cols-2 gap-2 mb-3">
                 {TIMELINE_PRESETS.map((preset) => (
                   <button
@@ -340,9 +340,9 @@ export default function MapClient({ userId }: { userId: number }) {
 
             {/* Friends Selector */}
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
                 Friends ({filters.friendIds.length}/5)
-              </h3>
+              </h2>
               <div className="space-y-2">
                 {/* Current User Legend */}
                 <div className="flex items-center gap-2 p-2 rounded-lg bg-gray-50 dark:bg-gray-700/50">
@@ -421,9 +421,9 @@ export default function MapClient({ userId }: { userId: number }) {
 
             {/* Filters */}
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
                 Filters
-              </h3>
+              </h2>
               <div className="space-y-1">
                 <label className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer">
                   <input

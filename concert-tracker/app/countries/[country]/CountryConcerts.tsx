@@ -242,8 +242,9 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
         {/* Filters Row */}
         <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <div>
-            <label className="block text-sm font-medium mb-2">Artist</label>
+            <label htmlFor="filter-artist" className="block text-sm font-medium mb-2">Artist</label>
             <select
+              id="filter-artist"
               value={selectedArtist || ''}
               onChange={(e) => setSelectedArtist(e.target.value ? parseInt(e.target.value) : null)}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
@@ -256,8 +257,9 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">City</label>
+            <label htmlFor="filter-city" className="block text-sm font-medium mb-2">City</label>
             <select
+              id="filter-city"
               value={selectedCity || ''}
               onChange={(e) => setSelectedCity(e.target.value || null)}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
@@ -270,8 +272,9 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Sort By</label>
+            <label htmlFor="filter-sort-by" className="block text-sm font-medium mb-2">Sort By</label>
             <select
+              id="filter-sort-by"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"

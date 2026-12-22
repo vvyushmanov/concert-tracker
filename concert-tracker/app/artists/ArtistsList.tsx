@@ -74,8 +74,9 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium mb-2">Search Artists</label>
+            <label htmlFor="filter-search-artists" className="block text-sm font-medium mb-2">Search Artists</label>
             <input
+              id="filter-search-artists"
               type="text"
               placeholder="Search by artist name..."
               value={searchQuery}
@@ -85,8 +86,9 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Sort By</label>
+            <label htmlFor="filter-sort-by" className="block text-sm font-medium mb-2">Sort By</label>
             <select
+              id="filter-sort-by"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
