@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client'
-import * as bcrypt from 'bcryptjs'
+import { ensureInitialAdmin } from '../lib/initialAdmin'
 
 const prisma = new PrismaClient()
 
@@ -54,36 +54,8 @@ const COUNTRY_CODE_TO_NAME: Record<string, string> = {
 async function main() {
   console.log('🌱 Running database seed...')
 
-  // 1. Seed default admin user
-  const adminCount = await prisma.user.count({
-    where: {
-      role: 'ADMIN'
-    }
-  })
-
-  if (adminCount === 0) {
-    console.log('📝 No admin user found. Creating default admin...')
-
-    const hashedPassword = await bcrypt.hash('admin', 10)
-    const now = Math.floor(Date.now() / 1000)
-
-    await prisma.user.create({
-      data: {
-        username: 'admin',
-        hashedPassword,
-        role: 'ADMIN',
-        createdAt: now,
-        updatedAt: now
-      }
-    })
-
-    console.log('✅ Default admin user created:')
-    console.log('   Username: admin')
-    console.log('   Password: admin')
-    console.log('   ⚠️  IMPORTANT: Change this password immediately in production!')
-  } else {
-    console.log(`✅ Admin user(s) already exist (${adminCount} found). Skipping creation.`)
-  }
+  // 1. The first admin (password from ADMIN_INITIAL_PASSWORD, or random and printed once)
+  await ensureInitialAdmin(prisma, process.env)
 
   // 2. Seed countries from COUNTRY_CODES env var
   const countryCount = await prisma.country.count()

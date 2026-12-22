@@ -127,7 +127,7 @@ This guide provides an agent-friendly, step-by-step plan to introduce multi-user
 
 **Executed Migration Scripts:**
 1. **`migrate_to_user_profiles.py`** - Created admin user, default settings, migrated active countries
-   - Admin user: `admin` / `admin123` (ID: 1)
+   - Admin user: `admin` (ID: 1)
    - Default settings: MIN_PLAYCOUNT=1, LASTFM_USER='', LASTFM_API_KEY=''
    - Migrated 2 active countries to UserActiveCountry
 
@@ -309,7 +309,6 @@ This guide provides an agent-friendly, step-by-step plan to introduce multi-user
 - Client component handles form submission with error states
 - Uses Next.js 15 async searchParams pattern
 - Redirects to callbackUrl after successful login
-- Shows default admin credentials for convenience
 
 **Future OAuth Support:**
 To add Google/GitHub later, simply add providers to the array:
@@ -1464,35 +1463,8 @@ After implementing Phase 6.5:
 
 ## Appendix A – Seed & Migration Scripts
 
-### Seed Initial Admin (Prisma Script)
-```ts
-import { prisma } from '../src/lib/prisma';
-import bcrypt from 'bcrypt';
-
-async function main() {
-  const password = await bcrypt.hash('ReplaceMe123!', 12);
-  await prisma.user.upsert({
-    where: { username: 'admin' },
-    update: {},
-    create: {
-      username: 'admin',
-      hashedPassword: password,
-      role: 'ADMIN',
-      createdAt: Math.floor(Date.now() / 1000),
-      updatedAt: Math.floor(Date.now() / 1000),
-      settings: {
-        createMany: {
-          data: [
-            { key: 'MIN_PLAYCOUNT', value: '1', valueType: 'int', createdAt: now(), updatedAt: now() },
-            { key: 'LASTFM_USER', value: '', valueType: 'string', createdAt: now(), updatedAt: now() },
-            { key: 'LASTFM_API_KEY', value: '', valueType: 'string', createdAt: now(), updatedAt: now() }
-          ]
-        }
-      }
-    }
-  });
-}
-```
+### Seed Initial Admin
+`prisma/seed.ts` (`lib/initialAdmin.ts`): the password comes from `ADMIN_INITIAL_PASSWORD`, or is random and printed once.
 
 ### Prisma Migration Snippet (SQL)
 ```sql
