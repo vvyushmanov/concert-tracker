@@ -89,6 +89,7 @@ class HTTPClient:
         self.session = self._create_session(pool_connections, pool_maxsize)
         self._last_url = None
         self.last_failure = None  # LookupResult for the last get() that returned None
+        self.last_error_response = None  # the HTTP error behind it, if there was a reply
 
         # Get FlareSolverr configuration at runtime
         self.flaresolverr_url, flaresolverr_enabled = get_flaresolverr_config()
@@ -361,6 +362,7 @@ class HTTPClient:
         # Why the last get() returned None: a LookupResult (status, Retry-After),
         # so callers can tell a provider outage from "nothing there".
         self.last_failure = None
+        self.last_error_response = None
 
         # Use FlareSolverr if enabled or forced
         if self.use_flaresolverr or force_flaresolverr:
@@ -368,6 +370,7 @@ class HTTPClient:
 
         # Standard request flow
         for attempt in range(max_retries):
+            self.last_error_response = None
             try:
                 # Get proxy if proxy manager is available
                 proxy = None
@@ -421,6 +424,7 @@ class HTTPClient:
                 retryable = True
 
                 if hasattr(e, 'response') and e.response is not None:
+                    self.last_error_response = e.response
                     status_code = e.response.status_code
                     retry_after = parse_retry_after(e.response.headers.get('Retry-After'))
                     retryable = is_retryable_status(status_code)

@@ -86,7 +86,9 @@ lastfm-parser/
 │   │   │   ├── lastfm_service.py   # Last.fm API client
 │   │   │   ├── metadata_service.py # Artist metadata fetcher
 │   │   │   ├── musicbrainz_service.py # MBID lookups
-│   │   │   ├── fanart_service.py   # Artist images
+│   │   │   ├── artist_images.py    # Image sources in order, storing the image
+│   │   │   ├── fanart_service.py   # Artist images (first choice)
+│   │   │   ├── cover_art_service.py # Release covers (fallback image)
 │   │   │   ├── proxy.py            # Proxy rotation
 │   │   │   └── http_client.py      # Rate-limited HTTP
 │   │   ├── utils/                  # Shared utilities
@@ -162,6 +164,7 @@ Artist
 ├── name (unique)
 ├── mbid (MusicBrainz ID)
 ├── imageUrl
+├── imageSource (fanart | coverart; coverart is a fallback, docs/ARTIST_IMAGES.md)
 └── relationships: concerts (via ArtistConcert junction)
 
 Concert
@@ -195,7 +198,7 @@ ConcertAlias
 └── old links (/?concert=<oldId>, /concerts/<oldId>) resolve to the survivor
 
 ProviderCooldown (#64)
-├── provider (PK: musicbrainz | fanart | nominatim), nextAttemptAt, reason
+├── provider (PK: musicbrainz | fanart | coverartarchive | nominatim), nextAttemptAt, reason
 └── written by ProviderGuard after repeated failures; every job skips the
     provider until nextAttemptAt. A provider lookup is FOUND / NOT_FOUND /
     RETRYABLE / CONFIG_ERROR (services/provider_result.py): only NOT_FOUND
@@ -324,9 +327,9 @@ UserActiveCountry
    │   ├── Fallback MBID source if MusicBrainz fails
    │   └── Skipped entirely if not configured
    │
-   └── Fanart.tv lookups (OPTIONAL)
-       ├── Fetches high-res artist images
-       └── Updates Artist.imageUrl
+   └── Images, by MBID (docs/ARTIST_IMAGES.md)
+       ├── Fanart.tv (OPTIONAL), then a Cover Art Archive front cover
+       └── Updates Artist.imageUrl + imageSource
 
 3. PRESENTATION PHASE
    Frontend (Next.js)

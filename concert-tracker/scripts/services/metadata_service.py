@@ -1,8 +1,8 @@
 """
 Artist metadata service
 
-Orchestrates fetching artist metadata from Last.fm and Fanart.tv.
-Handles MBID repair, image fetching, and playcount updates.
+Orchestrates fetching artist metadata from MusicBrainz and Last.fm.
+Handles MBID repair and playcount updates; images are services/artist_images.py.
 """
 
 from dataclasses import dataclass, field
@@ -15,26 +15,6 @@ from database.artist_mbid import set_artist_mbid, SOURCE_LASTFM, SOURCE_MUSICBRA
 from database.models import Artist, UserArtist
 
 
-def store_image(session: Session, artist_id: int, queried_mbid: str, image_url: str) -> bool:
-    """Save an image found for ``queried_mbid``, unless the artist's MBID changed meanwhile."""
-    return session.execute(
-        update(Artist).where(Artist.id == artist_id, Artist.mbid == queried_mbid)
-        .values(imageUrl=image_url, imageCheckedAt=None,
-                updatedAt=int(datetime.now(timezone.utc).timestamp()))
-        .execution_options(synchronize_session=False)
-    ).rowcount == 1
-
-
-def stamp_no_image(session: Session, artist_id: int, queried_mbid: str, now: int) -> bool:
-    """fanart.tv has no image for ``queried_mbid``: don't ask again for a while."""
-    return session.execute(
-        update(Artist).where(Artist.id == artist_id, Artist.mbid == queried_mbid,
-                             Artist.imageUrl.is_(None))
-        .values(imageCheckedAt=now)
-        .execution_options(synchronize_session=False)
-    ).rowcount == 1
-
-
 def stamp_no_mbid(session: Session, artist_id: int, now: int) -> bool:
     """MusicBrainz has no such artist: don't ask again for a while."""
     return session.execute(
@@ -42,10 +22,10 @@ def stamp_no_mbid(session: Session, artist_id: int, now: int) -> bool:
         .values(mbidCheckedAt=now)
         .execution_options(synchronize_session=False)
     ).rowcount == 1
+from services.artist_images import ImageFinder, build_image_finder, refresh_artist_image
 from services.lastfm_service import LastFMService, LastfmLibrary
 from services.fanart_service import FanartService
 from services.provider_guard import ProviderGuard
-from services.provider_result import LookupResult, not_found
 from utils import get_logger
 
 if TYPE_CHECKING:
@@ -118,11 +98,10 @@ class ArtistMetadataService:
             self._library = self.lastfm_service.fetch_all_user_artists(self.lastfm_user)
         return self._library
 
-    def fetch_artist_image(self, artist: Artist) -> LookupResult:
-        """fanart.tv image for the artist's MBID (FOUND value: (url, type))."""
-        if not artist.mbid or not self.has_fanart():
-            return not_found('no MBID or fanart.tv not configured')
-        return self.fanart_service.lookup_image(artist.mbid)
+    def image_finder(self, session: Session, mb_guard: ProviderGuard) -> ImageFinder:
+        """The image sources of one run, sharing its MusicBrainz client (one rate
+        limit) and guard (one cooldown) with the MBID lookups."""
+        return build_image_finder(session, self.fanart_service, self._get_musicbrainz_service(), mb_guard)
 
     def update_user_artist_stats(self, session: Session, user_id: int, artist: Artist,
                                  library: Optional[LastfmLibrary]) -> Optional[Tuple[int, int]]:
@@ -238,7 +217,7 @@ def fetch_artist_metadata(
 
     Strategy:
         - MBID repair: MusicBrainz (primary) → Last.fm (fallback if configured)
-        - Images: Fanart.tv (if configured)
+        - Images: Fanart.tv (if configured), then a Cover Art Archive front cover
         - Playcounts: Skipped (use fetch_metadata.py for full refresh)
         - Batch commits: Saves progress every N artists to prevent data loss
 
@@ -303,9 +282,7 @@ def fetch_artist_metadata(
     logger.info(f"  Last.fm: {'✓ Configured' if lastfm_available else '✗ Not configured'}")
     logger.info(f"  Fanart.tv: {'✓ Configured' if fanart_available else '✗ Not configured'}")
 
-    if not fanart_available and not lastfm_available:
-        logger.warning("No metadata services configured")
-        logger.warning("Will use MusicBrainz for MBID lookups only")
+    logger.info(f"  Cover Art Archive: ✓ Available (no auth required)")
 
     # Create metadata service
     metadata_service = ArtistMetadataService(
@@ -339,7 +316,7 @@ def fetch_artist_metadata(
         # Phase 1: MBID Auto-Repair
         # =====================================================================
         mb_guard = ProviderGuard('musicbrainz', session, label='MusicBrainz')
-        fanart_guard = ProviderGuard('fanart', session, label='fanart.tv')
+        finder = metadata_service.image_finder(session, mb_guard)
         lastfm_failed = False
         artists_missing_mbid = [a for a in all_artists if not a.mbid]
 
@@ -361,52 +338,46 @@ def fetch_artist_metadata(
         # Re-query artists after Phase 1 to ensure we see updated MBIDs
         # (SQLAlchemy session may have expired objects after commit)
         _, all_artists = query_artists()
-        artists_needing_images = [a for a in all_artists if a.mbid and not a.imageUrl]
+        now = int(time.time())
+        artists_needing_images = [a for a in all_artists if finder.needs_lookup(a, now)]
 
         if artists_needing_images:
-            if not fanart_available:
-                logger.warning(f"Skipping image fetch for {len(artists_needing_images)} artists (Fanart.tv not configured)")
-            else:
-                logger.info(f"Fetching images for {len(artists_needing_images)} artists...")
-                images_found = 0
+            logger.info(f"Fetching images for {len(artists_needing_images)} artists ({finder.names})...")
+            images_found = 0
 
-                for idx, artist in enumerate(artists_needing_images, 1):
-                    if fanart_guard.blocked():
-                        fanart_guard.skip(len(artists_needing_images) - idx + 1)
-                        break
-                    logger.info(f"[{idx}/{len(artists_needing_images)}] {artist.name}")
+            for idx, artist in enumerate(artists_needing_images, 1):
+                if finder.all_blocked():
+                    finder.skip(len(artists_needing_images) - idx + 1)
+                    break
+                logger.info(f"[{idx}/{len(artists_needing_images)}] {artist.name}")
 
-                    queried_mbid = artist.mbid
-                    result = metadata_service.fetch_artist_image(artist)
-                    fanart_guard.record(result)
+                lookup = refresh_artist_image(session, artist, finder)
+                if lookup.found:
+                    images_found += lookup.stored
+                    logger.info(f"Found {lookup.kind} ({lookup.source}): {lookup.url[:60]}...")
+                elif lookup.complete:
+                    logger.info("✗ No image")
+                for failure in lookup.failures:
+                    logger.warning(f"✗ {failure}")
 
-                    if result.found:
-                        image_url, image_type = result.value
-                        if store_image(session, artist.id, queried_mbid, image_url):
-                            images_found += 1
-                        logger.info(f"Found {image_type}: {image_url[:60]}...")
-                    elif result.not_found:
-                        logger.info("✗ No image on fanart.tv")
-                    else:
-                        logger.warning(f"✗ fanart.tv lookup failed: {result.detail}")
+                # Commit after each artist to prevent data loss on errors
+                try:
+                    session.commit()
+                except Exception as e:
+                    session.rollback()
+                    logger.error(f"Commit failed for {artist.name}: {e}")
 
-                    # Commit after each artist to prevent data loss on errors
-                    try:
-                        session.commit()
-                    except Exception as e:
-                        session.rollback()
-                        logger.error(f"Commit failed for {artist.name}: {e}")
+                time.sleep(0.5)  # Rate limiting for Fanart.tv
 
-                    time.sleep(0.5)  # Rate limiting for Fanart.tv
+                if idx % batch_size == 0:
+                    logger.info(f"Progress: {idx}/{len(artists_needing_images)} artists processed")
 
-                    if idx % batch_size == 0:
-                        logger.info(f"Progress: {idx}/{len(artists_needing_images)} artists processed")
+            logger.info(f"✓ Found {images_found}/{len(artists_needing_images)} images")
 
-                logger.info(f"✓ Found {images_found}/{len(artists_needing_images)} images")
-
-        mb_guard.log_summary()
-        fanart_guard.log_summary()
-        if mb_guard.had_problems or fanart_guard.had_problems or lastfm_failed:
+        guards = list(dict.fromkeys([mb_guard, *finder.guards]))
+        for guard in guards:
+            guard.log_summary()
+        if any(g.had_problems for g in guards) or lastfm_failed:
             return EXIT_PARTIAL
         return 0
 

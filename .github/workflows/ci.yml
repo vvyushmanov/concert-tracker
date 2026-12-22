@@ -119,7 +119,8 @@ jobs:
           for t in test_artist_concert_links test_global_population_decoupled \
                    test_ingest_json test_phase3_database_fixes test_concert_dates \
                    test_concert_dedup test_country_resolution test_ingest_rejections test_logging_config \
-                   test_provider_outcomes test_provider_outage_db test_sync_user_artists; do
+                   test_provider_outcomes test_provider_outage_db test_artist_images \
+                   test_sync_user_artists; do
             echo "::group::$t"
             python "tests/$t.py"
             echo "::endgroup::"
