@@ -4,6 +4,7 @@ import { getRelevantConcerts } from '@/lib/concerts';
 import { getCountryNames } from '@/lib/storedCountryNames';
 import { shortPlace } from '@/lib/distance';
 import { getNews } from '@/lib/news';
+import { getDigest } from '@/lib/newsDigest';
 import { flightsFor } from '@/lib/flights/read';
 import { briefFlight } from '@/lib/flights/view';
 import { tourKey } from '@/lib/tours';
@@ -17,7 +18,7 @@ import { isUpcoming, serverToday } from '@/lib/concertDates';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await auth();
   
   // Require authentication
@@ -44,8 +45,10 @@ export default async function Home() {
   // The visit first: a concert added while the list loads stays new next time.
   const visit = await getVisit(userId, Math.floor(Date.now() / 1000));
   const { concerts: relevant, followedArtistIds, hasFavorites, home } = await getRelevantConcerts(userId);
-  const [news, flights, countryNames] = await Promise.all([
+  const newsId = Number((await searchParams).news);
+  const [news, digest, flights, countryNames] = await Promise.all([
     getNews(userId, relevant, visit.seenUntil),
+    Number.isInteger(newsId) && newsId > 0 ? getDigest(userId, newsId) : null,
     flightsFor(home.departures, relevant),
     getCountryNames(),
   ]);
@@ -56,7 +59,8 @@ export default async function Home() {
   const today = serverToday();
 
   // Counts by the server's day: the list itself trims to the viewer's day.
-  const upcoming = concertsWithUserData.filter((c) => isUpcoming(c, today));
+  const announced = digest && new Set(digest.concertIds);
+  const upcoming = concertsWithUserData.filter((c) => isUpcoming(c, today) && (announced?.has(c.id) ?? true));
   const stats = {
     total: upcoming.length,
     tours: new Set(upcoming.map(tourKey)).size,
@@ -101,6 +105,8 @@ export default async function Home() {
           </>
         ) : (
           <ConcertGrid
+            key={digest?.id ?? 'all'}
+            digest={digest}
             initialConcerts={concertsWithUserData}
             serverToday={today}
             homeCity={home.home ? shortPlace(home.home) : null}

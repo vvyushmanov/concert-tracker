@@ -2,10 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { CalendarCheck, TriangleAlert, UserCheck, UserPlus, X } from 'lucide-react';
+import { CalendarCheck, Music, TriangleAlert, UserCheck, UserPlus, X } from 'lucide-react';
 import { NotificationType } from '@prisma/client';
 import { useFilterQuery } from '@/app/useFilterQuery';
-import { concertHref } from '@/lib/concertFilters';
+import { notificationHref } from './notificationLink';
 
 interface Notification {
   id: number;
@@ -99,7 +99,7 @@ export default function NotificationPanel({ onClose, onUpdate }: NotificationPan
       await markAsRead(notification.id);
     }
     onClose();
-    router.push(notification.concertId != null ? concertHref(notification.concertId, filterQuery) : '/notifications');
+    router.push(notificationHref(notification, filterQuery));
   };
 
   const formatTime = (timestamp: number) => {
@@ -169,6 +169,9 @@ export default function NotificationPanel({ onClose, onUpdate }: NotificationPan
                 )}
                 {notification.type === NotificationType.CONCERT_BACK && (
                   <CalendarCheck aria-hidden="true" className="h-5 w-5 flex-none text-green-700 dark:text-green-400" />
+                )}
+                {notification.type === NotificationType.NEW_CONCERTS && (
+                  <Music aria-hidden="true" className="h-5 w-5 flex-none text-blue-600 dark:text-blue-400" />
                 )}
                 <span className="min-w-0 text-sm text-gray-900 dark:text-white">
                   {notification.message}

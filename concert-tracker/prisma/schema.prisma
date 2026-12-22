@@ -26,6 +26,7 @@ enum NotificationType {
   FRIEND_ACCEPTED
   CONCERT_GONE // a concert the user saved vanished from the source (#92)
   CONCERT_BACK // ...and is listed again
+  NEW_CONCERTS // what a crawl found for the user, by their own conditions (#9)
 }
 
 // What a user decided about a concert (#35). "Saved" is INTERESTED or GOING.
@@ -187,6 +188,8 @@ model User {
   /// Last load of the concerts page, and up to when its concerts are seen (#40, lib/visits.ts); null before the first visit.
   lastLoadAt     Int?
   seenUntil      Int?
+  /// Everything added up to then was looked at for a NEW_CONCERTS message (#9, lib/newsDigest.ts); null: since createdAt.
+  notifiedUntil  Int?
   createdAt      Int
   updatedAt      Int
 
@@ -315,6 +318,7 @@ model Notification {
   type       NotificationType
   fromUserId Int?             // User who triggered the notification
   concertId  Int?             // The concert it is about. No relation: a merged duplicate's id still opens (ConcertAlias)
+  concertIds String?          @db.Text // NEW_CONCERTS about several: a JSON array. Merged ids stay (ConcertAlias)
   message    String           @db.Text
   read       Boolean          @default(false)
   createdAt  Int              // Unix timestamp

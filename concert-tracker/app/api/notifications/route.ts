@@ -2,8 +2,11 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 
+/** What the bell shows. The Notifications page asks for `?all=1`: every one there is (at most 100, lib/notifications.ts). */
+const LATEST = 20;
+
 // GET /api/notifications - List user's notifications
-export async function GET() {
+export async function GET(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -16,14 +19,13 @@ export async function GET() {
     where: { userId, read: false }
   });
   
-  // Get recent notifications (last 20)
   const notifications = await prisma.notification.findMany({
     where: { userId },
     include: {
       fromUser: { select: { id: true, username: true } }
     },
-    orderBy: { createdAt: 'desc' },
-    take: 20
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    ...(new URL(request.url).searchParams.has('all') ? {} : { take: LATEST })
   });
   
   return NextResponse.json({

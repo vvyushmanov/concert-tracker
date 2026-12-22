@@ -189,9 +189,13 @@ check(links(a1) == {'Head': True, 'Support': False}, f'linked because the lineup
 
 filtered = day()
 f1 = stored(filtered, 9100095, 'TBD', (head, sup))
-stored(filtered, 9100096, 'Hall', (head, sup, guest), linked=(sup, guest))
+f2 = stored(filtered, 9100096, 'Hall', (head, sup, guest), linked=(sup, guest))
+db.query(ArtistConcert).filter_by(concertId=f2).update({'createdAt': NOW - 3 * DAY})
+db.commit()
 run('--apply')
 check(links(f1) == {'Head': True, 'Support': False, 'Guest': False}, f'the headliner is the first of the lineup: {links(f1)}')
+joined = db.query(ArtistConcert.createdAt).filter_by(concertId=f1, artistId=guest.id).scalar()
+check(joined == NOW - 3 * DAY, f'who comes from the other copy keeps the day they joined, or they would be news: {joined}')
 
 print("the users' marks and notes")
 both = day()

@@ -109,6 +109,9 @@ lastfm-parser/
 │   ├── lib/                        # Shared utilities
 │   │   ├── addCountry.ts           # Adds a country, and puts it on a user's list
 │   │   ├── ingestHealth.ts         # What the Deliveries page shows
+│   │   ├── news.ts                 # Which concerts are new to a user
+│   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
+│   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
@@ -166,6 +169,7 @@ User
 ├── username (unique)
 ├── hashedPassword
 ├── role (USER | ADMIN)
+├── lastLoadAt, seenUntil (the visit behind the "New" view, #40), notifiedUntil (the last message about new concerts, #9)
 └── relationships: concerts, artists, settings, friends, notifications
 
 Artist
@@ -284,8 +288,9 @@ Friendship
 Notification
 ├── id (PK)
 ├── userId (recipient)
-├── type (FRIEND_REQUEST | FRIEND_ACCEPTED)
+├── type (FRIEND_REQUEST | FRIEND_ACCEPTED | CONCERT_GONE | CONCERT_BACK | NEW_CONCERTS)
 ├── fromUserId (FK - who triggered it)
+├── concertId (FK), or concertIds (JSON array: a NEW_CONCERTS message about several, #9)
 ├── message (Text)
 ├── read (Boolean)
 └── auto-trims to 100 per user
@@ -298,7 +303,7 @@ Setting (Global config)
 UserSetting (Per-user config)
 ├── userId, key (unique pair)
 ├── value, valueType
-└── includes: MAP_PRIVACY_GLOBAL, active countries
+└── includes: MAP_PRIVACY_GLOBAL, HOME_CITY, NEWS_RULES (docs/CONFIGURATION_HIERARCHY.md)
 
 UserActiveCountry
 ├── userId, countryId (unique pair)
@@ -332,7 +337,8 @@ UserActiveCountry
    ├── a record that can't be stored stays in the batch and is retried; what never
    │   works ends as PARTIAL (some records) or ERROR (the whole page)
    ├── after a queue with new concerts: backfill_city_coords.py and fetch_metadata.py
-   ├── 15 minutes after the last batch: data_sanity_report.py
+   ├── 15 minutes after the last batch: the message about new concerts (below), then
+   │   data_sanity_report.py
    └── /admin/ingest shows the queue, the last page and each country's last crawl
        (lib/ingestHealth.ts); "Retry all" there puts PARTIAL and ERROR back
 
@@ -408,6 +414,14 @@ Concert Sharing
     ├── Returns union of concerts
     └── Shows on interactive Leaflet map with markers
 
+New Concerts (#9)
+└── lib/newsDigest.ts announceNewConcerts(), at the end of a crawl and when the app starts
+    ├── what is new (lib/news.ts) since User.notifiedUntil, among the concerts of the user's list
+    ├── of that, what fits NEWS_RULES: favorites always, the others all / by country and
+    │   distance from home / none. The Concerts page itself stays as wide as it is
+    ├── one Notification for all of it; nothing fits: none. notifiedUntil moves on either way
+    └── a tap opens /?news=<notification id>: exactly those concerts
+
 Notifications
 └── Friendship state changes
     ├── POST /api/friends/requests (create request)
@@ -444,6 +458,7 @@ Notifications
 - `PATCH /api/settings/user` - Update user settings
 - `GET /api/settings/countries` - Available countries
 - `POST /api/settings/user-countries` - Set active countries
+- `GET /api/settings/news`, `PUT /api/settings/news` - Which new concerts the user is told about
 - `GET /api/settings/audit` - Audit log (admin)
 - `GET /api/settings/global` - Global settings (admin)
 

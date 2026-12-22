@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { NotificationType } from '@prisma/client';
 import { useFilterQuery } from '@/app/useFilterQuery';
-import { concertHref } from '@/lib/concertFilters';
-import { Bell, CalendarCheck, TriangleAlert, UserCheck, UserPlus } from 'lucide-react';
+import { notificationHref } from '@/app/components/notificationLink';
+import { Bell, CalendarCheck, Music, TriangleAlert, UserCheck, UserPlus } from 'lucide-react';
 
 interface Notification {
   id: number;
@@ -34,7 +35,7 @@ export default function NotificationsClient() {
   const fetchNotifications = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/notifications');
+      const res = await fetch('/api/notifications?all=1');
       if (res.ok) {
         const data = await res.json();
         setNotifications(data.notifications);
@@ -92,13 +93,7 @@ export default function NotificationsClient() {
     if (!notification.read) {
       await markAsRead(notification.id);
     }
-    
-    // Navigate based on notification type
-    if (notification.type === NotificationType.FRIEND_REQUEST || notification.type === NotificationType.FRIEND_ACCEPTED) {
-      router.push('/friends');
-    } else if (notification.concertId != null) {
-      router.push(concertHref(notification.concertId, filterQuery));
-    }
+    router.push(notificationHref(notification, filterQuery));
   };
 
   const formatTime = (timestamp: number) => {
@@ -126,6 +121,8 @@ export default function NotificationsClient() {
         return <TriangleAlert aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       case NotificationType.CONCERT_BACK:
         return <CalendarCheck aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
+      case NotificationType.NEW_CONCERTS:
+        return <Music aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       default:
         return <Bell aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
     }
@@ -147,7 +144,10 @@ export default function NotificationsClient() {
             Notifications
           </h1>
           <p className="text-gray-600 dark:text-gray-400">
-            Stay updated with your friend requests and activity
+            New concerts, changes to the ones you saved, and friend requests.{' '}
+            <Link href="/settings?tab=notifications" className="text-blue-700 dark:text-blue-400 underline underline-offset-2">
+              Choose which concerts you hear about
+            </Link>
           </p>
         </div>
 
