@@ -35,7 +35,7 @@ function parseJsonArray(raw: string | null | undefined): unknown[] {
   }
 }
 
-function primaryArtist(c: RowConcert): ListArtist | null {
+export function primaryArtist(c: RowConcert): ListArtist | null {
   const list = c.artists ?? [];
   return (list.find((a) => a.isPrimary) ?? list[0])?.artist ?? null;
 }

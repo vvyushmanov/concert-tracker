@@ -14,6 +14,7 @@ import {
   type RowConcert,
 } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
+import type { News } from '@/lib/news';
 import { formatFlight, formatKm } from '@/lib/distance';
 import { distanceColor, FlightTime } from './components/DistanceFromHome';
 import { StatusButtons } from './components/ConcertStatus';
@@ -31,6 +32,7 @@ export interface ConcertRowData extends RowConcert {
   status: ConcertStatus;
   distanceKm: number | null;
   near: boolean;
+  news?: News | null;
   cityMapping: { originalCity: string };
   countryObj?: { name: string; code: string } | null;
 }
@@ -47,6 +49,8 @@ interface ConcertRowProps {
   showDistance?: boolean;
   /** Mark the concerts closer to home; off when the list has only those. */
   markNear?: boolean;
+  /** Mark the concerts added since the user's last visit (#40). */
+  showNews?: boolean;
   onOpen: (id: number, opener: HTMLElement) => void;
   onSetStatus: (concert: ConcertRowData, next: ConcertStatus) => void;
 }
@@ -59,6 +63,7 @@ export default function ConcertRow({
   past = false,
   showDistance = false,
   markNear = true,
+  showNews = false,
   onOpen,
   onSetStatus,
 }: ConcertRowProps) {
@@ -97,6 +102,12 @@ export default function ConcertRow({
         {formatFlight(km) && ' · '}
       </span>
       <FlightTime km={km} />
+    </span>
+  );
+  // "Extra", not "new" date: that would read as "moved".
+  const newBadge = showNews && concert.news && (
+    <span className="mr-1.5 text-[11px] leading-4 font-bold uppercase tracking-wide text-blue-800 dark:text-blue-300 bg-blue-100 dark:bg-blue-950 rounded px-1 py-px">
+      {festival ? 'New' : concert.news === 'tour' ? 'New tour' : 'Extra date'}
     </span>
   );
   // Under a month header (h3) the row title is an h4; otherwise an h3.
@@ -141,6 +152,7 @@ export default function ConcertRow({
       )}
 
       <div className={`${styles.who} min-w-0`}>
+        {newBadge && <p className={`${styles.newAbove} leading-4`}>{newBadge}</p>}
         <Title className="text-base font-bold leading-snug">
           <button
             type="button"
@@ -160,6 +172,7 @@ export default function ConcertRow({
         )}
         {what ? (
           <p className="text-sm text-gray-600 dark:text-gray-400 truncate">
+            {newBadge && <span className={styles.newInline}>{newBadge}</span>}
             {festival && (
               <span className="mr-1.5 text-[11px] font-bold uppercase tracking-wide text-purple-800 dark:text-purple-300 bg-purple-100 dark:bg-purple-950 rounded px-1 py-px">
                 Festival
@@ -168,7 +181,10 @@ export default function ConcertRow({
             {what}
           </p>
         ) : (
-          <p className={`${styles.venueAsEvent} text-sm text-gray-600 dark:text-gray-400 truncate`}>{concert.venue}</p>
+          <p className={`${newBadge ? '' : styles.venueAsEvent} text-sm text-gray-600 dark:text-gray-400 truncate`}>
+            {newBadge && <span className={styles.newInline}>{newBadge}</span>}
+            <span className={styles.venueAsEvent}>{concert.venue}</span>
+          </p>
         )}
       </div>
 

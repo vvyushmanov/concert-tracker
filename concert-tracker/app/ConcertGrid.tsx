@@ -12,8 +12,15 @@ import { activeLens, clearedFilters, countryOptions, lensCounts, matchesFilters,
 import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
+import type { News } from '@/lib/news';
 import { saveConcertStatus } from '@/lib/saveStatus';
+import { tourKey } from '@/lib/tours';
 import { useViewerToday } from '@/lib/useViewerToday';
+import type { Visit } from '@/lib/visits';
+import { useNews } from './useNews';
+
+/** Mark new rows only while they are fewer than this share of the list. */
+const NEWS_MARKER_MAX_SHARE = 0.4;
 
 type Concert = {
   id: number;
@@ -52,6 +59,8 @@ type Concert = {
   isPrivate: boolean;
   distanceKm: number | null;
   near: boolean;
+  /** New since the user's previous visit (#40). */
+  news?: News | null;
   artistId: number;
   artist: {
     id: number;
@@ -80,6 +89,7 @@ type ConcertGridProps = {
   homeCity: string | null;
   /** "Closer to home" is a flight of up to this many hours. */
   nearHours: number;
+  visit: Visit;
 };
 
 const PAST_PAGE_SIZE = 50;
@@ -90,8 +100,16 @@ const SORT_NOTES: Record<Exclude<ListSort, 'date'>, (city: string) => string> = 
   distance: (city) => `Closest to ${city} first`,
 };
 
-export default function ConcertGrid({ initialConcerts, serverToday, homeCity, nearHours }: ConcertGridProps) {
+export default function ConcertGrid({ initialConcerts, serverToday, homeCity, nearHours, visit }: ConcertGridProps) {
   const [concerts, setConcerts] = useState<Concert[]>(initialConcerts);
+  /** "6 concerts marked as seen", for a few seconds. */
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 8000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const { allSeen, since, markAllSeen, error: seenError } = useNews(visit);
   // Filters and the open concert live in the URL (app/useConcertUrl.ts).
   const { filters: urlFilters, concertId: selectedConcertId, setFilters, openConcert: openInUrl, closeConcert } = useConcertUrl();
   const filters = useMemo(() => (homeCity ? urlFilters : withoutHome(urlFilters)), [urlFilters, homeCity]);
@@ -149,7 +167,12 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
     if (showPastEvents && pastLoadedFor.current !== today) loadPast(0);
   }, [showPastEvents, today, loadPast]);
 
-  const allUpcoming = useMemo(() => concerts.filter((c) => isUpcoming(c, today)), [concerts, today]);
+  const allUpcoming = useMemo(
+    () => concerts.filter((c) => isUpcoming(c, today)).map((c) => (allSeen && c.news ? { ...c, news: null } : c)),
+    [concerts, today, allSeen]
+  );
+  // Markers point out a few rows among many: when half the list is new, they say nothing.
+  const showNews = filters.lens === 'new' || allUpcoming.filter((c) => c.news).length < allUpcoming.length * NEWS_MARKER_MAX_SHARE;
   // The search box suggests the user's artists on the list.
   const artistNames = useMemo(() => followedArtistOptions(allUpcoming).map((a) => a.name), [allUpcoming]);
   // Country chips count the concerts the list shows: upcoming ones, and the
@@ -290,6 +313,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
         past={past}
         showDistance={homeCity !== null}
         markNear={filters.lens !== 'near'}
+        showNews={showNews}
         onOpen={openConcert}
         onSetStatus={setStatus}
       />
@@ -316,13 +340,44 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
     );
   };
 
+  /** The "New" lens is on and there is nothing new, whatever the other filters. */
+  const newsOver = filters.lens === 'new' && !allUpcoming.some((c) => c.news);
+  const lensContext = { homeCity, nearHours, since, allSeen };
+  /** "new since 19 Dec: 2 new tours, 1 extra date": rows of one tour are one piece of news. */
+  const lensDetail = useMemo(() => {
+    if (filters.lens !== 'new') return null;
+    const newTours = new Set(upcomingConcerts.filter((c) => c.news === 'tour').map(tourKey)).size;
+    const extraDates = upcomingConcerts.filter((c) => c.news === 'date').length;
+    const parts = [
+      newTours && `${newTours} new ${newTours === 1 ? 'tour' : 'tours'}`,
+      extraDates && `${extraDates} extra ${extraDates === 1 ? 'date' : 'dates'}`,
+    ].filter(Boolean);
+    return (
+      <>
+        new since {since ?? 'your last visit'}
+        {parts.length > 0 && <span className="max-md:hidden">: {parts.join(', ')}</span>}
+      </>
+    );
+  }, [filters.lens, upcomingConcerts, since]);
+
+  const onMarkAllSeen = () => {
+    // The button goes away with the news: the focus goes to the card they were on.
+    document.querySelector<HTMLElement>('[data-lens=new]')?.focus();
+    const n = allUpcoming.filter((c) => c.news).length;
+    markAllSeen().then((ok) => {
+      if (!ok) return;
+      // Nothing is left under the lens: back to the whole list.
+      setFilters((now) => (now.lens === 'new' ? { lens: null } : {}));
+      setNotice(`${n} ${n === 1 ? 'concert' : 'concerts'} marked as seen`);
+    });
+  };
+
   return (
     <div>
       <ConcertLenses
         active={activeLens(filters)}
         counts={lenses}
-        homeCity={homeCity}
-        nearHours={nearHours}
+        context={lensContext}
         // The lenses as they are shown: without a home city, a link's `lens=near` is not one.
         onToggle={(lens) => setFilters((now) => toggleLens(homeCity ? now : withoutHome(now), lens))}
       />
@@ -334,22 +389,36 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
         shown={upcomingConcerts.length}
         total={allUpcoming.length}
         homeCity={homeCity}
-        nearHours={nearHours}
+        lensContext={lensContext}
+        lensDetail={lensDetail}
+        notice={notice}
+        lensAction={
+          filters.lens === 'new' && allUpcoming.some((c) => c.news) ? (
+            <button
+              type="button"
+              onClick={onMarkAllSeen}
+              className="min-h-11 md:min-h-9 font-semibold text-blue-800 dark:text-blue-300 underline underline-offset-[3px]"
+            >
+              Mark all as seen
+            </button>
+          ) : null
+        }
       />
 
       <div className="space-y-6 mt-2">
         <section aria-labelledby="upcoming-heading">
           <h2 id="upcoming-heading" className="sr-only">Upcoming concerts</h2>
+          {seenError && <p role="alert" className="mb-2 text-red-600 dark:text-red-400">Couldn&apos;t mark the concerts as seen. Try again.</p>}
           {statusError && <p role="alert" className="mb-2 text-red-600 dark:text-red-400">{statusError}</p>}
           {upcomingConcerts.length === 0 ? (
             <p className="text-center py-12 text-gray-600 dark:text-gray-400">
-              No upcoming concerts match.{' '}
+              {newsOver ? 'Nothing new since your last visit.' : 'No upcoming concerts match.'}{' '}
               <button
                 type="button"
                 onClick={() => setFilters(clearedFilters)}
                 className="font-semibold text-red-700 dark:text-red-400 underline underline-offset-[3px]"
               >
-                Clear filters
+                {newsOver ? 'Show all concerts' : 'Clear filters'}
               </button>
             </p>
           ) : (

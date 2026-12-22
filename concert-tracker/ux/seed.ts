@@ -167,6 +167,8 @@ async function main() {
   await prisma.friendship.deleteMany();
 
   const admin = await user('admin', 'test-admin', 'ADMIN');
+  // The last visit was three days ago: what is `fresh` came after it and is new (#40).
+  await prisma.user.update({ where: { id: admin.id }, data: { lastLoadAt: now - 3 * DAY, seenUntil: now - 20 * DAY } });
   // A home city, so rows show distances (#38). Delete the row to see the page without one.
   await prisma.userSetting.create({
     data: {

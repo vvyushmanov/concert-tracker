@@ -7,8 +7,8 @@
  * the bar, a status line names each active filter, with a way to remove it.
  */
 
-import { useEffect, useId, useRef, useState } from 'react';
-import { lensText } from './ConcertLenses';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { lensText, type LensContext } from './ConcertLenses';
 import type { FilterChange } from './useConcertUrl';
 import {
   activeFilterCount,
@@ -65,10 +65,16 @@ interface ConcertFilterBarProps {
   total: number;
   /** The user's home city; null hides what needs a distance. */
   homeCity: string | null;
-  nearHours: number;
+  lensContext: LensContext;
+  /** What the lens on offers besides its concerts ("Mark all as seen"). */
+  lensAction?: ReactNode;
+  /** What the lens left, in place of "of 39 concerts" and the text on its card. */
+  lensDetail?: ReactNode;
+  /** What just happened, in the same line. */
+  notice?: string | null;
 }
 
-export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, homeCity, nearHours }: ConcertFilterBarProps) {
+export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, homeCity, lensContext, lensAction, lensDetail, notice }: ConcertFilterBarProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -299,13 +305,20 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
         </div>
       </div>
 
-      {(active.length > 0 || lens) && (
+      {(active.length > 0 || lens || notice) && (
         <div className="flex flex-wrap items-center gap-2 pt-2 text-sm text-gray-600 dark:text-gray-400" aria-live="polite">
-          <span>
-            <b className="text-gray-900 dark:text-gray-100">{shown}</b> of {total} concerts
-            {lens && ` · ${lensText(lens, homeCity, nearHours)}`}
-            {lens === 'near' && sortOf(filters) === 'distance' && ', closest first'}
-          </span>
+          {notice && <span className="font-semibold text-gray-900 dark:text-gray-100">{notice}</span>}
+          {(active.length > 0 || lens) && (
+            <span>
+              <b className="text-gray-900 dark:text-gray-100">{shown}</b> {lensDetail ?? (
+                <>
+                  of {total} concerts
+                  {lens && ` · ${lensText(lens, lensContext)}`}
+                  {lens === 'near' && sortOf(filters) === 'distance' && ', closest first'}
+                </>
+              )}
+            </span>
+          )}
           {active.map((a) => (
             <button key={a.key} type="button" onClick={a.remove} aria-label={`Remove filter ${a.label}`} className={chip(false)}>
               {a.label}
@@ -317,6 +330,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
               Clear all
             </button>
           )}
+          {lensAction && <span className="ml-auto">{lensAction}</span>}
         </div>
       )}
     </>

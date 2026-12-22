@@ -145,6 +145,25 @@
   }
 }
 
+/* The "New" marker (#40): over the artists on a narrow row, where the event
+   line has no room for it, else in front of the event line. */
+.newAbove {
+  display: block;
+}
+
+.newInline {
+  display: none;
+}
+
+@container (min-width: 600px) {
+  .newAbove {
+    display: none;
+  }
+  .newInline {
+    display: inline;
+  }
+}
+
 /* The venue sits on its own line from the medium layout on. On a narrow
    row it takes the event line's place when there is no event line. */
 .venue {

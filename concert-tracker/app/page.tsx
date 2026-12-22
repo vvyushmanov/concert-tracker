@@ -2,8 +2,11 @@ import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { shortPlace } from '@/lib/distance';
+import { getNews } from '@/lib/news';
+import { getVisit } from '@/lib/visits';
 import ConcertGrid from './ConcertGrid';
 import SharedConcertDrawer from './SharedConcertDrawer';
+import VisitReport from './VisitReport';
 import { followedArtistOptions } from '@/lib/concertList';
 import { isUpcoming, serverToday } from '@/lib/concertDates';
 
@@ -33,7 +36,11 @@ export default async function Home() {
   // Personalized read: global concerts filtered by the user's followed artists
   // and active countries (see lib/concerts.ts). Reflects preference changes
   // instantly — no re-scan required.
-  const { concerts: concertsWithUserData, followedArtistIds, home } = await getRelevantConcerts(userId);
+  // The visit first: a concert added while the list loads stays new next time.
+  const visit = await getVisit(userId, Math.floor(Date.now() / 1000));
+  const { concerts: relevant, followedArtistIds, home } = await getRelevantConcerts(userId);
+  const news = await getNews(userId, relevant, visit.seenUntil);
+  const concertsWithUserData = relevant.map((c) => ({ ...c, news: news.get(c.id) ?? null }));
   const today = serverToday();
 
   // Counts by the server's day: the list itself trims to the viewer's day.
@@ -76,6 +83,7 @@ export default async function Home() {
               </Link>
             </div>
             <SharedConcertDrawer serverToday={today} />
+            <VisitReport visit={visit} />
           </>
         ) : (
           <ConcertGrid
@@ -83,6 +91,7 @@ export default async function Home() {
             serverToday={today}
             homeCity={home.home ? shortPlace(home.home) : null}
             nearHours={home.nearHours}
+            visit={visit}
           />
         )}
       </div>

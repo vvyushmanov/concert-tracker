@@ -10,6 +10,7 @@
 import { DAY_SECONDS, isUpcoming, lastDay } from './concertDates';
 import { matchesSearch, type ListConcert, type SortKey } from './concertList';
 import { isSaved, type ConcertStatus } from './concertStatus';
+import type { News } from './news';
 
 export const WHEN_OPTIONS = [0, 30, 90, 180] as const;
 export type WhenDays = (typeof WHEN_OPTIONS)[number];
@@ -20,18 +21,18 @@ export type ListSort = (typeof LIST_SORTS)[number];
 
 /**
  * The lenses (#45): one-tap answers to "what's coming soon", "where can I
- * travel" and "what did I pick". One at a time. "Coming up" is no state of its
- * own: it is `when=30` without another lens, so the card and the "30 days" chip
+ * travel", "what did I pick" and "what's new". One at a time. "Coming up" is no
+ * state of its own: it is `when=30` without another lens, so the card and the "30 days" chip
  * always agree.
  */
-export const LENSES = ['soon', 'near', 'saved'] as const;
+export const LENSES = ['soon', 'near', 'saved', 'new'] as const;
 export type Lens = (typeof LENSES)[number];
 /** The lenses the URL holds as `lens=`. */
 export type UrlLens = Exclude<Lens, 'soon'>;
 const URL_LENSES: readonly string[] = LENSES.filter((l) => l !== 'soon');
 
 export interface ConcertFilters {
-  /** Closer to home (#38) or saved (interested or going); see activeLens() for "coming up". */
+  /** Closer to home (#38), saved (interested or going) or new (#40); see activeLens() for "coming up". */
   lens: UrlLens | null;
   /** Search text, as typed. */
   q: string;
@@ -161,6 +162,7 @@ export interface FilterableConcert extends ListConcert {
   dateEnd?: number | null;
   status: ConcertStatus;
   near?: boolean;
+  news?: News | null;
   countryObj?: { name?: string | null; code?: string | null } | null;
 }
 
@@ -183,6 +185,7 @@ export function matchesFilters(
   if (skip !== 'wknd' && f.wknd && !hasWeekendDay(c)) return false;
   if (skip !== 'lens' && f.lens === 'saved' && !isSaved(c.status)) return false;
   if (skip !== 'lens' && f.lens === 'near' && !c.near) return false;
+  if (skip !== 'lens' && f.lens === 'new' && !c.news) return false;
   return true;
 }
 
