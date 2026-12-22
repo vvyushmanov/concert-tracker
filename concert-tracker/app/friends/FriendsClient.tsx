@@ -278,7 +278,7 @@ export default function FriendsClient() {
                             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                               {friend.username}
                             </h3>
-                            <div className="flex flex-wrap gap-x-6 gap-y-1 mt-2 text-sm text-gray-600 dark:text-gray-400">
+                            <div className="flex flex-wrap gap-x-6 gap-y-1 mt-2 text-sm text-gray-600 dark:text-gray-300">
                               <span className="inline-flex items-center gap-1.5">
                                 <Music aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                                 {friend.stats.totalConcerts} concerts
@@ -339,7 +339,7 @@ export default function FriendsClient() {
                             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                               {request.from?.username}
                             </h3>
-                            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
+                            <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">
                               Sent {formatDate(request.createdAt)}
                             </p>
                           </div>
@@ -380,7 +380,7 @@ export default function FriendsClient() {
                             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                               {request.to?.username}
                             </h3>
-                            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
+                            <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">
                               Sent {formatDate(request.createdAt)}
                             </p>
                           </div>

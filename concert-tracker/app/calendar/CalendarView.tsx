@@ -358,16 +358,16 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                       >
                         <div className="text-center min-w-12">
                           <div className="text-xl font-bold">{format(startDate, 'd')}</div>
-                          <div className="text-xs text-gray-600 dark:text-gray-400">{format(startDate, 'MMM')}</div>
+                          <div className="text-xs text-gray-600 dark:text-gray-300">{format(startDate, 'MMM')}</div>
                         </div>
                         
                         <Link href={`/concerts/${concert.id}`} className="flex-1 hover:opacity-80">
                           <StatusBadge status={concert.status} className="mb-1" />
-                          <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
+                          <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
                             {concert.artist.name}
                           </div>
                           <h4 className="font-bold">{concert.eventName}</h4>
-                          <p className="text-sm text-gray-600 dark:text-gray-400">
+                          <p className="text-sm text-gray-600 dark:text-gray-300">
                             <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
                           {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
                           </p>
@@ -404,16 +404,16 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                         >
                           <div className="text-center min-w-16">
                             <div className="text-2xl font-bold">{format(startDate, 'd')}</div>
-                            <div className="text-sm text-gray-600 dark:text-gray-400">{format(startDate, 'MMM')}</div>
+                            <div className="text-sm text-gray-600 dark:text-gray-300">{format(startDate, 'MMM')}</div>
                           </div>
                           
                           <Link href={`/concerts/${concert.id}`} className="flex-1 hover:opacity-80">
                             <StatusBadge status={concert.status} className="mb-1" />
-                            <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
+                            <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
                               {concert.artist.name}
                             </div>
                             <h4 className="font-bold">{concert.eventName}</h4>
-                            <p className="text-sm text-gray-600 dark:text-gray-400">
+                            <p className="text-sm text-gray-600 dark:text-gray-300">
                               <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
                           {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
                             </p>

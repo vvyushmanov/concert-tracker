@@ -288,7 +288,7 @@ export default function UsersManagement() {
               <tr key={user.id}>
                 <td className="px-6 py-4 whitespace-nowrap">
                   <div className="font-medium">{user.username}</div>
-                  <div className="text-sm text-gray-500">ID: {user.id}</div>
+                  <div className="text-sm text-gray-500 dark:text-gray-400">ID: {user.id}</div>
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap">
                   <span
@@ -315,7 +315,7 @@ export default function UsersManagement() {
                     {user._count.activeCountries} countries
                   </div>
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
                   {format(new Date(user.createdAt * 1000), 'MMM dd, yyyy')}
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm space-y-1">
@@ -376,7 +376,7 @@ export default function UsersManagement() {
       </div>
 
       {users.length === 0 && (
-        <div className="text-center py-8 text-gray-500">
+        <div className="text-center py-8 text-gray-500 dark:text-gray-400">
           No users found. Create your first user above.
         </div>
       )}
