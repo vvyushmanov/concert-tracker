@@ -51,7 +51,7 @@ console.log('\n== the conditions as they count today ==');
 
 console.log('\n== conditions from outside ==');
 {
-  const ok = { bell: true, others: 'some', countries: ['de', 'de', 'fr'], km: 500 };
+  const ok = { bell: true, telegram: false, others: 'some', countries: ['de', 'de', 'fr'], km: 500 };
   eq(parseNewsRules(ok), { ...ok, countries: ['de', 'fr'] }, 'good ones, each country once');
   eq(parseNewsRules({ ...ok, km: null, extra: 1 }), { ...ok, countries: ['de', 'fr'], km: null }, 'no distance; what is unknown is dropped');
   const bad = [null, 'x', {}, { ...ok, bell: 'yes' }, { ...ok, others: 'few' }, { ...ok, countries: 'de' }, { ...ok, countries: ['DEU'] }, { ...ok, km: 501 }, { ...ok, km: undefined }];

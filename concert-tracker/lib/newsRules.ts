@@ -10,6 +10,8 @@ export const OTHERS = ['all', 'some', 'none'] as const;
 export interface NewsRules {
   /** A message in the app, under the bell. */
   bell: boolean;
+  /** The same message in Telegram; only true while a chat is connected (lib/telegramChat.ts). */
+  telegram: boolean;
   /** Followed artists who are no favorites: all of them, some (`countries` or `km`, either is enough), or none. */
   others: (typeof OTHERS)[number];
   /** Country codes, lower case. */
@@ -19,16 +21,16 @@ export interface NewsRules {
 }
 
 export const KM_OPTIONS = [NO_FLIGHT_KM, 300, 500, 1000, 1500, 2000, 3000, 5000];
-export const DEFAULT_NEWS_RULES: NewsRules = { bell: true, others: 'all', countries: [], km: null };
+export const DEFAULT_NEWS_RULES: NewsRules = { bell: true, telegram: false, others: 'all', countries: [], km: null };
 
-/** Rules as sent by the browser or stored; null when they are none. */
+/** Rules as sent by the browser or stored (before there was Telegram: without it); null when they are none. */
 export function parseNewsRules(v: unknown): NewsRules | null {
   if (!v || typeof v !== 'object') return null;
-  const { bell, others, countries, km } = v as Record<keyof NewsRules, unknown>;
-  if (typeof bell !== 'boolean' || !OTHERS.includes(others as NewsRules['others'])) return null;
+  const { bell, telegram = false, others, countries, km } = v as Record<keyof NewsRules, unknown>;
+  if (typeof bell !== 'boolean' || typeof telegram !== 'boolean' || !OTHERS.includes(others as NewsRules['others'])) return null;
   if (!Array.isArray(countries) || countries.length > 300 || !countries.every((c) => typeof c === 'string' && /^[a-z]{2}$/.test(c))) return null;
   if (km !== null && !KM_OPTIONS.includes(km as number)) return null;
-  return { bell, others: others as NewsRules['others'], countries: Array.from(new Set(countries as string[])), km: km as number | null };
+  return { bell, telegram, others: others as NewsRules['others'], countries: Array.from(new Set(countries as string[])), km: km as number | null };
 }
 
 /**

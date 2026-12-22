@@ -10,7 +10,7 @@
  * Server only. The ingest worker calls announceNewConcerts() when a crawl is over.
  */
 import { format } from 'date-fns';
-import { NotificationType } from '@prisma/client';
+import { NotificationType, type Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { concertDay, serverToday } from '@/lib/concertDates';
@@ -19,6 +19,7 @@ import { getNews } from '@/lib/news';
 import { activeRules, DEFAULT_NEWS_RULES, fitsRules, hasFavorite, parseNewsRules, type NewsRules } from '@/lib/newsRules';
 import { trimNotifications } from '@/lib/notifications';
 import { retryWrite } from '@/lib/retryWrite';
+import { telegramAvailable } from '@/lib/telegram';
 import { COMMIT_LAG_SECONDS } from '@/lib/visits';
 
 const KEY = 'NEWS_RULES';
@@ -33,19 +34,37 @@ function parseJson(s: string | null | undefined): unknown {
 }
 
 /** As the user chose them, or the default: everything on their list, under the bell. */
-export async function getNewsRules(userId: number): Promise<NewsRules> {
-  const row = await prisma.userSetting.findUnique({ where: { userId_key: { userId, key: KEY } } });
+export async function getNewsRules(userId: number, db: Prisma.TransactionClient = prisma): Promise<NewsRules> {
+  const row = await db.userSetting.findUnique({ where: { userId_key: { userId, key: KEY } } });
   return parseNewsRules(parseJson(row?.value)) ?? DEFAULT_NEWS_RULES;
 }
 
-export async function setNewsRules(userId: number, rules: NewsRules): Promise<void> {
+/**
+ * Some of the conditions; the others stay as they are stored, whatever an open page still shows.
+ * False: not one we know, and nothing was changed.
+ *
+ * Telegram needs a connected chat. Whoever changes that does it here, in `together`, so that the
+ * two never disagree: a message for a chat that is gone would reach nobody.
+ */
+export async function changeNewsRules(userId: number, change: unknown, together?: (tx: Prisma.TransactionClient) => Promise<void>): Promise<boolean> {
+  if (!change || typeof change !== 'object' || Array.isArray(change)) return false;
   const now = nowSec();
-  const value = JSON.stringify(rules);
-  await prisma.userSetting.upsert({
-    where: { userId_key: { userId, key: KEY } },
-    update: { value, valueType: 'json', updatedAt: now },
-    create: { userId, key: KEY, value, valueType: 'json', createdAt: now, updatedAt: now },
-  });
+  return retryWrite(() =>
+    prisma.$transaction(async (tx) => {
+      // Whoever is overtaken between reading and writing is refused by the database, and starts again.
+      const rules = parseNewsRules({ ...(await getNewsRules(userId, tx)), ...change });
+      if (!rules) return false;
+      await together?.(tx);
+      const chat = await tx.telegramChat.findUnique({ where: { userId } });
+      const value = JSON.stringify({ ...rules, telegram: rules.telegram && !!chat?.chatId });
+      await tx.userSetting.upsert({
+        where: { userId_key: { userId, key: KEY } },
+        update: { value, valueType: 'json', updatedAt: now },
+        create: { userId, key: KEY, value, valueType: 'json', createdAt: now, updatedAt: now },
+      });
+      return true;
+    })
+  );
 }
 
 /** The user's list and their conditions as they count today. */
@@ -143,9 +162,11 @@ async function announceTo(user: { id: number; notifiedUntil: number | null; crea
   const until = now - COMMIT_LAG_SECONDS;
   const since = user.notifiedUntil ?? user.createdAt;
   if (since >= until) return 0;
-  // With the bell off the line moves on all the same: what this crawl brought is not made up for later.
-  const { bell } = await getNewsRules(user.id);
-  const concerts = bell ? await digestFor(user.id, since, until) : [];
+  // With both channels off the line moves on all the same: what this crawl brought is not made up for later.
+  const rules = await getNewsRules(user.id);
+  const concerts = rules.bell || rules.telegram ? await digestFor(user.id, since, until) : [];
+  // Without a bot (its token is gone) those who chose Telegram find it under the bell.
+  const inTelegram = rules.telegram && telegramAvailable();
   const told = await retryWrite(() =>
     prisma.$transaction(async (tx) => {
       // Together, and only from the line this began at: another pod may have told them meanwhile.
@@ -154,6 +175,7 @@ async function announceTo(user: { id: number; notifiedUntil: number | null; crea
       await tx.notification.create({
         data: {
           userId: user.id, type: NotificationType.NEW_CONCERTS, message: digestMessage(concerts), createdAt: now,
+          inApp: rules.bell || !inTelegram, telegramAt: inTelegram ? now : null, // lib/telegramOutbox.ts sends it
           ...(concerts.length === 1 ? { concertId: concerts[0].id } : { concertIds: JSON.stringify(concerts.map((c) => c.id)) }),
         },
       });
@@ -195,12 +217,29 @@ export interface Digest {
   concertIds: number[];
 }
 
+/** The concerts of a message as they are now, those still on the user's list. */
+export async function messageConcerts(userId: number, id: number) {
+  const row = await prisma.notification.findFirst({ where: { id, userId, type: NotificationType.NEW_CONCERTS } });
+  const stored = row?.concertId != null ? [row.concertId] : idsIn(row?.concertIds);
+  const ids = new Set(await merged(stored));
+  return (await listFor(userId)).concerts.filter((c) => ids.has(c.id));
+}
+
+const idsIn = (concertIds: string | null | undefined): number[] => {
+  const stored = parseJson(concertIds);
+  return Array.isArray(stored) ? stored.filter((n): n is number => Number.isInteger(n)) : [];
+};
+
+/** The ids as they are today: one merged into another since is that one, once. */
+async function merged(ids: number[]): Promise<number[]> {
+  const aliases = new Map((await prisma.concertAlias.findMany({ where: { oldId: { in: ids } } })).map((a) => [a.oldId, a.concertId]));
+  return Array.from(new Set(ids.map((n) => aliases.get(n) ?? n)));
+}
+
 /** The message behind `/?news=<id>`; null when it is not one of the user's own, or about nothing to list. */
 export async function getDigest(userId: number, id: number): Promise<Digest | null> {
   const row = await prisma.notification.findFirst({ where: { id, userId, type: NotificationType.NEW_CONCERTS } });
-  const stored = parseJson(row?.concertIds);
-  if (!row || !Array.isArray(stored)) return null;
-  const ids = stored.filter((n): n is number => Number.isInteger(n));
-  const aliases = new Map((await prisma.concertAlias.findMany({ where: { oldId: { in: ids } } })).map((a) => [a.oldId, a.concertId]));
-  return { id, createdAt: row.createdAt, concertIds: Array.from(new Set(ids.map((n) => aliases.get(n) ?? n))) };
+  const ids = idsIn(row?.concertIds);
+  if (!row || ids.length === 0) return null;
+  return { id, createdAt: row.createdAt, concertIds: await merged(ids) };
 }
