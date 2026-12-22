@@ -5,6 +5,7 @@ Canned HTTP for the provider tests: no network, no waiting.
         http.on('musicbrainz.org', reply(503), reply(200, {'artists': []}))
         result = MusicBrainzService().lookup_artist('X')
     http.calls   # [(host, path, params), ...]
+    http.user_agents   # the User-Agent of each of them (None: the library's own)
 
 Every request in the process goes through requests.Session.request, which this
 replaces; a request without a route fails the test, even if the code under test
@@ -65,6 +66,7 @@ class FakeHTTP:
     def __init__(self):
         self.routes = []   # [host substring, replies, index]
         self.calls = []
+        self.user_agents = []
         self.sleeps = []
         self._patches = []
 
@@ -82,6 +84,7 @@ class FakeHTTP:
         parts = urlsplit(url)
         params = dict(params or {})
         self.calls.append((parts.netloc, parts.path, params))
+        self.user_agents.append((kwargs.get('headers') or {}).get('User-Agent'))
         where = parts.netloc + parts.path
         for route in self.routes:
             if route[0] in where:

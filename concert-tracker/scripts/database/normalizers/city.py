@@ -27,6 +27,7 @@ from services.provider_result import (
 from utils import get_logger
 from utils.geo_distance import haversine_distance
 from utils.shared_clock import wait_turn
+from utils.user_agent import HEADERS
 
 if TYPE_CHECKING:
     from services.proxy import ProxyManager
@@ -113,8 +114,6 @@ class CityNormalizer:
     TIMEOUT = 30  # seconds (increased from 10s - APIs can be slow during peak loads)
     CLUSTER_RADIUS_KM = 35  # cities within this radius are considered same metro area
     MIN_MAJOR_CITY_POPULATION = 400000  # cities above this population won't be clustered
-    NOMINATIM_USER_AGENT = 'concert-tracker/1.0 (vyushmanov lastfm-parser; contact via github.com/vyushmanov)'
-    OVERPASS_USER_AGENT = 'concert-tracker/1.0 (vyushmanov lastfm-parser; contact via github.com/vyushmanov)'
 
     def __init__(self, db_session: Session, proxy_manager: Optional['ProxyManager'] = None, verbose: bool = False,
                  geocode: bool = True):
@@ -363,14 +362,13 @@ class CityNormalizer:
         AttributeError from it means a malformed reply (RETRYABLE).
         """
         url = 'https://nominatim.openstreetmap.org/search'
-        headers = {'User-Agent': self.NOMINATIM_USER_AGENT}
 
         def attempt() -> LookupResult:
             # Rate limiting (every attempt, retries included), shared with other
             # processes: a user may look up a place while the backfill runs.
             wait_turn('nominatim', self.RATE_LIMIT)
             logger.debug(f"Querying Nominatim: '{label}'")
-            response = self.http_client.get(url, max_retries=1, headers=headers, params=params)
+            response = self.http_client.get(url, max_retries=1, headers=HEADERS, params=params)
             if response is None:
                 return self.http_client.last_failure or retryable('no response')
             try:
@@ -605,15 +603,12 @@ class CityNormalizer:
                     logger.debug(f"Retry attempt {attempt + 1}/{max_retries}...")
 
                 url = 'https://overpass-api.de/api/interpreter'
-                headers = {
-                    'User-Agent': self.OVERPASS_USER_AGENT
-                }
 
                 # Use HTTPClient.post for POST requests (with proxy support and logging)
                 response = self.http_client.post(
                     url,
                     max_retries=1,  # We handle retries in this method
-                    headers=headers,
+                    headers=HEADERS,
                     data={'data': query}
                 )
                 self.last_overpass_time = time.time()

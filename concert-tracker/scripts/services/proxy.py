@@ -14,6 +14,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import urllib3
 from utils import get_logger, redact
+from utils.user_agent import HEADERS
 
 logger = get_logger(__name__)
 
@@ -76,7 +77,7 @@ class ProxyManager:
         """Load proxies from Webshare.io download URL"""
         try:
             logger.info("Downloading proxies from Webshare.io...")
-            response = requests.get(url, timeout=30)
+            response = requests.get(url, timeout=30, headers=HEADERS)
             response.raise_for_status()
 
             lines = [line.strip() for line in response.text.strip().split('\n') if line.strip()]
@@ -169,6 +170,7 @@ class ProxyManager:
             start_time = time.time()
             response = requests.get(
                 self.TEST_URL,
+                headers=HEADERS,
                 proxies=proxies,
                 timeout=self.VALIDATION_TIMEOUT,
                 verify=False

@@ -16,6 +16,7 @@ from services.provider_result import (
     found, not_found, parse_retry_after, result_from_response, retryable,
 )
 from utils import get_logger
+from utils.user_agent import HEADERS
 from utils.validation import is_musicbrainz_id
 
 logger = get_logger(__name__)
@@ -64,7 +65,6 @@ class LastFMService:
     MAX_PAGES = 100           # 50,000 artists per period; beyond that the library is partial
     PAGE_DELAY = 0.25         # Last.fm asks for at most ~5 requests a second
     MAX_RETRIES = 3
-    HEADERS = {'User-Agent': 'ConcertTracker/1.0 (https://github.com/vyushmanov/concert-tracker)'}
 
     def __init__(self, api_key: str, timeout: int = 30):
         self.api_key = api_key
@@ -77,7 +77,7 @@ class LastFMService:
         query = dict(params, api_key=self.api_key, format='json')
         try:
             response = requests.get(self.BASE_URL, params=query, timeout=self.timeout,
-                                    headers=self.HEADERS)
+                                    headers=HEADERS)
         except requests.RequestException as e:
             return classify_exception(e)
 
