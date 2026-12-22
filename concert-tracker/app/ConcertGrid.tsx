@@ -455,6 +455,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
                     onToggle={() => setToggledTours(new Map(toggledTours).set(t.key, !isExpanded(t.key)))}
                     selectedId={selectedConcertId}
                     showDistance={homeCity !== null}
+                    byDistance={sortBy === 'distance'}
                     showNews={showNews}
                     onOpen={openConcert}
                     onSetStatus={setStatus}

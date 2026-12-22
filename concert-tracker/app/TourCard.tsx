@@ -10,7 +10,7 @@ import Image from 'next/image';
 import { format } from 'date-fns';
 import { StatusButtons, StatusIcon } from './components/ConcertStatus';
 import { DelistedBadge } from './components/Delisted';
-import { distanceColor, FlightPrice, FlightTime, TicketPrice } from './components/DistanceFromHome';
+import { distanceColor, FlightTime, looksNear, TicketPrice } from './components/DistanceFromHome';
 import type { ConcertRowData } from './ConcertRow';
 import rowStyles from './ConcertRow.module.css';
 import styles from './TourCard.module.css';
@@ -18,6 +18,7 @@ import { concertDay, concertDayKey, isSingleDay } from '@/lib/concertDates';
 import { artistsLabel, eventLine, formatPrice, isFestival, lowestPrice, ROW_MAX_ARTISTS, rowArtists } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, type ConcertStatus, type SavedStatus } from '@/lib/concertStatus';
 import { formatFlight, formatKm } from '@/lib/distance';
+import { bestFlight } from '@/lib/flights/view';
 import { closestDate, listedDates, tourArtists, type Tour } from '@/lib/tours';
 
 const MAX_SAVED = 2;
@@ -35,65 +36,58 @@ interface TourCardProps {
   selectedId: number | null;
   /** The user has a home city. */
   showDistance: boolean;
+  /** The tours are sorted by their closest date. */
+  byDistance: boolean;
   showNews: boolean;
   onOpen: (id: number, opener: HTMLElement) => void;
   onSetStatus: (concert: ConcertRowData, next: ConcertStatus) => void;
 }
 
-/** "1,388 km · ✈ 2.7 h". */
-function Distance({ concert, mark }: { concert: ConcertRowData; mark: boolean }) {
+/** "1,388 km · ✈ 2.7 h · ~€95". */
+function Distance({ concert }: { concert: ConcertRowData }) {
   const km = concert.distanceKm;
   if (km === null) return <span>distance unknown</span>;
-  const near = mark && concert.near;
   return (
     <span>
-      <span className={`${distanceColor(near)} ${formatFlight(km) ? styles.km : ''}`}>
+      <span className={`${distanceColor(looksNear(concert))} ${formatFlight(km) ? styles.km : ''}`}>
         {formatKm(km)}
         {formatFlight(km) && ' · '}
       </span>
-      <FlightTime km={km} flight={concert.flight} near={near} />
+      <FlightTime km={km} flight={concert.flight} />
     </span>
   );
 }
 
-const ticketOf = (concert: ConcertRowData, icon: boolean) => {
+const ticketOf = (concert: ConcertRowData) => {
   const price = lowestPrice(concert.ticketLinks, concert.eventUrl);
-  return price && <TicketPrice price={formatPrice(price)} icon={icon} />;
+  return price && <TicketPrice price={formatPrice(price)} />;
 };
 
-/** The distance and the prices of a date: on one line, or one over the other (TourCard.module.css). */
+/** The distance, the ticket and the flight of a date: on one line, or the flight below (TourCard.module.css). */
 function DateMeta({ concert, mark, showDistance }: { concert: ConcertRowData; mark: boolean; showDistance: boolean }) {
   const km = showDistance ? concert.distanceKm : null;
-  const near = mark && concert.near;
-  const real = km !== null ? concert.flight : null;
-  const ticket = ticketOf(concert, !!real);
-  const flight = km !== null && formatFlight(km) && <FlightTime km={km} flight={real} near={near} />;
+  const ticket = ticketOf(concert);
+  const length = km === null ? 'distance unknown' : <span className={distanceColor(mark && looksNear(concert))}>{formatKm(km)}</span>;
+  const flight = km !== null && formatFlight(km) && <FlightTime km={km} flight={concert.flight} />;
   return (
     <>
-      <p className={`${styles.metaLine} ${muted} whitespace-nowrap`}>
-        {showDistance && (
+      {/* The ticket price is on the city's line then. */}
+      {showDistance && (
+        <p className={`${styles.metaLine} ${muted} whitespace-nowrap`}>
           <span>
-            {km === null ? 'distance unknown' : <span className={distanceColor(near)}>{formatKm(km)}</span>}
-            {(flight || ticket) && ' ·'}
+            {length}
+            {flight && ' ·'}
           </span>
-        )}
-        {(flight || ticket) && (
-          <span className="truncate">
-            {flight}
-            {/* The ticket price is on the city's line then. */}
-            {real ? <> <FlightPrice flight={real} /></> : flight && ticket && ' · '}
-            {!real && ticket}
-          </span>
-        )}
-      </p>
+          {flight && <span className="truncate">{flight}</span>}
+        </p>
+      )}
       <p className={`${styles.metaColumn} text-[13px] leading-snug ${muted} whitespace-nowrap`}>
-        {showDistance && <Distance concert={concert} mark={mark} />}
-        {(real || ticket) && (
+        {showDistance && length}
+        {showDistance && ticket && ' · '}
+        {ticket}
+        {flight && (
           <span className="block">
-            {real && <FlightPrice flight={real} icon />}
-            {real && ticket && ' · '}
-            {!real && ticket && 'from '}
-            {ticket}
+            <FlightTime km={km} flight={concert.flight} linked />
           </span>
         )}
       </p>
@@ -118,7 +112,7 @@ function Country({ country }: { country: ConcertRowData['countryObj'] }) {
   );
 }
 
-export default function TourCard({ tour, query, expanded, onToggle, selectedId, showDistance, showNews, onOpen, onSetStatus }: TourCardProps) {
+export default function TourCard({ tour, query, expanded, onToggle, selectedId, showDistance, byDistance, showNews, onOpen, onSetStatus }: TourCardProps) {
   const { dates, matching } = tour;
   const first = dates[0];
   const last = dates[dates.length - 1];
@@ -128,7 +122,9 @@ export default function TourCard({ tour, query, expanded, onToggle, selectedId, 
   const festival = isFestival(first);
   const what = festival ? first.eventName : eventLine(first, names.slice(0, ROW_MAX_ARTISTS + 1));
   const listed = listedDates(matching);
-  const closest = showDistance ? closestDate(listed) : null;
+  // The closest date may be the hardest to get to: with real flights, the best of them stands for the tour.
+  const best = showDistance && !byDistance ? bestFlight(listed) : null;
+  const closest = best ?? (showDistance ? closestDate(listed) : null);
   const next = closest ?? listed[0];
   // Every country, the closest first: "+2" would hide the one that matters.
   const far = (c: ConcertRowData) => (showDistance ? (c.distanceKm ?? Infinity) : 0);
@@ -202,7 +198,7 @@ export default function TourCard({ tour, query, expanded, onToggle, selectedId, 
 
       {!single && (
         <p className={`${styles.closest} text-sm max-md:mt-1 ${muted}`}>
-          {closest ? 'Closest' : 'Next'}{' '}
+          {best ? 'Best flight' : closest ? 'Closest' : 'Next'}{' '}
           <b className="font-semibold text-gray-900 dark:text-gray-100">
             {next.cityMapping.originalCity} {next.countryObj?.code?.toUpperCase()}
           </b>{' '}
@@ -212,8 +208,7 @@ export default function TourCard({ tour, query, expanded, onToggle, selectedId, 
             <>
               <span className={styles.dot}> · </span>
               <span className={styles.distance}>
-                <Distance concert={closest} mark />
-                {closest.flight && <> <FlightPrice flight={closest.flight} /></>}
+                <Distance concert={closest} />
               </span>
             </>
           )}
@@ -289,9 +284,7 @@ export default function TourCard({ tour, query, expanded, onToggle, selectedId, 
                     <span className={`flex ${muted}`}>
                       <Country country={c.countryObj} />
                     </span>
-                    {showDistance && c.distanceKm !== null && c.flight && (
-                      <span className={`${styles.ticketInline} flex-none text-[13px] ${muted}`}>{ticketOf(c, true)}</span>
-                    )}
+                    <span className={`${styles.ticketInline} flex-none text-[13px] ${muted}`}>{ticketOf(c)}</span>
                     {!single && !newTour && showNews && c.news && <span className={newTag}>New</span>}
                   </p>
                   <p className={`text-[13px] ${muted} truncate`}>

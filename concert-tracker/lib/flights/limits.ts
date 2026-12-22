@@ -23,6 +23,8 @@ const now = () => Math.floor(Date.now() / 1000);
 /** One source during one run: stops asking after a refusal, a long wait, or three failures in a row. */
 export class Guard {
   until = 0;
+  /** The source said no to the key in this run. */
+  refused = false;
   private failures = 0;
 
   private constructor(readonly source: Source) {}
@@ -42,7 +44,10 @@ export class Guard {
       this.failures = 0;
       return;
     }
-    if (answer.kind === 'refused') return this.pause(REFUSED_PAUSE(answer.status), answer.detail);
+    if (answer.kind === 'refused') {
+      this.refused = true;
+      return this.pause(REFUSED_PAUSE(answer.status), answer.detail);
+    }
     this.failures++;
     if (answer.afterSeconds || this.failures >= TRIP_AFTER) {
       await this.pause(Math.min(Math.max(answer.afterSeconds ?? FAILURE_PAUSE, MINUTE), LONGEST_PAUSE), answer.detail);

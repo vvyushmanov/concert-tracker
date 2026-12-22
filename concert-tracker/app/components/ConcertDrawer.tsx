@@ -21,7 +21,7 @@ import type { TicketLink } from '@/lib/ticketLinks';
 import type { FlightBrief, FlightInfo } from '@/lib/flights/view';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
 import { DelistedNotice } from './Delisted';
-import DistanceFromHome, { distanceColor, FlightDetails, FlightPrice, FlightTime, hasFlightDetails } from './DistanceFromHome';
+import DistanceFromHome, { distanceColor, FlightDetails, FlightTime, hasFlightDetails, looksNear } from './DistanceFromHome';
 
 interface Concert {
   id: number;
@@ -469,11 +469,10 @@ export default function ConcertDrawer({
                             {t.distanceKm !== null && (
                               <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
                                 {formatFlight(t.distanceKm) ? (
-                                  <FlightTime km={t.distanceKm} flight={t.flight} near={t.near} />
+                                  <FlightTime km={t.distanceKm} flight={t.flight} />
                                 ) : (
-                                  <span className={distanceColor(t.near)}>{formatKm(t.distanceKm)}</span>
+                                  <span className={distanceColor(looksNear(t))}>{formatKm(t.distanceKm)}</span>
                                 )}
-                                {t.flight && <> <FlightPrice flight={t.flight} /></>}
                               </span>
                             )}
                           </button>

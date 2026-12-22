@@ -8,6 +8,7 @@ import { distanceFromHome, isNear, shortPlace } from '@/lib/distance';
 import { getHome } from '@/lib/homeCity';
 import { kickFlights } from '@/lib/flights/job';
 import { flightsFor } from '@/lib/flights/read';
+import { isSlow } from '@/lib/flights/view';
 
 /**
  * Load one concert with the user's state (UserConcert) and the user's artist
@@ -45,7 +46,7 @@ async function loadConcert(concertId: number, userId: number | null) {
 
   const { home, nearHours, departures } = userId ? await getHome(userId) : { home: null, nearHours: 0, departures: [] };
   const distanceKm = distanceFromHome(home, concert.cityMapping);
-  const flights = (await flightsFor(departures, [concert])).get(concert.id);
+  const flights = (await flightsFor(departures, [{ ...concert, distanceKm }])).get(concert.id);
 
   const userInteraction = (concert as any).userInteractions?.[0];
   return {
@@ -56,7 +57,7 @@ async function loadConcert(concertId: number, userId: number | null) {
     notes: userInteraction?.notes || null,
     isPrivate: userInteraction?.isPrivate ?? false,
     distanceKm,
-    near: isNear(distanceKm, nearHours),
+    near: isNear(distanceKm, nearHours) && !(flights?.flight && isSlow(flights.flight, nearHours)),
     homeCity: home ? shortPlace(home) : null,
     flights: flights ?? null,
     userInteractions: undefined, // Remove from response

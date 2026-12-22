@@ -2,6 +2,7 @@
  * Flight offers (#39): what both sources answer, in one shape, and which offer
  * a concert shows. Pure functions.
  */
+import { EURO_PER_HOUR } from './view';
 
 /** A round trip as offered by a source. */
 export interface Offer {
@@ -132,8 +133,6 @@ export function fromIgnav(v: unknown): Offer | null {
   };
 }
 
-/** An hour on the way counts as much as this many euros. */
-const EURO_PER_HOUR = 15;
 /** From the airport to the concert's city, by train or bus. */
 const GROUND_KM_PER_HOUR = 80;
 

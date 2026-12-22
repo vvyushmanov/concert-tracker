@@ -1,7 +1,7 @@
 /** The flights to show with a user's concerts (#39), from what the job stored (lib/flights/job.ts). Server only. */
 import { prisma } from '@/lib/prisma';
 import { serverToday } from '@/lib/concertDates';
-import { distanceKm, type Departure } from '@/lib/distance';
+import { distanceKm, NO_FLIGHT_KM, type Departure } from '@/lib/distance';
 import { airport } from './airports';
 import { offerCost, OTHER_DAYS_EURO } from './offers';
 import { maxAge, tripKey, type Kind } from './rules';
@@ -14,6 +14,8 @@ interface ConcertPlace {
   dateEnd: number;
   delistedAt: number | null;
   cityMapping: { latitude: number | null; longitude: number | null };
+  /** From the user's home. The offers are shared: a neighbour of another city may fly to a concert this user drives to. */
+  distanceKm: number | null;
 }
 
 const DAY = 86_400;
@@ -27,7 +29,7 @@ const DAY = 86_400;
 export async function flightsFor(departures: Departure[], concerts: ConcertPlace[], now = Math.floor(Date.now() / 1000)): Promise<Map<number, FlightInfo>> {
   const result = new Map<number, FlightInfo>();
   const today = serverToday(now);
-  const shown = new Map(concerts.filter((c) => c.delistedAt === null && c.dateStart >= today).map((c) => [c.id, c]));
+  const shown = new Map(concerts.filter((c) => c.delistedAt === null && c.dateStart >= today && c.distanceKm !== null && c.distanceKm >= NO_FLIGHT_KM).map((c) => [c.id, c]));
   if (departures.length === 0 || shown.size === 0) return result;
 
   const rows = await prisma.flightOffer.findMany({
@@ -35,7 +37,7 @@ export async function flightsFor(departures: Departure[], concerts: ConcertPlace
   });
   const usable = rows.filter((r) => {
     const c = shown.get(r.concertId)!;
-    return r.tripKey === tripKey(c) && now - r.checkedAt! <= maxAge(r.kind as Kind, (c.dateStart - today) / DAY);
+    return r.tripKey === tripKey(c) && now - r.checkedAt! <= maxAge(r.kind as Kind, (c.dateStart - serverToday(r.checkedAt!)) / DAY);
   });
 
   const best = new Map<number, { flight: Flight; cost: number }>();

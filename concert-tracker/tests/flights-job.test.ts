@@ -100,9 +100,9 @@ const forget = async () => {
 };
 const rows = () => prisma.flightOffer.findMany({ where: { concertId }, orderBy: [{ kind: 'asc' }, { origin: 'asc' }] });
 const paid = async () => (await prisma.providerUsage.findMany({ where: { provider: 'ignav' } })).reduce((n, r) => n + r.requests, 0);
-const show = async (codes: string[], at?: number) => {
+const show = async (codes: string[], at?: number, distanceKm = 2300) => {
   const c = await prisma.concert.findUniqueOrThrow({ where: { id: concertId }, include: { cityMapping: true } });
-  return (await flightsFor(codes.map((x) => toDeparture(airport(x)!)), [c], at)).get(concertId);
+  return (await flightsFor(codes.map((x) => toDeparture(airport(x)!)), [{ ...c, distanceKm }], at)).get(concertId);
 };
 
 async function cleanup() {
@@ -180,6 +180,14 @@ async function main() {
   eq((await run(direct)).length, 0, 'and not repeated');
   eq((await show(['LIS'], Math.floor(Date.now() / 1000) + 40 * DAY))?.flight ?? null, null, 'not shown once it is long out of date');
 
+  eq((await show(['LIS'], undefined, 100)) ?? null, null, 'nor to a user who lives an hour\'s drive from the concert');
+  const far = { dateStart: today + 80 * DAY, dateEnd: today + 80 * DAY };
+  await prisma.concert.update({ where: { id: concertId }, data: far });
+  await run((a) => (a.source === 'round-trip' ? [200, { itineraries: [onSale('LIS', 'BER', 155, dayOf(far.dateStart, -1), dayOf(far.dateStart, 1))] }] : a.to === 'BER' ? [200, { data: [seen('LIS', 'BER', 141, dayOf(far.dateStart, -1), dayOf(far.dateStart, 1))] }] : nothing(a)));
+  const next = (await rows()).find((r) => r.kind === 'live')!.nextAt;
+  eq([Math.round((next - Date.now() / 1000) / DAY), (await show(['LIS'], next))?.flight?.price], [20, 155], '80 days ahead: searched again at 60, and shown until then');
+  await prisma.concert.update({ where: { id: concertId }, data: { dateStart: SHOW, dateEnd: SHOW } });
+
   console.log('No direct flight on the day');
   await forget();
   const [altOut, altBack] = [dayOf(SHOW, -2), dayOf(SHOW, 1)];
@@ -225,6 +233,12 @@ async function main() {
   await run((a) => (a.source === 'aviasales' ? direct(a) : [402, { error: { code: 'billing_required' } }]));
   const refused = await prisma.providerCooldown.findUnique({ where: { provider: 'ignav' } });
   check(refused !== null && refused.nextAttemptAt - Date.now() / 1000 > 23 * 3600 && refused.reason.includes('billing_required'), 'no requests left: a pause of a day');
+
+  await forget();
+  await from('LIS', 'OPO');
+  got = await run((a) => (a.source === 'aviasales' ? [401, { error: 'Unauthorized' }] : [200, { itineraries: [onSale(a.from, a.to, 155, OUT, BACK)] }]));
+  eq([of(got, 'round-trip').map((a) => a.from).sort(), (await show(['LIS']))?.flight?.price], [['LIS', 'OPO'], 155], 'a refused key of the other source: the paid one works as if it had none');
+  await from('LIS');
 
   console.log('Two processes at once');
   await forget();

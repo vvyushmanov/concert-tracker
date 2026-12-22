@@ -5,13 +5,16 @@ costs (#39). Without an API key the app only estimates the time from the distanc
 
 | | Shows | For | Source |
 |---|---|---|---|
-| estimate | `✈ 4.6 h` | every concert | the distance (`lib/distance.ts`) |
-| month | `✈ 4.2 h ~€141` | every upcoming concert | [Aviasales](https://travelpayouts.github.io/slate/), what other people found lately |
-| live | `✈ 4.2 h €146` | saved concerts | [Ignav](https://ignav.com), what is on sale for the concert's days |
+| estimate | `✈ ~4.6 h` | every concert | the distance (`lib/distance.ts`) |
+| month | `✈ 4.2 h · ~€141`, for other days than the concert's `from €87` | every upcoming concert | [Aviasales](https://travelpayouts.github.io/slate/), what other people found lately |
+| live | `✈ 4.2 h · €146` | saved concerts | [Ignav](https://ignav.com), what is on sale for the concert's days |
 
 The time is airport to airport with the waits, of the longer way. The price is a round trip
-for one, without a checked bag. "~" means the price is not for the concert's days, or not
-checked by us. "Closer to home" still goes by the distance.
+for one, without a checked bag. A tour shows the date with the best flight. "Closer to home"
+still goes by the distance, but a concert whose real flight takes longer than that isn't green.
+
+A price opens the same trip on Aviasales: in the wide list and tours, in the panel and on the
+concert's page. In the narrow rows of a phone it is plain text, too small to hit apart from the row.
 
 ## Set up
 
@@ -22,7 +25,7 @@ Both keys go into the admin settings (or `.env`, copied into an empty database o
 - `IGNAV_API_KEY`: 1,000 free requests once, then pay as you go. Without a card on the
   account nothing is charged: the searches just stop.
 
-Each works without the other. Without the Aviasales token, though, a paid search goes out from
+Each works without the other, also when the other's key is refused. Without the Aviasales token, though, a paid search goes out from
 every departure airport, not only from those that have a route.
 
 `FLIGHTS_JOB_ENABLED=false` turns the searches off whatever keys are stored. A copy of the
@@ -50,7 +53,7 @@ that one is €100 better.
    more), first the cheapest day, then the flights of that day.
 
 That takes one to four requests, repeated every 3, 7 or 30 days for a concert within 21, 60
-or more days. At most 40 a day and 300 in 30 days (`lib/flights/limits.ts`).
+or more days, and in any case when the next, shorter interval begins. At most 40 a day and 300 in 30 days (`lib/flights/limits.ts`).
 
 **Which offer.** The cheapest one is often a 25-hour trip. Offers are compared by price plus
 €15 for every hour on the way, the ride from the airport included (80 km/h). A live offer has

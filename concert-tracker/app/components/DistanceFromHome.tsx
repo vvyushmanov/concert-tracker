@@ -1,8 +1,9 @@
 import { format } from 'date-fns';
 import { ExternalLink, Ticket } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { concertDay, lastDay } from '@/lib/concertDates';
 import { formatFlight, formatKm } from '@/lib/distance';
-import { flightDays, flightPrice, flightTime, flightWays, searchUrl, type FlightBrief, type FlightInfo } from '@/lib/flights/view';
+import { euros, flightDays, flightPrice, flightTime, flightWays, searchDays, searchUrl, type FlightBrief, type FlightInfo } from '@/lib/flights/view';
 
 const near = 'font-medium text-green-800 dark:text-green-300';
 /** The colour of a distance: green is "closer to home". */
@@ -14,49 +15,74 @@ const Plane = ({ className = '' }: { className?: string }) => (
   </svg>
 );
 
-/**
- * "✈ 4.6 h": how long the flight takes, the longer way of a real one (#39) or
- * worked out from the distance. Nothing where nobody would fly. Green, for
- * "closer to home", speaks of the distance: a real flight stays neutral.
- */
-export function FlightTime({ km, flight, near: isNear = false, className = '' }: { km: number; flight?: FlightBrief | null; near?: boolean; className?: string }) {
-  const time = flight ? flightTime(flight) : formatFlight(km);
-  if (!time) return null;
+/** A price that opens the same trip on Aviasales. */
+function SearchLink({ href, title, className, children }: { href: string; title?: string; className: string; children: ReactNode }) {
   return (
-    <span
-      className={`whitespace-nowrap ${distanceColor(isNear && !flight)} ${className}`}
-      title={flight ? 'The longer way of a real flight, waits included' : 'Estimated flight time, non-stop'}
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={title}
+      className={`${className} underline decoration-gray-400 decoration-dotted underline-offset-4 hover:decoration-solid hover:decoration-current`}
     >
-      <Plane className="mr-1" />
-      <span className="sr-only">flight, {flight ? '' : 'about '}</span>
-      {time}
-    </span>
+      {children}
+      <span className="sr-only">, search on Aviasales</span>
+    </a>
   );
 }
 
-/** "~€141", there and back. With `icon` where it doesn't follow the flight time. */
-export function FlightPrice({ flight, icon = false }: { flight: FlightBrief; icon?: boolean }) {
-  return (
-    <span className="whitespace-nowrap" title={flight.live ? 'Round trip for the days of the concert' : 'Round trips others found lately'}>
-      {icon && <Plane className="mr-1" />}
-      <span className="sr-only">round trip </span>
-      {flightPrice(flight)}
-    </span>
-  );
-}
+const PRICE_TITLE = (f: FlightBrief) =>
+  f.live ? 'Round trip, on sale for the days of the concert' : f.fits ? 'Round trip for the days of the concert, seen lately' : 'Round trip for other days';
 
-/** The ticket price; with an icon where a flight price stands next to it. */
-export function TicketPrice({ price, icon }: { price: string; icon: boolean }) {
+/**
+ * "✈ ~4.6 h" worked out from the distance; "✈ 4.2 h · €146" with a real flight
+ * (#39): the longer way, and the price there and back. Nothing where nobody would fly.
+ * `linked`: the price opens the search. Not in the small rows of a phone, where a
+ * finger that means the concert would hit it: the panel has the link there.
+ */
+export function FlightTime({ km, flight, linked = false }: { km: number; flight?: FlightBrief | null; linked?: boolean }) {
+  const estimate = formatFlight(km);
+  if (!flight && !estimate) return null;
   return (
     <span className="whitespace-nowrap">
-      {icon && <Ticket aria-hidden="true" className="inline-block w-3.5 h-3.5 mr-1 align-[-2px]" />}
-      <span className="sr-only">{icon ? 'ticket from ' : 'from '}</span>
+      <Plane className="mr-1" />
+      <span className="sr-only">flight, </span>
+      <span title={flight ? 'The longer way, waits included' : 'Estimated from the distance, non-stop'}>{flight ? flightTime(flight) : `~${estimate}`}</span>
+      {flight && (
+        <>
+          {' · '}
+          <span className="sr-only">round trip </span>
+          {linked ? (
+            // Above the button that covers the row.
+            <SearchLink href={flight.search} title={`${PRICE_TITLE(flight)}. Search on Aviasales`} className="relative z-[1] -ml-1 pl-1 py-1.5 font-medium text-gray-900 dark:text-gray-100">
+              {flightPrice(flight)}
+            </SearchLink>
+          ) : (
+            <span title={PRICE_TITLE(flight)} className="font-medium text-gray-900 dark:text-gray-100">
+              {flightPrice(flight)}
+            </span>
+          )}
+        </>
+      )}
+    </span>
+  );
+}
+
+/** "Closer to home" is by distance. Not green when the real flight takes longer than that. */
+export const looksNear = (c: { near: boolean; flight?: FlightBrief | null }) => c.near && !c.flight?.slow;
+
+/** The ticket price. Always with its icon: next to a flight time, a bare price reads as the flight's. */
+export function TicketPrice({ price }: { price: string }) {
+  return (
+    <span className="whitespace-nowrap" title="The cheapest ticket">
+      <Ticket aria-hidden="true" className="inline-block w-3.5 h-3.5 mr-1 align-[-2px]" />
+      <span className="sr-only">ticket from </span>
       {price}
     </span>
   );
 }
 
-/** "2,690 km from Lisbon · ✈ 4.6 h" for the concert panel and page (#38); nothing without a home city. */
+/** "2,690 km from Lisbon · ✈ ~4.6 h" for the concert panel and page (#38); nothing without a home city. */
 export default function DistanceFromHome({
   concert,
   className = '',
@@ -71,7 +97,12 @@ export default function DistanceFromHome({
     <span className={`${className} ${distanceColor(isNear)}`}>
       {text.endsWith('km') ? `${text} from ${homeCity}` : text}
       {/* A real flight has a block of its own (FlightDetails). */}
-      {formatFlight(km) && !concert.flights?.flight && <> · <FlightTime km={km} near={isNear} /></>}
+      {formatFlight(km) && !concert.flights?.flight && (
+        <span className="font-normal text-gray-600 dark:text-gray-400">
+          {' · '}
+          <FlightTime km={km} />
+        </span>
+      )}
     </span>
   );
 }
@@ -86,30 +117,55 @@ export const hasFlightDetails = (flights: FlightInfo | null | undefined): flight
 export function FlightDetails({ flights, concert }: { flights: FlightInfo; concert: { dateStart: number; dateEnd: number } }) {
   const { flight: f, noneCheckedAt } = flights;
   const small = 'block text-sm text-gray-600 dark:text-gray-400';
-  if (!f) return <>No flights found for these days <small className={small}>Checked on {date(noneCheckedAt!)}</small></>;
+  // First what is known about the concert's own days: a price for others is a hint only.
+  const none = noneCheckedAt !== null && (
+    <>
+      No flights found for the concert&apos;s days <small className={small}>Checked on {date(noneCheckedAt)}</small>
+    </>
+  );
+  if (!f) return none;
   const DAY = 86_400;
-  const url = f.fits ? searchUrl(f.from, f.to, f.outDay, f.backDay) : searchUrl(f.from, f.to, concert.dateStart - DAY, lastDay(concert) + DAY);
+  const own = searchUrl(f.from, f.to, f.outDay, f.backDay);
+  const [out, back] = f.fits ? [f.outDay, f.backDay] : [concert.dateStart - DAY, lastDay(concert) + DAY];
+  // What others found has a day only, midnight UTC; our own search a time.
+  const seen = f.live ? `price checked on ${date(f.pricedAt)}` : `price seen on ${format(concertDay(f.pricedAt), 'd MMM')}`;
   return (
     <>
-      <b className="font-semibold">{flightPrice(f)}</b> round trip, {f.fromCity} <span className="whitespace-nowrap">({f.from})</span> – {f.toCity}{' '}
-      <span className="whitespace-nowrap">({f.to})</span>
+      {f.fits ? (
+        <>
+          <SearchLink href={own} className="py-1 font-semibold">
+            {flightPrice(f)}
+          </SearchLink>{' '}
+          round trip
+        </>
+      ) : (
+        <>
+          {none || <>No price for the concert&apos;s days</>}
+          <small className={`${small} mt-1`}>
+            Other days:{' '}
+            <SearchLink href={own} className="py-1">
+              {euros(f.price)}
+            </SearchLink>{' '}
+            round trip, {flightDays(f)}
+          </small>
+        </>
+      )}
       <small className={small}>
-        {flightWays(f)}
-        {f.airline && ` · ${f.airline}`}
+        {f.fromCity} ({f.from}) – {f.toCity} ({f.to}){f.airline && ` · ${f.airline}`}
       </small>
+      <small className={small}>{flightWays(f)}</small>
       {f.toKm > FAR_AIRPORT_KM && <small className={small}>The airport is {f.toKm} km from the city</small>}
       <small className={small}>
-        {flightDays(f)} · {f.live ? 'on sale' : 'price seen'} on {date(f.pricedAt)}
+        {f.fits ? `${flightDays(f)} · ${seen}` : `P${seen.slice(1)}`}
+        {!f.live && ', may have changed'}
       </small>
-      {!f.fits && <small className={small}>These are not the concert&apos;s days: take it as a guide</small>}
-      {noneCheckedAt !== null && <small className={small}>For the concert&apos;s days none were found on {date(noneCheckedAt)}</small>}
       <a
-        href={url}
+        href={searchUrl(f.from, f.to, out, back)}
         target="_blank"
         rel="noopener noreferrer"
         className="mt-1 inline-flex items-center gap-1.5 min-h-[32px] text-sm font-semibold text-blue-700 dark:text-blue-300 hover:underline"
       >
-        Search on Aviasales
+        Search {searchDays(out, back)} on Aviasales
         <ExternalLink aria-hidden="true" className="w-4 h-4" />
       </a>
     </>

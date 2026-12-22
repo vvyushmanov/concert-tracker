@@ -24,10 +24,11 @@ export const tripDays = (c: ConcertDays) => ({ out: dayOf(c.dateStart, -1), back
  * The other days worth a look: in up to three days before, out up to three days
  * after. The source takes one length of stay and a range of departure days, so
  * one and two nights more than tripDays() are two searches, with five trips.
+ * `earliest`: the first day one can still leave.
  */
-export function otherDays(c: ConcertDays): { nights: number; firstOut: string; lastOut: string }[] {
+export function otherDays(c: ConcertDays, earliest: number): { nights: number; firstOut: string; lastOut: string }[] {
   const nights = Math.round((lastDay(c) - c.dateStart) / DAY) + 2;
-  return [1, 2].map((more) => ({ nights: nights + more, firstOut: dayOf(c.dateStart, -1 - more), lastOut: dayOf(c.dateStart, -1) }));
+  return [1, 2].map((more) => ({ nights: nights + more, firstOut: dayOf(Math.max(c.dateStart - (1 + more) * DAY, earliest)), lastOut: dayOf(c.dateStart, -1) }));
 }
 
 /** On the ground by early afternoon of the first day, and not leaving right after the last show. */

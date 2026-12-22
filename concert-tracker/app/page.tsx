@@ -46,7 +46,7 @@ export default async function Home() {
   const [news, flights] = await Promise.all([getNews(userId, relevant, visit.seenUntil), flightsFor(home.departures, relevant)]);
   const concertsWithUserData = relevant.map((c) => {
     const flight = flights.get(c.id)?.flight;
-    return { ...c, news: news.get(c.id) ?? null, flight: flight ? briefFlight(flight) : null };
+    return { ...c, news: news.get(c.id) ?? null, flight: flight ? briefFlight(flight, home.nearHours) : null };
   });
   const today = serverToday();
 

@@ -82,6 +82,9 @@ export function formatKm(km: number): string {
   return km < HOME_KM ? 'Home city' : `${Math.round(km).toLocaleString('en-US')} km`;
 }
 
+/** "about 2,300 km", without the "about". */
+export const formatKmForHours = (hours: number): string => `${(Math.round(kmForHours(hours) / 100) * 100).toLocaleString('en-US')} km`;
+
 /** The estimated flight, "4.6 h"; null where nobody would fly. */
 export function formatFlight(km: number): string | null {
   return km < NO_FLIGHT_KM ? null : `${flightHours(km).toFixed(1)} h`;

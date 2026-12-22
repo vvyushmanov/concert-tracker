@@ -8,9 +8,10 @@ const DAY = 86_400;
 export type Kind = 'month' | 'live';
 
 export const MONTH_EVERY = 3 * DAY;
-/** The nearer the concert, the more often a live price is worth a request. */
-export const liveEvery = (daysAhead: number): number => (daysAhead <= 21 ? 3 : daysAhead <= 60 ? 7 : 30) * DAY;
-/** An offer not confirmed for a week after its next search was due is not shown any more. */
+/** The nearer the concert, the more often a live price is worth a request: never later than when the next, shorter interval begins. */
+export const liveEvery = (daysAhead: number): number =>
+  (daysAhead <= 21 ? 3 : daysAhead <= 60 ? Math.max(3, Math.min(7, daysAhead - 21)) : Math.max(7, Math.min(30, daysAhead - 60))) * DAY;
+/** An offer not confirmed for a week after its next search was due is not shown any more. `daysAhead`: when it was searched. */
 export const maxAge = (kind: Kind, daysAhead: number): number => (kind === 'month' ? MONTH_EVERY : liveEvery(daysAhead)) + 7 * DAY;
 
 /** The city and days a search was for: a concert that moved is asked again. */

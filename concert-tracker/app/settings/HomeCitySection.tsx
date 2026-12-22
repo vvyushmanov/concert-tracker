@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import DepartureAirports from './DepartureAirports';
 import {
   DEFAULT_NEAR_HOURS,
-  kmForHours,
+  formatKmForHours,
   NEAR_HOURS_OPTIONS,
   type HomeInfo,
   type Place,
@@ -26,7 +26,7 @@ const buttonClass =
   'min-h-[44px] px-4 rounded-md border border-gray-300 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60 disabled:cursor-not-allowed';
 
 /** "4 h (about 2,300 km)" */
-const hoursLabel = (h: number) => `${h} h (about ${(Math.round(kmForHours(h) / 100) * 100).toLocaleString('en-US')} km)`;
+const hoursLabel = (h: number) => `${h} h (about ${formatKmForHours(h)})`;
 
 export default function HomeCitySection() {
   const [info, setInfo] = useState<HomeInfo | null>(null);
@@ -121,7 +121,7 @@ export default function HomeCitySection() {
       <h2 id="home-city-title" className="text-lg font-semibold">
         Home city
       </h2>
-      <p className="mt-1 text-sm text-gray-600">Concerts show how far they are from here, and about how long the flight is. Only you see it.</p>
+      <p className="mt-1 text-sm text-gray-600">Concerts show how far they are from here, how long the flight takes and what it costs. Only you see it.</p>
 
       {loadFailed && <p className="mt-4 text-sm text-red-700">Couldn&apos;t load your home city. Reload the page.</p>}
 

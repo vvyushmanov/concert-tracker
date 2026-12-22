@@ -228,7 +228,7 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
     if (guard.paused) break;
     const seen = month(t);
     if (monthIsOn && !seen) continue; // not looked up yet: after it, in this run or the next
-    if (monthIsOn && !seen?.destination && only.get(t.concertId) !== t.origin) continue;
+    if (seen && !seen.destination && only.get(t.concertId) !== t.origin) continue;
     const near = arrivalAirports(t.city).filter((a) => a.code !== t.origin);
     const to = near.find((a) => a.code === seen?.destination) ?? near.find((a) => a.large) ?? near[0];
     if (!to) continue;
@@ -248,10 +248,10 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
     const nonStop = (o: { outStops: number | null; backStops: number | null }) => o.outStops === 0 && o.backStops === 0;
     let complete = true;
     if (seen && nonStop(seen) && !offers.some((o) => nonStop(o) && fitsConcert(o, t))) {
-      for (const stay of otherDays(t)) {
+      for (const stay of otherDays(t, today + DAY)) {
         const days = await ask(() => ignavCheapestDays(key, t.origin, to.code, stay.firstOut, stay.lastOut, stay.nights));
         if (days.kind !== 'ok') { complete = false; break; }
-        const cheapest = days.value.filter((d) => unixOf(d.out) > today).sort((a, b) => a.price - b.price)[0];
+        const cheapest = days.value.sort((a, b) => a.price - b.price)[0];
         if (!cheapest) continue;
         const around = await ask(() => ignavRoundTrip(key, t.origin, to.code, cheapest.out, cheapest.back));
         if (around.kind === 'ok') offers.push(...around.value);
@@ -288,9 +288,10 @@ export async function runFlights(): Promise<number | null> {
   const keys = await flightKeys();
   if (!keys.aviasales && !keys.ignav) return null;
   const trips = await wantedTrips();
-  const guards: Guard[] = [];
-  if (keys.aviasales) guards.push(await searchMonths(keys.aviasales, trips));
-  if (keys.ignav) guards.push(await searchLive(keys.ignav, trips.filter((t) => t.saved), keys.aviasales !== null));
+  const months = keys.aviasales ? await searchMonths(keys.aviasales, trips) : null;
+  // A refused key is no key: the paid source doesn't wait for it.
+  const live = keys.ignav ? await searchLive(keys.ignav, trips.filter((t) => t.saved), months !== null && !months.refused) : null;
+  const guards = [months, live].filter((g) => g !== null);
   const pauses = guards.filter((g) => g.paused).map((g) => g.until);
   return pauses.length > 0 ? Math.min(...pauses) : null;
 }

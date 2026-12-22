@@ -76,7 +76,9 @@ export function suggestDepartures(home: Place): NearAirport[] {
   );
 }
 
-const plain = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/** Letters that are no plain letter plus an accent: Wrocław, Tromsø, Şanlıurfa. */
+const LETTERS: Record<string, string> = { ł: 'l', ø: 'o', ı: 'i', æ: 'ae', œ: 'oe', đ: 'd', ð: 'd', þ: 'th', ß: 'ss' };
+const plain = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[łøıæœđðþß]/g, (c) => LETTERS[c]);
 
 /** Airports by code, city or name; a code first, then names that start with the text. */
 export function searchAirports(query: string, limit = 8): Airport[] {

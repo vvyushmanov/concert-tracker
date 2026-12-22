@@ -71,9 +71,7 @@ export default function DepartureAirports({
       <p className="mt-0.5 text-sm text-gray-600">
         {departures.length === 0
           ? 'No airport found near your home city. Add the one you use.'
-          : suggested
-            ? 'Suggested from your home city. Add or remove airports: the best flight from any of them is shown.'
-            : 'The best flight from any of them is shown.'}
+          : `${suggested ? 'Suggested from your home city: add or remove airports. ' : ''}Concerts show the round trip from any of them with the best mix of price and time, for one person.`}
       </p>
       <ul className="mt-2 flex flex-wrap gap-2" aria-label="Departure airports">
         {departures.map((a) => (
@@ -148,6 +146,10 @@ export default function DepartureAirports({
           Use the suggested airports
         </button>
       )}
+      <p className="mt-3 text-xs text-gray-600">
+        <b className="font-semibold">€140</b> is on sale for the concert&apos;s days, <b className="font-semibold">~€140</b> was seen lately and may have
+        changed, <b className="font-semibold">from €140</b> is for other days.
+      </p>
     </div>
   );
 }
