@@ -19,6 +19,7 @@ import { getNews } from '@/lib/news';
 import { activeRules, DEFAULT_NEWS_RULES, fitsRules, hasFavorite, parseNewsRules, type NewsRules } from '@/lib/newsRules';
 import { trimNotifications } from '@/lib/notifications';
 import { retryWrite } from '@/lib/retryWrite';
+import { telegramAvailable } from '@/lib/telegram';
 import { COMMIT_LAG_SECONDS } from '@/lib/visits';
 
 const KEY = 'NEWS_RULES';
@@ -49,6 +50,14 @@ export async function setNewsRules(userId: number, wanted: NewsRules): Promise<v
       create: { userId, key: KEY, value, valueType: 'json', createdAt: now, updatedAt: now },
     })
   );
+}
+
+/** Some of the conditions; the others stay as they are stored, whatever an open page still shows. False: not one we know. */
+export async function changeNewsRules(userId: number, change: unknown): Promise<boolean> {
+  if (!change || typeof change !== 'object' || Array.isArray(change)) return false;
+  const rules = parseNewsRules({ ...(await getNewsRules(userId)), ...change });
+  if (rules) await setNewsRules(userId, rules);
+  return rules !== null;
 }
 
 /** The user's list and their conditions as they count today. */
@@ -149,6 +158,8 @@ async function announceTo(user: { id: number; notifiedUntil: number | null; crea
   // With both channels off the line moves on all the same: what this crawl brought is not made up for later.
   const rules = await getNewsRules(user.id);
   const concerts = rules.bell || rules.telegram ? await digestFor(user.id, since, until) : [];
+  // Without a bot (its token is gone) those who chose Telegram find it under the bell.
+  const inTelegram = rules.telegram && telegramAvailable();
   const told = await retryWrite(() =>
     prisma.$transaction(async (tx) => {
       // Together, and only from the line this began at: another pod may have told them meanwhile.
@@ -157,7 +168,7 @@ async function announceTo(user: { id: number; notifiedUntil: number | null; crea
       await tx.notification.create({
         data: {
           userId: user.id, type: NotificationType.NEW_CONCERTS, message: digestMessage(concerts), createdAt: now,
-          inApp: rules.bell, telegramAt: rules.telegram ? now : null, // lib/telegramOutbox.ts sends it
+          inApp: rules.bell || !inTelegram, telegramAt: inTelegram ? now : null, // lib/telegramOutbox.ts sends it
           ...(concerts.length === 1 ? { concertId: concerts[0].id } : { concertIds: JSON.stringify(concerts.map((c) => c.id)) }),
         },
       });

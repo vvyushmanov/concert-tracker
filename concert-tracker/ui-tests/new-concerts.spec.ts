@@ -51,7 +51,7 @@ test('the conditions are saved as they are chosen, and say how much is left', as
 
 test('a choice that could not be saved is taken back', async ({ page, user, allowErrors }) => {
   allowErrors(/500/);
-  await page.route('**/api/settings/news', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
+  await page.route('**/api/settings/news', (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
   await page.goto('/settings?tab=notifications');
   await others(page, 'None').click();
   await expect(page.getByRole('alert').filter({ hasText: "Couldn't save" })).toBeVisible();

@@ -55,7 +55,7 @@ export async function PATCH(request: Request) {
   if (markAllRead) {
     // Mark all as read
     await prisma.notification.updateMany({
-      where: { userId, read: false },
+      where: { userId, read: false, inApp: true }, // one for Telegram only may still come here, unread
       data: { read: true }
     });
     return NextResponse.json({ message: 'All notifications marked as read' });

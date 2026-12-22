@@ -30,8 +30,8 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
   /** As chosen on screen; the server follows. */
   const [rules, setRules] = useState<NewsRules | null>(null);
   const [failed, setFailed] = useState<'load' | 'save' | null>(null);
-  /** The last choice wins, whichever answer comes last. */
-  const wanted = useRef<NewsRules | null>(null);
+  /** Chosen and not sent yet. Only that is sent: another page may have changed the rest. */
+  const wanted = useRef<Partial<NewsRules> | null>(null);
   const saving = useRef(false);
 
   const load = useCallback(
@@ -49,36 +49,35 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
 
   const change = async (part: Partial<NewsRules>) => {
     if (!info || !rules) return;
-    const next = { ...(wanted.current ?? rules), ...part };
-    wanted.current = next;
-    setRules(next);
+    wanted.current = { ...wanted.current, ...part };
+    setRules((now) => now && { ...now, ...part });
     setFailed(null);
     if (saving.current) return;
     saving.current = true;
     let saved = info;
     try {
-      for (let sent: NewsRules | null = null; wanted.current !== sent; ) {
-        sent = wanted.current;
-        const r = await fetch('/api/settings/news', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sent) });
+      // One after the other, so that the last choice wins.
+      while (wanted.current) {
+        const sent: Partial<NewsRules> = wanted.current;
+        wanted.current = null;
+        const r = await fetch('/api/settings/news', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sent) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         saved = await r.json();
       }
-      setInfo(saved);
     } catch {
-      setInfo(saved);
-      setRules(saved.rules);
-      setFailed('save');
-    } finally {
       wanted.current = null;
-      saving.current = false;
+      setFailed('save');
     }
+    setInfo(saved);
+    setRules(saved.rules);
+    saving.current = false;
   };
 
   if (failed === 'load') return <p role="alert" className="text-red-700 dark:text-red-400">Couldn&apos;t load your choices. Reload the page.</p>;
   if (!info || !rules) return <p className="text-gray-600 dark:text-gray-400">Loading…</p>;
 
   const toggleCountry = (code: string, on: boolean) => {
-    const now = (wanted.current ?? rules).countries;
+    const now = rules.countries;
     change({ countries: on ? [...now, code] : now.filter((c) => c !== code) });
   };
   const some = rules.others === 'some';

@@ -8,9 +8,11 @@ import { createHash, randomBytes } from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { botName, callTelegram, sendTelegram, telegramAvailable } from '@/lib/telegram';
-import { getNewsRules, setNewsRules } from '@/lib/newsDigest';
+import { changeNewsRules } from '@/lib/newsDigest';
 
 export const CODE_SECONDS = 10 * 60;
+/** Telegram forgets unread messages after a day. */
+const KEPT_SECONDS = 24 * 60 * 60;
 
 export interface TelegramState {
   /** This server has a bot. */
@@ -59,7 +61,7 @@ async function take({ message }: Update): Promise<void> {
   const { username, first_name, last_name } = message.chat;
   const name = (username ? `@${username}` : [first_name, last_name].filter(Boolean).join(' ')).slice(0, 100) || null;
   await prisma.telegramChat.update({ where: { userId: row.userId }, data: { chatId, name, codeHash: null, codeUntil: null, updatedAt: nowSec() } });
-  await setNewsRules(row.userId, { ...(await getNewsRules(row.userId)), telegram: true });
+  await changeNewsRules(row.userId, { telegram: true });
   console.log(`[telegram] user ${row.userId}: connected`);
   const hello = await sendTelegram(chatId, 'Connected. New concerts will come here after each search for them. What you hear about is up to your settings in Concert Tracker.');
   if (hello.kind !== 'ok') console.warn(`[telegram] user ${row.userId}: no hello: ${hello.detail}`);
@@ -89,11 +91,24 @@ async function readAll(): Promise<void> {
   }
 }
 
-/** By the user, or because the chat is gone. What was still to be sent there is dropped. */
-export async function disconnect(userId: number): Promise<void> {
+/**
+ * The state for the settings page, after a look for the user's code. Also for one that is over by
+ * now: on a phone the page sleeps while they are in Telegram, and they may have pressed Start in time.
+ */
+export async function lookForChat(userId: number, now: number = nowSec()): Promise<TelegramState> {
+  const row = await prisma.telegramChat.findUnique({ where: { userId } });
+  if (telegramAvailable() && row?.codeHash && (row.codeUntil ?? 0) > now - KEPT_SECONDS) await readMessages();
+  return getTelegramState(userId, now);
+}
+
+/**
+ * By the user: what was still to be sent there is dropped. `gone`: they blocked the bot, or it is
+ * another one now. Then nobody told us to be silent: the bell takes over, with what was waiting.
+ */
+export async function disconnect(userId: number, { gone = false } = {}): Promise<void> {
   await prisma.$transaction([
     prisma.telegramChat.deleteMany({ where: { userId } }),
-    prisma.notification.updateMany({ where: { userId, telegramAt: { not: null } }, data: { telegramAt: null } }),
+    prisma.notification.updateMany({ where: { userId, telegramAt: { not: null } }, data: { telegramAt: null, ...(gone && { inApp: true }) } }),
   ]);
-  await setNewsRules(userId, { ...(await getNewsRules(userId)), telegram: false });
+  await changeNewsRules(userId, { telegram: false, ...(gone && { bell: true }) });
 }

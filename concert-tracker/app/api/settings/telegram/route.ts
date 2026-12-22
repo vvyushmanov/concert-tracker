@@ -1,18 +1,14 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { disconnect, getTelegramState, readMessages, startConnecting } from '@/lib/telegramChat';
+import { disconnect, getTelegramState, lookForChat, startConnecting } from '@/lib/telegramChat';
 
 export const dynamic = 'force-dynamic';
 
-/** Whether the user's Telegram is connected (#9). While they have an unused link, this looks for their code. */
+/** Whether the user's Telegram is connected (#9). With an unused link this looks for their code first. */
 export async function GET() {
   const session = await auth();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const userId = parseInt(session.user.id);
-  const state = await getTelegramState(userId);
-  if (!state.available || !state.waiting) return NextResponse.json(state);
-  await readMessages();
-  return NextResponse.json(await getTelegramState(userId));
+  return NextResponse.json(await lookForChat(parseInt(session.user.id)));
 }
 
 /** A link with a one-time code: `{ url }`. Opening it and pressing Start connects that account. */

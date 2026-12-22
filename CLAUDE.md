@@ -463,7 +463,7 @@ Notifications
 - `PATCH /api/settings/user` - Update user settings
 - `GET /api/settings/countries` - Available countries
 - `POST /api/settings/user-countries` - Set active countries
-- `GET /api/settings/news`, `PUT /api/settings/news` - Which new concerts the user is told about
+- `GET /api/settings/news`, `PATCH /api/settings/news` - Which new concerts the user is told about
 - `GET /api/settings/telegram`, `POST`, `DELETE` - Whether a chat is connected (and look for its code), a link to connect one, forget it
 - `GET /api/settings/audit` - Audit log (admin)
 - `GET /api/settings/global` - Global settings (admin)

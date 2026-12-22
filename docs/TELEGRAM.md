@@ -41,10 +41,10 @@ retry is due.
 | it arrived | `telegramAt = NULL` |
 | 429, 5xx, nothing | again after 10, 20, 40, 80 and 160 minutes, or as long as they say |
 | 400: can't read the formatting | once more as plain text |
-| 403, or 400 "chat not found" | the user blocked the bot: the chat is disconnected |
+| 403, or 400 "chat not found" | the user blocked the bot, or the token is another bot's: the chat is disconnected and the bell switched on |
 
 What never arrives, or is more than a day old, is shown under the bell in the end, also to those
-who have it switched off. `telegramAt` is moved on before each try, so a crash in between
+who have it switched off. Without a token everything goes there. `telegramAt` is moved on before each try, so a crash in between
 sends a message twice at worst.
 
 `INGEST_WORKER_ENABLED=false` turns the sending off along with the worker.

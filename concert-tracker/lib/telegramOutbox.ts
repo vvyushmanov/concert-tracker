@@ -4,7 +4,7 @@
  * and never loses it. Server only.
  */
 import { prisma } from '@/lib/prisma';
-import { messageConcerts } from '@/lib/newsDigest';
+import { getNewsRules, messageConcerts } from '@/lib/newsDigest';
 import { sendTelegram, telegramAvailable } from '@/lib/telegram';
 import { disconnect } from '@/lib/telegramChat';
 import { telegramText } from '@/lib/telegramText';
@@ -33,6 +33,9 @@ async function send(row: Row, now: number): Promise<void> {
   if (row.createdAt < now - MAX_AGE) return void (await giveUp());
   const chat = await prisma.telegramChat.findUnique({ where: { userId: row.userId } });
   const concerts = chat?.chatId ? await messageConcerts(row.userId, row.id) : [];
+  const rules = await getNewsRules(row.userId);
+  // Switched off since the last try.
+  if (!rules.telegram) return void (await (rules.bell ? giveUp() : done()));
   // Disconnected meanwhile, or not one of them is on the user's list any more.
   if (!chat?.chatId || concerts.length === 0) return void (await done());
   const base = publicUrl();
@@ -43,8 +46,7 @@ async function send(row: Row, now: number): Promise<void> {
     await done();
     console.log(`${who}: sent message ${row.id} about ${concerts.length} concert(s)`);
   } else if (sent.kind === 'gone') {
-    await giveUp();
-    await disconnect(row.userId);
+    await disconnect(row.userId, { gone: true });
     console.warn(`${who}: the chat is gone, disconnected: ${sent.detail}`);
   } else if (sent.kind === 'refused' || row.telegramTries + 1 >= MAX_TRIES) {
     await giveUp();
@@ -58,7 +60,11 @@ async function send(row: Row, now: number): Promise<void> {
 /** Send what is due. When the next try is due; null: nothing waits. Never throws: it must not stop the worker. */
 export async function sendDue(now: number = nowSec()): Promise<number | null> {
   try {
-    if (!telegramAvailable()) return null;
+    if (!telegramAvailable()) {
+      // There was a bot when these were written.
+      await prisma.notification.updateMany({ where: { telegramAt: { not: null } }, data: { telegramAt: null, inApp: true } });
+      return null;
+    }
     const due = await prisma.notification.findMany({ where: { telegramAt: { lte: now } }, orderBy: { id: 'asc' } });
     for (const row of due) {
       const wait = FIRST_WAIT * 2 ** row.telegramTries;
