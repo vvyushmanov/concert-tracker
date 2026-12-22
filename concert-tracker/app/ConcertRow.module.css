@@ -116,13 +116,24 @@
 /* With a home city (#38): the distance and the price share a line under the
    place, or the price column when there is one. */
 .metaInline {
-  display: block;
+  /* One line high, the last line shown. Without room for all of it, the flight
+     time and the price wrap below the km and push them out of sight. The text
+     never runs under the status buttons. */
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-end;
+  column-gap: 0.25em;
+  height: 1lh;
+  overflow: hidden;
+  /* Small, and into the gap before the buttons: a 390 px phone has room for all of it. */
+  margin-right: -0.25rem;
+  font-size: 0.75rem;
 }
 
-/* A small phone has no room for both: the flight time decides. */
-@container (max-width: 339px) {
-  .metaInline .km {
-    display: none;
+@container (min-width: 600px) {
+  .metaInline {
+    margin-right: 0;
+    font-size: 0.8125rem;
   }
 }
 

@@ -92,15 +92,10 @@ export default function ConcertRow({
   // Over: there is no trip left to warn about.
   const delistedId = concert.delistedAt != null && !past ? `delisted-${concert.id}` : undefined;
   const km = showDistance ? concert.distanceKm : null;
-  const distance = !showDistance ? null : km === null ? (
-    <span>distance unknown</span>
-  ) : (
-    <span className={distanceColor(markNear && concert.near)}>
-      {/* On a small phone the flight time stays and the km go. */}
-      <span className={formatFlight(km) ? styles.km : ''}>
-        {formatKm(km)}
-        {formatFlight(km) && ' · '}
-      </span>
+  const color = distanceColor(markNear && concert.near);
+  const length = km === null ? <span>distance unknown</span> : <span className={color}>{formatKm(km)}</span>;
+  const flight = km !== null && formatFlight(km) && (
+    <span className={color}>
       <FlightTime km={km} />
     </span>
   );
@@ -208,16 +203,31 @@ export default function ConcertRow({
         </p>
         <p className={`${styles.venue} text-gray-600 dark:text-gray-400 truncate`}>{concert.venue}</p>
         {showDistance && (
-          <p className={`${styles.metaInline} text-[13px] text-gray-600 dark:text-gray-400 whitespace-nowrap`}>
-            {distance}
-            {price && ' · '}
-            {price && <><span className="sr-only">from </span>{formatPrice(price)}</>}
+          <p className={`${styles.metaInline} text-gray-600 dark:text-gray-400 whitespace-nowrap`}>
+            {/* Two parts: without room for both, only the second shows (.metaInline). */}
+            <span>
+              {length}
+              {(flight || price) && ' ·'}
+            </span>
+            {(flight || price) && (
+              <span className="truncate">
+                {flight}
+                {flight && price && ' · '}
+                {price && <><span className="sr-only">from </span>{formatPrice(price)}</>}
+              </span>
+            )}
           </p>
         )}
       </div>
 
       <div className={`${styles.price} text-sm text-gray-600 dark:text-gray-400`}>
-        {distance && <p>{distance}</p>}
+        {showDistance && (
+          <p>
+            {length}
+            {flight && ' · '}
+            {flight}
+          </p>
+        )}
         {price && <p>from {formatPrice(price)}</p>}
       </div>
 
