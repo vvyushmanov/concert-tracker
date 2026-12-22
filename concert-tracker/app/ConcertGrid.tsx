@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import ConcertDrawer, { type ConcertUserState, type TourDate } from './components/ConcertDrawer';
+import ConcertDrawer, { type TourDate } from './components/ConcertDrawer';
 import ConcertFilterBar from './ConcertFilterBar';
 import ConcertLenses from './ConcertLenses';
 import ConcertRow from './ConcertRow';
@@ -14,6 +14,7 @@ import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import type { News } from '@/lib/news';
+import { onSaved, withSavedMarks, type ConcertUserState } from '@/lib/savedMarks';
 import { saveConcertStatus } from '@/lib/saveStatus';
 import { groupTours, sortTours, tourKey } from '@/lib/tours';
 import { useViewerToday } from '@/lib/useViewerToday';
@@ -102,7 +103,7 @@ const SORT_NOTES: Record<Exclude<ListSort, 'date'>, (city: string) => string> = 
 };
 
 export default function ConcertGrid({ initialConcerts, serverToday, homeCity, nearHours, visit }: ConcertGridProps) {
-  const [concerts, setConcerts] = useState<Concert[]>(initialConcerts);
+  const [concerts, setConcerts] = useState<Concert[]>(() => withSavedMarks(initialConcerts));
   /** "6 concerts marked as seen", for a few seconds. */
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -132,7 +133,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
   const openerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    setConcerts(initialConcerts);
+    setConcerts(withSavedMarks(initialConcerts));
   }, [initialConcerts]);
 
   const loadPast = useCallback(
@@ -256,6 +257,9 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
     setConcerts(merge);
     setPastConcerts(merge);
   }, []);
+
+  // A save that began before this page was left and brought back ends here too.
+  useEffect(() => onSaved(onConcertUpdated), [onConcertUpdated]);
 
   const setStatus = useCallback(
     (concert: { id: number; status: ConcertStatus }, next: ConcertStatus) => {

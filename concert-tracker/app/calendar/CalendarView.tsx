@@ -6,6 +6,7 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOf
 import { concertDay, concertDayKey, isUpcoming } from '@/lib/concertDates';
 import { isSaved, STATUS_LABEL, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
+import { useSavedMarks } from '@/app/useSavedMarks';
 import { StatusBadge, StatusIcon } from '@/app/components/ConcertStatus';
 import Link from 'next/link';
 
@@ -66,6 +67,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
   const [showPastEvents, setShowPastEvents] = useState(false);
 
   const today = useViewerToday(serverToday);
+  const concerts = useSavedMarks(initialConcerts);
 
   // Filter cities based on selected country
   const availableCities = selectedCountry
@@ -83,7 +85,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
   }, [selectedCountry, selectedCity, uniqueCities]);
 
   // Filter concerts
-  const filteredConcerts = initialConcerts.filter(concert => {
+  const filteredConcerts = concerts.filter(concert => {
     // Artist filter - check if artist performs at this concert (any role)
     if (selectedArtist && concert.artists && !concert.artists.some((ac: any) => ac.artistId === selectedArtist)) return false;
     // Country filter

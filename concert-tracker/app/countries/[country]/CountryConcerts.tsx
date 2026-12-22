@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
 import { isSaved, type ConcertStatus } from '@/lib/concertStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
+import { useSavedMarks } from '@/app/useSavedMarks';
 import { StatusBadge } from '@/app/components/ConcertStatus';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -52,7 +53,7 @@ type CountryConcertsProps = {
   serverToday: number;
 };
 
-export default function CountryConcerts({ concerts, serverToday }: CountryConcertsProps) {
+export default function CountryConcerts({ concerts: initialConcerts, serverToday }: CountryConcertsProps) {
   const [showPastEvents, setShowPastEvents] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedArtist, setSelectedArtist] = useState<number | null>(null);
@@ -61,6 +62,7 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
   const [sortBy, setSortBy] = useState<'date' | 'artist' | 'playcount' | 'recent' | 'multiartist'>('date');
   
   const today = useViewerToday(serverToday);
+  const concerts = useSavedMarks(initialConcerts);
   
   // Get unique artists and cities for filters
   const artists = useMemo(() => {
