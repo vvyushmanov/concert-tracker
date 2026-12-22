@@ -162,7 +162,7 @@ test('signing out forgets the filters', async ({ page, user, isMobile }) => {
   await shows(page, 'Map', 39);
 });
 
-test('past concerts are shown on the calendar and on the list', async ({ page, isMobile }) => {
+test('past concerts are shown on the calendar and on the list', async ({ page }) => {
   // The browser is four days ahead: the first concert, in three days, is over there.
   await page.clock.setFixedTime(Date.now() + 4 * DAY * 1000);
   await page.goto('/calendar');
@@ -173,9 +173,7 @@ test('past concerts are shown on the calendar and on the list', async ({ page, i
   await expect(page).toHaveURL('/calendar?past=1');
   await expect(over).toBeVisible();
   await go(page, 'Concerts');
-  await inFilters(page, isMobile, async () => {
-    await expect(page.getByRole('button', { name: 'Past concerts', pressed: true })).toBeVisible();
-  });
+  await expect(page.getByRole('region', { name: 'Past concerts' }).getByText('Pale Harbour').first()).toBeVisible();
   await go(page, 'Calendar');
   await page.getByRole('button', { name: 'Hide Past (1)' }).click();
   await expect(page).toHaveURL('/calendar');
