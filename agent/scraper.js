@@ -280,9 +280,6 @@ async function getPage(win, url, hooks = {}) {
 
 // "All pages" still ends somewhere, in case the site never returns an empty page.
 const ALL_PAGES_CAP = 500;
-// No crawl has gone past page 100 yet. If the site refuses deeper pages, that must
-// not stop the crawl before the countries that come after (see crawl()).
-const PROVEN_PAGES = 100;
 
 /** The page limit to crawl with: 0 = every page the country has. (pure) */
 function pageLimit(maxPages) {
@@ -316,9 +313,7 @@ function samePage(a, b) {
  *   (onLoadFailure, then no onCountryDone): when the site or the network stays
  *   down for minutes, every next page would fail the same way, and ending each
  *   country there would throw away the rest of the run. The caller keeps the
- *   checkpoint and continues from that page later. The exception is a page past
- *   PROVEN_PAGES while the country's p1 does load: the site refuses that page, so
- *   it ends its country with an error and the crawl goes on.
+ *   checkpoint and continues from that page later.
  *   cfg.maxPages 0 = until the country has no more pages.
  */
 async function crawl(win, cfg, hooks = {}) {
@@ -345,15 +340,6 @@ async function crawl(win, cfg, hooks = {}) {
       const url = buildPageUrl(cc, page);
       if (hooks.onProgress) hooks.onProgress(`→ ${cc} p${page} …`);
       const res = await getPage(win, url, hooks);
-      // Past PROVEN_PAGES: is it this page, or the site / the network? p1 tells.
-      const refused = res.loadFailed && page > PROVEN_PAGES
-        && !(await getPage(win, buildPageUrl(cc, 1), hooks)).loadFailed;
-      if (aborted()) break; // stopped during the check: the checkpoint stays here
-      if (refused) {
-        error = `p${page} ${res.error}`;
-        if (hooks.onProgress) hooks.onProgress(`  ⚠ ${cc} ${error} — later ${cc} listings are missing, going on with the next country`);
-        break;
-      }
       if (res.loadFailed) {
         loadFailed = { cc, page, reason: res.loadError };
         if (hooks.onProgress) hooks.onProgress(`  ${cc} p${page} ${res.error} — stopping the crawl here`);

@@ -540,12 +540,8 @@ function check(cond, msg) {
       check(!full.logs.some((m) => m.includes('page limit')), 'no limit warning when the listing ended by itself');
       const capped = await run({ ...deep, '/next_tr_p1.html': 3 }, 100);
       check(capped.perCc.de === 100 && capped.logs.some((m) => m.includes('de: stopped at the page limit (100)')), 'a limit that cuts a country off is logged');
-      const refused = await run({ ...deep, '/next_de_p101.html': 'http503', '/next_tr_p1.html': 3 }, 0);
-      check(refused.perCc.de === 100 && refused.failures === 0 && refused.done.join() === 'de:error,tr:ok', 'a page past 100 that never loads ends that country only');
-      const outage = await run({ ...deep, '/next_de_p1.html': [25, 'net'], '/next_de_p101.html': 'net', '/next_tr_p1.html': 3 }, 0);
-      check(outage.perCc.de === 100 && outage.failures === 1 && outage.done.length === 0, 'an outage past page 100 (p1 fails too) stops the crawl for a later retry');
-      const early = await run({ ...deep, '/next_de_p50.html': 'http503', '/next_tr_p1.html': 3 }, 0);
-      check(early.failures === 1 && early.done.length === 0, 'a page before that still stops the crawl for a later retry');
+      const outage = await run({ ...deep, '/next_de_p120.html': 'http503', '/next_tr_p1.html': 3 }, 0);
+      check(outage.perCc.de === 119 && outage.failures === 1 && outage.done.length === 0, 'a deep page that does not load stops the crawl for a later retry, like any other');
 
       let stop = false;
       const done2 = [];
