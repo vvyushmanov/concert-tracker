@@ -35,7 +35,7 @@ from database.models import Artist, UserArtist
 from database.config import get_engine
 from services import ArtistMetadataService
 from services.artist_images import (
-    RECHECK_SECONDS as IMAGE_RECHECK_SECONDS, needs_image_lookup, refresh_artist_image)
+    RECHECK_SECONDS as IMAGE_RECHECK_SECONDS, refresh_artist_image)
 from services.metadata_service import stamp_no_mbid
 from services.provider_guard import ProviderGuard
 from utils import get_logger, setup_logging
@@ -258,7 +258,8 @@ class MetadataProcessor:
         recheck_days = IMAGE_RECHECK_SECONDS // 86400
         throttled_images = (
             0 if force
-            else sum(1 for a in all_artists if a.mbid and not a.imageUrl and not needs_image_lookup(a, now))
+            else sum(1 for a in all_artists
+                     if a.mbid and not a.imageUrl and not self.image_finder.needs_lookup(a, now))
         )
 
         if force:
@@ -266,7 +267,7 @@ class MetadataProcessor:
         unresolved = sum(1 for a in all_artists if not a.mbid)
         if unresolved:
             logger.info(f"{unresolved} artists still have no MBID: no image lookup for them")
-        artists_with_mbid = [a for a in all_artists if a.mbid and (force or needs_image_lookup(a, now))]
+        artists_with_mbid = [a for a in all_artists if a.mbid and (force or self.image_finder.needs_lookup(a, now))]
         if limit and not refresh_playcounts:
             artists_with_mbid = artists_with_mbid[:limit]
             logger.info(f"Limiting to {limit} artists")

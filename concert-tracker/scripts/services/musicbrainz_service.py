@@ -127,6 +127,7 @@ class MusicBrainzService:
                             lambda data: found(validate_candidate({**data, 'score': 100})))
 
     COVER_PAGE = 100       # releases per page, MusicBrainz's maximum
+    COVER_MAX_PAGES = 5    # pages to choose from; past that, the best so far will do
     COVER_CANDIDATES = 3   # releases to try, should the archive lack the best one's cover
 
     def lookup_cover_releases(self, mbid: str) -> LookupResult:
@@ -134,8 +135,8 @@ class MusicBrainzService:
 
         FOUND: value = up to COVER_CANDIDATES release MBIDs, best first (see
         ``cover_rank``). NOT_FOUND: no release of theirs has a front cover, or
-        MusicBrainz has no artist with this MBID. Usually one request:
-        MusicBrainz says per release whether the archive has its front cover.
+        MusicBrainz has no artist with this MBID. One request per 100 releases:
+        MusicBrainz says for each whether the archive has its front cover.
         """
         def read(data: Dict) -> LookupResult:
             releases, count = data.get("releases"), data.get("release-count")
@@ -144,7 +145,8 @@ class MusicBrainzService:
             with_cover = [r for r in map(validate_release, releases) if r['cover-art-archive']['front']]
             return found((with_cover, len(releases), count))
 
-        offset = 0
+        covers: List[Dict] = []
+        offset = pages = 0
         while True:
             # A space, not "+": requests encodes it as the "+" MusicBrainz wants.
             page = self._lookup("release", {"artist": mbid, "inc": "release-groups artist-credits",
@@ -153,12 +155,14 @@ class MusicBrainzService:
             if not page.found:
                 return page
             with_cover, size, count = page.value
-            if with_cover:
-                best = sorted(with_cover, key=cover_rank, reverse=True)[:self.COVER_CANDIDATES]
-                return found([r['id'] for r in best])
+            covers += with_cover
             offset += size
-            if offset >= count:
-                return not_found(f'{count} release(s), none with a front cover')
+            pages += 1
+            if offset >= count or (covers and pages >= self.COVER_MAX_PAGES):
+                if not covers:
+                    return not_found(f'{count} release(s), none with a front cover')
+                best = sorted(covers, key=cover_rank, reverse=True)[:self.COVER_CANDIDATES]
+                return found([r['id'] for r in best])
             if size == 0:
                 return retryable(f'an empty page at {offset} of {count} releases')
 

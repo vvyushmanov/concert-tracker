@@ -16,7 +16,9 @@ Every source is asked by MBID, never by name: a namesake's picture can't be atta
 A `coverart` image is a fallback. fanart.tv is asked again once `Artist.imageCheckedAt` is
 30 days old, and its image replaces the cover. `imageCheckedAt` is set only when every
 better source answered "nothing"; a source that failed or was paused leaves it empty, so
-the next run asks again (`services/provider_result.py`). Each provider has its own rate
+the next run asks again (`services/provider_result.py`). Without a fanart.tv key, an artist
+with no cover either is asked about once a day, and a key added later takes effect within a
+day. Each provider has its own rate
 limit and cooldown (`ProviderCooldown`: `fanart`, `musicbrainz`, `coverartarchive`).
 
 `--force` asks again for every artist, but never replaces an image with one from a worse

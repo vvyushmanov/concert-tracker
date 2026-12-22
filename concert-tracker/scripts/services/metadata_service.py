@@ -22,8 +22,7 @@ def stamp_no_mbid(session: Session, artist_id: int, now: int) -> bool:
         .values(mbidCheckedAt=now)
         .execution_options(synchronize_session=False)
     ).rowcount == 1
-from services.artist_images import (
-    ImageFinder, build_image_finder, needs_image_lookup, refresh_artist_image)
+from services.artist_images import ImageFinder, build_image_finder, refresh_artist_image
 from services.lastfm_service import LastFMService, LastfmLibrary
 from services.fanart_service import FanartService
 from services.provider_guard import ProviderGuard
@@ -340,7 +339,7 @@ def fetch_artist_metadata(
         # (SQLAlchemy session may have expired objects after commit)
         _, all_artists = query_artists()
         now = int(time.time())
-        artists_needing_images = [a for a in all_artists if needs_image_lookup(a, now)]
+        artists_needing_images = [a for a in all_artists if finder.needs_lookup(a, now)]
 
         if artists_needing_images:
             logger.info(f"Fetching images for {len(artists_needing_images)} artists ({finder.names})...")

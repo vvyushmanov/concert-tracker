@@ -47,16 +47,16 @@ class CoverArtService:
         """The front cover of a release, 500 px wide.
 
         FOUND: value = (image_url, 'frontcover'). NOT_FOUND: the item has no
-        front image, or archive.org confirms that it has no such item (or has
-        taken it down). Anything else is a failure: nothing may be stored.
+        front image, or archive.org confirms that it has no such item or index
+        (or has taken it down). Anything else is a failure: nothing may be stored.
         """
         item = f'mbid-{release_id}'
 
         def attempt() -> LookupResult:
             try:
                 response = self._get(f'/download/{item}/index.json')
-                if response.status_code in (403, 404) and self._item_is_gone(item):
-                    return not_found(f'no item {item}')
+                if response.status_code in (403, 404):
+                    return self._why_refused(item, response.status_code)
             except requests.RequestException as e:
                 return classify_exception(e)
             bad = result_from_response(response)
@@ -77,18 +77,25 @@ class CoverArtService:
         return call_with_retries(attempt, attempts=self.MAX_RETRIES,
                                  backoff=self.RETRY_BACKOFF, on_retry=on_retry)
 
-    def _item_is_gone(self, item: str) -> bool:
-        """archive.org's own answer about an item its download URL refused: its
-        metadata is {} for an item that doesn't exist and says is_dark for one
-        taken down. The error page alone could be a wrong URL or a proxy."""
+    def _why_refused(self, item: str, status: int) -> LookupResult:
+        """A download URL that answered 403 or 404, explained by the item's metadata:
+        {} for an item that doesn't exist, is_dark for one taken down, else its
+        file list. The error page alone could be a wrong URL or a proxy, and
+        a 403 is about this item, not about us: there is no key to refuse."""
         response = self._get(f'/metadata/{item}')
-        if response.status_code != 200:
-            return False
+        failed = result_from_response(response)
+        if failed is not None:
+            return retryable(f'HTTP {status}, and its metadata: {failed.detail}',
+                             status=response.status_code, retry_after=failed.retry_after)
         try:
             data = response.json()
-        except ValueError:
-            return False
-        return data == {} or (isinstance(data, dict) and data.get('is_dark') is True)
+            if data == {} or data.get('is_dark') is True:
+                return not_found(f'no item {item}')
+            if 'index.json' not in [f['name'] for f in data['files']]:
+                return not_found(f'{item} has no index')
+        except (ValueError, TypeError, AttributeError, KeyError) as e:
+            return retryable(f'HTTP {status}, and malformed metadata: {e}', status=response.status_code)
+        return retryable(f'HTTP {status} for an item that exists', status=status)
 
 
 def _front_image(index):
