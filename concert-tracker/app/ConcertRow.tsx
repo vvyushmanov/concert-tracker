@@ -183,7 +183,7 @@ export default function ConcertRow({
         ) : (
           <p className={`${newBadge ? '' : styles.venueAsEvent} text-sm text-gray-600 dark:text-gray-400 truncate`}>
             {newBadge && <span className={styles.newInline}>{newBadge}</span>}
-            <span className={styles.venueAsEvent}>{concert.venue}</span>
+            <span className={`${styles.venueAsEvent} truncate`}>{concert.venue}</span>
           </p>
         )}
       </div>

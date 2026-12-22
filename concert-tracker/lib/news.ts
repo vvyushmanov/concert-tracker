@@ -2,10 +2,11 @@
  * Which concerts are news to a user (#40). The one definition: the concerts
  * page uses it, and the Telegram digest (#9) will.
  *
- * A concert is new when it was added after the user's previous visit
+ * A concert is new when it got onto the user's list after their previous visit
  * (lib/visits.ts) and the user was already waiting for it: they followed one of
- * its artists, and its country, before it was added. A concert that is on the
- * list only because the user has just followed someone is no news.
+ * its artists, and its country, before the concert was added or that artist
+ * joined its bill. A concert that is on the list only because the user has just
+ * followed someone is no news.
  */
 import { prisma } from '@/lib/prisma';
 import { tourKey, type TourConcert } from '@/lib/tours';
@@ -13,12 +14,19 @@ import { tourKey, type TourConcert } from '@/lib/tours';
 /** The first date the user sees of a tour, or one more date of a tour they know. */
 export type News = 'tour' | 'date';
 
+/** A tour with no date for this long is over; the same name after that is another tour. */
+export const TOUR_GAP_SECONDS = 120 * 86_400;
+
 export interface NewsConcert extends TourConcert {
   countryId: number;
   createdAt: number;
   /** Vanished from the source since (lib/delisted.ts): probably off, so no news. */
   delistedAt?: number | null;
-  artists?: (NonNullable<TourConcert['artists']>[number] & { artistId: number })[];
+  artists?: (NonNullable<TourConcert['artists']>[number] & {
+    artistId: number;
+    /** When the artist joined the bill; the crawler adds links and never recreates them. */
+    createdAt: number;
+  })[];
 }
 
 export interface NewsContext {
@@ -31,11 +39,24 @@ export interface NewsContext {
   knownTours?: Set<string>;
 }
 
-/** Added since the previous visit, and not only on the list because of a fresh follow. */
+/** On the list since the previous visit, and not only because of a fresh follow. */
+function isUnseen(c: NewsConcert, ctx: NewsContext): boolean {
+  const countryAt = ctx.countryAt.size > 0 ? (ctx.countryAt.get(c.countryId) ?? Infinity) : 0;
+  let unseen = false;
+  for (const a of c.artists ?? []) {
+    const followedAt = ctx.followedAt.get(a.artistId);
+    if (followedAt === undefined) continue;
+    const added = Math.max(c.createdAt, a.createdAt);
+    const waitingSince = Math.max(followedAt, countryAt);
+    // This artist had already put it on the list.
+    if (Math.max(added, waitingSince) <= ctx.seenUntil) return false;
+    if (waitingSince <= added) unseen = true;
+  }
+  return unseen;
+}
+
 export function isNew(c: NewsConcert, ctx: NewsContext): boolean {
-  if (c.createdAt <= ctx.seenUntil || c.delistedAt != null) return false;
-  if (ctx.countryAt.size > 0 && !((ctx.countryAt.get(c.countryId) ?? Infinity) <= c.createdAt)) return false;
-  return (c.artists ?? []).some((a) => (ctx.followedAt.get(a.artistId) ?? Infinity) <= c.createdAt);
+  return c.delistedAt == null && isUnseen(c, ctx);
 }
 
 /** id → kind, for the new ones among the user's concerts. */
@@ -43,23 +64,28 @@ export function classifyNews(concerts: NewsConcert[], ctx: NewsContext): Map<num
   const fresh = concerts.filter((c) => isNew(c, ctx));
   const freshIds = new Set(fresh.map((c) => c.id));
   const known = new Set(ctx.knownTours);
-  for (const c of concerts) if (!freshIds.has(c.id)) known.add(tourKey(c));
+  // A date the source has dropped again before the user saw it doesn't make its tour known.
+  for (const c of concerts) if (!freshIds.has(c.id) && !isUnseen(c, ctx)) known.add(tourKey(c));
   return new Map(fresh.map((c) => [c.id, known.has(tourKey(c)) ? 'date' : 'tour']));
 }
 
 /** The news for a user among the concerts on their list (getRelevantConcerts). */
 export async function getNews(userId: number, concerts: NewsConcert[], seenUntil: number): Promise<Map<number, News>> {
-  const candidates = concerts.filter((c) => c.createdAt > seenUntil);
+  const candidates = concerts.filter((c) => c.createdAt > seenUntil || (c.artists ?? []).some((a) => a.createdAt > seenUntil));
   if (candidates.length === 0) return new Map();
 
   const [follows, countries, earlier] = await Promise.all([
     prisma.userArtist.findMany({ where: { userId }, select: { artistId: true, createdAt: true } }),
     prisma.userActiveCountry.findMany({ where: { userId }, select: { countryId: true, createdAt: true } }),
-    // A tour whose dates so far are over is still a tour the user knows.
+    // A tour whose dates so far are over is still a tour the user knows. Not one long ago:
+    // many shows are named just after the artist, and that name comes back every time.
     prisma.concert.findMany({
       where: {
+        // Not the candidates themselves: an old show can be on the list only since an artist joined it.
+        id: { notIn: candidates.map((c) => c.id) },
         eventName: { in: Array.from(new Set(candidates.map((c) => c.eventName))) },
         createdAt: { lte: seenUntil },
+        dateEnd: { gte: seenUntil - TOUR_GAP_SECONDS },
         artists: { some: { artist: { userStats: { some: { userId } } } } },
       },
       select: {

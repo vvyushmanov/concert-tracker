@@ -8,12 +8,17 @@ const post = (url: string, body: unknown) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true });
 
 /**
+ * The latest render whose news were marked as seen. Outside the component: Back
+ * from another page brings this one up again with the data it had before.
+ */
+let lastSeenAt = 0;
+
+/**
  * The visit behind the "New" lens (#40): reports the page load, says since when
  * concerts count as new, and marks them all as seen.
  */
 export function useNews(visit: Visit) {
-  /** The render whose news were marked as seen. */
-  const [seenAt, setSeenAt] = useState<number | null>(null);
+  const [seenAt, setSeenAt] = useState(lastSeenAt);
   const [error, setError] = useState(false);
   /** In the viewer's time zone, so only after mount. */
   const [since, setSince] = useState<string | null>(null);
@@ -33,11 +38,13 @@ export function useNews(visit: Visit) {
     setError(false);
     const ok = await post('/api/visits/seen', { until: visit.loadedAt }).then((r) => r.ok, () => false);
     if (!ok) {
-      setSeenAt(null);
+      setSeenAt(lastSeenAt);
       setError(true);
+    } else {
+      lastSeenAt = visit.loadedAt;
     }
     return ok;
   }, [visit.loadedAt]);
 
-  return { allSeen: seenAt === visit.loadedAt, since, markAllSeen, error };
+  return { allSeen: seenAt >= visit.loadedAt, since, markAllSeen, error };
 }

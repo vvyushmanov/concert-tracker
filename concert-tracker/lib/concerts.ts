@@ -127,6 +127,8 @@ export interface RelevantConcert {
     artistId: number;
     concertId: number;
     isPrimary: boolean;
+    /** When the artist joined the bill (lib/news.ts). */
+    createdAt: number;
     artist: RelevantArtist;
   }>;
 }
@@ -241,6 +243,7 @@ export async function getRelevantConcerts(
         artistId: ac.artistId,
         concertId: ac.concertId,
         isPrimary: ac.isPrimary,
+        createdAt: ac.createdAt,
         artist: {
           ...ac.artist,
           playcount: stats?.playcount ?? 0,

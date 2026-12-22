@@ -83,6 +83,8 @@ async function main() {
 
   await add('known', ashen, start + HOUR);
   await add('ended', vow, start + HOUR, { dateStart: now - 5 * DAY });
+  await add('long ago', vow, start + HOUR, { dateStart: start - 400 * DAY });
+  await add('joined', later, start + HOUR);
 
   const visit1 = start + DAY;
   eq([(await getVisit(user, visit1)).first, await news(visit1)], [true, []], 'the first visit: nothing is new');
@@ -96,12 +98,15 @@ async function main() {
   await add('fresh', vow, crawl);
   await add('fresh', vow, crawl + 1);
   await add('ended', vow, crawl);
+  await add('long ago', vow, crawl);
+  const joined = await prisma.concert.findFirstOrThrow({ where: { eventName: P + 'joined' } });
+  await prisma.artistConcert.create({ data: { concertId: joined.id, artistId: vow, ...at(crawl) } });
   await add('elsewhere', ashen, crawl, { where: abroad });
   await add('followed later', later, crawl);
   await follow(later, crawl + HOUR);
 
   const visit2 = visit1 + 2 * DAY;
-  const expected = ['ended: date', 'fresh: tour', 'fresh: tour', 'known: date'];
+  const expected = ['ended: date', 'fresh: tour', 'fresh: tour', 'joined: tour', 'known: date', 'long ago: tour'];
   eq(await news(visit2), expected, 'the next visit: exactly what the crawl added');
   await recordPageLoad(user, visit2);
   eq(await news(visit2 + 10 * 60), expected, 'a reload keeps the markers');
