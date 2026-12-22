@@ -27,7 +27,7 @@ from database.normalizers.city import CityNormalizer  # noqa: E402
 from services.fanart_service import FanartService  # noqa: E402
 from services.lastfm_service import LastFMService  # noqa: E402
 from services.musicbrainz_service import MusicBrainzService  # noqa: E402
-from services.provider_guard import ProviderGuard  # noqa: E402
+from services.provider_guard import BUSY_LIMIT, ProviderGuard  # noqa: E402
 from services.provider_result import (  # noqa: E402
     MAX_INLINE_WAIT, Outcome, call_with_retries, parse_retry_after, retryable)
 from utils.shared_clock import wait_turn  # noqa: E402
@@ -443,6 +443,48 @@ with FakeHTTP() as http:
     g = ProviderGuard('test')
     g.record(retryable('429', status=429, retry_after=20))
 check(not g.blocked() and http.sleeps == [20], f'a short Retry-After is waited out before the next lookup ({http.sleeps})')
+
+print('a provider that is only busy (503 with a short Retry-After)')
+BUSY = retryable('HTTP 503 (server error)', status=503, retry_after=1)
+with FakeHTTP() as http:
+    g = ProviderGuard('test')
+    for _ in range(10):
+        g.record(BUSY)
+    check(not g.blocked() and http.sleeps == [1] * 10, f'turned away ten times in a row: still asked ({http.sleeps})')
+    check(g.had_problems, 'the lookups it lost are a problem all the same')
+    g.busy_since = time.time() - BUSY_LIMIT + 60
+    g.record(BUSY)
+    check(not g.blocked(), 'nothing got through for 4 minutes: still asked')
+    g.record(found('x'))
+    check(g.busy_since is None, 'an answer starts the clock again')
+    g.record(BUSY)
+    g.busy_since = time.time() - BUSY_LIMIT
+    g.record(BUSY)
+    check(g.blocked() and (g.until or 0) - time.time() > 800, 'nothing for 5 minutes: paused like an outage')
+    g = ProviderGuard('test')
+    for failure in (BUSY, retryable('timeout'), BUSY, retryable('timeout'), BUSY, retryable('timeout')):
+        g.record(failure)
+    check(g.blocked(), 'three timeouts with refusals in between: paused')
+    g = ProviderGuard('test')
+    g.record(BUSY, wait=False)
+    check(g.blocked(wait=False) and (g.until or 0) - time.time() <= 1, 'wait=False: left alone for the second it asks for')
+for other, what in ((retryable('503', status=503), 'a 503 that does not say when to come back'),
+                    (retryable('429', status=429, retry_after=1), 'a 429: we are too fast'),
+                    (retryable('503', status=503, retry_after=MAX_INLINE_WAIT + 1), 'a 503 with a long Retry-After'),
+                    (found('x'), 'an answer')):
+    check(not other.busy, f'not "busy": {what}')
+
+print('MusicBrainz sheds load')
+refused = reply(503, {'error': 'The MusicBrainz web server is currently busy. Please try again later.'},
+                headers={'Retry-After': '1', 'X-RateLimit-Zone': 'global'})
+r, http = mb(*[refused] * 7, reply(200, {'artists': [mb_artist('Sabaton')]}))
+outcome_is(r, Outcome.FOUND, 'refused seven times, answered the eighth')
+check(max(http.sleeps) <= 4, f'asked again within 4 s each time (sleeps {http.sleeps})')
+r, http = mb(refused)
+outcome_is(r, Outcome.RETRYABLE, 'refused every time')
+check(http.count('musicbrainz.org') == 8, f'gives up after 8 (got {http.count("musicbrainz.org")})')
+r, http = mb(reply(503))
+check(http.count('musicbrainz.org') == 3, f'a 503 without Retry-After: 3 tries as before (got {http.count("musicbrainz.org")})')
 
 print('Nominatim inline (scan) path honours the breaker')
 with FakeHTTP() as http:

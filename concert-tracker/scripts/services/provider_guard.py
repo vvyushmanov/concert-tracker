@@ -14,7 +14,9 @@ in the database (ProviderCooldown) so the next job — a separate process — ho
     exit_code = EXIT_PARTIAL if guard.had_problems else 0
 
 The breaker trips after TRIP_AFTER retryable results in a row, or at once on a
-Retry-After longer than the provider-call code waits inline. A config error
+Retry-After longer than the provider-call code waits inline. A provider that is
+only busy (LookupResult.busy) is no outage: it is asked on, as fast as it says,
+and trips the breaker only when nothing got through for BUSY_LIMIT. A config error
 (bad key) stops the provider for this run only: fixing the key should work at once.
 """
 
@@ -32,6 +34,7 @@ logger = get_logger(__name__)
 
 TRIP_AFTER = 3
 BASE_COOLDOWN = 15 * 60
+BUSY_LIMIT = 5 * 60  # seconds of nothing but "busy" that count as an outage
 MAX_COOLDOWN = 24 * 60 * 60
 REREAD_EVERY = 60  # seconds: a long run notices a cooldown another job set
 
@@ -45,7 +48,8 @@ class ProviderGuard:
         self.provider = provider
         self.label = label or provider
         self._session = session
-        self.consecutive = 0
+        self.consecutive = 0     # failures in a row, "busy" ones aside
+        self.busy_since: Optional[float] = None  # the first "busy" since the last answer
         self.failures = 0        # RETRYABLE + CONFIG_ERROR results
         self.skipped = 0         # lookups not made because the provider was blocked
         self.until: Optional[int] = None
@@ -92,9 +96,14 @@ class ProviderGuard:
         """
         if result.outcome is Outcome.RETRYABLE:
             self.failures += 1
-            self.consecutive += 1
+            if result.busy:
+                self.busy_since = self.busy_since or time.time()
+                down = time.time() - self.busy_since >= BUSY_LIMIT
+            else:
+                self.consecutive += 1
+                down = self.consecutive >= TRIP_AFTER
             long_wait = result.retry_after is not None and result.retry_after > MAX_INLINE_WAIT
-            if self.consecutive >= TRIP_AFTER or long_wait:
+            if down or long_wait:
                 self._trip(result)
             elif result.retry_after and not wait:
                 self._trip(result, at_least=0)
@@ -111,9 +120,12 @@ class ProviderGuard:
                 self.config_error = result.detail
                 logger.error(f"{self.label}: {result.detail} - check its API key; "
                              f"no more {self.label} calls in this run")
-            self.consecutive = 0
+            self._answered()
         else:
-            self.consecutive = 0
+            self._answered()
+
+    def _answered(self) -> None:
+        self.consecutive, self.busy_since = 0, None
 
     def log_summary(self) -> None:
         if not self.had_problems:
@@ -153,7 +165,9 @@ class ProviderGuard:
         now = int(time.time())
         wait = min(MAX_COOLDOWN, max(at_least, math.ceil(result.retry_after or 0)))
         self.until = now + wait
-        reason = redact(f"{self.consecutive} failure(s) in a row, last: {result.detail}")[:255]
+        so_far = (f"busy for {(time.time() - self.busy_since) / 60:.0f} min" if result.busy and self.busy_since
+                  else f"{self.consecutive} failure(s) in a row")
+        reason = redact(f"{so_far}, last: {result.detail}")[:255]
         logger.warning(f"{self.label}: {reason}; pausing it until {_fmt(self.until)}")
         if self._session is None:
             return

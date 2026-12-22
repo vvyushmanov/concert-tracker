@@ -21,6 +21,9 @@ class MusicBrainzService:
     BASE_URL = "https://musicbrainz.org/ws/2/"
     RATE_LIMIT_DELAY = 1.1  # MusicBrainz requires 1 request/second minimum
     MAX_RETRIES = 3  # Number of retry attempts
+    # At times it turns two of three requests away. Eight tries then lose about one
+    # lookup in 25, three lose one in three.
+    BUSY_RETRIES = 8
     RETRY_BACKOFF = 2.0  # Exponential backoff multiplier
 
     def __init__(self, timeout: int = 10):
@@ -73,8 +76,8 @@ class MusicBrainzService:
         def on_retry(result, nxt, total, wait):
             logger.warning(f"MusicBrainz {label}: {result.detail} - retrying in {wait:.0f}s ({nxt}/{total})")
 
-        return call_with_retries(attempt, attempts=self.MAX_RETRIES,
-                                 backoff=self.RETRY_BACKOFF, on_retry=on_retry)
+        return call_with_retries(attempt, attempts=self.MAX_RETRIES, backoff=self.RETRY_BACKOFF,
+                                 on_retry=on_retry, busy_attempts=self.BUSY_RETRIES)
 
     def lookup_artist(self, artist_name: str, by_alias: bool = True) -> LookupResult:
         """Look an artist up by name.
