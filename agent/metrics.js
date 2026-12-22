@@ -21,7 +21,12 @@ function createMetrics(now = () => Date.now()) {
     pagesPushed: 0,
     pushFailures: 0,
     running: 0,
+    outboxPages: 0,
+    outboxOldestTs: null,
+    scheduleFailures: 0,
+    nextRunTs: null,
   };
+  const seconds = (ms) => (ms == null ? null : Math.floor(ms / 1000));
   return {
     state: s,
     verificationStarted() { s.awaiting = 1; },
@@ -39,6 +44,10 @@ function createMetrics(now = () => Date.now()) {
     },
     pagePushed() { s.pagesPushed += 1; },
     pagePushFailed() { s.pushFailures += 1; },
+    /** oldest: when the page waiting longest was scraped, in ms; null = the outbox is empty. */
+    outbox(pages, oldest) { s.outboxPages = pages; s.outboxOldestTs = seconds(oldest); },
+    /** failures: scheduled runs failed in a row; nextRunAt: Date, or null = no schedule. */
+    schedule(failures, nextRunAt) { s.scheduleFailures = failures; s.nextRunTs = seconds(nextRunAt && nextRunAt.getTime()); },
     render() { return renderMetrics(s); },
   };
 }
@@ -66,9 +75,23 @@ function renderMetrics(s) {
   metric('agent_pages_pushed_total', 'counter',
     'Page batches pushed to the web app.', [`agent_pages_pushed_total ${s.pagesPushed}`]);
   metric('agent_page_push_failures_total', 'counter',
-    'Page batches given up on after retries.', [`agent_page_push_failures_total ${s.pushFailures}`]);
+    'Page batches the web app did not take when they were scraped; they wait in the outbox.', [`agent_page_push_failures_total ${s.pushFailures}`]);
+  metric('agent_outbox_pages', 'gauge',
+    'Page batches waiting to be pushed.', [`agent_outbox_pages ${s.outboxPages}`]);
+  if (s.outboxOldestTs != null) {
+    metric('agent_outbox_oldest_timestamp_seconds', 'gauge',
+      'Unix time the page waiting longest was scraped; absent when none waits.',
+      [`agent_outbox_oldest_timestamp_seconds ${s.outboxOldestTs}`]);
+  }
   metric('agent_crawl_running', 'gauge',
     '1 while a crawl is running.', [`agent_crawl_running ${s.running}`]);
+  metric('agent_schedule_failures', 'gauge',
+    'Scheduled runs that failed in a row; 0 once one works.', [`agent_schedule_failures ${s.scheduleFailures}`]);
+  if (s.nextRunTs != null) {
+    metric('agent_next_run_timestamp_seconds', 'gauge',
+      'Unix time of the next scheduled run; in the past only while a crawl runs. Absent when the schedule is off.',
+      [`agent_next_run_timestamp_seconds ${s.nextRunTs}`]);
+  }
   return out.join('\n') + '\n';
 }
 

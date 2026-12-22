@@ -12,6 +12,17 @@ interface TimelineSliderProps {
   onChange: (startDate: number, endDate: number) => void;
 }
 
+/** Pixels a label needs, with the gap to the next one: "Sep 2027" in text-xs. */
+const LABEL_ROOM = 60;
+/** The padding beside the slider (px-4): a label at the end of it may use it. */
+const EDGE = 16;
+
+/** Every how many ticks there is a label. Months in whole quarters or halves of a year: Jan, Apr, Jul… */
+function labelEvery(pixelsPerTick: number, months: boolean): number {
+  const steps = months ? [1, 2, 3, 4, 6, 12] : [1, 2, 3, 4, 5];
+  return steps.find((n) => n * pixelsPerTick >= LABEL_ROOM) ?? steps[steps.length - 1];
+}
+
 export default function TimelineSlider({
   startDate,
   endDate,
@@ -20,6 +31,13 @@ export default function TimelineSlider({
   onChange,
 }: TimelineSliderProps) {
   const sliderRef = useRef<HTMLDivElement>(null);
+  /** The slider's width in pixels, 0 until it is measured: it decides which labels fit. */
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(sliderRef.current!);
+    return () => observer.disconnect();
+  }, []);
   const [isDragging, setIsDragging] = useState<'start' | 'end' | 'range' | null>(null);
   const [dragOffset, setDragOffset] = useState(0);
   const [tempStartDate, setTempStartDate] = useState(startDate);
@@ -50,10 +68,12 @@ export default function TimelineSlider({
 
   // Generate timeline ticks (adaptive based on viewport range)
   const generateTicks = () => {
-    const ticks: { date: number; label: string }[] = [];
+    /** `n` counts the ticks: months of the year, or weeks from the start. */
+    const ticks: { date: number; label: string; n: number }[] = [];
     const rangeInDays = viewportRange / (24 * 60 * 60);
+    const months = rangeInDays > 30;
     
-    if (rangeInDays <= 30) {
+    if (!months) {
       // Show weekly ticks
       const current = new Date(viewportStart * 1000);
       current.setHours(0, 0, 0, 0);
@@ -62,6 +82,7 @@ export default function TimelineSlider({
         ticks.push({
           date: current.getTime() / 1000,
           label: `${current.getDate()} ${current.toLocaleDateString('en-US', { month: 'short' })}`,
+          n: ticks.length,
         });
         current.setDate(current.getDate() + 7);
       }
@@ -75,12 +96,22 @@ export default function TimelineSlider({
         ticks.push({
           date: current.getTime() / 1000,
           label: current.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+          n: current.getMonth(),
         });
         current.setMonth(current.getMonth() + 1);
       }
     }
     
-    return ticks;
+    // The shortest month has 28 days.
+    const every = labelEvery((width * (months ? 28 : 7)) / rangeInDays, months);
+    return ticks
+      .map((tick) => ({ ...tick, x: ((tick.date - viewportStart) / viewportRange) * width }))
+      // The month that began before the first day has no place on the slider.
+      .filter(({ x }) => x >= -1)
+      .map((tick) => ({
+        ...tick,
+        labelled: tick.n % every === 0 && tick.x >= LABEL_ROOM / 2 - EDGE && tick.x <= width - LABEL_ROOM / 2 + EDGE,
+      }));
   };
 
   const ticks = generateTicks();
@@ -194,21 +225,16 @@ export default function TimelineSlider({
 
           {/* Timeline ticks */}
           <div className="relative mt-2 h-8">
-            {ticks.map((tick, index) => {
-              const tickPercent = ((tick.date - viewportStart) / viewportRange) * 100;
-              return (
-                <div
-                  key={index}
-                  className="absolute"
-                  style={{ left: `${tickPercent}%` }}
-                >
-                  <div className="w-px h-2 bg-gray-400 dark:bg-gray-500 -translate-x-1/2" />
+            {ticks.map((tick) => (
+              <div key={tick.date} className="absolute" style={{ left: `${tick.x}px` }}>
+                <div className="w-px h-2 bg-gray-400 dark:bg-gray-500 -translate-x-1/2" />
+                {tick.labelled && (
                   <div className="text-xs text-gray-600 dark:text-gray-400 -translate-x-1/2 mt-1 whitespace-nowrap">
                     {tick.label}
                   </div>
-                </div>
-              );
-            })}
+                )}
+              </div>
+            ))}
           </div>
         </div>
 

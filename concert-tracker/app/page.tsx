@@ -77,7 +77,7 @@ export default async function Home() {
           {upcoming.length > 0 && <ViewSwitch />}
         </div>
 
-        {followedArtistIds.length === 0 ? (
+        {followedArtistIds.length === 0 && relevant.length === 0 ? (
           <>
             <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">
               <h2 className="text-2xl font-semibold mb-4">No matching concerts yet</h2>

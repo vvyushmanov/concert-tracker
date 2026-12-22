@@ -7,7 +7,8 @@
  *   • scraper    — the real visible Chromium that crawls concerts-metal with the
  *                  persistent profile; created lazily on the first crawl and
  *                  surfaced when a Turnstile needs a human.
- * Modules: config + scraper + ingestClient + scheduler + interference bus.
+ * Modules: config + crawlRun (scraper, outbox, checkpoint) + ingestClient +
+ * scheduler + interference bus.
  *
  * ┌─ CRITICAL — DO NOT CHANGE ───────────────────────────────────────────────┐
  * │ The scraper window's webPreferences.partition MUST stay 'persist:cm', and │
@@ -30,7 +31,9 @@ const path = require('path');
 const config = require('./config');
 const scraper = require('./scraper');
 const ingest = require('./ingestClient');
-const { createScheduler } = require('./scheduler');
+const { createCrawlRunner } = require('./crawlRun');
+const { crawlCountries } = require('./crawlCountries');
+const { createScheduler, readLastSlot, writeLastSlot } = require('./scheduler');
 const bus = require('./interference');
 const sessionCookies = require('./sessionCookies');
 const checkpoint = require('./crawlCheckpoint');
@@ -54,11 +57,11 @@ let scrapeWin = null;
 let dashWin = null;
 let settingsWin = null;
 let scheduler = null;
+let runner = null; // crawls and delivers (crawlRun.js)
 let cfg = null;
 let lastError = null;
 let tray = null;
 let isQuitting = false; // true once a real quit is in progress (vs. minimize-to-tray)
-let crawlAborted = false; // set when the user picks "Stop this crawl" at a pause
 
 // Linux system trays (especially under WSLg) are unreliable, so only turn the
 // dashboard's close button into "minimize to tray" where the tray is
@@ -453,7 +456,7 @@ function requestQuit() {
       cancelId: 0,
       title: 'Crawl in progress',
       message: 'A crawl is currently running.',
-      detail: 'Concerts already pushed to the backend are saved. The rest of this crawl continues '
+      detail: 'Pages already read are saved or wait in the outbox. The rest of this crawl continues '
         + 'from where it stopped when the agent starts again (within 6 h). To drop it instead, '
         + 'use "Stop this crawl" first.',
     });
@@ -478,31 +481,17 @@ function buildStatus() {
     nextRunAt: nextRunIso(),
     lastResult: scheduler ? scheduler.lastResult : null,
     lastError,
+    outbox: runner ? { pages: runner.outbox.size, since: runner.outbox.oldest } : null,
+    schedule: scheduler ? { failures: scheduler.failures, lastFailure: scheduler.lastFailure } : null,
     scraperExists,
     scraperVisible: scraperExists && scrapeWin.isVisible(),
   };
 }
 
-// ── crawl checkpoint (see crawlCheckpoint.js) ──────────────────────────────
-// The checkpoint is rewritten each time the crawl moves forward, so a restart
-// (rollout, crash, reboot, quit) can carry on from there. Two moments must not
-// touch it: after the user picked "Stop this crawl" (it's cleared then, and the
-// rest of that crawl must not bring it back), and once the app is quitting (the
-// windows are being torn down; the crawl loop may still race through its
-// remaining countries with "window closed" errors, and must not record them as
-// finished or delete the checkpoint the next start needs).
-function checkpointDir() { return app.getPath('userData'); }
-function checkpointFrozen() { return isQuitting || crawlAborted; }
-function saveCheckpoint(cp) {
-  if (checkpointFrozen()) return;
-  try { checkpoint.write(checkpointDir(), cp); }
-  catch (e) { console.warn('[agent] could not write the crawl checkpoint:', e && e.message); }
-}
-function clearCheckpoint() { checkpoint.clear(checkpointDir()); }
-
-// After a page that never loaded (site or network down), the crawl stops with
-// its checkpoint kept, and this timer continues it from that page later. A
-// fresh crawl (Run now, the schedule) cancels it: that crawl starts over anyway.
+// ── one crawl + push cycle (the cycle itself: crawlRun.js) ──────────────────
+// A crawl that ended before every country was read to its end keeps its
+// checkpoint, and this timer continues it later. A fresh crawl (Run now, the
+// schedule) cancels it: that crawl starts over anyway.
 let retryTimer = null;
 let retryAt = null;
 function cancelRetry() {
@@ -510,52 +499,40 @@ function cancelRetry() {
   retryTimer = null;
   retryAt = null;
 }
-function scheduleLoadRetry(cp, f) {
-  cancelRetry();
-  const what = `${f.cc} p${f.page} didn't load (${f.reason})`;
-  const delay = checkpoint.retryDelayMs(cp);
-  if (delay == null) {
-    clearCheckpoint();
-    bus.emit('error', new Error(`${what}; gave up after ${checkpoint.MAX_RESUMES_WITHOUT_PROGRESS} retries — the next scheduled crawl starts from p1`));
+function scheduleRetry({ reason, delayMs }) {
+  if (delayMs === null) {
+    bus.emit('error', new Error(`${reason}; gave up after ${checkpoint.MAX_RESUMES_WITHOUT_PROGRESS} retries — the next scheduled crawl starts from p1`));
     return;
   }
-  retryAt = new Date(Date.now() + delay);
-  bus.emit('error', new Error(`${what} — crawl stopped; it continues from there at ${retryAt.toISOString()} (in ${Math.round(delay / 60000)} min) or on the next start`));
+  retryAt = new Date(Date.now() + delayMs);
+  bus.emit('error', new Error(`${reason} — the crawl continues from there at ${retryAt.toISOString()} (in ${Math.round(delayMs / 60000)} min) or on the next start`));
   retryTimer = setTimeout(() => {
-    retryTimer = null;
-    retryAt = null;
+    cancelRetry();
     if (scheduler.isRunning()) return; // a crawl started meanwhile
-    const resume = findResumableCrawl();
-    if (resume) scheduler.runNow({ resume }).catch((e) => bus.emit('error', e));
-  }, delay);
+    runner.findResumable(cfg, countriesNow)
+      .then((resume) => resume && scheduler.runNow({ resume }))
+      .catch((e) => bus.emit('error', e));
+  }, delayMs);
   sendToDash('agent:status-update', buildStatus());
 }
 
-// On start: is there an interrupted crawl to finish? Returns the resume plan, or
-// null (after deleting an unusable checkpoint and saying why).
-function findResumableCrawl() {
-  const { cp, reason } = checkpoint.read(checkpointDir());
-  if (!cp) {
-    if (reason === 'unreadable') {
-      bus.emit('progress', 'crawl checkpoint unreadable — dropped it');
-      clearCheckpoint();
-    }
-    return null;
-  }
-  const plan = checkpoint.planResume(cp, { countries: cfg.countries, maxPages: scraper.pageLimit(cfg.maxPages) }, Date.now());
-  for (const c of plan.changes) bus.emit('progress', `settings changed since the crawl started — ${c}`);
-  if (!plan.resume) {
-    bus.emit('progress', `not resuming: ${plan.reason}`);
-    clearCheckpoint();
-    return null;
-  }
-  return plan.resume;
+/** What a crawl that starts now crawls: users' countries, else `fallback`, else the agent's own list. */
+function countriesNow(fallback) {
+  return crawlCountries(cfg, {
+    fallback,
+    fetchCountries: () => ingest.fetchUserCountries({ url: cfg.ingestUrl, token: cfg.ingestToken }),
+    log: (m) => bus.emit('progress', m),
+  });
 }
 
-// ── one crawl + push cycle ──────────────────────────────────────────────────
-// opts.resume (from findResumableCrawl) continues an interrupted crawl: same
-// runId, so every batchId is the same as in the first attempt and re-pushing a
-// page the backend already has is a no-op.
+// Between crawls, pages the backend didn't take are offered again this often.
+const OUTBOX_RETRY_MS = 10 * 60 * 1000;
+function deliverWaiting() {
+  if (runner.outbox.size && !scheduler.isRunning()) return runner.deliver();
+  return Promise.resolve();
+}
+
+// opts.resume (from runner.findResumable) continues an interrupted crawl.
 async function runScrapeAndPush(opts = {}) {
   agentMetrics.metrics.crawlStarted();
   let result;
@@ -569,98 +546,28 @@ async function runScrapeAndPush(opts = {}) {
   return result;
 }
 
-async function runScrapeAndPushInner(opts = {}) {
-  const resume = opts.resume || null;
+async function runScrapeAndPushInner({ resume = null } = {}) {
   cancelRetry(); // this crawl is the retry, or a fresh one that makes it moot
   lastError = null;
-  crawlAborted = false;
   updateTray();
-  // Nothing ticked in Settings → nothing to crawl. Bail with a clear message
-  // instead of opening the scraper window for an empty loop.
-  if (!resume && (!cfg.countries || cfg.countries.length === 0)) {
-    bus.emit('progress', 'no active countries — tick at least one in Settings → Crawl');
-    const empty = { received: 0, scraped: 0, batches: 0, pushErrors: 0, crawlOutcome: null };
+  // Asked for at every run, so a country a user has just enabled is in the next one.
+  const countries = resume ? resume.countries : await runner.askCountries(() => countriesNow());
+  // Nothing to crawl: bail with a clear message instead of opening the scraper
+  // window for an empty loop.
+  if (!countries || countries.length === 0) {
+    bus.emit('progress', countries ? 'no active countries — tick at least one in Settings → Crawl' : 'stopped before the first page');
+    const empty = { received: 0, scraped: 0, batches: 0, waiting: runner.outbox.size, crawlOutcome: null };
     bus.emit('done', empty);
     return empty;
   }
   const win = ensureScrapeWindow();
-
-  // runId namespaces this crawl's batch ids so a re-run re-enqueues fresh batches
-  // (page batchIds are idempotent WITHIN a run, so a retried push never dupes).
-  const runId = resume ? resume.runId : `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-  const countries = resume ? resume.countries : cfg.countries;
-  const maxPages = resume ? resume.maxPages : scraper.pageLimit(cfg.maxPages);
-  // Counters carry over a resume, so the final summary covers the whole run.
-  let queued = resume ? resume.counters.queued : 0;         // concerts the backend accepted
-  let batches = resume ? resume.counters.batches : 0;       // pages successfully enqueued
-  let pushErrors = resume ? resume.counters.pushErrors : 0; // pages that failed to enqueue (after retries)
-
-  let cp = resume ? resume.checkpoint
-    : checkpoint.create({ runId, countries, maxPages, now: Date.now() });
-  saveCheckpoint(cp); // before the first page: a kill on p1 resumes too
-  if (resume) {
-    bus.emit('progress', `resuming crawl ${runId} from ${resume.from.cc} p${resume.from.page}`
-      + ` (left: ${countries.join(',')}; ≤${maxPages} pages each)`);
-  } else {
-    bus.emit('progress', `crawl start: ${countries.join(',')} (≤${maxPages} pages each)`);
-  }
-
-  let countriesDone = 0;
-  let countryErrors = resume ? (resume.counters.countryErrors || 0) : 0; // carried over a resume
-  let loadFailure = null; // set if a page never loaded: the crawl stopped there
-  const concerts = await scraper.crawl(win, {
-    ...cfg, countries, maxPages,
-    startPage: resume ? resume.startPage : 1,
-    priorTotals: resume ? resume.priorTotals : {},
-  }, {
+  const { result, concerts, retry } = await runner.run(win, { ...cfg, countries }, {
+    resume,
     onChallenge: () => bus.emit('challenge'),
-    onProgress: (m) => bus.emit('progress', m),
     // Pause the crawl and wait for the user to act in the scraper window.
     waitForContinue: (reason) => resumeIfSignedIn(win) || requestContinue(reason),
-    // True once the user picks "Stop this crawl" — bails the whole crawl. Also
-    // true once the app is quitting: don't start pages in a dying window.
-    shouldAbort: () => crawlAborted || isQuitting,
-    // Async delivery: push each scraped page to the backend queue, then scrape on.
-    onPage: async (events, meta) => {
-      if (!events.length) return;
-      const batchId = `${runId}-${meta.cc}-p${meta.page}`;
-      try {
-        const res = await ingest.pushBatch(events, {
-          url: cfg.ingestUrl, token: cfg.ingestToken, batchId, source: `${meta.cc} p${meta.page}`,
-        });
-        agentMetrics.metrics.pagePushed();
-        queued += events.length;
-        batches += 1;
-        bus.emit('progress', `  ↑ queued ${meta.cc} p${meta.page}: ${events.length} (${(res && res.status) || 'accepted'})`);
-        // The backend has this page: the next start continues after it.
-        cp = checkpoint.pageAccepted(cp, {
-          cc: meta.cc, page: meta.page, total: meta.total,
-          counters: { queued, batches, pushErrors }, now: Date.now(),
-        });
-        saveCheckpoint(cp);
-      } catch (err) {
-        pushErrors += 1;
-        agentMetrics.metrics.pagePushFailed();
-        bus.emit('progress', `  ⚠ push ${meta.cc} p${meta.page} failed: ${err.message}`);
-      }
-    },
-    onCountryDone: (cc, { total, error }) => {
-      countriesDone += 1;
-      if (error) countryErrors += 1;
-      cp = checkpoint.countryDone(cp, { cc, total, error: !!error, now: Date.now() });
-      saveCheckpoint(cp);
-    },
-    // The checkpoint already points at this page (it moves only past accepted
-    // pages), so keeping it is all a later retry needs.
-    onLoadFailure: (f) => { loadFailure = f; },
   });
-
-  // Finished, or stopped by the user: either way there is nothing to resume.
-  // A quit keeps the checkpoint (the next start continues the crawl), and so
-  // does a page that never loaded (a timer continues from it, see above).
-  if (isQuitting) { /* keep it */ }
-  else if (loadFailure && !crawlAborted) scheduleLoadRetry(cp, loadFailure);
-  else clearCheckpoint();
+  if (retry) scheduleRetry(retry);
 
   // Local debug dump of everything scraped this run.
   try {
@@ -671,16 +578,6 @@ async function runScrapeAndPushInner(opts = {}) {
     bus.emit('progress', 'could not write debug dump: ' + e.message);
   }
 
-  if (pushErrors > 0) {
-    bus.emit('error', new Error(`${pushErrors} page push(es) failed this run — see log; they'll re-send next crawl`));
-  }
-  // Complete = every country of this run finished without giving up on one: no
-  // page that never loaded, no country ended by an error (verification timeout,
-  // closed window...), no page lost to a failed push, no stop or quit.
-  const complete = !isQuitting && !crawlAborted && !loadFailure && pushErrors === 0
-    && countryErrors === 0 && countriesDone === countries.length;
-  const result = { received: queued, scraped: concerts.length, batches, pushErrors,
-    crawlOutcome: complete ? 'complete' : 'partial' };
   bus.emit('pushed', result);
   bus.emit('done', result);
   return result;
@@ -703,9 +600,9 @@ app.whenReady().then(() => {
   bus.on('progress', (m) => { console.log('[agent]', m); sendToDash('agent:log', { level: 'info', msg: m }); });
   bus.on('pushed', (s) => {
     const msg = `queued ${s.received} concert(s) in ${s.batches} batch(es)`
-      + (s.pushErrors ? `, ${s.pushErrors} failed` : '') + ` (backend ingests them async)`;
-    console.log('[agent] ✅', msg);
-    sendToDash('agent:log', { level: s.pushErrors ? 'warn' : 'ok', msg });
+      + ' (backend ingests them async)' + (s.waiting ? `; ${s.waiting} page(s) wait in the outbox` : '');
+    console.log(s.waiting ? '[agent] ⚠' : '[agent] ✅', msg);
+    sendToDash('agent:log', { level: s.waiting ? 'warn' : 'ok', msg });
   });
   bus.on('done', () => { sendToDash('agent:challenge', false); sendToDash('agent:status-update', buildStatus()); updateTray(); });
   bus.on('challenge', () => {
@@ -721,16 +618,39 @@ app.whenReady().then(() => {
     updateTray();
   });
 
+  const userData = app.getPath('userData');
+  const { metrics } = agentMetrics;
+  const outboxChanged = () => {
+    metrics.outbox(runner.outbox.size, runner.outbox.oldest);
+    sendToDash('agent:status-update', buildStatus());
+  };
+  runner = createCrawlRunner({
+    dir: userData,
+    push: (concerts, batch) => ingest.pushBatch(concerts, { url: cfg.ingestUrl, token: cfg.ingestToken, ...batch }),
+    log: (m) => bus.emit('progress', m),
+    metrics,
+    isQuitting: () => isQuitting,
+    onOutboxChange: outboxChanged,
+  });
+  outboxChanged(); // pages may wait from before the restart
+
   scheduler = createScheduler({
     runsPerDay: cfg.runsPerDay,
     anchorHour: cfg.anchorHour,
     jitterMinutes: cfg.jitterMinutes,
+    lastSlot: readLastSlot(userData),
+    onSlot: (slot) => writeLastSlot(userData, slot),
     runJob: runScrapeAndPush,
     log: (m) => bus.emit('progress', m),
+    onFailure: (e) => bus.emit('error', new Error(`the scheduled crawl failed: ${e && e.message ? e.message : e}`)),
     // Push fresh status on every scheduler state change (run start/end, next-run
     // armed) so the dashboard never gets stuck on "running…" after a crawl ends —
     // covers scheduled ticks, runNow, and the tray "Run crawl now" alike.
-    onChange: () => { sendToDash('agent:status-update', buildStatus()); updateTray(); },
+    onChange: () => {
+      metrics.schedule(scheduler.failures, scheduler.nextRunTime);
+      sendToDash('agent:status-update', buildStatus());
+      updateTray();
+    },
   });
 
   // Tray runs in the background (a real desktop install). Skip in headless
@@ -744,7 +664,8 @@ app.whenReady().then(() => {
     cfg = config.load();
     // Re-arm the schedule to reflect any cadence change.
     scheduler.stop();
-    if (cfg.runsPerDay > 0) scheduler.start();
+    if (cfg.runsPerDay > 0) scheduler.start(cfg);
+    metrics.schedule(scheduler.failures, scheduler.nextRunTime);
     sendToDash('agent:status-update', buildStatus());
     return merged;
   });
@@ -788,8 +709,7 @@ app.whenReady().then(() => {
   // stop so it bails immediately instead of waiting out the pause.
   ipcMain.handle('agent:stop', () => {
     if (!scheduler || !scheduler.isRunning()) return { ok: false, error: 'no crawl running' };
-    crawlAborted = true;
-    clearCheckpoint(); // a manual stop means "don't continue this crawl", even after a restart
+    runner.stop(); // a manual stop means "don't continue this crawl", even after a restart
     const wasPaused = resolveContinue('stop');
     bus.emit('progress', wasPaused
       ? 'stop requested — halting the paused crawl'
@@ -812,11 +732,11 @@ app.whenReady().then(() => {
     (cfg.autoStartOnLaunch && process.env.CM_AUTOSTART !== '0');
   setTimeout(() => {
     siteSessionRestored
-      .then(() => {
-        const resume = findResumableCrawl();
+      .then(() => runner.findResumable(cfg, countriesNow))
+      .then((resume) => {
         if (resume) return scheduler.runNow({ resume });
         if (launchCrawl) return scheduler.runNow();
-        return null;
+        return deliverWaiting(); // a crawl does it by itself
       })
       .catch((e) => bus.emit('error', e))
       .finally(() => { if (process.env.CM_RUN_ONCE) { isQuitting = true; console.log('[agent] CM_RUN_ONCE — quitting'); app.quit(); } });
@@ -824,6 +744,7 @@ app.whenReady().then(() => {
 
   // Scheduled cadence runs only when enabled (runsPerDay > 0) and not headless.
   if (!process.env.CM_RUN_ONCE && cfg.runsPerDay > 0) scheduler.start();
+  setInterval(deliverWaiting, OUTBOX_RETRY_MS);
 });
 
 // Any genuine quit path (tray Quit, Cmd/Ctrl+Q, OS shutdown) flips this so the

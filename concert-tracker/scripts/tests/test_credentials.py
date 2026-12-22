@@ -11,7 +11,7 @@ import sys
 import testenv
 
 from config import ConfigManager
-from database.models import Setting, User, UserActiveCountry, UserSetting
+from database.models import Setting, User, UserSetting
 from utils.credentials import UserCredentials, load_credentials
 from utils.validation import ValidationStatus
 
@@ -38,7 +38,7 @@ def set_global(key, value):
 
 
 print('UserCredentials')
-fields = dict(user_id=1, username='testuser', min_playcount=40, country_codes=['us'], settings={})
+fields = dict(user_id=1, username='testuser', min_playcount=40, settings={})
 c = UserCredentials(lastfm_api_key='k', lastfm_user='u', fanart_api_key='f', **fields)
 check(c.has_lastfm() is True and c.has_fanart() is True, 'both services configured')
 c = UserCredentials(lastfm_api_key=None, lastfm_user=None, fanart_api_key=None, **fields)
@@ -50,16 +50,15 @@ set_global('LASTFM_API_KEY', 'global-key')
 set_global('FANART_API_KEY', 'global-fanart')
 full = fx.user('full')
 fx.session.add_all([UserSetting(userId=full.id, key='LASTFM_USER', value='listener', valueType='string'),
-                    UserSetting(userId=full.id, key='MIN_PLAYCOUNT', value='25', valueType='int'),
-                    UserActiveCountry(userId=full.id, countryId=fx.country('Germany').id)])
+                    UserSetting(userId=full.id, key='MIN_PLAYCOUNT', value='25', valueType='int')])
 fx.session.commit()
-c, v = load_credentials(user_id=full.id, require_lastfm=True, require_countries=True)
+c, v = load_credentials(user_id=full.id, require_lastfm=True)
 check(v.status is ValidationStatus.VALID, f'valid ({v.message})')
 check((c.user_id, c.username) == (full.id, '__test_cred_full'), 'the right user')
 check(c.has_lastfm() and c.lastfm_user == 'listener' and c.lastfm_api_key == 'global-key',
       "their Last.fm name, with the global key as they have none")
 check(c.fanart_api_key == 'global-fanart', 'fanart.tv key: global')
-check(c.min_playcount == 25 and c.country_codes == ['de'], f'threshold and countries (got {c.min_playcount}, {c.country_codes})')
+check(c.min_playcount == 25, f'threshold (got {c.min_playcount})')
 fx.session.add(UserSetting(userId=full.id, key='LASTFM_API_KEY', value='own-key', valueType='string'))
 fx.session.commit()
 check(load_credentials(user_id=full.id)[0].lastfm_api_key == 'own-key', 'their own key wins over the global one')
@@ -71,8 +70,6 @@ check(v.status is ValidationStatus.VALID and c.user_id == bare.id, 'valid when n
 check(c.has_lastfm() is False, 'no Last.fm: the user name is never global')
 c, v = load_credentials(user_id=bare.id, require_lastfm=True)
 check(v.is_error() and 'Last.fm' in v.message, f'Last.fm required: an error ({v.message})')
-c, v = load_credentials(user_id=bare.id, require_countries=True)
-check(v.is_error() and 'countries' in v.message, f'countries required: an error ({v.message})')
 
 print('no such user')
 nobody = (fx.fresh().query(User.id).order_by(User.id.desc()).first()[0]) + 1000

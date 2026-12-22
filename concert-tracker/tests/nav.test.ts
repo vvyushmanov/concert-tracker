@@ -17,7 +17,7 @@ check(all.every((item) => item.label.trim() !== ''), 'every item has a label');
 for (const { href } of all) {
   check(fs.existsSync(path.join(__dirname, '../app', href, 'page.tsx')), `${href} is a page`);
 }
-check(NAV.every(({ href }) => !href.startsWith('/admin') && href !== '/scanner'), 'no admin tool among the everyday pages');
+check(NAV.every(({ href }) => !href.startsWith('/admin')), 'no admin tool among the everyday pages');
 
 check(activeFor('/') === 'Concerts', '/ is under Concerts');
 check(activeFor('/concerts/33') === 'Concerts', 'a concert is under Concerts');

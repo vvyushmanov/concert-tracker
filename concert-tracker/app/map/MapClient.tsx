@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, Flame, List, ListFilter, MapPinOff, Music, Trash2, TriangleAlert } from 'lucide-react';
 import { DAY_SECONDS, viewerToday } from '@/lib/concertDates';
@@ -118,10 +118,17 @@ export default function MapClient({ userId }: { userId: number }) {
     fetchFriends();
   }, []);
 
-  // Fetch concerts when filters change
+  // Counts "ask again": after a mark, and the Retry button.
+  const [asked, setAsked] = useState(0);
+  const askAgain = useCallback(() => setAsked((n) => n + 1), []);
+
+  // Fetch concerts when filters change. Only the latest question's answer counts: the one
+  // before it is cancelled, or a slow answer would put its period under the new one's button.
   useEffect(() => {
-    fetchConcerts();
-  }, [filters]);
+    const controller = new AbortController();
+    fetchConcerts(filters, controller.signal);
+    return () => controller.abort();
+  }, [filters, asked]);
 
   const fetchFriends = async () => {
     try {
@@ -134,7 +141,7 @@ export default function MapClient({ userId }: { userId: number }) {
     }
   };
 
-  const fetchConcerts = async () => {
+  const fetchConcerts = async (filters: MapFilters, signal: AbortSignal) => {
     setLoading(true);
     setError(null);
     
@@ -155,16 +162,18 @@ export default function MapClient({ userId }: { userId: number }) {
         params.append('countryIds', filters.countryIds.join(','));
       }
 
-      const response = await fetch(`/api/map/concerts?${params}`);
+      const response = await fetch(`/api/map/concerts?${params}`, { signal });
       if (!response.ok) throw new Error('Failed to fetch concerts');
       
       const data = await response.json();
+      if (signal.aborted) return;
       setConcerts(data.concerts);
     } catch (err) {
+      if (signal.aborted) return;
       console.error('Error fetching concerts:', err);
       setError(err instanceof Error ? err.message : 'Failed to load concerts');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
 
@@ -563,7 +572,7 @@ export default function MapClient({ userId }: { userId: number }) {
                   {error}
                 </p>
                 <button
-                  onClick={fetchConcerts}
+                  onClick={askAgain}
                   className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
                 >
                   Retry
@@ -634,7 +643,7 @@ export default function MapClient({ userId }: { userId: number }) {
             sheetButtonRef={listButtonRef}
             isMinimized={isSidebarMinimized}
             onToggleMinimize={() => setIsSidebarMinimized(!isSidebarMinimized)}
-            onConcertsUpdate={fetchConcerts}
+            onConcertsUpdate={askAgain}
           />
         )}
       </div>

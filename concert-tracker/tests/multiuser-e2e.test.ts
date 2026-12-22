@@ -14,9 +14,8 @@
  *      activating/deactivating a country instantly change what a user sees, with
  *      ZERO writes to the (test-owned) Concert/Artist/ArtistConcert rows. Includes
  *      the empty-active-country fallback (no countries → artist-gated, all countries).
- *   3. USERCONCERT = PURE USER-STATE — marking interested upserts a UserConcert
- *      row; unfollowing the artist removes the concert from the relevant list but
- *      the interest row PERSISTS; re-following brings it back with interest intact.
+ *   3. MARKS — marking interested upserts a UserConcert row; the mark keeps the
+ *      concert on the list when the artist is unfollowed (#123), until it is taken off.
  *
  * Plus targeted helper-branch coverage flagged by adversarial review:
  *   4. non-primary co-performer relevance + primary-artist convenience field,
@@ -209,7 +208,7 @@ async function main() {
   );
 
   // ---- 3. USERCONCERT = PURE USER-STATE ----------------------------------
-  console.log('\n— 3. UserConcert is pure user-state, independent of relevance —');
+  console.log('\n— 3. A mark keeps its concert on the list —');
   const x1 = await prisma.concert.findUnique({ where: { eventUrl: URL.X1 } });
   await prisma.userConcert.upsert({
     where: { userId_concertId: { userId: u1.id, concertId: x1!.id } },
@@ -219,14 +218,18 @@ async function main() {
   const x1row = (await rel(u1.id)).concerts.find((c: any) => c.eventUrl === URL.X1);
   check(!!x1row && x1row.status === 'INTERESTED', 'marked interested → X1 shows status INTERESTED in the relevant list');
 
+  // The mark is the user's own word: it keeps the concert when they unfollow its act (#123).
   await unfollow(u1.id, A1.id);
-  check(!(await relevantUrls(u1.id)).has(URL.X1), 'after unfollowing A1, X1 leaves U1’s relevant list');
-  const persisted = await prisma.userConcert.findUnique({ where: { userId_concertId: { userId: u1.id, concertId: x1!.id } } });
-  check(!!persisted && persisted.status === 'INTERESTED', 'UserConcert interest row PERSISTS even though the concert is no longer relevant');
+  check((await relevantUrls(u1.id)).has(URL.X1), 'after unfollowing A1, the marked X1 stays on U1’s list');
+  const setMark = (status: 'NONE' | 'INTERESTED') =>
+    prisma.userConcert.update({ where: { userId_concertId: { userId: u1.id, concertId: x1!.id } }, data: { status } });
+  await setMark('NONE');
+  check(!(await relevantUrls(u1.id)).has(URL.X1), 'the mark taken off → X1 leaves too');
+  await setMark('INTERESTED');
 
   await follow(u1.id, A1.id);
   const x1again = (await rel(u1.id)).concerts.find((c: any) => c.eventUrl === URL.X1);
-  check(!!x1again && x1again.status === 'INTERESTED', 're-following A1 → X1 returns with interest still true');
+  check(!!x1again && x1again.status === 'INTERESTED', 're-following A1 → X1 is there with its mark');
 
   // ---- 4. NON-PRIMARY CO-PERFORMER RELEVANCE -----------------------------
   console.log('\n— 4. Relevance via a non-primary co-performer; primary-artist convenience field —');
