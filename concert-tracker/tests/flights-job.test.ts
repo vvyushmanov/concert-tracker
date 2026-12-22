@@ -217,7 +217,10 @@ async function main() {
   const long = (price: number, [out, back]: readonly [string, string]) => (): Reply => [200, { itineraries: [onSale('LIS', 'BER', price, out, back, 1500, 'FRA')] }];
   eq(await besides(113, ...D2, 'FRA', prices(110, 300, () => [500, {}])), [113, false], 'it stays when its day has a price and the search for its flights failed');
   eq(await besides(113, ...D2, 'FRA', prices(110, 95, long(95, D1))), [113, false], 'and when only another, cheaper day was looked at');
+  eq(await besides(113, ...D2, 'FRA', prices(113.4, 95, long(95, D1))), [113, false], 'and when its day still costs the same, to the cent');
   eq(await besides(113, ...D2, 'FRA', prices(180, 95, long(95, D1))), [219, true], 'but not when its day is dearer now');
+  await prisma.flightOffer.updateMany({ where: { concertId, kind: 'month' }, data: { price: 180 } });
+  eq((await show(['LIS']))?.flight?.price, 180, 'what others find later is compared with that day\'s price again');
   eq(await besides(113, ...D2, 'FRA', prices(110, 300, long(110, D2))), [219, true], 'nor when its day was looked at and has only a bad one');
   await besides(113, dayOf(SHOW, -2), dayOf(SHOW, 3), 'FRA');
   // A row from before the column: the concert's own days and the offer's are known.

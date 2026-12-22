@@ -41,6 +41,19 @@ export function tripsOf(stay: { nights: number; firstOut: string; lastOut: strin
   return trips;
 }
 
+/**
+ * The trips a live search covered, with what it knows of each: Infinity when nothing is on sale
+ * or its flights are known, else the lowest price on sale (its flights were not asked for).
+ */
+export type Searched = Map<string, number>;
+/** For the database: "2027-01-23 2027-01-25,2027-01-22 2027-01-25 110". */
+export const writeSearched = (s: Searched) => Array.from(s, ([days, price]) => (price === Infinity ? days : `${days} ${price}`)).join(',') || null;
+export const readSearched = (text: string | null): Searched =>
+  new Map((text ?? '').split(',').filter(Boolean).map((trip) => {
+    const [out, back, price] = trip.split(' ');
+    return [daysKey(out, back), price === undefined ? Infinity : Number(price)];
+  }));
+
 /** On the ground by early afternoon of the first day, and not leaving right after the last show. */
 const LANDS_BY = 'T15:00';
 const LEAVES_FROM = 'T05:00';

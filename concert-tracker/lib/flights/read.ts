@@ -5,7 +5,7 @@ import { distanceKm, NO_FLIGHT_KM, type Departure } from '@/lib/distance';
 import { airport } from './airports';
 import { OTHER_DAYS_EURO } from './offers';
 import { maxAge, tripKey, type Kind } from './rules';
-import { dayOf, daysKey, tripDays } from './tripDays';
+import { dayOf, daysKey, readSearched, tripDays, type Searched } from './tripDays';
 import { offerCost, type Flight, type FlightInfo } from './view';
 
 interface ConcertPlace {
@@ -24,9 +24,9 @@ const DAY = 86_400;
 /**
  * The best flight per concert from any of the user's airports: price and time
  * decide, and an offer for other days counts as dearer. A live search has the
- * last word on the days it asked for: what others found from that airport counts
- * only if it suits the concert on other days (#117). Concerts with nothing to say
- * are not in the map.
+ * last word on the days it covered: what others found from that airport counts only
+ * if it suits the concert, on days the search left out or knows no higher price for
+ * (#117). Concerts with nothing to say are not in the map.
  */
 export async function flightsFor(departures: Departure[], concerts: ConcertPlace[], now = Math.floor(Date.now() / 1000)): Promise<Map<number, FlightInfo>> {
   const result = new Map<number, FlightInfo>();
@@ -43,8 +43,8 @@ export async function flightsFor(departures: Departure[], concerts: ConcertPlace
   });
 
   const best = new Map<number, { flight: Flight; cost: number }>();
-  /** The days our own searches from an airport covered, when they found a flight. */
-  const searched = new Map<string, string[]>();
+  /** What our own search from an airport covered, when it found a flight. */
+  const searched = new Map<string, Searched>();
   /** When our own search from an airport found none. */
   const none = new Map<string, number>();
   // Live rows first: they decide which of the month's offers still count.
@@ -63,8 +63,8 @@ export async function flightsFor(departures: Departure[], concerts: ConcertPlace
     const days = daysKey(dayOf(r.outDay), dayOf(r.backDay));
     if (r.kind === 'live') {
       const { out, back } = tripDays(c);
-      searched.set(key, [daysKey(out, back), days, ...(r.searched?.split(',') ?? [])]);
-    } else if (searched.has(key) && (!r.fits || searched.get(key)!.includes(days))) continue;
+      searched.set(key, readSearched(r.searched).set(daysKey(out, back), Infinity).set(days, Infinity));
+    } else if (searched.has(key) && (!r.fits || (searched.get(key)!.get(days) ?? 0) > r.price)) continue;
 
     const { latitude: lat, longitude: lon } = c.cityMapping;
     const flight: Flight = {
