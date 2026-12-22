@@ -3033,7 +3033,6 @@ Quick reference for all 15 issues:
 ## Additional Resources
 
 - **Architecture Documentation**: `/docs/CLAUDE.md`
-- **Last.fm Refactoring Plan**: `/docs/LASTFM_OPTIONAL_REFACTORING_PLAN.md`
 - **Last.fm Status**: `/docs/LASTFM_OPTIONAL_STATUS.md`
 - **Test Suite**: `concert-tracker/scripts/tests/run_phase7_tests.py`
 
