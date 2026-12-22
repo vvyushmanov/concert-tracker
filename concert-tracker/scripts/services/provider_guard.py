@@ -18,6 +18,7 @@ Retry-After longer than the provider-call code waits inline. A config error
 (bad key) stops the provider for this run only: fixing the key should work at once.
 """
 
+import math
 import time
 from typing import Optional
 
@@ -55,16 +56,26 @@ class ProviderGuard:
 
     # -- state -------------------------------------------------------------------
 
-    def blocked(self) -> bool:
+    def blocked(self, wait: bool = True) -> bool:
+        """May the next lookup not be made?
+
+        A pause that is about to end is waited out: a run with many lookups must
+        not give up over a few seconds. wait=False: say so at once.
+        """
         if self.config_error is not None:
             return True
-        if self.until is not None:
-            if self.until > time.time():
-                return True
-            self.until = None  # expired during the run
-        if time.time() - self._read_at >= REREAD_EVERY:
+        if self.until is None and time.time() - self._read_at >= REREAD_EVERY:
             self._load_cooldown()
-        return self.until is not None
+        if self.until is None:
+            return False
+        left = self.until - time.time()
+        if left > 0 and (left > MAX_INLINE_WAIT or not wait):
+            return True
+        if left > 0:
+            logger.info(f"{self.label}: waiting {left:.0f}s for its pause to end")
+            time.sleep(left)
+        self.until = None  # expired during the run
+        return False
 
     @property
     def had_problems(self) -> bool:
@@ -73,13 +84,20 @@ class ProviderGuard:
     def skip(self, n: int = 1) -> None:
         self.skipped += n
 
-    def record(self, result: LookupResult) -> None:
+    def record(self, result: LookupResult, wait: bool = True) -> None:
+        """Count a result.
+
+        wait=False is for a job with no next lookup: it doesn't sleep through a
+        short Retry-After, it stores it for the next process to keep.
+        """
         if result.outcome is Outcome.RETRYABLE:
             self.failures += 1
             self.consecutive += 1
             long_wait = result.retry_after is not None and result.retry_after > MAX_INLINE_WAIT
             if self.consecutive >= TRIP_AFTER or long_wait:
                 self._trip(result)
+            elif result.retry_after and not wait:
+                self._trip(result, at_least=0)
             elif result.retry_after:
                 # A short Retry-After on the last attempt holds for the next
                 # lookup too (another artist is still the same provider).
@@ -129,11 +147,11 @@ class ProviderGuard:
             logger.warning(f"{self.label} is in cooldown until {_fmt(self.until)} "
                            f"({row[1]}); its lookups wait for a later run")
 
-    def _trip(self, result: LookupResult) -> None:
+    def _trip(self, result: LookupResult, at_least: int = BASE_COOLDOWN) -> None:
         if self.until is not None:
             return
         now = int(time.time())
-        wait = min(MAX_COOLDOWN, max(BASE_COOLDOWN, int(result.retry_after or 0)))
+        wait = min(MAX_COOLDOWN, max(at_least, math.ceil(result.retry_after or 0)))
         self.until = now + wait
         reason = redact(f"{self.consecutive} failure(s) in a row, last: {result.detail}")[:255]
         logger.warning(f"{self.label}: {reason}; pausing it until {_fmt(self.until)}")

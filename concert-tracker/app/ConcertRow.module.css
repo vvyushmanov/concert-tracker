@@ -113,12 +113,35 @@
   display: inline;
 }
 
+/* With a home city (#38): the distance and the price share a line under the
+   place, or the price column when there is one. */
+.metaInline {
+  display: block;
+}
+
+/* A small phone has no room for both: the flight time decides. */
+@container (max-width: 339px) {
+  .metaInline .km {
+    display: none;
+  }
+}
+
 @container (min-width: 860px) {
   .price {
     display: block;
   }
-  .priceInline {
+  .priceInline,
+  .metaInline {
     display: none;
+  }
+  .withDistance {
+    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 8.5rem 8rem;
+  }
+}
+
+@container (min-width: 1200px) {
+  .withDistance {
+    grid-template-columns: 3.5rem 3rem minmax(0, 28rem) minmax(0, 1fr) 8.5rem 8rem;
   }
 }
 

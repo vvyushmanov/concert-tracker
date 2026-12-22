@@ -14,6 +14,8 @@ import {
   type RowConcert,
 } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
+import { formatFlight, formatKm } from '@/lib/distance';
+import { distanceColor, FlightTime } from './components/DistanceFromHome';
 import { StatusButtons } from './components/ConcertStatus';
 import styles from './ConcertRow.module.css';
 
@@ -24,6 +26,8 @@ export interface ConcertRowData extends RowConcert {
   venue: string;
   dateEnd: number;
   status: ConcertStatus;
+  distanceKm: number | null;
+  near: boolean;
   cityMapping: { originalCity: string };
   countryObj?: { name: string; code: string } | null;
 }
@@ -36,6 +40,10 @@ interface ConcertRowProps {
   underMonth: boolean;
   selected: boolean;
   past?: boolean;
+  /** The user has a home city: rows show how far the concert is (#38). */
+  showDistance?: boolean;
+  /** Mark the concerts closer to home; off when the list has only those. */
+  markNear?: boolean;
   onOpen: (id: number, opener: HTMLElement) => void;
   onSetStatus: (concert: ConcertRowData, next: ConcertStatus) => void;
 }
@@ -46,6 +54,8 @@ export default function ConcertRow({
   underMonth,
   selected,
   past = false,
+  showDistance = false,
+  markNear = true,
   onOpen,
   onSetStatus,
 }: ConcertRowProps) {
@@ -71,12 +81,25 @@ export default function ConcertRow({
     ? format(start, 'EEEE d MMMM yyyy')
     : `${format(start, 'EEEE d MMMM')} – ${format(end, 'EEEE d MMMM yyyy')}`;
   const shortDate = format(start, 'd MMM');
+  const km = showDistance ? concert.distanceKm : null;
+  const distance = !showDistance ? null : km === null ? (
+    <span>distance unknown</span>
+  ) : (
+    <span className={distanceColor(markNear && concert.near)}>
+      {/* On a small phone the flight time stays and the km go. */}
+      <span className={formatFlight(km) ? styles.km : ''}>
+        {formatKm(km)}
+        {formatFlight(km) && ' · '}
+      </span>
+      <FlightTime km={km} />
+    </span>
+  );
   // Under a month header (h3) the row title is an h4; otherwise an h3.
   const Title = underMonth ? 'h4' : 'h3';
 
   return (
     <article
-      className={`${styles.row} border-b border-gray-200 dark:border-gray-700 ${
+      className={`${styles.row} ${showDistance ? styles.withDistance : ''} border-b border-gray-200 dark:border-gray-700 ${
         selected ? 'bg-blue-50 dark:bg-blue-950' : 'hover:bg-white dark:hover:bg-gray-800'
       }`}
     >
@@ -149,18 +172,26 @@ export default function ConcertRow({
               {countryCode}
             </abbr>
           )}
-          {price && (
+          {price && !showDistance && (
             <span className={`${styles.priceInline} flex-none text-gray-600 dark:text-gray-400`}>
               · <span className="sr-only">from </span>{formatPrice(price)}
             </span>
           )}
         </p>
         <p className={`${styles.venue} text-gray-600 dark:text-gray-400 truncate`}>{concert.venue}</p>
+        {showDistance && (
+          <p className={`${styles.metaInline} text-[13px] text-gray-600 dark:text-gray-400 whitespace-nowrap`}>
+            {distance}
+            {price && ' · '}
+            {price && <><span className="sr-only">from </span>{formatPrice(price)}</>}
+          </p>
+        )}
       </div>
 
-      <p className={`${styles.price} text-sm text-gray-600 dark:text-gray-400`}>
-        {price && <>from {formatPrice(price)}</>}
-      </p>
+      <div className={`${styles.price} text-sm text-gray-600 dark:text-gray-400`}>
+        {distance && <p>{distance}</p>}
+        {price && <p>from {formatPrice(price)}</p>}
+      </div>
 
       <StatusButtons
         variant="row"

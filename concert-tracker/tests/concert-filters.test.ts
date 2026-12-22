@@ -13,6 +13,7 @@ import {
   hasWeekendDay,
   matchesFilters,
   parseFilters,
+  withoutHome,
   type ConcertFilters,
   type FilterableConcert,
 } from '@/lib/concertFilters';
@@ -44,8 +45,8 @@ const MON = day(15), TUE = day(16), WED = day(17), THU = day(18), FRI = day(19),
 console.log('\nparseFilters');
 eq(parse(''), DEFAULT_FILTERS, 'empty params give the defaults');
 eq(
-  parse('q=Paris&when=90&cc=fr,de&wknd=1&saved=1&past=1&sort=recent'),
-  { q: 'Paris', when: 90, cc: ['fr', 'de'], wknd: true, saved: true, past: true, sort: 'recent' },
+  parse('q=Paris&when=90&cc=fr,de&wknd=1&saved=1&near=1&past=1&sort=recent'),
+  { q: 'Paris', when: 90, cc: ['fr', 'de'], wknd: true, saved: true, near: true, past: true, sort: 'recent' },
   'every key is parsed'
 );
 eq(parse('when=45').when, 0, 'when outside the options falls back to 0');
@@ -59,7 +60,7 @@ eq(parse('q=  Düs ').q, '  Düs ', 'q is kept as typed');
 // ── filtersToParams ──────────────────────────────────────────────────────────
 console.log('\nfiltersToParams');
 eq(filtersToParams(DEFAULT_FILTERS).toString(), '', 'defaults leave nothing in the URL');
-const full: ConcertFilters = { q: 'Düsseldorf', when: 180, cc: ['fr', 'de'], wknd: true, saved: true, past: true, sort: 'playcount' };
+const full: ConcertFilters = { q: 'Düsseldorf', when: 180, cc: ['fr', 'de'], wknd: true, saved: true, near: true, past: true, sort: 'distance' };
 eq(parseFilters(filtersToParams(full)), full, 'a fully set filter round-trips');
 {
   const p = filtersToParams(F({ q: 'new' }), 'concert=12&q=old');
@@ -74,7 +75,9 @@ eq(filtersToParams(F({ q: ' a ' })).get('q'), ' a ', 'a real q is written as typ
 console.log('\nactiveFilterCount');
 eq(activeFilterCount(DEFAULT_FILTERS), 0, 'none for the defaults');
 eq(activeFilterCount(F({ q: 'x', sort: 'recent', past: true })), 0, 'search, sort and past do not count');
-eq(activeFilterCount(full), 5, 'when + 2 countries + wknd + saved = 5');
+eq(activeFilterCount(full), 6, 'when + 2 countries + wknd + saved + near = 6');
+eq(withoutHome(full), { ...full, near: false, sort: 'date' }, 'no home city: near and the distance sort do nothing');
+eq(withoutHome(F({ sort: 'recent' })).sort, 'recent', 'no home city: other sorts stay');
 
 // ── hasWeekendDay ────────────────────────────────────────────────────────────
 console.log('\nhasWeekendDay');
@@ -130,6 +133,8 @@ check(matchesFilters(mk({ dateStart: SAT, dateEnd: SAT }), F({ wknd: true }), TO
 check(!matchesFilters(mk(), F({ saved: true }), TODAY), 'saved rejects a concert without a mark');
 check(matchesFilters(mk({ status: 'INTERESTED' }), F({ saved: true }), TODAY), 'saved passes an interested one');
 check(matchesFilters(mk({ status: 'GOING' }), F({ saved: true }), TODAY), 'saved passes a going one');
+check(!matchesFilters(mk(), F({ near: true }), TODAY), 'near rejects a concert with an unknown distance');
+check(matchesFilters(mk({ near: true }), F({ near: true }), TODAY), 'near passes one within the threshold');
 
 {
   const c = mk({ dateStart: TODAY + 40 * DAY_SECONDS, dateEnd: TODAY + 40 * DAY_SECONDS, countryObj: { name: 'Germany', code: 'DE' } });
