@@ -140,6 +140,7 @@ class Concert(TimestampMixin, Base):
     organizer = Column(String, nullable=True)
     organizerUrl = Column(String, nullable=True)
     ticketLinks = Column(Text, nullable=False, default='[]')  # JSON array stored as text
+    delistedAt = Column(Integer, nullable=True)  # Gone from the source since (#92); set by the web app
 
     # Relationships
     city_mapping = relationship('CityMapping', back_populates='concerts')
@@ -164,6 +165,7 @@ class ConcertSource(Base):
     concertId = Column(Integer, ForeignKey('Concert.id', ondelete='CASCADE'), nullable=False, index=True)
     eventUrl = Column(String(500), nullable=False)
     lastSeenAt = Column(Integer, nullable=False)
+    listedAt = Column(Integer, nullable=True)  # last on a crawled page, written or not (#92)
 
     concert = relationship('Concert', back_populates='sources')
 

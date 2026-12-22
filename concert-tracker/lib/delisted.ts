@@ -1,0 +1,136 @@
+/**
+ * Concerts that vanished from the source (#92): probably cancelled or moved.
+ *
+ * The verdict is worked out from two facts each time, never counted up: when a
+ * concert's listings were last on a crawled page (ConcertSource), and how far each
+ * crawl since then looked (IngestBatch, lib/crawlCoverage.ts). So running it twice,
+ * or in the middle of a crawl, changes nothing.
+ */
+import { prisma } from '@/lib/prisma';
+import { serverToday } from '@/lib/concertDates';
+import { coverageOf, isMissing, parsePageBatchId, type Coverage } from '@/lib/crawlCoverage';
+
+const DAY = 24 * 3600;
+/** How far back crawls count. The worker deletes finished batches after as long. */
+const LOOK_BACK_SECONDS = 30 * DAY;
+/** More newly gone at once than this, and than a tenth of the country, is a broken page or parser. */
+const MAX_NEW_AT_ONCE = 10;
+/** ...but not for this long: what stays away longer is gone. */
+const HOLD_SECONDS = 14 * DAY;
+
+export interface DelistedReport {
+  country: string;
+  upcoming: number;
+  /** The newest crawl looked at concerts before this (unix seconds; Infinity: all of them). */
+  until: number;
+  /** The concerts marked now, and those that lost their mark. */
+  gone: string[];
+  back: string[];
+  /** Not found, but the same show is there under another number: `<concert> → <id>`. */
+  relisted: string[];
+  /** Too many at once: these were not marked. */
+  held: number;
+}
+
+const isoDay = (unix: number) => new Date(unix * 1000).toISOString().slice(0, 10);
+
+/** Every crawl of the look-back period, by country code. */
+async function crawlsByCountry(now: number): Promise<Map<string, Coverage[]>> {
+  // DONE and PARTIAL: every listing on that page has its listedAt
+  const batches = await prisma.ingestBatch.findMany({
+    where: { status: { in: ['DONE', 'PARTIAL'] }, listings: { gt: 0 }, createdAt: { gte: now - LOOK_BACK_SECONDS } },
+    select: { batchId: true, createdAt: true, listings: true, firstDay: true },
+  });
+  const pages = batches.flatMap((b) => {
+    const id = parsePageBatchId(b.batchId);
+    return id ? [{ ...id, seenAt: b.createdAt, listings: b.listings ?? 0, firstDay: b.firstDay }] : [];
+  });
+  const byCountry = new Map<string, Coverage[]>();
+  for (const c of coverageOf(pages)) byCountry.set(c.country, [...(byCountry.get(c.country) ?? []), c]);
+  return byCountry;
+}
+
+async function upcomingConcerts(code: string, now: number) {
+  const rows = await prisma.concert.findMany({
+    where: { countryObj: { code }, dateStart: { gte: serverToday(now) }, sources: { some: {} } },
+    select: {
+      id: true, eventName: true, dateStart: true, delistedAt: true, performers: true,
+      cityMapping: { select: { cityNormalizedId: true } },
+      sources: { select: { lastSeenAt: true, listedAt: true } },
+    },
+  });
+  return rows.map(({ sources, performers, cityMapping, ...c }) => ({
+    ...c,
+    lastSeenAt: Math.max(...sources.map((s) => Math.max(s.lastSeenAt, s.listedAt ?? 0))),
+    place: `${c.dateStart} ${cityMapping.cityNormalizedId}`,
+    performers: new Set((JSON.parse(performers) as string[]).map((p) => p.trim().toLowerCase())),
+  }));
+}
+
+/** Mark upcoming concerts the last crawls didn't find; clear those that are listed again. */
+export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)): Promise<DelistedReport[]> {
+  const reports: DelistedReport[] = [];
+  for (const [country, crawls] of [...await crawlsByCountry(now)].sort(([a], [b]) => a.localeCompare(b))) {
+    const concerts = await upcomingConcerts(country, now);
+    type Upcoming = (typeof concerts)[number];
+    const byPlace = new Map<string, Upcoming[]>();
+    for (const c of concerts) byPlace.set(c.place, [...(byPlace.get(c.place) ?? []), c]);
+    // The source posts a show again under a new number, and ingest recognises that only
+    // when nothing else changed (#89). Same day, city and an artist in common: it is on.
+    const newerListing = (c: Upcoming) => byPlace.get(c.place)?.find((o) =>
+      o.id !== c.id && o.lastSeenAt > c.lastSeenAt && o.delistedAt === null && !isMissing(crawls, o)
+      && [...o.performers].some((p) => c.performers.has(p)));
+    const label = (c: Upcoming) => `${c.id} '${c.eventName}' (${isoDay(c.dateStart)})`;
+
+    let gone: Upcoming[] = [];
+    const back: Upcoming[] = [];
+    const relisted: string[] = [];
+    for (const c of concerts) {
+      if (c.delistedAt !== null) {
+        if (c.lastSeenAt > c.delistedAt || newerListing(c)) back.push(c);
+      } else if (isMissing(crawls, c)) {
+        const other = newerListing(c);
+        if (other) relisted.push(`${label(c)} → ${other.id}`);
+        else gone.push(c);
+      }
+    }
+    const recent = gone.filter((c) => c.lastSeenAt > now - HOLD_SECONDS);
+    const held = recent.length > Math.max(MAX_NEW_AT_ONCE, concerts.length / 10) ? recent.length : 0;
+    if (held) gone = gone.filter((c) => !recent.includes(c));
+
+    const mark = (list: Upcoming[], delistedAt: number | null) => list.length > 0
+      && prisma.concert.updateMany({ where: { id: { in: list.map((c) => c.id) } }, data: { delistedAt } });
+    await mark(gone, now);
+    await mark(back, null);
+    reports.push({
+      country, upcoming: concerts.length, held, relisted, gone: gone.map(label), back: back.map(label),
+      until: crawls.reduce((a, b) => (b.startedAt > a.startedAt ? b : a)).until,
+    });
+  }
+  return reports;
+}
+
+/** updateDelisted() with its result in the log. Never throws: it must not stop the queue. */
+export async function checkDelisted(): Promise<void> {
+  try {
+    const reports = await updateDelisted();
+    if (reports.length === 0) return; // no crawled page yet
+    for (const r of reports) {
+      for (const c of r.gone) console.log(`[delisted] no longer on the source: concert ${c}`);
+      for (const c of r.back) console.log(`[delisted] on the source again: concert ${c}`);
+      if (r.held) {
+        console.error(`[delisted] ${r.country}: ${r.held} of ${r.upcoming} upcoming concerts vanished at once; `
+          + 'not marked. Is the page parser broken?');
+      }
+    }
+    const count = (f: (r: DelistedReport) => number) => reports.reduce((n, r) => n + f(r), 0);
+    const relisted = reports.flatMap((r) => r.relisted);
+    const partly = reports.filter((r) => r.until !== Infinity).map((r) => `${r.country} (before ${isoDay(r.until)})`);
+    console.log(`[delisted] ${count((r) => r.upcoming)} upcoming concerts in ${reports.length} countries: `
+      + `${count((r) => r.gone.length)} newly gone, ${count((r) => r.back.length)} back`
+      + (relisted.length ? `; listed under another number: ${relisted.join(', ')}` : '')
+      + (partly.length ? `; not crawled to the end: ${partly.join(', ')}` : ''));
+  } catch (e) {
+    console.error('[delisted] check failed:', e);
+  }
+}
