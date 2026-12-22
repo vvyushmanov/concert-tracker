@@ -158,8 +158,8 @@ print('Going on where it stopped')
 part = path('part.jsonl')
 code, _ = run(part, '--limit', '3')
 check(code == 0 and len(report(part)) == 3, '--limit 3: three lines')
-with open(part, 'a') as f:
-    f.write('{"id": 12, "name": "half')
+with open(part, 'ab') as f:
+    f.write('{"id": 12, "name": "half an ü'.encode()[:-1])  # cut inside the character
 code, _ = run(part)
 check(code == 0 and verdicts(part) == EXPECTED and len(report(part)) == len(EXPECTED),
       'a half-written last line is dropped, the rest checked once')
@@ -218,7 +218,8 @@ check(code == 0 and not http.calls, 'asks MusicBrainz nothing')
 check(now['Same'] == (uuid(1), 'musicbrainz', 'https://img/Same.jpg', 'coverart', 5), 'confirmed: only the source is set')
 check(now['Wrong'] == (uuid(30), 'musicbrainz', None, None, None), f'replaced: new MBID, no image, no stamp (got {now["Wrong"]})')
 check(now['Gone'][:3] == (uuid(50), 'musicbrainz', None), 'a deleted MBID: replaced too')
-check(now['Moved'] == (uuid(40), 'musicbrainz', 'https://img/Moved.jpg', 'coverart', 5), 'merged: new MBID, the image stays')
+check(now['Moved'] == (uuid(40), 'musicbrainz', 'https://img/Moved.jpg', 'coverart', None),
+      'merged: new MBID, the image stays, the stamp of the old MBID goes')
 check(all(now[k] == before[k] for k in ('Twin', 'Many', 'Nobody', 'New')), 'namesake, ambiguous, no match: untouched')
 code, _ = run(full, '--apply')
 check(code == 0 and rows() == now, 'applied twice: no change')
@@ -227,16 +228,23 @@ full = fresh_report('changed.jsonl')
 session.execute(text('UPDATE Artist SET mbid = :m WHERE name = :n'), {'m': uuid(31), 'n': PREFIX + 'Wrong'})
 session.execute(text("UPDATE Artist SET mbidSource = 'musicbrainz' WHERE name = :n"), {'n': PREFIX + 'Gone'})
 session.commit()
-with open(full, encoding='utf-8') as f:
-    kept = [line for line in f if PREFIX + 'Moved' not in line]
-with open(full, 'w', encoding='utf-8') as f:
-    f.writelines(kept)
 run(full, '--apply')
 now = rows()
 check(now['Wrong'][0] == uuid(31) and now['Wrong'][2], 'the MBID changed since the check: left alone')
 check(now['Gone'][0] == uuid(5), 'the source changed since the check: left alone')
-check(now['Moved'][0] == uuid(4), 'a line deleted from the report is not applied')
-check(now['Same'][1] == 'musicbrainz', 'the other lines are')
+check(now['Same'][1] == 'musicbrainz', 'the other lines are applied')
+
+print('A vetoed replacement')
+full = fresh_report('veto.jsonl')
+with open(full, encoding='utf-8') as f:
+    lines = [line.replace('"verdict": "replace"', '"verdict": "keep"') if PREFIX + 'Wrong' in line else line for line in f]
+with open(full, 'w', encoding='utf-8') as f:
+    f.writelines(lines)
+code, http = run(full)
+check(code == 0 and not http.calls and verdicts(full)['Wrong'] == 'keep', 'is not checked again')
+run(full, '--apply')
+now = rows()
+check(now['Wrong'][:3] == (uuid(3), None, 'https://img/Wrong.jpg') and now['Gone'][0] == uuid(50), 'is not applied, the others are')
 check(run(path('missing.jsonl'), '--apply')[0] == 1, 'no report: exit 1')
 with open(path('bad.jsonl'), 'w') as f:
     f.write('{"id": 1, "name": "x", "mbid": "nope", "verdict": "replace"}\n{}\n')

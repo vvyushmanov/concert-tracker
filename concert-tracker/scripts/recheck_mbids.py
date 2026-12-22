@@ -16,7 +16,8 @@ Interrupted, or stopped by a MusicBrainz outage, it goes on where it was when ru
 again with the same file. MusicBrainz allows one request a second: a full pass over
 6000 artists takes hours, but the artists whose stored MBID carries another name
 come first, and only those can become replacements. Read the replacements; to
-veto one, delete its line. Then:
+veto one, change its verdict in the file from "replace" to "keep" (a deleted line
+would only be checked again). Then:
 
     python recheck_mbids.py --report mbid-recheck.jsonl --apply
 
@@ -26,13 +27,14 @@ It does what the file says and asks MusicBrainz nothing. A row that changed sinc
 Verdicts (`verdict` in the file):
     confirmed   the same MBID                           -> mbidSource = 'musicbrainz'
     merged      the same artist, MusicBrainz merged its
-                MBID into another                       -> the new MBID; image kept
+                MBID into another                       -> the new MBID; image kept, stamp cleared
     replace     another artist has this name, and the
                 stored one does not                     -> the new MBID; image and stamp cleared
     namesake    another artist of this name scored
                 higher, but the stored one has it too   -> kept
     ambiguous   several artists have this name          -> kept
     no_match    MusicBrainz finds nobody of this name   -> kept
+    keep        a replacement you vetoed                -> kept
 
 The next metadata run fetches the images of replaced artists.
 
@@ -64,7 +66,8 @@ logger = get_logger(__name__)
 
 CONFIRMED, MERGED, REPLACE = 'confirmed', 'merged', 'replace'
 NAMESAKE, AMBIGUOUS, NO_MATCH = 'namesake', 'ambiguous', 'no_match'
-VERDICTS = (CONFIRMED, MERGED, REPLACE, NAMESAKE, AMBIGUOUS, NO_MATCH)
+KEEP = 'keep'  # written by hand over a "replace"
+VERDICTS = (CONFIRMED, MERGED, REPLACE, NAMESAKE, AMBIGUOUS, NO_MATCH, KEEP)
 
 # Rows this job may touch: an MBID that no current-rules MusicBrainz match stands behind.
 UNCHECKED = or_(Artist.mbidSource.is_(None), Artist.mbidSource == SOURCE_LASTFM)
@@ -78,13 +81,13 @@ def read_report(path: str) -> List[Dict]:
     if not os.path.exists(path):
         return []
     rows: Dict[int, Dict] = {}
-    with open(path, encoding='utf-8') as f:
-        lines = f.read().split('\n')
+    with open(path, 'rb') as f:  # bytes: a torn line may end inside a character
+        lines = f.read().split(b'\n')
     for n, line in enumerate(lines, 1):
         if not line.strip():
             continue
         try:
-            row = json.loads(line)
+            row = json.loads(line.decode('utf-8'))
             if row['verdict'] not in VERDICTS or not isinstance(row['id'], int):
                 raise ValueError('not a line of this report')
             if not row['name'] or not clean_mbid(row['mbid']):
@@ -290,9 +293,11 @@ def apply_report(session: Session, rows: List[Dict]) -> Counter:
             continue
         values = {'mbidSource': SOURCE_MUSICBRAINZ}
         if verdict != CONFIRMED:
-            values.update(mbid=clean_mbid(row['new_mbid']), mbidCheckedAt=None, updatedAt=int(time.time()))
+            # The stamp says that nobody had an image for the old MBID.
+            values.update(mbid=clean_mbid(row['new_mbid']), mbidCheckedAt=None, imageCheckedAt=None,
+                          updatedAt=int(time.time()))
         if verdict == REPLACE:
-            values.update(imageUrl=None, imageSource=None, imageCheckedAt=None)
+            values.update(imageUrl=None, imageSource=None)
         changed = session.execute(
             update(Artist)
             .where(Artist.id == row['id'], Artist.name == row['name'], Artist.mbid == row['mbid'], UNCHECKED)
