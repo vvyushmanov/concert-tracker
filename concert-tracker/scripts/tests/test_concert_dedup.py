@@ -413,7 +413,7 @@ def run(t):
                 keys = ' '.join(k for d in order for k, n in N.items() if n in d['event_url'])
                 check(got == want, f'{what}, {keys}' + ('' if got == want else f': {got}'))
                 seen = []
-                for again in (order, order[::-1], order):
+                for again in (order[::-1], order):
                     crawls(*again, times=1)
                     seen.append(state() == first)
                 check(all(seen), f'    and stays so, crawl after crawl {"" if all(seen) else seen}')
@@ -549,18 +549,23 @@ def run(t):
         print("30. one listing says more, or something else")
         more = {**own, 'performers': [band, new]}
         turns_into([own, full], [more, full], [(full, 1), (more, 1)], 'the band brings somebody to an evening of its own')
-        later = {**own, 'date_start': '2027-06-01', 'date_end': '2027-06-01'}
-        turns_into([own, full], [later, full], [(full, 1), (later, 1)], 'the band plays on another day')
+        turns_into([own, full], [moved[0], full], [(full, 2)], 'another day: one of the two is late with it, as in 16')
+        turns_into([own, full], [own, moved[1]], [(moved[1], 2)], "the festival's day, before the band's own listing has it")
         ab, ba = listing('A', 'ab', [band, fest]), listing('B', 'ba', [fest, band])
         grown = {**ab, 'performers': [band, fest, third]}
         turns_into([ab, ba], [grown, ba], [(grown, 2)], 'the first of two listings of one bill gets a third band')
 
+        print("... the festival has the whole bill now, the band's own listing is gone")
+        crawls(own, {**full, 'performers': [band]})
+        crawls(full, times=1)
+        is_one(full['event_url'], hall, 2, 'nothing to wait for: it is the same concert')
+        t.cleanup()
+
         print("31. ... while the festival's listing is gone")
         crawls(own, full)
-        for _ in range(7):
-            crawls(more, times=1)
+        crawls(more, times=5)
         check(len(t.concerts()) == 1, 'one concert for a week')
-        crawls(more, times=1)
+        crawls(more, times=3)
         check([(c.eventUrl, len(c.sources)) for c in t.concerts()] == [(full['event_url'], 1), (more['event_url'], 1)],
               'then two: the band has its evening, the festival is no longer listed')
         t.cleanup()

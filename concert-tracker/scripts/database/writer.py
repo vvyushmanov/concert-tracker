@@ -36,9 +36,9 @@ _SOURCE_HOST = 'concerts-metal.com'
 _SOURCE_PATH_RE = re.compile(r'-(\d+)\.html$')
 # A listing stops being the primary one when the source hasn't shown it for this long.
 PRIMARY_STALE_SECONDS = 7 * 86400
-# Seen closer together than this, two listings may be of one crawl: those of one day and city
-# are on one page, or on the next.
-ONE_CRAWL_SECONDS = 3 * 3600
+# Seen closer together than this, two listings may be of one crawl: an interrupted one goes on
+# for up to 6 hours (agent/crawlCheckpoint.js).
+ONE_CRAWL_SECONDS = 6 * 3600
 
 
 def source_id_from_url(url: Optional[str]) -> Optional[str]:
@@ -552,7 +552,7 @@ class ConcertDatabaseWriter:
         # a. by the listing number
         source = self.session.get(ConcertSource, sid) if sid else None
         if source is not None and source.lastSeenAt <= now and self._left_the_bill(source, listing):
-            if self._may_agree_yet(source, now):
+            if self._find_show(listing) is not source.concert and self._may_agree_yet(source, now):
                 # lastSeenAt stays: since then it says something else
                 self.last_owns_content = False
                 logger.info(f"Second listing {sid} is no longer a part of concert {source.concert.id} "
@@ -630,24 +630,22 @@ class ConcertDatabaseWriter:
         """Is this a second listing that isn't a part of the concert's bill (any more)? (#135)
 
         A band's own evening is a listing of the festival's concert only while the festival
-        names everybody it names, on that day: else their followers would find neither. The
-        other way round, a festival that named only that band at first may name everybody now:
-        looked up again, it takes over. Under one headliner both stay one show (#89).
+        names everybody it names: else their followers would find neither. The other way
+        round, a festival that named only that band at first may name everybody now: looked
+        up again, it takes over. Under one headliner both stay one show, and another day or
+        venue is no reason either: one of the two may only be late with it (#89).
         """
         if self._primary_source(source.concert) in (None, source):
             return False
-        stored = self._show_of(source.concert)
-        if not (listing.lineup and stored.lineup) or listing.lineup[0] == stored.lineup[0]:
-            return False
-        return ((listing.start, listing.city_id) != (stored.start, stored.city_id)
-                or not set(listing.lineup) <= set(stored.lineup))
+        bill = lineup_of(source.concert.performers)
+        return bool(listing.lineup and bill) and listing.lineup[0] != bill[0] and not set(listing.lineup) <= set(bill)
 
     def _may_agree_yet(self, source: ConcertSource, now: int) -> bool:
         """Has the concert's own listing not been seen since this one said something else?
 
-        A name or a day changes on both, and the crawl may reach this one first: two concerts
-        then, which nobody merges. So until the next crawl the concert stays as it is, or for
-        as long as it takes the other listing to count as gone.
+        A name changes on both, and the crawl may reach this one first: two concerts then,
+        which nobody merges. So until the next crawl the concert stays as it is, or for as
+        long as it takes the other listing to count as gone.
         """
         return (self._primary_source(source.concert).lastSeenAt <= source.lastSeenAt + ONE_CRAWL_SECONDS
                 and now - source.lastSeenAt <= PRIMARY_STALE_SECONDS)
