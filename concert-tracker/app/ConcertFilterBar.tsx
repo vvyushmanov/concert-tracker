@@ -78,6 +78,8 @@ interface ConcertFilterBarProps {
   tours: { shown: number; total: number } | null;
   /** The user has marked an artist as a favorite. */
   hasFavorites: boolean;
+  /** Past concerts can be shown below the others. */
+  canShowPast: boolean;
   /** The user's home city; null hides what needs a distance. */
   homeCity: string | null;
   lensContext: LensContext;
@@ -89,7 +91,7 @@ interface ConcertFilterBarProps {
   notice?: string | null;
 }
 
-export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, tours, hasFavorites, homeCity, lensContext, lensAction, lensDetail, notice }: ConcertFilterBarProps) {
+export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, tours, hasFavorites, canShowPast, homeCity, lensContext, lensAction, lensDetail, notice }: ConcertFilterBarProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
@@ -183,9 +185,11 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
             <button type="button" aria-pressed={filters.wknd} onClick={() => onChange({ wknd: !filters.wknd })} className={chip(filters.wknd)}>
               Fri–Sun only
             </button>
-            <button type="button" aria-pressed={filters.past} onClick={() => onChange({ past: !filters.past })} className={chip(filters.past)}>
-              Past concerts
-            </button>
+            {canShowPast && (
+              <button type="button" aria-pressed={filters.past} onClick={() => onChange({ past: !filters.past })} className={chip(filters.past)}>
+                Past concerts
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">

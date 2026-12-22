@@ -26,6 +26,7 @@ import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { workerEnabled } from '@/lib/ingestSwitch';
 import { checkDelisted } from '@/lib/delisted';
+import { announceNewConcerts } from '@/lib/newsDigest';
 import { planBatchUpdate } from './outcome';
 import { createLineForwarder, forwardJob, jobTag, logJobExit, EXIT_PARTIAL } from '@/lib/jobLog';
 
@@ -282,11 +283,17 @@ function scheduleAfterDrain(): void {
 
 const SANITY_FINDINGS = 5; // data_sanity_report.py exit code: some records look wrong
 
-/** Report records that look wrong (data_sanity_report.py) once per crawl, SANITY_QUIET_MS after its last batch. */
-function scheduleSanityReport(): void {
+/**
+ * Once per crawl, SANITY_QUIET_MS after its last batch: tell the users what it brought for them, and
+ * report records that look wrong (data_sanity_report.py). A crawl that pauses for longer counts as two.
+ * `restarted`: no batch came yet, but the one before the restart may not have been announced.
+ */
+function scheduleCrawlEnd(restarted = false): void {
   if (state.sanityTimer) clearTimeout(state.sanityTimer);
   state.sanityTimer = setTimeout(() => {
     state.sanityTimer = null;
+    void announceNewConcerts();
+    if (restarted) return;
     spawnStreamed('data_sanity_report.py', 'data-sanity', undefined, { [SANITY_FINDINGS]: 'some records look wrong, listed above' });
   }, SANITY_QUIET_MS);
   state.sanityTimer.unref?.();
@@ -305,7 +312,7 @@ export async function drainLoop(): Promise<void> {
       const batch = await claimNext(deferred);
       if (!batch) break;
       await processBatch(batch, deferred);
-      scheduleSanityReport(); // each batch puts it off again, however long the pass
+      scheduleCrawlEnd(); // each batch puts it off again, however long the pass
       processed += 1;
     }
     if (processed > 0) {
@@ -337,6 +344,7 @@ export function startWorker(): void {
   if (state.interval) return; // already armed (survives HMR)
   state.interval = setInterval(() => kickWorker(), SAFETY_INTERVAL_MS);
   if (typeof state.interval.unref === 'function') state.interval.unref();
+  scheduleCrawlEnd(true);
   kickWorker();
   console.log('[ingest-worker] started (safety interval armed)');
 }

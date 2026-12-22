@@ -5,6 +5,7 @@ import ConcertDrawer, { type TourDate } from './components/ConcertDrawer';
 import ConcertFilterBar from './ConcertFilterBar';
 import ConcertLenses from './ConcertLenses';
 import ConcertRow from './ConcertRow';
+import DigestBanner from './DigestBanner';
 import TourCard from './TourCard';
 import rowStyles from './ConcertRow.module.css';
 import { useConcertUrl } from './useConcertUrl';
@@ -14,6 +15,7 @@ import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import type { News } from '@/lib/news';
+import type { Digest } from '@/lib/newsDigest';
 import type { FlightBrief } from '@/lib/flights/view';
 import { onSaved, withSavedMarks, type ConcertUserState } from '@/lib/savedMarks';
 import { saveConcertStatus } from '@/lib/saveStatus';
@@ -100,6 +102,8 @@ type ConcertGridProps = {
   /** By lower-case code. */
   countryNames: Record<string, string>;
   visit: Visit;
+  /** Only the concerts of this notification (#9); null: all of them. */
+  digest: Digest | null;
 };
 
 const PAST_PAGE_SIZE = 50;
@@ -110,7 +114,7 @@ const SORT_NOTES: Record<Exclude<ListSort, 'date'>, (city: string) => string> = 
   distance: (city) => `Closest to ${city} first`,
 };
 
-export default function ConcertGrid({ initialConcerts, serverToday, homeCity, hasFavorites, nearHours, countryNames, visit }: ConcertGridProps) {
+export default function ConcertGrid({ initialConcerts, serverToday, homeCity, hasFavorites, nearHours, countryNames, visit, digest }: ConcertGridProps) {
   const [concerts, setConcerts] = useState<Concert[]>(() => withSavedMarks(initialConcerts));
   /** "6 concerts marked as seen", for a few seconds. */
   const [notice, setNotice] = useState<string | null>(null);
@@ -119,10 +123,14 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
     const timer = setTimeout(() => setNotice(null), 8000);
     return () => clearTimeout(timer);
   }, [notice]);
-  const { allSeen, since, markAllSeen, error: seenError } = useNews(visit);
+  const { allSeen, since, markAllSeen, error: seenError } = useNews(visit, digest === null);
   // Filters and the open concert live in the URL (app/useConcertUrl.ts).
   const { filters: urlFilters, concertId: selectedConcertId, setFilters, openConcert: openInUrl, closeConcert } = useConcertUrl();
-  const filters = useMemo(() => (homeCity ? urlFilters : withoutHome(urlFilters)), [urlFilters, homeCity]);
+  const filters = useMemo(() => {
+    const own = homeCity ? urlFilters : withoutHome(urlFilters);
+    // A notification is about these concerts and no others: no lens over them, no past ones.
+    return digest ? { ...own, lens: null, past: false } : own;
+  }, [urlFilters, homeCity, digest]);
   const { q: searchQuery, past: showPastEvents } = filters;
   const sortBy = sortOf(filters);
   const today = useViewerToday(serverToday);
@@ -182,12 +190,19 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
     if (showPastEvents && pastLoadedFor.current !== today) loadPast(0);
   }, [showPastEvents, today, loadPast]);
 
-  const allUpcoming = useMemo(
+  const everyUpcoming = useMemo(
     () => concerts.filter((c) => isUpcoming(c, today)).map((c) => (allSeen && c.news ? { ...c, news: null } : c)),
     [concerts, today, allSeen]
   );
+  /** What this page is about: all of them, or those of a notification. */
+  const allUpcoming = useMemo(() => {
+    if (!digest) return everyUpcoming;
+    const announced = new Set(digest.concertIds);
+    return everyUpcoming.filter((c) => announced.has(c.id));
+  }, [everyUpcoming, digest]);
   // Markers point out a few rows among many: when half the list is new, they say nothing.
-  const showNews = filters.lens === 'new' || allUpcoming.filter((c) => c.news).length < allUpcoming.length * NEWS_MARKER_MAX_SHARE;
+  // All a notification lists is new.
+  const showNews = !digest && (filters.lens === 'new' || allUpcoming.filter((c) => c.news).length < allUpcoming.length * NEWS_MARKER_MAX_SHARE);
   // The search box suggests the user's artists on the list.
   const artistNames = useMemo(() => followedArtistOptions(allUpcoming).map((a) => a.name), [allUpcoming]);
   // Country chips count the concerts the list shows: upcoming ones, and the
@@ -323,7 +338,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
   const tourDates = useMemo((): TourDate[] => {
     if (!selected) return [];
     const key = tourKey(selected);
-    return allUpcoming
+    return everyUpcoming
       .filter((c) => tourKey(c) === key)
       .sort((a, b) => a.dateStart - b.dateStart || a.id - b.id)
       .map((c) => ({
@@ -337,7 +352,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
         near: c.near,
         flight: c.flight ?? null,
       }));
-  }, [allUpcoming, selected]);
+  }, [everyUpcoming, selected]);
 
   const renderRows = (list: Concert[], past: boolean, idPrefix: string) => {
     const row = (concert: Concert, underMonth: boolean) => (
@@ -411,13 +426,17 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
 
   return (
     <div>
-      <ConcertLenses
-        active={activeLens(filters)}
-        counts={lenses}
-        context={lensContext}
-        // The lenses as they are shown: without a home city, a link's `lens=near` is not one.
-        onToggle={(lens) => setFilters((now) => toggleLens(homeCity ? now : withoutHome(now), lens))}
-      />
+      {digest ? (
+        <DigestBanner digest={digest} onList={allUpcoming.length} />
+      ) : (
+        <ConcertLenses
+          active={activeLens(filters)}
+          counts={lenses}
+          context={lensContext}
+          // The lenses as they are shown: without a home city, a link's `lens=near` is not one.
+          onToggle={(lens) => setFilters((now) => toggleLens(homeCity ? now : withoutHome(now), lens))}
+        />
+      )}
       <ConcertFilterBar
         filters={filters}
         onChange={setFilters}
@@ -427,6 +446,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
         total={allUpcoming.length}
         tours={byTour ? { shown: tours.length, total: tourTotal } : null}
         hasFavorites={hasFavorites}
+        canShowPast={digest === null}
         homeCity={homeCity}
         lensContext={lensContext}
         lensDetail={lensDetail}
@@ -449,7 +469,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
           <h2 id="upcoming-heading" className="sr-only">Upcoming concerts</h2>
           {seenError && <p role="alert" className="mb-2 text-red-600 dark:text-red-400">Couldn&apos;t mark the concerts as seen. Try again.</p>}
           {statusError && <p role="alert" className="mb-2 text-red-600 dark:text-red-400">{statusError}</p>}
-          {upcomingConcerts.length === 0 ? (
+          {digest && allUpcoming.length === 0 ? null : upcomingConcerts.length === 0 ? (
             <p className="text-center py-12 text-gray-600 dark:text-gray-400">
               {newsOver ? 'Nothing new since your last visit.' : 'No upcoming concerts match.'}{' '}
               <button
