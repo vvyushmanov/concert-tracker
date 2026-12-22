@@ -177,6 +177,7 @@ class ConfigManager:
         try:
             return int(value)
         except (ValueError, TypeError):
+            logger.warning(f"Setting {key} is not a whole number; using the default ({default})")
             return default
     
     def get_bool(self, key: str, default: bool = False) -> bool:
@@ -214,6 +215,7 @@ class ConfigManager:
         try:
             return json.loads(value)
         except (json.JSONDecodeError, TypeError):
+            logger.warning(f"Setting {key} is not valid JSON; using the default")
             return default
     
     def get_list(self, key: str, default: Optional[list] = None) -> list:
