@@ -4,7 +4,9 @@
 # sessions never share one.
 #
 #   eval "$(tools/test-db.sh up)"     start (or reuse) it and export DATABASE_URL
-#   tools/test-db.sh down             remove it
+#   eval "$(tools/test-db.sh up ui)"  the same server, but the UI tests' own database: they
+#                                     fill it with made-up concerts (tools/ui-tests.sh does this)
+#   tools/test-db.sh down             remove it, with both databases
 #
 # The data lives in memory and is gone after `down` or a reboot. Needs docker; runs
 # `npm ci` in concert-tracker/ when node_modules is missing. If `up` fails, the eval fails
@@ -20,11 +22,12 @@ top="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 name="ct-test-db-$(printf '%s' "$top" | sha256sum | cut -c1-10)"
 db=concerts_test
 
-case "${1:-}" in
-  up) ;;
-  down) docker rm -f "$name" >/dev/null 2>&1 || true; echo "removed $name" >&2; exit 0 ;;
-  -h|--help) sed -n '2,/^set -/{/^set -/!p;}' "$0"; exit 0 ;;
-  *) echo "usage: $0 up|down" >&2; exit 2 ;;
+case "${1:-} ${2:-}" in
+  'up ') ;;
+  'up ui') db=concerts_ui_test ;;
+  'down ') docker rm -f "$name" >/dev/null 2>&1 || true; echo "removed $name" >&2; exit 0 ;;
+  '-h '|'--help ') sed -n '2,/^set -/{/^set -/!p;}' "$0"; exit 0 ;;
+  *) echo "usage: $0 up [ui] | down" >&2; exit 2 ;;
 esac
 
 # stdout is for eval: a failure must reach it, or eval "" would succeed.
@@ -33,7 +36,7 @@ trap 'rc=$?; ((rc == 0)) || { echo "test-db.sh up failed (exit $rc)" >&2; echo "
 if [[ -z "$(docker ps -q --filter "name=^${name}$")" ]]; then
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --memory 512m --tmpfs /var/lib/mysql -p 127.0.0.1::3306 \
-    -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE="$db" -e MARIADB_USER=ci -e MARIADB_PASSWORD=ci \
+    -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=concerts_test -e MARIADB_USER=ci -e MARIADB_PASSWORD=ci \
     mariadb:11.8 >/dev/null
 fi
 for _ in $(seq 60); do

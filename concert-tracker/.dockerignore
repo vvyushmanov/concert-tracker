@@ -46,6 +46,8 @@ next-env.d.ts
 # Testing (the TS tests stay for next build's type-check; Python tests never ship)
 coverage
 scripts/tests
+ui-tests
+playwright.config.ts
 .nyc_output
 
 # Docker

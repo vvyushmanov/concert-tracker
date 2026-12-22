@@ -1,7 +1,7 @@
 /**
- * Made-up concerts for `npm run ux:capture` and for clicking through the app
- * locally: bands, tours, festivals, friends. Nothing here is real, so
- * screenshots of it can go into a public PR.
+ * Made-up concerts for the UI tests (ui-tests/), for `npm run ux:capture` and for
+ * clicking through the app locally: bands, tours, festivals, friends, flights.
+ * Nothing here is real, so screenshots of it can go into a public PR.
  *
  *   eval "$(tools/test-db.sh up)"
  *   cd concert-tracker && npm run ux:seed && npm run dev
@@ -13,6 +13,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { tripKey } from '../lib/flights/rules';
 
 const dbName = new URL(process.env.DATABASE_URL ?? 'mysql://none/none').pathname.slice(1);
 if (!dbName.endsWith('_test')) {
@@ -130,6 +131,35 @@ type Mark = 'INTERESTED' | 'GOING';
 /** Vanished from the source (#92): saved, not saved, with a tour name, and past. */
 const GONE = ['Hollow Kin @ Tbilisi', 'Saint Voltage @ Lyon', 'Glass Cathedral @ Sofia', 'Northlane Ghosts @ Praha'];
 
+/** `artist @ city` → what the flight searches from Lisbon found (#39); the rest shows the estimate. */
+interface Offer {
+  kind: 'live' | 'month';
+  /** None: asked, and nothing was on sale. */
+  to?: string;
+  price?: number;
+  /** Minutes there and back, and stops. */
+  way?: [number, number, number];
+  /** Days before the concert and after it; not `fits`: other days of the month. */
+  days?: [number, number];
+  fits?: boolean;
+  airline?: string;
+}
+const FLIGHTS: Record<string, Offer[]> = {
+  // On sale for the concert's days.
+  'Ashen Meridian @ Wien': [{ kind: 'live', to: 'VIE', price: 146, way: [225, 252, 0], days: [1, 1], fits: true, airline: 'Example Air' }],
+  'Glass Cathedral @ İstanbul': [{ kind: 'live', to: 'IST', price: 231, way: [265, 305, 0], days: [1, 1], fits: true, airline: 'Example Air' }],
+  // Seen by others for the concert's days.
+  'Ashen Meridian @ Berlin': [{ kind: 'month', to: 'BER', price: 141, way: [220, 235, 0], days: [1, 2], fits: true }],
+  'Ashen Meridian @ Hamburg': [{ kind: 'month', to: 'HAM', price: 152, way: [215, 230, 0], days: [1, 2], fits: true }],
+  'The Quiet Machinery @ Paris': [{ kind: 'month', to: 'ORY', price: 74, way: [150, 155, 0], days: [1, 1], fits: true }],
+  // Long and dear: the longest line a row can get.
+  'Ashen Meridian @ Warszawa': [{ kind: 'month', to: 'WAW', price: 1240, way: [1030, 795, 2], days: [1, 2], fits: true }],
+  // Nothing for the concert's days, a price for others.
+  'Ashen Meridian @ Köln': [{ kind: 'live' }, { kind: 'month', to: 'CGN', price: 87, way: [180, 185, 0], days: [9, -5] }],
+  // Nothing at all.
+  'Saint Voltage @ Toulouse': [{ kind: 'live' }],
+};
+
 /**
  * A made-up poster as an inline SVG: next/image leaves `data:` URLs alone, so
  * nothing is fetched or resized. Concert.imageUrl holds 500 characters.
@@ -157,6 +187,7 @@ async function main() {
   await prisma.notification.deleteMany();
   await prisma.userConcert.deleteMany();
   await prisma.artistConcert.deleteMany();
+  await prisma.flightOffer.deleteMany();
   await prisma.concert.deleteMany();
   await prisma.userArtist.deleteMany();
   await prisma.artist.deleteMany();
@@ -245,6 +276,16 @@ async function main() {
           artists: { create: t.acts.map((a, k) => ({ artistId: artistId.get(a)!, isPrimary: k === 0, ...stamps })) },
         },
       });
+      for (const o of (!t.days && FLIGHTS[`${t.acts[0]} @ ${city}`]) || []) {
+        await prisma.flightOffer.create({
+          data: {
+            concertId: concert.id, origin: 'LIS', kind: o.kind, tripKey: tripKey(concert), nextAt: now + 30 * DAY, checkedAt: now,
+            destination: o.to, price: o.price, outMinutes: o.way?.[0], backMinutes: o.way?.[1], outStops: o.way?.[2], backStops: o.way?.[2],
+            outDay: o.days && dateStart - o.days[0] * DAY, backDay: o.days && concert.dateEnd + o.days[1] * DAY,
+            fits: o.fits ?? false, airline: o.airline, pricedAt: o.price ? now - (o.kind === 'live' ? 0 : 2 * DAY) : null,
+          },
+        });
+      }
       const marks = MARKS[`${t.acts[0]} @ ${city}`];
       if (!marks || t.days) continue;
       for (const [name, id] of [['admin', admin.id], ['mira', friends.mira.id], ['jonas', friends.jonas.id]] as const) {

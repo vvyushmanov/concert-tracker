@@ -164,7 +164,7 @@ EOF
 
 Read the whole diff, then the code around it: callers of what changed, the tests, the schema, the config. CLAUDE.md in the repository root describes the project's architecture and conventions.
 
-Report every bug this change introduces or makes worse that the author would fix if they knew: wrong results, crashes, lost or corrupted data, races, security holes, broken deploys or migrations, tests that can't fail. Check each one against the code before you report it, and drop it if the code already handles it. Leave out style, naming, wishes, and problems that were there before.
+Report every bug this change introduces or makes worse that the author would fix if they knew: wrong results, crashes, lost or corrupted data, races, security holes, broken deploys or migrations, tests that can't fail. Report what AGENTS.md lists under "Review guidelines" too. Check each one against the code before you report it, and drop it if the code already handles it. Leave out style, naming, wishes, and problems that were there before.
 
 For each finding, most severe first:
 - [P0|P1|P2|P3] Title: path/to/file:line
