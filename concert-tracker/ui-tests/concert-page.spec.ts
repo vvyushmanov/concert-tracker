@@ -31,7 +31,27 @@ test('a concert page shows all of the concert, on every screen', async ({ page, 
     expect(await sideways(page), 'px to scroll sideways').toBe(0);
     // The end of it, by scrolling the page: clear of the bar at the bottom.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await expect(page.getByRole('button', { name: 'Edit Notes' })).toBeInViewport({ ratio: 1 });
+    const last = page.getByRole('button', { name: 'Edit Notes' });
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await last.click({ trial: true });
+
+    // The whole poster: beside the text in its own proportions, above it on a narrow screen.
+    const poster = (await page.getByRole('img', { name: /^Ashen Meridian/ }).boundingBox())!;
+    const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+    if (isMobile) {
+      expect(poster.height).toBeGreaterThan(200);
+      expect(title.y).toBeGreaterThan(poster.y + poster.height);
+    } else {
+      expect(poster.width / poster.height).toBeCloseTo(4 / 5, 1);
+      expect(poster.width).toBeGreaterThan(200);
+      expect(title.x).toBeGreaterThan(poster.x + poster.width);
+    }
+    // The margins and the padding take little of a small screen.
+    if (screen.width < 1100) {
+      expect(poster.x).toBeLessThan(80);
+      const { x, width } = (await page.getByRole('button', { name: 'Hide from friends' }).boundingBox())!;
+      if (!isMobile) expect(screen.width - x - width).toBeLessThan(80);
+    }
     await noSeriousProblems(page);
   }
 });
