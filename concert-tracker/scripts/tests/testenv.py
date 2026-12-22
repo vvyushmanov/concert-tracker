@@ -147,7 +147,10 @@ def allow_network():
     socket.socket.connect_ex = _real_sockets['connect_ex']
     os.environ.update(_removed_env)
     dotenv.load_dotenv = _real_load_dotenv
-    dotenv.load_dotenv()  # DATABASE_URL is set already, if only to nothing, so it stays
+    # The nearest .env, then the repo's own for what is still missing: Docker leaves an empty
+    # concert-tracker/.env behind. DATABASE_URL is set already, if only to nothing, so it stays.
+    dotenv.load_dotenv()
+    dotenv.load_dotenv(os.path.join(SCRIPTS, '..', '..', '.env'))
     if os.environ['DATABASE_URL']:
         Fixtures('smoke')  # ConfigManager copies the keys into Setting: they go again at exit
 
