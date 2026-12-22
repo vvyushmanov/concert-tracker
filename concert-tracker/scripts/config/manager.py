@@ -25,7 +25,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy import text
 
 from database.config import get_engine
-from database.models import Setting, Base, Country
+from database.models import Setting, Country, create_tables
 from utils import get_logger, setup_logging
 
 logger = get_logger(__name__)
@@ -84,9 +84,9 @@ class ConfigManager:
             logger.warning("Falling back to environment variables only")
     
     def _ensure_settings_table(self) -> None:
-        """Create Setting table if it doesn't exist"""
+        """Create the Setting table of a scratch SQLite database (elsewhere the migrations do)"""
         try:
-            Base.metadata.create_all(self._engine, tables=[Setting.__table__])
+            create_tables(self._engine, [Setting.__table__])
         except Exception as e:
             logger.warning(f"Could not create Setting table: {e}")
 

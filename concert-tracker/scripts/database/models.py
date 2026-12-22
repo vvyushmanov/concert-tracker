@@ -346,14 +346,24 @@ class ArtistConcert(TimestampMixin, Base):
 
 
 
+def create_tables(engine, tables=None) -> None:
+    """Create what is missing in a scratch SQLite file (--db-path), and nothing in MariaDB.
+
+    There only the migrations create tables. `prisma migrate deploy` refuses a database
+    that already has some, and these models can't say everything the migrations do.
+    """
+    if engine.dialect.name == 'sqlite':
+        Base.metadata.create_all(engine, tables=tables)
+
+
 def create_database(db_path: str = None):
-    """Create database and tables if they don't exist
-    
+    """Connect, and create the tables of a scratch SQLite database
+
     Args:
         db_path: Path to SQLite database file (for SQLite) or None to use DB_TYPE-based configuration
     """
     engine = get_engine(db_path, echo=False)
-    Base.metadata.create_all(engine)
+    create_tables(engine)
     return engine
 
 

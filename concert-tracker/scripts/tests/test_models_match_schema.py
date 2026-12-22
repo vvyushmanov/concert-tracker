@@ -8,13 +8,16 @@ Plain indexes aren't compared: they change no result.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_models_match_schema.py
 """
+import os
 import sys
+import tempfile
 
 import testenv
 
-from sqlalchemy import Enum, inspect, text  # noqa: E402
+from sqlalchemy import Enum, MetaData, inspect, text  # noqa: E402
 
-from database.models import Base  # noqa: E402
+from config import ConfigManager  # noqa: E402
+from database.models import Artist, Base, get_session  # noqa: E402
 
 # In the database only: the web app's own columns. A new one belongs here or in the model.
 NOT_IN_MODELS = {
@@ -98,6 +101,19 @@ for mapper in Base.registry.mappers:
         check(rel.cascade.delete == cascades,
               f"{mapper.class_.__name__}.{rel.key}: the ORM {'deletes' if rel.cascade.delete else 'keeps'} the rows, "
               f"the database {'deletes' if cascades else 'refuses while there are any'}")
+
+# On an empty MariaDB the scripts create nothing: the migrations would refuse it afterwards.
+created = []
+real_create_all = MetaData.create_all
+MetaData.create_all = lambda self, bind, **_: created.append(bind.dialect.name)
+get_session().close()
+ConfigManager()
+check(created == [], f'get_session() and ConfigManager() create tables in {created}')
+MetaData.create_all = real_create_all
+with tempfile.TemporaryDirectory() as folder:
+    scratch = get_session(os.path.join(folder, 'scratch.db'))
+    check(scratch.query(Artist).count() == 0, 'a scratch SQLite file gets its tables')
+    scratch.close()
 
 print(f"\n{'FAILED: ' + str(len(failures)) if failures else 'ALL PASSED'}")
 sys.exit(1 if failures else 0)
