@@ -107,7 +107,7 @@ crawled; the log names it if it is on the agent's own list.
   or set `CM_COUNTRIES` / `CM_COUNTRY`, and exactly the own list is crawled. As with every setting, a
   choice saved in Settings wins over the environment.
 - An interrupted crawl is continued with today's countries (see *Settings changed between the two
-  starts?*); if the web app can't say, with the ones it had.
+  starts?*); if the web app can't be reached just then, with the ones it had.
 
 #### The agent's own list (Settings → Crawl)
 

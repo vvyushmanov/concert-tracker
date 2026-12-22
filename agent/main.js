@@ -551,11 +551,11 @@ async function runScrapeAndPushInner({ resume = null } = {}) {
   lastError = null;
   updateTray();
   // Asked for at every run, so a country a user has just enabled is in the next one.
-  const countries = resume ? resume.countries : await countriesNow();
+  const countries = resume ? resume.countries : await runner.askCountries(() => countriesNow());
   // Nothing to crawl: bail with a clear message instead of opening the scraper
   // window for an empty loop.
-  if (countries.length === 0) {
-    bus.emit('progress', 'no active countries — tick at least one in Settings → Crawl');
+  if (!countries || countries.length === 0) {
+    bus.emit('progress', countries ? 'no active countries — tick at least one in Settings → Crawl' : 'stopped before the first page');
     const empty = { received: 0, scraped: 0, batches: 0, waiting: runner.outbox.size, crawlOutcome: null };
     bus.emit('done', empty);
     return empty;

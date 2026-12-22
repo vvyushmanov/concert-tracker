@@ -108,7 +108,8 @@ async function pushBatch(concerts, opts) {
 /**
  * Which countries users have active in the web app: GET <ingestUrl>/countries, tried up to
  * 3 times. Anything but a list of country codes is an error: a web app without the route
- * answers 404, a proxy or a sign-in page 200 with HTML.
+ * answers 404, a proxy or a sign-in page 200 with HTML. The error is `temporary` if the
+ * web app couldn't be reached or answered 5xx.
  * @param {{url:string, token:string, timeoutMs?:number}} opts
  * @returns {Promise<string[]>} lower-case codes; empty = nobody has any
  */
@@ -132,7 +133,7 @@ async function fetchUserCountries({ url, token, timeoutMs = 10000 }) {
     // The site's pages are keyed by two-letter codes: another one can't be crawled.
     return [...new Set(codes.map((c) => c.toLowerCase()))].filter((c) => /^[a-z]{2}$/.test(c));
   }
-  throw lastErr;
+  throw Object.assign(new Error(lastErr.message), { temporary: true });
 }
 
 /**

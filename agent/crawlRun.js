@@ -75,7 +75,7 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
    * An interrupted crawl to continue under the current settings, or null (its checkpoint is deleted then).
    * @param {object} cfg
    * @param {(fallback:string[])=>Promise<string[]>} countriesNow  what a new crawl would crawl, or
-   *   `fallback` if nobody can say now; called only if there is a checkpoint
+   *   `fallback` if the web app can't be reached now; called only if there is a checkpoint
    */
   async function findResumable(cfg, countriesNow) {
     if (running) return null; // the checkpoint is the running crawl's
@@ -88,7 +88,7 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
       return null;
     }
     const countries = await countriesNow(cp.countries);
-    if (running) return null; // a crawl started while the web app was asked
+    if (running || isQuitting()) return null; // a crawl started while the web app was asked
     const plan = checkpoint.planResume(cp, { countries, maxPages: scraper.pageLimit(cfg.maxPages) }, now());
     for (const c of plan.changes) log(`settings changed since the crawl started — ${c}`);
     if (!plan.resume) {
@@ -97,6 +97,17 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
       return null;
     }
     return plan.resume;
+  }
+
+  /**
+   * What a fresh crawl is to crawl, or null if it was stopped (or the app quit) while
+   * the web app was asked: that can take half a minute, and "Stop" is shown by then.
+   * @param {()=>Promise<string[]>} countriesNow
+   */
+  async function askCountries(countriesNow) {
+    stopped = false;
+    const countries = await countriesNow();
+    return stopped || isQuitting() ? null : countries;
   }
 
   /**
@@ -206,6 +217,7 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
     outbox,
     deliver,
     findResumable,
+    askCountries,
     run,
     /** "Stop this crawl": it is not continued, not even after a restart. */
     stop() {

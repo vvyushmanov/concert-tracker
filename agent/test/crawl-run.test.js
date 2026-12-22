@@ -376,7 +376,9 @@ async function countries() {
   same(/HTTP 404/.test(logs.join()), true, '…and the log says why');
   same(await ask([], ['bg']), ['bg'], 'an empty own list does not matter');
   same(await ask(['fr'], ['bg'], { follow: false }), ['fr'], 'switched off: always the own list');
-  same(await ask(['fr'], new Error('down'), { fallback: ['fr', 'bg'] }), ['fr', 'bg'], 'a crawl to be continued keeps its plan when nobody can say');
+  const down = Object.assign(new Error('fetch failed'), { temporary: true });
+  same(await ask(['fr'], down, { fallback: ['fr', 'bg'] }), ['fr', 'bg'], "a crawl to be continued keeps its plan while the web app can't be reached");
+  same([await ask(['fr'], new Error('HTTP 404'), { fallback: ['fr', 'de'] }), await ask(['fr'], [], { fallback: ['fr', 'de'] })], [['fr'], ['fr']], '…but goes by the own list, as it is now, when that is what decides');
 
   const dir = tempDir();
   {
@@ -406,6 +408,22 @@ async function countries() {
     same([await a.runner.findResumable({ maxPages: 10 }, async () => { asked = true; return ['fr']; }), asked], [null, null], '…and one already running: nothing is asked');
     same((await during).result.crawlOutcome, 'complete', '…and it finishes');
   }
+  {
+    const a = agent(dir);
+    let answer;
+    const wait = () => new Promise((r) => { answer = r; });
+    const first = a.runner.askCountries(wait);
+    a.runner.stop();
+    answer(['fr']);
+    same(await first, null, '"Stop this crawl" while the web app is asked: the crawl does not start');
+    const second = a.runner.askCountries(wait);
+    answer(['fr']);
+    same(await second, ['fr'], '…and the next one does');
+    const third = a.runner.askCountries(wait);
+    a.quitting = true;
+    answer(['fr']);
+    same(await third, null, 'the same for a quit');
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
@@ -422,14 +440,14 @@ async function asking() {
   const base = `http://127.0.0.1:${srv.address().port}/api/ingest`;
   const get = async (...r) => {
     seen.length = 0; replies = r;
-    try { return await fetchUserCountries({ url: base, token: 't' }); } catch (e) { return e.message; }
+    try { return await fetchUserCountries({ url: base, token: 't' }); } catch (e) { return e.temporary ? `${e.message}, for now` : e.message; }
   };
   try {
     same(await get([200, '{"countries":["FR","ge","fr","xk1",""]}']), ['fr', 'ge'], 'two-letter codes, lower case, each once');
     same(seen, ['GET /api/ingest/countries Bearer t'], 'from the route next to the ingest one, with the same token');
     same([await get([404, 'Not found']), seen.length], ['HTTP 404', 1], 'a web app without the route: an error, at once');
     same([await get([503, ''], [200, '{"countries":["fr"]}']), seen.length], [['fr'], 2], 'a server error is tried again');
-    same([await get([502, '']), seen.length], ['HTTP 502', 3], 'three times at most');
+    same([await get([502, '']), seen.length], ['HTTP 502, for now', 3], 'three times at most');
     const notAList = 'the reply is not a list of countries';
     same([await get([200, '<html>sign in</html>']), await get([200, 'null']), await get([200, '{"countries":[1]}'])], [notAList, notAList, notAList], 'a sign-in page or another shape: an error');
     same(await get([200, '{"countries":[]}']), [], 'nobody has any: an empty list, not an error');
