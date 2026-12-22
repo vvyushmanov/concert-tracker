@@ -70,7 +70,7 @@ export function closestDate<T extends TourDateConcert>(dates: T[]): T | null {
 /** A sorted copy, by the dates that match; ties go by the first of them. */
 export function sortTours<T extends TourDateConcert>(tours: Tour<T>[], sort: TourSort): Tour<T>[] {
   const plays = (t: Tour<T>) =>
-    Math.max(0, ...t.dates.flatMap((c) => (c.artists ?? []).map((a) => (a.artist.followed ? (a.artist.playcount ?? 0) : 0))));
+    Math.max(0, ...t.matching.flatMap((c) => (c.artists ?? []).map((a) => (a.artist.followed ? (a.artist.playcount ?? 0) : 0))));
   const value: Record<TourSort, (t: Tour<T>) => number> = {
     date: () => 0,
     playcount: (t) => -plays(t),

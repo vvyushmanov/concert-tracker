@@ -74,6 +74,13 @@ console.log('\nsortTours');
     sortTours(groupTours(list, passes), sort).map((t: Tour) => t.matching[0].id);
   eq(order('date'), [b1.id, a1.id, fest1.id, fest2.id], 'soonest');
   eq(order('playcount'), [b1.id, fest1.id, fest2.id, a1.id], 'most listened, then soonest');
+  const elsewhere = [date(1, [C]), date(2, [C, B]), date(1, [A])];
+  const alone = (c: TourDateConcert) => c.artists?.length === 1;
+  eq(
+    sortTours(groupTours(elsewhere, alone), 'playcount').map((t) => tourArtists(t.matching)[0]),
+    ['Ashen Meridian', 'Vow of Salt'],
+    'most listened among those who play the dates that pass, not a support elsewhere on the tour'
+  );
   eq(order('distance'), [a1.id, b1.id, fest1.id, fest2.id], 'closest by a listed date (900 km, not the dropped 100); unknown distances last, soonest first');
   eq(order('dates'), [a1.id, b1.id, fest1.id, fest2.id], 'most dates');
   eq(order('date', all, (c) => c.id !== a1.id && c.id !== b1.id), [a2.id, fest1.id, fest2.id], 'by the dates that pass the filters');
