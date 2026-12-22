@@ -16,7 +16,7 @@ in the database (ProviderCooldown) so the next job — a separate process — ho
 The breaker trips after TRIP_AFTER retryable results in a row, or at once on a
 Retry-After longer than the provider-call code waits inline. A provider that is
 only busy (LookupResult.busy) is no outage: it is asked on, as fast as it says,
-and trips the breaker only when nothing got through for BUSY_LIMIT. A config error
+and trips the breaker only after BUSY_TRIP_AFTER lookups in a row lost that way. A config error
 (bad key) stops the provider for this run only: fixing the key should work at once.
 """
 
@@ -34,7 +34,7 @@ logger = get_logger(__name__)
 
 TRIP_AFTER = 3
 BASE_COOLDOWN = 15 * 60
-BUSY_LIMIT = 5 * 60  # seconds of nothing but "busy" that count as an outage
+BUSY_TRIP_AFTER = 10  # about 5 minutes of refusals only, at MusicBrainz's 8 tries a lookup
 MAX_COOLDOWN = 24 * 60 * 60
 REREAD_EVERY = 60  # seconds: a long run notices a cooldown another job set
 
@@ -49,7 +49,7 @@ class ProviderGuard:
         self.label = label or provider
         self._session = session
         self.consecutive = 0     # failures in a row, "busy" ones aside
-        self.busy_since: Optional[float] = None  # the first "busy" since the last answer
+        self.refused = 0         # lookups in a row lost to a busy provider
         self.failures = 0        # RETRYABLE + CONFIG_ERROR results
         self.skipped = 0         # lookups not made because the provider was blocked
         self.until: Optional[int] = None
@@ -79,6 +79,7 @@ class ProviderGuard:
             logger.info(f"{self.label}: waiting {left:.0f}s for its pause to end")
             time.sleep(left)
         self.until = None  # expired during the run
+        self.refused = 0
         return False
 
     @property
@@ -97,8 +98,8 @@ class ProviderGuard:
         if result.outcome is Outcome.RETRYABLE:
             self.failures += 1
             if result.busy:
-                self.busy_since = self.busy_since or time.time()
-                down = time.time() - self.busy_since >= BUSY_LIMIT
+                self.refused += 1
+                down = self.refused >= BUSY_TRIP_AFTER
             else:
                 self.consecutive += 1
                 down = self.consecutive >= TRIP_AFTER
@@ -125,7 +126,7 @@ class ProviderGuard:
             self._answered()
 
     def _answered(self) -> None:
-        self.consecutive, self.busy_since = 0, None
+        self.consecutive = self.refused = 0
 
     def log_summary(self) -> None:
         if not self.had_problems:
@@ -165,8 +166,7 @@ class ProviderGuard:
         now = int(time.time())
         wait = min(MAX_COOLDOWN, max(at_least, math.ceil(result.retry_after or 0)))
         self.until = now + wait
-        so_far = (f"busy for {(time.time() - self.busy_since) / 60:.0f} min" if result.busy and self.busy_since
-                  else f"{self.consecutive} failure(s) in a row")
+        so_far = f"{self.refused if result.busy else self.consecutive} failure(s) in a row"
         reason = redact(f"{so_far}, last: {result.detail}")[:255]
         logger.warning(f"{self.label}: {reason}; pausing it until {_fmt(self.until)}")
         if self._session is None:

@@ -27,7 +27,7 @@ from database.normalizers.city import CityNormalizer  # noqa: E402
 from services.fanart_service import FanartService  # noqa: E402
 from services.lastfm_service import LastFMService  # noqa: E402
 from services.musicbrainz_service import MusicBrainzService  # noqa: E402
-from services.provider_guard import BUSY_LIMIT, ProviderGuard  # noqa: E402
+from services.provider_guard import BUSY_TRIP_AFTER, ProviderGuard  # noqa: E402
 from services.provider_result import (  # noqa: E402
     MAX_INLINE_WAIT, Outcome, call_with_retries, parse_retry_after, retryable)
 from utils.shared_clock import wait_turn  # noqa: E402
@@ -448,19 +448,20 @@ print('a provider that is only busy (503 with a short Retry-After)')
 BUSY = retryable('HTTP 503 (server error)', status=503, retry_after=1)
 with FakeHTTP() as http:
     g = ProviderGuard('test')
-    for _ in range(10):
-        g.record(BUSY)
-    check(not g.blocked() and http.sleeps == [1] * 10, f'turned away ten times in a row: still asked ({http.sleeps})')
+    for _ in range(2):
+        for _ in range(BUSY_TRIP_AFTER - 1):
+            g.record(BUSY)
+        check(not g.blocked(), f'{BUSY_TRIP_AFTER - 1} lookups in a row turned away: still asked')
+        g.record(found('x'))  # starts the count again
+    check(http.sleeps == [1] * 2 * (BUSY_TRIP_AFTER - 1), 'a second apart, as it asks')
     check(g.had_problems, 'the lookups it lost are a problem all the same')
-    g.busy_since = time.time() - BUSY_LIMIT + 60
+    for _ in range(BUSY_TRIP_AFTER):
+        g.record(BUSY)
+    check(g.blocked() and (g.until or 0) - time.time() > 800, f'{BUSY_TRIP_AFTER} in a row: paused like an outage')
+    g.until = int(time.time()) - 1
+    check(not g.blocked(), 'the pause is over')
     g.record(BUSY)
-    check(not g.blocked(), 'nothing got through for 4 minutes: still asked')
-    g.record(found('x'))
-    check(g.busy_since is None, 'an answer starts the clock again')
-    g.record(BUSY)
-    g.busy_since = time.time() - BUSY_LIMIT
-    g.record(BUSY)
-    check(g.blocked() and (g.until or 0) - time.time() > 800, 'nothing for 5 minutes: paused like an outage')
+    check(not g.blocked(), 'one more refusal does not start the next one')
     g = ProviderGuard('test')
     for failure in (BUSY, retryable('timeout'), BUSY, retryable('timeout'), BUSY, retryable('timeout')):
         g.record(failure)
@@ -483,6 +484,11 @@ check(max(http.sleeps) <= 4, f'asked again within 4 s each time (sleeps {http.sl
 r, http = mb(refused)
 outcome_is(r, Outcome.RETRYABLE, 'refused every time')
 check(http.count('musicbrainz.org') == 8, f'gives up after 8 (got {http.count("musicbrainz.org")})')
+r, http = mb(refused, refused, timeout(), refused, timeout(), reply(200, {'artists': [mb_artist('Sabaton')]}))
+outcome_is(r, Outcome.FOUND, 'timeouts between the refusals')
+r, http = mb(refused, refused, timeout())
+check(r.failed and not r.busy and http.count('musicbrainz.org') == 5,
+      f'three timeouts end it, whatever came before (got {http.count("musicbrainz.org")})')
 r, http = mb(reply(503))
 check(http.count('musicbrainz.org') == 3, f'a 503 without Retry-After: 3 tries as before (got {http.count("musicbrainz.org")})')
 

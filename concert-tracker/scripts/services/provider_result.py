@@ -134,17 +134,19 @@ def call_with_retries(call, attempts: int = 3, backoff: float = 2.0,
     turns it into a cooldown instead of holding the job.
 
     ``busy_attempts``: how often to ask while the provider is only busy (see
-    LookupResult.busy), at most BUSY_MAX_BACKOFF seconds apart or as it says.
+    LookupResult.busy), at most BUSY_MAX_BACKOFF seconds apart or as it says. Those
+    tries and the other failures are counted apart: neither uses up the other's.
     """
     result = call()
-    attempt = 0
+    tries = {True: 0, False: 0}
     while result.outcome is Outcome.RETRYABLE:
-        attempt += 1
-        total = busy_attempts if result.busy and busy_attempts else attempts
+        busy = bool(busy_attempts and result.busy)
+        tries[busy] += 1
+        attempt, total = tries[busy], busy_attempts if busy else attempts
         if attempt >= total:
             return result
         wait = backoff ** (attempt - 1)
-        if result.busy and busy_attempts:
+        if busy:
             wait = min(wait, BUSY_MAX_BACKOFF)
         if result.retry_after is not None:
             if result.retry_after > max_wait:
