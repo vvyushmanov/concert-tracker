@@ -1,5 +1,5 @@
 /** Forwarding a Python job's output to the server log (lib/jobLog.ts). No database. */
-import { stripAnsi, redact, lineLevel, createLineForwarder, logJobExit, jobTag } from '../lib/jobLog';
+import { stripAnsi, redact, lineLevel, createLineForwarder, endedWell, logJobExit, jobTag } from '../lib/jobLog';
 
 let passed = 0;
 let failed = 0;
@@ -62,6 +62,8 @@ check(lineLevel('  File "x.py", line 1', 'error') === 'error', 'continuation kee
   logJobExit('[t]', 10, c.sink, { 10: 'more remain' });
   check(c.lines[0][0] === 'log' && c.lines[0][1] === '[t] finished: more remain', 'a script-specific OK code is not a failure');
 }
+check(endedWell(0) && endedWell(10, { 10: 'more remain' }), 'exit 0 and a script-specific OK code: the work is done');
+check([1, 2, 3, 10, null].every((code) => !endedWell(code)), 'failed, partial, busy, unknown, killed: worth another try');
 check(/^\[job=metadata id=[0-9a-f]{6}\]$/.test(jobTag('metadata')), 'a job without an id gets one');
 
 console.log(`\n${passed} passed, ${failed} failed`);

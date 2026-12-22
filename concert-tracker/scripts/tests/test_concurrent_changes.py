@@ -141,7 +141,8 @@ for label, n, run in (('job', 10, run_metadata), ('scan', 40, run_after_a_scan))
     check(artist(ids['Next']).mbid == uuid(n + 2), 'the next artist gets its MBID')
     check(artist(ids['Changed']).mbid is None and artist(ids['Changed']).mbidCheckedAt is None,
           'this one is left as it was, to be asked about again')
-    check(code == metadata_service.EXIT_PARTIAL, f'and it says so: exit 2 (got {code})')
+    want = fetch_metadata.EXIT_FAILED if label == 'job' else metadata_service.EXIT_PARTIAL
+    check(code == want, f'and it says so: exit {want} (got {code})')
 
 print('Last.fm: artists and follows change while the library is fetched')
 uid, ids = followed('lf', ('One', 'Two'))
