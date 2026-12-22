@@ -78,7 +78,7 @@ model Country {
   id        Int       @id @default(autoincrement())
   name      String    @unique @db.VarChar(100) // Full country name: "Turkey", "France"
   code      String    @unique @db.VarChar(10)  // ISO country code: "tr", "fr"
-  active    Boolean   @default(true)           // Global admin setting - inactive countries can still be active per-user
+  active    Boolean   @default(true)           // read by nothing since the scanner went (#70): whose countries count is UserActiveCountry
   createdAt Int
   updatedAt Int
 
