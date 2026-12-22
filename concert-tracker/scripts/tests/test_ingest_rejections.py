@@ -17,7 +17,7 @@ import tempfile
 
 import testenv
 
-from database.models import Concert, Country  # noqa: E402
+from database.models import Concert, ConcertSource, Country  # noqa: E402
 from database.writer import ConcertDatabaseWriter  # noqa: E402
 
 P = '__test_rej_'
@@ -119,7 +119,26 @@ def main():
     check(c9 is not None and c9.venue == P + 'new venue', 'venue from the later scrape kept')
     check(writer.stats['concerts_stale_skipped'] == 1, 'counted as a stale replay')
 
-    print("2. ingest_json.py reports rejected in INGEST_RESULT")
+    print("4. a listing on the page counts as listed, written or not (#92)")
+    def listed():
+        s.expire_all()
+        return s.get(ConcertSource, 'cm:9990001').listedAt
+    written_at = s.get(ConcertSource, 'cm:9990001').lastSeenAt
+    for i, (what, kw) in enumerate([
+            ('no lineup any more', {'performers': []}),
+            ('rejected (no country)', {'country': None}),
+            ('failed to write', {'venue': 'x' * 5000})], 1):
+        writer.observed_at = now + i * 60
+        writer.write_concerts([rec(9, **kw)])
+        check(listed() == now + i * 60, what)
+    writer.observed_at = now
+    writer.write_concerts([rec(9, performers=[])])
+    check(listed() == now + 180, 'an older observation does not turn it back')
+    check(s.get(ConcertSource, 'cm:9990001').lastSeenAt == written_at,
+          'lastSeenAt still says when its data was last written')
+    writer.observed_at, writer.rejected = None, []
+
+    print("5. ingest_json.py reports rejected in INGEST_RESULT")
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
         json.dump([rec(5, country='Narnia'), rec(2, performers=[])], f)
         path = f.name

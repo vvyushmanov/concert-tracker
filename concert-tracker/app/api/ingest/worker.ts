@@ -25,6 +25,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { workerEnabled } from '@/lib/ingestSwitch';
+import { checkDelisted } from '@/lib/delisted';
 import { planBatchUpdate } from './outcome';
 import { createLineForwarder, forwardJob, jobTag, logJobExit, EXIT_PARTIAL } from '@/lib/jobLog';
 
@@ -33,13 +34,16 @@ const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed 
 const STALE_MS = 10 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed
 const SAFETY_INTERVAL_MS = 60 * 1000; // periodic kick: catches retries + batches enqueued while the worker was idle
 const METADATA_DEBOUNCE_MS = 20 * 1000; // run fetch_metadata.py once, this long after the queue settles
+const SANITY_QUIET_MS = 15 * 60 * 1000; // no batch for this long: the crawl is over (its pages come seconds apart)
 const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (payload already cleared) are kept this long for status history
 
 interface WorkerState {
   draining: boolean;
+  ingestedSinceCheck?: boolean; // a batch was ingested since the last look for vanished concerts
   newSinceMeta: boolean; // a batch added new concerts since the last metadata run → schedule one
   metaTimer: NodeJS.Timeout | null;
   interval: NodeJS.Timeout | null;
+  sanityTimer?: NodeJS.Timeout | null;
   // A pass that exited EXIT_PARTIAL (a provider failed; nothing stored for those
   // rows) is run again later, a bounded number of times in a row (by job name).
   partialRetries?: Record<string, { timer: NodeJS.Timeout | null; count: number }>;
@@ -218,6 +222,7 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
       result, payload: batch.payload, attempts: batch.attempts, maxAttempts: MAX_ATTEMPTS, now: nowSec(),
     });
     await prisma.ingestBatch.update({ where: { id: batch.id }, data: update });
+    state.ingestedSinceCheck = true;
     if (typeof result.new === 'number' && result.new > 0) state.newSinceMeta = true;
     const totals = `received=${result.received ?? '?'} new=${result.new ?? '?'} updated=${result.concerts_updated ?? '?'} (total ${result.before ?? '?'}→${result.after ?? '?'})${result.skipped ? ` skipped=${result.skipped} (no lineup yet)` : ''}`;
     if (update.status === 'DONE') {
@@ -250,19 +255,39 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
   }
 }
 
-/** Run fetch_metadata.py once, METADATA_DEBOUNCE_MS after the queue last settled with new concerts. */
-function scheduleMetadata(): void {
-  if (!state.newSinceMeta) return;
+/**
+ * Once the queue has been quiet for METADATA_DEBOUNCE_MS: look for concerts that
+ * vanished from the source, and run fetch_metadata.py if there are new ones.
+ */
+function scheduleAfterDrain(): void {
+  if (!state.newSinceMeta && !state.ingestedSinceCheck) return;
   if (state.metaTimer) clearTimeout(state.metaTimer);
   state.metaTimer = setTimeout(async () => {
     state.metaTimer = null;
     // Only run if the queue is genuinely idle (nothing PENDING/PROCESSING).
     const busy = await prisma.ingestBatch.count({ where: { status: { in: ['PENDING', 'PROCESSING'] } } });
     if (busy > 0) { kickWorker(); return; } // more arrived — let the drain reschedule us
+    if (state.ingestedSinceCheck) {
+      state.ingestedSinceCheck = false;
+      await checkDelisted();
+    }
+    if (!state.newSinceMeta) return;
     state.newSinceMeta = false;
     spawnCoordBackfill(); // attach coordinates the offline ingest deferred (Nominatim)
     spawnMetadataRefresh(); // MBID repair + images (MusicBrainz/Fanart) — different APIs, safe to overlap
   }, METADATA_DEBOUNCE_MS);
+}
+
+const SANITY_FINDINGS = 5; // data_sanity_report.py exit code: some records look wrong
+
+/** Report records that look wrong (data_sanity_report.py) once per crawl, SANITY_QUIET_MS after its last batch. */
+function scheduleSanityReport(): void {
+  if (state.sanityTimer) clearTimeout(state.sanityTimer);
+  state.sanityTimer = setTimeout(() => {
+    state.sanityTimer = null;
+    spawnStreamed('data_sanity_report.py', 'data-sanity', undefined, { [SANITY_FINDINGS]: 'some records look wrong, listed above' });
+  }, SANITY_QUIET_MS);
+  state.sanityTimer.unref?.();
 }
 
 /** Drain the queue to empty, then (debounced) trigger metadata. Idempotent: a second call no-ops while draining. */
@@ -278,6 +303,7 @@ async function drainLoop(): Promise<void> {
       const batch = await claimNext(deferred);
       if (!batch) break;
       await processBatch(batch, deferred);
+      scheduleSanityReport(); // each batch puts it off again, however long the pass
       processed += 1;
     }
     if (processed > 0) {
@@ -286,7 +312,7 @@ async function drainLoop(): Promise<void> {
         where: { status: 'DONE', finishedAt: { lt: nowSec() - DONE_RETENTION_S } },
       });
     }
-    scheduleMetadata();
+    scheduleAfterDrain();
   } catch (e) {
     console.error('[ingest-worker] drain loop error:', e);
   } finally {

@@ -71,6 +71,7 @@ lastfm-parser/
 │   ├── scripts/                    # Python CLI tools
 │   │   ├── parse_concerts.py       # Main concert parser (CLI)
 │   │   ├── fetch_metadata.py       # Metadata enrichment (CLI)
+│   │   ├── data_sanity_report.py   # Records that look wrong; read-only, runs after each crawl
 │   │   ├── add_country.py          # Add countries to DB
 │   │   ├── config/                 # Configuration management
 │   │   │   ├── manager.py          # DB-first config (singleton)
@@ -191,9 +192,19 @@ ArtistConcert (Junction)
 
 ConcertSource (one listing on the source site)
 ├── sourceId (PK, "cm:<number>" from the URL's trailing -<number>.html)
-├── concertId (FK), eventUrl, lastSeenAt
+├── concertId (FK), eventUrl
+├── lastSeenAt (its record last reached the writer), listedAt (it was last on a crawled
+│   page, even if that record was skipped or rejected)
 └── the writer finds a concert by this first, then by eventUrl: a renamed
     listing keeps its number, a reposted show adds a second listing (#33)
+
+Concert.delistedAt (#92): vanished from the source, probably cancelled or moved
+├── IngestBatch.listings + firstDay (what a page held) say how far each crawl of a
+│   country looked (lib/crawlCoverage.ts)
+├── lib/delisted.ts sets it once 3 crawls over at least 20 h looked where the concert
+│   should be and didn't find it; cleared when it is listed again, also under
+│   another number (same day, city and an artist in common)
+└── a page limit, a stopped crawl or a lost page never marks anything
 
 ConcertAlias
 ├── oldId (PK, id of a duplicate merged away), concertId (FK)
@@ -729,6 +740,12 @@ python fetch_metadata.py \
   --refresh-playcounts \     # Refresh playcounts for ALL artists
   --delay 0.25 \             # Delay between API calls (default: 0.25s)
   --db-path /path/to/db      # SQLite path (optional if DATABASE_URL set)
+
+# === data_sanity_report.py ===
+# Records that look wrong: likely duplicates, cities without coordinates, odd dates, broken links.
+# Changes nothing. Exit 0: clean, 5: findings (one WARNING line each), 1: the report failed.
+# The ingest worker runs it 15 minutes after a crawl's last batch: job=data-sanity in the pod log.
+python data_sanity_report.py --examples 20  # findings to list per check
 
 # === add_country.py ===
 python add_country.py tr                    # Add by ISO code
