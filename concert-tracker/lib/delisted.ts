@@ -36,7 +36,8 @@ const isoDay = (unix: number) => new Date(unix * 1000).toISOString().slice(0, 10
 
 /** Every crawl of the look-back period, by country code. */
 async function crawlsByCountry(now: number): Promise<Map<string, Coverage[]>> {
-  // DONE and PARTIAL: every listing on that page has its listedAt
+  // DONE and PARTIAL: every listing on that page has its listedAt. No `listings`: one of
+  // them could not be told apart (pageFacts), so the page counts as lost.
   const batches = await prisma.ingestBatch.findMany({
     where: { status: { in: ['DONE', 'PARTIAL'] }, listings: { gt: 0 }, createdAt: { gte: now - LOOK_BACK_SECONDS } },
     select: { batchId: true, createdAt: true, listings: true, firstDay: true },

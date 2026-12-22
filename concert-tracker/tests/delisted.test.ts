@@ -26,7 +26,7 @@ let countryId = 0;
 let normalizedId = 0;
 let mappingId = 0;
 
-interface Page { first: string; listings: number; status?: 'DONE' | 'PARTIAL' | 'ERROR' }
+interface Page { first: string; listings: number | null; status?: 'DONE' | 'PARTIAL' | 'ERROR' }
 const sawThem = (seen: Key[], hoursAgo: number) => prisma.concertSource.updateMany({
   where: { concertId: { in: seen.map((k) => ids[k]) } }, data: { listedAt: NOW - hoursAgo * H },
 });
@@ -100,6 +100,10 @@ async function main() {
   for (const [i, h] of [-26, -38, -50].entries()) await crawl(`e${i}`, h, failedPage, ['a']);
   await run(51);
   check(await marked() === 'b', 'nor what was on a page that failed');
+  // Page 2 held a listing without a number: it may have been any of them
+  for (const [i, h] of [-27, -39, -51].entries()) await crawl(`n${i}`, h, [whole[0], { first: DAYS.c, listings: null }], ['a']);
+  await run(52);
+  check(await marked() === 'b', 'nor what was on a page with a listing nobody can identify');
 
   console.log('— back again —');
   await crawl('r8', -60, whole, ['a', 'b', 'c', 'd']);
@@ -136,13 +140,18 @@ async function main() {
   console.log('— POST /api/ingest —');
   process.env.INGEST_TOKEN = 'test-token';
   process.env.INGEST_WORKER_ENABLED = 'false';
-  const res = await POST(new Request('http://localhost/api/ingest', {
+  const post = (batchId: string, concerts: unknown[]) => POST(new Request('http://localhost/api/ingest', {
     method: 'POST',
     headers: { authorization: 'Bearer test-token' },
-    body: JSON.stringify({ batchId: `${P}post-zz-p1`, concerts: [{ date_start: DAYS.b }, { date_start: DAYS.a }, {}] }),
+    body: JSON.stringify({ batchId, concerts }),
   }));
+  const url = 'https://en.concerts-metal.com/concert_-_X-941000.html';
+  const res = await post(`${P}post-zz-p1`, [{ event_url: url, date_start: DAYS.b }, { event_url: url, date_start: DAYS.a }, { event_url: url }]);
   const row = await prisma.ingestBatch.findUnique({ where: { batchId: `${P}post-zz-p1` } });
   check(res.status === 202 && row?.listings === 3 && row.firstDay === unix(DAYS.a), 'keeps how many listings the page had and its first day');
+  const odd = await post(`${P}post-zz-p2`, [{ event_url: null, date_start: '0207-05-20' }]);
+  const oddRow = await prisma.ingestBatch.findUnique({ where: { batchId: `${P}post-zz-p2` } });
+  check(odd.status === 202 && oddRow?.received === 1 && oddRow.listings === null && oddRow.firstDay === null, 'a year far out of range or a missing address does not cost the page');
 }
 
 main()

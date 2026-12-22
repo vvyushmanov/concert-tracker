@@ -43,13 +43,26 @@ export function parsePageBatchId(batchId: string): { runId: string; country: str
   return m ? { runId: m[1], country: m[2], page: Number(m[3]) } : null;
 }
 
-/** Midnight UTC of a YYYY-MM-DD day in unix seconds, as the writer stores dates; null if it isn't one. */
+const MAX_INT = 2 ** 31 - 1;
+
+/**
+ * Midnight UTC of a YYYY-MM-DD day in unix seconds, as the writer stores dates; null if it
+ * isn't one, or is one the database can't hold (a typo like 0207-05-20).
+ */
 export function dayToUnix(day: unknown): number | null {
   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
   const ms = Date.parse(`${day}T00:00:00Z`);
   // Date.parse rolls 2027-02-30 over to March: not a day the source meant
   if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== day) return null;
-  return ms / 1000;
+  return Math.abs(ms / 1000) <= MAX_INT ? ms / 1000 : null;
+}
+
+/** Whether the writer can tell which listing this is (source_id_from_url in database/writer.py). */
+function isNumbered(record: unknown): boolean {
+  const url = (record as { event_url?: unknown } | null)?.event_url;
+  if (typeof url !== 'string' || !URL.canParse(url)) return false;
+  const { hostname, pathname } = new URL(url);
+  return /(^|\.)concerts-metal\.com$/.test(hostname) && /-\d+\.html$/.test(pathname);
 }
 
 /** Earliest day among a page's records; null when none has a valid date. */
@@ -60,6 +73,14 @@ export function firstDayOf(records: unknown[]): number | null {
     if (day !== null && (first === null || day < first)) first = day;
   }
   return first;
+}
+
+/**
+ * What to keep of a page besides its concerts. `listings` is null when one of them has no
+ * number: it may be any concert, so the page can't show that one is missing and counts as lost.
+ */
+export function pageFacts(records: unknown[]): { listings: number | null; firstDay: number | null } {
+  return { listings: records.every(isNumbered) ? records.length : null, firstDay: firstDayOf(records) };
 }
 
 /** What each crawl of each country covered. Crawls that prove nothing are left out. */

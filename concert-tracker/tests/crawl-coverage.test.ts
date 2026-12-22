@@ -3,7 +3,7 @@
  *   npx tsx tests/crawl-coverage.test.ts
  */
 import {
-  coverageOf, dayToUnix, firstDayOf, isMissing, parsePageBatchId, PAGE_SIZE, type CrawlPage,
+  coverageOf, dayToUnix, firstDayOf, isMissing, pageFacts, parsePageBatchId, PAGE_SIZE, type CrawlPage,
 } from '@/lib/crawlCoverage';
 
 let passed = 0;
@@ -27,8 +27,18 @@ check(parsePageBatchId('run-de-p0') === null, 'pages start at 1');
 console.log('— days —');
 check(dayToUnix('2027-05-20') === 1810771200, 'midnight UTC, like the writer');
 check(dayToUnix('2027-02-30') === null && dayToUnix('soon') === null && dayToUnix(null) === null, 'not a day: null');
+check(dayToUnix('0207-05-20') === null && dayToUnix('2038-01-20') === null, 'a day the INT column can’t hold: null');
+check(firstDayOf([{ date_start: '0207-05-20' }, { date_start: '2027-05-20' }]) === day('2027-05-20'), 'a typo does not hide the others');
 check(firstDayOf([{ date_start: '2027-05-21' }, { date_start: '2027-05-20' }, {}, null]) === day('2027-05-20'), 'the earliest of a page');
 check(firstDayOf([]) === null, 'an empty page has none');
+
+console.log('— pageFacts —');
+const rec = (event_url: unknown) => ({ event_url, date_start: '2027-05-20' });
+const good = rec('https://en.concerts-metal.com/concert_-_X-233624.html');
+check(pageFacts([good, good]).listings === 2, 'every listing has its number');
+check([null, 7, 'x', 'https://en.concerts-metal.com/', 'https://example.com/a-1.html', 'https://notconcerts-metal.com/a-1.html']
+  .every((u) => pageFacts([good, rec(u)]).listings === null), 'one without it: the page proves nothing');
+check(pageFacts([null]).listings === null && pageFacts([]).listings === 0, 'a broken record is one without it, an empty page is not');
 
 console.log('— coverageOf —');
 let c = coverageOf([page(2, '2027-02-01'), page(1, '2027-01-01'), page(3, '2027-03-01')]);

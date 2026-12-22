@@ -386,7 +386,7 @@ model IngestBatch {
   error      String?           @db.Text                 // last failure detail (ERROR), or which records weren't written and why (PARTIAL)
   // What the page held when it arrived; received and payload shrink as records are
   // written. How far a crawl looked is read from these (#92, lib/crawlCoverage.ts).
-  listings   Int?                                       // # concerts sent; null = from before #92
+  listings   Int?                                       // # concerts sent; null = one had no listing number, or from before #92
   firstDay   Int?                                       // earliest concert day among them (midnight UTC)
   createdAt  Int                                        // enqueued at (unix seconds)
   startedAt  Int?                                       // claimed (PROCESSING) at
