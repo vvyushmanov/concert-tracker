@@ -188,6 +188,21 @@ async function main() {
   eq([Math.round((next - Date.now() / 1000) / DAY), (await show(['LIS'], next))?.flight?.price], [20, 155], '80 days ahead: searched again at 60, and shown until then');
   await prisma.concert.update({ where: { id: concertId }, data: { dateStart: SHOW, dateEnd: SHOW } });
 
+  console.log('On sale, but others found a better one');
+  await forget();
+  /** Others found this for the days given; on sale for the concert's own days is only a dear one. */
+  const besides = async (price: number, out: string, back: string) => {
+    await forget();
+    await run((a) => (a.source === 'round-trip' ? [200, { itineraries: [onSale('LIS', 'BER', 219, OUT, BACK, 380)] }] : a.source === 'aviasales' && a.to === 'BER' ? [200, { data: [seen('LIS', 'BER', price, out, back)] }] : nothing(a)));
+    eq((await rows()).filter((r) => r.price !== null).map((r) => r.kind).sort(), ['live', 'month'], 'both are known');
+    const f = (await show(['LIS']))?.flight;
+    return [f?.price, f?.live];
+  };
+  eq(await besides(113, dayOf(SHOW, -2), dayOf(SHOW, 3)), [113, false], 'a better flight that suits the concert on other days stays');
+  eq(await besides(350, dayOf(SHOW, -2), dayOf(SHOW, 3)), [219, true], 'a worse one doesn\'t');
+  eq(await besides(113, OUT, BACK), [219, true], 'nor one for the days that were searched: it is sold out or dearer now');
+  eq(await besides(60, ...otherDays), [219, true], 'nor one for days that don\'t suit the concert');
+
   console.log('No direct flight on the day');
   await forget();
   const [altOut, altBack] = [dayOf(SHOW, -2), dayOf(SHOW, 1)];
@@ -199,6 +214,9 @@ async function main() {
   eq(got.filter((a) => a.source !== 'aviasales').map((a) => [a.source, a.days]), [['round-trip', `${OUT} ${BACK}`], ['cheapest-dates', `${altOut} 3`], ['round-trip', `${altOut} ${altBack}`]], 'looks at the days around it');
   flight = (await show(['LIS']))?.flight;
   eq([flight?.price, flight?.outDay], [92, unixOf(altOut)], 'and finds the flight a day earlier');
+  // What others found for the concert's own days is gone: that search came back empty.
+  await prisma.flightOffer.updateMany({ where: { concertId, kind: 'month' }, data: { price: 40 } });
+  eq((await show(['LIS']))?.flight?.price, 92, 'also when others had a cheaper one on the day');
 
   console.log('Nothing on sale');
   await forget();
