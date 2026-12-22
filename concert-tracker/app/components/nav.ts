@@ -4,7 +4,7 @@ import {
   History,
   Map,
   MicVocal,
-  ScanSearch,
+  PackageCheck,
   SlidersHorizontal,
   Music,
   UserCog,
@@ -34,7 +34,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: '/admin/users', label: 'Users', icon: UserCog },
   { href: '/admin/settings', label: 'Global settings', icon: SlidersHorizontal },
   { href: '/admin/audit', label: 'Audit log', icon: History },
-  { href: '/scanner', label: 'Scanner', icon: ScanSearch },
+  { href: '/admin/ingest', label: 'Deliveries', icon: PackageCheck },
 ];
 
 /** The nav item a page belongs to: a concert is under Concerts, an artist under Artists. */
