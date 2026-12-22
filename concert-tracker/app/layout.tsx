@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Sofia_Sans_Condensed } from "next/font/google";
+import { Inter, Roboto_Condensed } from "next/font/google";
 import "./globals.css";
 import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster/dist/MarkerCluster.css";
@@ -11,7 +11,7 @@ import SessionProvider from "./components/SessionProvider";
 // Downloaded at build time and served by the app. `subsets` is only what is preloaded:
 // the Latin Extended and Cyrillic files are there too, fetched when a page has such letters.
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
-const head = Sofia_Sans_Condensed({ subsets: ["latin"], variable: "--font-head", display: "swap" });
+const head = Roboto_Condensed({ subsets: ["latin"], variable: "--font-head", display: "swap" });
 
 export const metadata: Metadata = {
   title: "Concert Tracker",

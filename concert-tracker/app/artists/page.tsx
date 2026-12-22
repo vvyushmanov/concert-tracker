@@ -16,7 +16,7 @@ export default async function ArtistsPage() {
       <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
         <div className="max-w-7xl mx-auto">
           <div className="text-center py-16">
-            <h1 className="text-3xl font-bold mb-4">Please Log In</h1>
+            <h1 className="text-4xl font-bold mb-4">Please Log In</h1>
             <p className="text-gray-600 dark:text-gray-400">
               You need to be logged in to view your artists.
             </p>
@@ -92,7 +92,7 @@ export default async function ArtistsPage() {
     <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
       <div className="max-w-7xl mx-auto">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold mb-2">Artists</h1>
+          <h1 className="text-4xl font-bold mb-2">Artists</h1>
           <p className="text-gray-600 dark:text-gray-400">
             {artistsWithStats.length} with upcoming concerts · {allFollowed.length} followed
           </p>
@@ -104,7 +104,7 @@ export default async function ArtistsPage() {
           <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-lg shadow">
             <h2 className="text-xl font-semibold mb-2">You&apos;re not following any artists yet</h2>
             <p className="text-gray-600 dark:text-gray-400">
-              Sync from Last.fm or search to follow artists above, then pick your countries in Settings. 🎵
+              Sync from Last.fm or search to follow artists above, then pick your countries in Settings.
             </p>
           </div>
         ) : (

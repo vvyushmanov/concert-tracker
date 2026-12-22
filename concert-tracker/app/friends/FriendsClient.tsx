@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { CalendarDays, MicVocal, Ticket } from 'lucide-react';
 
 interface Friend {
   id: number;
@@ -172,8 +173,8 @@ export default function FriendsClient() {
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-            👥 Friends
+          <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
+            Friends
           </h1>
           <p className="text-gray-600 dark:text-gray-400">
             Connect with friends and share your concert experiences
@@ -198,13 +199,13 @@ export default function FriendsClient() {
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
             Add Friend
           </h2>
-          <form onSubmit={handleAddFriend} className="flex gap-3">
+          <form onSubmit={handleAddFriend} className="flex flex-wrap gap-3">
             <input
               type="text"
               value={addFriendUsername}
               onChange={(e) => setAddFriendUsername(e.target.value)}
               placeholder="Enter username"
-              className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="min-w-0 flex-1 basis-48 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
             <button
               type="submit"
@@ -277,9 +278,18 @@ export default function FriendsClient() {
                               {friend.username}
                             </h3>
                             <div className="flex gap-6 mt-2 text-sm text-gray-600 dark:text-gray-400">
-                              <span>🎸 {friend.stats.totalConcerts} concerts</span>
-                              <span>🎤 {friend.stats.totalArtists} artists</span>
-                              <span>📅 {friend.stats.upcomingConcerts} upcoming</span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                                {friend.stats.totalConcerts} concerts
+                              </span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <MicVocal aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                                {friend.stats.totalArtists} artists
+                              </span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <CalendarDays aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                                {friend.stats.upcomingConcerts} upcoming
+                              </span>
                             </div>
                           </div>
                           {unfriendConfirm === friend.id ? (

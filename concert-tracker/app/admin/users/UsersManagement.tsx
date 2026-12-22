@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
+import { Globe, MicVocal, Plus, Ticket } from 'lucide-react';
 
 interface User {
   id: number;
@@ -183,7 +184,12 @@ export default function UsersManagement() {
           onClick={() => setShowCreateForm(!showCreateForm)}
           className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
         >
-          {showCreateForm ? 'Cancel' : '+ Create New User'}
+          {showCreateForm ? 'Cancel' : (
+            <span className="inline-flex items-center gap-2">
+              <Plus aria-hidden="true" className="h-4 w-4 flex-none" />
+              Create New User
+            </span>
+          )}
         </button>
       </div>
 
@@ -296,9 +302,18 @@ export default function UsersManagement() {
                   </span>
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm">
-                  <div>🎵 {user._count.artists} artists</div>
-                  <div>🎪 {user._count.concerts} concerts</div>
-                  <div>🌍 {user._count.activeCountries} countries</div>
+                  <div className="flex items-center gap-1.5">
+                    <MicVocal aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                    {user._count.artists} artists
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                    {user._count.concerts} concerts
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Globe aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                    {user._count.activeCountries} countries
+                  </div>
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                   {format(new Date(user.createdAt * 1000), 'MMM dd, yyyy')}

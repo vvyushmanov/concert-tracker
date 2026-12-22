@@ -2,6 +2,7 @@ import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
+import { Globe, MapPin, MicVocal, Ticket } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export default async function CountriesPage() {
       <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
         <div className="max-w-7xl mx-auto">
           <div className="text-center py-16">
-            <h1 className="text-3xl font-bold mb-4">Please Log In</h1>
+            <h1 className="text-4xl font-bold mb-4">Please Log In</h1>
             <p className="text-gray-600 dark:text-gray-400">
               You need to be logged in to view your countries.
             </p>
@@ -64,7 +65,7 @@ export default async function CountriesPage() {
     <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
       <div className="max-w-7xl mx-auto">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold mb-2">Countries</h1>
+          <h1 className="text-4xl font-bold mb-2">Countries</h1>
           <p className="text-gray-600 dark:text-gray-400">
             Concerts across {countriesData.length} {countriesData.length === 1 ? 'country' : 'countries'}
           </p>
@@ -78,13 +79,13 @@ export default async function CountriesPage() {
               className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 hover:shadow-lg transition-shadow"
             >
               <h2 className="text-2xl font-bold mb-4 flex items-center gap-2">
-                <span>🌍</span>
+                <Globe aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />
                 <span>{countryData.country}</span>
               </h2>
               
               <div className="space-y-3 text-sm text-gray-600 dark:text-gray-400">
                 <div className="flex items-center gap-2">
-                  <span className="text-base">🎤</span>
+                  <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                   <span>
                     <strong className="text-gray-900 dark:text-white">
                       {countryData.concertCount}
@@ -94,7 +95,7 @@ export default async function CountriesPage() {
                 </div>
                 
                 <div className="flex items-center gap-2">
-                  <span className="text-base">🎸</span>
+                  <MicVocal aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                   <span>
                     <strong className="text-gray-900 dark:text-white">
                       {countryData.artistCount}
@@ -104,7 +105,7 @@ export default async function CountriesPage() {
                 </div>
                 
                 <div className="flex items-center gap-2">
-                  <span className="text-base">📍</span>
+                  <MapPin aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                   <span>
                     <strong className="text-gray-900 dark:text-white">
                       {countryData.cityCount}

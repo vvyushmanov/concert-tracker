@@ -45,8 +45,7 @@
     background: var(--background);
   }
 
-  h1,
-  h2 {
+  h1 {
     @apply font-head;
   }
 }

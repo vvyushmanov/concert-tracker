@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import { Globe, Headphones, Ticket, Volume2, X } from 'lucide-react';
 
 type Artist = {
   id: number;
@@ -152,7 +153,12 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
                 title="Unfollow this artist"
                 className="absolute top-2 right-2 z-10 px-3 py-1 rounded-full text-xs font-medium bg-white/95 dark:bg-gray-900/90 text-red-600 dark:text-red-400 border border-red-300 dark:border-red-700 shadow-sm hover:bg-red-600 hover:text-white hover:border-red-600 transition-colors disabled:opacity-50"
               >
-                {unfollowingId === artist.id ? '…' : '✕ Unfollow'}
+                {unfollowingId === artist.id ? '…' : (
+                  <span className="inline-flex items-center gap-1">
+                    <X aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
+                    Unfollow
+                  </span>
+                )}
               </button>
 
               {artist.imageUrl && (
@@ -177,27 +183,27 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
 
                 <div className="space-y-2 text-sm text-gray-600 dark:text-gray-400">
                   <div className="flex items-center gap-2">
-                    <span className="text-base">🎧</span>
+                    <Headphones aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                     <span>{artist.playcount12month.toLocaleString()} plays (12 months)</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-base">🔊</span>
+                    <Volume2 aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                     <span>{artist.playcount.toLocaleString()} all-time plays</span>
                   </div>
                   {artist.upcomingConcertCount > 0 ? (
                     <>
                       <div className="flex items-center gap-2">
-                        <span className="text-base">🎤</span>
+                        <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                         <span>{artist.upcomingConcertCount} upcoming {artist.upcomingConcertCount === 1 ? 'concert' : 'concerts'}</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-base">🌍</span>
+                        <Globe aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                         <span>{artist.countryCount} {artist.countryCount === 1 ? 'country' : 'countries'}</span>
                       </div>
                     </>
                   ) : (
                     <div className="flex items-center gap-2 text-gray-400 dark:text-gray-500">
-                      <span className="text-base">🎤</span>
+                      <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                       <span>No upcoming concerts in your countries</span>
                     </div>
                   )}

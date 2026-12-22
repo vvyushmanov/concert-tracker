@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { NotificationType } from '@prisma/client';
+import { Bell, UserCheck, UserPlus } from 'lucide-react';
 
 interface Notification {
   id: number;
@@ -113,11 +114,11 @@ export default function NotificationsClient() {
   const getNotificationIcon = (type: string) => {
     switch (type) {
       case NotificationType.FRIEND_REQUEST:
-        return '👋';
+        return <UserPlus aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       case NotificationType.FRIEND_ACCEPTED:
-        return '✅';
+        return <UserCheck aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       default:
-        return '🔔';
+        return <Bell aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
     }
   };
 
@@ -132,8 +133,8 @@ export default function NotificationsClient() {
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-            🔔 Notifications
+          <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
+            Notifications
           </h1>
           <p className="text-gray-600 dark:text-gray-400">
             Stay updated with your friend requests and activity
@@ -198,7 +199,7 @@ export default function NotificationsClient() {
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex items-start space-x-3 flex-1">
-                      <span className="text-2xl flex-shrink-0">
+                      <span className="flex h-8 items-center flex-shrink-0">
                         {getNotificationIcon(notification.type)}
                       </span>
                       <div className="flex-1 min-w-0">

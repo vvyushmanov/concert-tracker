@@ -181,7 +181,7 @@ export default function ConcertDetailPage() {
     return (
       <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="text-center">
-          <h1 className="text-2xl font-bold mb-4">Concert Not Found</h1>
+          <h1 className="text-3xl font-bold mb-4">Concert Not Found</h1>
           <p className="text-gray-600 dark:text-gray-400 mb-4">{error}</p>
           <Link
             href="/"
@@ -233,7 +233,7 @@ export default function ConcertDetailPage() {
             {/* Header: Title + Action Buttons */}
             <div className="flex items-start justify-between gap-4 mb-4 pb-4 border-b border-gray-200 dark:border-gray-700">
               <div className="flex-1 min-w-0">
-                <h1 className="text-2xl font-bold mb-2">{concert.eventName}</h1>
+                <h1 className="text-3xl font-bold mb-2">{concert.eventName}</h1>
                 {concert.isPrivate && (
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 rounded text-xs font-medium">
                     🔒 Hidden from friends

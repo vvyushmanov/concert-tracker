@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { X } from 'lucide-react';
 
 interface AuditLogEntry {
   id: number;
@@ -210,9 +211,10 @@ export default function AuditLog() {
                 </h3>
                 <button
                   onClick={() => setSelectedLog(null)}
-                  className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-2xl"
+                  className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                  aria-label="Close"
                 >
-                  ×
+                  <X aria-hidden="true" className="h-6 w-6 flex-none" />
                 </button>
               </div>
 

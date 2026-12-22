@@ -14,7 +14,7 @@ export default async function AdminAuditPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
-      <h1 className="mb-2 text-3xl font-bold">Audit log</h1>
+      <h1 className="mb-2 text-4xl font-bold">Audit log</h1>
       <p className="mb-6 text-gray-600 dark:text-gray-400">Every change to the global settings</p>
       <AuditLog />
     </div>
