@@ -321,7 +321,8 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
         counts={lenses}
         homeCity={homeCity}
         nearHours={nearHours}
-        onToggle={(lens) => setFilters((now) => toggleLens(now, lens))}
+        // The lenses as they are shown: without a home city, a link's `lens=near` is not one.
+        onToggle={(lens) => setFilters((now) => toggleLens(homeCity ? now : withoutHome(now), lens))}
       />
       <ConcertFilterBar
         filters={filters}

@@ -156,7 +156,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
   if (filters.when && lens !== 'soon') active.push({ key: 'when', label: `next ${filters.when} days`, remove: () => onChange({ when: 0 }) });
   for (const code of filters.cc) {
     const name = countries.find((c) => c.code === code)?.name ?? code.toUpperCase();
-    active.push({ key: `cc:${code}`, label: name, remove: () => toggleCountry(code) });
+    active.push({ key: `cc:${code}`, label: name, remove: () => onChange(({ cc }) => ({ cc: cc.filter((c) => c !== code) })) });
   }
   if (filters.wknd) active.push({ key: 'wknd', label: 'Fri–Sun', remove: () => onChange({ wknd: false }) });
 
