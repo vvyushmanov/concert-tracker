@@ -4,7 +4,7 @@ MusicBrainz service for fetching artist data
 
 import time
 import unicodedata
-from typing import List, Dict, Optional, TYPE_CHECKING
+from typing import Callable, List, Dict, Optional, TYPE_CHECKING
 from utils import get_logger
 from services.http_client import HTTPClient
 from utils.validation import is_musicbrainz_id
@@ -24,7 +24,7 @@ class MusicBrainzService:
     RATE_LIMIT_DELAY = 1.1  # MusicBrainz requires 1 request/second minimum
     MAX_RETRIES = 3  # Number of retry attempts
     RETRY_BACKOFF = 2.0  # Exponential backoff multiplier
-    USER_AGENT = "ConcertTracker/1.0 (vyushmanov lastfm-parser; contact via github.com/vyushmanov)"
+    USER_AGENT = "ConcertTracker/1.0"
 
     def __init__(self, proxy_manager: Optional['ProxyManager'] = None, timeout: int = 10):
         """Initialize MusicBrainz service
@@ -58,6 +58,34 @@ class MusicBrainzService:
 
     MIN_SCORE = 90  # MusicBrainz search score (0-100) a match must reach
 
+    def _lookup(self, path: str, params: Dict, label: str,
+                read: Callable[[Dict], LookupResult]) -> LookupResult:
+        """One rate-limited, retried GET; ``read`` turns the JSON object into a
+        result and raises ValueError/TypeError/AttributeError/KeyError on a
+        malformed one (RETRYABLE: nothing may be stored)."""
+        def attempt() -> LookupResult:
+            self._rate_limit_wait()
+            response = self.http_client.get(self.BASE_URL + path, max_retries=1,
+                                            headers={"User-Agent": self.USER_AGENT},
+                                            params={**params, "fmt": "json"})
+            if response is None:
+                if _is_not_found_body(self.http_client.last_error_response):
+                    return not_found("MusicBrainz has no such entity (404)")
+                return self.http_client.last_failure or retryable('no response')
+            try:
+                data = response.json()
+                if not isinstance(data, dict):
+                    raise ValueError('not a JSON object')
+                return read(data)
+            except (ValueError, TypeError, AttributeError, KeyError) as e:
+                return retryable(f'malformed reply: {e}', status=response.status_code)
+
+        def on_retry(result, nxt, total, wait):
+            logger.warning(f"MusicBrainz {label}: {result.detail} - retrying in {wait:.0f}s ({nxt}/{total})")
+
+        return call_with_retries(attempt, attempts=self.MAX_RETRIES,
+                                 backoff=self.RETRY_BACKOFF, on_retry=on_retry)
+
     def lookup_artist(self, artist_name: str) -> LookupResult:
         """Look an artist up by name.
 
@@ -68,32 +96,89 @@ class MusicBrainzService:
         and nothing qualifies (its top-scored unrelated artist is not taken).
         RETRYABLE/CONFIG_ERROR when it did not answer: nothing may be stored.
         """
-        url = self.BASE_URL + "artist"
-        params = {"query": f'artist:"{artist_name}"', "fmt": "json"}
-        headers = {"User-Agent": self.USER_AGENT}
+        def read(data: Dict) -> LookupResult:
+            if not isinstance(data.get("artists"), list):
+                raise ValueError("no 'artists' list")
+            candidates = [validate_candidate(a) for a in data["artists"]]
+            best, why = pick_match(artist_name, candidates, self.MIN_SCORE)
+            return found(best) if best is not None else not_found(why)
 
-        def attempt() -> LookupResult:
-            self._rate_limit_wait()
-            response = self.http_client.get(url, max_retries=1, headers=headers, params=params)
-            if response is None:
-                return self.http_client.last_failure or retryable('no response')
-            try:
-                data = response.json()
-                if not isinstance(data, dict) or not isinstance(data.get("artists"), list):
-                    raise ValueError("no 'artists' list")
-                candidates = [validate_candidate(a) for a in data["artists"]]
-                best, why = pick_match(artist_name, candidates, self.MIN_SCORE)
-            except (ValueError, TypeError, AttributeError) as e:
-                return retryable(f'malformed reply: {e}', status=response.status_code)
-            if best is None:
-                return not_found(why)
-            return found(best)
+        return self._lookup("artist", {"query": f'artist:"{artist_name}"'}, f"'{artist_name}'", read)
 
-        def on_retry(result, nxt, total, wait):
-            logger.warning(f"MusicBrainz '{artist_name}': {result.detail} - retrying in {wait:.0f}s ({nxt}/{total})")
+    COVER_PAGE = 100       # releases per page, MusicBrainz's maximum
+    COVER_MAX_PAGES = 5    # pages to choose from; past that, the best so far will do
+    COVER_CANDIDATES = 3   # releases to try, should the archive lack the best one's cover
 
-        return call_with_retries(attempt, attempts=self.MAX_RETRIES,
-                                 backoff=self.RETRY_BACKOFF, on_retry=on_retry)
+    def lookup_cover_releases(self, mbid: str) -> LookupResult:
+        """The artist's releases with a front cover in the Cover Art Archive.
+
+        FOUND: value = up to COVER_CANDIDATES release MBIDs, best first (see
+        ``cover_rank``). NOT_FOUND: no release of theirs has a front cover, or
+        MusicBrainz has no artist with this MBID. One request per 100 releases:
+        MusicBrainz says for each whether the archive has its front cover.
+        """
+        def read(data: Dict) -> LookupResult:
+            releases, count = data.get("releases"), data.get("release-count")
+            if not isinstance(releases, list) or isinstance(count, bool) or not isinstance(count, int):
+                raise ValueError("no 'releases' list with a count")
+            with_cover = [r for r in map(validate_release, releases) if r['cover-art-archive']['front']]
+            return found((with_cover, len(releases), count))
+
+        covers: List[Dict] = []
+        offset = pages = 0
+        while True:
+            # A space, not "+": requests encodes it as the "+" MusicBrainz wants.
+            page = self._lookup("release", {"artist": mbid, "inc": "release-groups artist-credits",
+                                            "limit": self.COVER_PAGE, "offset": offset},
+                                f"releases of {mbid}", read)
+            if not page.found:
+                return page
+            with_cover, size, count = page.value
+            covers += with_cover
+            offset += size
+            pages += 1
+            if offset >= count or (covers and pages >= self.COVER_MAX_PAGES):
+                if not covers:
+                    return not_found(f'{count} release(s), none with a front cover')
+                best = sorted(covers, key=cover_rank, reverse=True)[:self.COVER_CANDIDATES]
+                return found([r['id'] for r in best])
+            if size == 0:
+                return retryable(f'an empty page at {offset} of {count} releases')
+
+
+def _is_not_found_body(response) -> bool:
+    """MusicBrainz's own "no such entity": a 404 with its JSON error. A bare 404
+    page (a proxy, a wrong URL) is not an answer."""
+    if response is None or response.status_code != 404:
+        return False
+    try:
+        data = response.json()
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get('error') == 'Not Found'
+
+
+def validate_release(r) -> Dict:
+    """A release with a valid id and a front-cover flag, or ValueError."""
+    if not isinstance(r, dict) or not is_musicbrainz_id(r.get('id') or ''):
+        raise ValueError('release without a valid id')
+    archive = r.get('cover-art-archive')
+    if not isinstance(archive, dict) or not isinstance(archive.get('front'), bool):
+        raise ValueError(f"release {r['id']} without a front-cover flag")
+    return r
+
+
+def cover_rank(release: Dict) -> tuple:
+    """How well a release's cover stands for the artist, higher is better: their own
+    release before a split with another band, an official one before a bootleg,
+    a studio album before an EP, a single, a live album or a compilation; then
+    the newest."""
+    group = release.get('release-group') or {}
+    kind = {'Album': 3, 'EP': 2, 'Single': 1}.get(group.get('primary-type'), 0)
+    return (len(release.get('artist-credit') or []) == 1,
+            release.get('status') in (None, 'Official'),
+            0 if group.get('secondary-types') else kind,
+            str(release.get('date') or ''), release['id'])
 
 
 def normalize_name(name: str) -> str:
@@ -139,7 +224,11 @@ def pick_match(artist_name: str, candidates: List[Dict], min_score: int):
         if any(normalize_name(n) == wanted for n in names):
             ok.append(a)
     if not ok:
-        return None, f'{len(candidates)} candidate(s), none named so with score >= {min_score}'
+        why = f'{len(candidates)} candidate(s), none named so with score >= {min_score}'
+        if candidates:
+            closest = max(candidates, key=lambda a: a['score'])
+            why += f"; closest: {closest['name']!r} (score {closest['score']})"
+        return None, why
     top = max(a['score'] for a in ok)
     best = [a for a in ok if a['score'] == top]
     if len({a['id'] for a in best}) > 1:

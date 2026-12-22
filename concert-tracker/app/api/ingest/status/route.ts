@@ -56,6 +56,7 @@ export async function GET(request: Request) {
       recentPartial,
     });
   } catch (e) {
+    console.error('[ingest] status query failed:', e);
     const message = e instanceof Error ? e.message : 'Unknown error';
     return NextResponse.json({ error: 'Status query failed', detail: message }, { status: 500 });
   }

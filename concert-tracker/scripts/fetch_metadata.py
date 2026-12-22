@@ -7,7 +7,8 @@ Fetches artist metadata (MBIDs, images, playcounts) from multiple sources.
 Metadata Sources:
     - MusicBrainz: Primary source for MBIDs (always available, no auth required)
     - Last.fm: Optional source for playcounts and fallback MBIDs
-    - Fanart.tv: Optional source for high-resolution artist images
+    - Fanart.tv: Optional first source for artist images
+    - Cover Art Archive: front covers for artists Fanart.tv has nothing for (no auth required)
 
 Credential Loading:
     - Uses centralized load_credentials() for all modes
@@ -33,8 +34,9 @@ from sqlalchemy.orm import sessionmaker, Session
 from database.models import Artist, UserArtist
 from database.config import get_engine
 from services import ArtistMetadataService
-from services.fanart_service import FanartService
-from services.metadata_service import stamp_no_image, stamp_no_mbid, store_image
+from services.artist_images import (
+    RECHECK_SECONDS as IMAGE_RECHECK_SECONDS, refresh_artist_image)
+from services.metadata_service import stamp_no_mbid
 from services.provider_guard import ProviderGuard
 from utils import get_logger, setup_logging
 from utils.credentials import load_credentials
@@ -64,12 +66,6 @@ EXIT_BUSY = 3
 
 MBID_RECHECK_SECONDS = 30 * 24 * 60 * 60  # 30 days
 
-# Mirror of MBID_RECHECK_SECONDS for fanart.tv images. Without this, every metadata
-# pass re-queries the FULL "has MBID but no image" backlog against fanart.tv —
-# thousands of obscure acts it has no image for, re-checked forever. Stamped on a
-# fruitless lookup and retried only after this window (in case fanart.tv added one).
-IMAGE_RECHECK_SECONDS = 30 * 24 * 60 * 60  # 30 days
-
 
 def needs_mbid_lookup(artist, now: int) -> bool:
     """True if the artist has no MBID and MusicBrainz hasn't said "no such artist"
@@ -78,15 +74,6 @@ def needs_mbid_lookup(artist, now: int) -> bool:
         return False
     checked = artist.mbidCheckedAt
     return checked is None or checked < now - MBID_RECHECK_SECONDS
-
-
-def needs_image_lookup(artist, now: int) -> bool:
-    """True if the artist has an MBID, no image yet, and hasn't had a fruitless
-    fanart.tv check within the recheck window."""
-    if artist.imageUrl or not artist.mbid:
-        return False
-    checked = artist.imageCheckedAt
-    return checked is None or checked < now - IMAGE_RECHECK_SECONDS
 
 
 def acquire_lock() -> Optional[int]:
@@ -130,7 +117,8 @@ class MetadataProcessor:
         0: MBIDs - MusicBrainz for artists without one (negative-cached for
            MBID_RECHECK_SECONDS only on a real "no such artist"), then the
            user's Last.fm library for any still without one
-        2: Images - fanart.tv for artists with an MBID but no image
+        2: Images - for artists with an MBID but no image: fanart.tv, then a
+           Cover Art Archive front cover (services/artist_images.py)
         3: Playcounts (--refresh-playcounts) - every followed artist, with or
            without an MBID, from the user's complete Last.fm library
 
@@ -142,7 +130,6 @@ class MetadataProcessor:
         self,
         session: Session,
         metadata_service: ArtistMetadataService,
-        fanart_service: Optional[FanartService],
         lastfm_api_key: Optional[str],
         lastfm_user: Optional[str],
         user_id: Optional[int],
@@ -150,16 +137,14 @@ class MetadataProcessor:
     ):
         self.session = session
         self.metadata_service = metadata_service
-        self.fanart_service = fanart_service
         self.lastfm_user = lastfm_user
         self.user_id = user_id
         self.delay = delay
 
         self.lastfm_available = bool(lastfm_api_key and lastfm_user)
-        self.fanart_available = bool(fanart_service)
 
         self.mb_guard = ProviderGuard('musicbrainz', session, label='MusicBrainz')
-        self.fanart_guard = ProviderGuard('fanart', session, label='fanart.tv')
+        self.image_finder = metadata_service.image_finder(session, self.mb_guard)
         self.lastfm_failed = False
 
         self.stats = {
@@ -172,13 +157,18 @@ class MetadataProcessor:
             'errors': 0
         }
 
+        self.images_by_source: Dict[str, int] = {}
         self.artists_with_mbid: List[Artist] = []
         self.current_index = 0
         self.total_count = 0
 
     @property
     def provider_problems(self) -> bool:
-        return self.mb_guard.had_problems or self.fanart_guard.had_problems or self.lastfm_failed
+        return any(g.had_problems for g in self.guards) or self.lastfm_failed
+
+    @property
+    def guards(self) -> List[ProviderGuard]:
+        return list(dict.fromkeys([self.mb_guard, *self.image_finder.guards]))
 
     def _commit(self, what: str) -> bool:
         try:
@@ -262,13 +252,14 @@ class MetadataProcessor:
         Pick the artists that need an image.
 
         Returns:
-            Artists with an MBID to look up on fanart.tv
+            Artists with an MBID to ask the image sources about
         """
         now = int(time.time())
         recheck_days = IMAGE_RECHECK_SECONDS // 86400
         throttled_images = (
             0 if force
-            else sum(1 for a in all_artists if a.mbid and not a.imageUrl and not needs_image_lookup(a, now))
+            else sum(1 for a in all_artists
+                     if a.mbid and not a.imageUrl and not self.image_finder.needs_lookup(a, now))
         )
 
         if force:
@@ -276,7 +267,7 @@ class MetadataProcessor:
         unresolved = sum(1 for a in all_artists if not a.mbid)
         if unresolved:
             logger.info(f"{unresolved} artists still have no MBID: no image lookup for them")
-        artists_with_mbid = [a for a in all_artists if a.mbid and (force or needs_image_lookup(a, now))]
+        artists_with_mbid = [a for a in all_artists if a.mbid and (force or self.image_finder.needs_lookup(a, now))]
         if limit and not refresh_playcounts:
             artists_with_mbid = artists_with_mbid[:limit]
             logger.info(f"Limiting to {limit} artists")
@@ -284,61 +275,48 @@ class MetadataProcessor:
         if throttled_images:
             logger.info(
                 f"  Skipping {throttled_images} artists with MBID but no image — "
-                f"fanart.tv had nothing within the last {recheck_days}d (will retry after)"
+                f"no source had one within the last {recheck_days}d (will retry after)"
             )
 
         self.artists_with_mbid = artists_with_mbid
         self.total_count = len(artists_with_mbid)
         if self.total_count:
-            logger.info(f"Found {self.total_count} artists with MBID needing images\n")
+            fallbacks = sum(1 for a in artists_with_mbid if a.imageUrl)
+            logger.info(f"Found {self.total_count} artists with MBID to look up images for"
+                        + (f" ({fallbacks} have one a better source may replace)" if fallbacks else "") + "\n")
         return artists_with_mbid
 
-    def phase_2_fetch_images(self) -> None:
+    def phase_2_fetch_images(self, force: bool = False) -> None:
         """
-        Phase 2: Fetch images for artists that have MBID but no image.
-
-        Requires Fanart.tv to be configured.
+        Phase 2: Look up images for the artists categorize_artists picked.
         """
         if not self.artists_with_mbid:
             return
 
-        if not self.fanart_available:
-            logger.info("=" * 60)
-            logger.info("PHASE 2: Image Fetch SKIPPED")
-            logger.info("=" * 60)
-            logger.warning(f"Fanart.tv not configured - skipping {len(self.artists_with_mbid)} artists")
-            logger.info("   Configure FANART_API_KEY to enable image fetching")
-            logger.info("   Get your free API key from: https://fanart.tv/get-an-api-key/\n")
-            return
-
         logger.info("=" * 60)
-        logger.info("PHASE 2: Fetching images for artists with MBID")
+        logger.info(f"PHASE 2: Fetching images ({self.image_finder.names})")
         logger.info("=" * 60 + "\n")
 
         for n, artist in enumerate(self.artists_with_mbid):
-            if self.fanart_guard.blocked():
-                self.fanart_guard.skip(len(self.artists_with_mbid) - n)
+            if self.image_finder.all_blocked():
+                self.image_finder.skip(len(self.artists_with_mbid) - n)
                 break
             self.current_index += 1
             logger.info(f"[{self.current_index}/{self.total_count}] Processing: {artist.name}")
             logger.info(f"  MBID: {artist.mbid}")
 
-            queried_mbid = artist.mbid
-            result = self.fanart_service.lookup_image(queried_mbid)
-            self.fanart_guard.record(result)
-
-            if result.found:
-                image_url, image_type = result.value
-                if store_image(self.session, artist.id, queried_mbid, image_url):
-                    logger.info(f"  ✓ Found image ({image_type}): {image_url[:60]}...")
+            lookup = refresh_artist_image(self.session, artist, self.image_finder, force=force)
+            for failure in lookup.failures:
+                logger.warning(f"  ✗ {failure} (asked again next run)")
+            if lookup.found:
+                if lookup.stored:
+                    logger.info(f"  ✓ Found image ({lookup.source}, {lookup.kind}): {lookup.url[:60]}...")
                     self.stats['images_found'] += 1
-            elif result.not_found:
-                logger.info(f"  ✗ No image on fanart.tv ({result.detail})")
+                    self.images_by_source[lookup.source] = self.images_by_source.get(lookup.source, 0) + 1
+            elif lookup.complete:
+                logger.info("  ✗ No image, or none better than the stored one")
                 # Not asked again for IMAGE_RECHECK_SECONDS.
-                stamp_no_image(self.session, artist.id, queried_mbid, int(time.time()))
                 self.stats['images_not_found'] += 1
-            else:
-                logger.warning(f"  ✗ fanart.tv lookup failed: {result.detail} (retried next run)")
 
             self.stats['processed'] += 1
             self._commit(f"the image of {artist.name}")
@@ -406,12 +384,13 @@ class MetadataProcessor:
         logger.info(f"MBIDs fetched: {self.stats['mbid_fetched']}")
         logger.info(f"MBIDs not on MusicBrainz: {self.stats['mbid_not_found']}")
         logger.info(f"Playcounts updated: {self.stats['playcounts_updated']}")
-        logger.info(f"Images found: {self.stats['images_found']}")
+        by_source = ', '.join(f'{k} {v}' for k, v in self.images_by_source.items())
+        logger.info(f"Images found: {self.stats['images_found']}{f' ({by_source})' if by_source else ''}")
         logger.info(f"Images not found: {self.stats['images_not_found']}")
         logger.info(f"Errors: {self.stats['errors']}")
         logger.info("=" * 60)
-        self.mb_guard.log_summary()
-        self.fanart_guard.log_summary()
+        for guard in self.guards:
+            guard.log_summary()
         if self.lastfm_failed:
             logger.warning("Last.fm failed: what depends on it was left unchanged")
 
@@ -431,7 +410,7 @@ def main(argv: Optional[List[str]] = None):
     delegates processing to MetadataProcessor for each phase.
     """
     parser = argparse.ArgumentParser(
-        description='Fetch artist metadata (MBID, images, playcounts) from Last.fm and fanart.tv'
+        description='Fetch artist metadata: MBIDs, images, playcounts'
     )
     parser.add_argument(
         '--db-path',
@@ -530,8 +509,6 @@ def run(args) -> int:
     lastfm_available = bool(lastfm_api_key and lastfm_user)
     fanart_available = bool(fanart_api_key)
 
-    # Create service instances
-    fanart_service = FanartService(api_key=fanart_api_key) if fanart_available else None
     metadata_service = ArtistMetadataService(
         lastfm_api_key=lastfm_api_key,
         fanart_api_key=fanart_api_key,
@@ -545,6 +522,7 @@ def run(args) -> int:
     logger.info(f"Last.fm: {'✓ Configured' if lastfm_available else '✗ Not configured'}")
     logger.info(f"Fanart.tv: {'✓ Configured' if fanart_available else '✗ Not configured'}")
     logger.info(f"MusicBrainz: ✓ Available (no auth required)")
+    logger.info(f"Cover Art Archive: ✓ Available (no auth required)")
     logger.info("=" * 60 + "\n")
 
     if not lastfm_available:
@@ -552,13 +530,9 @@ def run(args) -> int:
         logger.info("To enable: Configure LASTFM_API_KEY and LASTFM_USER in settings")
 
     if not fanart_available:
-        logger.warning("Fanart.tv not configured - image fetching will be skipped")
+        logger.warning("Fanart.tv not configured - artists get a release cover at best")
         logger.info("To enable: Configure FANART_API_KEY in settings")
         logger.info("Get your free API key from: https://fanart.tv/get-an-api-key/")
-
-    if not lastfm_available and not fanart_available:
-        logger.warning("Limited functionality - only MusicBrainz MBID lookups available")
-        logger.info("Configure at least one service for full metadata enrichment\n")
 
     # Connect to database
     try:
@@ -599,7 +573,6 @@ def run(args) -> int:
     processor = MetadataProcessor(
         session=session,
         metadata_service=metadata_service,
-        fanart_service=fanart_service,
         lastfm_api_key=lastfm_api_key,
         lastfm_user=lastfm_user,
         user_id=args.user_id,
@@ -619,7 +592,7 @@ def run(args) -> int:
         )
         if processor.total_count == 0 and not args.refresh_playcounts:
             logger.info("No artists need images")
-        processor.phase_2_fetch_images()
+        processor.phase_2_fetch_images(force=args.force)
 
         # Phase 3: playcounts (optional)
         if args.refresh_playcounts:

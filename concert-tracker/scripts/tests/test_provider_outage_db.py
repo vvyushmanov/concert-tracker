@@ -47,7 +47,7 @@ from utils.credentials import UserCredentials  # noqa: E402
 from utils.validation import ValidationResult, ValidationStatus  # noqa: E402
 
 PREFIX = '__test_outage_'
-PROVIDERS = ('musicbrainz', 'fanart', 'nominatim', 'lastfm')
+PROVIDERS = ('musicbrainz', 'fanart', 'coverartarchive', 'nominatim', 'lastfm')
 MBID_A = 'aaaaaaaa-0000-4000-8000-000000000001'
 MBID_B = 'bbbbbbbb-0000-4000-8000-000000000002'
 MBID_B_LASTFM = 'bbbbbbbb-0000-4000-8000-00000000ffff'
@@ -156,6 +156,10 @@ def mb_by_name(found):
     return answer
 
 
+# MusicBrainz's reply for an artist with no release: no Cover Art Archive image.
+NO_RELEASES = reply(200, {'releases': [], 'release-count': 0})
+
+
 def lf_artist(key, playcount, mbid=''):
     return {'name': NAMES[key], 'playcount': str(playcount), 'mbid': mbid}
 
@@ -173,10 +177,12 @@ def credentials(user_id, lastfm_user='someone'):
     return creds, ValidationResult(ValidationStatus.VALID, 'test credentials')
 
 
-def run_metadata(user_id, mb, fanart, lastfm, refresh=True):
+def run_metadata(user_id, mb, fanart, lastfm, refresh=True, releases=None):
     with FakeHTTP() as http, mock.patch.object(fetch_metadata, 'load_credentials',
                                                return_value=credentials(user_id)):
         http.on('musicbrainz.org', *mb)
+        if releases:
+            http.on('musicbrainz.org/ws/2/release', releases)
         http.on('fanart.tv', *fanart)
         http.on('audioscrobbler.com', *lastfm)
         argv = ['--user-id', str(user_id), '--no-color-log'] + (['--refresh-playcounts'] if refresh else [])
@@ -216,19 +222,20 @@ lastfm_failures = {
 for label, lf in lastfm_failures.items():
     print(f'fetch_metadata --refresh-playcounts, Last.fm: {label}')
     uid = seed()
-    code, _ = run_metadata(uid, [mb_by_name({})], [reply(200, {})], lf)
+    code, _ = run_metadata(uid, [mb_by_name({})], [reply(200, {})], lf, releases=NO_RELEASES)
     check(code == 2, f'exit 2 (got {code})')
     check(plays(uid) == start_plays(), 'every playcount as it was')
     if label == 'HTTP 500':
         check(all(artist(k).mbidCheckedAt for k in ('Alpha', 'Gamma', 'Delta', 'Epsilon')),
               'MusicBrainz answered "no such artist": stamped')
         check(artist('Beta').imageCheckedAt is not None and artist('Beta').imageUrl is None,
-              'fanart.tv answered "no images" (200 {}): stamped')
+              'fanart.tv answered "no images" (200 {}) and there is no cover: stamped')
 
 print('fetch_metadata: every provider answers')
 uid = seed()
 with FakeHTTP() as http, mock.patch.object(fetch_metadata, 'load_credentials', return_value=credentials(uid)):
     http.on('musicbrainz.org', mb_by_name({NAMES['Alpha']: MBID_A}))
+    http.on('musicbrainz.org/ws/2/release', NO_RELEASES)
     http.on('fanart.tv', reply(200, {}))  # Alpha's new MBID: no images
     http.on(f'fanart.tv/v3/music/{MBID_B}', reply(200, {'artistthumb': [{'url': 'https://img/beta.jpg', 'likes': '3'}]}))
     http.on('audioscrobbler.com', GOOD_LIBRARY)

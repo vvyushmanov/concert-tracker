@@ -74,12 +74,12 @@ for path in FILES:
 
 
 def run(code, **env):
-    """Run code in a fresh process that starts like a test does."""
+    """Run code in a fresh process that starts like a test does. A variable that is None is not set."""
     with tempfile.TemporaryDirectory() as tmp:
         with open(os.path.join(tmp, 'case.py'), 'w') as f:
             f.write(f'import sys\nsys.path.insert(0, {testenv.TESTS!r})\nimport testenv\n{code}')
         return subprocess.run([sys.executable, f.name], capture_output=True, text=True, timeout=60,
-                              env={**os.environ, **env})
+                              env={k: v for k, v in {**os.environ, **env}.items() if v is not None})
 
 
 # Port 1 answers nobody: had the guard let one of these through, it would say so.
@@ -94,9 +94,15 @@ check(done.returncode == 1 and 'REFUSED' in done.stderr, f'the same for {os.path
 print('no database set')
 done = run('from database.config import get_engine\n'
            'try:\n    get_engine()\nexcept ValueError:\n    print("no engine")\n'
-           'testenv.Fixtures("x")', DATABASE_URL='')
+           'testenv.Fixtures("x")', DATABASE_URL=None)
 check(done.stdout == 'no engine\n' and done.returncode == 1 and 'tools/test-db.sh' in done.stderr,
-      '.env brings none in, and Fixtures says how to start one')
+      'no engine, and Fixtures says how to start one')
+with tempfile.NamedTemporaryFile('w', suffix='.env') as f:
+    f.write(f'DATABASE_URL={REAL}\nLASTFM_API_KEY=k\n')
+    f.flush()
+    done = run(f'import dotenv, os\nfrom dotenv import load_dotenv\ndotenv.load_dotenv({f.name!r})\nload_dotenv({f.name!r})\n'
+               'print(os.environ.get("DATABASE_URL"), os.environ.get("LASTFM_API_KEY"))', DATABASE_URL=None)
+check(done.stdout == ' None\n', f'and a .env brings in neither a database nor keys (got {done.stdout!r})')
 
 print('the network')
 done = run('try:\n    import requests\n    requests.get("https://example.com", timeout=5)\nexcept Exception as e:\n'
@@ -106,6 +112,11 @@ check(done.returncode == 1 and 'example.com' in done.stderr, 'and fails the test
 done = run('import socket\ntry:\n    socket.create_connection(("192.0.2.1", 80), timeout=5)\nexcept Exception as e:\n'
            '    print(type(e).__name__)')
 check(done.stdout == 'NetworkBlocked\n' and done.returncode == 1, 'an address without a name is blocked too')
+done = run('import requests\nfrom fake_http import FakeHTTP, reply\nwith FakeHTTP() as http:\n'
+           '    http.on("known.example", reply(200))\n    print(requests.get("https://known.example/").status_code)\n'
+           '    try:\n        requests.get("https://other.example/x")\n    except Exception as e:\n        print(type(e).__name__)')
+check(done.stdout == '200\nUnroutedRequest\n' and done.returncode == 1 and 'other.example/x' in done.stderr,
+      'a request FakeHTTP has no reply for fails the test too, swallowed or not')
 
 print('subprocesses')
 with tempfile.NamedTemporaryFile('w', suffix='.py', dir=testenv.TESTS, prefix='tmp_', delete=False) as f:

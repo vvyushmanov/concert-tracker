@@ -95,7 +95,7 @@ class NetworkBlocked(RuntimeError):
     """A test tried to reach the network."""
 
 
-_attempts = []
+network_attempts = []  # any entry fails the test at exit; fake_http adds to it too
 _real_sockets = {'getaddrinfo': socket.getaddrinfo, 'connect': socket.socket.connect,
                  'connect_ex': socket.socket.connect_ex}
 
@@ -110,7 +110,7 @@ def _block_network():
         except ValueError:
             local = name in (None, '', 'localhost')
         if not local and name not in allowed:
-            _attempts.append(str(name))
+            network_attempts.append(str(name))
             raise NetworkBlocked(f'a test tried to reach {name}: fake it with fake_http.py')
 
     def getaddrinfo(host, *args, **kwargs):
@@ -133,8 +133,8 @@ def _block_network():
 
 
 def _fail_if_network_was_tried():
-    if _attempts:
-        print(f'\n❌ FAILED: the test tried to reach the network: {", ".join(sorted(set(_attempts)))}', file=sys.stderr)
+    if network_attempts:
+        print(f'\n❌ FAILED: the test tried to reach the network: {", ".join(sorted(set(network_attempts)))}', file=sys.stderr)
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(1)  # an exit handler can't change the exit code any other way

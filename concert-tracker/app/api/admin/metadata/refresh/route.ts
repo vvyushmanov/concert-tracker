@@ -45,6 +45,7 @@ export async function POST() {
   } catch (error) {
     globalMetadataRefreshState.isRefreshing = false;
     globalMetadataRefreshState.process = null;
+    console.error('[job=metadata-global] could not start:', error);
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json({ error: message }, { status: 500 });
   }

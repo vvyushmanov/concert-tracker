@@ -7,7 +7,8 @@ Canned HTTP for the provider tests: no network, no waiting.
     http.calls   # [(host, path, params), ...]
 
 Every request in the process goes through requests.Session.request, which this
-replaces; a request without a route fails the test loudly. Each route answers its
+replaces; a request without a route fails the test, even if the code under test
+swallows the error. Each route answers its
 replies in order and repeats the last one. A reply may be an exception (raised,
 like a timeout) or a function of the request params returning a reply.
 time.sleep is replaced too: http.sleeps lists the waits that were asked for.
@@ -15,6 +16,8 @@ time.sleep is replaced too: http.sleeps lists the waits that were asked for.
 import json as jsonlib
 from unittest import mock
 from urllib.parse import urlsplit
+
+import testenv
 
 import requests
 from requests.structures import CaseInsensitiveDict
@@ -90,6 +93,7 @@ class FakeHTTP:
                 if isinstance(spec, BaseException):
                     raise spec
                 return _response(method, url, spec)
+        testenv.network_attempts.append(where)
         raise UnroutedRequest(f'unexpected request: {method} {url}')
 
     def __enter__(self):

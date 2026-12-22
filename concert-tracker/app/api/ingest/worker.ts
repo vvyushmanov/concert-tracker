@@ -221,7 +221,7 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
     });
     await prisma.ingestBatch.update({ where: { id: batch.id }, data: update });
     if (typeof result.new === 'number' && result.new > 0) state.newSinceMeta = true;
-    const totals = `received=${result.received ?? '?'} new=${result.new ?? '?'} (total ${result.before ?? '?'}→${result.after ?? '?'})${result.skipped ? ` skipped=${result.skipped} (no lineup yet)` : ''}`;
+    const totals = `received=${result.received ?? '?'} new=${result.new ?? '?'} updated=${result.concerts_updated ?? '?'} (total ${result.before ?? '?'}→${result.after ?? '?'})${result.skipped ? ` skipped=${result.skipped} (no lineup yet)` : ''}`;
     if (update.status === 'DONE') {
       console.log(`[ingest-worker] ✓ batch ${batch.id} [${label}] done — ${totals}`);
     } else {
