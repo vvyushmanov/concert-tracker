@@ -62,10 +62,10 @@ to land by 15:00 on the first day and leave after 05:00 on the morning after the
 
 From one airport the live search has the last word on the days it covered (`searched`): the
 concert's own, and around it those whose flights it got and those with nothing on sale. For
-the other days around it knows the lowest price only, and that one rules out cheaper offers.
-What others found counts next to it only if it suits the concert on the remaining days, and then
-price and time decide: saving a concert must not replace a cheaper non-stop flight two days
-earlier.
+the other days around it knows the lowest price only, which rules out a cheaper offer found
+before the search for the same airport. What is left of the others' offers counts next to it
+if it suits the concert, and then price and time decide: saving a concert must not replace a
+cheaper non-stop flight two days earlier.
 
 ## When a source fails
 
