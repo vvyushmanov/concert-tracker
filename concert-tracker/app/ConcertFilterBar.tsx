@@ -7,7 +7,8 @@
  * the bar, a status line names each active filter, with a way to remove it.
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { chip, CountryChips, SearchBox } from './components/FilterControls';
 import Sheet, { FilterSheetButtons } from './components/Sheet';
 import { lensText, type LensContext } from './ConcertLenses';
 import type { FilterChange } from './useConcertUrl';
@@ -52,11 +53,6 @@ const TOUR_SORT_NOTES: Record<TourSort, string> = {
   distance: 'closest first',
 };
 
-const chipBase =
-  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 min-h-11 md:min-h-9 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
-const chipOff = 'bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600 hover:border-gray-500 dark:hover:border-gray-400';
-const chipOn = 'bg-gray-900 text-white border-gray-900 dark:bg-gray-100 dark:text-gray-900 dark:border-gray-100';
-const chip = (on: boolean) => `${chipBase} ${on ? chipOn : chipOff}`;
 const groupLabel = 'text-[13px] text-gray-600 dark:text-gray-400 mr-0.5 max-md:w-full max-md:font-semibold max-md:text-gray-900 max-md:dark:text-gray-100 max-md:text-sm';
 const linkButton = 'px-1 py-1.5 font-semibold text-red-700 dark:text-red-400 underline underline-offset-[3px]';
 
@@ -95,14 +91,6 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
   const [sheetOpen, setSheetOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
-  const listId = useId();
-
-  // The search box keeps what is typed; the URL gets it as it changes. A
-  // change from outside (Back, "Clear all") is copied back in.
-  const [q, setQ] = useState(filters.q);
-  useEffect(() => {
-    setQ((typed) => (typed.trim() === filters.q.trim() ? typed : filters.q));
-  }, [filters.q]);
 
   // The month headers stick right under the bar: publish its height.
   useEffect(() => {
@@ -119,16 +107,11 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
 
   const lens = activeLens(filters);
   const count = activeFilterCount(filters);
-  const clearAll = () => {
-    setQ('');
-    onChange(clearedFilters);
-  };
-  const toggleCountry = (code: string) =>
-    onChange(({ cc }) => ({ cc: cc.includes(code) ? cc.filter((c) => c !== code) : [...cc, code] }));
+  const clearAll = () => onChange(clearedFilters);
 
   // What the status line lists, each with its own remove button.
   const active: { key: string; label: string; remove: () => void }[] = [];
-  if (filters.q.trim()) active.push({ key: 'q', label: `“${filters.q.trim()}”`, remove: () => { setQ(''); onChange({ q: '' }); } });
+  if (filters.q.trim()) active.push({ key: 'q', label: `“${filters.q.trim()}”`, remove: () => onChange({ q: '' }) });
   // "Coming up" is these 30 days: its card turns it off.
   if (filters.when && lens !== 'soon') active.push({ key: 'when', label: `next ${filters.when} days`, remove: () => onChange({ when: 0 }) });
   for (const code of filters.cc) {
@@ -146,27 +129,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
         // Open, the sheet (inside this sticky bar) must cover the app's top bar and menu.
         className={`sticky top-12 ${sheetOpen ? 'max-md:z-[60] z-20' : 'z-20'} -mx-4 sm:-mx-8 px-4 sm:px-8 py-2.5 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center gap-x-2.5 gap-y-2`}
       >
-        <label className="flex flex-1 basis-0 md:basis-[260px] items-center gap-2 min-h-11 px-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 focus-within:border-red-700 dark:focus-within:border-red-400">
-          <Icon d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5" className="w-5 h-5 text-gray-500" />
-          <span className="sr-only">Search</span>
-          <input
-            type="search"
-            list={listId}
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              onChange({ q: e.target.value });
-            }}
-            placeholder="Artist, city, venue…"
-            autoComplete="off"
-            className="w-full bg-transparent border-0 outline-none py-2.5 text-base"
-          />
-        </label>
-        <datalist id={listId}>
-          {artistNames.map((n) => (
-            <option key={n} value={n} />
-          ))}
-        </datalist>
+        <SearchBox q={filters.q} onSearch={(q) => onChange({ q })} artistNames={artistNames} className="flex-1 basis-0 md:basis-[260px]" />
 
         <button
           ref={filtersButtonRef}
@@ -207,15 +170,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
           {countries.length > 1 && (
             <div role="group" aria-label="Countries" className="flex flex-wrap items-center gap-1.5">
               <span className={groupLabel} aria-hidden="true">Countries</span>
-              {countries.map((c) => {
-                const on = filters.cc.includes(c.code);
-                return (
-                  <button key={c.code} type="button" aria-pressed={on} onClick={() => toggleCountry(c.code)} className={chip(on)}>
-                    {c.name}
-                    <small className={`text-xs ${on ? 'opacity-75' : 'text-gray-600 dark:text-gray-400'}`}>{c.count}</small>
-                  </button>
-                );
-              })}
+              <CountryChips chosen={filters.cc} countries={countries} onChange={onChange} />
             </div>
           )}
 

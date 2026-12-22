@@ -95,7 +95,7 @@ test("the calendar's filters", async ({ page, isMobile }) => {
   await page.goto('/calendar');
   const all = page.getByRole('heading', { name: 'Upcoming Concerts (39)' });
   await expect(all).toBeVisible();
-  const country = page.getByLabel('Country');
+  const country = page.getByRole('group', { name: 'Countries' }).getByRole('button', { name: /^Turkey/ });
   const open = page.getByRole('button', { name: /^Filters/ });
   if (isMobile) {
     await expect(country).toBeHidden();
@@ -103,7 +103,9 @@ test("the calendar's filters", async ({ page, isMobile }) => {
     await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
     await noSeriousProblems(page);
   }
-  await country.selectOption('Turkey');
+  await expect(country).toHaveText('Turkey3');
+  await country.click();
+  await expect(country).toHaveAttribute('aria-pressed', 'true');
   if (isMobile) {
     await page.getByRole('button', { name: 'Show 3 concerts' }).click();
     await expect(country).toBeHidden();
@@ -158,7 +160,8 @@ test("the map's filters, and the way back when they leave nothing", async ({ pag
   if (isMobile) await open.click();
   // The first saved concert is in eight days.
   await page.getByRole('button', { name: 'Next Week' }).click();
-  await page.getByLabel('Saved concerts only').check();
+  const saved = page.getByRole('button', { name: 'Saved', exact: true });
+  await saved.click();
   if (isMobile) await page.getByRole('button', { name: 'Show 0 concerts' }).click();
   await expect(page.getByText('No concerts found')).toBeVisible();
   if (isMobile) {
@@ -167,7 +170,7 @@ test("the map's filters, and the way back when they leave nothing", async ({ pag
   }
   await page.getByRole('button', { name: isMobile ? 'Reset' : 'Clear All Filters' }).click();
   await expect(found).toHaveText('39 concerts found');
-  await expect(page.getByLabel('Saved concerts only')).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true, pressed: true })).toHaveCount(0);
   await expect(page.getByText('No concerts found')).toBeHidden();
 });
 
@@ -236,15 +239,14 @@ test("a concert in a city without coordinates is in the list, not at 0°, 0°", 
 
   const heading = page.getByRole('heading', { name: 'Not on the map (1)' });
   await expect(heading).not.toBeInViewport();
-  const search = page.getByRole('textbox', { name: 'Search concerts' });
-  if (!isMobile) await search.fill('nothing is called this');
   await page.getByRole('button', { name: '1 concert is not on the map' }).click();
   await expect(heading).toBeInViewport();
   await expect(heading).toBeFocused();
   await expect(page.getByRole('region', { name: 'Not on the map (1)' })).toContainText('Graz, Austria');
 
-  await search.fill('graz');
+  await page.getByRole('textbox', { name: 'Search concerts' }).fill('graz');
   await expect(page.getByText('0 concerts in this area')).toBeVisible();
+  await expect(page.locator('.custom-cluster-icon, .custom-concert-marker')).toHaveCount(0);
   await expect(page.getByRole('link', { name: /^Black Orchard/ })).toHaveCount(1);
 });
 
@@ -274,7 +276,7 @@ test("a marker's popup leads to the concert, also on a phone held sideways", asy
     // Two that stand alone, far from each other: Paris and İstanbul.
     if (isMobile) await page.getByRole('button', { name: /^Filters/ }).click();
     await page.getByRole('button', { name: 'Next 2 Weeks' }).click();
-    await page.getByLabel('Saved concerts only').check();
+    await page.getByRole('button', { name: 'Saved', exact: true }).click();
     if (isMobile) await page.keyboard.press('Escape');
     await expect(page.getByText(/^2 concerts found/)).toBeAttached();
     await expect(page.locator('.custom-concert-marker')).toHaveCount(2);

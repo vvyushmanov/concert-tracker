@@ -94,6 +94,8 @@ type ConcertGridProps = {
   homeCity: string | null;
   /** "Closer to home" is a non-stop flight of up to about this many hours. */
   nearHours: number;
+  /** By lower-case code. */
+  countryNames: Record<string, string>;
   visit: Visit;
 };
 
@@ -105,7 +107,7 @@ const SORT_NOTES: Record<Exclude<ListSort, 'date'>, (city: string) => string> = 
   distance: (city) => `Closest to ${city} first`,
 };
 
-export default function ConcertGrid({ initialConcerts, serverToday, homeCity, nearHours, visit }: ConcertGridProps) {
+export default function ConcertGrid({ initialConcerts, serverToday, homeCity, nearHours, countryNames, visit }: ConcertGridProps) {
   const [concerts, setConcerts] = useState<Concert[]>(() => withSavedMarks(initialConcerts));
   /** "6 concerts marked as seen", for a few seconds. */
   const [notice, setNotice] = useState<string | null>(null);
@@ -188,8 +190,8 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
   // Country chips count the concerts the list shows: upcoming ones, and the
   // loaded past ones while they're shown (a country may have only those).
   const countries = useMemo(
-    () => countryOptions(showPastEvents ? [...allUpcoming, ...pastConcerts] : allUpcoming, filters, today),
-    [allUpcoming, pastConcerts, showPastEvents, filters, today]
+    () => countryOptions(showPastEvents ? [...allUpcoming, ...pastConcerts] : allUpcoming, filters, today, countryNames),
+    [allUpcoming, pastConcerts, showPastEvents, filters, today, countryNames]
   );
 
   const lenses = useMemo(() => lensCounts(allUpcoming, filters, today), [allUpcoming, filters, today]);

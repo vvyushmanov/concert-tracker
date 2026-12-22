@@ -1,9 +1,10 @@
 'use client';
 
 /**
- * The concerts page's state in the URL: the filters (#13) and the open
- * concert (#43). The URL is the single source, so a link shares the view,
- * reload keeps it, and Back undoes the last concert opened.
+ * The state of Concerts, Calendar and Map in the URL: the filters they share
+ * (#13) and, on the list, the open concert (#43). The URL is the single source,
+ * so a link shares the view, reload keeps it, and Back undoes the last concert
+ * opened.
  *
  * It writes with window.history: Next.js (14.1+) keeps useSearchParams() in
  * step with it and, unlike router.push, doesn't ask the server for the page
@@ -18,7 +19,7 @@
  *   never leaves the site.
  */
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { filtersToParams, parseFilters, type ConcertFilters } from '@/lib/concertFilters';
 
@@ -50,6 +51,26 @@ function write(params: URLSearchParams, mode: 'push' | 'replace', state?: Record
 
 function currentParams(): URLSearchParams {
   return new URLSearchParams(window.location.search);
+}
+
+/**
+ * The text of a search box: it shows what is typed at once and hands it on. A change from
+ * outside (Back, a reset, another box for the same search) is copied in. That one is read from
+ * the URL: `q`, as rendered, can be a few letters behind someone who types fast.
+ */
+export function useSearchText(q: string, onSearch: (q: string) => void): [string, (typed: string) => void] {
+  const [typed, setTyped] = useState(q);
+  useEffect(() => {
+    const now = parseFilters(currentParams()).q;
+    setTyped((t) => (t.trim() === now.trim() ? t : now));
+  }, [q]);
+  return [
+    typed,
+    (text) => {
+      setTyped(text);
+      onSearch(text);
+    },
+  ];
 }
 
 export function useConcertUrl() {

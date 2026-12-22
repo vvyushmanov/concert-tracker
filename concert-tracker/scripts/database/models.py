@@ -161,8 +161,8 @@ class ConcertSource(Base):
     """One listing on the source site, keyed by its own number (`cm:233624`).
 
     The number survives renames (only the URL slug changes), and a show the
-    source posted twice has two listings for one concert. The writer looks a
-    concert up by this first, then by eventUrl (#33). Mirrors prisma ConcertSource.
+    source posted twice has two listings for one concert (same_show.py). The writer looks
+    a concert up by this first, then by eventUrl (#33). Mirrors prisma ConcertSource.
     """
     __tablename__ = 'ConcertSource'
 

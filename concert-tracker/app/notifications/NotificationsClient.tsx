@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { NotificationType } from '@prisma/client';
+import { useFilterQuery } from '@/app/useFilterQuery';
+import { concertHref } from '@/lib/concertFilters';
 import { Bell, CalendarCheck, TriangleAlert, UserCheck, UserPlus } from 'lucide-react';
 
 interface Notification {
@@ -23,6 +25,7 @@ export default function NotificationsClient() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const router = useRouter();
+  const filterQuery = useFilterQuery();
 
   useEffect(() => {
     fetchNotifications();
@@ -94,7 +97,7 @@ export default function NotificationsClient() {
     if (notification.type === NotificationType.FRIEND_REQUEST || notification.type === NotificationType.FRIEND_ACCEPTED) {
       router.push('/friends');
     } else if (notification.concertId != null) {
-      router.push(`/?concert=${notification.concertId}`);
+      router.push(concertHref(notification.concertId, filterQuery));
     }
   };
 

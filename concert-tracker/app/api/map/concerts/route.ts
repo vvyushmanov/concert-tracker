@@ -3,7 +3,9 @@ import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import { dayWindowWhere, getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS, earliestToday } from '@/lib/concertDates';
-import { isSaved, type ConcertStatus } from '@/lib/concertStatus';
+import type { ConcertStatus } from '@/lib/concertStatus';
+import { MAX_FRIENDS } from '@/lib/concertFilters';
+import { distanceFromHome, isNear } from '@/lib/distance';
 
 export async function GET(request: Request) {
   try {
@@ -20,15 +22,27 @@ export async function GET(request: Request) {
     const today = earliestToday();
     const startDate = parseInt(searchParams.get('startDate') || String(today));
     const endDate = parseInt(searchParams.get('endDate') || String(today + 90 * DAY_SECONDS));
-    const friendIds = searchParams.get('friendIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
+    const askedFriendIds = searchParams.get('friendIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
     const artistIds = searchParams.get('artistIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
     const countryIds = searchParams.get('countryIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
-    const savedOnly = searchParams.get('savedOnly') === 'true';
 
-    // Validate friend limit (max 5)
-    if (friendIds.length > 5) {
-      return NextResponse.json({ error: 'Maximum 5 friends can be selected' }, { status: 400 });
+    if (askedFriendIds.length > MAX_FRIENDS) {
+      return NextResponse.json({ error: `Maximum ${MAX_FRIENDS} friends can be selected` }, { status: 400 });
     }
+    // A link has the ids of its sender's friends: only the user's own count.
+    const friendships = askedFriendIds.length
+      ? await prisma.friendship.findMany({
+          where: {
+            status: 'ACCEPTED',
+            OR: [
+              { userId, friendId: { in: askedFriendIds } },
+              { friendId: userId, userId: { in: askedFriendIds } },
+            ],
+          },
+          select: { userId: true, friendId: true },
+        })
+      : [];
+    const friendIds = friendships.map((f) => (f.userId === userId ? f.friendId : f.userId));
 
     // Effective country scope: explicit request, else the user's active countries.
     let effectiveCountryIds = countryIds;
@@ -51,7 +65,7 @@ export async function GET(request: Request) {
     const friendPrivacyMap = new Map(friendPrivacySettings.map((s) => [s.userId, s.value === 'true']));
 
     // 1) The user's OWN relevant concerts (read-time personalization).
-    const { concerts: ownConcerts } = await getRelevantConcerts(userId, {
+    const { concerts: ownConcerts, home } = await getRelevantConcerts(userId, {
       startDate,
       endDate,
       upcomingOnly: false,
@@ -97,8 +111,6 @@ export async function GET(request: Request) {
     const merged = new Map<number, { concert: any; own: boolean; interactions: Map<number, Inter> }>();
 
     for (const c of ownConcerts) {
-      // The user's own layer respects savedOnly.
-      if (savedOnly && !isSaved(c.status)) continue;
       const entry = merged.get(c.id) || { concert: c, own: true, interactions: new Map<number, Inter>() };
       entry.interactions.set(userId, { userId, username: myUsername, status: c.status, isPrivate: c.isPrivate });
       merged.set(c.id, entry);
@@ -159,6 +171,7 @@ export async function GET(request: Request) {
             artist: ac.artist,
           })),
           imageUrl: concert.imageUrl,
+          near: isNear(distanceFromHome(home.home, concert.cityMapping), home.nearHours),
           coordinates,
           userInteractions: visibleInteractions.map((ui) => ({
             userId: ui.userId,

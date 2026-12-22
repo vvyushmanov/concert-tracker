@@ -77,6 +77,7 @@ lastfm-parser/
 │   │   ├── backfill_city_coords.py # Coordinates of new cities
 │   │   ├── search_place.py         # Home city search in the settings
 │   │   ├── data_sanity_report.py   # Records that look wrong; read-only, runs after each crawl
+│   │   ├── merge_duplicates.py     # Stored concerts that are one show; dry run without --apply
 │   │   ├── config/                 # Configuration management
 │   │   │   ├── manager.py          # DB-first config (singleton)
 │   │   │   └── user.py             # User-specific config
@@ -196,7 +197,7 @@ ArtistConcert (Junction)
 ├── unique constraint: (artistId, concertId)
 └── follows the lineup (#57): a record with every performer removes the links of artists
     who left it and makes its first performer the headliner; a filtered write
-    (matched_artists), a repost and a second listing only add
+    (matched_artists) and a listing that doesn't own the content only add
 
 ConcertSource (one listing on the source site)
 ├── sourceId (PK, "cm:<number>" from the URL's trailing -<number>.html)
@@ -204,7 +205,11 @@ ConcertSource (one listing on the source site)
 ├── lastSeenAt (its record last reached the writer), listedAt (it was last on a crawled
 │   page, even if that record was skipped or rejected)
 └── the writer finds a concert by this first, then by eventUrl: a renamed
-    listing keeps its number, a reposted show adds a second listing (#33)
+    listing keeps its number, a reposted show adds a second listing (#33).
+    What is one show (#89, database/same_show.py): same days, city and headliner, and
+    the same venue, an unknown one (TBD), or another one posted weeks later: it moved.
+    Two venues posted together are two shows. The concert says what the listing in its
+    eventUrl says: the one that knows the venue, else the later one
 
 Concert.delistedAt (#92): vanished from the source, probably cancelled or moved
 ├── IngestBatch.listings + firstDay (what a page held) say how far each crawl of a
@@ -215,7 +220,7 @@ Concert.delistedAt (#92): vanished from the source, probably cancelled or moved
 └── a page limit, a stopped crawl or a lost page never marks anything
 
 ConcertAlias
-├── oldId (PK, id of a duplicate merged away), concertId (FK)
+├── oldId (PK, id of a duplicate merged away: scripts/merge_duplicates.py), concertId (FK)
 └── old links (/?concert=<oldId>, /concerts/<oldId>) resolve to the survivor
 
 ProviderCooldown (#64)
@@ -670,6 +675,12 @@ python fetch_metadata.py \
 # Changes nothing. Exit 0: clean, 5: findings (one WARNING line each), 1: the report failed.
 # The ingest worker runs it 15 minutes after a crawl's last batch: job=data-sanity in the pod log.
 python data_sanity_report.py --examples 20  # findings to list per check
+
+# === merge_duplicates.py ===
+# The likely duplicates in one city, merged: listings, marks and notes move to the oldest concert.
+# The ingest merges new listings by the same rule, so this is for what is stored already.
+python merge_duplicates.py                  # what it would merge; changes nothing
+python merge_duplicates.py --apply          # merge, all or nothing. Back the database up first
 
 ```
 

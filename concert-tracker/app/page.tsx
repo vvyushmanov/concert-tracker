@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { getCountryNames } from '@/lib/storedCountryNames';
 import { shortPlace } from '@/lib/distance';
 import { getNews } from '@/lib/news';
 import { flightsFor } from '@/lib/flights/read';
@@ -43,7 +44,11 @@ export default async function Home() {
   // The visit first: a concert added while the list loads stays new next time.
   const visit = await getVisit(userId, Math.floor(Date.now() / 1000));
   const { concerts: relevant, followedArtistIds, home } = await getRelevantConcerts(userId);
-  const [news, flights] = await Promise.all([getNews(userId, relevant, visit.seenUntil), flightsFor(home.departures, relevant)]);
+  const [news, flights, countryNames] = await Promise.all([
+    getNews(userId, relevant, visit.seenUntil),
+    flightsFor(home.departures, relevant),
+    getCountryNames(),
+  ]);
   const concertsWithUserData = relevant.map((c) => {
     const flight = flights.get(c.id)?.flight;
     return { ...c, news: news.get(c.id) ?? null, flight: flight ? briefFlight(flight, home.nearHours) : null };
@@ -100,6 +105,7 @@ export default async function Home() {
             serverToday={today}
             homeCity={home.home ? shortPlace(home.home) : null}
             nearHours={home.nearHours}
+            countryNames={countryNames}
             visit={visit}
           />
         )}
