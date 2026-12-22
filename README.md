@@ -7,7 +7,8 @@ Give it a list of artists, or connect a Last.fm account and let it import
 everything you play above a threshold (default: 40 plays). Either source is
 enough on its own, and Last.fm is optional. A desktop agent then scrapes concert
 listings for the countries you select and pushes them into the app, which fills
-in artist metadata from MusicBrainz, images from fanart.tv, and plots what it
+in artist metadata from MusicBrainz, images from fanart.tv or the
+Cover Art Archive, and plots what it
 finds. Cities within 35 km of one another are
 folded into a single metro area by great-circle distance, so a venue one town
 over still reads as nearby. A timeline slider sets the date window, which
@@ -105,7 +106,7 @@ data over, dump it once with a throwaway `mysql:8.0` container started on
 | Web | Next.js 15 (App Router), TypeScript, Tailwind, NextAuth v5 |
 | Data | Prisma and MariaDB 11.8: 16 models, 15 migrations |
 | Map | Leaflet with marker clustering |
-| Ingest | Python 3.12 against concerts-metal, MusicBrainz, fanart.tv, optionally Last.fm |
+| Ingest | Python 3.12 against concerts-metal, MusicBrainz, fanart.tv, Cover Art Archive, optionally Last.fm |
 | Agent | Electron desktop scraper, 12 modules, pushing to `POST /api/ingest` |
 | API | 31 route handlers under `app/api` |
 

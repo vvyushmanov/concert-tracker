@@ -42,10 +42,13 @@ class Artist(TimestampMixin, Base):
     # Unix ts of the last MBID lookup that found nothing; null = never checked.
     # Throttles re-querying MusicBrainz for artists it has no entry for.
     mbidCheckedAt = Column(Integer, nullable=True)
-    imageUrl = Column(String, nullable=True)  # Artist image from fanart.tv or Last.fm
-    # Unix ts of the last fanart.tv image lookup that found nothing; null = never
-    # checked. Throttles re-querying fanart.tv for artists it has no image for
-    # (mirror of mbidCheckedAt for the image backlog).
+    imageUrl = Column(String, nullable=True)  # Artist image (services/artist_images.py)
+    # Where the image came from: 'fanart' | 'coverart'. Any but the first is a
+    # fallback, replaced once a better source has an image.
+    imageSource = Column(String(20), nullable=True)
+    # Unix ts when every source better than the stored image (all of them without
+    # one) last answered that it has nothing; null = ask them. Throttles asking
+    # again for artists they have no image for (mirror of mbidCheckedAt).
     imageCheckedAt = Column(Integer, nullable=True)
 
     # Relationship
@@ -174,7 +177,7 @@ class ProviderCooldown(Base):
     """
     __tablename__ = 'ProviderCooldown'
 
-    provider = Column(String(32), primary_key=True)  # 'musicbrainz' | 'fanart' | 'nominatim'
+    provider = Column(String(32), primary_key=True)  # 'musicbrainz' | 'fanart' | 'coverartarchive' | 'nominatim'
     nextAttemptAt = Column(Integer, nullable=False)
     reason = Column(String(255), nullable=False)
     updatedAt = Column(Integer, nullable=False)
