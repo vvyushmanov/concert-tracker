@@ -114,6 +114,10 @@ def main():
               and {(r['reason'], r['kind']) for r in writer.rejected} == {('no performers', 'invalid')}
               and writer.stats['skipped_no_lineup'] == 0,
               'most of a page without lineups: rejected, so the batch is PARTIAL')
+        writer.rejected = []
+        writer.write_concerts([rec(2, performers=[], _lineups_missing=True)])
+        check([r['reason'] for r in writer.rejected] == ['no performers'],
+              'such a record stays rejected when it is retried on its own')
 
         print("2. a missing venue (null from the agent) is written, not retried")
         writer.rejected = []

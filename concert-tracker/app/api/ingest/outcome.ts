@@ -35,6 +35,9 @@ export interface BatchUpdate {
   finishedAt: number | null;
 }
 
+/** The writer's reason for a record without performers (NO_LINEUP in database/writer.py). */
+export const NO_LINEUP = 'no performers';
+
 /** Rejections stored in `result` are capped; the payload keeps every record. */
 export const MAX_STORED_REJECTIONS = 20;
 // result is a TEXT column (64 KB): 20 rejections × 3 fields × 200 chars × 4 bytes fit.
@@ -117,8 +120,15 @@ export function planBatchUpdate(args: {
   }
 
   // Keep exactly the records that weren't written. The next run indexes into
-  // this smaller array, so its rejections line up with it.
-  const kept = rejected.map((r) => records[r.index]);
+  // this smaller array, so its rejections line up with it. "No lineup" is only a
+  // rejection when most of the page had none; the smaller array can't show that
+  // any more, so the record says it itself (the writer reads _lineups_missing).
+  const kept = rejected.map((r) => {
+    const record: unknown = records[r.index];
+    return r.reason === NO_LINEUP && record && typeof record === 'object' && !Array.isArray(record)
+      ? { ...record, _lineups_missing: true }
+      : record;
+  });
   const nextAttempts = attempts + 1;
   const retry = rejected.some((r) => r.kind === 'failed') && nextAttempts < maxAttempts;
   return {

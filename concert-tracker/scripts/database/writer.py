@@ -19,7 +19,7 @@ logger = get_logger(__name__)
 
 MAX_EVENT_URL_LENGTH = 500  # Concert.eventUrl is VARCHAR(500)
 MAX_REASON_LENGTH = 200     # reason, URL and name of a rejection are stored with the batch
-NO_LINEUP = "no performers"
+NO_LINEUP = "no performers"  # app/api/ingest/outcome.ts matches this text
 MIN_PAGE_FOR_LINEUP_CHECK = 10  # a full page has 25 listings; see lineups_missing
 
 from database.models import (Artist, Concert, ArtistConcert, ConcertSource, CityMapping,
@@ -746,7 +746,8 @@ class ConcertDatabaseWriter:
 
         for index, concert_data in enumerate(concerts):
             problem = self.record_problem(concert_data)
-            if problem == NO_LINEUP and not lineups_missing:
+            # _lineups_missing: rejected as part of such a page in an earlier try.
+            if problem == NO_LINEUP and not lineups_missing and not concert_data.get('_lineups_missing'):
                 # Not a problem to fix or retry: the next crawl brings the listing
                 # again, with its lineup once the source has one.
                 logger.info(f"Skipped record {index}, no lineup yet: "

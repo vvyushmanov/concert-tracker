@@ -37,7 +37,9 @@ console.log('— only invalid records left —');
 {
   const u = planBatchUpdate({ ...base, result: { rejected: [rej(2, 'invalid', 'no performers'), rej(0, 'invalid', 'no performers')] } });
   check(u.status === 'PARTIAL', 'PARTIAL: a retry would not help');
-  check(u.payload === JSON.stringify([recs[0], recs[2]]), 'payload keeps exactly the unwritten records, in input order');
+  check(u.payload === JSON.stringify([{ ...recs[0], _lineups_missing: true }, { ...recs[2], _lineups_missing: true }]), 'payload keeps exactly the unwritten records, in input order, marked as a page without lineups');
+  const other = planBatchUpdate({ ...base, result: { rejected: [rej(1, 'invalid', 'no country')] } });
+  check(other.payload === JSON.stringify([recs[1]]), 'any other rejected record is kept as it came');
   check(u.received === 2 && u.finishedAt === 1000, 'received = kept records; finished');
   check(u.error === '2 of 3 not written: no performers (×2)', `reasons summarised (${u.error})`);
   const stored = JSON.parse(u.result).rejected;
