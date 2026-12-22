@@ -19,6 +19,8 @@ logger = get_logger(__name__)
 
 MAX_EVENT_URL_LENGTH = 500  # Concert.eventUrl is VARCHAR(500)
 MAX_REASON_LENGTH = 200     # reason, URL and name of a rejection are stored with the batch
+NO_LINEUP = "no performers"
+MIN_PAGE_FOR_LINEUP_CHECK = 10  # a full page has 25 listings; see lineups_missing
 
 from database.models import (Artist, Concert, ArtistConcert, ConcertSource, CityMapping,
                              UserArtist, UserConcert, get_session)
@@ -97,9 +99,11 @@ class ConcertDatabaseWriter:
             'artist_concert_links_skipped': 0,
             'cities_normalized': 0,
             'concerts_stale_skipped': 0,
+            'skipped_no_lineup': 0,
             'errors': 0
         }
-        # One entry per input record that was not written: its position in the
+        # One entry per input record that was not written (except listings with no
+        # lineup yet, only counted in skipped_no_lineup): its position in the
         # input, URL and name if any, why, and whether it was refused as invalid
         # (retrying won't help) or failed while writing (a retry may).
         self.rejected: List[Dict[str, Any]] = []
@@ -669,11 +673,23 @@ class ConcertDatabaseWriter:
         if ticket_links is not None and not isinstance(ticket_links, list):
             return "ticket_links is not a list"
         if not concert_data.get('performers') and not concert_data.get('matched_artists'):
-            return "no performers"
+            return NO_LINEUP
         for key in ('city', 'country'):  # a concert needs a city mapping (NOT NULL)
             if not (concert_data.get(key) or '').strip():
                 return f"no {key}"
         return None
+
+    @staticmethod
+    def lineups_missing(concerts: List[Any]) -> bool:
+        """Most of a page has no lineup: the scraper stopped seeing them (#81).
+
+        A listing without a lineup is normal on the source (a festival announced
+        early, a tribute night), one or two on a page of 25. Small batches prove
+        nothing: a country's only listing may well be such a festival.
+        """
+        bare = sum(1 for c in concerts
+                   if isinstance(c, dict) and not c.get('performers') and not c.get('matched_artists'))
+        return len(concerts) >= MIN_PAGE_FOR_LINEUP_CHECK and bare * 2 > len(concerts)
 
     def _reject(self, index: int, concert_data: Any, reason: str, kind: str) -> None:
         record = concert_data if isinstance(concert_data, dict) else {}
@@ -724,8 +740,19 @@ class ConcertDatabaseWriter:
             logger.debug(f"  - MBIDs available: {'Yes' if has_mbids else 'No'}")
             logger.debug(f"  - Recent artists marked: {'Yes' if has_recent else 'No'}")
         
+        lineups_missing = self.lineups_missing(concerts)
+        if lineups_missing:
+            logger.error(f"Most of these {len(concerts)} records have no lineup: is the page parser broken?")
+
         for index, concert_data in enumerate(concerts):
             problem = self.record_problem(concert_data)
+            if problem == NO_LINEUP and not lineups_missing:
+                # Not a problem to fix or retry: the next crawl brings the listing
+                # again, with its lineup once the source has one.
+                logger.info(f"Skipped record {index}, no lineup yet: "
+                            f"{concert_data.get('event_name')} ({concert_data['event_url']})")
+                self.stats['skipped_no_lineup'] += 1
+                continue
             if problem:
                 logger.warning(f"Rejected record {index}: {problem}")
                 self._reject(index, concert_data, problem, 'invalid')
@@ -749,7 +776,7 @@ class ConcertDatabaseWriter:
                     logger.debug(f"  Mode: {mode}")
                     logger.debug(f"  Matched artists: {', '.join(matched_artists) if matched_artists else 'NONE'}")
 
-                # (A record without performers was rejected by record_problem above.)
+                # (A record without performers was skipped or rejected above.)
 
                 # Upsert concert
                 # Note: Artist creation is handled in link_artists_to_concert() below

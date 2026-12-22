@@ -24,6 +24,15 @@ console.log('— all written —');
   check(u.attempts === 0, 'attempts unchanged');
 }
 
+console.log('— listings with no lineup yet are only counted (#81) —');
+{
+  const u = planBatchUpdate({ ...base, result: { new: 1, skipped: 2, rejected: [] } });
+  check(u.status === 'DONE' && u.payload === '' && u.error === null, 'skipped only: DONE, nothing kept');
+  check(JSON.parse(u.result).skipped === 2, 'the count is stored with the result');
+  const mixed = planBatchUpdate({ ...base, result: { skipped: 1, rejected: [rej(1, 'failed')] } });
+  check(mixed.status === 'PENDING' && mixed.payload === JSON.stringify([recs[1]]), 'next to a failed write: only the failed record is retried');
+}
+
 console.log('— only invalid records left —');
 {
   const u = planBatchUpdate({ ...base, result: { rejected: [rej(2, 'invalid', 'no performers'), rej(0, 'invalid', 'no performers')] } });

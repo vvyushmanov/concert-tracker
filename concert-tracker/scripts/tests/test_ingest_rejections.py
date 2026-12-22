@@ -2,7 +2,9 @@
 """
 Ingest never drops a record silently (#60): every record the writer doesn't
 write comes back in `rejected` with its input index, a reason, and whether it is
-invalid (a retry won't help) or failed (a retry may).
+invalid (a retry won't help) or failed (a retry may). The one exception is a
+listing with no lineup yet (#81): normal on the source, so it is only counted,
+unless most of a page has none.
 
 Real DB through get_engine() (DATABASE_URL). Writes only rows named __test_rej_*
 and removes them; no network (geocode off).
@@ -74,7 +76,7 @@ def main():
     batch = [
         rec(0),                                   # written
         'not an object',                          # invalid
-        rec(2, performers=[]),                    # invalid: no performers
+        rec(2, performers=[]),                    # skipped: no lineup yet (#81)
         rec(3, performers='Band'),                # invalid: not a list
         rec(4, country=''),                       # invalid: no country
         rec(5, country='Narnia'),                 # invalid: unknown country (#32)
@@ -86,9 +88,9 @@ def main():
         print("1. writer: written vs rejected")
         writer.write_concerts(batch)
         by_index = {r['index']: r for r in writer.rejected}
-        check(sorted(by_index) == [1, 2, 3, 4, 5, 6], f'rejected indexes {sorted(by_index)}')
+        check(sorted(by_index) == [1, 3, 4, 5, 6], f'rejected indexes {sorted(by_index)}')
         check(all(r['kind'] == 'invalid' for r in writer.rejected), 'all of them invalid (no retry)')
-        check(by_index[2]['reason'] == 'no performers', 'empty lineup is a rejection, not a silent skip')
+        check(writer.stats['skipped_no_lineup'] == 1, 'a listing with no lineup yet is skipped and counted')
         check(by_index[3]['reason'] == 'performers is not a list of strings', 'performers type checked')
         check(by_index[4]['reason'] == 'no country', 'missing country')
         check('unknown country' in by_index[5]['reason'] and 'Narnia' in by_index[5]['reason'],
@@ -99,6 +101,19 @@ def main():
         written = s.query(Concert).filter(Concert.eventName.in_(fixture_names()[0])).all()
         check(sorted(c.eventName for c in written) == [P + '0', P + '7'], 'the good records around them were written')
         check(s.query(Country).count() == countries_before, 'no country row created for Narnia')
+
+        print("1b. no lineup: normal for a few listings, a broken parser for most of a page (#81)")
+        writer.rejected, writer.stats['skipped_no_lineup'] = [], 0
+        writer.write_concerts([rec(2, performers=[])])
+        writer.write_concerts([rec(2, performers=[]) for _ in range(5)] + [rec(0) for _ in range(5)])
+        check(not writer.rejected and writer.stats['skipped_no_lineup'] == 6,
+              'a lone listing, and half of a page, are skipped')
+        writer.stats['skipped_no_lineup'] = 0
+        writer.write_concerts([rec(2, performers=[]) for _ in range(6)] + [rec(0) for _ in range(4)])
+        check([r['index'] for r in writer.rejected] == list(range(6))
+              and {(r['reason'], r['kind']) for r in writer.rejected} == {('no performers', 'invalid')}
+              and writer.stats['skipped_no_lineup'] == 0,
+              'most of a page without lineups: rejected, so the batch is PARTIAL')
 
         print("2. a missing venue (null from the agent) is written, not retried")
         writer.rejected = []
@@ -133,7 +148,8 @@ def main():
         line = next((ln for ln in out.stdout.splitlines() if ln.startswith('INGEST_RESULT ')), None)
         check(out.returncode == 0 and line is not None, f'exit 0 with a result line (exit {out.returncode})')
         result = json.loads(line[len('INGEST_RESULT '):]) if line else {}
-        check([r['index'] for r in result.get('rejected', [])] == [0, 1], 'both records reported, by index')
+        check([r['index'] for r in result.get('rejected', [])] == [0], 'the invalid record reported, by index')
+        check(result.get('skipped') == 1, 'the listing with no lineup yet counted as skipped')
     finally:
         cleanup(s)
         s.close()

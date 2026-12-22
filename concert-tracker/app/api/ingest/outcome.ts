@@ -2,11 +2,14 @@
  * What becomes of an ingest batch after ingest_json.py has run on it.
  *
  * ingest_json.py writes what it can and reports every record it did not write,
- * with the record's index in the input and why (`rejected`). A record is never
- * dropped: the batch keeps exactly the records that weren't written, with the
- * reasons, and either goes back to the queue (a write failed; a retry may work)
- * or stops as PARTIAL (only invalid records left, or out of attempts) until
- * someone fixes the cause and requeues it (POST /api/ingest/retry).
+ * with the record's index in the input and why (`rejected`). A rejected record is
+ * never dropped: the batch keeps exactly the rejected records, with the reasons,
+ * and either goes back to the queue (a write failed; a retry may work) or stops as
+ * PARTIAL (only invalid records left, or out of attempts) until someone fixes the
+ * cause and requeues it (POST /api/ingest/retry).
+ *
+ * `skipped` is only a count: listings the source has no lineup for yet. They are
+ * not rejections and are not kept; the next crawl sends them again (#81).
  *
  * Pure (no Prisma, no I/O) so the rules are unit-tested.
  */
