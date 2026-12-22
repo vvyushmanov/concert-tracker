@@ -10,6 +10,7 @@ errors, empty and malformed replies, Last.fm's error envelope, broken paging.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_provider_outcomes.py
 """
+import os
 import sys
 import tempfile
 import time
