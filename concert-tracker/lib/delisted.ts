@@ -10,6 +10,7 @@ import { format } from 'date-fns';
 import { NotificationType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { concertDay, serverToday } from '@/lib/concertDates';
+import { artistsLabel } from '@/lib/concertRow';
 import { coverageOf, isMissing, parsePageBatchId, type Coverage } from '@/lib/crawlCoverage';
 import { trimNotifications } from '@/lib/notifications';
 
@@ -63,13 +64,17 @@ async function upcomingConcerts(code: string, now: number) {
       sources: { select: { lastSeenAt: true, listedAt: true } },
     },
   });
-  return rows.map(({ sources, performers, cityMapping, ...c }) => ({
-    ...c,
-    lastSeenAt: Math.max(...sources.map((s) => Math.max(s.lastSeenAt, s.listedAt ?? 0))),
-    city: cityMapping.originalCity,
-    place: `${c.dateStart} ${cityMapping.cityNormalizedId}`,
-    performers: new Set((JSON.parse(performers) as string[]).map((p) => p.trim().toLowerCase())),
-  }));
+  return rows.map(({ sources, performers: json, cityMapping, ...c }) => {
+    const performers = JSON.parse(json) as string[];
+    return {
+      ...c,
+      name: c.eventName || artistsLabel(performers), // the source may give none
+      lastSeenAt: Math.max(...sources.map((s) => Math.max(s.lastSeenAt, s.listedAt ?? 0))),
+      city: cityMapping.originalCity,
+      place: `${c.dateStart} ${cityMapping.cityNormalizedId}`,
+      performers: new Set(performers.map((p) => p.trim().toLowerCase())),
+    };
+  });
 }
 
 type Upcoming = Awaited<ReturnType<typeof upcomingConcerts>>[number];
@@ -83,7 +88,7 @@ async function setDelisted(concerts: Upcoming[], delistedAt: number | null, now:
     select: { userId: true, concertId: true },
   });
   const message = (c: Upcoming) => {
-    const what = `${c.eventName}, ${c.city}, ${format(concertDay(c.dateStart), 'd MMM yyyy')}`;
+    const what = `${c.name}, ${c.city}, ${format(concertDay(c.dateStart), 'd MMM yyyy')}`;
     return delistedAt === null
       ? `Listed again: ${what}. Check the venue and time, they may have changed.`
       : `No longer listed: ${what}. It may be cancelled or moved: check with the venue or ticket shop before you book or travel.`;
@@ -113,7 +118,7 @@ export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)
     const newerListing = (c: Upcoming) => byPlace.get(c.place)?.find((o) =>
       o.id !== c.id && o.lastSeenAt > c.lastSeenAt && o.delistedAt === null && !isMissing(crawls, o)
       && [...o.performers].some((p) => c.performers.has(p)));
-    const label = (c: Upcoming) => `${c.id} '${c.eventName}' (${isoDay(c.dateStart)})`;
+    const label = (c: Upcoming) => `${c.id} '${c.name}' (${isoDay(c.dateStart)})`;
 
     let gone: Upcoming[] = [];
     const back: Upcoming[] = [];

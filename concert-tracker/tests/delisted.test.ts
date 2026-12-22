@@ -53,7 +53,7 @@ async function cleanup() {
   await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
   await prisma.userConcert.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } }); // notifications cascade
-  await prisma.concert.deleteMany({ where: { eventName: { startsWith: P } } }); // sources cascade
+  await prisma.concert.deleteMany({ where: { eventUrl: { contains: P } } }); // sources cascade
   if (mappingId) await prisma.cityMapping.delete({ where: { id: mappingId } });
   if (normalizedId) await prisma.cityNormalized.delete({ where: { id: normalizedId } });
   if (countryId) await prisma.country.delete({ where: { id: countryId } });
@@ -122,10 +122,13 @@ async function main() {
 
   console.log('— back again —');
   await crawl('r8', -60, whole, ['a', 'b', 'c', 'd']);
+  await prisma.concert.update({ where: { id: ids.b }, data: { eventName: '', performers: '["Ann", "Bob"]' } });
   r = await run(61);
   check(await marked() === '' && r?.back.length === 1, 'a listing that returns clears the mark');
   news = await told();
   check(news.length === 2 && news[1].type === 'CONCERT_BACK', 'and who saved it is told');
+  check(news[1]?.message.startsWith(`Listed again: Ann · Bob, ${P}city, `), 'by its artists when the event has no name');
+  await prisma.concert.update({ where: { id: ids.b }, data: { eventName: `${P}b` } });
 
   console.log('— listed under another number —');
   await prisma.concert.update({ where: { id: ids.b }, data: { performers: '["Other", "x "]' } });

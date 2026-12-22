@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { NotificationType } from '@prisma/client';
-import { Bell, UserCheck, UserPlus } from 'lucide-react';
+import { Bell, CalendarCheck, TriangleAlert, UserCheck, UserPlus } from 'lucide-react';
 
 interface Notification {
   id: number;
@@ -93,7 +93,7 @@ export default function NotificationsClient() {
     // Navigate based on notification type
     if (notification.type === NotificationType.FRIEND_REQUEST || notification.type === NotificationType.FRIEND_ACCEPTED) {
       router.push('/friends');
-    } else if (notification.concertId !== null) {
+    } else if (notification.concertId != null) {
       router.push(`/?concert=${notification.concertId}`);
     }
   };
@@ -119,6 +119,10 @@ export default function NotificationsClient() {
         return <UserPlus aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       case NotificationType.FRIEND_ACCEPTED:
         return <UserCheck aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
+      case NotificationType.CONCERT_GONE:
+        return <TriangleAlert aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
+      case NotificationType.CONCERT_BACK:
+        return <CalendarCheck aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       default:
         return <Bell aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
     }

@@ -272,7 +272,7 @@ export default function ConcertDetailPage() {
               </div>
             </div>
 
-            {concert.delistedAt !== null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} className="mb-4" />}
+            {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} className="mb-4" />}
 
             {/* Two-column grid for event details */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-4 mb-6">

@@ -75,7 +75,7 @@ export default function ConcertRow({
     : `${format(start, 'EEEE d MMMM')} – ${format(end, 'EEEE d MMMM yyyy')}`;
   const shortDate = format(start, 'd MMM');
   // Over: there is no trip left to warn about.
-  const delistedId = concert.delistedAt !== null && !past ? `delisted-${concert.id}` : undefined;
+  const delistedId = concert.delistedAt != null && !past ? `delisted-${concert.id}` : undefined;
   // Under a month header (h3) the row title is an h4; otherwise an h3.
   const Title = underMonth ? 'h4' : 'h3';
 

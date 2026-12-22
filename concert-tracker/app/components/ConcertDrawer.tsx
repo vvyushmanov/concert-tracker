@@ -349,7 +349,7 @@ export default function ConcertDrawer({
                   {what && <p className="mt-1 text-[15px] text-gray-700 dark:text-gray-300">{what}</p>}
                 </div>
 
-                {concert.delistedAt !== null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} />}
+                {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} />}
 
                 <dl className="grid gap-2.5 m-0">
                   <div className="grid grid-cols-[22px_1fr] gap-2.5">
@@ -457,7 +457,7 @@ export default function ConcertDrawer({
                                   {STATUS_LABEL[t.status]}
                                 </span>
                               )}
-                              {t.delistedAt !== null && (
+                              {t.delistedAt != null && (
                                 <span className="block text-sm font-normal text-amber-800 dark:text-amber-300">No longer listed</span>
                               )}
                             </span>
