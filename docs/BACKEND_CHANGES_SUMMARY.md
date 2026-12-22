@@ -90,10 +90,11 @@ def link_artists_to_concert(self, concert, matched_artists, artist_mbids):
 
 ### 4. Primary Artist Logic
 
-**Rule: "First Scan Wins"**
+**Rule: "First Scan Wins"** (for filtered scans; since #57 a crawl that brings the full lineup
+makes its first performer the headliner and removes the links of artists who left it)
 
 1. **New concert**: First artist in `matched_artists` becomes primary
-2. **Existing concert**: Primary artist never changes
+2. **Existing concert**: Primary artist never changes in a filtered scan
 3. **Multiple users**: Each user can match different artists, but only ONE primary exists
 
 **Example:**
@@ -177,7 +178,7 @@ concert_data = {
 
 1. **Multi-Artist Support**: Concerts can have multiple linked artists
 2. **Multi-User Support**: Different users can match different artists
-3. **Stable Primary Artist**: First scan determines headliner, never changes
+3. **Stable Primary Artist**: a filtered scan never changes the headliner
 4. **All Artists Created**: Even additional performers get Artist records
 5. **MBIDs Preserved**: Can fetch images for all artists later
 6. **Backward Compatible**: `Concert.artistId` kept for migration period
