@@ -138,5 +138,22 @@ git clone -q "$TMP/origin.git" "$CLONE2" && git -C "$CLONE2" switch -q feat
 gc "$CLONE2" pushed-elsewhere && git -C "$CLONE2" push -q origin feat 2>/dev/null
 check "a newer remote tip of the head is blocked" 2 "$(run_gate "$REPO" 'gh pr create -H feat --fill')"
 
+# A reviewed change of the interface also needs a UI test, or a reason in the PR's text.
+git -C "$REPO" switch -q -c ui main
+mkdir -p "$REPO/concert-tracker/app" "$REPO/concert-tracker/ui-tests"
+echo 1 >"$REPO/concert-tracker/app/Row.tsx" && git -C "$REPO" add -A && gc "$REPO" row
+git -C "$REPO" push -q origin ui 2>/dev/null
+echo r >"$REVIEWS/$(git -C "$REPO" rev-parse HEAD)_${MB}.md"
+printf 'Text\n\nNo UI test: only renames a variable.\n' >"$TMP/reason.md"
+echo Text >"$TMP/plain.md"
+check "an interface change without a UI test is blocked" 2 "$(run_gate "$REPO" "gh pr create -H ui --body-file $TMP/plain.md")" "app/Row.tsx"
+check "...also when the text is not known"    2 "$(run_gate "$REPO" 'gh pr create -H ui --fill')" "--body-file"
+check "...with a reason in the body file it passes" 0 "$(run_gate "$REPO" "gh pr create -H ui --body-file $TMP/reason.md")"
+check "...with a reason in --body it passes"  0 "$(run_gate "$REPO" "gh pr create -H ui --body 'No UI test: only renames a variable.'")"
+echo 1 >"$REPO/concert-tracker/ui-tests/row.spec.ts" && git -C "$REPO" add -A && gc "$REPO" test
+git -C "$REPO" push -q origin ui 2>/dev/null
+echo r >"$REVIEWS/$(git -C "$REPO" rev-parse HEAD)_${MB}.md"
+check "...with a UI test it passes"           0 "$(run_gate "$REPO" "gh pr create -H ui --body-file $TMP/plain.md")"
+
 echo "passed $pass, failed $fail"
 [[ $fail -eq 0 ]]

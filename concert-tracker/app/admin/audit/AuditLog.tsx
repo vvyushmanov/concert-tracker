@@ -249,7 +249,7 @@ export default function AuditLog() {
                     Old Value
                   </label>
                   <div className="text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-700 p-3 rounded whitespace-pre-wrap break-words font-mono text-sm">
-                    {selectedLog.oldValue || <span className="text-gray-500 italic">empty</span>}
+                    {selectedLog.oldValue || <span className="text-gray-500 dark:text-gray-300 italic">empty</span>}
                   </div>
                 </div>
 

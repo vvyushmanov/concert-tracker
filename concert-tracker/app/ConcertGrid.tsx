@@ -135,7 +135,12 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
   // The card that opened the panel gets the focus back when the panel closes.
   const openerRef = useRef<HTMLElement | null>(null);
 
+  // Only for another list than the one it started with: effects run a little after the
+  // page takes taps, and setting that one again would undo a mark pressed meanwhile.
+  const listFrom = useRef(initialConcerts);
   useEffect(() => {
+    if (listFrom.current === initialConcerts) return;
+    listFrom.current = initialConcerts;
     setConcerts(withSavedMarks(initialConcerts));
   }, [initialConcerts]);
 
@@ -284,6 +289,8 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
             await saveConcertStatus(id, value);
             s.confirmed = value;
           }
+          // The list may have been replaced while the save was running.
+          setStatusLocal(id, s.confirmed);
         } catch (err) {
           console.error('Failed to save:', err);
           s.wanted = s.confirmed;

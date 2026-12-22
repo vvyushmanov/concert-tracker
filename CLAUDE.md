@@ -912,8 +912,8 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 (cd concert-tracker && npx playwright show-report ui-tests/out/report)   # after a failure: screenshots, traces
 ```
 
-- **Nobody has to remember them.** CI runs them on every PR (job `ui`), and without them nothing is merged and no image is built, so neither staging nor production gets it. A page that `pages.spec.ts` doesn't know fails it. The review before a PR reports a visible change without a UI test (`AGENTS.md`, "Review guidelines").
-- **A change a user can see or click gets a UI test, or a new check in one**, in the same PR.
+- **Nobody has to remember them.** CI runs them on every PR (job `ui`), and without them nothing is merged and no image is built, so neither staging nor production gets it. A page that `pages.spec.ts` doesn't know fails it.
+- **Every change of the interface (new, changed or fixed) adds or changes a UI test, in the same PR. Enforced:** `tools/ui-tests-needed.py` compares the PR with its base; when files users see changed (`app/` without `app/api/`, `lib/` files it imports, the Tailwind config) and no `ui-tests/*.spec.ts` did, the hook blocks `gh pr create` and the CI job `check` fails. The only way around is a line in the PR's text, `No UI test: <reason>`, for a change nobody can see or a test covers already. Never write it to save the work. The review before a PR checks that the test is the right one (`AGENTS.md`, "Review guidelines").
 - `import { test, expect } from './fixtures'`: every test gets a user of its own (`user`, a copy of the seed's admin) and a page signed in as that user. It fails on an error in the browser console (`allowErrors(/…/)` for expected ones) and on a request that leaves the machine.
 - The concerts are made up (`ux/seed.ts`, dates counted from today). Need another case? Add it there.
 - Wait for what the user sees (`expect(…).toBeVisible()`), never for time. A test that fails once in a while is a bug, in the test or in the app: `--repeat-each 20` shows which. The first such one was a real bug in the app.
@@ -933,7 +933,7 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 4. Return JSON: `NextResponse.json(data)`
 
 ### Add Frontend Page
-1. Create `app/feature/page.tsx` (Server Component)
+1. Create `app/feature/page.tsx` (Server Component), and add the page to `ui-tests/pages.spec.ts`
 2. Create `app/feature/FeatureClient.tsx` (Client Component if interactive)
 3. Use `app/page.tsx` pattern for authentication
 4. A page as tall as the screen uses `min-h-page` / `h-page` (Tailwind: the height between the bars), not `100vh`

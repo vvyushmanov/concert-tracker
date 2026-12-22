@@ -1,9 +1,8 @@
 /** Every page on a computer and on a phone: opens without errors, fits the screen, can be read by everybody. */
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
-import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { concertId, expect, prisma, sideways, test, type Account } from './fixtures';
+import { concertId, expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 
 type Url = (user: Account) => string | Promise<string>;
 /** By the page's folder in app/; a page can be here with several views of it. */
@@ -56,9 +55,7 @@ async function check(page: Page, url: string) {
   await page.waitForLoadState('networkidle');
   await expect(page.getByText(/^Loading/).filter({ visible: true })).toHaveCount(0);
   expect(await sideways(page), 'px to scroll sideways').toBe(0);
-  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('.leaflet-container').analyze();
-  const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+  await noSeriousProblems(page);
 }
 const checks = (pages: Record<string, Record<string, Url>>) => {
   for (const views of Object.values(pages)) for (const [name, url] of Object.entries(views)) test(name, async ({ page, user }) => check(page, await url(user)));

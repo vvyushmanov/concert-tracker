@@ -44,6 +44,8 @@ export default defineConfig({
     env: {
       PORT: String(port),
       HOSTNAME: 'localhost',
+      // The image's time zone.
+      TZ: 'UTC',
       DATABASE_URL: process.env.DATABASE_URL!,
       AUTH_SECRET: 'ui-tests-only',
       AUTH_URL: baseURL,

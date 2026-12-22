@@ -7,6 +7,7 @@
  * `page`   Signed in as that user. The test fails on an error in the browser's console and on a
  *          request that leaves this machine. Map tiles and Aviasales get an answer from here.
  */
+import AxeBuilder from '@axe-core/playwright';
 import { test as base, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { PrismaClient, type User } from '@prisma/client';
 import { hashSync } from 'bcryptjs';
@@ -131,6 +132,18 @@ export async function concertId(artist: string, city: string): Promise<number> {
 
 /** How far the page can be scrolled sideways: 0 on a page that fits. */
 export const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+/** What axe calls serious or critical, in the light and in the dark colours: text nobody can read, a button without a name. */
+export async function noSeriousProblems(page: Page) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const axe = new AxeBuilder({ page }).exclude('.leaflet-container');
+    // Only the contrast depends on the colours.
+    const { violations } = await (colorScheme === 'light' ? axe.withTags(['wcag2a', 'wcag2aa']) : axe.withRules('color-contrast')).analyze();
+    const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+    expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), `${colorScheme} colours`).toEqual([]);
+  }
+}
 
 /** Text in a list row that runs under its mark buttons, as `artist or city: "text"`. */
 export const textUnderMarks = (page: Page) =>

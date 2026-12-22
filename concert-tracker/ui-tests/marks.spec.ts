@@ -24,6 +24,25 @@ test('a mark is set, moved, and taken off again', async ({ page }) => {
   await expect(mark(concert, 'Going')).toHaveAttribute('aria-pressed', OFF);
 });
 
+test('a mark pressed while the page is just coming to life stays', async ({ page }) => {
+  // The page takes taps a little before its effects run. The report of the visit is one of
+  // them: here is a tap right before that.
+  await page.addInitScript(() => {
+    const { fetch } = window;
+    window.fetch = (...args) => {
+      if (String(args[0]).endsWith('/api/visits')) {
+        window.fetch = fetch;
+        document.querySelector<HTMLElement>('[aria-label^="Going: Saint Voltage, Berlin"]')!.click();
+      }
+      return fetch(...args);
+    };
+  });
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  await page.goto('/');
+  expect((await saved).ok(), 'the mark is saved').toBe(true);
+  await expect(mark(row(page, 'Saint Voltage', 'Berlin'), 'Going')).toHaveAttribute('aria-pressed', ON);
+});
+
 test('a mark is there after leaving the page and coming Back', async ({ page }) => {
   await page.goto('/');
   const concert = row(page, 'Saint Voltage', 'Berlin');

@@ -42,10 +42,26 @@ jobs:
   # Fast static checks: no database, no network.
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read    # the PR's text (tools/ui-tests-needed.py)
     steps:
       # Actions are pinned to a commit SHA (a tag can be moved; a SHA cannot).
       # The trailing comment keeps it readable and lets Renovate/Dependabot bump it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2     # a PR's checkout is its merge into main: HEAD^1 is main
+      # Fails when users see something else than before and no UI test changed. The text is
+      # read as it is now: after adding a reason to it, re-run this job.
+      - name: a change of the interface comes with a UI test
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/pr.md"
+          tools/ui-tests-needed.py --base HEAD^1 --head HEAD --body-file "$RUNNER_TEMP/pr.md"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -62,6 +78,7 @@ jobs:
         run: |
           bash tools/tests/test_codex_pr_gate.sh
           bash tools/tests/test_codex_review.sh
+          bash tools/tests/test_ui_tests_needed.sh
           python3 -m unittest tools/log-triage/test_log_triage.py
 
   # Integration tests against a real MariaDB, the same version as production.

@@ -40,24 +40,26 @@ test('the search finds an artist and stays in the link', async ({ page }) => {
   await expect(page).toHaveURL('/');
 });
 
-for (const [what, selector] of [
-  ['a quick view', '[data-lens=saved]'],
-  ['a concert', '[data-concert-open]'],
-]) {
+for (const [what, selector, writes] of [
+  ['a quick view', '[data-lens=saved]', 'replaceState'],
+  ['a concert', '[data-concert-open]', 'pushState'],
+] as const) {
   test(`a tap while the page is just coming to life counts: ${what}`, async ({ page }) => {
-    // Next.js puts its own function in place of history.replaceState when it starts to
-    // listen for address changes. The page takes taps already: here is one right before that.
-    await page.addInitScript((selector) => {
-      const own = (value: unknown) => Object.defineProperty(history, 'replaceState', { value, writable: true, configurable: true });
-      Object.defineProperty(history, 'replaceState', {
-        configurable: true,
-        get: () => History.prototype.replaceState,
-        set: (next) => {
-          document.querySelector<HTMLElement>(selector)!.click();
-          own(next);
-        },
-      });
-    }, selector);
+    // Next.js puts its own functions in place of the history's when it starts to listen for
+    // address changes. The page takes taps already: here is one right before that.
+    await page.addInitScript(
+      ({ selector, writes }) => {
+        Object.defineProperty(history, writes, {
+          configurable: true,
+          get: () => History.prototype[writes],
+          set: (value) => {
+            document.querySelector<HTMLElement>(selector)!.click();
+            Object.defineProperty(history, writes, { value, writable: true, configurable: true });
+          },
+        });
+      },
+      { selector, writes }
+    );
     await page.goto('/');
     if (what === 'a concert') {
       await expect(page).toHaveURL(/\?concert=\d+$/);
