@@ -13,7 +13,6 @@ interface Country {
   id: number;
   name: string;
   code: string;
-  active: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -56,7 +55,6 @@ export default function GlobalSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<StatusMessage>(null);
-  const [updatingCountryId, setUpdatingCountryId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [newCountryInput, setNewCountryInput] = useState('');
   const [addingCountry, setAddingCountry] = useState(false);
@@ -168,7 +166,7 @@ export default function GlobalSettings() {
       const response = await fetch('/api/settings/countries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input: trimmed, active: true })
+        body: JSON.stringify({ input: trimmed })
       });
 
       const result = await response.json();
@@ -264,35 +262,6 @@ export default function GlobalSettings() {
     }
   };
 
-  const handleToggleCountryActive = async (countryId: number, active: boolean) => {
-    setUpdatingCountryId(countryId);
-    setMessage(null);
-
-    try {
-      const response = await fetch('/api/settings/countries', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ updates: [{ id: countryId, active }] })
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.error || 'Failed to update country');
-      }
-
-      setCountries(prev =>
-        prev.map(c => c.id === countryId ? { ...c, active } : c)
-      );
-      setMessage({ type: 'success', text: active ? 'Country activated globally' : 'Country deactivated globally' });
-    } catch (error: any) {
-      console.error('Error updating country:', error);
-      setMessage({ type: 'error', text: error.message || 'Failed to update country' });
-    } finally {
-      setUpdatingCountryId(null);
-    }
-  };
-
   const renderInput = (setting: Setting) => {
     const commonClasses = 'w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900';
 
@@ -344,11 +313,7 @@ export default function GlobalSettings() {
     );
   }
 
-  // Sort countries: active first, then alphabetically
-  const sortedCountries = [...filteredCountries].sort((a, b) => {
-    if (a.active !== b.active) return a.active ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  });
+  const sortedCountries = [...filteredCountries].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div>
@@ -411,10 +376,9 @@ export default function GlobalSettings() {
 
       {/* Global Country Management Section */}
       <div className="bg-white rounded-lg shadow-md p-6">
-        <h2 className="text-2xl font-semibold text-gray-900 mb-2">Global Country Management</h2>
+        <h2 className="text-2xl font-semibold text-gray-900 mb-2">Countries</h2>
         <p className="text-sm text-gray-600 mb-6">
-          Control which countries are available globally for concert scanning.
-          Inactive countries can still be activated by individual users, but won&apos;t be scanned in global mode.
+          The countries people can put on their lists. Each user picks their own in their settings.
         </p>
 
         {/* Add Country Section */}
@@ -464,41 +428,16 @@ export default function GlobalSettings() {
             sortedCountries.map((country) => (
               <div
                 key={country.id}
-                className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-md border ${
-                  country.active
-                    ? 'bg-green-50 border-green-200'
-                    : 'bg-gray-50 border-gray-200'
-                }`}
+                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-md border bg-gray-50 border-gray-200"
               >
                 <div className="flex items-center gap-3">
                   <div>
                     <div className="text-sm font-medium text-gray-900">{country.name}</div>
                     <div className="text-xs text-gray-500 uppercase">{country.code}</div>
                   </div>
-                  {country.active && (
-                    <span className="px-2 py-1 text-xs font-medium bg-green-700 text-white rounded">
-                      Active Globally
-                    </span>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <button
-                    onClick={() => handleToggleCountryActive(country.id, !country.active)}
-                    disabled={updatingCountryId === country.id}
-                    className={`px-3 py-1 text-sm rounded-md transition-colors ${
-                      country.active
-                        ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                        : 'bg-green-700 text-white hover:bg-green-800'
-                    } disabled:opacity-50 disabled:cursor-not-allowed`}
-                  >
-                    {updatingCountryId === country.id
-                      ? 'Updating...'
-                      : country.active
-                      ? 'Deactivate'
-                      : 'Activate'}
-                  </button>
-
                   <button
                     onClick={() => setDeleteTarget(country)}
                     disabled={deletingCountryId === country.id}
@@ -517,15 +456,7 @@ export default function GlobalSettings() {
           {searchQuery && ` matching "${searchQuery}"`}
         </div>
 
-        <div className="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-md">
-          <h3 className="text-sm font-semibold text-blue-900 mb-2">Note:</h3>
-          <ul className="text-sm text-blue-800 space-y-1 list-disc list-inside">
-            <li>Globally active countries are used when running scanners in global mode (no user ID)</li>
-            <li>Individual users can still activate/deactivate countries for their personal scans</li>
-            <li>New countries are automatically activated globally when added</li>
-            <li>Deleting a country will only work if it has no associated concerts or city mappings</li>
-          </ul>
-        </div>
+        <p className="mt-2 text-sm text-gray-500">A country with concerts or cities can&apos;t be deleted.</p>
       </div>
 
       {/* Maintenance Section */}
