@@ -44,7 +44,8 @@ export async function GET(request: Request) {
       status: 200,
       headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store' },
     });
-  } catch {
+  } catch (e) {
+    console.error('[ingest] metrics query failed:', e); // WebDown fires on this: say why
     return NextResponse.json({ error: 'metrics query failed' }, { status: 500 });
   }
 }
