@@ -16,7 +16,7 @@ test('an admin sees what the agent delivered and retries what was not written', 
     data: [
       // Two crawls of Germany: only the newer one counts. Austria was missed since.
       batch('old-de-p1', 15, 25), batch('old-de-p2', 15, 25), batch('old-de-p3', 15, 25),
-      batch('new-de-p1', 3, 25),
+      { ...batch('new-de-p1', 3, 25), finishedAt: now, result: JSON.stringify({ received: 25, new: 4 }) },
       { ...batch('new-de-p2', 3, 10), status: 'PARTIAL', received: 2, error: '2 of 10 not written: no such day (×2)' },
       batch('old-at-p1', 72, 25),
     ],
@@ -26,6 +26,12 @@ test('an admin sees what the agent delivered and retries what was not written', 
     await page.getByRole('button', { name: 'Admin', exact: true }).click();
     await page.getByRole('link', { name: 'Deliveries' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Deliveries' })).toBeVisible();
+
+    const count = async (label: string) => Number(await page.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd').innerText());
+    expect(await count('Written')).toBeGreaterThanOrEqual(5);
+    expect(await count('Partly written')).toBeGreaterThanOrEqual(1);
+    await expect(page.getByText(/^Last page: Germany, page 1, written .+ \(25 concerts, 4 new\)\./)).toBeVisible();
+    await expect(page.getByText(/^This server stores deliveries but doesn't write them/)).toBeVisible();
 
     const country = (name: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name }) });
     await expect(country('Germany')).toHaveText('Germanyabout 3 hours ago235');

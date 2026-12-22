@@ -39,14 +39,18 @@ function batchName(b: { batchId: string; source: string | null }, names: Map<str
   return page ? `${names.get(page.country) ?? page.country.toUpperCase()}, page ${page.page}` : b.source || b.batchId;
 }
 
-/** `new` of an INGEST_RESULT; null if there is none. */
-function addedBy(result: string | null): number | null {
+/**
+ * How many concerts the page had and how many of them were new: null if that isn't known,
+ * as `result` is of the last run, and a retry is given only what the runs before it left.
+ */
+function written(b: { listings: number | null; received: number; result: string | null }): { concerts: number; added: number | null } {
+  let run: { received?: unknown; new?: unknown } = {};
   try {
-    const n = (JSON.parse(result ?? '{}') as { new?: unknown }).new;
-    return typeof n === 'number' ? n : null;
-  } catch {
-    return null;
-  }
+    run = JSON.parse(b.result ?? '{}');
+  } catch { /* cut off: as if there was none */ }
+  const received = typeof run.received === 'number' ? run.received : 0;
+  const concerts = b.listings ?? Math.max(b.received, received);
+  return { concerts, added: typeof run.new === 'number' && received >= concerts ? run.new : null };
 }
 
 export async function ingestHealth(now = Math.floor(Date.now() / 1000)): Promise<IngestHealth> {
@@ -93,8 +97,7 @@ export async function ingestHealth(now = Math.floor(Date.now() / 1000)): Promise
       name: batchName(last, names),
       status: last.status,
       finishedAt: last.finishedAt!,
-      concerts: last.listings ?? last.received,
-      added: addedBy(last.result),
+      ...written(last),
     },
     failures: failures.map((b) => ({ batchId: b.batchId, name: batchName(b, names), status: b.status, finishedAt: b.finishedAt, error: b.error || 'No reason recorded' })),
     countries: [...codes]

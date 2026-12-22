@@ -126,6 +126,8 @@ async function main() {
   check(shown.last?.name === 'Germany, page 1' && shown.last.status === 'DONE' && shown.last.concerts === 1 && shown.last.added === 1,
     `the admin page says what was written last (${JSON.stringify(shown.last)})`);
   check(shown.countries.some((c) => c.code === 'de' && !c.late && c.pages === 1 && c.concerts === 1), 'and that Germany was just delivered');
+  await prisma.ingestBatch.update({ where: { batchId: PAGE }, data: { listings: 25 } });
+  check((await ingestHealth()).last?.added === null, 'after a retry of one of its 25 concerts it does not say that 1 was new');
   const late = await post({ batchId: PAGE, concerts: [concert(URL_A)] });
   check(late.status === 202 && late.body.status === 'DONE' && (await batch(PAGE))?.status === 'DONE', 'sent once more: reported done, not processed again');
 }
