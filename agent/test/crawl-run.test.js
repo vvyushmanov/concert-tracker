@@ -201,6 +201,60 @@ async function crawls() {
     same([delays, r.retry && r.retry.delayMs, a.saved()], [[10, 20, 40], null, null], 'a page that never loads: three retries, then given up');
   }
 
+  {
+    fresh();
+    const down = (p) => { if (p !== 'fr-p1') throw new Error('ECONNREFUSED'); };
+    let a = agent(dir, { answer: down });
+    const site = { ...FR3, '/next_fr_p3.html': 'http503' };
+    const cfg = { countries: ['fr'], maxPages: 10 };
+    const delays = [];
+    let r = await a.crawl(site, ['fr']);
+    while (r.retry && r.retry.delayMs !== null && delays.length < 9) {
+      delays.push(r.retry.delayMs / MIN);
+      if (delays.length === 2) a = agent(dir, { answer: down, at: a.time }); // a restart in between
+      const resume = a.runner.findResumable(cfg);
+      if (!resume) { delays.push('dropped'); break; }
+      r = await a.crawl(site, ['fr'], { resume });
+    }
+    same([delays, r.retry && r.retry.delayMs, a.waiting()], [[10, 20, 40], null, ['fr-p2']], 'the same with a page waiting in the outbox (the network is down): it is no progress');
+  }
+  {
+    fresh();
+    const site = Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`/next_fr_p${n}.html`, n]));
+    const resumedAt = [];
+    for (let n = 1; n <= 6; n++) {
+      const a = agent(dir, { answer: () => { throw new Error('ECONNREFUSED'); } });
+      a.metrics.pagePushFailed = () => { a.quitting = true; };
+      const resume = n > 1 ? a.runner.findResumable({ countries: ['fr'], maxPages: 10 }) : null;
+      if (n > 1 && !resume) break;
+      await a.crawl(site, ['fr'], { resume });
+      resumedAt.push(Object.keys(a.win.loads).join());
+    }
+    same(resumedAt, Object.keys(site), 'the backend is down and the agent restarts after every page: each start reads the next one');
+  }
+
+  console.log('— the summary with pages that are not delivered —');
+  {
+    fresh();
+    const a = agent(dir, { answer: () => { throw new Error('ECONNREFUSED'); } });
+    const site = { ...FR3, '/next_ge_p1.html': 'http503' };
+    await a.crawl(site, ['fr', 'ge']);
+    const resume = a.runner.findResumable({ countries: ['ge'], maxPages: 10 });
+    const r = await a.crawl({ '/next_ge_p1.html': 2 }, ['ge'], { resume });
+    same([r.result.received, r.result.batches, r.result.waiting], [0, 0, 4], 'a country dropped meanwhile: its waiting pages are not subtracted from the rest');
+  }
+  {
+    fresh();
+    const a = agent(dir);
+    a.runner.outbox.put = ((put) => (page) => {
+      put(page);
+      const [name] = fs.readdirSync(path.join(dir, 'outbox'));
+      if (page.page === 2) fs.writeFileSync(path.join(dir, 'outbox', name), '{half');
+    })(a.runner.outbox.put);
+    const r = await a.crawl(FR3, ['fr']);
+    same([a.got, r.result.crawlOutcome, r.result.received, r.result.batches], [['fr-p1', 'fr-p3'], 'partial', 8, 2], 'a page whose file was damaged is not counted, and the crawl is not complete');
+  }
+
   console.log('— "Stop this crawl" —');
   {
     fresh();
@@ -229,6 +283,28 @@ async function crawls() {
     };
     await Promise.all([again.flush(send, () => {}), again.flush(send, () => {})]);
     same([sent, again.size], [[1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], 0], 'two flushes at once send each page once, a new one too');
+
+    // A directory in the file's place: reading it fails (EISDIR), as on a disk that has trouble.
+    const file = (n) => path.join(dir, 'outbox', `${String(n).padStart(10, '0')}.json`);
+    const trouble = (n) => { fs.renameSync(file(n), `${file(n)}.ok`); fs.mkdirSync(file(n)); };
+    const over = (n) => { fs.rmdirSync(file(n)); fs.renameSync(`${file(n)}.ok`, file(n)); };
+    const names = () => fs.readdirSync(path.join(dir, 'outbox')).filter((f) => f.endsWith('.json')).length;
+    const pagesSent = async (b) => { const got = []; await b.flush(async (e) => { got.push(e.page); }, () => {}); return got; };
+    const bad = createOutbox(dir);
+    for (let n = 1; n <= 3; n++) bad.put(page(n));
+    trouble(2);
+    same([await pagesSent(bad), bad.pages().map((e) => e.page)], [[1, 3], [2]], "a page the disk can't read just now stays queued, the others go");
+    over(2);
+    bad.retrySetAside();
+    same([await pagesSent(bad), bad.size, names()], [[2], 0, 0], '…and goes at the next run');
+
+    for (let n = 4; n <= 5; n++) bad.put(page(n));
+    trouble(5);
+    const started = createOutbox(dir);
+    started.put(page(6));
+    over(5);
+    same([started.pages().map((e) => e.page), names()], [[4, 6], 3], 'the same at a start: the file is left alone, and a new page gets another one');
+    same(createOutbox(dir).pages().map((e) => e.page), [4, 5, 6], '…so the next start has it');
 
     fs.rmSync(path.join(dir, 'outbox'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'outbox'), 'in the way');

@@ -453,13 +453,14 @@ function check(cond, msg) {
       const t = ckp.createTracker(c0, (cp) => saved.push(cp));
       const at = () => { const cp = saved[saved.length - 1]; return cp.cc === null ? 'end' : `${cp.cc}${cp.nextPage}`; };
       const page = (cc, n) => (cp) => ckp.pageAccepted(cp, { cc, page: n, total: n * 20, count: 20, now: T + n });
-      t.take(page('fr', 1), 'f1');
-      t.take(page('fr', 2), 'f2');
+      t.take(page('fr', 1), { batchId: 'f1' });
+      t.take(page('fr', 2), { batchId: 'f2' });
       t.take((cp) => ckp.countryDone(cp, { cc: 'fr', total: 40, now: T }));
-      t.take(page('ge', 1), 'g1');
+      t.take(page('ge', 1), { batchId: 'g1' });
       check(at() === 'fr1' && t.crawled.cc === 'ge' && t.crawled.nextPage === 2, 'the crawl runs ahead, the saved checkpoint stays before the undelivered page');
       t.acknowledged('f2');
       check(at() === 'fr1', 'a later page acknowledged first moves nothing');
+      check(t.undelivered.map((p) => p.batchId).join() === 'f1,g1', 'the pages not acknowledged are known');
       t.acknowledged('f1');
       check(at() === 'ge1' && saved[saved.length - 1].done.join() === 'fr', 'the gap closed: past both pages and the finished country');
       t.acknowledged('g1');

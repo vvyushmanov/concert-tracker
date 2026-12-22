@@ -45,8 +45,8 @@ const VERSION = 1;
 //    is near (or has already been missed), and it re-reads every page anyway.
 const MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
-// Resumes in a row that made no progress (no page accepted, no country
-// finished). If a page crashes the agent every time (OOM on it, a renderer
+// Resumes in a row that made no progress (no new page read, no country
+// finished; a page the backend is still to take counts as read). If a page crashes the agent every time (OOM on it, a renderer
 // crash that kills the process), resuming at that page would crash-loop the
 // pod forever. After this many, the checkpoint is dropped.
 const MAX_RESUMES_WITHOUT_PROGRESS = 3;
@@ -137,29 +137,33 @@ function countryDone(cp, { cc, total, now }) {
  * Follow a crawl whose pages may still be waiting in the outbox. `crawled` is how
  * far the crawl got; what `save` gets is how far every page before that point has
  * been acknowledged. A step (a page, a finished country) reaches the saved
- * checkpoint only after all the pages taken before it.
+ * checkpoint only after all the pages taken before it. Only the count of resumes
+ * without progress is saved as the crawl has it: a crawl that reads on while the
+ * backend is down is getting further.
  * @param {object} start  the checkpoint to begin with
  * @param {(cp:object)=>void} save
  */
 function createTracker(start, save) {
   let crawled = start;
   let delivered = start;
-  const waiting = []; // steps between the two, oldest first: {step, batchId|null}
+  const waiting = []; // steps between the two, oldest first: {step, page|null}
   const settle = () => {
-    while (waiting.length && !waiting[0].batchId) delivered = waiting.shift().step(delivered);
-    save(delivered);
+    while (waiting.length && !waiting[0].page) delivered = waiting.shift().step(delivered);
+    save({ ...delivered, resumesWithoutProgress: crawled.resumesWithoutProgress });
   };
   settle();
   return {
     get crawled() { return crawled; },
-    /** step: (cp) => cp. batchId: the page it stands for; none = nothing to wait for. */
-    take(step, batchId = null) {
+    /** The pages taken and not acknowledged, wherever they are now. */
+    get undelivered() { return waiting.map((w) => w.page).filter(Boolean); },
+    /** step: (cp) => cp. page: the one it stands for, {batchId, …}; none = nothing to wait for. */
+    take(step, page = null) {
       crawled = step(crawled);
-      waiting.push({ step, batchId });
+      waiting.push({ step, page });
       settle();
     },
     acknowledged(batchId) {
-      for (const w of waiting) if (w.batchId === batchId) w.batchId = null;
+      for (const w of waiting) if (w.page && w.page.batchId === batchId) w.page = null;
       settle();
     },
   };

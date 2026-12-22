@@ -110,10 +110,11 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
     const countries = resume ? resume.countries : start.countries;
     tracker = checkpoint.createTracker(start, saveCheckpoint);
     // Pages of this crawl that were still undelivered when it was interrupted: no need
-    // to read them again, but the checkpoint waits for them as before.
+    // to read them again, but the checkpoint waits for them as before. They were read
+    // before this resume, so they are no progress of it.
     for (const e of outbox.pages()) {
       if (e.runId === runId && countries.includes(e.cc) && e.page === checkpoint.nextPageOf(tracker.crawled, e.cc)) {
-        tracker.take(pageStep(e), e.batchId);
+        tracker.take((cp) => ({ ...pageStep(e)(cp), resumesWithoutProgress: cp.resumesWithoutProgress }), e);
       }
     }
     log(resume
@@ -122,7 +123,7 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
 
     if (outbox.size) {
       log(`${outbox.size} page(s) of earlier crawls wait in the outbox: sending them first`);
-      outbox.retryRefused();
+      outbox.retrySetAside();
       await deliver();
     }
 
@@ -137,7 +138,7 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
       onPage: async (events, { cc, page, total }) => {
         const e = { batchId: `${runId}-${cc}-p${page}`, runId, cc, page, total, count: events.length, scrapedAt: now() };
         outbox.put({ ...e, concerts: events });
-        tracker.take(pageStep(e), e.batchId);
+        tracker.take(pageStep(e), e);
         if (now() >= pushPausedUntil) await deliver();
         if (outbox.has(e.batchId)) {
           metrics.pagePushFailed();
@@ -154,8 +155,9 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
     });
     if (outbox.size) await deliver();
 
-    const { crawled } = tracker;
-    const waiting = outbox.pages().filter((e) => e.runId === runId);
+    // Undelivered = waiting in the outbox, or lost from it (its file was damaged).
+    const { crawled, undelivered } = tracker;
+    const waiting = outbox.pages().some((e) => e.runId === runId);
     const allRead = crawled.cc === null;
     let retry = null;
     if (!isQuitting()) { // a quit keeps the checkpoint: the next start continues
@@ -173,13 +175,13 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
       }
     }
     // Complete = every country read to its end and every page of it delivered.
-    const complete = !isQuitting() && !stopped && allRead && waiting.length === 0;
+    const complete = !isQuitting() && !stopped && allRead && !waiting && undelivered.length === 0;
     return {
       concerts,
       retry,
       result: {
-        received: crawled.counters.queued - waiting.reduce((n, e) => n + e.count, 0), // concerts the backend accepted
-        batches: crawled.counters.batches - waiting.length,
+        received: crawled.counters.queued - undelivered.reduce((n, e) => n + e.count, 0), // concerts the backend accepted
+        batches: crawled.counters.batches - undelivered.length,
         scraped: concerts.length,
         waiting: outbox.size,
         crawlOutcome: complete ? 'complete' : 'partial',

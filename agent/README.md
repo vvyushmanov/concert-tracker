@@ -175,6 +175,8 @@ fails, the page waits and the crawl goes on.
 - **A page the backend refuses for its content** (400, 413) stays queued and is tried again at the
   next run, but doesn't hold up the others. Any other answer (401, 5xx, a login page) is about the
   backend, and everything waits.
+- **A page the disk can't read** just now is treated the same way: it stays, and is tried again at the
+  next run. Only a file that is gone or damaged is given up. Its crawl doesn't count as complete then.
 - No limit on age or size: a whole crawl is a few MB.
 
 The dashboard shows how many pages wait and since when. Metrics: `agent_outbox_pages`,
@@ -239,7 +241,7 @@ page but before the checkpoint was written, the page is pushed again, and `/api/
 | **Stop this crawl** (a manual stop means "don't continue") | nothing to resume |
 | rollout / crash / OOM / reboot / Quit, also while paused on a check or a sign-in | **resumes** |
 | last progress more than **6 h** ago | dropped (`not resuming: … too old …`), next scheduled crawl starts at p1 |
-| resumed 3× in a row without getting a page further (a page that crashes the agent every time) | dropped, so the pod can't crash-loop on it |
+| resumed 3× in a row without reading a page further (a page that crashes the agent every time) | dropped, so the pod can't crash-loop on it |
 | unreadable / unknown format | dropped |
 | a page didn't load, even after retries (site or network down, or nobody passed the check within 15 min) | **kept**: the agent continues from that page after 10, 20, then 40 min, see below |
 | a country ended on another error (its page couldn't be read) | **kept**: the other countries are crawled, then the rest of this one after the same 10, 20, 40 min |
@@ -297,8 +299,8 @@ A page with concerts on it is used whatever the transport said.
    outage covered). The error panel and the log say when; the dashboard's *Next scheduled* shows the
    retry time if it comes first. A restart in the meantime continues at once. Each retry is a
    resume and counts toward the same 3-resumes-without-progress limit, so after the third failed
-   retry the checkpoint is dropped and the next scheduled crawl starts from p1. A retry that gets
-   at least a page further starts the backoff over.
+   retry the checkpoint is dropped and the next scheduled crawl starts from p1. A retry that reads
+   at least a page further starts the backoff over, even if that page then waits in the outbox.
 4. A fresh crawl (Run now, the schedule) cancels a pending retry: it starts over anyway.
 
 ## The proof (M2 acceptance)
