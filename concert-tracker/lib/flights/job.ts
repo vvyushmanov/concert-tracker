@@ -253,12 +253,17 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
       for (const stay of otherDays(t, today + DAY)) {
         const days = await ask(() => ignavCheapestDays(key, t.origin, to.code, stay.firstOut, stay.lastOut, stay.nights));
         if (days.kind !== 'ok') { complete = false; break; }
-        searchedDays.push(...tripsOf(stay));
+        // Days with nothing on sale, or only dearer than what others found, are settled. For the rest
+        // there is a price and no flight: what others found stays, until its own search below.
+        const prices = new Map(days.value.map((d) => [daysKey(d.out, d.back), d.price]));
+        searchedDays.push(...tripsOf(stay).filter((d) => (prices.get(d) ?? Infinity) > seen.price!));
         const cheapest = days.value.sort((a, b) => a.price - b.price)[0];
         if (!cheapest) continue;
         const around = await ask(() => ignavRoundTrip(key, t.origin, to.code, cheapest.out, cheapest.back));
-        if (around.kind === 'ok') offers.push(...around.value);
-        else complete = false;
+        if (around.kind === 'ok') {
+          offers.push(...around.value);
+          searchedDays.push(daysKey(cheapest.out, cheapest.back));
+        } else complete = false;
         break;
       }
     }

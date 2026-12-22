@@ -191,9 +191,9 @@ async function main() {
   console.log('On sale, but others found a better one');
   await forget();
   /** Others found this for the days given; on sale for the concert's own days is only a dear one. */
-  const besides = async (price: number, out: string, back: string, via?: string) => {
+  const besides = async (price: number, out: string, back: string, via?: string, around: (a: Asked) => Reply | null = () => null) => {
     await forget();
-    await run((a) => (a.source === 'round-trip' ? [200, { itineraries: [onSale('LIS', 'BER', 219, OUT, BACK, 380, via)] }] : a.source === 'aviasales' && a.to === 'BER' ? [200, { data: [seen('LIS', 'BER', price, out, back)] }] : nothing(a)));
+    await run((a) => (a.days !== `${OUT} ${BACK}` && around(a)) || (a.source === 'round-trip' ? [200, { itineraries: [onSale('LIS', 'BER', 219, OUT, BACK, 380, via)] }] : a.source === 'aviasales' && a.to === 'BER' ? [200, { data: [seen('LIS', 'BER', price, out, back)] }] : nothing(a)));
     eq((await rows()).filter((r) => r.price !== null).map((r) => r.kind).sort(), ['live', 'month'], 'both are known');
     const f = (await show(['LIS']))?.flight;
     return [f?.price, f?.live];
@@ -208,6 +208,18 @@ async function main() {
   }
   eq(await besides(113, dayOf(SHOW, -2), dayOf(SHOW, 1)), [113, false], 'but it stays when they weren\'t');
   eq(await besides(113, dayOf(SHOW, -2), dayOf(SHOW, 3), 'FRA'), [113, false], 'and when they are outside that search');
+  // The search around the concert's days says the lowest price of each, and gets the flights of the cheapest only.
+  const [D2, D1] = [[dayOf(SHOW, -2), dayOf(SHOW, 1)], [dayOf(SHOW, -1), dayOf(SHOW, 2)]] as const;
+  const prices = (two: number, one: number, flights: (days: string) => Reply) => (a: Asked): Reply | null =>
+    a.source === 'round-trip' ? flights(a.days) : a.source !== 'cheapest-dates' ? null
+      : [200, { dates: [[D2, two] as const, [D1, one] as const].map(([[out, back], amount]) => ({ departure_date: out, return_date: back, price: { amount, currency: 'EUR' } })) }];
+  /** A flight nobody would take: 25 hours each way. */
+  const long = (price: number, [out, back]: readonly [string, string]) => (): Reply => [200, { itineraries: [onSale('LIS', 'BER', price, out, back, 1500, 'FRA')] }];
+  eq(await besides(113, ...D2, 'FRA', prices(110, 300, () => [500, {}])), [113, false], 'it stays when its day has a price and the search for its flights failed');
+  eq(await besides(113, ...D2, 'FRA', prices(110, 95, long(95, D1))), [113, false], 'and when only another, cheaper day was looked at');
+  eq(await besides(113, ...D2, 'FRA', prices(180, 95, long(95, D1))), [219, true], 'but not when its day is dearer now');
+  eq(await besides(113, ...D2, 'FRA', prices(110, 300, long(110, D2))), [219, true], 'nor when its day was looked at and has only a bad one');
+  await besides(113, dayOf(SHOW, -2), dayOf(SHOW, 3), 'FRA');
   // A row from before the column: the concert's own days and the offer's are known.
   await prisma.flightOffer.updateMany({ where: { concertId }, data: { searched: null } });
   eq((await show(['LIS']))?.flight?.price, 113, 'an older row works as well');
