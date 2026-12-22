@@ -7,6 +7,7 @@ import { concertDay } from '@/lib/concertDates';
 import { getUserColor, isConcertShared } from '@/app/lib/mapColors';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import Sheet from '@/app/components/Sheet';
+import { useSearchText } from '@/app/useConcertUrl';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { saveConcertStatus } from '@/lib/saveStatus';
 
@@ -19,6 +20,7 @@ interface ConcertSidebarProps {
   atMarker: boolean;
   currentUserId: number;
   selectedFriendIds: number[];
+  /** The search all filters share: it is applied to the concerts already. */
   searchQuery: string;
   onSearch: (query: string) => void;
   /** Below 1024 px the list is a bottom sheet over the map. */
@@ -45,6 +47,7 @@ export default function ConcertSidebar({
   onToggleMinimize,
   onConcertsUpdate,
 }: ConcertSidebarProps) {
+  const [typed, setTyped] = useSearchText(searchQuery, onSearch);
   const [saveFailedFor, setSaveFailedFor] = useState<number | null>(null);
   // One save at a time per concert: its buttons wait, so the last tap is what stays.
   const [saving, setSaving] = useState<number[]>([]);
@@ -65,23 +68,11 @@ export default function ConcertSidebar({
     }
   };
 
+  // In date order: a saved concert is marked, not pinned on top.
   const [listed, listedNotOnMap] = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    const found = (list: MapConcert[]) =>
-      list
-        .filter(
-          (concert) =>
-            !query ||
-            concert.eventName.toLowerCase().includes(query) ||
-            concert.venue.toLowerCase().includes(query) ||
-            concert.city.toLowerCase().includes(query) ||
-            concert.country.name.toLowerCase().includes(query) ||
-            concert.artists.some((a) => a.artist.name.toLowerCase().includes(query))
-        )
-        // In date order: a saved concert is marked, not pinned on top.
-        .sort((a, b) => a.dateStart - b.dateStart || a.id - b.id);
-    return [found(concerts), found(notOnMap)];
-  }, [concerts, notOnMap, searchQuery]);
+    const byDate = (list: MapConcert[]) => [...list].sort((a, b) => a.dateStart - b.dateStart || a.id - b.id);
+    return [byDate(concerts), byDate(notOnMap)];
+  }, [concerts, notOnMap]);
 
   // Format date
   const formatDate = (timestamp: number) => {
@@ -256,16 +247,16 @@ export default function ConcertSidebar({
             <input
               type="text"
               placeholder="Search concerts..."
-              value={searchQuery}
-              onChange={(e) => onSearch(e.target.value)}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
               aria-label="Search concerts"
               className="w-full px-9 py-2 text-base lg:text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-            {searchQuery && (
+            {typed && (
               <button
                 type="button"
-                onClick={() => onSearch('')}
+                onClick={() => setTyped('')}
                 aria-label="Clear the search"
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
               >

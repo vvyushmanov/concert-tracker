@@ -95,6 +95,11 @@ export function shortPlace(p: Place): string {
   return p.name.split(',')[0].trim();
 }
 
+/** What "closer to home" means for the user, "within 2,300 km of Lisbon"; null without a home city. */
+export function nearHomeText({ home, nearHours }: Pick<HomeInfo, 'home' | 'nearHours'>): string | null {
+  return home && `within ${formatKmForHours(nearHours)} of ${shortPlace(home)}`;
+}
+
 /** A place as sent by the browser or stored in the settings; null when it isn't one. */
 export function parsePlace(v: unknown): Place | null {
   if (!v || typeof v !== 'object') return null;

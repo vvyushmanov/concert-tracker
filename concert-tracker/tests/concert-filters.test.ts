@@ -1,6 +1,7 @@
 /**
- * Unit tests for the concerts page filters (#13): URL parsing and writing,
- * the weekend check, matching and the country options. No database.
+ * Unit tests for the filters of Concerts, Calendar and Map (#13): URL parsing and
+ * writing, what each page applies and resets, the weekend check, matching and the
+ * country options. No database.
  *
  *   npx tsx tests/concert-filters.test.ts
  */
@@ -8,15 +9,24 @@ import { DAY_SECONDS } from '@/lib/concertDates';
 import {
   DEFAULT_FILTERS,
   LENSES,
+  YEAR,
   activeFilterCount,
   activeLens,
   clearedFilters,
+  clearedOnCalendar,
+  clearedOnMap,
   countryOptions,
+  filterPageHref,
   filtersToParams,
+  forCalendar,
+  forMap,
   hasWeekendDay,
   lensCounts,
+  livePeriod,
   matchesFilters,
+  pageFilterCount,
   parseFilters,
+  periodWindow,
   sortOf,
   toggleLens,
   tourSortOf,
@@ -52,8 +62,8 @@ const MON = day(15), TUE = day(16), WED = day(17), THU = day(18), FRI = day(19),
 console.log('\nparseFilters');
 eq(parse(''), DEFAULT_FILTERS, 'empty params give the defaults');
 eq(
-  parse('lens=near&q=Paris&when=90&cc=fr,de&wknd=1&past=1&sort=recent'),
-  { lens: 'near', q: 'Paris', when: 90, cc: ['fr', 'de'], wknd: true, past: true, sort: 'recent', view: 'timeline', tsort: null },
+  parse('lens=near&q=Paris&when=90&cc=fr,de&wknd=1&past=1&sort=recent&period=30&friends=7,3&shared=1'),
+  { lens: 'near', q: 'Paris', when: 90, cc: ['fr', 'de'], wknd: true, past: true, sort: 'recent', view: 'timeline', tsort: null, period: 30, friends: [7, 3], shared: true },
   'every key is parsed'
 );
 eq(parse('saved=1').lens, 'saved', 'a link from before the lenses: saved=1 is the Saved lens');
@@ -67,14 +77,25 @@ eq(sortOf(parse('sort=nope')), 'date', 'unknown sort falls back to date');
 eq(parse('cc=fr,,DE,xyz,fr').cc, ['fr', 'de'], 'cc drops junk, lower-cases and removes duplicates');
 eq(parse('wknd=true&saved=0&past=yes').wknd, false, 'a boolean is only "1"');
 eq(parse('q=  Düs ').q, '  Düs ', 'q is kept as typed');
+eq(parse('period=2027-03-15_2027-03-17').period, [MON, WED], 'a period of days');
+eq(parse('period=2027-03-15_2027-03-15').period, [MON, MON], 'of one day');
+eq(
+  ['45', '365', 'abc', '2027-03-17_2027-03-15', '2027-02-30_2027-03-15', '2027-03-15', '2027-03-15_', '2027-03-15_2027-03-16_2027-03-17'].map((p) => parse(`period=${p}`).period),
+  Array(8).fill(YEAR),
+  'any other period is the default one: unknown days, backwards, not a day, one or three of them'
+);
+eq(parse('friends=3,x,-1,0,3,1e3,99999999999,4,5,6,7,8').friends, [3, 4, 5, 6, 7], 'friends: ids only, each once, five at most');
 
 // ── filtersToParams ──────────────────────────────────────────────────────────
 console.log('\nfiltersToParams');
 eq(filtersToParams(DEFAULT_FILTERS).toString(), '', 'defaults leave nothing in the URL');
 const full: ConcertFilters = {
   lens: 'near', q: 'Düsseldorf', when: 180, cc: ['fr', 'de'], wknd: true, past: true, sort: 'distance', view: 'tours', tsort: 'distance',
+  period: [MON, SAT], friends: [4, 2], shared: true,
 };
 eq(parseFilters(filtersToParams(full)), full, 'a fully set filter round-trips');
+eq(filtersToParams(F({ period: [MON, SAT] })).toString(), 'period=2027-03-15_2027-03-20', 'a period of days can be read in the URL');
+eq(parseFilters(filtersToParams(F({ period: 60 }))), F({ period: 60 }), 'and one of the usual periods round-trips');
 {
   const p = filtersToParams(F({ q: 'new' }), 'concert=12&q=old');
   eq(p.get('concert'), '12', 'other keys of the base are kept');
@@ -92,6 +113,52 @@ eq(activeFilterCount(full), 4, 'when + 2 countries + wknd = 4; the lens is not b
 eq(filtersToParams(F(), 'saved=1&near=1&concert=3').toString(), 'concert=3', 'the old keys go with the next change');
 eq(withoutHome(full), { ...full, lens: null, sort: null, tsort: null }, 'no home city: the near lens and the distance sort do nothing');
 eq(withoutHome(F({ sort: 'recent' })).sort, 'recent', 'no home city: other sorts stay');
+
+// ── one state for three pages (#13) ──────────────────────────────────────────
+console.log('\nConcerts, Calendar and Map');
+{
+  const NOW = MON;
+  const shared = { q: 'Düsseldorf', cc: ['fr', 'de'], wknd: true };
+  eq(forCalendar(full), F({ ...shared, lens: 'near', past: true }), "the calendar: not the list's period and orders, not what is the map's");
+  eq(forMap(full, [2, 4], NOW), F({ ...shared, lens: 'near', period: [MON, SAT], friends: [4, 2], shared: true }), "the map: with its own, without the list's");
+  eq([forCalendar(F({ lens: 'new' })).lens, forMap(F({ lens: 'new' }), [], NOW).lens], [null, null], '"new since last visit" is only on the list');
+  eq([forCalendar(F({ lens: 'saved' })).lens, forMap(F({ lens: 'saved' }), [], NOW).lens], ['saved', 'saved'], '"saved" is on all three');
+  eq(forMap(full, [2], NOW).friends, [2], "a link's friends: only those who are the user's too");
+  eq(forMap(full, [], NOW).shared, false, 'nobody to share with: nothing is shared');
+
+  const only = { when: 180, past: true, sort: 'distance', view: 'tours', tsort: 'distance' } as const;
+  const mapOnly = { period: [MON, SAT] as [number, number], friends: [4, 2], shared: true };
+  eq(clearedFilters(full), F({ ...only, ...mapOnly, when: 0 }), "Reset on the list: what is the map's stays");
+  eq(clearedOnCalendar(full), F({ ...only, ...mapOnly }), "Reset on the calendar: what is the list's or the map's stays");
+  eq(clearedOnMap(full), F(only), "Reset on the map: what is the list's stays");
+  eq([clearedOnMap(F({ lens: 'new' })).lens, clearedOnCalendar(F({ lens: 'new' })).lens], ['new', 'new'], '"new since last visit" stays too');
+  for (const [page, count] of [
+    ['calendar', pageFilterCount(forCalendar(clearedOnCalendar(full)))],
+    ['map', pageFilterCount(forMap(clearedOnMap(full), [2, 4], NOW))],
+    ['list', activeFilterCount(clearedFilters(full))],
+  ]) eq(count, 0, `nothing is counted after Reset: ${page}`);
+  eq(pageFilterCount(forCalendar(full)), 5, 'the calendar counts the search, 2 countries, the weekend, the lens');
+  eq(pageFilterCount(forMap(full, [2, 4], NOW)), 9, 'the map also the period, 2 friends, "shared"');
+  eq(pageFilterCount(forCalendar(F({ q: '  ', past: true }))), 0, 'an empty search and past concerts are no filter');
+
+  const query = filtersToParams(full).toString();
+  eq(['/', '/calendar', '/map'].map((href) => filterPageHref(href, query)), [`/?${query}`, `/calendar?${query}`, `/map?${query}`], 'a link to one of the three has the filters');
+  eq([filterPageHref('/artists', query), filterPageHref('/map', '')], ['/artists', '/map'], 'another page has none, and no filters leave no "?"');
+}
+
+console.log("\nthe map's period");
+{
+  const last = (days: number) => MON + (days - 1) * DAY_SECONDS;
+  eq(periodWindow(7, MON), { startDate: MON, endDate: SUN + DAY_SECONDS - 1 }, 'seven days: today is the first');
+  eq(periodWindow([TUE, TUE], MON), { startDate: TUE, endDate: WED - 1 }, 'one day, to its last second');
+  eq(livePeriod(30, MON), 30, 'the next 30 days stay that');
+  eq(livePeriod([WED, SAT], MON), [WED, SAT], 'days ahead stay as they are');
+  eq(livePeriod([MON, SAT], WED), [WED, SAT], 'days that are over are left out');
+  eq(livePeriod([MON, TUE], WED), YEAR, 'a period that is over is the default one');
+  eq(livePeriod([MON, last(30)], MON), 30, 'from today for 30 days is "the next 30 days"');
+  eq(livePeriod([WED, last(500)], MON), [WED, last(YEAR)], 'the map ends a year ahead');
+  eq(livePeriod([MON, last(500)], MON), YEAR, 'and all of it is the default');
+}
 
 // ── lenses ───────────────────────────────────────────────────────────────────
 console.log('\nlenses');
@@ -221,6 +288,11 @@ eq(
   'counts respect the other filters (a country with none left stays, at 0)'
 );
 eq(countryOptions([], DEFAULT_FILTERS, TODAY), [], 'no concerts, no options');
+eq(
+  countryOptions([fr(1)], F({ cc: ['tr', 'rs'] }), TODAY, { tr: 'Turkey' }),
+  [{ code: 'fr', name: 'France', count: 1 }, { code: 'rs', name: 'RS', count: 0 }, { code: 'tr', name: 'Turkey', count: 0 }],
+  'a chosen country without a concert is there to take back, by its name where it is known'
+);
 
 // ── lensCounts ───────────────────────────────────────────────────────────────
 console.log('\nlensCounts');

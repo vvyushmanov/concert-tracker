@@ -1,13 +1,25 @@
 /**
- * The concerts page's filters (#13): what they are, how they live in the URL,
- * and which concerts pass them. Pure functions, no React.
+ * The filters of Concerts, Calendar and Map (#13): what they are, how they live in
+ * the URL, and which concerts pass them. Pure functions, no React.
  *
  * The URL is the state: `/?lens=saved&q=paris&when=90&cc=fr,de&wknd=1&past=1&sort=recent`.
  * A default value is left out, so the plain page is `/`. Other keys (the open
  * concert, `concert=123`) are kept as they are.
+ *
+ * The three pages have one state. The links between them carry all of it
+ * (filterPageHref), and each page applies what it has a control for:
+ *
+ *   all three          q, cc, wknd, lens=saved, lens=near
+ *   Concerts, Calendar past
+ *   Concerts           when, lens=new, sort, view, tsort
+ *   Map                period, friends, shared
+ *
+ * Time is each page's own: "When" on the list, the month of the calendar, the map's
+ * timeline. A page's Reset clears what that page applies; the rest waits in the URL
+ * for its own page.
  */
 
-import { DAY_SECONDS, isUpcoming, lastDay } from './concertDates';
+import { concertDayKey, DAY_SECONDS, isUpcoming, lastDay, parseDayKey } from './concertDates';
 import { matchesSearch, type ListConcert, type SortKey } from './concertList';
 import { isSaved, type ConcertStatus } from './concertStatus';
 import type { News } from './news';
@@ -32,6 +44,15 @@ export type Lens = (typeof LENSES)[number];
 export type UrlLens = Exclude<Lens, 'soon'>;
 const URL_LENSES: readonly string[] = LENSES.filter((l) => l !== 'soon');
 
+/** The map's periods, in days from today; the longest is the default one. */
+export const PERIOD_DAYS = [7, 14, 30, 60, 90, 365] as const;
+export type PeriodDays = (typeof PERIOD_DAYS)[number];
+export const YEAR: PeriodDays = 365;
+/** One of those, or the first and the last day of a period of the user's own (lib/concertDates.ts). */
+export type Period = PeriodDays | [number, number];
+/** As many friends as the map has colours for. */
+export const MAX_FRIENDS = 5;
+
 export interface ConcertFilters {
   /** Closer to home (#38), saved (interested or going) or new (#40); see activeLens() for "coming up". */
   lens: UrlLens | null;
@@ -51,6 +72,12 @@ export interface ConcertFilters {
   view: 'timeline' | 'tours';
   /** The chosen order of the tours, apart from the timeline's; null is the default one, see tourSortOf(). */
   tsort: TourSort | null;
+  /** The map's period as chosen; see livePeriod(). */
+  period: Period;
+  /** Ids of the friends whose concerts the map shows too. */
+  friends: number[];
+  /** On the map, only concerts saved by a friend shown there as well. */
+  shared: boolean;
 }
 
 export const DEFAULT_FILTERS: ConcertFilters = {
@@ -63,13 +90,24 @@ export const DEFAULT_FILTERS: ConcertFilters = {
   sort: null,
   view: 'timeline',
   tsort: null,
+  period: YEAR,
+  friends: [],
+  shared: false,
 };
 
 /** The URL keys this module owns. `saved` and `near` are only read: links from before the lenses. */
-export const FILTER_KEYS = ['lens', 'q', 'when', 'cc', 'wknd', 'saved', 'near', 'past', 'sort', 'view', 'tsort'] as const;
+export const FILTER_KEYS = ['lens', 'q', 'when', 'cc', 'wknd', 'saved', 'near', 'past', 'sort', 'view', 'tsort', 'period', 'friends', 'shared'] as const;
 
 interface ParamsLike {
   get(name: string): string | null;
+}
+
+/** `period=30`, or `period=2027-01-05_2027-02-01`. */
+function parsePeriod(s: string | null): Period {
+  const days = PERIOD_DAYS.find((d) => String(d) === s);
+  if (days) return days;
+  const [first, last, ...more] = (s ?? '').split('_').map(parseDayKey);
+  return first != null && last != null && first <= last && !more.length ? [first, last] : YEAR;
 }
 
 /** Read the filters from the URL; anything unknown or malformed is the default. */
@@ -82,6 +120,7 @@ export function parseFilters(params: ParamsLike): ConcertFilters {
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter((s) => /^[a-z]{2}$/.test(s));
+  const friends = (params.get('friends') ?? '').split(',').filter((s) => /^[1-9]\d{0,9}$/.test(s)).map(Number);
   return {
     lens: URL_LENSES.includes(lens) ? (lens as UrlLens) : null,
     q: params.get('q') ?? '',
@@ -92,6 +131,9 @@ export function parseFilters(params: ParamsLike): ConcertFilters {
     sort: (LIST_SORTS as readonly string[]).includes(sort ?? '') ? (sort as ListSort) : null,
     view: params.get('view') === 'tours' ? 'tours' : 'timeline',
     tsort: (TOUR_SORTS as readonly string[]).includes(tsort ?? '') ? (tsort as TourSort) : null,
+    period: parsePeriod(params.get('period')),
+    friends: Array.from(new Set(friends)).slice(0, MAX_FRIENDS),
+    shared: params.get('shared') === '1',
   };
 }
 
@@ -112,15 +154,74 @@ export function filtersToParams(f: ConcertFilters, base?: string | URLSearchPara
   if (f.sort) p.set('sort', f.sort);
   if (f.view === 'tours') p.set('view', f.view);
   if (f.tsort) p.set('tsort', f.tsort);
+  if (f.period !== YEAR) p.set('period', typeof f.period === 'number' ? String(f.period) : f.period.map(concertDayKey).join('_'));
+  if (f.friends.length) p.set('friends', f.friends.join(','));
+  if (f.shared) p.set('shared', '1');
   return p;
 }
 
+const FILTER_PAGES: readonly string[] = ['/', '/calendar', '/map'];
+export const hasFilters = (pathname: string): boolean => FILTER_PAGES.includes(pathname);
+
+/** A link to a page: with the filters (`query`, from filtersToParams) when it is one of those that share them. */
+export function filterPageHref(href: string, query: string): string {
+  return query && hasFilters(href) ? `${href}?${query}` : href;
+}
+
+/** What the calendar applies of the filters; the rest is as if it weren't chosen. */
+export function forCalendar({ q, cc, wknd, past, lens }: ConcertFilters): ConcertFilters {
+  return { ...DEFAULT_FILTERS, q, cc, wknd, past, lens: lens === 'new' ? null : lens };
+}
+
 /**
- * How many of the filters behind the "Filters" button narrow the list. The
+ * What the map applies of the filters. `friendIds` are the user's friends: a link can
+ * name others, who are nobody here. Without a friend on the map nothing is shared.
+ */
+export function forMap(f: ConcertFilters, friendIds: number[], today: number): ConcertFilters {
+  const friends = f.friends.filter((id) => friendIds.includes(id));
+  return {
+    ...forCalendar(f),
+    past: false,
+    period: livePeriod(f.period, today),
+    friends,
+    shared: f.shared && friends.length > 0,
+  };
+}
+
+/**
+ * The part of a chosen period that is left: a link's first day can be over, and the
+ * map goes a year ahead. A period that is over altogether is the default one.
+ */
+export function livePeriod(period: Period, today: number): Period {
+  if (typeof period === 'number') return period;
+  const first = Math.max(period[0], today);
+  const last = Math.min(period[1], today + (YEAR - 1) * DAY_SECONDS);
+  if (first > last) return YEAR;
+  // "The next 30 days", chosen as days.
+  const days = first === today && PERIOD_DAYS.find((d) => today + (d - 1) * DAY_SECONDS === last);
+  return days || [first, last];
+}
+
+/** From the first second of the period to the last one. */
+export function periodWindow(period: Period, today: number): { startDate: number; endDate: number } {
+  const [first, last] = typeof period === 'number' ? [today, today + (period - 1) * DAY_SECONDS] : period;
+  return { startDate: first, endDate: last + DAY_SECONDS - 1 };
+}
+
+/**
+ * How many of the filters behind the list's "Filters" button narrow the list. The
  * search, the sort and the lens have their own place; "past" adds, it doesn't narrow.
  */
 export function activeFilterCount(f: ConcertFilters): number {
   return (f.when ? 1 : 0) + f.cc.length + (f.wknd ? 1 : 0);
+}
+
+/** The same for the calendar and the map, given what they apply: there the button has the search and the lens too. */
+export function pageFilterCount(f: ConcertFilters): number {
+  return (
+    (f.q.trim() ? 1 : 0) + f.cc.length + (f.wknd ? 1 : 0) + (f.lens ? 1 : 0) +
+    (f.period !== YEAR ? 1 : 0) + f.friends.length + (f.shared ? 1 : 0)
+  );
 }
 
 /** The order without a choice: the closest first with "closer to home", otherwise by date. */
@@ -155,9 +256,18 @@ export function toggleLens(f: ConcertFilters, lens: Lens): ConcertFilters {
   return { ...next, lens };
 }
 
-/** Everything that narrows the list off; past concerts, the view and a chosen sort stay. */
+/** Everything that narrows the list off; past concerts, the view, a chosen sort and what is only the map's stay. */
 export function clearedFilters(f: ConcertFilters): ConcertFilters {
-  return { ...DEFAULT_FILTERS, past: f.past, sort: f.sort, view: f.view, tsort: f.tsort };
+  return { ...f, q: '', cc: [], wknd: false, lens: null, when: 0 };
+}
+
+/** The same on the calendar: what is only the list's stays. */
+export function clearedOnCalendar(f: ConcertFilters): ConcertFilters {
+  return { ...f, q: '', cc: [], wknd: false, lens: f.lens === 'new' ? f.lens : null };
+}
+
+export function clearedOnMap(f: ConcertFilters): ConcertFilters {
+  return { ...clearedOnCalendar(f), period: YEAR, friends: [], shared: false };
 }
 
 /** The filters for a user with no home city: a link's `lens=near` and `sort=distance` do nothing. */
@@ -230,8 +340,15 @@ export interface CountryOption {
 /**
  * Every country among the concerts, with how many would show if it were
  * chosen (the country filter itself left out). Most concerts first, then by name.
+ * A chosen country is always there, also without a concert: how else to take it back?
+ * `names` has its name then.
  */
-export function countryOptions(concerts: FilterableConcert[], f: ConcertFilters, today: number): CountryOption[] {
+export function countryOptions(
+  concerts: FilterableConcert[],
+  f: ConcertFilters,
+  today: number,
+  names: Record<string, string> = {}
+): CountryOption[] {
   const by = new Map<string, CountryOption>();
   for (const c of concerts) {
     const code = (c.countryObj?.code ?? '').toLowerCase();
@@ -242,6 +359,9 @@ export function countryOptions(concerts: FilterableConcert[], f: ConcertFilters,
       by.set(code, o);
     }
     if (matchesFilters(c, f, today, 'cc')) o.count += 1;
+  }
+  for (const code of f.cc) {
+    if (!by.has(code)) by.set(code, { code, name: names[code] ?? code.toUpperCase(), count: 0 });
   }
   return Array.from(by.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
