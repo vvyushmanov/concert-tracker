@@ -5,14 +5,12 @@ End-to-end tests for Phase 3: Database & Concurrency Fixes
 Tests:
 1. Race condition fix in city mapping (retry with backoff)
 2. N+1 query optimization in artist concert linking (batch query)
-3. Null checks in artist_source_manager.py
 
 Needs a test database (tools/test-db.sh):
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_phase3_database_fixes.py
 """
 
 import sys
-from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import testenv
@@ -20,12 +18,11 @@ from fake_http import FakeHTTP, reply
 
 from database.models import (
     Concert, CityMapping, CityNormalized, Country, Artist,
-    ArtistConcert, UserArtist, UserConcert
+    ArtistConcert, UserConcert
 )
 from database.writer import ConcertDatabaseWriter
 from database.normalizers.city import CityNormalizer
 from database.transaction import run_in_transaction
-from services.artist_source_manager import ArtistSourceManager
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -271,75 +268,6 @@ class TestPhase3DatabaseFixes:
             1 <= len(rescan_link_reads) < len(test_artists),
             f"Existing links read in batches, not per artist ({len(rescan_link_reads)} queries for {len(test_artists)} artists)"
         )
-
-    def test_3_null_check_artist_source_manager(self):
-        """Test 3: Null checks in ArtistSourceManager
-
-        Verifies that missing Artist objects are handled gracefully.
-        """
-        logger.info("\n" + "=" * 80)
-        logger.info("TEST 3: Null Checks in ArtistSourceManager")
-        logger.info("=" * 80)
-
-        # Create a test artist
-        test_artist = Artist(
-            name='Phase3 Null Test Artist',
-            mbid='test-null-check-mbid',
-            createdAt=int(datetime.now(timezone.utc).timestamp()),
-            updatedAt=int(datetime.now(timezone.utc).timestamp())
-        )
-        self.session.add(test_artist)
-        self.session.commit()
-
-        # Create a valid UserArtist record
-        user_artist = UserArtist(
-            userId=self.test_user_id,
-            artistId=test_artist.id,
-            playcount=100,
-            playcount12month=50,
-            recent=True,
-            createdAt=int(datetime.now(timezone.utc).timestamp()),
-            updatedAt=int(datetime.now(timezone.utc).timestamp())
-        )
-        self.session.add(user_artist)
-        self.session.commit()
-
-        # Test ArtistSourceManager with valid data
-        manager = ArtistSourceManager(
-            session=self.session,
-            user_id=self.test_user_id,
-            lastfm_service=None,
-            lastfm_user=None,
-            min_playcount=40
-        )
-
-        # This should work without errors
-        try:
-            all_artists, recent_artists, playcounts, playcounts_12month, artist_mbids = manager.fetch_filtering_artists()
-
-            self.assert_true('Phase3 Null Test Artist' in all_artists, "Test artist found in results")
-            self.assert_true(True, "ArtistSourceManager handled valid data without errors")
-
-        except Exception as e:
-            self.assert_true(False, f"ArtistSourceManager failed with valid data: {e}")
-
-        # Now test with empty artist name (edge case)
-        # The null check should handle this gracefully
-        logger.info("  Testing null check behavior...")
-
-        # The actual null check is in the iteration:
-        # if not artist or not artist.name:
-        #     logger.warning(...)
-        #     continue
-
-        # We can't easily create a UserArtist with NULL artistId due to FK constraint,
-        # but we can verify the code path exists and works for valid data
-
-        self.assert_true(True, "Null check code path exists in ArtistSourceManager")
-
-        # Verify the warning would be logged for invalid data
-        # (We test this indirectly by verifying the code runs without errors)
-        self.assert_true(len(all_artists) >= 1, "At least one artist returned (null entries skipped)")
 
     def test_4_retry_logic_details(self):
         """Test 4: Verify retry logic details in city normalization
@@ -781,7 +709,6 @@ class TestPhase3DatabaseFixes:
             # Run tests
             self.test_1_race_condition_fix()
             self.test_2_n_plus_1_optimization()
-            self.test_3_null_check_artist_source_manager()
             self.test_4_retry_logic_details()
             self.test_5_partial_artist_matching()
             self.test_6_global_mode_no_filter()

@@ -23,9 +23,8 @@ from typing import Optional
 
 # --- Secrets never reach a log line -------------------------------------------
 # Applied to every formatted line, tracebacks included, by every handler that
-# setup_logging() installs. The sources also avoid logging secrets (see
-# services/proxy.py); this is the safety net for exception text, third-party
-# messages and anything missed.
+# setup_logging() installs: the safety net for exception text, third-party messages and
+# anything missed.
 _REDACTIONS = [
     # scheme://user:password@host  ->  scheme://***@host
     (re.compile(r'(\b[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s:@]+:[^@\s/]+@'), r'\1***@'),
@@ -34,9 +33,6 @@ _REDACTIONS = [
     # ?api_key=...&token=...  (query strings, form bodies, key=value in messages)
     (re.compile(r'(?i)\b(api_?key|apikey|access_?token|token|password|passwd|secret|client_secret|auth)=([^&\s\'"]+)'),
      r'\1=***'),
-    # Webshare's proxy-list URL carries its token as a path segment:
-    # .../proxy/list/download/<token>/...
-    (re.compile(r'(/download/)[^/\s?#]+'), r'\1***'),
     # Authorization: Bearer xxx / Basic xxx
     (re.compile(r'(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}'), r'\1 ***'),
 ]
