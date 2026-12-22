@@ -10,5 +10,7 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { startWorker } = await import('@/app/api/ingest/worker');
     startWorker();
+    const { scheduleStatusReconcile } = await import('@/lib/statusReconcile');
+    scheduleStatusReconcile();
   }
 }

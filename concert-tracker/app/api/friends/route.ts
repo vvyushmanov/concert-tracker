@@ -54,15 +54,15 @@ export async function GET() {
     friendUsers.map(async (friend) => {
       
       // UserConcert is now pure user-state: only count concerts the friend has
-      // explicitly marked interested (legacy materialized rows have interested=false
+      // saved, as interested or going (legacy materialized rows have status NONE
       // and must not inflate these stats). totalArtists = followed artists.
       const [totalConcerts, totalArtists, upcomingConcerts] = await Promise.all([
-        prisma.userConcert.count({ where: { userId: friend.id, interested: true } }),
+        prisma.userConcert.count({ where: { userId: friend.id, status: { not: 'NONE' } } }),
         prisma.userArtist.count({ where: { userId: friend.id } }),
         prisma.userConcert.count({
           where: {
             userId: friend.id,
-            interested: true,
+            status: { not: 'NONE' },
             // Upcoming by concert day, not by the current instant. A server-side
             // count can't know the viewer's zone: use the UTC day (lib/concertDates.ts).
             concert: dayWindowWhere(serverToday())

@@ -3,7 +3,7 @@ SQLAlchemy database models for concert tracker
 Matches Prisma schema for Next.js web app
 """
 
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Text, Float, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Text, Float, UniqueConstraint, Index, Enum
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship, sessionmaker
 from datetime import datetime, timezone
@@ -246,7 +246,9 @@ class UserConcert(TimestampMixin, Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     userId = Column(Integer, ForeignKey('User.id'), nullable=False)
     concertId = Column(Integer, ForeignKey('Concert.id'), nullable=False)
-    interested = Column(Boolean, nullable=False, default=False)
+    # Prisma enum ConcertStatus. The old `interested` column is still in the table
+    # (DEFAULT false) for the previous image; nothing here reads or writes it.
+    status = Column(Enum('NONE', 'INTERESTED', 'GOING', name='ConcertStatus'), nullable=False, default='NONE')
     notes = Column(Text, nullable=True)
     isPrivate = Column(Boolean, nullable=False, default=False)
 

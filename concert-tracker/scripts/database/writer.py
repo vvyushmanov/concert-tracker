@@ -275,7 +275,7 @@ class ConcertDatabaseWriter:
             user_concert = UserConcert(
                 userId=self.user_id,
                 concertId=concert.id,
-                interested=False,
+                status='NONE',
                 notes=None
             )
             self.session.add(user_concert)
@@ -547,7 +547,7 @@ class ConcertDatabaseWriter:
                 logger.info(f"Listing {sid} is a repost of concert {repost.id}")
                 return repost
 
-        # d. new concert (without interested/notes - those are in UserConcert now)
+        # d. new concert (without status/notes - those are in UserConcert now)
         concert = Concert(eventUrl=event_url, **new_values)
         self.session.add(concert)
         self.session.flush()
