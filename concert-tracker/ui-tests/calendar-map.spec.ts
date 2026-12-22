@@ -210,6 +210,7 @@ async function followPopup(page: Page, name: string, id: number) {
   await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
   await expect(marker).toBeInViewport();
   await expect(page.getByText('1 concert at selected location')).toBeAttached();
+  await expect(page.getByRole('heading', { level: 2, name })).toBeVisible();
   await link.click();
   await expect(page).toHaveURL(`/concerts/${id}`);
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();

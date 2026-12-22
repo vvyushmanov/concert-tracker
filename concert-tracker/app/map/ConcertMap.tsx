@@ -400,9 +400,9 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       
       const popupContent = `
         <div style="min-width: 200px;">
-          <h3 style="font-weight: bold; margin-bottom: 8px; font-size: 14px;">
+          <h2 style="font-weight: bold; margin-bottom: 8px; font-size: 14px;">
             ${escapeHtml(concert.eventName)}
-          </h3>
+          </h2>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
             <strong>${escapeHtml(artistNames)}</strong>
           </div>
