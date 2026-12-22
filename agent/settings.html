@@ -178,6 +178,11 @@
       <div class="grid">
         <label>Countries</label>
         <div>
+          <div class="checkbox">
+            <input type="checkbox" id="followUserCountries" />
+            <label for="followUserCountries" style="color:var(--text)">Crawl the countries users have active in the web app</label>
+          </div>
+          <div class="hint" style="margin-bottom:12px">The list below is then only used when the web app can't say. Untick to always crawl the list below.</div>
           <div class="cc-add">
             <input type="text" id="cc-input" list="cc-list" autocomplete="off"
                    placeholder="Add by name or ISO code — e.g. Turkey or tr" />

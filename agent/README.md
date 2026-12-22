@@ -17,8 +17,9 @@ Grew out of the PoC ([git history of `main.js`]); now split into modules.
 | `main.js`         | Electron lifecycle; owns the visible scrape window; wires everything |
 | `config.js`       | config persisted in `userData` (`agent-config.json`) + env overrides |
 | `scraper.js`      | `EXTRACTOR` (in-page microdata reader) + `crawl()` over countries/pages |
-| `ingestClient.js` | `postConcerts()` → `POST /api/ingest` with `Authorization: Bearer` |
+| `ingestClient.js` | `pushBatch()` → `POST /api/ingest`, `fetchUserCountries()` → `GET /api/ingest/countries`, with `Authorization: Bearer` |
 | `crawlRun.js`     | one crawl from its first page to the last one delivered: ties `scraper.js`, the outbox and the checkpoint together; no Electron, so the tests run whole crawls |
+| `crawlCountries.js` | which countries a run crawls: what users have active in the web app, or the agent's own list (see *Which countries are crawled*) |
 | `outbox.js`       | pages the backend hasn't acknowledged yet (`userData/outbox/`), sent oldest first (see *Outbox*) |
 | `scheduler.js`    | which slot is next + daily-with-jitter loop, no-overlap guard; the last slot is kept in `userData/schedule.json` (see *Schedule*) |
 | `interference.js` | shared event bus (`challenge`/`progress`/`pushed`/`done`/`error`) |
@@ -71,7 +72,7 @@ npm start
 |-----|---------|---------|
 | `CM_INGEST_TOKEN`  | bearer token for `/api/ingest` (**required to push**) | — |
 | `CM_INGEST_URL`    | ingest endpoint URL | `http://localhost:3000/api/ingest` |
-| `CM_COUNTRIES`     | comma-separated country codes | `fr,ge,de,tr` |
+| `CM_COUNTRIES`     | comma-separated country codes: exactly these are crawled, not what users have active | — |
 | `CM_COUNTRY`       | single country (shorthand) | — |
 | `CM_MAX_PAGES`     | pages per country; `0` = all of them | `3` |
 | `CM_RUNS_PER_DAY`  | `1` (once) or `2` (twice) daily | `2` |
@@ -90,15 +91,33 @@ tabs — **Connection** (backend URL + ingest token), **Sign-in** (email / passw
 marker), **Crawl** (countries, pages, schedule, launch). Saved to `agent-config.json` — never to the
 repo (the password lives only in `userData`).
 
-#### Countries (Settings → Crawl)
+#### Which countries are crawled
+
+At the start of every run the agent asks the web app (`GET <ingest URL>/countries`) for the union of
+all users' active countries, and crawls those. A country a user has just enabled is in the next
+scheduled run, with nothing to change here. One that no user has active any more is no longer
+crawled; the log names it if it is on the agent's own list.
+
+- **A user without any active country adds nothing.** In the web app that means "no country filter",
+  so they see every concert there is. It doesn't mean "crawl every country there is": they see what
+  the others' choices bring in.
+- **The agent's own list** (below) is the fallback: for when the web app doesn't answer (3 tries), has
+  no such route yet, or no user has a country active.
+- **It can also override:** untick *Crawl the countries users have active in the web app* in Settings,
+  or set `CM_COUNTRIES` / `CM_COUNTRY`, and exactly the own list is crawled. As with every setting, a
+  choice saved in Settings wins over the environment.
+- An interrupted crawl is continued with today's countries (see *Settings changed between the two
+  starts?*); if the web app can't be reached just then, with the ones it had.
+
+#### The agent's own list (Settings → Crawl)
 
 Add a country by **name or ISO code** — type `Turkey` or `tr`, `Germany` or `de` — resolved via the
 platform's own Intl/ICU data (so `countries.js` keeps no hand-maintained list). Each country sits in a
-**roster** with a tick box: ticked → crawled; unticked → kept in the list but **skipped** this run; `✕`
+**roster** with a tick box: ticked → on the own list; unticked → kept here but **left out** of it; `✕`
 removes it. Two persisted fields back this (reconciled by `config.load` → `normalizeCountryState`):
-`countries` is the active code list the scraper consumes (`next_<cc>_…`), and `countryRoster` is the
-full `[{code,name}]` list including de-selected entries. `CM_COUNTRIES=fr,ge,…` still seeds the active
-set on a fresh profile.
+`countries` is the own list of codes (`next_<cc>_…`), and `countryRoster` is the
+full `[{code,name}]` list including de-selected entries. `CM_COUNTRIES=fr,ge,…` still seeds the own
+list on a fresh profile.
 
 ### Sign-in automation
 
@@ -257,13 +276,13 @@ past that, a full scheduled crawl is near anyway.
 **Settings changed between the two starts?** The rest of the crawl runs under the **current**
 settings, without redoing what is done:
 
-- a country unticked since → not crawled, even if it was planned (or was the one in progress);
-- a country newly ticked → added after the others;
+- a country no longer to be crawled (dropped by its last user, or unticked in the own list) → not crawled, even if it was planned (or was the one in progress);
+- a new country → added after the others;
 - the country in progress goes first, the rest in Settings order;
 - `maxPages` lowered below the page it stopped at → that country counts as finished; raised →
   it goes deeper.
 
-The log lists each change: `settings changed since the crawl started — no longer ticked, skipped: de`.
+The log lists each change: `settings changed since the crawl started — no longer wanted, skipped: de`.
 If nothing is left, nothing is resumed. Settings saved *during* a crawl don't change that crawl (it
 keeps its plan); they matter only if it gets interrupted.
 

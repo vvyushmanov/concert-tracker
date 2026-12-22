@@ -259,8 +259,8 @@ function planResume(cp, current, now, opts = {}) {
   const changes = [];
   const removed = cp.countries.filter((c) => !curCountries.includes(c) && !cp.done.includes(c));
   const added = curCountries.filter((c) => !cp.countries.includes(c));
-  if (removed.length) changes.push(`no longer ticked, skipped: ${removed.join(',')}`);
-  if (added.length) changes.push(`newly ticked, added: ${added.join(',')}`);
+  if (removed.length) changes.push(`no longer wanted, skipped: ${removed.join(',')}`);
+  if (added.length) changes.push(`new, added: ${added.join(',')}`);
   if (curMax !== cp.maxPages) changes.push(`maxPages ${cp.maxPages} → ${curMax}`);
 
   // A country that already has maxPages pages counts as finished.
