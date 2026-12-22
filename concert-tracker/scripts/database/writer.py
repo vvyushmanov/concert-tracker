@@ -127,6 +127,8 @@ class ConcertDatabaseWriter:
             'skipped_no_lineup': 0,
             'errors': 0
         }
+        # What upsert_concert did to the current record: (counters, log line), or None
+        self._outcome: Optional[tuple] = None
         # One entry per input record that was not written (except listings with no
         # lineup yet, only counted in skipped_no_lineup): its position in the
         # input, URL and name if any, why, and whether it was refused as invalid
@@ -463,6 +465,7 @@ class ConcertDatabaseWriter:
         # Whether this listing owns the concert's content (lineup included). False for a
         # non-primary listing or a repost: the caller must not link its artists.
         self.last_owns_content = True
+        self._outcome = None
 
         # Prepare data
         date_start, date_end = self.parse_date_range(concert_data)
@@ -515,8 +518,7 @@ class ConcertDatabaseWriter:
                 self._apply_changes(concert, new_values, event_url, concert_data)
             else:
                 self.last_owns_content = False
-                differs = [describe_change(*c) for c in self._changes(concert, new_values)
-                           if c[0] in SHOW_FIELDS]
+                differs = self._disagreements(concert, new_values, city_mapping)
                 if differs:
                     logger.info(f"Second listing {sid} of concert {concert.id} '{concert.eventName}' "
                                 f"disagrees, kept as it was: {'; '.join(differs)}")
@@ -553,9 +555,9 @@ class ConcertDatabaseWriter:
             self.session.add(ConcertSource(sourceId=sid, concertId=concert.id,
                                            eventUrl=event_url, lastSeenAt=now))
             self.session.flush()
-        self.stats['concerts_created'] += 1
-        logger.info(f"New concert {concert.id} '{concert.eventName}': {concert_data.get('date_start')}, "
-                    f"{concert.venue or 'no venue'}, {original_city}, {country_name}")
+        self._outcome = (['concerts_created'],
+                         f"New concert {concert.id} '{concert.eventName}': {concert_data.get('date_start')}, "
+                         f"{concert.venue or 'no venue'}, {original_city}, {country_name}")
         return concert
 
     def _is_primary_listing(self, concert: Concert, sid: str, now: int) -> bool:
@@ -577,10 +579,42 @@ class ConcertDatabaseWriter:
         return [(field, getattr(concert, field), new) for field, new in new_values.items()
                 if getattr(concert, field) != new]
 
+    def _disagreements(self, concert: Concert, new_values: Dict[str, Any], city_mapping: CityMapping) -> List[str]:
+        """What a second listing says differently about the show, for the log.
+
+        Equal here is what _find_repost calls equal (the venue's case, a city's
+        spelling), or such a pair would be logged on every crawl.
+        """
+        out = []
+        for field, old, new in self._changes(concert, new_values):
+            if field not in SHOW_FIELDS:
+                continue
+            if field == 'venue' and (old or '').lower().strip() == (new or '').lower().strip():
+                continue
+            if field == 'cityMappingId':
+                stored = self.session.get(CityMapping, old)
+                if stored and stored.cityNormalizedId == city_mapping.cityNormalizedId:
+                    continue
+                out.append(f"city {stored.originalCity if stored else old!r} → {city_mapping.originalCity}")
+                continue
+            out.append(describe_change(field, old, new))
+        return out
+
+    def _report_outcome(self) -> None:
+        """Count and log what upsert_concert did. Only once it is committed: a
+        record that failed after that point was rolled back and changed nothing."""
+        if self._outcome:
+            counters, message = self._outcome
+            for name in counters:
+                self.stats[name] += 1
+            logger.info(message)
+        self._outcome = None
+
     def _apply_changes(self, concert: Concert, new_values: Dict[str, Any], event_url: str,
                        concert_data: Dict[str, Any]) -> None:
         """Write changed fields (and a changed eventUrl) onto an existing concert."""
         changed_fields = []
+        counters = ['concerts_updated']
         for field, old_value, new_value in self._changes(concert, new_values):
             changed_fields.append(describe_change(field, old_value, new_value))
             setattr(concert, field, new_value)
@@ -594,12 +628,12 @@ class ConcertDatabaseWriter:
             else:
                 changed_fields.append(f"eventUrl → {event_url}")
                 concert.eventUrl = event_url
-                self.stats['concerts_renamed'] += 1
+                counters.append('concerts_renamed')
 
         if changed_fields:
             concert.updatedAt = int(datetime.now(timezone.utc).timestamp())
-            self.stats['concerts_updated'] += 1
-            logger.info(f"Updated concert {concert.id} '{concert.eventName}': {'; '.join(changed_fields)}")
+            self._outcome = (counters, f"Updated concert {concert.id} '{concert.eventName}': "
+                                       f"{'; '.join(changed_fields)}")
         else:
             logger.debug(f"No changes: concert {concert.id} '{concert.eventName}'")
 
@@ -809,7 +843,8 @@ class ConcertDatabaseWriter:
                         self.create_user_concert_link(concert)
 
                 self.session.commit()
-                
+                self._report_outcome()
+
             except Exception as e:
                 # The DB driver's own message, not SQLAlchemy's wrapper with the SQL
                 # statement and parameters: it is stored with the batch.

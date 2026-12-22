@@ -25,6 +25,7 @@ P = '__test_log_'
 HOST = 'https://en.concerts-metal.com'
 BANDS = [f'{P}Band {n}' for n in range(3)]
 CITY = f'{P}city'
+CITIES = [CITY, CITY.upper()]
 failures = []
 
 
@@ -57,8 +58,8 @@ def cleanup(s):
             s.query(model).filter(model.concertId.in_(ids)).delete(synchronize_session=False)
         s.query(Concert).filter(Concert.id.in_(ids)).delete(synchronize_session=False)
     s.query(Artist).filter(Artist.name.in_(BANDS)).delete(synchronize_session=False)
-    normalized = [i for (i,) in s.query(CityMapping.cityNormalizedId).filter_by(originalCity=CITY)]
-    s.query(CityMapping).filter_by(originalCity=CITY).delete(synchronize_session=False)
+    normalized = [i for (i,) in s.query(CityMapping.cityNormalizedId).filter(CityMapping.originalCity.in_(CITIES))]
+    s.query(CityMapping).filter(CityMapping.originalCity.in_(CITIES)).delete(synchronize_session=False)
     if normalized:
         s.query(CityNormalized).filter(CityNormalized.id.in_(normalized)).delete(synchronize_session=False)
     s.commit()
@@ -125,6 +126,19 @@ def main():
         s.expire_all()
         kept = s.query(Concert).filter_by(eventName=f'{P}0').one()
         check(kept.dateStart == may + 86400 and json.loads(kept.performers) == BANDS[:2], 'and the concert is kept as it was')
+
+        writer.write_concerts([dict(same, venue='NEW HALL ', city=CITY.upper())])
+        check(not handler.take(), 'another spelling of the venue and the city is no disagreement')
+
+        print("a write that fails late is not reported as done")
+        before = dict(writer.stats)
+        writer.write_concerts([rec(0, 9310001, venue='New Hall', date_start='2027-05-21',
+                                   performers=[BANDS[0], BANDS[1]], postal_code='9' * 50)])
+        writer.write_concerts([rec(1, 9310005, performers=[BANDS[0], P + 'x' * 400])])
+        lines = handler.take()
+        check(not [t for _, t in lines if t.startswith(('Updated', 'New'))]
+              and len([1 for lvl, _ in lines if lvl == 'ERROR']) == 2, f'only the two errors ({[t[:60] for _, t in lines]})')
+        check(all(writer.stats[k] == before[k] for k in ('concerts_created', 'concerts_updated')), 'and not counted')
 
         print("a failed write")
         writer.write_concerts([rec(1, 9310003, venue='x' * 5000)])
