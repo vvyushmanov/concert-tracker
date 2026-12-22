@@ -10,7 +10,7 @@
  * Server only. The ingest worker calls announceNewConcerts() when a crawl is over.
  */
 import { format } from 'date-fns';
-import { NotificationType } from '@prisma/client';
+import { NotificationType, type Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { concertDay, serverToday } from '@/lib/concertDates';
@@ -34,30 +34,37 @@ function parseJson(s: string | null | undefined): unknown {
 }
 
 /** As the user chose them, or the default: everything on their list, under the bell. */
-export async function getNewsRules(userId: number): Promise<NewsRules> {
-  const row = await prisma.userSetting.findUnique({ where: { userId_key: { userId, key: KEY } } });
+export async function getNewsRules(userId: number, db: Prisma.TransactionClient = prisma): Promise<NewsRules> {
+  const row = await db.userSetting.findUnique({ where: { userId_key: { userId, key: KEY } } });
   return parseNewsRules(parseJson(row?.value)) ?? DEFAULT_NEWS_RULES;
 }
 
-export async function setNewsRules(userId: number, wanted: NewsRules): Promise<void> {
+/**
+ * Some of the conditions; the others stay as they are stored, whatever an open page still shows.
+ * False: not one we know, and nothing was changed.
+ *
+ * Telegram needs a connected chat. Whoever changes that does it here, in `together`, so that the
+ * two never disagree: a message for a chat that is gone would reach nobody.
+ */
+export async function changeNewsRules(userId: number, change: unknown, together?: (tx: Prisma.TransactionClient) => Promise<void>): Promise<boolean> {
+  if (!change || typeof change !== 'object' || Array.isArray(change)) return false;
   const now = nowSec();
-  const chat = await prisma.telegramChat.findUnique({ where: { userId } });
-  const value = JSON.stringify({ ...wanted, telegram: wanted.telegram && !!chat?.chatId });
-  await retryWrite(() =>
-    prisma.userSetting.upsert({
-      where: { userId_key: { userId, key: KEY } },
-      update: { value, valueType: 'json', updatedAt: now },
-      create: { userId, key: KEY, value, valueType: 'json', createdAt: now, updatedAt: now },
+  return retryWrite(() =>
+    prisma.$transaction(async (tx) => {
+      // Whoever is overtaken between reading and writing is refused by the database, and starts again.
+      const rules = parseNewsRules({ ...(await getNewsRules(userId, tx)), ...change });
+      if (!rules) return false;
+      await together?.(tx);
+      const chat = await tx.telegramChat.findUnique({ where: { userId } });
+      const value = JSON.stringify({ ...rules, telegram: rules.telegram && !!chat?.chatId });
+      await tx.userSetting.upsert({
+        where: { userId_key: { userId, key: KEY } },
+        update: { value, valueType: 'json', updatedAt: now },
+        create: { userId, key: KEY, value, valueType: 'json', createdAt: now, updatedAt: now },
+      });
+      return true;
     })
   );
-}
-
-/** Some of the conditions; the others stay as they are stored, whatever an open page still shows. False: not one we know. */
-export async function changeNewsRules(userId: number, change: unknown): Promise<boolean> {
-  if (!change || typeof change !== 'object' || Array.isArray(change)) return false;
-  const rules = parseNewsRules({ ...(await getNewsRules(userId)), ...change });
-  if (rules) await setNewsRules(userId, rules);
-  return rules !== null;
 }
 
 /** The user's list and their conditions as they count today. */

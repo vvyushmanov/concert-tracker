@@ -6,9 +6,10 @@
  *   npx tsx tests/telegram.test.ts
  */
 import './require-test-db';
+import { trimNotifications } from '@/lib/notifications';
 import { prisma } from '@/lib/prisma';
 import { DEFAULT_NEWS_RULES } from '@/lib/newsRules';
-import { announceNewConcerts, changeNewsRules, getNewsRules, setNewsRules } from '@/lib/newsDigest';
+import { announceNewConcerts, changeNewsRules, getNewsRules } from '@/lib/newsDigest';
 import { CODE_SECONDS, disconnect, getTelegramState, lookForChat, readMessages, startConnecting } from '@/lib/telegramChat';
 import { sendDue } from '@/lib/telegramOutbox';
 import { FAKE_TOKEN, FakeTelegram } from './fake-telegram';
@@ -78,7 +79,7 @@ async function main() {
   const ann = await makeUser('ann');
   eq(await getTelegramState(ann), { available: false, connected: null, waiting: false }, 'the settings know there is none');
   eq(await startConnecting(ann), null, 'no link');
-  await setNewsRules(ann, { ...DEFAULT_NEWS_RULES, telegram: true });
+  await changeNewsRules(ann, { ...DEFAULT_NEWS_RULES, telegram: true });
   eq((await getNewsRules(ann)).telegram, false, 'Telegram without a chat stays off');
   eq(await sendDue(), null, 'nothing to send with');
 
@@ -130,9 +131,9 @@ async function main() {
   log('\nthe message');
   // From here on the clock is ours: everything new is an hour old and more.
   await prisma.user.updateMany({ where: { id: { in: [ann, bob, carl] } }, data: { notifiedUntil: start } });
-  await setNewsRules(bob, { ...(await getNewsRules(bob)), bell: false });
+  await changeNewsRules(bob, { ...(await getNewsRules(bob)), bell: false });
   await prisma.user.update({ where: { id: bob }, data: { notifiedUntil: start } });
-  await setNewsRules(carl, { ...(await getNewsRules(carl)), telegram: false });
+  await changeNewsRules(carl, { ...(await getNewsRules(carl)), telegram: false });
   telegram.sent = [];
   await concert(now - 7200);
   await concert(now - 7200);
@@ -164,7 +165,7 @@ async function main() {
   await prisma.notification.updateMany({ where: { userId: ann }, data: { telegramAt: null } });
   await next(now, [{ status: 400, description: "Bad Request: can't parse entities" }]);
   eq([inbox(11).length, inbox(11)[0]?.includes('<b>')], [1, false], 'a tag they stumble over: as plain text');
-  await setNewsRules(ann, { ...(await getNewsRules(ann)), bell: false });
+  await changeNewsRules(ann, { ...(await getNewsRules(ann)), bell: false });
   let t: number | null = await next(now, Array(20).fill({ status: 500, description: 'x' }));
   const [hidden] = await messages(ann);
   let tries = 1;
@@ -191,6 +192,36 @@ async function main() {
   const after = await getNewsRules(ann);
   eq([(await getTelegramState(ann)).connected, after.telegram, after.bell], [null, false, true], 'the bot was blocked: disconnected, and the bell takes over');
   eq((await messages(ann)).map((m) => [m.inApp, m.telegramAt]), [[true, null], [true, null]], 'with everything that was waiting');
+
+  log('\nthe chat and the conditions agree');
+  // Somebody deleted the chat by hand: the conditions still say Telegram.
+  await prisma.telegramChat.create({ data: { userId: ann, chatId: '11', createdAt: now, updatedAt: now } });
+  await changeNewsRules(ann, { telegram: true, bell: false });
+  await next(now, [{ status: 502, description: 'Bad Gateway' }]);
+  await prisma.telegramChat.delete({ where: { userId: ann } });
+  await sendDue(now + 600);
+  eq((await messages(ann)).map((m) => [m.inApp, m.telegramAt]), [[true, null]], 'a message without a chat goes under the bell');
+  await prisma.telegramChat.create({ data: { userId: ann, chatId: '11', createdAt: now, updatedAt: now } });
+  await changeNewsRules(ann, { telegram: true });
+  // Another page saves a choice: it has read that Telegram is on, and then the chat is disconnected.
+  let goOn = () => {};
+  const saving = changeNewsRules(ann, { others: 'none' }, () => new Promise((resolve) => (goOn = resolve)));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const leaving = disconnect(ann);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  goOn();
+  // Once more, if it has to start again
+  const again = setInterval(() => goOn(), 20);
+  await Promise.all([saving, leaving]);
+  clearInterval(again);
+  eq([(await getNewsRules(ann)).telegram, (await getNewsRules(ann)).others, (await getTelegramState(ann)).connected], [false, 'none', null], 'disconnected while a choice is saved: Telegram is off, and the choice counts');
+  await prisma.notification.deleteMany({ where: { userId: ann } });
+  const many = (count: number, inApp: boolean) =>
+    prisma.notification.createMany({ data: Array.from({ length: count }, (_, i) => ({ userId: ann, type: 'NEW_CONCERTS' as const, message: 'x', createdAt: now - (inApp ? 1000 : 0) - i, inApp })) });
+  await many(3, true);
+  await many(120, false);
+  await trimNotifications(ann);
+  eq([await prisma.notification.count({ where: { userId: ann, inApp: true } }), await prisma.notification.count({ where: { userId: ann, inApp: false } })], [3, 100], 'those for Telegram only push none out of the bell');
 
   log('\nthe bot is gone');
   delete process.env.TELEGRAM_BOT_TOKEN;

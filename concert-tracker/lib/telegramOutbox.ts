@@ -31,13 +31,14 @@ async function send(row: Row, now: number): Promise<void> {
   // It never arrived: the bell shows it then, also to those who switched the bell off.
   const giveUp = () => prisma.notification.updateMany({ where: { id: row.id }, data: { telegramAt: null, inApp: true } });
   if (row.createdAt < now - MAX_AGE) return void (await giveUp());
-  const chat = await prisma.telegramChat.findUnique({ where: { userId: row.userId } });
-  const concerts = chat?.chatId ? await messageConcerts(row.userId, row.id) : [];
   const rules = await getNewsRules(row.userId);
   // Switched off since the last try.
   if (!rules.telegram) return void (await (rules.bell ? giveUp() : done()));
-  // Disconnected meanwhile, or not one of them is on the user's list any more.
-  if (!chat?.chatId || concerts.length === 0) return void (await done());
+  const chat = await prisma.telegramChat.findUnique({ where: { userId: row.userId } });
+  if (!chat?.chatId) return void (await giveUp());
+  const concerts = await messageConcerts(row.userId, row.id);
+  // Not one of them is on the user's list any more.
+  if (concerts.length === 0) return void (await done());
   const base = publicUrl();
   const path = row.concertId !== null ? `/?concert=${row.concertId}` : `/?news=${row.id}`;
   const sent = await sendTelegram(chat.chatId, telegramText(concerts, base && `${base}${path}`));

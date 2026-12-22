@@ -37,9 +37,11 @@ export default function TelegramSwitch({ on, onSwitch, onConnection }: {
     );
   }, [ask, onConnection]);
 
-  // Waiting for "Start". One question after the other, however long an answer takes.
+  // Waiting for "Start", also after the page was opened anew: only the link is lost then.
+  // One question after the other, however long an answer takes.
+  const waiting = link !== null || !!state?.waiting;
   useEffect(() => {
-    if (!link) return;
+    if (!waiting) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const next = async () => {
@@ -59,7 +61,7 @@ export default function TelegramSwitch({ on, onSwitch, onConnection }: {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [link, ask, onConnection]);
+  }, [waiting, ask, onConnection]);
 
   const act = async (what: () => Promise<void>, failed: string) => {
     setBusy(true);
@@ -107,6 +109,11 @@ export default function TelegramSwitch({ on, onSwitch, onConnection }: {
         <div role="status" className="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm">
           <p>Open the chat with the bot and press <b>Start</b> there. This page notices it by itself. The link works for 10 minutes.</p>
           <a href={link} target="_blank" rel="noopener noreferrer" className={`${button} mt-3 bg-blue-700 text-white hover:bg-blue-800`}>Open Telegram</a>
+        </div>
+      ) : state.waiting ? (
+        <div role="status" className="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm">
+          <p>Waiting for <b>Start</b> in the chat with the bot. This page notices it by itself.</p>
+          <button type="button" onClick={connect} disabled={busy} className={`${button} mt-3 border border-gray-300 bg-white hover:bg-gray-50`}>Get a new link</button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">

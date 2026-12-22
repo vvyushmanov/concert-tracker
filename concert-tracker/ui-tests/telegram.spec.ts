@@ -1,6 +1,6 @@
 /** Telegram in the settings (#9). The bot's server is tests/fake-telegram.ts. */
 import type { Page } from '@playwright/test';
-import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
+import { concertId, expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 
 /** A person writes to the bot, as Telegram's app does after a tap on Start. */
 const say = (chat: object, text: string, at?: number) => fetch(`${process.env.TELEGRAM_API_URL}/say`, { method: 'POST', body: JSON.stringify({ chat, text, at }) });
@@ -136,6 +136,29 @@ test('asking for the conditions again takes nothing back and hides nothing', asy
   await expect(none).toBeChecked();
 });
 
+test('the page goes on waiting after it was left, and a bad connection is said', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 500/);
+  await settings(page);
+  await page.getByRole('button', { name: 'Connect Telegram' }).click();
+  const start = new URL((await page.getByRole('link', { name: 'Open Telegram' }).getAttribute('href'))!).searchParams.get('start');
+  await page.reload();
+  await expect(page.getByText('Waiting for Start in the chat with the bot.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Get a new link' })).toBeVisible();
+  await noSeriousProblems(page);
+  await say({ id: user.id, username: `tg${user.id}` }, `/start ${start}`);
+  await expect(switchOf(page)).toBeChecked();
+
+  let broken = 'DELETE';
+  await page.route('**/api/settings/telegram', (route) => (route.request().method() === broken ? route.fulfill({ status: 500, json: {} }) : route.continue()));
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: "Couldn't disconnect. Try again." })).toBeVisible();
+  await expect(switchOf(page)).toBeChecked();
+  broken = 'GET';
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: "Couldn't ask for the state of Telegram." })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Tell me in the app' })).toBeChecked();
+});
+
 test('a link nobody opened in time asks for a new one', async ({ page, user }) => {
   await settings(page);
   await page.getByRole('button', { name: 'Connect Telegram' }).click();
@@ -182,4 +205,19 @@ test('a message for Telegram only is not under the bell', async ({ page, user })
   await page.getByRole('button', { name: 'Mark all as read' }).click();
   await expect(page.getByRole('button', { name: 'Unread (0)' })).toBeVisible();
   expect(await prisma.notification.count({ where: { userId: user.id, read: false, inApp: false } })).toBe(1);
+});
+
+test('deleted under the bell, the message in Telegram still opens its concerts', async ({ page, user }) => {
+  const [a, b] = [await concertId('Saint Voltage', 'Lyon'), await concertId('Hollow Kin', 'Tbilisi')];
+  const { id } = await prisma.notification.create({
+    data: { userId: user.id, type: 'NEW_CONCERTS', message: '2 new concerts.', concertIds: JSON.stringify([a, b]), createdAt: Math.floor(Date.now() / 1000), telegramTries: 1 },
+  });
+  await page.goto('/notifications');
+  await page.getByRole('button', { name: 'Delete notification' }).click();
+  await expect(page.getByText('No notifications yet')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('No notifications yet')).toBeVisible();
+  await page.goto(`/?news=${id}`);
+  await expect(page.getByText(/^2 new concerts from your notification of/)).toBeVisible();
+  await expect(page).toHaveURL(`/?news=${id}`);
 });

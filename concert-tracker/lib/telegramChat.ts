@@ -60,8 +60,9 @@ async function take({ message }: Update): Promise<void> {
   if (!row || (row.codeUntil ?? 0) < message.date) return;
   const { username, first_name, last_name } = message.chat;
   const name = (username ? `@${username}` : [first_name, last_name].filter(Boolean).join(' ')).slice(0, 100) || null;
-  await prisma.telegramChat.update({ where: { userId: row.userId }, data: { chatId, name, codeHash: null, codeUntil: null, updatedAt: nowSec() } });
-  await changeNewsRules(row.userId, { telegram: true });
+  await changeNewsRules(row.userId, { telegram: true }, async (tx) => {
+    await tx.telegramChat.update({ where: { userId: row.userId }, data: { chatId, name, codeHash: null, codeUntil: null, updatedAt: nowSec() } });
+  });
   console.log(`[telegram] user ${row.userId}: connected`);
   const hello = await sendTelegram(chatId, 'Connected. New concerts will come here after each search for them. What you hear about is up to your settings in Concert Tracker.');
   if (hello.kind !== 'ok') console.warn(`[telegram] user ${row.userId}: no hello: ${hello.detail}`);
@@ -106,9 +107,8 @@ export async function lookForChat(userId: number, now: number = nowSec()): Promi
  * another one now. Then nobody told us to be silent: the bell takes over, with what was waiting.
  */
 export async function disconnect(userId: number, { gone = false } = {}): Promise<void> {
-  await prisma.$transaction([
-    prisma.telegramChat.deleteMany({ where: { userId } }),
-    prisma.notification.updateMany({ where: { userId, telegramAt: { not: null } }, data: { telegramAt: null, ...(gone && { inApp: true }) } }),
-  ]);
-  await changeNewsRules(userId, { telegram: false, ...(gone && { bell: true }) });
+  await changeNewsRules(userId, { telegram: false, ...(gone && { bell: true }) }, async (tx) => {
+    await tx.telegramChat.deleteMany({ where: { userId } });
+    await tx.notification.updateMany({ where: { userId, telegramAt: { not: null } }, data: { telegramAt: null, ...(gone && { inApp: true }) } });
+  });
 }
