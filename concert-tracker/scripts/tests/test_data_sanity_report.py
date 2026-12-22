@@ -103,9 +103,14 @@ add(start=TODAY, artist=support)                      # today
 add(start=TODAY - DAY, created=NOW, artist=support)   # last night's show, still listed by the source
 add(start=SOON - 5 * DAY, end=SOON - 3 * DAY)         # a festival
 add(start=TODAY - 40 * DAY, created=NOW - 8 * DAY)    # stored late, but over a week ago: reported long since
+gone = [add(start=SOON + 2 * DAY), add(start=TODAY - 40 * DAY, created=NOW - 60 * DAY)]
+for c in gone:                                        # vanished from the source, the second one is over
+    c.delistedAt = NOW - 50 * DAY
+db.commit()
 check(problems() == {}, 'nothing is wrong with them')
 code, log = run()
 check(code == 0 and 'WARNING' not in log and 'Nothing looks wrong' in log, f'exit 0, no warning (exit {code})')
+check('6 of them not over yet, 1 of those no longer listed by the source' in log, f'counts what vanished: {log.splitlines()[:1]}')
 
 print('each kind of bad record')
 finds(FAR, add(start=TODAY + 800 * DAY), msg='more than two years ahead')
