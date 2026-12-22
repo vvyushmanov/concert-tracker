@@ -6,7 +6,10 @@ import sys
 import os
 import unittest
 import time
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/
+import testenv
+
+testenv.allow_network()
 from services.musicbrainz_service import MusicBrainzService
 from services.provider_result import Outcome
 

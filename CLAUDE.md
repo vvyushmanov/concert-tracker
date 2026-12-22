@@ -11,7 +11,7 @@ A full-stack concert tracking application that discovers upcoming concerts based
 ~/lastfm-parser/venv/bin/python concert-tracker/scripts/parse_concerts.py --args
 
 # Correct way to run tests:
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_mb_service.py
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py
 
 # NEVER use system python3 directly for project scripts
 ```
@@ -826,152 +826,56 @@ See `.env.example` for all options:
 ### Unit/Integration Tests (Python)
 Located in: `concert-tracker/scripts/tests/`
 
-**Service Tests:**
-- `test_mb_service.py` - MusicBrainz API integration
-- `test_lastfm_api_raw.py` - Last.fm API raw responses
-- `test_lastfm_duplicates.py` - Duplicate detection
+- `run_tests.py` - runs every `test_*.py` in random order; CI runs exactly this, so a new test needs no list. It fails a test that leaves the database other than it found it.
+- `testenv.py` - the first import of every test (`import testenv`). It refuses a database whose name doesn't end in `_test`, blocks the network, ignores `.env`, and never lets a missing table be created. Its `Fixtures` makes users, cities, artists and follows, and puts the database back afterwards.
+- `fake_http.py` - canned provider replies. An unexpected request fails the test.
+- `smoke/` - scripts that call MusicBrainz, Last.fm, FlareSolverr and concerts-metal.com for real. Run one by hand; nothing else does.
 
-**Artist Source Tests:**
-- `test_artist_source_manager.py` - ArtistSourceManager unit tests
-- `test_artist_source_integration.py` - Concert filtering integration
-- `test_12month_playcount.py` - 12-month playcount accuracy
-- `test_hyphen_artists.py` - Hyphenated artist name detection
-
-**Last.fm Optional Integration Tests (Phase 7):**
-- `test_scenario_b_userartist_only.py` - UserArtist only (no Last.fm)
-- `test_scenario_c_no_sources.py` - No sources error handling
-- `test_scenario_d_no_filter.py` - --no-filter mode validation
-- `test_scenario_e_metadata_no_lastfm.py` - Metadata script without Last.fm
-
-**Master Test Runner:**
-- `run_phase7_tests.py` - Runs all Phase 7 integration tests
-
-**Test database:** `eval "$(tools/test-db.sh up)"` starts a throwaway MariaDB for this checkout (CI's version, grants, migrations and seed, on a free port) and exports `DATABASE_URL`; `tools/test-db.sh down` removes it. Each worktree gets its own. Never run tests against a real database.
+**Test database:** `eval "$(tools/test-db.sh up)"` starts a throwaway MariaDB for this checkout (CI's version, grants, migrations and seed, on a free port) and exports `DATABASE_URL`; `tools/test-db.sh down` removes it. Each worktree gets its own. The TypeScript database tests have the same `_test` rule (`concert-tracker/tests/require-test-db.ts`, their first import).
 
 **Running Tests:**
 ```bash
-# Run individual test
+eval "$(tools/test-db.sh up)"
+
+# All of them, or those whose name contains a word (-v shows the output of passing ones too)
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py scenario -v
+
+# One file
 ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_scenario_b_userartist_only.py
-
-# Run all Phase 7 tests
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_phase7_tests.py
-
-# Verbose mode
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_phase7_tests.py --verbose
 ```
 
-**End-to-End Tests:**
-- `test_city_e2e.py` - City normalization with diacritics (root `/tests/`)
-- `test_artist_concert_links.py` - Artist-Concert M2M relationships
-- `test_phase3_database_fixes.py` - Concurrency, N+1 optimization, null checks
+### Writing a Python test
 
-### End-to-End Testing Patterns
-
-All e2e tests follow consistent patterns for working with the real database:
-
-**Setup and Logging:**
 ```python
 import sys
-import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from utils import get_logger, setup_logging
-from database.config import get_engine
-from database.models import Concert, Artist, ...
+import testenv  # first: refuses a real database, blocks the network
+from fake_http import FakeHTTP, reply
+
+from database.models import Concert
 from database.writer import ConcertDatabaseWriter
-from sqlalchemy.orm import sessionmaker
 
-logger = get_logger(__name__)
-setup_logging(verbose=True)  # Always enable verbose for tests
+fx = testenv.Fixtures('mytest')          # at exit the database is put back to this moment
+fx.city('Testville', 'Germany')          # known to the writer, so it asks no geocoder
+user = fx.user()
+
+with ConcertDatabaseWriter(user_id=user.id) as writer:
+    writer.write_concerts([...])
+
+concert = fx.fresh().query(Concert)...   # fresh(): see what the writer's session committed
+
+done = testenv.run_script('ingest_json.py', '--input-json', path)   # a script, behind the same guard
+
+with FakeHTTP() as http:                 # a provider's answer
+    http.on('musicbrainz.org', reply(503))
+    ...
+
+sys.exit(1 if failures else 0)
 ```
 
-**Database Session Management:**
-```python
-class TestSuite:
-    def __init__(self):
-        self.engine = get_engine()
-        self.Session = sessionmaker(bind=self.engine)
-        self.session = self.Session()
-        self.test_results = []
-
-    def refresh_session(self):
-        """Refresh session after writer operations to see committed changes"""
-        self.session.close()
-        self.session = self.Session()
-```
-
-**Test Data Isolation:**
-```python
-# Use unique identifiers for test data
-test_urls = [
-    'https://test-phase3.com/concert-1',
-    'https://test-phase3.com/concert-2'
-]
-test_artists = ['Phase3 Test Artist A', 'Phase3 Test Artist B']
-
-# Track created IDs for cleanup
-self.cleanup_ids = {
-    'concerts': [],
-    'artists': [],
-    'city_mappings': []
-}
-```
-
-**Cleanup Pattern (respecting foreign keys):**
-```python
-def cleanup_test_data(self):
-    # Delete in order: links first, then main records
-    # 1. ArtistConcert links
-    # 2. UserConcert links
-    # 3. UserArtist links
-    # 4. Concerts
-    # 5. Artists
-    # 6. CityMappings
-    # 7. CityNormalized
-    self.session.commit()
-```
-
-**Assertion Tracking:**
-```python
-def assert_equal(self, actual, expected, message):
-    if actual == expected:
-        self.test_results.append(('PASS', message))
-        logger.info(f"  ✅ {message}")
-        return True
-    else:
-        self.test_results.append(('FAIL', f"{message} - Expected: {expected}, Got: {actual}"))
-        logger.error(f"  ❌ {message}")
-        return False
-
-def print_summary(self):
-    passed = sum(1 for result, _ in self.test_results if result == 'PASS')
-    failed = len(self.test_results) - passed
-    logger.info(f"Total: {len(self.test_results)}, Passed: {passed}, Failed: {failed}")
-```
-
-**Writer Session Pattern:**
-```python
-# Writer creates its own session - refresh test session after
-writer = ConcertDatabaseWriter(user_id=self.test_user_id, debug=True)
-writer.write_concerts([concert_data], ...)
-writer.session.close()
-
-# IMPORTANT: Refresh to see committed changes
-self.refresh_session()
-
-# Now query to verify
-concert = self.session.query(Concert).filter_by(eventUrl=url).first()
-```
-
-**Test Runner Pattern (for multiple test files):**
-```python
-# See run_phase7_tests.py for example
-result = subprocess.run(
-    [sys.executable, test_path],
-    capture_output=not verbose,
-    timeout=300  # 5 minute timeout
-)
-```
+- Name rows after the test (`__test_mytest_...`) and create what you need. The database has only the seed: `admin`, three countries.
+- Print each check with ✅ or ❌ and exit 1 on any failure; `test_scenario_b_userartist_only.py` is a short example.
 
 ### Manual Testing
 1. Scanner: Fetch concerts via UI

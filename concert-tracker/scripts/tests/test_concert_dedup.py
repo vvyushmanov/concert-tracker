@@ -2,20 +2,18 @@
 """
 Concert dedup by source listing number (#33): renames, reposts, stale primaries.
 
-Real DB through get_engine() (DATABASE_URL). Calls ConcertDatabaseWriter.upsert_concert
+Needs a test database (tools/test-db.sh). Calls ConcertDatabaseWriter.upsert_concert
 directly with listing URLs of the form .../concert_-_<slug>-<number>.html.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_concert_dedup.py
 """
 import json
-import os
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import testenv
 
-from database.config import get_engine  # noqa: E402
-from database.models import Artist, ArtistConcert, Concert, ConcertAlias, ConcertSource, CityMapping, Country  # noqa: E402
+from database.models import Artist, ArtistConcert, Concert, ConcertSource  # noqa: E402
 from database.writer import ConcertDatabaseWriter, source_id_from_url  # noqa: E402
 
 P = '__test_dedup_'
@@ -38,23 +36,11 @@ def url(slug, key, host=HOST):
 
 class Suite:
     def __init__(self):
-        self.engine = get_engine()
-        ConcertSource.__table__.create(self.engine, checkfirst=True)
-        ConcertAlias.__table__.create(self.engine, checkfirst=True)
+        fx = testenv.Fixtures('dedup')
+        self.cities = [(P + 'City', 'Germany'), (P + 'Other city', 'France')]
+        self.city0, _ = [fx.city(*c) for c in self.cities]
         self.writer = ConcertDatabaseWriter(geocode=False)
         self.s = self.writer.session
-        cms = self.s.query(CityMapping).order_by(CityMapping.id).all()
-        seen, picks = set(), []
-        for cm in cms:
-            if cm.cityNormalizedId not in seen:
-                seen.add(cm.cityNormalizedId)
-                picks.append(cm)
-            if len(picks) == 2:
-                break
-        if len(picks) < 2:
-            raise RuntimeError("Need CityMapping rows for two different cities in the DB")
-        self.cities = [(cm.originalCity, self.s.get(Country, cm.countryId).name) for cm in picks]
-        self.city0 = picks[0]
 
     def data(self, event_url, **kw):
         d = {

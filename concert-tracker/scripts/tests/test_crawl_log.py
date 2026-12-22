@@ -4,28 +4,24 @@ What a crawl does to the data can be read at LOG_LEVEL=INFO (#93): new and chang
 concerts with what changed, a second listing that disagrees with the first, a failed
 write with its traceback. An unchanged concert writes nothing at INFO.
 
-Real DB through get_engine() (DATABASE_URL). Writes only rows named __test_log_*
-and removes them; no network (geocode off).
+Needs a test database (tools/test-db.sh).
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_crawl_log.py
 """
 import json
 import logging
-import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import testenv
 
-from database.models import (  # noqa: E402
-    Artist, ArtistConcert, CityMapping, CityNormalized, Concert, ConcertSource)
-from database.writer import ConcertDatabaseWriter, describe_change  # noqa: E402
-from services.musicbrainz_service import pick_match  # noqa: E402
+from database.models import Concert
+from database.writer import ConcertDatabaseWriter, describe_change
+from services.musicbrainz_service import pick_match
 
 P = '__test_log_'
 HOST = 'https://en.concerts-metal.com'
 BANDS = [f'{P}Band {n}' for n in range(3)]
 CITY = f'{P}city'
-CITIES = [CITY, CITY.upper()]
 failures = []
 
 
@@ -48,21 +44,6 @@ class Lines(logging.Handler):
     def take(self):
         out, self.lines = self.lines, []
         return out
-
-
-def cleanup(s):
-    s.rollback()
-    ids = [i for (i,) in s.query(Concert.id).filter(Concert.eventName.in_([f'{P}{n}' for n in range(3)]))]
-    if ids:
-        for model in (ConcertSource, ArtistConcert):
-            s.query(model).filter(model.concertId.in_(ids)).delete(synchronize_session=False)
-        s.query(Concert).filter(Concert.id.in_(ids)).delete(synchronize_session=False)
-    s.query(Artist).filter(Artist.name.in_(BANDS)).delete(synchronize_session=False)
-    normalized = [i for (i,) in s.query(CityMapping.cityNormalizedId).filter(CityMapping.originalCity.in_(CITIES))]
-    s.query(CityMapping).filter(CityMapping.originalCity.in_(CITIES)).delete(synchronize_session=False)
-    if normalized:
-        s.query(CityNormalized).filter(CityNormalized.id.in_(normalized)).delete(synchronize_session=False)
-    s.commit()
 
 
 def rec(n, number, **kw):
@@ -92,9 +73,9 @@ def main():
     handler = Lines()
     log.handlers, level = [handler], log.level
     log.setLevel(logging.INFO)
+    testenv.Fixtures('log')
     writer = ConcertDatabaseWriter(geocode=False)
     s = writer.session
-    cleanup(s)
     handler.take()
     try:
         print("the writer at INFO")
@@ -148,7 +129,6 @@ def main():
         errors = [t for lvl, t in handler.take() if lvl == 'ERROR']
         check(len(errors) == 1 and 'Traceback' not in errors[0], 'none for a country nobody knows')
     finally:
-        cleanup(s)
         writer.close()
         log.setLevel(level)
 

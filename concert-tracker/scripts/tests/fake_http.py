@@ -7,7 +7,8 @@ Canned HTTP for the provider tests: no network, no waiting.
     http.calls   # [(host, path, params), ...]
 
 Every request in the process goes through requests.Session.request, which this
-replaces; a request without a route fails the test loudly. Each route answers its
+replaces; a request without a route fails the test, even if the code under test
+swallows the error. Each route answers its
 replies in order and repeats the last one. A reply may be an exception (raised,
 like a timeout) or a function of the request params returning a reply.
 time.sleep is replaced too: http.sleeps lists the waits that were asked for.
@@ -15,6 +16,8 @@ time.sleep is replaced too: http.sleeps lists the waits that were asked for.
 import json as jsonlib
 from unittest import mock
 from urllib.parse import urlsplit
+
+import testenv
 
 import requests
 from requests.structures import CaseInsensitiveDict
@@ -33,6 +36,25 @@ def timeout():
 
 def conn_error():
     return requests.ConnectionError('connection refused')
+
+
+def lastfm_page(artists, page, total_pages, total=None, per_page=None):
+    """One user.gettopartists page. By default every page is full (perPage =
+    this page's size) and total matches: a consistent library."""
+    n = len(artists) if isinstance(artists, list) else 1
+    per_page = per_page or max(n, 1)
+    if total is None:
+        total = n if total_pages <= 1 else per_page * total_pages
+    return reply(200, {'topartists': {'artist': artists, '@attr': {
+        'page': str(page), 'totalPages': str(total_pages), 'total': str(total), 'perPage': str(per_page)}}})
+
+
+def lastfm_library(overall, month12):
+    """A reply for audioscrobbler.com: a user's top artists of all time and of the last 12
+    months, each a list of {'name', 'playcount', 'mbid'}."""
+    def answer(params):
+        return lastfm_page(month12 if params.get('period') == '12month' else overall, int(params['page']), 1)
+    return answer
 
 
 class UnroutedRequest(AssertionError):
@@ -71,6 +93,7 @@ class FakeHTTP:
                 if isinstance(spec, BaseException):
                     raise spec
                 return _response(method, url, spec)
+        testenv.network_attempts.append(where)
         raise UnroutedRequest(f'unexpected request: {method} {url}')
 
     def __enter__(self):

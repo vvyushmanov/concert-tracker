@@ -1,231 +1,88 @@
 #!/usr/bin/env python3
 """
-Test suite for credential loading utilities
+load_credentials(): per-user and global settings, and what it demands of them.
 
-Tests the centralized credential loading with validation
+Needs a test database (tools/test-db.sh).
+
+    ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_credentials.py
 """
-
 import sys
-import os
 
-# Add parent directory to path for imports
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+import testenv
 
-from utils.credentials import load_credentials, UserCredentials
+from config import ConfigManager
+from database.models import Setting, User, UserActiveCountry, UserSetting
+from utils.credentials import UserCredentials, load_credentials
 from utils.validation import ValidationStatus
 
-
-def test_user_mode_credentials():
-    """Test loading credentials with valid user ID"""
-    print("\n" + "="*60)
-    print("TEST: User Mode Credentials (User ID 1)")
-    print("="*60)
-
-    try:
-        credentials, validation = load_credentials(
-            user_id=1,
-            db_path=None,
-            require_lastfm=False,
-            require_countries=False
-        )
-
-        print(f"Validation: {validation}")
-        print(f"Status: {validation.status.value}")
-
-        # Should be VALID if user exists
-        assert validation.status == ValidationStatus.VALID, "Valid user should return VALID"
-        assert credentials is not None, "Credentials should not be None"
-        assert credentials.user_id == 1, "User ID should be 1"
-
-        print(f"✓ Credentials loaded")
-        print(f"  - User: {credentials.username} (ID: {credentials.user_id})")
-        print(f"  - Has Last.fm: {credentials.has_lastfm()}")
-        print(f"  - Has Fanart: {credentials.has_fanart()}")
-        print(f"  - Min playcount: {credentials.min_playcount}")
-        print(f"  - Country codes: {credentials.country_codes}")
-
-        print("✓ PASSED: User mode credentials")
-    except Exception as e:
-        print(f"⚠️  User ID 1 not found in database (expected in test environment)")
-        print(f"  This test requires a user with ID 1 to exist")
-        print("✓ PASSED: User mode credentials (skipped - no test user)")
+failures = []
 
 
-def test_user_credentials_structure():
-    """Test UserCredentials dataclass"""
-    print("\n" + "="*60)
-    print("TEST: UserCredentials Structure")
-    print("="*60)
-
-    creds = UserCredentials(
-        user_id=1,
-        username="testuser",
-        lastfm_api_key="test_key",
-        lastfm_user="test_lastfm_user",
-        fanart_api_key="test_fanart_key",
-        min_playcount=40,
-        country_codes=['us', 'de'],
-        settings={'key': 'value'}
-    )
-
-    assert creds.has_lastfm() == True, "Should have Last.fm"
-    assert creds.has_fanart() == True, "Should have Fanart"
-
-    print(f"✓ UserCredentials created")
-    print(f"  - User: {creds.username} (ID: {creds.user_id})")
-    print(f"  - Has Last.fm: {creds.has_lastfm()}")
-    print(f"  - Has Fanart: {creds.has_fanart()}")
-
-    # Test with missing credentials
-    creds_no_lastfm = UserCredentials(
-        user_id=1,
-        username="testuser",
-        lastfm_api_key=None,
-        lastfm_user=None,
-        fanart_api_key=None,
-        min_playcount=40,
-        country_codes=['us'],
-        settings={}
-    )
-
-    assert creds_no_lastfm.has_lastfm() == False, "Should not have Last.fm"
-    assert creds_no_lastfm.has_fanart() == False, "Should not have Fanart"
-
-    print(f"✓ UserCredentials without services")
-    print(f"  - Has Last.fm: {creds_no_lastfm.has_lastfm()}")
-    print(f"  - Has Fanart: {creds_no_lastfm.has_fanart()}")
-
-    print("✓ PASSED: UserCredentials structure")
+def check(cond, msg):
+    print(f"  {'✅' if cond else '❌'} {msg}")
+    if not cond:
+        failures.append(msg)
 
 
-def test_require_lastfm():
-    """Test credential loading with required Last.fm"""
-    print("\n" + "="*60)
-    print("TEST: Require Last.fm (User ID 1)")
-    print("="*60)
-
-    try:
-        credentials, validation = load_credentials(
-            user_id=1,
-            db_path=None,
-            require_lastfm=True,  # Require Last.fm
-            require_countries=False
-        )
-
-        print(f"Validation: {validation}")
-        print(f"Status: {validation.status.value}")
-
-        if credentials and credentials.has_lastfm():
-            print("✓ Last.fm is configured for user")
-            assert validation.status == ValidationStatus.VALID
-        else:
-            print("⚠️  Last.fm not configured for user")
-            assert validation.is_error(), "Should return error when Last.fm required but not configured"
-            assert "Last.fm" in validation.message
-
-        print("✓ PASSED: Require Last.fm validation")
-    except Exception as e:
-        print(f"⚠️  User ID 1 not found (expected in test environment)")
-        print("✓ PASSED: Require Last.fm validation (skipped)")
+fx = testenv.Fixtures('cred')
 
 
-def test_require_countries():
-    """Test credential loading with required countries"""
-    print("\n" + "="*60)
-    print("TEST: Require Countries (User ID 1)")
-    print("="*60)
-
-    try:
-        credentials, validation = load_credentials(
-            user_id=1,
-            db_path=None,
-            require_lastfm=False,
-            require_countries=True  # Require countries
-        )
-
-        print(f"Validation: {validation}")
-        print(f"Status: {validation.status.value}")
-
-        if credentials and credentials.country_codes:
-            print(f"✓ Countries configured: {credentials.country_codes}")
-            assert validation.status == ValidationStatus.VALID
-        else:
-            print("⚠️  No countries configured for user")
-            assert validation.is_error(), "Should return error when countries required but not configured"
-
-        print("✓ PASSED: Require countries validation")
-    except Exception as e:
-        print(f"⚠️  User ID 1 not found (expected in test environment)")
-        print("✓ PASSED: Require countries validation (skipped)")
+def set_global(key, value):
+    row = fx.fresh().query(Setting).filter_by(key=key).first()
+    if row is None:
+        row = Setting(key=key, valueType='string', createdAt=1, updatedAt=1)
+        fx.session.add(row)
+    row.value = value
+    fx.session.commit()
+    ConfigManager().invalidate_cache()
 
 
-def test_invalid_user_id():
-    """Test credential loading with invalid user ID"""
-    print("\n" + "="*60)
-    print("TEST: Invalid User ID")
-    print("="*60)
+print('UserCredentials')
+fields = dict(user_id=1, username='testuser', min_playcount=40, country_codes=['us'], settings={})
+c = UserCredentials(lastfm_api_key='k', lastfm_user='u', fanart_api_key='f', **fields)
+check(c.has_lastfm() is True and c.has_fanart() is True, 'both services configured')
+c = UserCredentials(lastfm_api_key=None, lastfm_user=None, fanart_api_key=None, **fields)
+check(c.has_lastfm() is False and c.has_fanart() is False, 'neither')
 
-    # Try loading with a user ID that doesn't exist
-    credentials, validation = load_credentials(
-        user_id=999999,  # Unlikely to exist
-        db_path=None,
-        require_lastfm=False,
-        require_countries=False
-    )
+print('a user with settings')
+ConfigManager()  # fills an empty Setting table, before the test writes to it
+set_global('LASTFM_API_KEY', 'global-key')
+set_global('FANART_API_KEY', 'global-fanart')
+full = fx.user('full')
+fx.session.add_all([UserSetting(userId=full.id, key='LASTFM_USER', value='listener', valueType='string'),
+                    UserSetting(userId=full.id, key='MIN_PLAYCOUNT', value='25', valueType='int'),
+                    UserActiveCountry(userId=full.id, countryId=fx.country('Germany').id)])
+fx.session.commit()
+c, v = load_credentials(user_id=full.id, require_lastfm=True, require_countries=True)
+check(v.status is ValidationStatus.VALID, f'valid ({v.message})')
+check((c.user_id, c.username) == (full.id, '__test_cred_full'), 'the right user')
+check(c.has_lastfm() and c.lastfm_user == 'listener' and c.lastfm_api_key == 'global-key',
+      "their Last.fm name, with the global key as they have none")
+check(c.fanart_api_key == 'global-fanart', 'fanart.tv key: global')
+check(c.min_playcount == 25 and c.country_codes == ['de'], f'threshold and countries (got {c.min_playcount}, {c.country_codes})')
+fx.session.add(UserSetting(userId=full.id, key='LASTFM_API_KEY', value='own-key', valueType='string'))
+fx.session.commit()
+check(load_credentials(user_id=full.id)[0].lastfm_api_key == 'own-key', 'their own key wins over the global one')
 
-    print(f"Validation: {validation}")
+print('a user without settings')
+bare = fx.user('bare')
+c, v = load_credentials(user_id=bare.id)
+check(v.status is ValidationStatus.VALID and c.user_id == bare.id, 'valid when nothing is required')
+check(c.has_lastfm() is False, 'no Last.fm: the user name is never global')
+c, v = load_credentials(user_id=bare.id, require_lastfm=True)
+check(v.is_error() and 'Last.fm' in v.message, f'Last.fm required: an error ({v.message})')
+c, v = load_credentials(user_id=bare.id, require_countries=True)
+check(v.is_error() and 'countries' in v.message, f'countries required: an error ({v.message})')
 
-    # Should return error for non-existent user
-    assert validation.is_error(), "Should return error for invalid user ID"
-    assert "not found" in validation.message.lower() or "error" in validation.message.lower()
+print('no such user')
+nobody = (fx.fresh().query(User.id).order_by(User.id.desc()).first()[0]) + 1000
+c, v = load_credentials(user_id=nobody)
+check(c is None and v.is_error() and 'not found' in v.message.lower(), f'an error ({v.message})')
 
-    print("✓ PASSED: Invalid user ID handling")
+print('global mode')
+c, v = load_credentials()
+check(v.status is ValidationStatus.VALID and c.user_id is None and c.lastfm_user is None, 'valid, no user')
+check(c.lastfm_api_key == 'global-key' and c.fanart_api_key == 'global-fanart', 'global keys')
 
-
-def run_all_tests():
-    """Run all credential loading tests"""
-    print("\n" + "="*60)
-    print("CREDENTIAL LOADING TEST SUITE")
-    print("="*60)
-
-    tests = [
-        test_user_credentials_structure,
-        test_user_mode_credentials,
-        test_require_lastfm,
-        test_require_countries,
-        test_invalid_user_id,
-    ]
-
-    passed = 0
-    failed = 0
-
-    for test in tests:
-        try:
-            test()
-            passed += 1
-        except AssertionError as e:
-            print(f"\n✗ FAILED: {test.__name__}")
-            print(f"  Error: {e}")
-            failed += 1
-        except Exception as e:
-            print(f"\n✗ ERROR: {test.__name__}")
-            print(f"  Exception: {e}")
-            failed += 1
-
-    print("\n" + "="*60)
-    print("TEST SUMMARY")
-    print("="*60)
-    print(f"Total tests: {len(tests)}")
-    print(f"Passed: {passed}")
-    print(f"Failed: {failed}")
-
-    if failed == 0:
-        print("\n✓ ALL TESTS PASSED!")
-        return 0
-    else:
-        print(f"\n✗ {failed} test(s) failed")
-        return 1
-
-
-if __name__ == "__main__":
-    sys.exit(run_all_tests())
+print(f"\n{'FAILED: ' + str(len(failures)) if failures else 'All checks passed'}")
+sys.exit(1 if failures else 0)

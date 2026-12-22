@@ -10,18 +10,18 @@ Tests all scenarios:
 5. Primary artist determination
 6. Artist creation for additional performers
 7. UserArtist and UserConcert link creation
+
+Needs a test database (tools/test-db.sh):
+    ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_artist_concert_links.py
 """
 
 import sys
-import os
-from datetime import datetime, timezone
+
+import testenv
+
 from sqlalchemy import func
 
-# Add parent directory to path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from database import get_session
-from database.models import Artist, Concert, ArtistConcert, UserArtist, UserConcert, User, Country
+from database.models import Artist, Concert, ArtistConcert, UserArtist, UserConcert
 from database.writer import ConcertDatabaseWriter
 from utils import get_logger, setup_logging
 
@@ -33,71 +33,13 @@ class TestArtistConcertLinks:
     """Test suite for artist-concert many-to-many relationships"""
     
     def __init__(self, verbose=False):
-        self.session = get_session()
+        self.fx = testenv.Fixtures('links')
+        self.fx.city('Test City', 'United States')  # known, so the writer doesn't geocode it
+        self.session = self.fx.session
         self.test_results = []
         self.verbose = verbose
-        self.setup_test_users()
-    
-    def setup_test_users(self):
-        """Create test users if they don't exist"""
-        # Use existing admin user for tests
-        self.user1 = self.session.query(User).filter_by(username='admin').first()
-        if not self.user1:
-            print("❌ Admin user not found. Please create admin user first.")
-            sys.exit(1)
-        
-        # Try to find or use second existing user
-        all_users = self.session.query(User).filter(User.username != 'admin').all()
-        if len(all_users) > 0:
-            self.user2 = all_users[0]
-        else:
-            # Use admin as second user for testing
-            self.user2 = self.user1
-            print("⚠️  Using same user for both test scenarios (only one user exists)")
-        
-        # Ensure test country exists
-        test_country = self.session.query(Country).filter_by(code='us').first()
-        if not test_country:
-            test_country = Country(
-                name='United States',
-                code='us',
-                createdAt=int(datetime.now(timezone.utc).timestamp()),
-                updatedAt=int(datetime.now(timezone.utc).timestamp())
-            )
-            self.session.add(test_country)
-            self.session.commit()
-            print("✅ Created test country: United States")
-        
-        print(f"✅ Test users ready: {self.user1.username} (ID: {self.user1.id}), {self.user2.username} (ID: {self.user2.id})")
-    
-    def cleanup_test_data(self):
-        """Remove test concerts and artists"""
-        print("\n🧹 Cleaning up test data...")
-        
-        # Delete test concerts (cascade will handle ArtistConcert and UserConcert)
-        test_urls = [
-            'https://test.com/concert1',
-            'https://test.com/concert2',
-            'https://test.com/concert3',
-            'https://test.com/concert4',
-            'https://test.com/concert5',
-            'https://test.com/concert6'
-        ]
-        
-        for url in test_urls:
-            concert = self.session.query(Concert).filter_by(eventUrl=url).first()
-            if concert:
-                self.session.delete(concert)
-        
-        # Delete test artists
-        test_artists = ['Test Artist A', 'Test Artist B', 'Test Artist C', 'Test Artist D', 'Test Artist E']
-        for name in test_artists:
-            artist = self.session.query(Artist).filter_by(name=name).first()
-            if artist:
-                self.session.delete(artist)
-        
-        self.session.commit()
-        print("✅ Cleanup complete")
+        self.user1 = self.fx.user('one')
+        self.user2 = self.fx.user('two')
     
     def assert_equal(self, actual, expected, message):
         """Assert equality and track result"""
@@ -122,17 +64,8 @@ class TestArtistConcertLinks:
             return False
     
     def refresh_session(self):
-        """Close and recreate session to see committed changes"""
-        # Store user IDs before closing
-        user1_id = self.user1.id
-        user2_id = self.user2.id
-        
-        self.session.close()
-        self.session = get_session()
-        
-        # Reload user objects in new session
-        self.user1 = self.session.query(User).filter_by(id=user1_id).first()
-        self.user2 = self.session.query(User).filter_by(id=user2_id).first()
+        """See the changes the writer committed"""
+        self.fx.fresh()
     
     def test_1_new_concert_single_artist(self):
         """Test 1: New concert with single matched artist"""
@@ -685,8 +618,6 @@ class TestArtistConcertLinks:
         print("="*80)
         
         try:
-            self.cleanup_test_data()
-            
             self.test_1_new_concert_single_artist()
             self.test_2_new_concert_multiple_artists()
             self.test_3_rescan_same_user()
@@ -695,20 +626,13 @@ class TestArtistConcertLinks:
             self.test_6_new_artist_discovered_on_rescan()
             self.test_7_concert_artistid_not_changed()
             
-            success = self.print_summary()
-            
-            # Cleanup after tests
-            self.cleanup_test_data()
-            
-            return success
+            return self.print_summary()
             
         except Exception as e:
             print(f"\n❌ Test suite failed with error: {e}")
             import traceback
             traceback.print_exc()
             return False
-        finally:
-            self.session.close()
 
 
 def main():

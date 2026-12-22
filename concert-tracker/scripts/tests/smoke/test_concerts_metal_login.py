@@ -10,9 +10,17 @@ Demonstrates:
 This code can be integrated into HTTPClient or used as a standalone login module.
 """
 
-import requests
+import os
+import sys
 import time
 from typing import Optional, Dict
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/
+import testenv
+
+testenv.allow_network()
+
+import requests
 
 
 # Configuration constants
