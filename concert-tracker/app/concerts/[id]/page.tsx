@@ -8,11 +8,14 @@ import { ArrowLeft, ExternalLink, Lock, Ticket, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, isSingleDay, isUpcoming, serverToday } from '@/lib/concertDates';
 import { useViewerToday } from '@/lib/useViewerToday';
-import type { ConcertStatus } from '@/lib/concertStatus';
+import { onlyMarked, type ConcertStatus } from '@/lib/concertStatus';
+import { filterPageHref } from '@/lib/concertFilters';
 import { saveConcert } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
+import { useFilterQuery } from '@/app/useFilterQuery';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
+import { OnlyMarkedNotice } from '@/app/components/OnlyMarked';
 import DistanceFromHome, { FlightDetails, hasFlightDetails } from '@/app/components/DistanceFromHome';
 import type { FlightInfo } from '@/lib/flights/view';
 
@@ -72,6 +75,7 @@ interface Concert {
 
 export default function ConcertDetailPage() {
   const params = useParams();
+  const filterQuery = useFilterQuery();
   const router = useRouter();
   const [concert, setConcert] = useState<Concert | null>(null);
   const [loading, setLoading] = useState(true);
@@ -173,7 +177,7 @@ export default function ConcertDetailPage() {
           <h1 className="text-3xl font-bold mb-4">Concert Not Found</h1>
           <p className="text-gray-600 dark:text-gray-400 mb-4">{error}</p>
           <Link
-            href="/"
+            href={filterPageHref('/', filterQuery)}
             className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline"
           >
             <ArrowLeft aria-hidden="true" className="h-4 w-4 flex-none" />
@@ -187,13 +191,14 @@ export default function ConcertDetailPage() {
   const startDate = concertDay(concert.dateStart);
   const endDate = concertDay(concert.dateEnd);
   const isSameDay = isSingleDay(concert);
+  const yourArtists = concert.artists.filter((ac) => ac.artist.followed);
 
   return (
     <div className="min-h-page bg-gray-50 dark:bg-gray-900">
       {/* Back button - minimal padding */}
       <div className="px-6 py-3 border-b border-gray-200 dark:border-gray-700">
         <Link
-          href="/"
+          href={filterPageHref('/', filterQuery)}
           className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline text-sm font-medium"
         >
           <ArrowLeft aria-hidden="true" className="h-4 w-4 flex-none" />
@@ -259,32 +264,30 @@ export default function ConcertDetailPage() {
             </div>
 
             {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} className="mb-4" />}
+            {onlyMarked(concert) && isUpcoming(concert, today) && <OnlyMarkedNotice className="mb-4" />}
 
             {/* Two-column grid for event details */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-4 mb-6">
               {/* Left Column */}
               <div className="space-y-4">
                 {/* Your Artists */}
-                {concert.artists && concert.artists.length > 0 && (
+                {yourArtists.length > 0 && (
                   <div>
                     <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Your Artists</div>
                     <div className="flex flex-wrap gap-2">
-                      {concert.artists
-                        .filter(ac => ac.artist.followed)
-                        .map(ac => (
-                          <Link
-                            key={ac.id}
-                            href={`/artists/${ac.artistId}`}
-                            className={`inline-block px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
-                              ac.isPrimary
-                                ? 'bg-blue-600 text-white hover:bg-blue-700'
-                                : 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-800'
-                            }`}
-                          >
-                            {ac.artist.name}
-                          </Link>
-                        ))
-                      }
+                      {yourArtists.map((ac) => (
+                        <Link
+                          key={ac.id}
+                          href={`/artists/${ac.artistId}`}
+                          className={`inline-block px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
+                            ac.isPrimary
+                              ? 'bg-blue-600 text-white hover:bg-blue-700'
+                              : 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-800'
+                          }`}
+                        >
+                          {ac.artist.name}
+                        </Link>
+                      ))}
                     </div>
                   </div>
                 )}

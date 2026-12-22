@@ -79,8 +79,11 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
   const concertsRef = useRef(concerts);
   const onViewportChangeRef = useRef(onViewportChange);
   
-  // Track if this is the initial load to only fit bounds once
-  const hasInitializedBoundsRef = useRef(false);
+  // The map opens on the concerts that pass the filters. Until the user moves it, it widens when
+  // others join them (a filter from another page taken off); after that, the view is the user's.
+  const fittedRef = useRef(false);
+  const fittingRef = useRef(false);
+  const movedRef = useRef(false);
   
   useEffect(() => {
     currentUserIdRef.current = currentUserId;
@@ -120,6 +123,10 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         console.log('Map not ready for viewport calculation');
       }
     };
+
+    map.on('movestart', () => {
+      if (!fittingRef.current) movedRef.current = true;
+    });
 
     // Whenever the map comes to rest: after a drag, a zoom, or a change of its size.
     map.on('moveend', updateVisibleConcerts);
@@ -282,7 +289,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       // Create a hash of the concert data to detect changes
       const dataHash = JSON.stringify({
         userInteractions: concert.userInteractions.map(ui => ({ userId: ui.userId, status: ui.status })),
-        selectedFriendIds: selectedFriendIds.sort()
+        selectedFriendIds: [...selectedFriendIds].sort()
       });
       
       const existingHash = dataHashMap.get(concert.id);
@@ -442,8 +449,9 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
           // Stop propagation to prevent map click handler from firing
           L.DomEvent.stopPropagation(e);
           
-          // Find all concerts at the same coordinates
-          const concertsAtLocation = concerts.filter(c => 
+          // Find all concerts at the same coordinates, of those shown now: the marker
+          // may have been made when a filter hid some of them
+          const concertsAtLocation = concertsRef.current.filter(c => 
             c.coordinates && 
             c.coordinates.lat === lat && 
             c.coordinates.lng === lng
@@ -469,11 +477,12 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       boundsCount: bounds.length
     });
 
-    // Fit bounds only on very first load (never again after that)
-    if (bounds.length > 0 && !hasInitializedBoundsRef.current && concerts.length > 0) {
-      console.log('🎯 Fitting bounds to markers (initial load only)');
-      mapRef.current.fitBounds(bounds, { padding: [50, 50], maxZoom: 12 });
-      hasInitializedBoundsRef.current = true;
+    const outOfView = () => !mapRef.current!.getBounds().contains(L.latLngBounds(bounds));
+    if (bounds.length > 0 && (!fittedRef.current || (!movedRef.current && outOfView()))) {
+      fittingRef.current = true;
+      mapRef.current.fitBounds(bounds, { padding: [50, 50], maxZoom: 12, animate: false });
+      fittingRef.current = false;
+      fittedRef.current = true;
     }
   }, [concerts, currentUserId, selectedFriendIds]);
 

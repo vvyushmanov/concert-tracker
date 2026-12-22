@@ -15,18 +15,20 @@ let lastSeenAt = 0;
 
 /**
  * The visit behind the "New" lens (#40): reports the page load, says since when
- * concerts count as new, and marks them all as seen.
+ * concerts count as new, and marks them all as seen. `whole`: the page shows the whole list;
+ * a part of it (the concerts of a notification, #9) is no visit: the rest wasn't seen.
  */
-export function useNews(visit: Visit) {
+export function useNews(visit: Visit, whole = true) {
   const [seenAt, setSeenAt] = useState(lastSeenAt);
   const [error, setError] = useState(false);
   /** In the viewer's time zone, so only after mount. */
   const [since, setSince] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!whole) return;
     // Lost on a bad connection: the same concerts are new again next time.
     post('/api/visits', { loadedAt: visit.loadedAt }).catch(() => {});
-  }, [visit.loadedAt]);
+  }, [visit.loadedAt, whole]);
 
   useEffect(() => {
     const d = new Date(visit.seenUntil * 1000);

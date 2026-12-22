@@ -30,7 +30,6 @@ check(stripAnsi('\x1b[91mERROR\x1b[0m [x]: y') === 'ERROR [x]: y', 'ANSI removed
 check(redact('via http://u:p@1.2.3.4:80 ok') === 'via http://***@1.2.3.4:80 ok', 'proxy credentials masked');
 check(redact('?api_key=abc&x=1') === '?api_key=***&x=1', 'api_key masked');
 check(redact('see https://example.org/a?b=c') === 'see https://example.org/a?b=c', 'plain URL untouched');
-check(redact('url: https://proxy.webshare.io/api/v2/proxy/list/download/abcTOKEN/-/any/') === 'url: https://proxy.webshare.io/api/v2/proxy/list/download/***/-/any/', 'Webshare token in the URL path');
 
 check(lineLevel('ERROR [writer]: x', 'info') === 'error', 'ERROR');
 check(lineLevel('CRITICAL [x]: y', 'info') === 'error', 'CRITICAL');

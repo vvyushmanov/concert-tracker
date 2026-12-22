@@ -10,10 +10,12 @@ import { getHome } from '@/lib/homeCity';
  * Concerts are stored GLOBALLY (the scraper/agent no longer materializes per-user
  * rows). "Relevant to a user" is computed here at read time:
  *   - the concert is in one of the user's active countries (UserActiveCountry), and
- *   - at least one linked artist is in the user's followed set (UserArtist).
+ *   - at least one linked artist is in the user's followed set (UserArtist), or the
+ *     user marked it Interested / Going (UserConcert). The mark is the user's own word:
+ *     the concert stays when the act they follow drops out, or when they unfollow it
+ *     (#123). `onlyMarked()` in lib/concertStatus.ts tells those apart.
  *
- * UserConcert is now pure user-state (status / notes / isPrivate) and is
- * left-joined in — it does NOT gate visibility.
+ * The rest of UserConcert (notes / isPrivate) is user-state and is left-joined in.
  *
  * Every read surface (home, calendar, countries, artists, map) goes through this
  * helper so the personalization rules live in exactly one place.
@@ -32,7 +34,8 @@ export interface RelevantConcertsOptions {
   countryIds?: number[];
   /**
    * Restrict to a subset of artists (e.g. the map's artist filter). Intersected
-   * with the user's followed set — only followed artists are ever relevant.
+   * with the user's followed set — only followed artists are ever relevant. A marked
+   * concert without one of them is not in the answer: the user asked for these artists.
    */
   artistIds?: number[];
   /**
@@ -89,6 +92,8 @@ export interface RelevantArtist {
   recent: boolean;
   /** True when this artist is in the user's followed set. */
   followed: boolean;
+  /** One of the user's favorites (#15). */
+  favorite: boolean;
 }
 
 export interface RelevantConcert {
@@ -113,6 +118,8 @@ export interface RelevantConcert {
   countryObj: any;
   /** Pure user-state from UserConcert (defaults when no row exists). */
   status: ConcertStatus;
+  /** When the user last changed their mark or notes, if it is marked. */
+  markedAt: number | null;
   notes: string | null;
   isPrivate: boolean;
   /** Km from the user's home city (#38); null without a home or without city coordinates. */
@@ -142,6 +149,8 @@ export interface RelevantConcertsResult {
   concerts: any[];
   /** The user's followed artist ids (UserArtist), for callers that need the set. */
   followedArtistIds: number[];
+  /** The user has marked one of them as a favorite (#15). */
+  hasFavorites: boolean;
   /** The user's home city and threshold, as used for the distances. */
   home: HomeInfo;
 }
@@ -158,20 +167,18 @@ export async function getRelevantConcerts(
 
   // 1. Followed artists (UserArtist) + per-artist stats map, and the home city.
   const [userArtists, home] = await Promise.all([prisma.userArtist.findMany({ where: { userId } }), getHome(userId)]);
-  if (userArtists.length === 0) {
-    // The user follows no artists yet → nothing is relevant.
-    return { concerts: [], followedArtistIds: [], home };
-  }
   const followedArtistIds = userArtists.map((ua) => ua.artistId);
+  const hasFavorites = userArtists.some((ua) => ua.favorite);
   const statsMap = new Map(userArtists.map((ua) => [ua.artistId, ua]));
 
   // Optionally restrict to a requested subset (intersected with followed).
   let queryArtistIds = followedArtistIds;
-  if (opts.artistIds && opts.artistIds.length > 0) {
+  const byArtist = opts.artistIds !== undefined && opts.artistIds.length > 0;
+  if (byArtist) {
     const requested = new Set(opts.artistIds);
     queryArtistIds = followedArtistIds.filter((id) => requested.has(id));
     if (queryArtistIds.length === 0) {
-      return { concerts: [], followedArtistIds, home };
+      return { concerts: [], followedArtistIds, hasFavorites, home };
     }
   }
 
@@ -186,9 +193,10 @@ export async function getRelevantConcerts(
   }
 
   // 3. Build the where clause and query the GLOBAL concert table.
-  const where: any = {
-    artists: { some: { artistId: { in: queryArtistIds } } },
-  };
+  const followed = { artists: { some: { artistId: { in: queryArtistIds } } } };
+  const marked = { userInteractions: { some: { userId, status: { not: 'NONE' } } } };
+  // Under AND: the date window below has an OR of its own.
+  const where: any = { AND: [byArtist ? followed : { OR: [followed, marked] }] };
 
   // 4. Date window. Concert dates are calendar days (lib/concertDates.ts), so
   // "upcoming" compares the last day with today, never dateStart with now.
@@ -250,6 +258,7 @@ export async function getRelevantConcerts(
           playcount12month: stats?.playcount12month ?? 0,
           recent: stats?.recent ?? false,
           followed: statsMap.has(ac.artistId),
+          favorite: stats?.favorite ?? false,
         } as RelevantArtist,
       };
     });
@@ -258,6 +267,7 @@ export async function getRelevantConcerts(
     return {
       ...concert,
       status: uc?.status ?? 'NONE',
+      markedAt: uc && uc.status !== 'NONE' ? uc.updatedAt : null,
       notes: uc?.notes ?? null,
       isPrivate: uc?.isPrivate ?? false,
       distanceKm,
@@ -268,5 +278,5 @@ export async function getRelevantConcerts(
     };
   });
 
-  return { concerts: shaped, followedArtistIds, home };
+  return { concerts: shaped, followedArtistIds, hasFavorites, home };
 }

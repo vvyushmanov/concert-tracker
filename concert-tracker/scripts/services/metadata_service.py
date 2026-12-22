@@ -6,7 +6,7 @@ Handles MBID repair and playcount updates; images are services/artist_images.py.
 """
 
 from dataclasses import dataclass, field
-from typing import Optional, Set, Tuple, List, Any, TYPE_CHECKING
+from typing import Optional, Set, Tuple, List, Any
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -23,18 +23,13 @@ def stamp_no_mbid(session: Session, artist_id: int, now: int) -> bool:
         .values(mbidCheckedAt=now)
         .execution_options(synchronize_session=False)
     ).rowcount == 1
-from services.artist_images import ImageFinder, build_image_finder, refresh_artist_image
+from services.artist_images import ImageFinder, build_image_finder
 from services.lastfm_service import LastFMService, LastfmLibrary
 from services.fanart_service import FanartService
 from services.provider_guard import ProviderGuard
 from utils import get_logger
 
-if TYPE_CHECKING:
-    from services.proxy import ProxyManager
-
 logger = get_logger(__name__)
-
-EXIT_PARTIAL = 2  # same meaning as fetch_metadata.EXIT_PARTIAL
 
 @dataclass
 class MbidRepairReport:
@@ -62,19 +57,17 @@ class ArtistMetadataService:
     """Service for fetching and updating artist metadata"""
 
     def __init__(self, lastfm_api_key: Optional[str] = None, fanart_api_key: Optional[str] = None,
-                 lastfm_user: Optional[str] = None, proxy_manager: Optional['ProxyManager'] = None) -> None:
+                 lastfm_user: Optional[str] = None) -> None:
         """Initialize metadata service
 
         Args:
             lastfm_api_key: Last.fm API key (optional)
             fanart_api_key: Fanart.tv API key (optional)
             lastfm_user: Last.fm username (optional, for playcount fetching)
-            proxy_manager: Optional ProxyManager for proxy rotation
         """
         self.lastfm_service = LastFMService(lastfm_api_key) if lastfm_api_key else None
         self.fanart_service = FanartService(fanart_api_key) if fanart_api_key else None
         self.lastfm_user = lastfm_user
-        self.proxy_manager = proxy_manager
         self.musicbrainz_service = None  # Lazy initialization
         self._library: Optional[LastfmLibrary] = None
 
@@ -90,7 +83,7 @@ class ArtistMetadataService:
         """Lazy initialize MusicBrainz service"""
         if self.musicbrainz_service is None:
             from services.musicbrainz_service import MusicBrainzService
-            self.musicbrainz_service = MusicBrainzService(proxy_manager=self.proxy_manager)
+            self.musicbrainz_service = MusicBrainzService()
         return self.musicbrainz_service
 
     def get_library(self) -> Optional[LastfmLibrary]:
@@ -237,203 +230,3 @@ class ArtistMetadataService:
                 report.failed_ids.discard(artist_id)  # resolved after all
                 logger.info(f"Found MBID for {name} via Last.fm: {mbid}")
         return True
-
-    def bulk_repair_mbids(self, session: Session, artists: List[Artist],
-                          guard: Optional[ProviderGuard] = None) -> MbidRepairReport:
-        """MusicBrainz for ``artists``, then the user's Last.fm library."""
-        report = MbidRepairReport()
-        guard = guard or ProviderGuard('musicbrainz', label='MusicBrainz')
-        self.lookup_mbids_on_musicbrainz(artists, guard, report, session)
-        self.fill_mbids_from_lastfm(artists, report, session)
-        return report
-
-
-# =============================================================================
-# Convenience Function for CLI/Script Usage
-# =============================================================================
-
-def fetch_artist_metadata(
-    db_path: Optional[str] = None,
-    silent: bool = False,
-    user_id: Optional[int] = None,
-    batch_size: int = 5,
-    proxy_manager: Optional['ProxyManager'] = None
-) -> int:
-    """
-    Convenience function for post-parser metadata enrichment.
-
-    This is a simplified version optimized for calling after parser runs.
-    Focuses on MBID repair and image fetching, skipping playcount refresh.
-
-    Strategy:
-        - MBID repair: MusicBrainz (primary) → Last.fm (fallback if configured)
-        - Images: Fanart.tv (if configured), then a Cover Art Archive front cover
-        - Playcounts: Skipped (use fetch_metadata.py for full refresh)
-        - Batch commits: Saves progress every N artists to prevent data loss
-
-    Args:
-        db_path: Path to SQLite database or None to use DATABASE_URL env var
-        silent: If True, suppress most output
-        user_id: If provided, only process artists associated with this user
-        batch_size: Number of artists to process before committing (default: 5)
-
-    Returns:
-        0 on success, 1 on error, EXIT_PARTIAL (2) if a provider failed for
-        some artists or an MBID could not be stored (nothing was stored for
-        them; a later run retries)
-
-    Example:
-        >>> from services.metadata_service import fetch_artist_metadata
-        >>> result = fetch_artist_metadata(db_path="data/concerts.db", user_id=1)
-    """
-    import time
-    from sqlalchemy.orm import sessionmaker
-    from database.models import Artist, UserArtist
-    from database.config import get_engine
-    from utils.credentials import load_credentials
-
-    def query_artists():
-        """Helper to query artists (with or without user filter)"""
-        if user_id:
-            user_artist_ids = session.query(UserArtist.artistId).filter_by(
-                userId=user_id
-            ).distinct().all()
-            artist_ids = [id[0] for id in user_artist_ids]
-
-            if not artist_ids:
-                return None, []
-
-            artists = session.query(Artist).filter(Artist.id.in_(artist_ids)).all()
-            return artist_ids, artists
-        else:
-            return None, session.query(Artist).all()
-
-    # Load credentials using centralized loader
-    try:
-        credentials, _ = load_credentials(
-            user_id=user_id,
-            db_path=db_path,
-            require_lastfm=False,
-            require_countries=False
-        )
-        lastfm_api_key = credentials.lastfm_api_key
-        lastfm_user = credentials.lastfm_user
-        fanart_api_key = credentials.fanart_api_key
-    except Exception as e:
-        logger.warning(f"Could not load credentials: {e}")
-        logger.warning("Proceeding with MusicBrainz only (no Last.fm/Fanart)")
-        lastfm_api_key = lastfm_user = fanart_api_key = None
-
-    # Check what services are available
-    fanart_available = bool(fanart_api_key)
-    lastfm_available = bool(lastfm_api_key and lastfm_user)
-
-    logger.info("Metadata sources:")
-    logger.info(f"  MusicBrainz: ✓ Available (no auth required)")
-    logger.info(f"  Last.fm: {'✓ Configured' if lastfm_available else '✗ Not configured'}")
-    logger.info(f"  Fanart.tv: {'✓ Configured' if fanart_available else '✗ Not configured'}")
-
-    logger.info(f"  Cover Art Archive: ✓ Available (no auth required)")
-
-    # Create metadata service
-    metadata_service = ArtistMetadataService(
-        lastfm_api_key=lastfm_api_key,
-        fanart_api_key=fanart_api_key,
-        lastfm_user=lastfm_user,
-        proxy_manager=proxy_manager
-    )
-
-    # Connect to database
-    try:
-        engine = get_engine(db_path)
-    except ValueError as e:
-        raise ValueError(f"Database configuration error: {e}")
-
-    Session = sessionmaker(bind=engine)
-    session = Session()
-
-    try:
-        # Query artists - filter by user if user_id provided
-        user_artist_ids, all_artists = query_artists()
-
-        if user_artist_ids is not None and not all_artists:
-            logger.warning(f"No artists found for user ID {user_id}")
-            return 0
-
-        logger.info(f"Processing {len(all_artists)} artists" +
-                    (f" for user ID {user_id}" if user_id else ""))
-
-        # =====================================================================
-        # Phase 1: MBID Auto-Repair
-        # =====================================================================
-        mb_guard = ProviderGuard('musicbrainz', session, label='MusicBrainz')
-        finder = metadata_service.image_finder(session, mb_guard)
-        mbids_incomplete = False
-        artists_missing_mbid = [a for a in all_artists if not a.mbid]
-
-        if artists_missing_mbid:
-            logger.info(f"Repairing MBIDs for {len(artists_missing_mbid)} artists...")
-            report = metadata_service.bulk_repair_mbids(session, artists_missing_mbid, guard=mb_guard)
-            mbids_incomplete = report.lastfm_failed or report.store_errors > 0
-
-            try:
-                session.commit()
-                logger.info(f"✓ Repaired {report.repaired}/{len(artists_missing_mbid)} MBIDs")
-            except Exception as e:
-                session.rollback()
-                logger.error(f"Commit failed: {e}")
-
-        # =====================================================================
-        # Phase 2: Image Fetching
-        # =====================================================================
-        # Re-query artists after Phase 1 to ensure we see updated MBIDs
-        # (SQLAlchemy session may have expired objects after commit)
-        _, all_artists = query_artists()
-        now = int(time.time())
-        artists_needing_images = [a for a in all_artists if finder.needs_lookup(a, now)]
-
-        if artists_needing_images:
-            logger.info(f"Fetching images for {len(artists_needing_images)} artists ({finder.names})...")
-            images_found = 0
-
-            for idx, artist in enumerate(artists_needing_images, 1):
-                if finder.all_blocked():
-                    finder.skip(len(artists_needing_images) - idx + 1)
-                    break
-                logger.info(f"[{idx}/{len(artists_needing_images)}] {artist.name}")
-
-                lookup = refresh_artist_image(session, artist, finder)
-                if lookup.found:
-                    images_found += lookup.stored
-                    logger.info(f"Found {lookup.kind} ({lookup.source}): {lookup.url[:60]}...")
-                elif lookup.complete:
-                    logger.info("✗ No image")
-                for failure in lookup.failures:
-                    logger.warning(f"✗ {failure}")
-
-                # Commit after each artist to prevent data loss on errors
-                try:
-                    session.commit()
-                except Exception as e:
-                    session.rollback()
-                    logger.error(f"Commit failed for {artist.name}: {e}")
-
-                time.sleep(0.5)  # Rate limiting for Fanart.tv
-
-                if idx % batch_size == 0:
-                    logger.info(f"Progress: {idx}/{len(artists_needing_images)} artists processed")
-
-            logger.info(f"✓ Found {images_found}/{len(artists_needing_images)} images")
-
-        guards = list(dict.fromkeys([mb_guard, *finder.guards]))
-        for guard in guards:
-            guard.log_summary()
-        if any(g.had_problems for g in guards) or mbids_incomplete:
-            return EXIT_PARTIAL
-        return 0
-
-    except Exception as e:
-        logger.error(f"Error fetching metadata: {e}")
-        return 1
-    finally:
-        session.close()

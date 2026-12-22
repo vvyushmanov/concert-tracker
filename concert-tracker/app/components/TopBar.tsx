@@ -5,6 +5,7 @@ import { Bell, ChevronDown, LogOut, Settings, ShieldCheck } from 'lucide-react';
 import Dropdown from './Dropdown';
 import NotificationPanel from './NotificationPanel';
 import { ADMIN_NAV, NAV, isActive } from './nav';
+import { filterPageHref } from '@/lib/concertFilters';
 import type { ShellProps } from './AppShell';
 
 const BAR_BUTTON =
@@ -16,13 +17,13 @@ const PANEL =
 const PANEL_ITEM = 'flex w-full items-center gap-3 px-4 py-2.5 text-sm text-left hover:bg-gray-100 dark:hover:bg-gray-700';
 
 /** The app's top bar: the main navigation from 1024 px up; below that, BottomBar has it. */
-export default function TopBar({ pathname, user, isAdmin, unread, requests, onUnreadChange, onLogout }: ShellProps) {
+export default function TopBar({ pathname, filters, user, isAdmin, unread, requests, onUnreadChange, onLogout }: ShellProps) {
   const adminHere = ADMIN_NAV.some(({ href }) => isActive(href, pathname));
 
   return (
     <header className="shell fixed inset-x-0 top-0 z-40 h-12 bg-shell text-shell-ink">
       <div className="page-column flex h-full items-center gap-2">
-        <Link href="/" className="mr-1 xl:mr-5 flex flex-none items-center gap-2 font-head text-[21px] font-bold leading-none">
+        <Link href={filterPageHref('/', filters)} className="mr-1 xl:mr-5 flex flex-none items-center gap-2 font-head text-[21px] font-bold leading-none">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-shell-brand" />
           Concert Tracker
         </Link>
@@ -33,7 +34,7 @@ export default function TopBar({ pathname, user, isAdmin, unread, requests, onUn
             return (
               <Link
                 key={href}
-                href={href}
+                href={filterPageHref(href, filters)}
                 aria-current={active ? 'page' : undefined}
                 className={`flex h-9 items-center gap-1.5 rounded-lg px-2 xl:px-2.5 text-sm font-medium transition-colors ${
                   active ? 'bg-shell-active text-white' : 'text-shell-mute hover:bg-shell-hover hover:text-white'

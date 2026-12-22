@@ -63,6 +63,12 @@ export function concertDayKey(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toISOString().slice(0, 10);
 }
 
+/** Midnight UTC of a `yyyy-MM-dd` day; null when it isn't one ("2027-02-30"). */
+export function parseDayKey(key: string): number | null {
+  const seconds = /^\d{4}-\d{2}-\d{2}$/.test(key) ? Date.parse(`${key}T00:00:00Z`) / 1000 : NaN;
+  return Number.isFinite(seconds) && concertDayKey(seconds) === key ? seconds : null;
+}
+
 /** True when the concert starts and ends on the same calendar day. */
 export function isSingleDay(concert: { dateStart: number; dateEnd?: number | null }): boolean {
   return utcDayStart(lastDay(concert)) === utcDayStart(concert.dateStart);

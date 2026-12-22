@@ -27,7 +27,7 @@ async function main() {
       prisma.$transaction(async (tx) => {
         await tx.userConcert.findUnique({ where: { userId_concertId: { userId: user.id, concertId: concert.id } } });
         if (++runs === 1) await prisma.user.update({ where: { id: user.id }, data: { lastLoadAt: ++visit } });
-        return tx.userConcert.create({ data: { userId: user.id, concertId: concert.id, status: 'GOING', interested: true, createdAt: now, updatedAt: now } });
+        return tx.userConcert.create({ data: { userId: user.id, concertId: concert.id, status: 'GOING', createdAt: now, updatedAt: now } });
       });
     const refused = await save().then(() => '', (e: Error) => e.message);
     check(/1020/.test(refused), 'the database refuses the save');
@@ -37,7 +37,7 @@ async function main() {
 
     // Someone else inserts the row between the look-up and the insert (#68).
     const key = { userId: user.id, concertId: concert.id };
-    const row = { ...key, status: 'GOING' as const, interested: true, createdAt: now, updatedAt: now };
+    const row = { ...key, status: 'GOING' as const, createdAt: now, updatedAt: now };
     await prisma.userConcert.deleteMany({ where: key });
     runs = 0;
     const found = await retryWrite(async () => {

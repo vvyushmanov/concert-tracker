@@ -12,17 +12,45 @@ const USER: Record<string, Record<string, Url>> = {
     tours: () => '/?view=tours',
     'past concerts': () => '/?past=1',
     'concert panel': async () => `/?concert=${await concertId('Ashen Meridian', 'Wien')}`,
+    'the concerts of a notification': async (user) => {
+      const ids = [await concertId('Ashen Meridian', 'Wien'), await concertId('Hollow Kin', 'Tbilisi')];
+      const { id } = await prisma.notification.create({
+        data: { userId: user.id, type: 'NEW_CONCERTS', message: '2 new concerts: Ashen Meridian and Hollow Kin.', concertIds: JSON.stringify(ids), createdAt: Math.floor(Date.now() / 1000) },
+      });
+      return `/?news=${id}`;
+    },
   },
   '/concerts/[id]': { 'concert page': async () => `/concerts/${await concertId('Ashen Meridian', 'Wien')}` },
-  '/artists': { artists: () => '/artists' },
+  '/artists': {
+    artists: () => '/artists',
+    'favorite artists': async (user) => {
+      await prisma.userArtist.updateMany({ where: { userId: user.id, artist: { name: { in: ['Ashen Meridian', 'Vow of Salt'] } } }, data: { favorite: true } });
+      return '/artists?show=favorites';
+    },
+  },
   '/artists/[id]': { artist: async () => `/artists/${(await prisma.artist.findUniqueOrThrow({ where: { name: 'Glass Cathedral' } })).id}` },
   '/calendar': { calendar: () => '/calendar' },
   '/map': { map: () => '/map' },
   '/countries': { countries: () => '/countries' },
   '/countries/[country]': { country: () => '/countries/Germany' },
   '/friends': { friends: () => '/friends' },
-  '/notifications': { notifications: () => '/notifications' },
-  '/settings': { settings: () => '/settings' },
+  '/notifications': {
+    notifications: async (user) => {
+      const types = ['NEW_CONCERTS', 'CONCERT_GONE', 'CONCERT_BACK'] as const;
+      const message = '14 new concerts. Favorites: Vow of Salt (11). Also: Pale Harbour, Saint Voltage and Hollow Kin.';
+      await prisma.notification.createMany({ data: types.map((type) => ({ userId: user.id, type, message, createdAt: Math.floor(Date.now() / 1000) })) });
+      return '/notifications';
+    },
+  },
+  '/settings': {
+    settings: () => '/settings',
+    'notification settings': async (user) => {
+      const rules = { bell: true, others: 'some', countries: ['de'], km: 1000 };
+      const stamps = { createdAt: 0, updatedAt: 0 };
+      await prisma.userSetting.create({ data: { userId: user.id, key: 'NEWS_RULES', value: JSON.stringify(rules), valueType: 'json', ...stamps } });
+      return '/settings?tab=notifications';
+    },
+  },
 };
 const ADMIN: Record<string, Record<string, Url>> = {
   '/admin/users': { users: () => '/admin/users' },
@@ -34,7 +62,20 @@ const ADMIN: Record<string, Record<string, Url>> = {
       return '/admin/audit';
     },
   },
-  '/scanner': { scanner: () => '/scanner' },
+  '/admin/ingest': {
+    deliveries: async () => {
+      const createdAt = Math.floor(Date.now() / 1000) - 3600;
+      const page = { received: 25, listings: 25, payload: '', createdAt, finishedAt: createdAt + 60 };
+      const failed = { status: 'ERROR' as const, error: `ingest_json.py exited with code 1: ${'x'.repeat(200)}` };
+      await prisma.ingestBatch.createMany({
+        skipDuplicates: true,
+        data: [{ ...page, batchId: 'pages-spec-fr-p1', status: 'DONE' }, { ...page, ...failed, batchId: 'pages-spec-fr-p2' }],
+      });
+      // deliveries.spec.ts may have put it back in the queue
+      await prisma.ingestBatch.update({ where: { batchId: 'pages-spec-fr-p2' }, data: failed });
+      return '/admin/ingest';
+    },
+  },
 };
 const SIGNED_OUT: Record<string, Record<string, Url>> = { '/login': { login: () => '/login' } };
 

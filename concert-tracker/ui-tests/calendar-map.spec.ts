@@ -95,7 +95,7 @@ test("the calendar's filters", async ({ page, isMobile }) => {
   await page.goto('/calendar');
   const all = page.getByRole('heading', { name: 'Upcoming Concerts (39)' });
   await expect(all).toBeVisible();
-  const country = page.getByLabel('Country');
+  const country = page.getByRole('group', { name: 'Countries' }).getByRole('button', { name: /^Turkey/ });
   const open = page.getByRole('button', { name: /^Filters/ });
   if (isMobile) {
     await expect(country).toBeHidden();
@@ -103,7 +103,9 @@ test("the calendar's filters", async ({ page, isMobile }) => {
     await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
     await noSeriousProblems(page);
   }
-  await country.selectOption('Turkey');
+  await expect(country).toHaveText('Turkey3');
+  await country.click();
+  await expect(country).toHaveAttribute('aria-pressed', 'true');
   if (isMobile) {
     await page.getByRole('button', { name: 'Show 3 concerts' }).click();
     await expect(country).toBeHidden();
@@ -158,7 +160,8 @@ test("the map's filters, and the way back when they leave nothing", async ({ pag
   if (isMobile) await open.click();
   // The first saved concert is in eight days.
   await page.getByRole('button', { name: 'Next Week' }).click();
-  await page.getByLabel('Saved concerts only').check();
+  const saved = page.getByRole('button', { name: 'Saved', exact: true });
+  await saved.click();
   if (isMobile) await page.getByRole('button', { name: 'Show 0 concerts' }).click();
   await expect(page.getByText('No concerts found')).toBeVisible();
   if (isMobile) {
@@ -167,8 +170,56 @@ test("the map's filters, and the way back when they leave nothing", async ({ pag
   }
   await page.getByRole('button', { name: isMobile ? 'Reset' : 'Clear All Filters' }).click();
   await expect(found).toHaveText('39 concerts found');
-  await expect(page.getByLabel('Saved concerts only')).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true, pressed: true })).toHaveCount(0);
   await expect(page.getByText('No concerts found')).toBeHidden();
+});
+
+test('the map shows the period chosen last, also when the answer for the one before it comes later', async ({ page, isMobile }) => {
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  // The map opens with a year. That answer waits until the next one is on the screen.
+  await page.route('**/api/map/concerts?*', async (route) => {
+    const response = await route.fetch();
+    await held;
+    // The page may have stopped waiting for it.
+    await route.fulfill({ response }).catch(() => {});
+  }, { times: 1 });
+  const first = page.waitForRequest('**/api/map/concerts?*');
+  await page.goto('/map');
+  const year = await first;
+  const over = Promise.race([page.waitForEvent('requestfinished', (r) => r === year), page.waitForEvent('requestfailed', (r) => r === year)]);
+  if (isMobile) await page.getByRole('button', { name: /^Filters/ }).click();
+  await page.getByRole('button', { name: 'Next Week' }).click();
+  const found = page.getByText(/^\d+ concerts found/);
+  await expect(found).toHaveText('2 concerts found');
+  answer();
+  await over;
+  // Time to show it, if the page took it.
+  await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(done), 200)));
+  await expect(found).toHaveText('2 concerts found');
+  if (isMobile) await expect(page.getByRole('button', { name: 'Show 2 concerts' })).toBeVisible();
+});
+
+test('the months under the timeline can be read', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the timeline is only on a computer');
+  for (const screen of screens(false)) {
+    await page.setViewportSize(screen);
+    await page.goto('/map');
+    await expect(page.getByText('39 concerts found')).toBeAttached();
+    const map = await box(page.locator('.leaflet-container'));
+    for (const period of ['Next Year', 'Next Week']) {
+      await page.getByRole('button', { name: period }).click();
+      const months = page.getByText(/^[A-Z][a-z]{2} \d{4}$/);
+      await expect(months.first()).toBeVisible();
+      const labels = await Promise.all((await months.all()).map(box));
+      expect(labels.length, `${period} at ${screen.width} px`).toBeGreaterThan(1);
+      for (const [i, label] of labels.entries()) {
+        expect(label.x, 'not cut off').toBeGreaterThanOrEqual(map.x);
+        expect(label.x + label.width, 'not cut off').toBeLessThanOrEqual(map.x + map.width);
+        if (i) expect(label.x, 'clear of the one before it').toBeGreaterThan(labels[i - 1].x + labels[i - 1].width + 4);
+      }
+    }
+  }
 });
 
 test("a concert in a city without coordinates is in the list, not at 0°, 0°", async ({ page, isMobile }) => {
@@ -188,15 +239,14 @@ test("a concert in a city without coordinates is in the list, not at 0°, 0°", 
 
   const heading = page.getByRole('heading', { name: 'Not on the map (1)' });
   await expect(heading).not.toBeInViewport();
-  const search = page.getByRole('textbox', { name: 'Search concerts' });
-  if (!isMobile) await search.fill('nothing is called this');
   await page.getByRole('button', { name: '1 concert is not on the map' }).click();
   await expect(heading).toBeInViewport();
   await expect(heading).toBeFocused();
   await expect(page.getByRole('region', { name: 'Not on the map (1)' })).toContainText('Graz, Austria');
 
-  await search.fill('graz');
+  await page.getByRole('textbox', { name: 'Search concerts' }).fill('graz');
   await expect(page.getByText('0 concerts in this area')).toBeVisible();
+  await expect(page.locator('.custom-cluster-icon, .custom-concert-marker')).toHaveCount(0);
   await expect(page.getByRole('link', { name: /^Black Orchard/ })).toHaveCount(1);
 });
 
@@ -226,7 +276,7 @@ test("a marker's popup leads to the concert, also on a phone held sideways", asy
     // Two that stand alone, far from each other: Paris and İstanbul.
     if (isMobile) await page.getByRole('button', { name: /^Filters/ }).click();
     await page.getByRole('button', { name: 'Next 2 Weeks' }).click();
-    await page.getByLabel('Saved concerts only').check();
+    await page.getByRole('button', { name: 'Saved', exact: true }).click();
     if (isMobile) await page.keyboard.press('Escape');
     await expect(page.getByText(/^2 concerts found/)).toBeAttached();
     await expect(page.locator('.custom-concert-marker')).toHaveCount(2);

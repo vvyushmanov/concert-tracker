@@ -1,3 +1,4 @@
+import type { PeriodDays } from '@/lib/concertFilters';
 import type { ConcertStatus } from '@/lib/concertStatus';
 
 export interface MapConcert {
@@ -28,9 +29,15 @@ export interface MapConcert {
       id: number;
       name: string;
       imageUrl: string | null;
+      /** By the user; missing on a concert that is here because of a friend. */
+      followed?: boolean;
+      /** One of the user's favorites. */
+      favorite?: boolean;
     };
   }[];
   imageUrl: string | null;
+  /** Within the user's "closer to home" distance. */
+  near: boolean;
   /** null: the city's coordinates aren't known yet, so the concert has no marker. */
   coordinates: {
     lat: number;
@@ -64,20 +71,9 @@ export interface MapFriendsResponse {
   friends: MapFriend[];
 }
 
-export interface MapFilters {
-  startDate: number;
-  endDate: number;
-  friendIds: number[];
-  artistIds: number[];
-  countryIds: number[];
-  /** Of the user's own concerts, only the saved ones: interested or going. */
-  savedOnly: boolean;
-  sharedOnly: boolean;
-}
-
 export interface TimelinePreset {
   label: string;
-  days: number;
+  days: PeriodDays;
 }
 
 export const TIMELINE_PRESETS: TimelinePreset[] = [
@@ -92,5 +88,3 @@ export const TIMELINE_PRESETS: TimelinePreset[] = [
 /** The id of the list's heading over the concerts without a marker: the note on the map leads there. */
 export const NOT_ON_MAP_ID = 'not-on-map';
 
-export const MAX_SELECTED_FRIENDS = 5;
-export const MAX_TIMEFRAME_DAYS = 365;

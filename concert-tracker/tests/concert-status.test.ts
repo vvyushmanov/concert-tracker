@@ -3,7 +3,7 @@
  *
  *   npx tsx tests/concert-status.test.ts
  */
-import { isConcertStatus, isSaved, nextStatus, peopleByStatus, strongestStatus } from '@/lib/concertStatus';
+import { isConcertStatus, isSaved, nextStatus, onlyMarked, peopleByStatus, strongestStatus } from '@/lib/concertStatus';
 import { saveConcertStatus } from '@/lib/saveStatus';
 
 let passed = 0;
@@ -19,6 +19,13 @@ function eq<T>(actual: T, expected: T, msg: string) {
 }
 
 eq([isSaved('NONE'), isSaved('INTERESTED'), isSaved('GOING'), isSaved(undefined)], [false, true, true, false], 'isSaved: either mark; a missing status is not one');
+
+console.log('\nonlyMarked: nothing but the mark keeps it on the list');
+const bill = (...followed: boolean[]) => followed.map((f) => ({ artist: { followed: f } }));
+eq(onlyMarked({ status: 'GOING', artists: bill(false, false) }), true, 'marked, nobody followed');
+eq(onlyMarked({ status: 'INTERESTED', artists: [] }), true, 'marked, no artists at all');
+eq(onlyMarked({ status: 'GOING', artists: bill(false, true) }), false, 'marked, one followed');
+eq(onlyMarked({ status: 'NONE', artists: bill(false) }), false, 'not marked');
 
 console.log('\nnextStatus: one tap');
 eq(nextStatus('NONE', 'INTERESTED'), 'INTERESTED', 'star on nothing sets Interested');

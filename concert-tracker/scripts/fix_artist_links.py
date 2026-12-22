@@ -44,8 +44,8 @@ def lineup_of(raw):
     return [p for p in performers if isinstance(p, str)] if isinstance(performers, list) else []
 
 
-def lose_the_concert(session, concert_id, removed, kept):
-    """How many users marked this concert and follow only artists that leave it: it goes from their list."""
+def only_marked(session, concert_id, removed, kept):
+    """How many users marked this concert and follow only artists that leave it: the mark alone keeps it on their list."""
     marked = select(UserConcert.userId).where(UserConcert.concertId == concert_id, UserConcert.status != 'NONE')
     follow = session.execute(select(UserArtist.userId, UserArtist.artistId).where(
         UserArtist.userId.in_(marked), UserArtist.artistId.in_(removed | kept))).all()
@@ -80,7 +80,7 @@ def fix(session, examples):
         done['removed'] += len(stale)
         done['headliners'] += bool(moved)
         if stale:
-            done['marks'] += lose_the_concert(session, concert.id, set(stale), set(playing))
+            done['marks'] += only_marked(session, concert.id, set(stale), set(playing))
         if done['concerts'] <= examples:
             what = [f"-{link.artist.name}" for link in stale.values()]
             if moved:
@@ -112,7 +112,7 @@ def main(argv=None):
                     f"readable lineup, {done['nobody_linked']} with nobody of it linked")
         if done['marks']:
             logger.info(f"{done['marks']} marks (interested or going) are by users who follow only artists that "
-                        f"left: the mark stays, the concert leaves their list")
+                        f"left: the concert stays on their list, marked 'None of your artists'")
         if args.apply:
             session.commit()
             logger.info('Applied.')

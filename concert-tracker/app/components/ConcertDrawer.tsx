@@ -13,7 +13,7 @@ import { format } from 'date-fns';
 import { concertDay, DAY_SECONDS, isSingleDay, isUpcoming } from '@/lib/concertDates';
 import { normalizeText } from '@/lib/concertList';
 import { artistsLabel, eventLine, formatPrice, isFestival, parsePrice, rowArtists } from '@/lib/concertRow';
-import { isSaved, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
+import { isSaved, onlyMarked, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
 import { formatFlight, formatKm } from '@/lib/distance';
 import type { ConcertUserState } from '@/lib/savedMarks';
 import { saveConcert, type ConcertChange } from '@/lib/saveStatus';
@@ -21,6 +21,7 @@ import type { TicketLink } from '@/lib/ticketLinks';
 import type { FlightBrief, FlightInfo } from '@/lib/flights/view';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
 import { DelistedNotice } from './Delisted';
+import { OnlyMarkedNotice } from './OnlyMarked';
 import DistanceFromHome, { distanceColor, FlightDetails, FlightTime, hasFlightDetails, looksNear } from './DistanceFromHome';
 
 interface Concert {
@@ -50,7 +51,7 @@ interface Concert {
     id: number;
     artistId: number;
     isPrimary: boolean;
-    artist: { id: number; name: string; playcount?: number; followed?: boolean };
+    artist: { id: number; name: string; playcount?: number; followed?: boolean; favorite?: boolean };
   }[];
 }
 
@@ -343,6 +344,7 @@ export default function ConcertDrawer({
                 </div>
 
                 {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} />}
+                {onlyMarked({ ...concert, status }) && isUpcoming(concert, today) && <OnlyMarkedNotice />}
 
                 <dl className="grid gap-2.5 m-0">
                   <div className="grid grid-cols-[22px_1fr] gap-2.5">

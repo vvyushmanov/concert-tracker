@@ -1,10 +1,10 @@
 /**
- * Integration test for lib/userArtists (follow / unfollow / search).
+ * Integration test for lib/userArtists (follow / favorites / unfollow / search).
  *   npx tsx tests/user-artists.test.ts
  */
 import './require-test-db';
 import { prisma } from '@/lib/prisma';
-import { followArtist, unfollowArtist, searchArtists } from '@/lib/userArtists';
+import { followArtist, setFavorite, unfollowArtist, searchArtists } from '@/lib/userArtists';
 
 const P = '__test_ua_';
 const now = Math.floor(Date.now() / 1000);
@@ -74,11 +74,32 @@ async function main() {
   const foundNew = await searchArtists(userId, P + 'New');
   check(foundNew.some((a) => a.following === true), 'NewBand shows following=true');
 
+  console.log('— setFavorite —');
+  const row = (who: number, artistId: number) => prisma.userArtist.findUnique({ where: { userId_artistId: { userId: who, artistId } } });
+  const newBand = (await prisma.artist.findUniqueOrThrow({ where: { name: P + 'NewBand' } })).id;
+  const stranger = created.artists[created.artists.length - 1]; // one of the "Rush" bands: no longer followed
+  const fan = created.users[1];
+  await prisma.userArtist.create({ data: { userId: fan, artistId: known.id, createdAt: now, updatedAt: now } });
+  await prisma.userArtist.updateMany({ where: { userId, artistId: known.id }, data: { createdAt: 1000 } });
+  check((await row(userId, known.id))?.favorite === false, 'a follow is no favorite');
+  check((await setFavorite(userId, [known.id, newBand, stranger], true)) === 2, 'two of three are followed, and marked');
+  check(!!(await row(userId, known.id))?.favorite && !!(await row(userId, newBand))?.favorite, 'both are favorites now');
+  check((await row(userId, stranger)) === null, 'marking follows nobody');
+  check((await row(fan, known.id))?.favorite === false, "another user's follow of the same artist is not marked");
+  check((await row(userId, known.id))?.createdAt === 1000, '"followed since" stays: news count from it');
+  await followArtist(userId, { artistId: known.id });
+  check(!!(await row(userId, known.id))?.favorite, 'following again keeps the mark');
+  await setFavorite(userId, [newBand], false);
+  check((await row(userId, newBand))?.favorite === false && !!(await row(userId, known.id))?.favorite, 'the mark comes off one of them');
+
   console.log('— unfollowArtist —');
   await unfollowArtist(userId, known.id);
   check((await prisma.userArtist.count({ where: { userId } })) === 1, 'unfollow removes the row');
   const afterUnfollow = await searchArtists(userId, P + 'known');
   check(afterUnfollow.some((a) => a.id === known.id && a.following === false), 'KnownBand now shows following=false');
+  await followArtist(userId, { artistId: known.id });
+  check((await row(userId, known.id))?.favorite === false, 'the mark went with the follow');
+  await unfollowArtist(userId, known.id);
   await unfollowArtist(userId, known.id); // idempotent
   check((await prisma.userArtist.count({ where: { userId } })) === 1, 'unfollow again is idempotent');
 }

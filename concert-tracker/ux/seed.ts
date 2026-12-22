@@ -296,7 +296,7 @@ async function main() {
         const mark = marks[name];
         if (!mark) continue;
         await prisma.userConcert.create({
-          data: { userId: id, concertId: concert.id, status: mark, interested: true, isPrivate: marks.private === name, notes: name === 'admin' && mark === 'GOING' ? 'Flight booked, staying at the old town.' : null, ...stamps },
+          data: { userId: id, concertId: concert.id, status: mark, isPrivate: marks.private === name, notes: name === 'admin' && mark === 'GOING' ? 'Flight booked, staying at the old town.' : null, ...stamps },
         });
         if (gone) {
           await prisma.notification.create({

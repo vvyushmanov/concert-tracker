@@ -101,10 +101,14 @@
     .stat::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 2px; background: var(--line-2); }
     .stat.next::before { background: var(--blue); }
     .stat.last::before { background: var(--accent); }
+    .stat.waiting::before { background: var(--warn); }
+    .stat.err { grid-column: 1 / -1; }
     .stat .k { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .6px; }
     .stat .v { font-size: 19px; margin-top: 5px; font-variant-numeric: tabular-nums; }
     .stat .v.small { font-size: 13px; line-height: 1.4; }
     .stat .v .k { font-size: 11px; }
+    .stat .failing { color: var(--err); font-size: 12px; line-height: 1.4; margin-top: 4px; overflow-wrap: anywhere; }
+    .stat .failing:empty { display: none; }
 
     /* ── activity log ── */
     #log {
@@ -174,8 +178,9 @@
       <h2>Status</h2>
       <div class="body">
         <div class="status-grid">
-          <div class="stat next"><div class="k">Next scheduled</div><div class="v small" id="st-next">&mdash;</div></div>
+          <div class="stat next"><div class="k">Next scheduled</div><div class="v small" id="st-next">&mdash;</div><div class="failing" id="st-failing"></div></div>
           <div class="stat last"><div class="k">Last run</div><div class="v" id="st-last">&mdash;</div></div>
+          <div class="stat" id="st-outbox-tile"><div class="k">Outbox</div><div class="v" id="st-outbox">&mdash;</div></div>
           <div class="stat err"><div class="k">Last error</div><div class="v small" id="st-err">none</div></div>
         </div>
       </div>

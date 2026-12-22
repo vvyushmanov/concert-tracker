@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Unit/integration test for sync_user_artists.upsert_lastfm_artists (no network).
+sync_user_artists.py: the rows upsert_lastfm_artists() writes, and the whole job with a
+canned Last.fm library (fake_http.py).
 
 Needs a test database (tools/test-db.sh):
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_sync_user_artists.py
@@ -8,10 +9,12 @@ Needs a test database (tools/test-db.sh):
 import sys
 
 import testenv
+from fake_http import FakeHTTP, lastfm_library
 
 from utils import get_logger, setup_logging
 from database import ConcertDatabaseWriter
-from database.models import Artist, UserArtist
+from database.models import Artist, UserArtist, UserSetting
+import sync_user_artists
 from sync_user_artists import upsert_lastfm_artists
 
 logger = get_logger(__name__)
@@ -26,8 +29,37 @@ def check(cond, msg):
     print(("  ✅ " if cond else "  ❌ ") + msg)
 
 
+def whole_job(fx):
+    print("sync_user_artists.py")
+    mbid = "39a31de6-763d-48b6-a45c-f7cfad58ffd8"
+    played, both, hyphen, rare, followed = (PREFIX + n for n in ("Played", "Both", "A-ha-ha", "Rare", "Followed"))
+    user = fx.user("job")
+    fx.session.add_all(UserSetting(userId=user.id, key=k, value=v, valueType="string") for k, v in (
+        ("LASTFM_USER", "someone"), ("LASTFM_API_KEY", "their-own"), ("MIN_PLAYCOUNT", "40")))
+    fx.follow(user, fx.artist(both), playcount=10, playcount12month=2)
+    fx.follow(user, fx.artist(followed), playcount=5)
+    with FakeHTTP() as http:
+        http.on("audioscrobbler.com", lastfm_library(
+            overall=[{"name": played, "playcount": "900", "mbid": mbid}, {"name": both, "playcount": "700", "mbid": ""},
+                     {"name": hyphen, "playcount": "60", "mbid": ""}, {"name": rare, "playcount": "39", "mbid": ""}],
+            month12=[{"name": played, "playcount": "120", "mbid": mbid}, {"name": hyphen, "playcount": "7", "mbid": ""},
+                     {"name": rare, "playcount": "3", "mbid": ""}]))
+        code = sync_user_artists.main(["--user-id", str(user.id), "--no-color-log"])
+    check(code == 0, f"exit 0 (got {code})")
+    check({p["api_key"] for _, _, p in http.calls} == {"their-own"}, "Last.fm is asked with the user's own key")
+    rows = {a.name: (ua.playcount, ua.playcount12month, ua.recent, a.mbid) for ua, a in fx.fresh()
+            .query(UserArtist, Artist).join(Artist, UserArtist.artistId == Artist.id).filter(UserArtist.userId == user.id)}
+    check(rows.get(played) == (900, 120, True, mbid), f"playcounts, recent and MBID (got {rows.get(played)})")
+    check(rows.get(hyphen) == (60, 7, True, None), f"a hyphen in a name doesn't make it an MBID (got {rows.get(hyphen)})")
+    check(rows.get(both) == (700, 0, False, None), f"Last.fm's playcount wins over the stored one (got {rows.get(both)})")
+    check(rows.get(followed, ())[:1] == (5,), "a follow Last.fm doesn't have stays as it was")
+    check(set(rows) == {played, hyphen, both, followed}, f"nobody below the threshold, no artist named by an MBID (got {sorted(rows)})")
+
+
 def main():
-    user_id = testenv.Fixtures('sync').user().id
+    fx = testenv.Fixtures('sync')
+    whole_job(fx)
+    user_id = fx.user().id
 
     # Synthetic Last.fm payload (mirrors LastFMService.fetch_all_user_artists shape:
     # overall_dict is keyed by BOTH lowercase name and mbid).
@@ -62,7 +94,9 @@ def main():
     aurora = writer.session.query(Artist).filter_by(name=name_a).first()
     check(aurora.mbid == mbid_a, "Aurora Artist got its MBID stored")
 
-    # Update path: re-run with a higher playcount → updates, no duplicate row
+    # Update path: re-run with a higher playcount → updates, no duplicate row, and the user's own mark stays (#15)
+    byname[name_a].favorite = True
+    writer.session.commit()
     overall[name_a.lower()]["playcount"] = 150
     synced2 = upsert_lastfm_artists(writer, overall, month12, min_playcount=40)
     check(synced2 == 2, "re-sync processes the same 2 artists")
@@ -76,6 +110,7 @@ def main():
         .first()
     )
     check(aurora_ua.playcount == 150, f"Aurora playcount updated to 150 (got {aurora_ua.playcount})")
+    check(aurora_ua.favorite is True, "Aurora is still a favorite after the sync")
 
     passed = sum(1 for r in results if r)
     print(f"\n{'✅ PASS' if passed == len(results) else '❌ FAIL'} — {passed}/{len(results)} checks")

@@ -87,7 +87,7 @@ def musicbrainz_replies(http, search):
 def run_metadata(user_id, search, lastfm=None, *args):
     creds = UserCredentials(user_id=user_id, username='x', lastfm_api_key='k' if lastfm else None,
                             lastfm_user='someone' if lastfm else None, fanart_api_key=None, min_playcount=40,
-                            country_codes=[], settings={})
+                            settings={})
     with FakeHTTP() as http, mock.patch.object(fetch_metadata, 'load_credentials', return_value=(
             creds, ValidationResult(ValidationStatus.VALID, 'test credentials'))):
         musicbrainz_replies(http, search)
@@ -126,23 +126,14 @@ def changed_after_the_read(session, a, *args):
     return real(session, a, *args)
 
 
-def run_after_a_scan(user_id, search):
-    """The same phase as parse_concerts.py runs it."""
-    with FakeHTTP() as http:
-        musicbrainz_replies(http, search)
-        return metadata_service.fetch_artist_metadata(user_id=user_id)
-
-
-for label, n, run in (('job', 10, run_metadata), ('scan', 40, run_after_a_scan)):
-    print(f'MusicBrainz: an artist changes in the instant before the write ({label})')
-    uid, ids = followed(label, ('Changed', 'Next'))
-    with mock.patch.object(metadata_service, 'set_artist_mbid', changed_after_the_read):
-        code = run(uid, musicbrainz(label, {'Changed': uuid(n + 1), 'Next': uuid(n + 2)}, {}))
-    check(artist(ids['Next']).mbid == uuid(n + 2), 'the next artist gets its MBID')
-    check(artist(ids['Changed']).mbid is None and artist(ids['Changed']).mbidCheckedAt is None,
-          'this one is left as it was, to be asked about again')
-    want = fetch_metadata.EXIT_FAILED if label == 'job' else metadata_service.EXIT_PARTIAL
-    check(code == want, f'and it says so: exit {want} (got {code})')
+print('MusicBrainz: an artist changes in the instant before the write')
+uid, ids = followed('job', ('Changed', 'Next'))
+with mock.patch.object(metadata_service, 'set_artist_mbid', changed_after_the_read):
+    code = run_metadata(uid, musicbrainz('job', {'Changed': uuid(11), 'Next': uuid(12)}, {}))
+check(artist(ids['Next']).mbid == uuid(12), 'the next artist gets its MBID')
+check(artist(ids['Changed']).mbid is None and artist(ids['Changed']).mbidCheckedAt is None,
+      'this one is left as it was, to be asked about again')
+check(code == fetch_metadata.EXIT_FAILED, f'and it says so: exit 1 (got {code})')
 
 print('Last.fm: artists and follows change while the library is fetched')
 uid, ids = followed('lf', ('One', 'Two'))
