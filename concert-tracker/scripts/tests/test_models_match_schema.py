@@ -21,7 +21,7 @@ from database.models import Artist, Base, get_session  # noqa: E402
 
 # In the database only: the web app's own columns. A new one belongs here or in the model.
 NOT_IN_MODELS = {
-    ('User', 'lastLoadAt'), ('User', 'seenUntil'),
+    ('User', 'lastLoadAt'), ('User', 'seenUntil'), ('User', 'notifiedUntil'),
     ('UserConcert', 'interested'),  # kept for the previous image, until #86
 }
 failures = []

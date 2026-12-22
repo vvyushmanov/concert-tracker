@@ -2,7 +2,7 @@ import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
 import SettingsClient from './SettingsClient';
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
   const session = await auth();
   
   if (!session) {
@@ -10,7 +10,7 @@ export default async function SettingsPage() {
   }
 
   const isAdmin = session.user.role === 'ADMIN';
-  const userId = session.user.id;
+  const { tab } = await searchParams;
 
-  return <SettingsClient isAdmin={isAdmin} userId={userId} />;
+  return <SettingsClient isAdmin={isAdmin} tab={typeof tab === 'string' ? tab : undefined} />;
 }

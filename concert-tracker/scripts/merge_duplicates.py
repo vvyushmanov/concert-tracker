@@ -129,11 +129,12 @@ def merge_links(session, m: Merge) -> None:
     # A crawl for one user's artists linked only those, the first of them as the headliner:
     # another copy may have the rest of the lineup, and who is first in it
     first = next((link.artistId for link in links if fold(link.artist.name) == lineup[0]), None)
-    wanted = {}
+    wanted, joined = {}, {}
     for link in links:
         if link.concertId == m.content.id or fold(link.artist.name) in lineup:
             headlines = link.isPrimary and link.concertId == m.content.id if first is None else link.artistId == first
             wanted.setdefault(link.artistId, headlines)
+            joined[link.artistId] = min(link.createdAt, joined.get(link.artistId, link.createdAt))
     own = {link.artistId: link for link in links if link.concertId == m.keep.id}
     for artist_id, link in own.items():
         if artist_id not in wanted:
@@ -141,8 +142,8 @@ def merge_links(session, m: Merge) -> None:
     for artist_id, headliner in wanted.items():
         if artist_id in own:
             own[artist_id].isPrimary = headliner
-        else:
-            session.add(ArtistConcert(artistId=artist_id, concertId=m.keep.id, isPrimary=headliner))
+        else:  # with the day they joined, or the web app takes the merge for news (lib/news.ts)
+            session.add(ArtistConcert(artistId=artist_id, concertId=m.keep.id, isPrimary=headliner, createdAt=joined[artist_id]))
 
 
 def merge(session, m: Merge) -> str:

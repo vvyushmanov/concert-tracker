@@ -1,9 +1,11 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { getCountryNames } from '@/lib/storedCountryNames';
 import { shortPlace } from '@/lib/distance';
 import { getNews } from '@/lib/news';
+import { getDigest } from '@/lib/newsDigest';
 import { flightsFor } from '@/lib/flights/read';
 import { briefFlight } from '@/lib/flights/view';
 import { tourKey } from '@/lib/tours';
@@ -17,7 +19,7 @@ import { isUpcoming, serverToday } from '@/lib/concertDates';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await auth();
   
   // Require authentication
@@ -38,6 +40,15 @@ export default async function Home() {
 
   const userId = parseInt(session.user.id);
 
+  // The concerts of a notification. One that is gone, or somebody else's: the usual page, under its own address.
+  const params = await searchParams;
+  const newsId = Number(params.news);
+  const digest = Number.isInteger(newsId) && newsId > 0 ? await getDigest(userId, newsId) : null;
+  if (params.news !== undefined && !digest) {
+    const rest = new URLSearchParams(Object.entries(params).flatMap(([key, v]) => (key === 'news' ? [] : [v ?? []].flat().map((one) => [key, one]))));
+    redirect(rest.size ? `/?${rest}` : '/');
+  }
+
   // Personalized read: global concerts filtered by the user's followed artists
   // and active countries (see lib/concerts.ts). Reflects preference changes
   // instantly — no re-scan required.
@@ -56,7 +67,8 @@ export default async function Home() {
   const today = serverToday();
 
   // Counts by the server's day: the list itself trims to the viewer's day.
-  const upcoming = concertsWithUserData.filter((c) => isUpcoming(c, today));
+  const announced = digest && new Set(digest.concertIds);
+  const upcoming = concertsWithUserData.filter((c) => isUpcoming(c, today) && (announced?.has(c.id) ?? true));
   const stats = {
     total: upcoming.length,
     tours: new Set(upcoming.map(tourKey)).size,
@@ -101,6 +113,8 @@ export default async function Home() {
           </>
         ) : (
           <ConcertGrid
+            key={digest?.id ?? 'all'}
+            digest={digest}
             initialConcerts={concertsWithUserData}
             serverToday={today}
             homeCity={home.home ? shortPlace(home.home) : null}
