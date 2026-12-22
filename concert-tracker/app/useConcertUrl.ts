@@ -22,6 +22,8 @@ import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { filtersToParams, parseFilters, type ConcertFilters } from '@/lib/concertFilters';
 
+export type FilterChange = Partial<ConcertFilters> | ((now: ConcertFilters) => Partial<ConcertFilters>);
+
 /**
  * Marks a history entry this page pushed to open the drawer. Its value is the
  * query the page had before (without `concert`): Back returns to it.
@@ -58,10 +60,15 @@ export function useConcertUrl() {
     return Number.isInteger(n) && n > 0 ? n : null;
   }, [searchParams]);
 
-  /** Change some filters; the rest stay as the URL has them now. */
-  const setFilters = useCallback((patch: Partial<ConcertFilters>) => {
-    const now = currentParams();
-    write(filtersToParams({ ...parseFilters(now), ...patch }, now), 'replace');
+  /**
+   * Change some filters; the rest stay as the URL has them now. The URL can be
+   * ahead of the last render (Next.js updates useSearchParams in a transition):
+   * a change that depends on the other filters is a function of the current ones.
+   */
+  const setFilters = useCallback((change: FilterChange) => {
+    const params = currentParams();
+    const now = parseFilters(params);
+    write(filtersToParams({ ...now, ...(typeof change === 'function' ? change(now) : change) }, params), 'replace');
   }, []);
 
   /** Open a concert: from the list (a new history entry) or inside the drawer (in place). */

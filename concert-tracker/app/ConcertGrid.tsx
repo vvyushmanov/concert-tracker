@@ -3,11 +3,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ConcertDrawer, { type ConcertUserState, type TourDate } from './components/ConcertDrawer';
 import ConcertFilterBar from './ConcertFilterBar';
+import ConcertLenses from './ConcertLenses';
 import ConcertRow from './ConcertRow';
 import rowStyles from './ConcertRow.module.css';
 import { useConcertUrl } from './useConcertUrl';
 import { isUpcoming } from '@/lib/concertDates';
-import { countryOptions, matchesFilters, withoutHome, type ListSort } from '@/lib/concertFilters';
+import { activeLens, clearedFilters, countryOptions, lensCounts, matchesFilters, sortOf, toggleLens, withoutHome, type ListSort } from '@/lib/concertFilters';
 import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
@@ -77,6 +78,8 @@ type ConcertGridProps = {
   serverToday: number;
   /** The user's home city, "Lisbon"; null when none is set: no distances then. */
   homeCity: string | null;
+  /** "Closer to home" is a flight of up to this many hours. */
+  nearHours: number;
 };
 
 const PAST_PAGE_SIZE = 50;
@@ -87,12 +90,13 @@ const SORT_NOTES: Record<Exclude<ListSort, 'date'>, (city: string) => string> = 
   distance: (city) => `Closest to ${city} first`,
 };
 
-export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: ConcertGridProps) {
+export default function ConcertGrid({ initialConcerts, serverToday, homeCity, nearHours }: ConcertGridProps) {
   const [concerts, setConcerts] = useState<Concert[]>(initialConcerts);
   // Filters and the open concert live in the URL (app/useConcertUrl.ts).
   const { filters: urlFilters, concertId: selectedConcertId, setFilters, openConcert: openInUrl, closeConcert } = useConcertUrl();
   const filters = useMemo(() => (homeCity ? urlFilters : withoutHome(urlFilters)), [urlFilters, homeCity]);
-  const { q: searchQuery, past: showPastEvents, sort: sortBy } = filters;
+  const { q: searchQuery, past: showPastEvents } = filters;
+  const sortBy = sortOf(filters);
   const today = useViewerToday(serverToday);
 
   // Past concerts are loaded on demand, a page at a time.
@@ -154,6 +158,8 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: 
     () => countryOptions(showPastEvents ? [...allUpcoming, ...pastConcerts] : allUpcoming, filters, today),
     [allUpcoming, pastConcerts, showPastEvents, filters, today]
   );
+
+  const lenses = useMemo(() => lensCounts(allUpcoming, filters, today), [allUpcoming, filters, today]);
 
   const applyFilters = useCallback(
     (list: Concert[]) => list.filter((concert) => matchesFilters(concert, filters, today)),
@@ -283,7 +289,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: 
         selected={concert.id === selectedConcertId}
         past={past}
         showDistance={homeCity !== null}
-        markNear={!filters.near}
+        markNear={filters.lens !== 'near'}
         onOpen={openConcert}
         onSetStatus={setStatus}
       />
@@ -312,6 +318,14 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: 
 
   return (
     <div>
+      <ConcertLenses
+        active={activeLens(filters)}
+        counts={lenses}
+        homeCity={homeCity}
+        nearHours={nearHours}
+        // The lenses as they are shown: without a home city, a link's `lens=near` is not one.
+        onToggle={(lens) => setFilters((now) => toggleLens(homeCity ? now : withoutHome(now), lens))}
+      />
       <ConcertFilterBar
         filters={filters}
         onChange={setFilters}
@@ -320,6 +334,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: 
         shown={upcomingConcerts.length}
         total={allUpcoming.length}
         homeCity={homeCity}
+        nearHours={nearHours}
       />
 
       <div className="space-y-6 mt-2">
@@ -331,7 +346,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: 
               No upcoming concerts match.{' '}
               <button
                 type="button"
-                onClick={() => setFilters({ q: '', when: 0, cc: [], wknd: false, saved: false, near: false })}
+                onClick={() => setFilters(clearedFilters)}
                 className="font-semibold text-red-700 dark:text-red-400 underline underline-offset-[3px]"
               >
                 Clear filters
@@ -339,8 +354,9 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity }: 
             </p>
           ) : (
             <>
-              {/* Without month headers the order needs a name: on a phone the sort is behind "Filters". */}
-              {sortBy !== 'date' && (
+              {/* Without month headers the order needs a name: on a phone the sort is behind "Filters".
+                  With "closer to home" the status line says it. */}
+              {sortBy !== 'date' && !(filters.lens === 'near' && sortBy === 'distance') && (
                 <p className="pt-2 pb-1.5 text-[13px] text-gray-600 dark:text-gray-400">{SORT_NOTES[sortBy](homeCity ?? '')}</p>
               )}
               {renderRows(upcomingConcerts, false, 'upcoming')}

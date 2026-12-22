@@ -8,9 +8,14 @@
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { lensText } from './ConcertLenses';
+import type { FilterChange } from './useConcertUrl';
 import {
   activeFilterCount,
-  DEFAULT_FILTERS,
+  activeLens,
+  clearedFilters,
+  defaultSort,
+  sortOf,
   type ConcertFilters,
   type CountryOption,
   type ListSort,
@@ -51,7 +56,7 @@ const X = 'M6 6l12 12M18 6 6 18';
 
 interface ConcertFilterBarProps {
   filters: ConcertFilters;
-  onChange: (patch: Partial<ConcertFilters>) => void;
+  onChange: (change: FilterChange) => void;
   countries: CountryOption[];
   /** Names for the search box's suggestions: the user's artists on the list. */
   artistNames: string[];
@@ -60,9 +65,10 @@ interface ConcertFilterBarProps {
   total: number;
   /** The user's home city; null hides what needs a distance. */
   homeCity: string | null;
+  nearHours: number;
 }
 
-export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, homeCity }: ConcertFilterBarProps) {
+export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, homeCity, nearHours }: ConcertFilterBarProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -134,25 +140,25 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetOpen]);
 
+  const lens = activeLens(filters);
   const count = activeFilterCount(filters);
   const clearAll = () => {
     setQ('');
-    onChange({ ...DEFAULT_FILTERS, past: filters.past, sort: filters.sort });
+    onChange(clearedFilters);
   };
   const toggleCountry = (code: string) =>
-    onChange({ cc: filters.cc.includes(code) ? filters.cc.filter((c) => c !== code) : [...filters.cc, code] });
+    onChange(({ cc }) => ({ cc: cc.includes(code) ? cc.filter((c) => c !== code) : [...cc, code] }));
 
   // What the status line lists, each with its own remove button.
   const active: { key: string; label: string; remove: () => void }[] = [];
   if (filters.q.trim()) active.push({ key: 'q', label: `“${filters.q.trim()}”`, remove: () => { setQ(''); onChange({ q: '' }); } });
-  if (filters.when) active.push({ key: 'when', label: `next ${filters.when} days`, remove: () => onChange({ when: 0 }) });
+  // "Coming up" is these 30 days: its card turns it off.
+  if (filters.when && lens !== 'soon') active.push({ key: 'when', label: `next ${filters.when} days`, remove: () => onChange({ when: 0 }) });
   for (const code of filters.cc) {
     const name = countries.find((c) => c.code === code)?.name ?? code.toUpperCase();
-    active.push({ key: `cc:${code}`, label: name, remove: () => toggleCountry(code) });
+    active.push({ key: `cc:${code}`, label: name, remove: () => onChange(({ cc }) => ({ cc: cc.filter((c) => c !== code) })) });
   }
   if (filters.wknd) active.push({ key: 'wknd', label: 'Fri–Sun', remove: () => onChange({ wknd: false }) });
-  if (filters.saved) active.push({ key: 'saved', label: 'interested + going', remove: () => onChange({ saved: false }) });
-  if (filters.near) active.push({ key: 'near', label: 'closer to home', remove: () => onChange({ near: false }) });
 
   return (
     <>
@@ -252,14 +258,6 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
             <button type="button" aria-pressed={filters.wknd} onClick={() => onChange({ wknd: !filters.wknd })} className={chip(filters.wknd)}>
               Fri–Sun only
             </button>
-            <button type="button" aria-pressed={filters.saved} onClick={() => onChange({ saved: !filters.saved })} className={chip(filters.saved)}>
-              Saved
-            </button>
-            {homeCity && (
-              <button type="button" aria-pressed={filters.near} onClick={() => onChange({ near: !filters.near })} className={chip(filters.near)}>
-                Closer to home
-              </button>
-            )}
             <button type="button" aria-pressed={filters.past} onClick={() => onChange({ past: !filters.past })} className={chip(filters.past)}>
               Past concerts
             </button>
@@ -269,8 +267,11 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
             <label htmlFor="concert-sort" className={groupLabel}>Sort</label>
             <select
               id="concert-sort"
-              value={filters.sort}
-              onChange={(e) => onChange({ sort: e.target.value as ListSort })}
+              value={sortOf(filters)}
+              onChange={(e) => {
+                const sort = e.target.value as ListSort;
+                onChange((now) => ({ sort: sort === defaultSort(now) ? null : sort }));
+              }}
               className={`${chip(false)} pr-2`}
             >
               {(homeCity ? [...SORT_LABELS, DISTANCE_SORT(homeCity)] : SORT_LABELS).map(([v, label]) => (
@@ -298,10 +299,12 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
         </div>
       </div>
 
-      {active.length > 0 && (
+      {(active.length > 0 || lens) && (
         <div className="flex flex-wrap items-center gap-2 pt-2 text-sm text-gray-600 dark:text-gray-400" aria-live="polite">
           <span>
             <b className="text-gray-900 dark:text-gray-100">{shown}</b> of {total} concerts
+            {lens && ` · ${lensText(lens, homeCity, nearHours)}`}
+            {lens === 'near' && sortOf(filters) === 'distance' && ', closest first'}
           </span>
           {active.map((a) => (
             <button key={a.key} type="button" onClick={a.remove} aria-label={`Remove filter ${a.label}`} className={chip(false)}>
@@ -309,9 +312,11 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
               <Icon d={X} className="w-3.5 h-3.5" />
             </button>
           ))}
-          <button type="button" onClick={clearAll} className={linkButton}>
-            Clear all
-          </button>
+          {active.length > 0 && (
+            <button type="button" onClick={clearAll} className={linkButton}>
+              Clear all
+            </button>
+          )}
         </div>
       )}
     </>

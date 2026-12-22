@@ -53,14 +53,12 @@ export default async function Home() {
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pt-4 sm:pt-6 pb-2.5 sm:pb-3.5">
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Concerts</h1>
           <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400">
-            {plural(stats.total, 'upcoming show', 'upcoming shows')} · {plural(stats.tours, 'tour or festival', 'tours and festivals')} ·{' '}
-            {stats.artists} of your artists · {plural(stats.countries, 'country', 'countries')}
+            {plural(stats.total, 'upcoming show', 'upcoming shows')}
+            <span className="max-sm:hidden">
+              {' '}· {plural(stats.tours, 'tour or festival', 'tours and festivals')} · {stats.artists} of your artists ·{' '}
+              {plural(stats.countries, 'country', 'countries')}
+            </span>
           </p>
-          {!home.home && stats.total > 0 && (
-            <Link href="/settings" className="py-1 text-sm font-medium text-gray-800 dark:text-gray-200 underline underline-offset-[3px]">
-              Set your home city to see distances and flight times
-            </Link>
-          )}
         </div>
 
         {followedArtistIds.length === 0 ? (
@@ -84,6 +82,7 @@ export default async function Home() {
             initialConcerts={concertsWithUserData}
             serverToday={today}
             homeCity={home.home ? shortPlace(home.home) : null}
+            nearHours={home.nearHours}
           />
         )}
       </div>
