@@ -18,7 +18,7 @@ import {
   type FilterableConcert,
 } from '@/lib/concertFilters';
 import { followedArtistOptions } from '@/lib/concertList';
-import { strongestStatus } from '@/lib/concertStatus';
+import { isSaved, strongestStatus } from '@/lib/concertStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
 import dynamic from 'next/dynamic';
 import { MapConcert, MapFriend, NOT_ON_MAP_ID, TIMELINE_PRESETS } from '@/app/types/map';
@@ -99,6 +99,8 @@ export default function MapClient({ userId, nearHome, countryNames, serverToday 
   const [concerts, setConcerts] = useState<ShownConcert[]>([]);
   /** Null until they are loaded. */
   const [friends, setFriends] = useState<MapFriend[] | null>(null);
+  /** Codes of every country the map has had concerts in: a shorter period doesn't take its button away. */
+  const [seenCountries, setSeenCountries] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
@@ -172,6 +174,7 @@ export default function MapClient({ userId, nearHome, countryNames, serverToday 
       const data = await response.json();
       if (signal.aborted) return;
       setConcerts(data.concerts.map(toShown));
+      setSeenCountries((codes) => [...new Set([...codes, ...data.concerts.map((c: MapConcert) => c.country.code.toLowerCase())])]);
     } catch (err) {
       if (signal.aborted) return;
       console.error('Error fetching concerts:', err);
@@ -181,13 +184,16 @@ export default function MapClient({ userId, nearHome, countryNames, serverToday 
     }
   };
 
-  /** "Shared": more than one of the people on the map have it. */
-  const inScope = useMemo(
-    () => (filters.shared ? concerts.filter((c) => c.userInteractions.length > 1) : concerts),
-    [concerts, filters.shared]
-  );
+  /** "Saved" counts only who marked it, "shared" asks for more than one of the people on the map. */
+  const inScope = useMemo(() => {
+    const people =
+      filters.lens === 'saved'
+        ? concerts.map((c) => ({ ...c, userInteractions: c.userInteractions.filter((ui) => isSaved(ui.status)) }))
+        : concerts;
+    return filters.shared ? people.filter((c) => c.userInteractions.length > 1) : people;
+  }, [concerts, filters.lens, filters.shared]);
   const filteredConcerts = useMemo(() => inScope.filter((c) => matchesFilters(c, filters, today)), [inScope, filters, today]);
-  const countries = useMemo(() => countryOptions(inScope, filters, today, countryNames), [inScope, filters, today, countryNames]);
+  const countries = useMemo(() => countryOptions(inScope, filters, today, countryNames, seenCountries), [inScope, filters, today, countryNames, seenCountries]);
   const artistNames = useMemo(() => followedArtistOptions(concerts).map((a) => a.name), [concerts]);
 
   /** Concerts without a marker: the coordinates of their city aren't known yet. */
@@ -212,6 +218,13 @@ export default function MapClient({ userId, nearHome, countryNames, serverToday 
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: 'start' });
   };
+
+  /** Of the URL's friends those who are no longer the user's give up their place. */
+  const pickFriend = (id: number, on: boolean) =>
+    setFilters((now) => {
+      const others = now.friends.filter((f) => f !== id && friends?.some((friend) => friend.id === f));
+      return { friends: on ? [...others, id].slice(0, MAX_FRIENDS) : others };
+    });
 
   const filterCount = pageFilterCount(filters);
   const clearFilters = () => {
@@ -410,13 +423,7 @@ export default function MapClient({ userId, nearHome, countryNames, serverToday 
                       <input
                         type="checkbox"
                         checked={filters.friends.includes(friend.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            if (filters.friends.length < MAX_FRIENDS) setFilters({ friends: [...filters.friends, friend.id] });
-                          } else {
-                            setFilters({ friends: filters.friends.filter((id) => id !== friend.id) });
-                          }
-                        }}
+                        onChange={(e) => pickFriend(friend.id, e.target.checked)}
                         disabled={!filters.friends.includes(friend.id) && filters.friends.length >= MAX_FRIENDS}
                         className="rounded border-gray-300 dark:border-gray-600"
                       />

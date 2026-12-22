@@ -289,7 +289,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       // Create a hash of the concert data to detect changes
       const dataHash = JSON.stringify({
         userInteractions: concert.userInteractions.map(ui => ({ userId: ui.userId, status: ui.status })),
-        selectedFriendIds: selectedFriendIds.sort()
+        selectedFriendIds: [...selectedFriendIds].sort()
       });
       
       const existingHash = dataHashMap.get(concert.id);
@@ -449,8 +449,9 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
           // Stop propagation to prevent map click handler from firing
           L.DomEvent.stopPropagation(e);
           
-          // Find all concerts at the same coordinates
-          const concertsAtLocation = concerts.filter(c => 
+          // Find all concerts at the same coordinates, of those shown now: the marker
+          // may have been made when a filter hid some of them
+          const concertsAtLocation = concertsRef.current.filter(c => 
             c.coordinates && 
             c.coordinates.lat === lat && 
             c.coordinates.lng === lng

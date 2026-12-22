@@ -1,6 +1,6 @@
 /** Concerts, Calendar and Map have one filter state (#13): what is chosen on one page holds on the others. */
 import type { Page } from '@playwright/test';
-import { concertId, expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
+import { concertId, expect, noSeriousProblems, panel, prisma, sideways, test } from './fixtures';
 
 const DAY = 86400;
 const PAGES = ['Concerts', 'Calendar', 'Map'] as const;
@@ -19,6 +19,17 @@ async function shows(page: Page, where: PageName, count: number) {
 }
 
 const filtersButton = (page: Page) => page.getByRole('button', { name: /^Filters/ });
+/** A user with a mark on one concert, who may be a friend. */
+async function someone(name: string, of: { id: number }, concertId: number, friends: boolean) {
+  const now = Math.floor(Date.now() / 1000);
+  const stamps = { createdAt: now, updatedAt: now };
+  const made = await prisma.user.create({
+    data: { username: `ui-${name}-${of.id}`, hashedPassword: '-', ...stamps, concerts: { create: { concertId, status: 'GOING', interested: true, ...stamps } } },
+  });
+  if (friends) await prisma.friendship.create({ data: { userId: made.id, friendId: of.id, status: 'ACCEPTED', ...stamps } });
+  return made;
+}
+
 /** The filters of the page: on a phone in a sheet, which `use` leaves open. */
 async function inFilters(page: Page, isMobile: boolean, use: () => Promise<void>) {
   if (isMobile) await filtersButton(page).click();
@@ -109,6 +120,76 @@ test('the filters are still there after an artist or a concert', async ({ page, 
   await page.getByRole('link', { name: 'Back to concerts' }).click();
   await expect(page).toHaveURL('/?cc=tr');
   await shows(page, 'Concerts', 3);
+
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL('/?cc=tr');
+});
+
+test('a notification opens its concert over the list as it was', async ({ page, user }) => {
+  // Not one of those in Turkey.
+  const id = await concertId('Saint Voltage', 'Lyon');
+  const message = 'No longer listed: Saint Voltage - Tour, Lyon.';
+  await prisma.notification.create({ data: { userId: user.id, type: 'CONCERT_GONE', concertId: id, message, createdAt: Math.floor(Date.now() / 1000) } });
+  await page.goto('/calendar?cc=tr');
+  await page.getByRole('button', { name: 'Notifications, 1 unread' }).click();
+  await page.getByRole('button', { name: /^No longer listed: Saint Voltage/ }).click();
+  await expect(page).toHaveURL(`/?cc=tr&concert=${id}`);
+  await expect(panel(page).getByRole('heading', { name: 'Saint Voltage' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/?cc=tr');
+  await shows(page, 'Concerts', 3);
+
+  await page.goto('/notifications');
+  await page.getByText(message).click();
+  await expect(page).toHaveURL(`/?cc=tr&concert=${id}`);
+});
+
+test('signing out forgets the filters', async ({ page, user, isMobile }) => {
+  await page.goto('/?cc=tr');
+  await shows(page, 'Concerts', 3);
+  await page.getByRole('button', { name: isMobile ? 'More' : /^Account: / }).click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL('/login');
+  await page.getByLabel('Username').fill(user.username);
+  await page.getByLabel('Password').fill(user.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await shows(page, 'Concerts', 39);
+  await go(page, 'Artists');
+  await expect(page).toHaveURL('/artists');
+  await go(page, 'Map');
+  await expect(page).toHaveURL('/map');
+  await shows(page, 'Map', 39);
+});
+
+test('past concerts are shown on the calendar and on the list', async ({ page, isMobile }) => {
+  // The browser is four days ahead: the first concert, in three days, is over there.
+  await page.clock.setFixedTime(Date.now() + 4 * DAY * 1000);
+  await page.goto('/calendar');
+  const over = page.getByRole('heading', { name: 'Pale Harbour - Unplugged Evening' });
+  await shows(page, 'Calendar', 38);
+  await expect(over).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show Past (1)' }).click();
+  await expect(page).toHaveURL('/calendar?past=1');
+  await expect(over).toBeVisible();
+  await go(page, 'Concerts');
+  await inFilters(page, isMobile, async () => {
+    await expect(page.getByRole('button', { name: 'Past concerts', pressed: true })).toBeVisible();
+  });
+  await go(page, 'Calendar');
+  await page.getByRole('button', { name: 'Hide Past (1)' }).click();
+  await expect(page).toHaveURL('/calendar');
+  await expect(over).toHaveCount(0);
+});
+
+test('where the filters leave nothing, one tap takes them off', async ({ page }) => {
+  for (const [path, where] of [['/calendar', 'Calendar'], ['/map', 'Map']] as const) {
+    await page.goto(`${path}?q=nobody+is+called+this&cc=tr`);
+    await shows(page, where, 0);
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await expect(page).toHaveURL(path);
+    await shows(page, where, 39);
+  }
 });
 
 test("what only one page has a control for waits in the link, and the others' Reset leaves it", async ({ page, isMobile }) => {
@@ -123,7 +204,9 @@ test("what only one page has a control for waits in the link, and the others' Re
   await shows(page, 'Map', 39);
   await inFilters(page, isMobile, async () => {
     await page.getByRole('button', { name: 'Next Week' }).click();
-    await country(page, '').first().click();
+    // Nothing there this week, and still to be chosen.
+    await expect(country(page, 'Turkey')).toHaveText('Turkey0');
+    await country(page, 'Turkey').click();
   });
   if (isMobile) {
     await expect(filtersButton(page)).toHaveText('Filters(2)');
@@ -189,22 +272,8 @@ test('the period of the map is in its link', async ({ page, isMobile }) => {
 });
 
 test("a link's friends count only when they are the viewer's own", async ({ page, user, isMobile }) => {
-  const now = Math.floor(Date.now() / 1000);
-  const stamps = { createdAt: now, updatedAt: now };
-  const concerts = await prisma.concert.findMany({ where: { dateStart: { gt: now + 2 * DAY } }, orderBy: { id: 'asc' }, take: 2 });
-  const [friend, stranger] = await Promise.all(
-    ['friend', 'stranger'].map((who, i) =>
-      prisma.user.create({
-        data: {
-          username: `ui-${who}-${user.id}`,
-          hashedPassword: '-',
-          ...stamps,
-          concerts: { create: { concertId: concerts[i].id, status: 'GOING', interested: true, ...stamps } },
-        },
-      })
-    )
-  );
-  await prisma.friendship.create({ data: { userId: friend.id, friendId: user.id, status: 'ACCEPTED', ...stamps } });
+  const friend = await someone('friend', user, await concertId('Black Orchard', 'Praha'), true);
+  const stranger = await someone('stranger', user, await concertId('Black Orchard', 'Berlin'), false);
 
   const answer = page.waitForResponse((r) => r.url().includes('/api/map/concerts') && r.ok());
   await page.goto(`/map?friends=${friend.id},${stranger.id}&shared=1`);
@@ -217,6 +286,81 @@ test("a link's friends count only when they are the viewer's own", async ({ page
     await page.getByLabel(friend.username).uncheck();
   });
   await shows(page, 'Map', 39);
+});
+
+test('"Saved" with "shared" is what both saved', async ({ page, user, isMobile }) => {
+  // On the user's list, and only the friend marked it.
+  const friend = await someone('friend', user, await concertId('Black Orchard', 'Praha'), true);
+  await page.goto(`/map?friends=${friend.id}&shared=1`);
+  await shows(page, 'Map', 1);
+  const saved = () => inFilters(page, isMobile, () => page.getByRole('button', { name: 'Saved', exact: true }).click());
+  await saved();
+  await shows(page, 'Map', 0);
+  await saved();
+  expect((await page.request.patch(`/api/concerts/${await concertId('Black Orchard', 'Praha')}`, { data: { status: 'INTERESTED' } })).ok()).toBe(true);
+  await page.goto(`/map?friends=${friend.id}&shared=1&lens=saved`);
+  await shows(page, 'Map', 1);
+});
+
+test('friends are ticked one right after the other, and filters ask the server nothing', async ({ page, user, isMobile }) => {
+  const id = await concertId('Black Orchard', 'Praha');
+  const friends = [await someone('ann', user, id, true), await someone('ben', user, id, true)];
+  await page.goto('/map');
+  await shows(page, 'Map', 39);
+  if (isMobile) await filtersButton(page).click();
+  // Both before the page has drawn the first.
+  await page.evaluate((names) => {
+    for (const label of document.querySelectorAll('label')) if (names.includes(label.textContent!.trim())) label.querySelector('input')!.click();
+  }, friends.map((f) => f.username));
+  for (const friend of friends) await expect(page.getByLabel(friend.username)).toBeChecked();
+  if (isMobile) await page.keyboard.press('Escape');
+  await foundOnMap(page, /2 friends/);
+
+  // The later one first, as when they were ticked in that order.
+  await page.goto(`/map?friends=${friends[1].id},${friends[0].id}`);
+  await foundOnMap(page, /2 friends/);
+  await page.waitForLoadState('networkidle');
+  const asked: string[] = [];
+  page.on('request', (request) => request.url().includes('/api/map/concerts') && asked.push(request.url()));
+  await inFilters(page, isMobile, async () => {
+    await country(page, 'Turkey').click();
+    // On a computer the map's search is over its list.
+    await page.getByRole(isMobile ? 'combobox' : 'textbox', { name: 'Search' }).pressSequentially('glass');
+  });
+  await shows(page, 'Map', 1);
+  expect(asked).toEqual([]);
+});
+
+test('a marker lists all concerts of its place, also those a filter had hidden', async ({ page, isMobile }) => {
+  await page.goto('/map?cc=tr&lens=saved');
+  await shows(page, 'Map', 1);
+  await expect(page.locator('.custom-concert-marker')).toHaveCount(1);
+  await inFilters(page, isMobile, () => page.getByRole('button', { name: 'Saved', exact: true }).click());
+  await shows(page, 'Map', 3);
+  // All in one hall: the group opens into its three markers.
+  await page.locator('.custom-cluster-icon').click();
+  await expect(page.locator('.custom-concert-marker')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Glass Cathedral - European Tour' }).click();
+  await expect(page.getByText('3 concerts at selected location')).toBeAttached();
+});
+
+test('the timeline is dragged to whole days', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'It needs a mouse: a phone has the dates among the filters.');
+  await page.goto('/map');
+  await shows(page, 'Map', 39);
+  const end = page.locator('.cursor-ew-resize').last();
+  const box = (await end.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 500, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page).toHaveURL(/\/map\?period=\d{4}-\d\d-\d\d_\d{4}-\d\d-\d\d$/);
+  const [first, last] = new URL(page.url()).searchParams.get('period')!.split('_').map((day) => Date.parse(day) / 1000);
+  expect(first).toBe(Math.floor(Date.now() / 1000 / DAY) * DAY);
+  // Until the end of its last day, as with the dates.
+  const within = await prisma.concert.count({ where: { dateStart: { gte: first, lt: last + DAY } } });
+  expect(within).toBeLessThan(39);
+  await shows(page, 'Map', within);
 });
 
 test('the filters of the calendar and the map fit the screen and can be read', async ({ page, isMobile }) => {

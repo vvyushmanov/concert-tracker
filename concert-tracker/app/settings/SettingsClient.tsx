@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
 import HomeCitySection from './HomeCitySection';
+import { useFilterQuery } from '@/app/useFilterQuery';
+import { filterPageHref } from '@/lib/concertFilters';
 
 interface Setting {
   key: string;
@@ -23,6 +25,7 @@ type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
 export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; userId: string }) {
   const router = useRouter();
+  const filterQuery = useFilterQuery();
   const [settings, setSettings] = useState<Setting[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -218,7 +221,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
 
           <div className="mt-6 flex justify-end space-x-4">
             <button
-              onClick={() => router.push('/')}
+              onClick={() => router.push(filterPageHref('/', filterQuery))}
               className="px-6 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
             >
               Cancel

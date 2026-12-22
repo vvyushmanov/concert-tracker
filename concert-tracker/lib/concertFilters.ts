@@ -168,6 +168,9 @@ export function filterPageHref(href: string, query: string): string {
   return query && hasFilters(href) ? `${href}?${query}` : href;
 }
 
+/** A link to a concert in the list's panel, over the list with the filters it had. */
+export const concertHref = (id: number, query: string): string => `/?${query ? `${query}&` : ''}concert=${id}`;
+
 /** What the calendar applies of the filters; the rest is as if it weren't chosen. */
 export function forCalendar({ q, cc, wknd, past, lens }: ConcertFilters): ConcertFilters {
   return { ...DEFAULT_FILTERS, q, cc, wknd, past, lens: lens === 'new' ? null : lens };
@@ -341,13 +344,14 @@ export interface CountryOption {
  * Every country among the concerts, with how many would show if it were
  * chosen (the country filter itself left out). Most concerts first, then by name.
  * A chosen country is always there, also without a concert: how else to take it back?
- * `names` has its name then.
+ * So are those in `keep`. `names` has their names then.
  */
 export function countryOptions(
   concerts: FilterableConcert[],
   f: ConcertFilters,
   today: number,
-  names: Record<string, string> = {}
+  names: Record<string, string> = {},
+  keep: string[] = []
 ): CountryOption[] {
   const by = new Map<string, CountryOption>();
   for (const c of concerts) {
@@ -360,7 +364,7 @@ export function countryOptions(
     }
     if (matchesFilters(c, f, today, 'cc')) o.count += 1;
   }
-  for (const code of f.cc) {
+  for (const code of [...f.cc, ...keep]) {
     if (!by.has(code)) by.set(code, { code, name: names[code] ?? code.toUpperCase(), count: 0 });
   }
   return Array.from(by.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));

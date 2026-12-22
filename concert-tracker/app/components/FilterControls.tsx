@@ -99,7 +99,7 @@ export default function SharedFilters({ filters, onChange, countries, artistName
   const heading = 'mb-2 block text-sm font-semibold text-gray-900 dark:text-white';
   return (
     <>
-      <SearchBox q={filters.q} onSearch={(q) => onChange({ q })} artistNames={artistNames} className={searchInSheetOnly ? 'lg:hidden' : ''} />
+      <SearchBox q={filters.q} onSearch={(q) => onChange({ q })} artistNames={artistNames} className={searchInSheetOnly ? 'lg:hidden' : 'lg:[&_input]:text-sm'} />
 
       <div role="group" aria-label="Show">
         <span aria-hidden="true" className={heading}>Show</span>

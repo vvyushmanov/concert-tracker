@@ -15,6 +15,7 @@ import {
   clearedFilters,
   clearedOnCalendar,
   clearedOnMap,
+  concertHref,
   countryOptions,
   filterPageHref,
   filtersToParams,
@@ -144,6 +145,7 @@ console.log('\nConcerts, Calendar and Map');
   const query = filtersToParams(full).toString();
   eq(['/', '/calendar', '/map'].map((href) => filterPageHref(href, query)), [`/?${query}`, `/calendar?${query}`, `/map?${query}`], 'a link to one of the three has the filters');
   eq([filterPageHref('/artists', query), filterPageHref('/map', '')], ['/artists', '/map'], 'another page has none, and no filters leave no "?"');
+  eq([concertHref(7, ''), concertHref(7, 'cc=tr')], ['/?concert=7', '/?cc=tr&concert=7'], 'a concert opens over the list as it was');
 }
 
 console.log("\nthe map's period");
@@ -293,6 +295,7 @@ eq(
   [{ code: 'fr', name: 'France', count: 1 }, { code: 'rs', name: 'RS', count: 0 }, { code: 'tr', name: 'Turkey', count: 0 }],
   'a chosen country without a concert is there to take back, by its name where it is known'
 );
+eq(countryOptions([fr(1)], F({ cc: ['tr'] }), TODAY, { tr: 'Turkey', at: 'Austria' }, ['fr', 'at', 'tr']).map((o) => `${o.name} ${o.count}`), ['France 1', 'Austria 0', 'Turkey 0'], 'and so is one to keep, each once');
 
 // ── lensCounts ───────────────────────────────────────────────────────────────
 console.log('\nlensCounts');

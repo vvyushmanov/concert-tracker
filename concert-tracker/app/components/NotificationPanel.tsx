@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { CalendarCheck, TriangleAlert, UserCheck, UserPlus, X } from 'lucide-react';
 import { NotificationType } from '@prisma/client';
+import { useFilterQuery } from '@/app/useFilterQuery';
+import { concertHref } from '@/lib/concertFilters';
 
 interface Notification {
   id: number;
@@ -27,6 +29,7 @@ export default function NotificationPanel({ onClose, onUpdate }: NotificationPan
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const filterQuery = useFilterQuery();
 
   useEffect(() => {
     fetchNotifications();
@@ -96,7 +99,7 @@ export default function NotificationPanel({ onClose, onUpdate }: NotificationPan
       await markAsRead(notification.id);
     }
     onClose();
-    router.push(notification.concertId != null ? `/?concert=${notification.concertId}` : '/notifications');
+    router.push(notification.concertId != null ? concertHref(notification.concertId, filterQuery) : '/notifications');
   };
 
   const formatTime = (timestamp: number) => {
