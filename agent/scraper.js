@@ -198,6 +198,12 @@ function samePath(requested, landed) {
   catch { return false; }
 }
 
+/** The result for a page behind a check or a sign-in that wasn't passed in time. */
+function notPassed() {
+  const loadError = "the check or sign-in wasn't passed in time";
+  return { isChallenge: false, count: 0, events: [], loadFailed: true, loadError, error: `didn't load: ${loadError}` };
+}
+
 /**
  * Load a listing page and return its extraction. If we DON'T land on the page we
  * asked for — redirected to a Cloudflare challenge, a sign-in, or a register
@@ -210,7 +216,9 @@ function samePath(requested, landed) {
  * A page that didn't load (see loadFailure) is retried after each of
  * LOAD_RETRY_DELAYS_MS (hooks.loadRetryDelaysMs overrides, for tests); if it
  * still doesn't load, the result has `loadFailed: true` and an error — never
- * the "0 events" that would end the country as if it had no more pages.
+ * the "0 events" that would end the country as if it had no more pages. A check
+ * or a sign-in that nobody passed in time counts as such a page too: every next
+ * page would meet the same check.
  */
 async function getPage(win, url, hooks = {}) {
   if (isDead(win)) return { isChallenge: false, count: 0, events: [], error: 'scraper window closed' };
@@ -256,7 +264,7 @@ async function getPage(win, url, hooks = {}) {
         if (isDead(win)) break;
         r = await extract(win);
       }
-      return r;
+      return r.isChallenge || !samePath(url, currentUrl(win)) ? notPassed() : r;
     }
 
     attempts += 1;
@@ -268,12 +276,8 @@ async function getPage(win, url, hooks = {}) {
     // profile page when reading the log afterwards.
     if (hooks.onProgress) hooks.onProgress(`paused — ${reason} (at ${pathOf(currentUrl(win))})`);
     const how = await hooks.waitForContinue(reason);
-    if (how === 'timeout' || how === 'stop') {
-      return {
-        isChallenge: false, count: 0, events: [],
-        error: how === 'stop' ? 'stopped by user' : 'paused — timed out waiting for Continue',
-      };
-    }
+    if (how === 'timeout') return notPassed();
+    if (how === 'stop') return { isChallenge: false, count: 0, events: [], error: 'stopped by user' };
     // loop: re-load the requested listing now that the user has acted
   }
 }
@@ -296,19 +300,19 @@ function samePage(a, b) {
  * Crawl the configured countries/pages and return the combined concerts array.
  * @param {BrowserWindow} win
  * @param {{countries:string[], maxPages:number, pageDelayMs?:number,
- *          startPage?:number, priorTotals?:Object<string,number>}} cfg
- *   startPage / priorTotals continue an interrupted run (see crawlCheckpoint.js):
- *   the FIRST country starts at startPage, and priorTotals (finished countries
- *   plus the running total of the first one) are carried into the totals line.
+ *          startPages?:Object<string,number>, priorTotals?:Object<string,number>}} cfg
+ *   startPages / priorTotals continue an interrupted run (see crawlCheckpoint.js):
+ *   the page each country begins with (default 1), and the totals so far, finished
+ *   countries included, which are carried into the totals line.
  * @param {{onChallenge?:Function, onProgress?:(m:string)=>void, shouldAbort?:()=>boolean,
  *          onPage?:(events:object[], meta:{cc:string,page:number,total:number})=>Promise<void>|void,
  *          onCountryDone?:(cc:string, meta:{total:number, error:string|null})=>Promise<void>|void,
  *          onLoadFailure?:(f:{cc:string, page:number, reason:string})=>Promise<void>|void}} hooks
  *   onPage is awaited after each non-empty page — the agent uses it to push that
  *   page's batch to the backend before moving on (async delivery); `total` is the
- *   country's running total including this page. onCountryDone is awaited when a
- *   country is finished (last page, empty page, or an error that ends it) — NOT
- *   when the crawl is stopped part-way through it.
+ *   country's running total including this page. onCountryDone is awaited when the
+ *   crawl leaves a country: read to its end (last page, empty page), or ended by an
+ *   error on a page, in `error` — NOT when the crawl is stopped part-way through it.
  *   A page that still doesn't load after getPage's retries STOPS THE WHOLE CRAWL
  *   (onLoadFailure, then no onCountryDone): when the site or the network stays
  *   down for minutes, every next page would fail the same way, and ending each
@@ -320,18 +324,18 @@ async function crawl(win, cfg, hooks = {}) {
   const countries = cfg.countries || ['fr', 'ge', 'de', 'tr'];
   const maxPages = pageLimit(cfg.maxPages);
   const baseDelay = cfg.pageDelayMs || 2200;
-  const startPage = cfg.startPage || 1;
+  const startPages = cfg.startPages || {};
   const priorTotals = cfg.priorTotals || {};
   const all = [];
   const perCountry = { ...priorTotals };
   const aborted = () => !!(hooks.shouldAbort && hooks.shouldAbort());
 
   let loadFailed = null;
-  for (let i = 0; i < countries.length && !loadFailed; i++) {
-    const cc = countries[i];
+  for (const cc of countries) {
+    if (loadFailed) break;
     if (aborted()) { if (hooks.onProgress) hooks.onProgress('crawl stopped (by the user, or the agent is quitting)'); break; }
-    let page = i === 0 ? startPage : 1;
-    let total = i === 0 ? (priorTotals[cc] || 0) : 0;
+    let page = startPages[cc] || 1;
+    let total = priorTotals[cc] || 0;
     let error = null;
     let previous = [];
     let ended = false; // saw the end of the listing (an empty or repeated page)

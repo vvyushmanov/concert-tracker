@@ -15,7 +15,10 @@ const els = {
   awaitingReason: $('awaiting-reason'),
   continueBtn: $('continue-btn'),
   stNext: $('st-next'),
+  stFailing: $('st-failing'),
   stLast: $('st-last'),
+  stOutbox: $('st-outbox'),
+  stOutboxTile: $('st-outbox-tile'),
   stErr: $('st-err'),
   log: $('log'),
   run: $('run'),
@@ -59,6 +62,10 @@ function renderStatus(s) {
   els.pill.className = 'pill ' + (s.lastError ? 'error' : s.running ? 'running' : 'idle');
   els.pill.textContent = s.lastError && !s.running ? 'error' : s.running ? 'running…' : 'idle';
   els.stNext.textContent = s.running ? 'running now' : fmtTime(s.nextRunAt);
+  const { failures = 0, lastFailure = null } = s.schedule || {};
+  els.stFailing.textContent = failures
+    ? `${failures === 1 ? 'the last scheduled run' : `the last ${failures} scheduled runs`} failed: ${lastFailure.message} (${fmtTime(lastFailure.at)})`
+    : '';
 
   // Run ⇄ Stop: while a crawl runs, the primary button stops it instead.
   isRunning = !!s.running;
@@ -71,11 +78,16 @@ function renderStatus(s) {
   if (s.lastResult && typeof s.lastResult.received === 'number') {
     const r = s.lastResult;
     const batches = r.batches != null ? r.batches : '?';
-    const tail = `${batches} batch${batches === 1 ? '' : 'es'}${r.pushErrors ? ` · ${r.pushErrors} failed` : ''}`;
+    const tail = `${batches} batch${batches === 1 ? '' : 'es'}`;
     els.stLast.innerHTML = `${r.received} queued<br><span class="k">${tail}</span>`;
   } else {
     els.stLast.textContent = '—';
   }
+  // Scraped pages the backend hasn't taken yet; they are sent before anything newer.
+  const { pages = 0, since = null } = s.outbox || {};
+  els.stOutboxTile.classList.toggle('waiting', pages > 0);
+  if (pages) els.stOutbox.innerHTML = `${pages} waiting<br><span class="k">since ${fmtTime(since)}</span>`;
+  else els.stOutbox.textContent = 'empty';
   els.stErr.textContent = s.lastError || 'none';
   els.stErr.style.color = s.lastError ? 'var(--err)' : 'var(--muted)';
 }

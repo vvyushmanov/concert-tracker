@@ -5,25 +5,29 @@
  * Why a file, written after every page: a rollout, a pod crash, an OOM kill or
  * a node reboot all end the process, and only some of them run the quit path
  * (a SIGKILL or an OOM kill runs nothing). So the checkpoint can't be written
- * "on the way out": it is rewritten every time the crawl moves forward, i.e.
- * after each page the backend accepted and when a country is finished. It lives
+ * "on the way out": it is rewritten every time the crawl moves forward. It lives
  * in userData (the /data PersistentVolume in the pod), next to the profile.
  *
- * Lifecycle (driven by main.js):
- *   fresh crawl start  → create() + write()   (overwrites any older checkpoint)
- *   page accepted      → pageAccepted() + write()
- *   country finished   → countryDone() + write()
- *   crawl finished     → clear()             (normal end, or "Stop this crawl")
- *   page never loaded  → keep it; retry after retryDelayMs() (main.js)
+ * It never moves past a page the backend hasn't acknowledged (#66): the crawl
+ * runs ahead of it while such pages wait in the outbox (createTracker).
+ *
+ * Lifecycle (driven by crawlRun.js):
+ *   fresh crawl start  → create()            (overwrites any older checkpoint)
+ *   page acknowledged  → pageAccepted()
+ *   country finished   → countryDone(), once all its pages are acknowledged
+ *   crawl finished     → clear()             (every country read to its end, or
+ *                                            "Stop this crawl")
+ *   country not read to its end (an error, a page that never loaded)
+ *                      → keep it; retry after retryDelayMs()
  *   agent start        → read() → planResume() → resume, or clear() and say why
  *
- * Everything except read()/write()/clear() is a pure function over plain
- * objects (no Electron, no clock: `now` is passed in), unit-tested in
- * test/agent-units.test.js. Checkpoint objects are never mutated: each step
+ * Everything except read()/write()/clear() is free of I/O (no Electron, no
+ * clock: `now` is passed in), unit-tested in test/. Checkpoint objects are never mutated: each step
  * returns a new one.
  */
 const fs = require('fs');
 const path = require('path');
+const { atomicWrite } = require('./atomicWrite');
 
 const FILE_NAME = 'crawl-checkpoint.json';
 const VERSION = 1;
@@ -41,20 +45,20 @@ const VERSION = 1;
 //    is near (or has already been missed), and it re-reads every page anyway.
 const MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
-// Resumes in a row that made no progress (no page accepted, no country
-// finished). If a page crashes the agent every time (OOM on it, a renderer
+// Resumes in a row that made no progress: none read a page, or finished a
+// country, that the crawl hadn't before (`reached`). If a page crashes the agent every time (OOM on it, a renderer
 // crash that kills the process), resuming at that page would crash-loop the
 // pod forever. After this many, the checkpoint is dropped.
 const MAX_RESUMES_WITHOUT_PROGRESS = 3;
 
-// A page that still didn't load after the scraper's own retries stops the
-// crawl, and the agent tries again from that page after 10, 20, then 40 min:
-// that rides out a site or network outage of over an hour. The same counter
-// as the crash-loop guard counts these tries (each is a resume that got no
-// further), so after the 3rd the checkpoint is dropped.
+// A crawl that ended before every country was read to its end (a page that
+// never loaded, an error on a page) is tried again from there after 10, 20,
+// then 40 min: that rides out a site or network outage of over an hour. The same
+// counter as the crash-loop guard counts these tries (each is a resume that got
+// no further), so after the 3rd the checkpoint is dropped.
 const LOAD_RETRY_BASE_MS = 10 * 60 * 1000;
 
-/** Delay before retrying `cp` after a load failure, or null = give up. (pure) */
+/** Delay before going on with an unfinished `cp`, or null = give up. (pure) */
 function retryDelayMs(cp, maxResumes = MAX_RESUMES_WITHOUT_PROGRESS) {
   const n = cp && Number.isInteger(cp.resumesWithoutProgress) ? cp.resumesWithoutProgress : 0;
   if (n >= maxResumes) return null;
@@ -81,43 +85,101 @@ function create({ runId, countries, maxPages, now }) {
     progressAt: now, // last time the crawl moved forward (the staleness clock)
     cc: countries[0] || null, // country to continue with; null = nothing left
     nextPage: 1,              // page of `cc` to continue with
-    done: [],                 // countries finished in this run
-    totals: {},               // concerts scraped per country (finished + current)
-    counters: { queued: 0, batches: 0, pushErrors: 0 },
+    pages: {},                // the same for every country begun; absent before #66
+    done: [],                 // countries read to their end in this run
+    totals: {},               // concerts scraped per country
+    counters: { queued: 0, batches: 0 }, // concerts and pages
     resumesWithoutProgress: 0,
+    reached: { pages: {}, done: [] }, // the furthest this run ever read, delivered or not
   };
 }
 
-/** The backend accepted page `page` of `cc`; `total` = the country's running total. */
-function pageAccepted(cp, { cc, page, total, counters, now }) {
+/** The page of `cc` to continue with. */
+function nextPageOf(cp, cc) {
+  return cc === cp.cc ? cp.nextPage : (cp.pages && cp.pages[cc]) || 1;
+}
+
+/** Page `page` of `cc`, with `count` concerts, is done; `total` = the country's running total. */
+function pageAccepted(cp, { cc, page, total, count, now }) {
   return {
     ...cp,
     cc,
     nextPage: page + 1,
+    pages: { ...cp.pages, [cc]: page + 1 },
     totals: { ...cp.totals, [cc]: total },
-    counters: { ...cp.counters, ...(counters || {}) },
+    counters: { queued: cp.counters.queued + count, batches: cp.counters.batches + 1 },
     updatedAt: now,
     progressAt: now,
-    resumesWithoutProgress: 0,
   };
 }
 
-/** Country `cc` is finished (last page, empty page, or an error that ends it). */
-function countryDone(cp, { cc, total, error, now }) {
+/**
+ * Country `cc` was read to its end (or to the page limit). A country that ended
+ * on an error is not done: it keeps its page, and the run isn't over (`cc` is not
+ * null) until a later try has read the rest of it.
+ */
+function countryDone(cp, { cc, total, now }) {
   const done = cp.done.includes(cc) ? cp.done : [...cp.done, cc];
   const next = cp.countries.find((c) => !done.includes(c)) || null;
   return {
     ...cp,
     done,
     totals: { ...cp.totals, [cc]: total },
-    // Countries that ended on an error, so a resumed run is not reported complete.
-    // Absent in checkpoints written before this field: read as 0.
-    counters: { ...cp.counters, countryErrors: (cp.counters.countryErrors || 0) + (error ? 1 : 0) },
     cc: next,
-    nextPage: 1,
+    nextPage: (cp.pages && cp.pages[next]) || 1,
     updatedAt: now,
     progressAt: now,
-    resumesWithoutProgress: 0,
+  };
+}
+
+/** `reached`, moved on to where `cp` is. The same object if `cp` is nowhere beyond it. */
+function further(reached, cp) {
+  const pages = Object.entries(cp.pages || {}).filter(([c, p]) => p > (reached.pages[c] || 1));
+  const done = cp.done.filter((c) => !reached.done.includes(c));
+  if (!pages.length && !done.length) return reached;
+  return { pages: { ...reached.pages, ...Object.fromEntries(pages) }, done: [...reached.done, ...done] };
+}
+
+/**
+ * Follow a crawl whose pages may still be waiting in the outbox. `crawled` is how
+ * far the crawl got; what `save` gets is how far every page before that point has
+ * been acknowledged. A step (a page, a finished country) reaches the saved
+ * checkpoint only after all the pages taken before it.
+ *
+ * So a resumed crawl may do over what came after an undelivered page. That is no
+ * progress: the count of resumes without any starts over only when the crawl gets
+ * beyond `reached`. Both are saved as the crawl has them, because a crawl that reads
+ * on while the backend is down is getting further.
+ * @param {object} start  the checkpoint to begin with
+ * @param {(cp:object)=>void} save
+ */
+function createTracker(start, save) {
+  let crawled = start;
+  let delivered = start;
+  let reached = further(start.reached || { pages: {}, done: [] }, start);
+  const waiting = []; // steps between the two, oldest first: {step, page|null}
+  const settle = () => {
+    while (waiting.length && !waiting[0].page) delivered = waiting.shift().step(delivered);
+    save({ ...delivered, reached, resumesWithoutProgress: crawled.resumesWithoutProgress });
+  };
+  settle();
+  return {
+    get crawled() { return crawled; },
+    /** The pages taken and not acknowledged, wherever they are now. */
+    get undelivered() { return waiting.map((w) => w.page).filter(Boolean); },
+    /** step: (cp) => cp. page: the one it stands for, {batchId, …}; none = nothing to wait for. */
+    take(step, page = null) {
+      crawled = step(crawled);
+      const now = further(reached, crawled);
+      if (now !== reached) crawled = { ...crawled, resumesWithoutProgress: 0 };
+      reached = now;
+      waiting.push({ step, page });
+      settle();
+    },
+    acknowledged(batchId) {
+      for (const w of waiting) if (w.page && w.page.batchId === batchId) w.page = null;
+      settle();
+    },
   };
 }
 
@@ -133,12 +195,15 @@ function invalidReason(cp) {
   }
   if (cp.cc !== null && (typeof cp.cc !== 'string' || !cp.countries.includes(cp.cc))) return 'bad current country';
   if (!isPosInt(cp.nextPage)) return 'bad nextPage';
+  if (cp.pages !== undefined && (!cp.pages || typeof cp.pages !== 'object' || !Object.values(cp.pages).every(isPosInt))) return 'bad pages';
   if (!isStrArr(cp.done)) return 'bad done list';
   if (!cp.totals || typeof cp.totals !== 'object' || Array.isArray(cp.totals)) return 'bad totals';
   if (!Object.values(cp.totals).every(isNonNegInt)) return 'bad totals';
   const c = cp.counters;
-  if (!c || !isNonNegInt(c.queued) || !isNonNegInt(c.batches) || !isNonNegInt(c.pushErrors)) return 'bad counters';
+  if (!c || !isNonNegInt(c.queued) || !isNonNegInt(c.batches)) return 'bad counters';
   if (!isNonNegInt(cp.resumesWithoutProgress)) return 'bad resume count';
+  const r = cp.reached; // absent before #66
+  if (r !== undefined && !(r && r.pages && typeof r.pages === 'object' && Object.values(r.pages).every(isPosInt) && isStrArr(r.done))) return 'bad reached';
   return null;
 }
 
@@ -154,9 +219,10 @@ function fmtAge(ms) {
  * under the current settings, without redoing what it already did:
  *  • countries: the ones still ticked that this run hasn't finished. The
  *    country it stopped in goes first (if still ticked), then the rest in the
- *    order Settings lists them, newly ticked ones included. An unticked country
- *    is not crawled, even if this run had it planned.
- *  • maxPages: the current value. Lowered below the page the run stopped at →
+ *    order Settings lists them, newly ticked ones included, each from the page
+ *    it had reached. An unticked country is not crawled, even if this run had it
+ *    planned.
+ *  • maxPages: the current value. Lowered below the page a country stopped at →
  *    that country counts as finished. Raised → the run goes deeper.
  * The reason: Settings are what the user wants now; the checkpoint only says
  * what's already been fetched. Nothing left under the new settings → discard.
@@ -165,9 +231,8 @@ function fmtAge(ms) {
  * @param {{countries:string[], maxPages:number}} current  the live config
  * @param {number} now
  * @returns {{resume: object|null, reason: string, changes: string[]}}
- *   resume (when non-null) = { runId, from:{cc,page}, countries, maxPages,
- *   startPage, priorTotals, counters, checkpoint } — `checkpoint` is the updated
- *   object to write before crawling (it counts this resume).
+ *   resume (when non-null) = { countries, checkpoint }: what is left to crawl, and
+ *   the updated checkpoint to begin with (it counts this resume).
  */
 function planResume(cp, current, now, opts = {}) {
   const maxAgeMs = opts.maxAgeMs || MAX_AGE_MS;
@@ -198,51 +263,42 @@ function planResume(cp, current, now, opts = {}) {
   if (added.length) changes.push(`newly ticked, added: ${added.join(',')}`);
   if (curMax !== cp.maxPages) changes.push(`maxPages ${cp.maxPages} → ${curMax}`);
 
-  // The country the run stopped in: continue it, count it as finished (it
-  // already has maxPages pages), or skip it (no longer ticked).
-  let startCc = null;
-  let doneNow = cp.done;
-  if (curCountries.includes(cp.cc)) {
-    if (cp.nextPage <= curMax) startCc = cp.cc;
-    else {
-      doneNow = [...cp.done, cp.cc];
-      changes.push(`${cp.cc} already has ${cp.nextPage - 1} page(s), maxPages is ${curMax}: counted as finished`);
-    }
+  // A country that already has maxPages pages counts as finished.
+  const doneNow = [...cp.done];
+  for (const c of curCountries) {
+    const page = nextPageOf(cp, c);
+    if (doneNow.includes(c) || page <= curMax) continue;
+    doneNow.push(c);
+    changes.push(`${c} already has ${page - 1} page(s), maxPages is ${curMax}: counted as finished`);
   }
-  const rest = curCountries.filter((c) => c !== startCc && !doneNow.includes(c));
-  const countries = startCc ? [startCc, ...rest] : rest;
-  const startPage = startCc ? cp.nextPage : 1;
-  if (countries.length === 0) {
+  const left = curCountries.filter((c) => !doneNow.includes(c));
+  if (left.length === 0) {
     return none(`crawl ${cp.runId} has nothing left to do under the current settings`, changes);
   }
+  const countries = left.includes(cp.cc) ? [cp.cc, ...left.filter((c) => c !== cp.cc)] : left;
 
-  // Totals carried into the resumed crawl: finished countries, plus the
-  // running total of the one it continues in.
-  const priorTotals = {};
-  for (const c of doneNow) if (cp.totals[c] != null) priorTotals[c] = cp.totals[c];
-  if (startCc && cp.totals[startCc] != null) priorTotals[startCc] = cp.totals[startCc];
-
-  const checkpoint = {
-    ...cp,
-    countries: [...doneNow, ...countries],
-    maxPages: curMax,
-    done: doneNow,
-    cc: countries[0],
-    nextPage: startPage,
-    totals: priorTotals,
-    updatedAt: now,
-    resumesWithoutProgress: cp.resumesWithoutProgress + 1,
-  };
+  // Carried into the resumed crawl: the page each country had reached, and its total.
+  const pages = {};
+  const totals = {};
+  for (const c of [...doneNow, ...countries]) {
+    if (nextPageOf(cp, c) > 1) pages[c] = nextPageOf(cp, c);
+    if (cp.totals[c] != null) totals[c] = cp.totals[c];
+  }
   return {
     resume: {
-      runId: cp.runId,
-      from: { cc: countries[0], page: startPage },
       countries,
-      maxPages: curMax,
-      startPage,
-      priorTotals,
-      counters: { ...cp.counters },
-      checkpoint,
+      checkpoint: {
+        ...cp,
+        countries: [...doneNow, ...countries],
+        maxPages: curMax,
+        done: doneNow,
+        cc: countries[0],
+        nextPage: nextPageOf(cp, countries[0]),
+        pages,
+        totals,
+        updatedAt: now,
+        resumesWithoutProgress: cp.resumesWithoutProgress + 1,
+      },
     },
     reason: 'ok',
     changes,
@@ -259,15 +315,7 @@ function read(dir) {
   try { return { cp: JSON.parse(text), reason: 'ok' }; } catch { return { cp: null, reason: 'unreadable' }; }
 }
 
-// Atomic: write a temp file, then rename it over the old one. rename() within
-// one filesystem is atomic, so a kill mid-write leaves either the old or the
-// new checkpoint, never half a file.
-function write(dir, cp) {
-  const file = fileIn(dir);
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(cp));
-  fs.renameSync(tmp, file);
-}
+function write(dir, cp) { atomicWrite(fileIn(dir), JSON.stringify(cp)); }
 
 function clear(dir) {
   try { fs.rmSync(fileIn(dir), { force: true }); } catch { /* already gone */ }
@@ -275,5 +323,5 @@ function clear(dir) {
 
 module.exports = {
   FILE_NAME, VERSION, MAX_AGE_MS, MAX_RESUMES_WITHOUT_PROGRESS, LOAD_RETRY_BASE_MS,
-  create, retryDelayMs, pageAccepted, countryDone, invalidReason, planResume, read, write, clear,
+  create, retryDelayMs, nextPageOf, pageAccepted, countryDone, createTracker, invalidReason, planResume, read, write, clear,
 };

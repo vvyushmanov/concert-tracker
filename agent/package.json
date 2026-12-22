@@ -6,7 +6,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/agent-units.test.js"
+    "test": "node test/agent-units.test.js && node test/crawl-run.test.js"
   },
   "devDependencies": {
     "electron": "^33.2.0"
