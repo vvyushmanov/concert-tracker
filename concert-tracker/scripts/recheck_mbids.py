@@ -179,11 +179,12 @@ def judge(name: str, mbid: str, stored: Optional[Dict], candidates: List[Dict]) 
     match, why = pick_match(name, candidates, MusicBrainzService.MIN_SCORE)
     row = {'new_mbid': None, 'stored_artist': describe(stored), 'new_artist': describe(match), 'detail': why}
     ours = stored is not None and is_spelled_like(stored, name)
+    if ours and stored['id'] != mbid:
+        # MusicBrainz says itself where the MBID went: no search needed.
+        return {**row, 'verdict': MERGED, 'new_mbid': stored['id'], 'new_artist': describe(stored)}
     if match is not None:
         if stored is not None and match['id'] == stored['id']:
-            if stored['id'] == mbid:
-                return {**row, 'verdict': CONFIRMED}
-            return {**row, 'verdict': MERGED, 'new_mbid': stored['id']}
+            return {**row, 'verdict': CONFIRMED}
         row['detail'] = f"score {match['score']}"
         if ours:
             # Both artists are called that: the search score says which is better

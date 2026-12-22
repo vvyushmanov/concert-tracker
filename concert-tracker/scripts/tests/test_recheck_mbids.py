@@ -84,7 +84,9 @@ STORED = {uuid(1): mb_artist(1, 'Same'), uuid(2): mb_artist(2, 'Lastfm'),
           uuid(12): dict(mb_artist(12, ''), name=f'The {PREFIX}Strivers and Son!')}
 SEARCH = {'Same': [mb_artist(1, 'Same')], 'Lastfm': [mb_artist(2, 'Lastfm')],
           'Wrong': [mb_artist(3, 'Wrong Tribute'), mb_artist(30, 'Wrong', 98, type='Group')],
-          'Moved': [mb_artist(40, 'Moved')], 'Gone': [mb_artist(50, 'Gone')],
+          # The merge target has the name as an alias only, an unrelated artist has it.
+          'Moved': [mb_artist(40, 'Moved On', aliases=[{'name': PREFIX + 'Moved'}]), mb_artist(41, 'Moved', 95)],
+          'Gone': [mb_artist(50, 'Gone')],
           'Twin': [mb_artist(60, 'Twin'), mb_artist(6, 'Twin', 95)],
           'Many': [mb_artist(70, 'Many'), mb_artist(71, 'Many')], 'Nobody': [mb_artist(8, 'Someone')],
           'Nick': [mb_artist(100, 'Nicholas', aliases=[{'name': PREFIX + 'Nick'}])],
@@ -133,7 +135,8 @@ def search(params):
 def run(path, *flags, answer=search):
     with FakeHTTP() as http:
         http.on('musicbrainz.org', answer)
-        http.on(f'musicbrainz.org/ws/2/artist/{uuid(4)}', reply(200, {'id': uuid(40), 'name': PREFIX + 'Moved'}))
+        http.on(f'musicbrainz.org/ws/2/artist/{uuid(4)}', reply(200, {
+            'id': uuid(40), 'name': PREFIX + 'Moved On', 'aliases': [{'name': PREFIX + 'Moved'}]}))
         http.on(f'musicbrainz.org/ws/2/artist/{uuid(5)}', reply(404, {'error': 'Not Found'}))
         # Only this test's artists: the database may hold others (CI runs the tests in one).
         with mock.patch.object(recheck_mbids, 'UNCHECKED',
