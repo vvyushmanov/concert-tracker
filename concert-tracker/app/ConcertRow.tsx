@@ -13,13 +13,14 @@ import {
   rowArtists,
   type RowConcert,
 } from '@/lib/concertRow';
-import type { ConcertStatus } from '@/lib/concertStatus';
+import { onlyMarked, type ConcertStatus } from '@/lib/concertStatus';
 import type { News } from '@/lib/news';
 import type { FlightBrief } from '@/lib/flights/view';
 import { formatFlight, formatKm } from '@/lib/distance';
 import { distanceColor, FlightTime, looksNear, TicketPrice } from './components/DistanceFromHome';
 import { StatusButtons } from './components/ConcertStatus';
 import { DelistedBadge } from './components/Delisted';
+import { OnlyMarkedBadge } from './components/OnlyMarked';
 import styles from './ConcertRow.module.css';
 
 export interface ConcertRowData extends RowConcert {
@@ -93,6 +94,7 @@ export default function ConcertRow({
   const shortDate = format(start, 'd MMM');
   // Over: there is no trip left to warn about.
   const delistedId = concert.delistedAt != null && !past ? `delisted-${concert.id}` : undefined;
+  const onlyMarkedId = onlyMarked(concert) && !past ? `only-marked-${concert.id}` : undefined;
   const km = showDistance ? concert.distanceKm : null;
   const near = markNear && looksNear(concert);
   const length = km === null ? <span>distance unknown</span> : <span className={distanceColor(near)}>{formatKm(km)}</span>;
@@ -151,17 +153,18 @@ export default function ConcertRow({
           <button
             type="button"
             data-concert-open={concert.id}
-            aria-describedby={delistedId}
+            aria-describedby={[delistedId, onlyMarkedId].filter(Boolean).join(' ') || undefined}
             onClick={(e) => onOpen(concert.id, e.currentTarget)}
             className={`${styles.open} block w-full truncate text-left`}
           >
             {who}
           </button>
         </Title>
-        {delistedId && (
+        {(delistedId || onlyMarkedId) && (
           // A line of its own: beside the event it would leave a phone no room for the name.
-          <p className="flex my-0.5">
-            <DelistedBadge id={delistedId} />
+          <p className="flex flex-wrap gap-1 my-0.5">
+            {delistedId && <DelistedBadge id={delistedId} />}
+            {onlyMarkedId && <OnlyMarkedBadge id={onlyMarkedId} />}
           </p>
         )}
         {what ? (

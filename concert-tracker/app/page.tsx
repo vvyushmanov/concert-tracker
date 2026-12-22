@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
-import { getCountryNames } from '@/lib/countryNames';
+import { getCountryNames } from '@/lib/storedCountryNames';
 import { shortPlace } from '@/lib/distance';
 import { getNews } from '@/lib/news';
 import { flightsFor } from '@/lib/flights/read';
@@ -82,7 +82,7 @@ export default async function Home() {
           {upcoming.length > 0 && <ViewSwitch />}
         </div>
 
-        {followedArtistIds.length === 0 ? (
+        {followedArtistIds.length === 0 && relevant.length === 0 ? (
           <>
             <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">
               <h2 className="text-2xl font-semibold mb-4">No matching concerts yet</h2>

@@ -14,7 +14,8 @@ folded into a single metro area by great-circle distance, so a venue one town
 over still reads as nearby. A timeline slider sets the date window, which
 defaults to the next 90 days.
 
-Self-hosted: one `docker compose up`, no account anywhere except your own.
+Self-hosted, with no account anywhere except your own: k3s and Flux in
+production, or one `docker compose up`.
 
 ## Run it
 
@@ -39,9 +40,10 @@ docker compose -f docker-compose.dev.yml logs web | grep -A3 'created one'
 The variable is only read at that moment. Changing it later does nothing: an
 existing admin is never touched, and passwords are reset on the Users page.
 
-### Production
+### On one machine, without a cluster
 
-For production, on the machine that will run it:
+The deployed app runs on Kubernetes (next section). The same image also runs
+from `docker-compose.yml`, on the machine that will serve it:
 
 ```bash
 cp .env.example .env      # fill in AUTH_SECRET and INGEST_TOKEN as well
@@ -51,7 +53,7 @@ cp .env.example .env      # fill in AUTH_SECRET and INGEST_TOKEN as well
 To try the production image locally next to the dev stack (its own database,
 port 3001): `WEB_PORT=3001 docker compose up -d --build`.
 
-The production stack is sized for a small always-on box. Measured with real
+It is sized for a small always-on box. Measured with real
 data, the web container peaks around 180 MB (plus ~55 MB while a Python ingest
 runs) and MariaDB sits near 110 MB; the images are about 360 MB (web) and
 460 MB (MariaDB). Each container also has a hard `mem_limit`.
@@ -77,6 +79,41 @@ fleet repo:
   `release.yml` adds the tag `v1.2.0` to the image CI already built and tested
   for that commit, after checking its signed provenance. Nothing is rebuilt, so
   production runs exactly what staging ran. Flux picks the highest `vX.Y.Z`.
+
+  **Release when no crawl is running, nor a job after it** (artists' images,
+  coordinates, the data report, which comes 15 minutes after the crawl's last
+  batch). A migration changes tables, and a table can't be changed while a
+  transaction that has read it is open. Each of these jobs logs its end in the
+  web pod: `job=metadata`, `job=coord-backfill`, `job=data-sanity`.
+
+### When a table is in use during a migration
+
+An `ALTER TABLE` waits for such a transaction, and everybody who reads the
+table next waits behind it: the app stands still. Two things keep that short.
+
+- `prisma/migrate.ts`, which the image runs before the server starts, first
+  checks that every table is free. If one isn't for a minute, it says which and
+  exits with 1. Nothing was changed; the container is started again and tries
+  again, and the previous pod serves meanwhile.
+- Every migration starts with `SET SESSION lock_wait_timeout = 60;`
+  (`tests/migrations.test.ts` checks it), for a transaction that starts right
+  after that check, or where `prisma migrate deploy` is run directly.
+
+In the second case the migration has failed halfway: MariaDB can't undo an
+`ALTER TABLE`. Prisma prints `Lock wait timeout exceeded` with the number of the
+statement that failed, and every later start stops with `P3009`. To recover:
+
+1. Find the statement in the migration's `migration.sql`; the `SET` is number 1.
+   Undo by hand the ones before it (drop the added column, and so on). Often
+   there are none.
+2. Mark it as rolled back, in the web container that still runs (it needn't know
+   the migration):
+
+   ```bash
+   node /opt/prisma/node_modules/prisma/build/index.js migrate resolve --rolled-back <migration>
+   ```
+
+3. The next start of the new container applies it from the beginning.
 
 ## Database
 
@@ -104,11 +141,11 @@ data over, dump it once with a throwaway `mysql:8.0` container started on
 | Layer | Built with |
 |---|---|
 | Web | Next.js 15 (App Router), TypeScript, Tailwind, NextAuth v5 |
-| Data | Prisma and MariaDB 11.8: 16 models, 15 migrations |
+| Data | Prisma and MariaDB 11.8 |
 | Map | Leaflet with marker clustering |
-| Ingest | Python 3.12 against concerts-metal, MusicBrainz, fanart.tv, Cover Art Archive, optionally Last.fm |
-| Agent | Electron desktop scraper, 12 modules, pushing to `POST /api/ingest` |
-| API | 31 route handlers under `app/api` |
+| Ingest | A queue in the database; Python 3.12 stores the pages and asks MusicBrainz, fanart.tv, the Cover Art Archive, Nominatim and optionally Last.fm |
+| Agent | Electron desktop scraper, pushing to `POST /api/ingest` |
+| API | Next.js route handlers under `app/api` |
 
 ## The parts worth reading
 
@@ -126,26 +163,28 @@ and Python 3.12 without pip, which is about 80 MB lighter than the official Node
 image. It drops to a non-root `nextjs` user and carries the Python ingest scripts
 alongside the standalone Next.js build.
 
-`.env.example` is the configuration contract: nothing in the app reads a value
-that is not listed there.
+`.env.example` lists what a deployment sets. API keys can also be entered in the
+app; `docs/CONFIGURATION_HIERARCHY.md` says which setting is global and which is
+a user's own.
 
-`agent/` exists because the server-side scraper stopped working. concerts-metal
-put Cloudflare Turnstile in front of its listings, and no amount of header
-juggling gets past that. So the scraper moved to the desktop: an Electron app
+`agent/` is the only scraper. The server-side one it replaced is gone:
+concerts-metal put Cloudflare Turnstile in front of its listings, and no amount
+of header juggling gets past that. The agent is an Electron app
 that drives a real Chromium window against a persistent profile, which keeps the
 clearance cookie between runs, so a challenge is solved once rather than every
 crawl. It reads listings out of the rendered DOM as microdata and pushes them to
-`POST /api/ingest` over bearer-authenticated HTTPS. `agent/README.md` documents
-the two ways to break it, both of which throw the profile away.
+`POST /api/ingest` over bearer-authenticated HTTPS; the admin's Deliveries page
+shows what arrived. `agent/README.md` documents the two ways to break it, both of
+which throw the profile away.
 
 ## Status
 
 A personal project running on my own hardware, with no public instance. Every
-pull request runs lint, typecheck and the test suites against MariaDB in GitHub
-Actions (`.github/workflows/ci.yml`); a merge to `main` publishes an image that
-Flux rolls out to the cluster. 26 Python test modules and 6 TypeScript suites
-cover the parsers, the services, the ingest route, the multi-user paths and the
-agent.
+pull request runs the typecheck, the Python and TypeScript test suites against
+MariaDB, and the app in a real browser (Playwright) in GitHub Actions
+(`.github/workflows/ci.yml`); a merge to `main` publishes an image that Flux
+rolls out to the cluster.
 
 The roadmap lives in [GitHub Issues](https://github.com/vvyushmanov/concert-tracker/issues):
-Telegram notifications, Spotify, pagination, a UI redesign and the rest.
+Telegram notifications, [Spotify](https://github.com/vvyushmanov/concert-tracker/issues/16),
+pagination, a UI redesign and the rest.

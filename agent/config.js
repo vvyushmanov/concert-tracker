@@ -25,6 +25,9 @@ const DEFAULTS = {
   // bleed these default codes into a user who'd deliberately narrowed the list.
   countries: ['fr', 'ge', 'de', 'tr'],
   countryRoster: [],
+  // Crawl what users have active in the web app; `countries` is then only the
+  // fallback (crawlCountries.js). Off = always `countries`.
+  followUserCountries: true,
   maxPages: 3,
   runsPerDay: 2,            // 1 = once daily, 2 = twice daily
   anchorHour: 9,            // first daily slot (local hour)
@@ -64,6 +67,7 @@ function envOverrides() {
   } else if (process.env.CM_COUNTRY) {
     env.countries = [process.env.CM_COUNTRY.trim()];
   }
+  if (env.countries) env.followUserCountries = false; // asked for by name: exactly these
   if (process.env.CM_MAX_PAGES) env.maxPages = parseInt(process.env.CM_MAX_PAGES, 10);
   if (process.env.CM_RUNS_PER_DAY) env.runsPerDay = parseInt(process.env.CM_RUNS_PER_DAY, 10);
   if (process.env.CM_LOGIN_EMAIL) env.loginEmail = process.env.CM_LOGIN_EMAIL;
@@ -78,7 +82,7 @@ function envOverrides() {
 // Keys the dashboard may persist. Anything else in an IPC payload is ignored,
 // so a buggy/hostile renderer can't write arbitrary keys into the config file.
 const PERSISTABLE_KEYS = [
-  'ingestUrl', 'ingestToken', 'countries', 'countryRoster', 'maxPages',
+  'ingestUrl', 'ingestToken', 'countries', 'countryRoster', 'followUserCountries', 'maxPages',
   'runsPerDay', 'anchorHour', 'jitterMinutes', 'pageDelayMs', 'autoStartOnLaunch',
   'loginEmail', 'loginPassword', 'loginMode', 'loginSuccessMarker',
 ];

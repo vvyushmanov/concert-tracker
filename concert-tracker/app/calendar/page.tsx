@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
-import { getCountryNames } from '@/lib/countryNames';
+import { getCountryNames } from '@/lib/storedCountryNames';
 import { nearHomeText } from '@/lib/distance';
 import CalendarView from './CalendarView';
 

@@ -8,13 +8,14 @@ import { ArrowLeft, ExternalLink, Lock, Ticket, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, isSingleDay, isUpcoming, serverToday } from '@/lib/concertDates';
 import { useViewerToday } from '@/lib/useViewerToday';
-import type { ConcertStatus } from '@/lib/concertStatus';
+import { onlyMarked, type ConcertStatus } from '@/lib/concertStatus';
 import { filterPageHref } from '@/lib/concertFilters';
 import { saveConcert } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
+import { OnlyMarkedNotice } from '@/app/components/OnlyMarked';
 import DistanceFromHome, { FlightDetails, hasFlightDetails } from '@/app/components/DistanceFromHome';
 import type { FlightInfo } from '@/lib/flights/view';
 
@@ -263,6 +264,7 @@ export default function ConcertDetailPage() {
             </div>
 
             {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} className="mb-4" />}
+            {onlyMarked(concert) && isUpcoming(concert, today) && <OnlyMarkedNotice className="mb-4" />}
 
             {/* Two-column grid for event details */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-4 mb-6">

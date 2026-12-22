@@ -147,7 +147,15 @@ b = add(start=FAR_DAY, venue='Studio 30')
 found = problems()
 check(list(found) == [DUPLICATES] and len(found[DUPLICATES]) == 1
       and f'#{a.id} ' in found[DUPLICATES][0] and f'#{b.id} ' in found[DUPLICATES][0],
-      f'same day, city and headliner, whatever the venue, once: {found}')
+      f'same day, city and headliner, one without a venue, once: {found}')
+a.venue = 'Hall'
+db.commit()
+check(problems() == {}, 'two known venues, posted together: an artist may play twice a day')
+numbered = b.eventUrl
+b.eventUrl = f'https://en.concerts-metal.com/concert_-_{P}later-{made + 5000}.html'
+db.commit()
+check(len(problems().get(DUPLICATES, [])) == 1, 'the second one posted weeks later: it moved')
+a.venue, b.eventUrl = 'TBD', numbered
 b.cityMappingId = other.id
 db.commit()
 check(problems() == {}, 'another city: two concerts')

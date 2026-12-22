@@ -12,7 +12,8 @@ export async function GET() {
   });
 
   // Define defaults for per-user settings
-  // NOTE: LASTFM_API_KEY is a global setting only (not per-user)
+  // A row LASTFM_API_KEY is the user's own key, instead of the global one (scripts/utils/credentials.py).
+  // It has no field in the settings, so it isn't listed here.
   const defaults = [
     { key: 'MIN_PLAYCOUNT', value: '1', valueType: 'int' },
     { key: 'LASTFM_USER', value: '', valueType: 'string' },

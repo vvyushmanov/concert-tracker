@@ -204,7 +204,7 @@ def seed(**columns):
 def run(artist_id, fanart, cover, *flags, fanart_key='fa-key'):
     """fetch_metadata.py for one artist → (artist, exit code, http)."""
     creds = UserCredentials(user_id=None, username=None, lastfm_api_key=None, lastfm_user=None,
-                            fanart_api_key=fanart_key, min_playcount=40, country_codes=[], settings={})
+                            fanart_api_key=fanart_key, min_playcount=40, settings={})
     with FakeHTTP() as http, mock.patch.object(
             fetch_metadata, 'load_credentials',
             return_value=(creds, ValidationResult(ValidationStatus.VALID, 'test'))):

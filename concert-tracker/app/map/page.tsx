@@ -1,7 +1,7 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
 import { serverToday } from '@/lib/concertDates';
-import { getCountryNames } from '@/lib/countryNames';
+import { getCountryNames } from '@/lib/storedCountryNames';
 import { nearHomeText } from '@/lib/distance';
 import { getHome } from '@/lib/homeCity';
 import MapClient from './MapClient';

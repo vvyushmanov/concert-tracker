@@ -1,10 +1,9 @@
 """
-User configuration helper for loading per-user settings and active countries
+User configuration helper for loading per-user settings
 """
 
-from typing import Dict, List, Optional
-from sqlalchemy.orm import Session
-from database.models import User, UserSetting, UserActiveCountry, Country, get_session, UserArtist, Artist
+from typing import Dict, Optional
+from database.models import User, UserSetting, get_session
 
 
 class UserConfig:
@@ -21,7 +20,6 @@ class UserConfig:
         self.session = get_session(db_path)
         self._user = None
         self._settings = None
-        self._active_countries = None
     
     def get_user(self) -> Optional[User]:
         """Get user object
@@ -57,24 +55,6 @@ class UserConfig:
         settings = self.get_settings()
         return settings.get(key, default)
     
-    def get_active_countries(self) -> List[str]:
-        """Get list of active country codes for this user
-        
-        Returns:
-            List of country codes (e.g., ['us', 'de', 'fr'])
-        """
-        if self._active_countries is None:
-            active_country_records = self.session.query(UserActiveCountry).filter_by(
-                userId=self.user_id
-            ).join(Country).all()
-            
-            self._active_countries = [
-                record.country.code.lower() 
-                for record in active_country_records 
-                if record.country
-            ]
-        return self._active_countries
-
     def close(self):
         """Close database session"""
         self.session.close()
@@ -94,7 +74,7 @@ def load_user_config(user_id: int, db_path: str = None) -> Dict:
         db_path: Path to SQLite database file (for SQLite) or None to use DATABASE_URL env var
         
     Returns:
-        Dict with keys: user, settings, active_countries
+        Dict with keys: user, settings
     """
     with UserConfig(user_id, db_path) as config:
         user = config.get_user()
@@ -103,6 +83,5 @@ def load_user_config(user_id: int, db_path: str = None) -> Dict:
         
         return {
             'user': user,
-            'settings': config.get_settings(),
-            'active_countries': config.get_active_countries()
+            'settings': config.get_settings()
         }
