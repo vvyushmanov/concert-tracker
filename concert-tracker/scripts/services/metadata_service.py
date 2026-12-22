@@ -11,7 +11,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 
-from database.artist_mbid import set_artist_mbid, SOURCE_LASTFM, SOURCE_MUSICBRAINZ
+from database.artist_mbid import set_artist_mbid, SOURCE_LASTFM, SOURCE_MUSICBRAINZ, SOURCE_REJECTED
 from database.models import Artist, UserArtist
 
 
@@ -144,7 +144,8 @@ class ArtistMetadataService:
                 guard.skip()
                 report.failed_ids.add(artist.id)
                 continue
-            result = mb_service.lookup_artist(artist.name)
+            # An artist that had a stranger's MBID gets a new one only on the exact name.
+            result = mb_service.lookup_artist(artist.name, by_alias=artist.mbidSource != SOURCE_REJECTED)
             guard.record(result)
             if result.found:
                 if set_artist_mbid(session, artist, result.value['id'], SOURCE_MUSICBRAINZ):

@@ -73,6 +73,15 @@ r, _ = mb(reply(200, {'artists': [mb_artist('Sabaton', score='100')]}))
 outcome_is(r, Outcome.FOUND, 'score sent as a string')
 r, _ = mb(reply(200, {'artists': [mb_artist('Motley Crue')]}), name='Mötley  Crüe')
 outcome_is(r, Outcome.FOUND, 'diacritics and spacing ignored')
+for alias_score in (100, 95):
+    r, _ = mb(reply(200, {'artists': [mb_artist('James Vader', aliases=['Vader']),
+                                      mb_artist('Vader', score=alias_score, mbid=MBID_B)]}), name='Vader')
+    check(r.found and r.value['id'] == MBID_B, f'the name itself (score {alias_score}) before an alias (score 100)')
+for theirs, ours in (('Maple’s Pet Dinosaur', "Maple's Pet Dinosaur"), ('Jay‐Z', 'Jay-Z'), ('“Weird” Band', '"Weird" Band')):
+    r, _ = mb(reply(200, {'artists': [mb_artist(theirs)]}), name=ours)
+    outcome_is(r, Outcome.FOUND, f'typographic punctuation: {theirs} is {ours}')
+r, _ = mb(reply(200, {'artists': [mb_artist('Maples Pet Dinosaur')]}), name="Maple's Pet Dinosaur")
+outcome_is(r, Outcome.NOT_FOUND, 'an apostrophe that is not there is another name')
 r, _ = mb(reply(200, {'artists': [mb_artist('Vader (PL)', aliases=['Vader'])]}), name='Vader')
 outcome_is(r, Outcome.FOUND, 'matched on an alias')
 r, _ = mb(reply(200, {'artists': []}))
