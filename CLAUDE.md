@@ -191,9 +191,19 @@ ArtistConcert (Junction)
 
 ConcertSource (one listing on the source site)
 ├── sourceId (PK, "cm:<number>" from the URL's trailing -<number>.html)
-├── concertId (FK), eventUrl, lastSeenAt
+├── concertId (FK), eventUrl
+├── lastSeenAt (its record last reached the writer), listedAt (it was last on a crawled
+│   page, even if that record was skipped or rejected)
 └── the writer finds a concert by this first, then by eventUrl: a renamed
     listing keeps its number, a reposted show adds a second listing (#33)
+
+Concert.delistedAt (#92): vanished from the source, probably cancelled or moved
+├── IngestBatch.listings + firstDay (what a page held) say how far each crawl of a
+│   country looked (lib/crawlCoverage.ts)
+├── lib/delisted.ts sets it once 3 crawls over at least 20 h looked where the concert
+│   should be and didn't find it; cleared when it is listed again, also under
+│   another number (same day, city and an artist in common)
+└── a page limit, a stopped crawl or a lost page never marks anything
 
 ConcertAlias
 ├── oldId (PK, id of a duplicate merged away), concertId (FK)

@@ -25,6 +25,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { workerEnabled } from '@/lib/ingestSwitch';
+import { checkDelisted } from '@/lib/delisted';
 import { planBatchUpdate } from './outcome';
 import { createLineForwarder, forwardJob, jobTag, logJobExit, EXIT_PARTIAL } from '@/lib/jobLog';
 
@@ -37,6 +38,7 @@ const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (payload already cleared) 
 
 interface WorkerState {
   draining: boolean;
+  ingestedSinceCheck?: boolean; // a batch was ingested since the last look for vanished concerts
   newSinceMeta: boolean; // a batch added new concerts since the last metadata run → schedule one
   metaTimer: NodeJS.Timeout | null;
   interval: NodeJS.Timeout | null;
@@ -218,6 +220,7 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
       result, payload: batch.payload, attempts: batch.attempts, maxAttempts: MAX_ATTEMPTS, now: nowSec(),
     });
     await prisma.ingestBatch.update({ where: { id: batch.id }, data: update });
+    state.ingestedSinceCheck = true;
     if (typeof result.new === 'number' && result.new > 0) state.newSinceMeta = true;
     const totals = `received=${result.received ?? '?'} new=${result.new ?? '?'} updated=${result.concerts_updated ?? '?'} (total ${result.before ?? '?'}→${result.after ?? '?'})${result.skipped ? ` skipped=${result.skipped} (no lineup yet)` : ''}`;
     if (update.status === 'DONE') {
@@ -250,15 +253,23 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
   }
 }
 
-/** Run fetch_metadata.py once, METADATA_DEBOUNCE_MS after the queue last settled with new concerts. */
-function scheduleMetadata(): void {
-  if (!state.newSinceMeta) return;
+/**
+ * Once the queue has been quiet for METADATA_DEBOUNCE_MS: look for concerts that
+ * vanished from the source, and run fetch_metadata.py if there are new ones.
+ */
+function scheduleAfterDrain(): void {
+  if (!state.newSinceMeta && !state.ingestedSinceCheck) return;
   if (state.metaTimer) clearTimeout(state.metaTimer);
   state.metaTimer = setTimeout(async () => {
     state.metaTimer = null;
     // Only run if the queue is genuinely idle (nothing PENDING/PROCESSING).
     const busy = await prisma.ingestBatch.count({ where: { status: { in: ['PENDING', 'PROCESSING'] } } });
     if (busy > 0) { kickWorker(); return; } // more arrived — let the drain reschedule us
+    if (state.ingestedSinceCheck) {
+      state.ingestedSinceCheck = false;
+      await checkDelisted();
+    }
+    if (!state.newSinceMeta) return;
     state.newSinceMeta = false;
     spawnCoordBackfill(); // attach coordinates the offline ingest deferred (Nominatim)
     spawnMetadataRefresh(); // MBID repair + images (MusicBrainz/Fanart) — different APIs, safe to overlap
@@ -286,7 +297,7 @@ async function drainLoop(): Promise<void> {
         where: { status: 'DONE', finishedAt: { lt: nowSec() - DONE_RETENTION_S } },
       });
     }
-    scheduleMetadata();
+    scheduleAfterDrain();
   } catch (e) {
     console.error('[ingest-worker] drain loop error:', e);
   } finally {

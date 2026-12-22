@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
+import { pageFacts } from '@/lib/crawlCoverage';
 import { bearerOk } from './auth';
 import { kickWorker } from './worker';
 
@@ -86,6 +87,7 @@ export async function POST(request: Request) {
         received: concerts.length,
         source: source ?? null,
         payload: JSON.stringify(concerts),
+        ...pageFacts(concerts),
         createdAt,
       },
       update: {}, // already enqueued — do not duplicate or reset it

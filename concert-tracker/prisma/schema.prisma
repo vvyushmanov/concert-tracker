@@ -147,6 +147,9 @@ model Concert {
   ticketLinks    String        @db.Text // JSON array stored as text
   createdAt      Int           // Unix timestamp
   updatedAt      Int           // Unix timestamp
+  // Several crawls in a row looked where it should be and didn't find it (#92,
+  // lib/delisted.ts); null while the source lists it.
+  delistedAt     Int?
 
   artists          ArtistConcert[]  // Many-to-many through junction
   userInteractions UserConcert[]
@@ -322,6 +325,7 @@ model ConcertSource {
   concertId  Int
   eventUrl   String  @db.VarChar(500) // the listing's URL as last seen
   lastSeenAt Int                      // Unix ts the writer last met this listing
+  listedAt   Int?                     // Unix ts it was last on a crawled page, written or not (#92)
   concert    Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
 
   @@index([concertId])
@@ -380,6 +384,10 @@ model IngestBatch {
   payload    String            @db.LongText             // JSON array of concert objects (the page's batch); cleared once DONE, only the unwritten records once PARTIAL
   result     String?           @db.Text                 // INGEST_RESULT JSON for this batch once DONE
   error      String?           @db.Text                 // last failure detail (ERROR), or which records weren't written and why (PARTIAL)
+  // What the page held when it arrived; received and payload shrink as records are
+  // written. How far a crawl looked is read from these (#92, lib/crawlCoverage.ts).
+  listings   Int?                                       // # concerts sent; null = one had no listing number, or from before #92
+  firstDay   Int?                                       // earliest concert day among them (midnight UTC)
   createdAt  Int                                        // enqueued at (unix seconds)
   startedAt  Int?                                       // claimed (PROCESSING) at
   finishedAt Int?                                       // DONE/ERROR at

@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from typing import List, Dict, Set, Optional, Any, TYPE_CHECKING
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from utils import get_logger
 
@@ -736,6 +737,26 @@ class ConcertDatabaseWriter:
             'kind': kind,
         })
 
+    def _mark_listed(self, concerts: List[Any]) -> None:
+        """Every listing on this page is still on the source, whether its record gets
+        written or not.
+
+        A known listing that lost its lineup is skipped, and one bad field rejects a
+        record: neither means the concert is gone (#92, lib/delisted.ts reads this).
+        Not lastSeenAt: that says whose data is the newest and when a second listing
+        takes over, so only a record that is written moves it. Committed on its own;
+        if it fails the whole batch fails and is tried again.
+        """
+        now = self.observed_at or int(datetime.now(timezone.utc).timestamp())
+        sids = {source_id_from_url(c.get('event_url')) for c in concerts
+                if isinstance(c, dict) and isinstance(c.get('event_url'), str)} - {None}
+        if sids:
+            self.session.query(ConcertSource).filter(
+                ConcertSource.sourceId.in_(sids),
+                or_(ConcertSource.listedAt.is_(None), ConcertSource.listedAt < now),
+            ).update({'listedAt': now}, synchronize_session=False)
+            self.session.commit()
+
     def write_concerts(
         self,
         concerts: List[Dict[str, Any]],
@@ -773,6 +794,8 @@ class ConcertDatabaseWriter:
             logger.debug(f"  - MBIDs available: {'Yes' if has_mbids else 'No'}")
             logger.debug(f"  - Recent artists marked: {'Yes' if has_recent else 'No'}")
         
+        self._mark_listed(concerts)
+
         lineups_missing = self.lineups_missing(concerts)
         if lineups_missing:
             logger.error(f"Most of these {len(concerts)} records have no lineup: is the page parser broken?")
