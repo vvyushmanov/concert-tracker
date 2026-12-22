@@ -9,6 +9,7 @@
 
 import { DAY_SECONDS, isUpcoming, lastDay } from './concertDates';
 import { matchesSearch, type ListConcert, type SortKey } from './concertList';
+import { isSaved, type ConcertStatus } from './concertStatus';
 
 export const WHEN_OPTIONS = [0, 30, 90, 180] as const;
 export type WhenDays = (typeof WHEN_OPTIONS)[number];
@@ -26,7 +27,7 @@ export interface ConcertFilters {
   cc: string[];
   /** Only concerts with a Friday, Saturday or Sunday among their days. */
   wknd: boolean;
-  /** Only starred concerts. */
+  /** Only saved concerts: interested or going. */
   saved: boolean;
   /** Show past concerts under the upcoming ones. */
   past: boolean;
@@ -104,7 +105,7 @@ export function hasWeekendDay(c: { dateStart: number; dateEnd?: number | null })
 
 export interface FilterableConcert extends ListConcert {
   dateEnd?: number | null;
-  interested: boolean;
+  status: ConcertStatus;
   countryObj?: { name?: string | null; code?: string | null } | null;
 }
 
@@ -125,7 +126,7 @@ export function matchesFilters(
   if (skip !== 'when' && f.when && isUpcoming(c, today) && c.dateStart > today + f.when * DAY_SECONDS) return false;
   if (skip !== 'cc' && f.cc.length && !f.cc.includes((c.countryObj?.code ?? '').toLowerCase())) return false;
   if (skip !== 'wknd' && f.wknd && !hasWeekendDay(c)) return false;
-  if (skip !== 'saved' && f.saved && !c.interested) return false;
+  if (skip !== 'saved' && f.saved && !isSaved(c.status)) return false;
   return true;
 }
 

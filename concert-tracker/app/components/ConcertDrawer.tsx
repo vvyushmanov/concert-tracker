@@ -12,8 +12,10 @@ import Image from 'next/image';
 import { format } from 'date-fns';
 import { concertDay, DAY_SECONDS, isSingleDay } from '@/lib/concertDates';
 import { normalizeText } from '@/lib/concertList';
-import { artistsLabel, eventLine, formatPrice, isFestival, lowestPrice, parsePrice, rowArtists } from '@/lib/concertRow';
+import { artistsLabel, eventLine, formatPrice, isFestival, parsePrice, rowArtists } from '@/lib/concertRow';
+import { isSaved, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
+import { StatusButtons, StatusIcon } from './ConcertStatus';
 
 interface Concert {
   id: number;
@@ -30,7 +32,7 @@ interface Concert {
   organizer: string | null;
   organizerUrl: string | null;
   ticketLinks: TicketLink[];
-  interested: boolean;
+  status: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
   artists: {
@@ -44,7 +46,7 @@ interface Concert {
 /** The user's state on a concert, sent to the list after every load and save. */
 export interface ConcertUserState {
   id: number;
-  interested: boolean;
+  status?: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
   /** performance.now() when the request that read this state was sent. */
@@ -57,7 +59,7 @@ export interface TourDate {
   dateStart: number;
   city: string;
   country: string;
-  interested: boolean;
+  status: ConcertStatus;
 }
 
 interface ConcertDrawerProps {
@@ -69,12 +71,12 @@ interface ConcertDrawerProps {
   onOpenConcert: (id: number) => void;
   /** Called after a load or a successful save, so the list shows the change at once. */
   onUpdated?: (state: ConcertUserState) => void;
-  /** The list's star for this concert: a star set in the list shows here too. */
-  interested?: boolean;
-  /** Saves the star through the list, so list and drawer share one queue. */
-  onToggleInterested?: (concert: { id: number; interested: boolean }) => void;
-  /** A failed star save from the list, shown here too (the drawer covers the list on phones). */
-  starError?: string | null;
+  /** The list's mark for this concert: one set in the list shows here too. */
+  status?: ConcertStatus;
+  /** Saves the mark through the list, so list and drawer share one queue. */
+  onSetStatus?: (concert: { id: number; status: ConcertStatus }, next: ConcertStatus) => void;
+  /** A failed save of a mark from the list, shown here too (the drawer covers the list on phones). */
+  statusError?: string | null;
   /** Every upcoming date of this concert's tour, this one included, by date. */
   tourDates?: TourDate[];
 }
@@ -82,6 +84,8 @@ interface ConcertDrawerProps {
 const sectionTitle = 'text-[13px] font-semibold text-gray-600 dark:text-gray-400 mb-2';
 const button =
   'inline-flex items-center gap-2 min-h-11 px-4 rounded-lg border font-semibold text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
+const linkRow =
+  'flex items-center justify-between gap-2 min-h-11 px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-gray-900 dark:hover:border-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600';
 const plainButton = `${button} border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-gray-500`;
 
 /** "today", "tomorrow", "in 5 days", "in 3 weeks", "in 4 months", "2 weeks ago". */
@@ -114,9 +118,7 @@ function Icon({ d, className = 'w-5 h-5', filled = false }: { d: string; classNa
 
 const ICONS = {
   close: 'M6 6l12 12M18 6 6 18',
-  star: 'm12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
   ext: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
-  ticket: 'M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM14 6v12',
   cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
 };
@@ -127,9 +129,9 @@ export default function ConcertDrawer({
   onClose,
   onOpenConcert,
   onUpdated,
-  interested,
-  onToggleInterested,
-  starError,
+  status: listStatus,
+  onSetStatus,
+  statusError,
   tourDates = [],
 }: ConcertDrawerProps) {
   const [concert, setConcert] = useState<Concert | null>(null);
@@ -140,7 +142,7 @@ export default function ConcertDrawer({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [noteSaved, setNoteSaved] = useState(false);
   const [showImageModal, setShowImageModal] = useState(false);
-  const drawerRef = useRef<HTMLElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const imageButtonRef = useRef<HTMLButtonElement>(null);
   const closeImageButtonRef = useRef<HTMLButtonElement>(null);
@@ -192,7 +194,7 @@ export default function ConcertDrawer({
         setConcert(data);
         setNoteDraft(data.notes || '');
         // The list may hold an older state (changed in another tab, say).
-        onUpdatedRef.current?.({ id: data.id, interested: data.interested, notes: data.notes, isPrivate: data.isPrivate, readAt });
+        onUpdatedRef.current?.({ id: data.id, status: data.status, notes: data.notes, isPrivate: data.isPrivate, readAt });
       } catch (err) {
         if (controller.signal.aborted) return;
         console.error('Failed to load concert:', err);
@@ -230,7 +232,7 @@ export default function ConcertDrawer({
    * PATCH the user's state; on success, tell the list and, if this concert is
    * still on screen, update the drawer. Returns true when the drawer was updated.
    */
-  const patch = async (body: Partial<Pick<ConcertUserState, 'interested' | 'notes' | 'isPrivate'>>) => {
+  const patch = async (body: Partial<Pick<ConcertUserState, 'status' | 'notes' | 'isPrivate'>>) => {
     if (!concert) return false;
     const id = concert.id;
     setIsSaving(true);
@@ -244,7 +246,9 @@ export default function ConcertDrawer({
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const updated = await response.json();
-      onUpdated?.({ id: updated.id, interested: updated.interested, notes: updated.notes, isPrivate: updated.isPrivate, readAt });
+      // As in lib/saveStatus.ts: the image before #35 ignores the field.
+      if (body.status !== undefined && updated.status !== body.status) throw new Error('the server did not take the status');
+      onUpdated?.({ id: updated.id, status: updated.status, notes: updated.notes, isPrivate: updated.isPrivate, readAt });
       if (activeIdRef.current !== id) return false;
       setConcert(updated);
       return true;
@@ -257,13 +261,13 @@ export default function ConcertDrawer({
     }
   };
 
-  // The star the list shows wins: the list owns the star's saving.
-  const listOwnsStar = onToggleInterested !== undefined && interested !== undefined;
-  const isInterested = listOwnsStar ? interested : !!concert?.interested;
-  const toggleInterested = () => {
+  // The mark the list shows wins: the list owns its saving.
+  const listOwnsStatus = onSetStatus !== undefined && listStatus !== undefined;
+  const status = listOwnsStatus ? listStatus : (concert?.status ?? 'NONE');
+  const setStatus = (next: ConcertStatus) => {
     if (!concert) return;
-    if (listOwnsStar) onToggleInterested({ id: concert.id, interested: isInterested });
-    else patch({ interested: !concert.interested });
+    if (listOwnsStatus) onSetStatus({ id: concert.id, status }, next);
+    else patch({ status: next });
   };
   const noteDirty = concert !== null && (noteDraft.trim() || null) !== (concert.notes || null);
   const saveNote = async () => {
@@ -279,14 +283,13 @@ export default function ConcertDrawer({
   const names = asRow ? rowArtists(asRow) : [];
   const title = artistsLabel(names, 6);
   const what = asRow ? (isFestival(asRow) ? `Festival · ${asRow.eventName}` : eventLine(asRow, names.slice(0, 6))) : null;
-  const price = concert ? lowestPrice(concert.ticketLinks, concert.eventUrl) : null;
   const followed = new Set((concert?.artists ?? []).filter((a) => a.artist.followed).map((a) => normalizeText(a.artist.name)));
   const lineup = concert ? (concert.performers.length ? concert.performers : concert.artists.map((a) => a.artist.name)) : [];
   const otherDates = concert && tourDates.length > 1 && tourDates.some((t) => t.id === concert.id) ? tourDates : [];
 
   return (
     <>
-      <aside
+      <div
         ref={drawerRef}
         role="dialog"
         aria-modal="false"
@@ -294,7 +297,7 @@ export default function ConcertDrawer({
         aria-label={concert ? undefined : 'Concert details'}
         aria-hidden={!open}
         tabIndex={-1}
-        className={`fixed inset-y-0 right-0 z-50 w-full sm:w-[460px] overflow-y-auto bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-700 shadow-[-18px_0_40px_rgba(0,0,0,0.2)] duration-200 ease-out motion-reduce:transition-none ${
+        className={`fixed inset-y-0 right-0 z-50 w-full sm:w-[460px] pr-[env(safe-area-inset-right)] overflow-y-auto bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-700 shadow-[-18px_0_40px_rgba(0,0,0,0.2)] duration-200 ease-out motion-reduce:transition-none ${
           // Opening: visible at once, so the close button can take the focus.
           // Closing: hidden only after the slide.
           open ? 'translate-x-0 visible transition-transform' : 'translate-x-[105%] invisible transition-[transform,visibility]'
@@ -368,70 +371,39 @@ export default function ConcertDrawer({
                   </div>
                 </dl>
 
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={toggleInterested}
-                    disabled={isSaving && !listOwnsStar}
-                    aria-pressed={isInterested}
-                    className={`${button} disabled:opacity-50 ${
-                      isInterested
-                        ? 'bg-red-700 border-red-700 text-white hover:bg-red-800 dark:bg-red-400 dark:border-red-400 dark:text-gray-950 dark:hover:bg-red-300'
-                        : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-gray-500'
-                    }`}
-                  >
-                    <Icon d={ICONS.star} filled={isInterested} />
-                    {isInterested ? 'Saved' : 'Save'}
-                  </button>
-                  {concert.ticketLinks.length > 0 && (
-                    <a
-                      href={`#tickets-${concert.id}`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        document.getElementById(`tickets-${concert.id}`)?.scrollIntoView({
-                          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-                        });
-                      }}
-                      className={plainButton}
-                    >
-                      <Icon d={ICONS.ticket} />
-                      Tickets{price ? ` from ${formatPrice(price)}` : ''}
-                    </a>
-                  )}
-                  <a href={concert.eventUrl} target="_blank" rel="noopener noreferrer" className={plainButton}>
-                    <Icon d={ICONS.ext} />
-                    Event page
-                  </a>
-                </div>
-                {(saveError || starError) && (
-                  <p role="alert" className="-mt-2 text-sm text-red-600 dark:text-red-400">{saveError || starError}</p>
+                <StatusButtons
+                  status={status}
+                  onChange={setStatus}
+                  concert={`${title || concert.eventName}, ${concert.cityMapping.originalCity}, ${format(start, 'd MMM')}`}
+                  disabled={isSaving && !listOwnsStatus}
+                  className="grid grid-cols-2 gap-2 [&>button]:justify-center"
+                />
+
+                {(saveError || statusError) && (
+                  <p role="alert" className="-mt-2 text-sm text-red-600 dark:text-red-400">{saveError || statusError}</p>
                 )}
 
-                {concert.ticketLinks.length > 0 && (
-                  <section id={`tickets-${concert.id}`} aria-labelledby={`tickets-h-${concert.id}`} className="scroll-mt-20">
-                    <h3 id={`tickets-h-${concert.id}`} className={sectionTitle}>Tickets</h3>
-                    <div className="grid gap-1.5">
-                      {concert.ticketLinks.map((link) => (
-                        <a
-                          key={link.url}
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center justify-between gap-2 min-h-11 px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-gray-900 dark:hover:border-gray-200"
-                        >
+                <section aria-labelledby="links-h">
+                  <h3 id="links-h" className={sectionTitle}>{concert.ticketLinks.length > 0 ? 'Tickets' : 'More about it'}</h3>
+                  <div className="grid gap-1.5">
+                    {concert.ticketLinks.map((link) => {
+                      const p = parsePrice(link.price);
+                      return (
+                        <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" className={linkRow}>
                           <span className="truncate">{link.vendor || 'Tickets'}</span>
                           <b className="flex items-center gap-1.5 whitespace-nowrap">
-                            {(() => {
-                              const p = parsePrice(link.price);
-                              return p ? formatPrice(p, true) : (link.price ?? '');
-                            })()}
+                            {p ? formatPrice(p, true) : (link.price ?? '')}
                             <Icon d={ICONS.ext} className="w-4 h-4" />
                           </b>
                         </a>
-                      ))}
-                    </div>
-                  </section>
-                )}
+                      );
+                    })}
+                    <a href={concert.eventUrl} target="_blank" rel="noopener noreferrer" className={linkRow}>
+                      Event page
+                      <Icon d={ICONS.ext} className="w-4 h-4" />
+                    </a>
+                  </div>
+                </section>
 
                 {lineup.length > 0 && (
                   <section aria-labelledby="lineup-h">
@@ -474,7 +446,12 @@ export default function ConcertDrawer({
                             <span>{format(concertDay(t.dateStart), 'EEE d MMM')}</span>
                             <span className="truncate">
                               {t.city}, {t.country}
-                              {t.interested && <span aria-label=", saved"> ★</span>}
+                              {isSaved(t.status) && (
+                                <span className="inline-flex items-center gap-1 ml-2 align-middle text-sm font-normal text-gray-600 dark:text-gray-400">
+                                  <StatusIcon status={t.status} filled className="w-4 h-4" />
+                                  {STATUS_LABEL[t.status]}
+                                </span>
+                              )}
                             </span>
                           </button>
                         );
@@ -545,7 +522,7 @@ export default function ConcertDrawer({
             ) : null}
           </>
         )}
-      </aside>
+      </div>
 
       {showImageModal && concert?.imageUrl && (
         <div

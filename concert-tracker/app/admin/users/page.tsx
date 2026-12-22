@@ -14,10 +14,10 @@ export default async function AdminUsersPage() {
   }
 
   return (
-    <div className="p-8 bg-gray-50 dark:bg-gray-900" style={{ minHeight: 'calc(100vh - 3rem)' }}>
-      <div className="max-w-7xl mx-auto">
+    <div className="py-6 sm:py-8 bg-gray-50 dark:bg-gray-900 min-h-page">
+      <div className="page-column">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold mb-2">User Management</h1>
+          <h1 className="text-4xl font-bold mb-2">Users</h1>
           <p className="text-gray-600 dark:text-gray-400">
             Create and manage user accounts
           </p>

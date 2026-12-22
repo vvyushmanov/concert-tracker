@@ -14,5 +14,5 @@ export default async function MapPage() {
     redirect('/login?callbackUrl=/map');
   }
 
-  return <MapClient />;
+  return <MapClient userId={parseInt(session.user.id)} />;
 }

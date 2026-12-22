@@ -9,27 +9,22 @@ Pins the invariant the whole multi-user model relies on:
   * Writing the same shape with a real user_id still materializes the per-user
     rows (proves the guard is about user_id, not a global regression).
 
-Run inside the web container (has DATABASE_URL + deps):
-  docker compose -f docker-compose.dev.yml exec -T web \
-    sh -c 'cd /app/scripts && python3 tests/test_global_population_decoupled.py'
+Needs a test database (tools/test-db.sh):
+    ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_global_population_decoupled.py
 """
 import sys
-import os
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import testenv
 
 from utils import get_logger, setup_logging
-from database.config import get_engine
-from database.models import (
-    Concert, Artist, ArtistConcert, UserConcert, UserArtist, CityMapping, Country, User,
-)
+from database.models import Concert, Artist, ArtistConcert, UserConcert, UserArtist
 from database.writer import ConcertDatabaseWriter
-from sqlalchemy.orm import sessionmaker
 
 logger = get_logger(__name__)
 setup_logging(verbose=True)
 
 P = '__test_m15_'
+CITY, COUNTRY = P + 'City', 'Germany'
 GLOBAL_URL = 'https://test-m15.example/global-concert'
 USER_URL = 'https://test-m15.example/user-concert'
 GLOBAL_ARTIST = P + 'GlobalOnlyBand'
@@ -38,48 +33,31 @@ USER_ARTIST = P + 'PerUserBand'
 
 class Suite:
     def __init__(self):
-        self.engine = get_engine()
-        self.Session = sessionmaker(bind=self.engine)
-        self.session = self.Session()
+        self.fx = testenv.Fixtures('m15')
+        self.fx.city(CITY, COUNTRY)  # known, so the writer doesn't geocode it
+        self.session = self.fx.session
         self.results = []
-        self.test_user_id = None
+        self.test_user_id = self.fx.user().id
 
     def refresh(self):
-        self.session.close()
-        self.session = self.Session()
+        self.fx.fresh()
 
     def check(self, ok, msg):
         self.results.append(('PASS' if ok else 'FAIL', msg))
         logger.info(f"  {'✅' if ok else '❌'} {msg}")
         return ok
 
-    def existing_city(self):
-        """Reuse an existing CityMapping so the writer skips network geocoding."""
-        cm = self.session.query(CityMapping).first()
-        if not cm:
-            raise RuntimeError("No CityMapping rows in DB — run a scan first so geocoding is cached.")
-        country = self.session.get(Country, cm.countryId)
-        return cm.originalCity, country.name
-
     def make_concert(self, url, artist):
-        city, country = self.existing_city()
         return {
             'event_url': url,
             'event_name': P + 'Event',
             'date_start': '2027-01-15',
             'date_end': '2027-01-15',
             'venue': P + 'Venue',
-            'city': city,
-            'country': country,
+            'city': CITY,
+            'country': COUNTRY,
             'performers': [artist],  # no 'matched_artists' → writer links all performers
         }
-
-    def setup_user(self):
-        u = User(username=P + 'user', hashedPassword='x', role='USER')
-        self.session.add(u)
-        self.session.commit()
-        self.test_user_id = u.id
-        logger.info(f"Created test user id={u.id}")
 
     # ---- the two scenarios -------------------------------------------------
 
@@ -123,30 +101,6 @@ class Suite:
                 artistId=artist.id, userId=self.test_user_id).count()
             self.check(ua == 1, f'UserArtist materialized when user_id set (got {ua})')
 
-    # ---- cleanup -----------------------------------------------------------
-
-    def cleanup(self):
-        self.refresh()
-        concert_ids = [c.id for c in self.session.query(Concert).filter(
-            Concert.eventUrl.in_([GLOBAL_URL, USER_URL])).all()]
-        artist_ids = [a.id for a in self.session.query(Artist).filter(
-            Artist.name.in_([GLOBAL_ARTIST, USER_ARTIST])).all()]
-
-        if concert_ids:
-            self.session.query(UserConcert).filter(UserConcert.concertId.in_(concert_ids)).delete(synchronize_session=False)
-            self.session.query(ArtistConcert).filter(ArtistConcert.concertId.in_(concert_ids)).delete(synchronize_session=False)
-        if artist_ids:
-            self.session.query(UserArtist).filter(UserArtist.artistId.in_(artist_ids)).delete(synchronize_session=False)
-            self.session.query(ArtistConcert).filter(ArtistConcert.artistId.in_(artist_ids)).delete(synchronize_session=False)
-        if concert_ids:
-            self.session.query(Concert).filter(Concert.id.in_(concert_ids)).delete(synchronize_session=False)
-        if artist_ids:
-            self.session.query(Artist).filter(Artist.id.in_(artist_ids)).delete(synchronize_session=False)
-        if self.test_user_id:
-            self.session.query(User).filter(User.id == self.test_user_id).delete(synchronize_session=False)
-        self.session.commit()
-        logger.info("Cleaned up test data.")
-
     def summary(self):
         passed = sum(1 for r, _ in self.results if r == 'PASS')
         failed = len(self.results) - passed
@@ -156,18 +110,9 @@ class Suite:
 
 def main():
     s = Suite()
-    try:
-        s.setup_user()
-        s.test_global_path()
-        s.test_user_path()
-        ok = s.summary()
-    finally:
-        try:
-            s.cleanup()
-        except Exception as e:
-            logger.error(f"Cleanup failed: {e}")
-        s.session.close()
-    return 0 if ok else 1
+    s.test_global_path()
+    s.test_user_path()
+    return 0 if s.summary() else 1
 
 
 if __name__ == '__main__':

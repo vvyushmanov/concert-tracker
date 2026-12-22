@@ -3,7 +3,7 @@ SQLAlchemy database models for concert tracker
 Matches Prisma schema for Next.js web app
 """
 
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Text, Float, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Text, Float, UniqueConstraint, Index, Enum
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship, sessionmaker
 from datetime import datetime, timezone
@@ -141,6 +141,7 @@ class Concert(TimestampMixin, Base):
     organizer = Column(String, nullable=True)
     organizerUrl = Column(String, nullable=True)
     ticketLinks = Column(Text, nullable=False, default='[]')  # JSON array stored as text
+    delistedAt = Column(Integer, nullable=True)  # Gone from the source since (#92); set by the web app
 
     # Relationships
     city_mapping = relationship('CityMapping', back_populates='concerts')
@@ -165,6 +166,7 @@ class ConcertSource(Base):
     concertId = Column(Integer, ForeignKey('Concert.id', ondelete='CASCADE'), nullable=False, index=True)
     eventUrl = Column(String(500), nullable=False)
     lastSeenAt = Column(Integer, nullable=False)
+    listedAt = Column(Integer, nullable=True)  # last on a crawled page, written or not (#92)
 
     concert = relationship('Concert', back_populates='sources')
 
@@ -247,7 +249,9 @@ class UserConcert(TimestampMixin, Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     userId = Column(Integer, ForeignKey('User.id'), nullable=False)
     concertId = Column(Integer, ForeignKey('Concert.id'), nullable=False)
-    interested = Column(Boolean, nullable=False, default=False)
+    # Prisma enum ConcertStatus. The old `interested` column is still in the table
+    # (DEFAULT false) for the previous image; nothing here reads or writes it.
+    status = Column(Enum('NONE', 'INTERESTED', 'GOING', name='ConcertStatus'), nullable=False, default='NONE')
     notes = Column(Text, nullable=True)
     isPrivate = Column(Boolean, nullable=False, default=False)
 

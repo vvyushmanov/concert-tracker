@@ -125,7 +125,7 @@ def main() -> int:
         writer.print_stats()
 
     logger.info(
-        f"Ingest done: received={result['received']} new={result['new']} "
+        f"Ingest done: received={result['received']} new={result['new']} updated={result['concerts_updated']} "
         f"(before={result['before']} after={result['after']}) errors={result['errors']} "
         f"skipped={result['skipped']} rejected={len(result['rejected'])}"
     )

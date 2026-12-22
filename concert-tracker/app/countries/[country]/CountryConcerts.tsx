@@ -1,9 +1,12 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { CalendarDays, MapPin } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
+import { isSaved, type ConcertStatus } from '@/lib/concertStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
+import { StatusBadge } from '@/app/components/ConcertStatus';
 import Link from 'next/link';
 import Image from 'next/image';
 
@@ -28,7 +31,7 @@ type Concert = {
       };
     };
   };
-  interested: boolean;
+  status: ConcertStatus;
   notes: string | null;
   artist: {
     id: number;
@@ -54,7 +57,7 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedArtist, setSelectedArtist] = useState<number | null>(null);
   const [selectedCity, setSelectedCity] = useState<string | null>(null);
-  const [showInterestedOnly, setShowInterestedOnly] = useState(false);
+  const [showSavedOnly, setShowSavedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'date' | 'artist' | 'playcount' | 'recent' | 'multiartist'>('date');
   
   const today = useViewerToday(serverToday);
@@ -97,8 +100,8 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
       // City filter
       if (selectedCity && concert.cityMapping?.cityNormalized?.normalizedCity !== selectedCity) return false;
 
-      // Interested filter
-      if (showInterestedOnly && !concert.interested) return false;
+      // Saved filter: interested or going
+      if (showSavedOnly && !isSaved(concert.status)) return false;
 
       return true;
     });
@@ -110,10 +113,6 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
     // Sort function
     const sortConcerts = (concertList: Concert[]) => {
       return concertList.sort((a, b) => {
-        // Interested concerts always first
-        if (a.interested && !b.interested) return -1;
-        if (!a.interested && b.interested) return 1;
-
         switch (sortBy) {
           case 'date':
             return a.dateStart - b.dateStart;
@@ -139,9 +138,9 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
     return {
       upcomingConcerts: sortConcerts(upcoming),
       pastConcerts: sortConcerts(past),
-      totalFiltered: showInterestedOnly ? filtered.filter(c => c.interested).length : filtered.length,
+      totalFiltered: showSavedOnly ? filtered.filter(c => isSaved(c.status)).length : filtered.length,
     };
-  }, [concerts, searchQuery, selectedArtist, selectedCity, showInterestedOnly, sortBy, today]);
+  }, [concerts, searchQuery, selectedArtist, selectedCity, showSavedOnly, sortBy, today]);
   
   // Group by normalized city
   const groupByCity = (concertList: Concert[]) => {
@@ -180,28 +179,26 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
         )}
         <div className="p-4">
           <div className="mb-2 flex items-center justify-end">
-            {concert.interested && (
-              <span className="text-yellow-500 text-xl" title="Interested">⭐</span>
-            )}
+            <StatusBadge status={concert.status} />
           </div>
           <h3 className="font-bold mb-2 line-clamp-2">
             {concert.eventName}
           </h3>
           <div className="text-sm text-gray-600 dark:text-gray-400 space-y-1">
             <p className="flex items-start gap-2">
-              <span>📅</span>
+              <CalendarDays aria-hidden="true" className="mt-0.5 h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
               <span>
                 {format(startDate, 'MMM dd, yyyy')}
                 {!isSameDay && ` - ${format(endDate, 'MMM dd, yyyy')}`}
               </span>
             </p>
             <p className="flex items-start gap-2">
-              <span>📍</span>
+              <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
               <span>{concert.venue}</span>
             </p>
             {concert.artists && concert.artists.length > 0 && (
               <div className="pt-2 border-t border-gray-200 dark:border-gray-700">
-                <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">🎸 Your Artists:</p>
+                <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Your artists:</p>
                 <div className="flex flex-wrap gap-1">
                   {concert.artists
                     .filter((ac: any) => ac.artist.followed)
@@ -245,8 +242,9 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
         {/* Filters Row */}
         <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <div>
-            <label className="block text-sm font-medium mb-2">Artist</label>
+            <label htmlFor="filter-artist" className="block text-sm font-medium mb-2">Artist</label>
             <select
+              id="filter-artist"
               value={selectedArtist || ''}
               onChange={(e) => setSelectedArtist(e.target.value ? parseInt(e.target.value) : null)}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
@@ -259,8 +257,9 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">City</label>
+            <label htmlFor="filter-city" className="block text-sm font-medium mb-2">City</label>
             <select
+              id="filter-city"
               value={selectedCity || ''}
               onChange={(e) => setSelectedCity(e.target.value || null)}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
@@ -273,8 +272,9 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Sort By</label>
+            <label htmlFor="filter-sort-by" className="block text-sm font-medium mb-2">Sort By</label>
             <select
+              id="filter-sort-by"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
@@ -291,11 +291,11 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
-                checked={showInterestedOnly}
-                onChange={(e) => setShowInterestedOnly(e.target.checked)}
+                checked={showSavedOnly}
+                onChange={(e) => setShowSavedOnly(e.target.checked)}
                 className="w-4 h-4 rounded"
               />
-              <span className="text-sm whitespace-nowrap">⭐ Interested Only</span>
+              <span className="text-sm whitespace-nowrap">Saved only</span>
             </label>
           </div>
 
@@ -305,7 +305,7 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
                 setSearchQuery('');
                 setSelectedArtist(null);
                 setSelectedCity(null);
-                setShowInterestedOnly(false);
+                setShowSavedOnly(false);
                 setShowPastEvents(false);
                 setSortBy('date');
               }}
@@ -340,7 +340,7 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
           {Object.entries(upcomingByCity).map(([normalizedCity, cityConcerts]) => (
             <div key={normalizedCity}>
               <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
-                <span>📍</span>
+                <MapPin aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
                 <span>{normalizedCity}</span>
                 <span className="text-sm font-normal text-gray-500 dark:text-gray-400">
                   ({cityConcerts.length} {cityConcerts.length === 1 ? 'concert' : 'concerts'})
@@ -362,7 +362,7 @@ export default function CountryConcerts({ concerts, serverToday }: CountryConcer
           {Object.entries(pastByCity).map(([normalizedCity, cityConcerts]) => (
             <div key={normalizedCity}>
               <h3 className="text-xl font-bold mb-4 flex items-center gap-2 text-gray-500 dark:text-gray-400">
-                <span>📍</span>
+                <MapPin aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
                 <span>{normalizedCity}</span>
                 <span className="text-sm font-normal">
                   ({cityConcerts.length} {cityConcerts.length === 1 ? 'concert' : 'concerts'})

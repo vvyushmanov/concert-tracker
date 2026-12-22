@@ -173,8 +173,10 @@ def main(argv=None) -> int:
                 mapping.coordsCheckedAt = int(time.time())
                 try:
                     session.commit()
-                except Exception:
+                except Exception as e:
                     session.rollback()
+                    logger.warning(f"Could not mark mapping {mapping.id} as checked; "
+                                   f"it is looked up again on the next pass: {e}")
                 continue
 
             result = normalizer.geocode_result(normalized_city, country_name)
@@ -200,8 +202,10 @@ def main(argv=None) -> int:
                 mapping.coordsCheckedAt = int(time.time())
                 try:
                     session.commit()
-                except Exception:
+                except Exception as e:
                     session.rollback()
+                    logger.warning(f"Could not mark mapping {mapping.id} as checked; "
+                                   f"it is looked up again on the next pass: {e}")
             else:
                 missed += 1  # failed lookup: not stamped, immediately retryable
 

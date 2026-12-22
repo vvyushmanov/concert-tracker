@@ -11,6 +11,7 @@
  * - Security checks
  */
 
+import './tests/require-test-db';
 import { PrismaClient, FriendshipStatus, NotificationType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 

@@ -13,6 +13,8 @@ import {
   rowArtists,
   type RowConcert,
 } from '@/lib/concertRow';
+import type { ConcertStatus } from '@/lib/concertStatus';
+import { StatusButtons } from './components/ConcertStatus';
 import styles from './ConcertRow.module.css';
 
 export interface ConcertRowData extends RowConcert {
@@ -21,7 +23,7 @@ export interface ConcertRowData extends RowConcert {
   imageUrl: string | null;
   venue: string;
   dateEnd: number;
-  interested: boolean;
+  status: ConcertStatus;
   cityMapping: { originalCity: string };
   countryObj?: { name: string; code: string } | null;
 }
@@ -35,23 +37,7 @@ interface ConcertRowProps {
   selected: boolean;
   past?: boolean;
   onOpen: (id: number, opener: HTMLElement) => void;
-  onToggleInterested: (concert: ConcertRowData) => void;
-}
-
-function StarIcon({ filled }: { filled: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="w-6 h-6"
-      fill={filled ? 'currentColor' : 'none'}
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinejoin="round"
-    >
-      <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />
-    </svg>
-  );
+  onSetStatus: (concert: ConcertRowData, next: ConcertStatus) => void;
 }
 
 export default function ConcertRow({
@@ -61,7 +47,7 @@ export default function ConcertRow({
   selected,
   past = false,
   onOpen,
-  onToggleInterested,
+  onSetStatus,
 }: ConcertRowProps) {
   const start = concertDay(concert.dateStart);
   const end = concertDay(concert.dateEnd);
@@ -127,12 +113,12 @@ export default function ConcertRow({
       )}
 
       <div className={`${styles.who} min-w-0`}>
-        <Title className="text-base font-bold leading-snug truncate">
+        <Title className="text-base font-bold leading-snug">
           <button
             type="button"
             data-concert-open={concert.id}
             onClick={(e) => onOpen(concert.id, e.currentTarget)}
-            className={`${styles.open} text-left`}
+            className={`${styles.open} block w-full truncate text-left`}
           >
             {who}
           </button>
@@ -164,7 +150,9 @@ export default function ConcertRow({
             </abbr>
           )}
           {price && (
-            <span className={`${styles.priceInline} flex-none text-gray-600 dark:text-gray-400`}>· from {formatPrice(price)}</span>
+            <span className={`${styles.priceInline} flex-none text-gray-600 dark:text-gray-400`}>
+              · <span className="sr-only">from </span>{formatPrice(price)}
+            </span>
           )}
         </p>
         <p className={`${styles.venue} text-gray-600 dark:text-gray-400 truncate`}>{concert.venue}</p>
@@ -174,17 +162,13 @@ export default function ConcertRow({
         {price && <>from {formatPrice(price)}</>}
       </p>
 
-      <button
-        type="button"
-        onClick={() => onToggleInterested(concert)}
-        aria-pressed={concert.interested}
-        aria-label={`Interested: ${who}, ${city}, ${shortDate}`}
-        className={`${styles.star} w-11 h-11 grid place-items-center rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${
-          concert.interested ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'
-        }`}
-      >
-        <StarIcon filled={concert.interested} />
-      </button>
+      <StatusButtons
+        variant="row"
+        status={concert.status}
+        onChange={(next) => onSetStatus(concert, next)}
+        concert={`${who}, ${city}, ${shortDate}`}
+        className={styles.status}
+      />
     </article>
   );
 }

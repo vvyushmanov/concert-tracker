@@ -1,7 +1,7 @@
 /**
  * M1.6 — Multi-user read-time personalization, end-to-end proof.
  *
- *   docker compose -f docker-compose.dev.yml exec -T web npx tsx tests/multiuser-e2e.test.ts
+ *   npx tsx tests/multiuser-e2e.test.ts
  *
  * Builds an ISOLATED global concert graph (no scraping, no geocoding — rows are
  * created directly) and proves the invariants the whole M1 model rests on:
@@ -37,6 +37,7 @@
  *   U2: active=[CY], follows {B1, C1}  → expects {Y1, SY}
  *   X2 (A2): followed by neither       → invisible to both
  */
+import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
 
@@ -212,20 +213,20 @@ async function main() {
   const x1 = await prisma.concert.findUnique({ where: { eventUrl: URL.X1 } });
   await prisma.userConcert.upsert({
     where: { userId_concertId: { userId: u1.id, concertId: x1!.id } },
-    update: { interested: true, updatedAt: now },
-    create: { userId: u1.id, concertId: x1!.id, interested: true, createdAt: now, updatedAt: now },
+    update: { status: 'INTERESTED', updatedAt: now },
+    create: { userId: u1.id, concertId: x1!.id, status: 'INTERESTED', createdAt: now, updatedAt: now },
   });
   const x1row = (await rel(u1.id)).concerts.find((c: any) => c.eventUrl === URL.X1);
-  check(!!x1row && x1row.interested === true, 'marked interested → X1 shows interested=true in the relevant list');
+  check(!!x1row && x1row.status === 'INTERESTED', 'marked interested → X1 shows status INTERESTED in the relevant list');
 
   await unfollow(u1.id, A1.id);
   check(!(await relevantUrls(u1.id)).has(URL.X1), 'after unfollowing A1, X1 leaves U1’s relevant list');
   const persisted = await prisma.userConcert.findUnique({ where: { userId_concertId: { userId: u1.id, concertId: x1!.id } } });
-  check(!!persisted && persisted.interested === true, 'UserConcert interest row PERSISTS even though the concert is no longer relevant');
+  check(!!persisted && persisted.status === 'INTERESTED', 'UserConcert interest row PERSISTS even though the concert is no longer relevant');
 
   await follow(u1.id, A1.id);
   const x1again = (await rel(u1.id)).concerts.find((c: any) => c.eventUrl === URL.X1);
-  check(!!x1again && x1again.interested === true, 're-following A1 → X1 returns with interest still true');
+  check(!!x1again && x1again.status === 'INTERESTED', 're-following A1 → X1 returns with interest still true');
 
   // ---- 4. NON-PRIMARY CO-PERFORMER RELEVANCE -----------------------------
   console.log('\n— 4. Relevance via a non-primary co-performer; primary-artist convenience field —');

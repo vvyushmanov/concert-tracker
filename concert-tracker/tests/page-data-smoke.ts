@@ -44,13 +44,13 @@ async function main() {
   for (const [k, v] of [...byCountry.entries()].sort((a, b) => b[1] - a[1])) {
     console.log(`    ${k}: ${v}`);
   }
-  const interestedCount = concerts.filter((c) => c.interested).length;
-  console.log(`    (of which marked interested: ${interestedCount})`);
+  const savedCount = concerts.filter((c) => c.status !== 'NONE').length;
+  console.log(`    (of which saved: ${savedCount})`);
   console.log('    sample:');
   for (const c of concerts.slice(0, 5)) {
     const d = new Date(c.dateStart * 1000).toISOString().slice(0, 10);
     const primary = c.artist?.name || '?';
-    console.log(`      ${d}  ${primary}  @ ${c.venue}, ${c.countryObj?.name}  interested=${c.interested}`);
+    console.log(`      ${d}  ${primary}  @ ${c.venue}, ${c.countryObj?.name}  status=${c.status}`);
   }
 
   // OLD approach for comparison (UserConcert-materialized, no date filter)

@@ -7,7 +7,10 @@ import sys
 import os
 import requests
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/
+import testenv
+
+testenv.allow_network()
 
 from config import ConfigManager
 
@@ -42,7 +45,7 @@ def main():
     }
 
     print("Fetching 12-month top artists from Last.fm API...")
-    response = requests.get('http://ws.audioscrobbler.com/2.0/', params=params, timeout=30, headers=headers)
+    response = requests.get('https://ws.audioscrobbler.com/2.0/', params=params, timeout=30, headers=headers)
     response.raise_for_status()
     data = response.json()
 

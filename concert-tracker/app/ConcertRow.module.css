@@ -2,9 +2,13 @@
  * Concert rows (#42). The columns follow the width of the list, not of the
  * window (container queries): the concert panel takes 500-600 px of it.
  *
- *   narrow:  date | thumb | who / where (two lines) | star
- *   medium:  date | thumb | who | where | star
- *   wide:    date | thumb | who | where | price | star
+ *   narrow:  date | thumb | who / where (two lines) | status (one over the other)
+ *   medium:  date | thumb | who | where | status
+ *   wide:    date | thumb | who | where | price | status
+ *
+ * status: the Interested and Going buttons (#35). Narrow: one over the other,
+ * the icon beside the word, so two buttons fit a three-line row. From medium
+ * on: side by side, the icon over the word.
  */
 
 .list {
@@ -14,22 +18,22 @@
 .row {
   position: relative;
   display: grid;
-  grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr) 2.75rem;
+  grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr) 5.25rem;
   grid-template-areas:
-    'date thumb who star'
-    'date thumb where star';
+    'date thumb who status'
+    'date thumb where status';
   column-gap: 0.625rem;
   align-items: center;
-  padding: 0.5rem 0.25rem;
+  padding: 0.25rem 0 0.25rem 0.25rem;
 }
 
 /* Very narrow (a small window with the concert panel open): no thumbnail. */
 @container (max-width: 319px) {
   .row {
-    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+    grid-template-columns: 2.75rem minmax(0, 1fr) 5.25rem;
     grid-template-areas:
-      'date who star'
-      'date where star';
+      'date who status'
+      'date where status';
     column-gap: 0.5rem;
   }
   .thumb {
@@ -39,23 +43,24 @@
 
 @container (min-width: 600px) {
   .row {
-    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 2.75rem;
-    grid-template-areas: 'date thumb who where star';
+    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 8rem;
+    grid-template-areas: 'date thumb who where status';
     column-gap: 0.875rem;
+    padding: 0.5rem 0.25rem;
   }
 }
 
 @container (min-width: 860px) {
   .row {
-    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 6.5rem 2.75rem;
-    grid-template-areas: 'date thumb who where price star';
+    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 6.5rem 8rem;
+    grid-template-areas: 'date thumb who where price status';
   }
 }
 
 /* Wide: the artists column stops growing, so the place stays near them. */
 @container (min-width: 1200px) {
   .row {
-    grid-template-columns: 3.5rem 3rem minmax(0, 28rem) minmax(0, 1fr) 6.5rem 2.75rem;
+    grid-template-columns: 3.5rem 3rem minmax(0, 28rem) minmax(0, 1fr) 6.5rem 8rem;
   }
 }
 
@@ -83,10 +88,19 @@
 
 .who {
   grid-area: who;
+  align-self: end;
 }
 
 .where {
   grid-area: where;
+  align-self: start;
+}
+
+@container (min-width: 600px) {
+  .who,
+  .where {
+    align-self: center;
+  }
 }
 
 .price {
@@ -127,10 +141,33 @@
   }
 }
 
-.star {
-  grid-area: star;
+.status {
+  grid-area: status;
   position: relative;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.status > button {
+  height: 2.25rem;
+  gap: 0.25rem;
+  justify-content: flex-start;
+  padding-left: 0.3125rem;
+}
+
+@container (min-width: 600px) {
+  .status {
+    flex-direction: row;
+  }
+  .status > button {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    height: 2.75rem;
+    padding-left: 0;
+  }
 }
 
 /* The title button covers the row: one click target, one tab stop. */

@@ -1,3 +1,5 @@
+import type { ConcertStatus } from '@/lib/concertStatus';
+
 export interface MapConcert {
   id: number;
   eventName: string;
@@ -36,7 +38,7 @@ export interface MapConcert {
   userInteractions: {
     userId: number;
     username: string;
-    interested: boolean;
+    status: ConcertStatus;
   }[];
 }
 
@@ -67,7 +69,8 @@ export interface MapFilters {
   friendIds: number[];
   artistIds: number[];
   countryIds: number[];
-  interestedOnly: boolean;
+  /** Of the user's own concerts, only the saved ones: interested or going. */
+  savedOnly: boolean;
   sharedOnly: boolean;
 }
 

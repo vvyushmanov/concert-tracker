@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
+import { CalendarDays, Flame, Music, Trash2, TriangleAlert } from 'lucide-react';
 import { DAY_SECONDS, viewerToday } from '@/lib/concertDates';
-import { useSession } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import { MapFilters, MapConcert, MapFriend, TIMELINE_PRESETS } from '@/app/types/map';
 import { getUserColor } from '@/app/lib/mapColors';
@@ -74,8 +74,7 @@ const dateStringToUnix = (dateString: string, endOfDay: boolean = false): number
   }
 };
 
-export default function MapClient() {
-  const { data: session } = useSession();
+export default function MapClient({ userId }: { userId: number }) {
   const [concerts, setConcerts] = useState<MapConcert[]>([]);
   const [friends, setFriends] = useState<MapFriend[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,7 +95,7 @@ export default function MapClient() {
     friendIds: [],
     artistIds: [],
     countryIds: [],
-    interestedOnly: false,
+    savedOnly: false,
     sharedOnly: false,
   });
 
@@ -129,7 +128,7 @@ export default function MapClient() {
       const params = new URLSearchParams({
         startDate: filters.startDate.toString(),
         endDate: filters.endDate.toString(),
-        interestedOnly: filters.interestedOnly.toString(),
+        savedOnly: filters.savedOnly.toString(),
       });
 
       if (filters.friendIds.length > 0) {
@@ -183,7 +182,7 @@ export default function MapClient() {
 
   // Trigger viewport recalculation when filtered concerts change
   useEffect(() => {
-    // When filters change (e.g., sharedOnly toggle, interestedOnly toggle), trigger map to recalculate viewport
+    // When filters change (e.g., sharedOnly toggle, savedOnly toggle), trigger map to recalculate viewport
     // Skip initial render (when concerts is empty array on mount)
     if (concerts.length > 0 || filteredConcerts.length > 0) {
       setTriggerViewportUpdate(prev => prev + 1);
@@ -191,17 +190,17 @@ export default function MapClient() {
   }, [filteredConcerts, concerts]);
 
   return (
-    <div className="flex flex-col bg-gray-50 dark:bg-gray-900" style={{ height: 'calc(100vh - 3rem)' }}>
+    <div className="flex flex-col bg-gray-50 dark:bg-gray-900 h-page">
       {/* Header */}
-      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
+      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 sm:px-8 py-4">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Concert Map
+            <h1 className="text-4xl font-bold text-gray-900 dark:text-white">
+              Map
             </h1>
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
               {loading ? 'Loading...' : `${filteredConcerts.length} concerts found`}
-              {filters.interestedOnly && ' • Pinned only'}
+              {filters.savedOnly && ' • Saved only'}
               {filters.sharedOnly && ' • Shared only'}
               {filters.friendIds.length > 0 && ` • ${filters.friendIds.length} friend${filters.friendIds.length > 1 ? 's' : ''}`}
             </p>
@@ -238,9 +237,9 @@ export default function MapClient() {
           <div className="p-6 space-y-6">
             {/* Timeline Selector */}
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
                 Timeline
-              </h3>
+              </h2>
               <div className="grid grid-cols-2 gap-2 mb-3">
                 {TIMELINE_PRESETS.map((preset) => (
                   <button
@@ -269,13 +268,14 @@ export default function MapClient() {
               {/* Custom Date Range Toggle */}
               <button
                 onClick={() => setShowCustomDateRange(!showCustomDateRange)}
-                className={`w-full px-3 py-2 text-sm rounded-lg border transition-colors ${
+                className={`flex w-full items-center justify-center gap-2 px-3 py-2 text-sm rounded-lg border transition-colors ${
                   showCustomDateRange
                     ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300'
                     : 'border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
                 }`}
               >
-                📅 Custom Range
+                <CalendarDays aria-hidden="true" className="h-4 w-4 flex-none" />
+                Custom Range
               </button>
               
               {/* Custom Date Range Inputs */}
@@ -340,9 +340,9 @@ export default function MapClient() {
 
             {/* Friends Selector */}
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
                 Friends ({filters.friendIds.length}/5)
-              </h3>
+              </h2>
               <div className="space-y-2">
                 {/* Current User Legend */}
                 <div className="flex items-center gap-2 p-2 rounded-lg bg-gray-50 dark:bg-gray-700/50">
@@ -350,8 +350,8 @@ export default function MapClient() {
                     className="w-4 h-4 rounded-full border-2 border-white shadow-sm"
                     style={{ 
                       backgroundColor: getUserColor(
-                        session ? parseInt(session.user.id) : 0, 
-                        session ? parseInt(session.user.id) : 0, 
+                        userId, 
+                        userId, 
                         filters.friendIds
                       )
                     }}
@@ -367,7 +367,13 @@ export default function MapClient() {
                     No friends yet. Add friends to see their concerts!
                   </p>
                 ) : (
-                  friends.map((friend) => (
+                  <>
+                  <p className="flex flex-wrap items-center gap-x-3 px-2 text-xs text-gray-600 dark:text-gray-400">
+                    On the map:
+                    <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full bg-gray-500" /> going</span>
+                    <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full border-[2.5px] border-gray-500 bg-white" /> interested</span>
+                  </p>
+                  {friends.map((friend) => (
                     <label
                       key={friend.id}
                       className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
@@ -398,7 +404,7 @@ export default function MapClient() {
                         style={{ 
                           backgroundColor: getUserColor(
                             friend.id, 
-                            session ? parseInt(session.user.id) : 0, 
+                            userId, 
                             filters.friendIds
                           )
                         }}
@@ -407,26 +413,27 @@ export default function MapClient() {
                         {friend.username}
                       </span>
                     </label>
-                  ))
+                  ))}
+                  </>
                 )}
               </div>
             </div>
 
             {/* Filters */}
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
                 Filters
-              </h3>
+              </h2>
               <div className="space-y-1">
                 <label className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={filters.interestedOnly}
-                    onChange={(e) => setFilters({ ...filters, interestedOnly: e.target.checked })}
+                    checked={filters.savedOnly}
+                    onChange={(e) => setFilters({ ...filters, savedOnly: e.target.checked })}
                     className="rounded border-gray-300 dark:border-gray-600"
                   />
                   <span className="text-sm text-gray-900 dark:text-white">
-                    ⭐ Pinned concerts only
+                    Saved concerts only (interested or going)
                   </span>
                 </label>
                 <label 
@@ -447,15 +454,16 @@ export default function MapClient() {
                     disabled={filters.friendIds.length === 0}
                     className="rounded border-gray-300 dark:border-gray-600 disabled:opacity-50"
                   />
-                  <span className="text-sm text-gray-900 dark:text-white">
-                    🔥 Shared concerts only
+                  <span className="inline-flex items-center gap-1.5 text-sm text-gray-900 dark:text-white">
+                    <Flame aria-hidden="true" className="h-4 w-4 flex-none" />
+                    Shared concerts only
                   </span>
                 </label>
               </div>
             </div>
 
             {/* Clear Filters Button */}
-            {(filters.friendIds.length > 0 || filters.interestedOnly || filters.sharedOnly) && (
+            {(filters.friendIds.length > 0 || filters.savedOnly || filters.sharedOnly) && (
               <button
                 onClick={() => {
                   const today = viewerToday();
@@ -465,26 +473,31 @@ export default function MapClient() {
                     friendIds: [],
                     artistIds: [],
                     countryIds: [],
-                    interestedOnly: false,
+                    savedOnly: false,
                     sharedOnly: false,
                   });
                   setSelectedPreset('Next 3 Months');
                   setShowCustomDateRange(false);
                 }}
-                className="w-full px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
+                className="flex w-full items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
               >
-                🗑️ Clear All Filters
+                <Trash2 aria-hidden="true" className="h-4 w-4 flex-none" />
+                Clear All Filters
               </button>
             )}
           </div>
         </div>
 
         {/* Map Container with Sidebar */}
-        <div className="flex-1 flex relative">
+        {/* Leaflet stacks its layers up to z-index 1000: `isolate` keeps them under the app menus */}
+        <div className="flex-1 flex relative isolate">
           {error ? (
             <div className="absolute inset-0 flex items-center justify-center z-10">
               <div className="text-center">
-                <p className="text-red-600 dark:text-red-400 mb-2">❌ {error}</p>
+                <p role="alert" className="mb-2 flex items-center justify-center gap-2 text-red-600 dark:text-red-400">
+                  <TriangleAlert aria-hidden="true" className="h-4 w-4 flex-none" />
+                  {error}
+                </p>
                 <button
                   onClick={fetchConcerts}
                   className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
@@ -506,7 +519,7 @@ export default function MapClient() {
               {!loading && filteredConcerts.length === 0 && (
                 <div className="absolute inset-0 flex items-center justify-center z-10 bg-gray-100 dark:bg-gray-800">
                   <div className="text-center">
-                    <div className="text-6xl mb-4">🎸</div>
+                    <Music aria-hidden="true" className="mx-auto mb-4 h-12 w-12 text-gray-500 dark:text-gray-400" />
                     <p className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
                       No concerts found
                     </p>
@@ -526,7 +539,7 @@ export default function MapClient() {
                 <ConcertMap
                   key="concert-map-singleton"
                   concerts={filteredConcerts}
-                  currentUserId={session ? parseInt(session.user.id) : 0}
+                  currentUserId={userId}
                   selectedFriendIds={filters.friendIds}
                   onMarkerClick={handleMarkerClick}
                   onViewportChange={handleViewportChange}
@@ -549,7 +562,7 @@ export default function MapClient() {
               {/* Concert Sidebar */}
               <ConcertSidebar
                 concerts={filteredConcerts}
-                currentUserId={session ? parseInt(session.user.id) : 0}
+                currentUserId={userId}
                 selectedFriendIds={filters.friendIds}
                 selectedConcertIds={selectedConcertIds}
                 visibleConcertIds={visibleConcertIds}

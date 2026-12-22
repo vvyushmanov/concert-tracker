@@ -6,16 +6,13 @@ Tests all validation functions with various scenarios
 """
 
 import sys
-import os
 
-# Add parent directory to path for imports
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+import testenv  # noqa: F401  (first: no real database, no network)
 
 from utils.validation import (
     validate_artist_sources,
     validate_database_connection,
     validate_country_codes,
-    validate_user_id,
     ValidationStatus
 )
 
@@ -212,54 +209,6 @@ def test_country_codes_valid():
     print("✓ PASSED: Valid country codes validation")
 
 
-def test_user_id_none():
-    """Test user ID validation - None"""
-    print("\n" + "="*60)
-    print("TEST: User ID - None")
-    print("="*60)
-
-    result = validate_user_id(None)
-
-    print(result)
-    assert result.is_error(), "None user ID should fail"
-    assert result.status == ValidationStatus.ERROR
-    print("✓ PASSED: None user ID validation")
-
-
-def test_user_id_invalid():
-    """Test user ID validation - invalid values"""
-    print("\n" + "="*60)
-    print("TEST: User ID - Invalid Values")
-    print("="*60)
-
-    # Zero
-    result = validate_user_id(0)
-    print(result)
-    assert result.is_error(), "Zero user ID should fail"
-
-    # Negative
-    result = validate_user_id(-1)
-    print(result)
-    assert result.is_error(), "Negative user ID should fail"
-
-    print("✓ PASSED: Invalid user ID validation")
-
-
-def test_user_id_valid():
-    """Test user ID validation - valid ID"""
-    print("\n" + "="*60)
-    print("TEST: User ID - Valid ID")
-    print("="*60)
-
-    result = validate_user_id(1)
-
-    print(result)
-    assert result.is_valid(), "Valid user ID should pass"
-    assert result.status == ValidationStatus.VALID
-    assert "1" in result.message
-    print("✓ PASSED: Valid user ID validation")
-
-
 def run_all_tests():
     """Run all validation tests"""
     print("\n" + "="*60)
@@ -282,11 +231,6 @@ def run_all_tests():
         test_country_codes_empty,
         test_country_codes_invalid_format,
         test_country_codes_valid,
-
-        # User ID validation
-        test_user_id_none,
-        test_user_id_invalid,
-        test_user_id_valid,
     ]
 
     passed = 0

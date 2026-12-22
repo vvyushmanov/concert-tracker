@@ -2,35 +2,83 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The pages' own gray-50 / gray-900, so nothing shows beside or below them. */
 :root {
-  --background: #ffffff;
+  --background: #f9fafb;
   --foreground: #171717;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
+    --background: #111827;
     --foreground: #ededed;
   }
 }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+/* The app shell: a dark bar on top, and below 1024 px a bottom bar too. */
+:root {
+  --shell: #141519;
+  --shell-ink: #ecece9;
+  --shell-mute: #b9bbc1;
+  --shell-hover: #1f2025;
+  --shell-active: #2a2b31;
+  --shell-brand: #ff5d55;
+  --bar-top: 3rem;
+  --bar-bottom: calc(3.5rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --bar-bottom: 0px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --shell: #08090b;
+  }
+}
+
+@layer base {
+  /* What gets the focus or is jumped to never ends up under a bar. */
+  html {
+    scroll-padding-block: var(--bar-top) var(--bar-bottom);
+  }
+
+  body {
+    @apply font-sans;
+    color: var(--foreground);
+    background: var(--background);
+  }
+
+  /* A phone on its side: nothing under the notch. The bars' background still reaches the edges. */
+  body,
+  .shell {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  h1 {
+    @apply font-head;
+  }
+
+  /* The text's own colour: visible on the dark bars and on the panels they open. */
+  .shell :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+}
+
+@layer components {
+  /* The bar and every page share this column, so titles start under the logo. */
+  .page-column {
+    @apply mx-auto w-full max-w-[1240px] px-4 sm:px-8;
+  }
 }
 
 @layer utilities {
-  .text-balance {
-    text-wrap: balance;
-  }
-  
   .animate-slide-up {
     animation: slideUp 0.3s ease-out;
-  }
-  
-  .animate-fade-in {
-    animation: fadeIn 0.2s ease-out;
   }
 }
 
@@ -41,15 +89,6 @@ body {
   }
   to {
     transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
     opacity: 1;
   }
 }

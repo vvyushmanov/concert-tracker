@@ -10,6 +10,8 @@ import { isUpcoming } from '@/lib/concertDates';
 import { countryOptions, matchesFilters } from '@/lib/concertFilters';
 import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
+import type { ConcertStatus } from '@/lib/concertStatus';
+import { saveConcertStatus } from '@/lib/saveStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
 
 type Concert = {
@@ -43,7 +45,7 @@ type Concert = {
     name: string;
     code: string;
   } | null;
-  interested: boolean;
+  status: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
   artistId: number;
@@ -170,75 +172,70 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
     wasOpen.current = selectedConcertId !== null;
   }, [selectedConcertId]);
 
-  // The star of each concert, from the row and from the panel alike: what
+  // The mark on each concert, from the row and from the panel alike: what
   // the server has (confirmed) and what the user asked for last (wanted).
   // One request at a time per concert, until the two agree, so the last
   // click is what ends up saved. An entry lives only while saving.
-  const starSync = useRef(new Map<number, { confirmed: boolean; wanted: boolean }>());
-  // When a concert's star last changed (a click, or a save finishing): state
+  const statusSync = useRef(new Map<number, { confirmed: ConcertStatus; wanted: ConcertStatus }>());
+  // When a concert's mark last changed (a click, or a save finishing): state
   // read before that is old.
-  const starClickedAt = useRef(new Map<number, number>());
-  const [starError, setStarError] = useState<string | null>(null);
+  const statusSetAt = useRef(new Map<number, number>());
+  const [statusError, setStatusError] = useState<string | null>(null);
 
-  const setInterestedLocal = useCallback((id: number, value: boolean) => {
-    const merge = (list: Concert[]) => list.map((c) => (c.id === id ? { ...c, interested: value } : c));
+  const setStatusLocal = useCallback((id: number, value: ConcertStatus) => {
+    const merge = (list: Concert[]) => list.map((c) => (c.id === id ? { ...c, status: value } : c));
     setConcerts(merge);
     setPastConcerts(merge);
   }, []);
 
   // State from the panel: loaded from the server, or notes and privacy saved
-  // there. Its star counts only if it was read after the last star click and
-  // no star save is running.
+  // there. Its mark counts only if it was read after the last click on it and
+  // no save of it is running. The image before #35 sends none (a rollout).
   const onConcertUpdated = useCallback((state: ConcertUserState) => {
-    const keepStar =
-      starSync.current.has(state.id) || (starClickedAt.current.get(state.id) ?? -Infinity) >= state.readAt;
+    const keepStatus =
+      statusSync.current.has(state.id) || (statusSetAt.current.get(state.id) ?? -Infinity) >= state.readAt;
     const merge = (list: Concert[]) =>
       list.map((c) =>
         c.id === state.id
-          ? { ...c, interested: keepStar ? c.interested : state.interested, notes: state.notes, isPrivate: state.isPrivate }
+          ? { ...c, status: keepStatus ? c.status : (state.status ?? c.status), notes: state.notes, isPrivate: state.isPrivate }
           : c
       );
     setConcerts(merge);
     setPastConcerts(merge);
   }, []);
 
-  const toggleInterested = useCallback(
-    (concert: { id: number; interested: boolean }) => {
+  const setStatus = useCallback(
+    (concert: { id: number; status: ConcertStatus }, next: ConcertStatus) => {
       const id = concert.id;
-      starClickedAt.current.set(id, performance.now());
-      setStarError(null);
-      setInterestedLocal(id, !concert.interested);
-      const running = starSync.current.get(id);
+      statusSetAt.current.set(id, performance.now());
+      setStatusError(null);
+      setStatusLocal(id, next);
+      const running = statusSync.current.get(id);
       if (running) {
-        running.wanted = !concert.interested;
+        running.wanted = next;
         return;
       }
-      const s = { confirmed: concert.interested, wanted: !concert.interested };
-      starSync.current.set(id, s);
+      const s = { confirmed: concert.status, wanted: next };
+      statusSync.current.set(id, s);
       (async () => {
         try {
           while (s.wanted !== s.confirmed) {
             const value = s.wanted;
-            const response = await fetch(`/api/concerts/${id}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ interested: value }),
-            });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            await saveConcertStatus(id, value);
             s.confirmed = value;
           }
         } catch (err) {
           console.error('Failed to save:', err);
           s.wanted = s.confirmed;
-          setInterestedLocal(id, s.confirmed);
-          setStarError("Couldn't save the star. Try again.");
+          setStatusLocal(id, s.confirmed);
+          setStatusError("Couldn't save your choice. Try again.");
         } finally {
-          starSync.current.delete(id);
-          starClickedAt.current.set(id, performance.now());
+          statusSync.current.delete(id);
+          statusSetAt.current.set(id, performance.now());
         }
       })();
     },
-    [setInterestedLocal]
+    [setStatusLocal]
   );
 
   const selected = useMemo(
@@ -257,7 +254,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         dateStart: c.dateStart,
         city: c.cityMapping.originalCity,
         country: c.countryObj?.name ?? '',
-        interested: c.interested,
+        status: c.status,
       }));
   }, [allUpcoming, selected]);
 
@@ -271,7 +268,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         selected={concert.id === selectedConcertId}
         past={past}
         onOpen={openConcert}
-        onToggleInterested={toggleInterested}
+        onSetStatus={setStatus}
       />
     );
     if (sortBy !== 'date') return <div className={rowStyles.list}>{list.map((c) => row(c, false))}</div>;
@@ -310,7 +307,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
       <div className="space-y-6 mt-2">
         <section aria-labelledby="upcoming-heading">
           <h2 id="upcoming-heading" className="sr-only">Upcoming concerts</h2>
-          {starError && <p role="alert" className="mb-2 text-red-600 dark:text-red-400">{starError}</p>}
+          {statusError && <p role="alert" className="mb-2 text-red-600 dark:text-red-400">{statusError}</p>}
           {upcomingConcerts.length === 0 ? (
             <p className="text-center py-12 text-gray-600 dark:text-gray-400">
               No upcoming concerts match.{' '}
@@ -362,9 +359,9 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         onClose={closeConcert}
         onOpenConcert={openInUrl}
         onUpdated={onConcertUpdated}
-        interested={selected?.interested}
-        onToggleInterested={toggleInterested}
-        starError={starError}
+        status={selected?.status}
+        onSetStatus={setStatus}
+        statusError={statusError}
         tourDates={tourDates}
       />
     </div>

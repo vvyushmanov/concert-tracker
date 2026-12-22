@@ -4,7 +4,7 @@ Artist images: fanart.tv, then a Cover Art Archive front cover (#69). No network
 
 First the two lookups the cover needs (MusicBrainz releases, archive.org item):
 which reply is an answer and which a failure. Then fetch_metadata.py end to end
-against the real database with canned HTTP (tests/fake_http.py):
+against a test database with canned HTTP (tests/fake_http.py):
 
   - fanart.tv wins; a cover is taken only when fanart.tv has nothing;
   - imageSource says which it was;
@@ -12,18 +12,15 @@ against the real database with canned HTTP (tests/fake_http.py):
   - a fallback cover is replaced once fanart.tv has something, never the reverse;
   - each provider has its own cooldown.
 
-Needs DATABASE_URL (MariaDB). Touches only its own artists (prefix
-__test_image_) and the ProviderCooldown rows, which it removes.
+Needs a test database (tools/test-db.sh).
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_artist_images.py
 """
-import os
 import sys
 import time
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv
 
 from fake_http import FakeHTTP, reply, timeout  # noqa: E402
 from utils import setup_logging  # noqa: E402
@@ -175,7 +172,8 @@ for body, what in (([], 'not an object'), ({'images': None}, 'no list'), ({'imag
 # -- fetch_metadata.py ------------------------------------------------------------
 
 PREFIX = '__test_image_'
-session = get_session()
+fx = testenv.Fixtures('image')
+session = fx.session
 FANART_URL = 'https://assets.fanart.tv/fanart/a.jpg'
 COVER_URL = f'https://archive.org/download/{ITEM}/{ITEM}-42_thumb500.jpg'
 ARTIST_MBID = uuid(500)
@@ -315,8 +313,6 @@ def replace_mbid(_params):
 a, code, _ = run(aid, replace_mbid, COVER_HAS)
 check(a.mbid == uuid(501) and a.imageUrl is None, "the MBID was replaced meanwhile: the old one's image is not stored")
 
-cleanup()
-session.close()
 print()
 if failures:
     print(f'❌ {len(failures)} check(s) failed:')

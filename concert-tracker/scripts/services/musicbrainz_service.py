@@ -262,7 +262,11 @@ def pick_match(artist_name: str, candidates: List[Dict], min_score: int, by_alia
         return None, 'empty name'
     ok = [a for a in candidates if a['score'] >= min_score and is_named(a, artist_name, by_alias)]
     if not ok:
-        return None, f'{len(candidates)} candidate(s), none named so with score >= {min_score}'
+        why = f'{len(candidates)} candidate(s), none named so with score >= {min_score}'
+        if candidates:
+            closest = max(candidates, key=lambda a: a['score'])
+            why += f"; closest: {closest['name']!r} (score {closest['score']})"
+        return None, why
     top = max(a['score'] for a in ok)
     best = [a for a in ok if a['score'] == top]
     if len({a['id'] for a in best}) > 1:

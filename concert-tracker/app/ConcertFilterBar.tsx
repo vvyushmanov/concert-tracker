@@ -147,7 +147,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
     active.push({ key: `cc:${code}`, label: name, remove: () => toggleCountry(code) });
   }
   if (filters.wknd) active.push({ key: 'wknd', label: 'Fri–Sun', remove: () => onChange({ wknd: false }) });
-  if (filters.saved) active.push({ key: 'saved', label: 'saved', remove: () => onChange({ saved: false }) });
+  if (filters.saved) active.push({ key: 'saved', label: 'interested + going', remove: () => onChange({ saved: false }) });
 
   return (
     <>
@@ -269,7 +269,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
             </select>
           </div>
 
-          <div className="md:hidden sticky bottom-0 flex gap-2.5 bg-white dark:bg-gray-900 pt-3 pb-4 border-t border-gray-200 dark:border-gray-700">
+          <div className="md:hidden sticky bottom-0 flex gap-2.5 bg-white dark:bg-gray-900 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-700">
             <button
               type="button"
               onClick={clearAll}
