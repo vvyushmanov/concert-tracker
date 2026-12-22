@@ -1,20 +1,21 @@
 'use client';
 
-import { useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { ArrowLeft, ArrowRight, ExternalLink, ListFilter, MapPin } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOfWeek, endOfWeek, addMonths, subMonths, isToday, isBefore, startOfDay } from 'date-fns';
-import { concertDay, concertDayKey, isUpcoming } from '@/lib/concertDates';
+import { concertDay, concertDayKey, isUpcoming, localDay } from '@/lib/concertDates';
 import { clearedOnCalendar, countryOptions, forCalendar, matchesFilters, pageFilterCount, withoutHome } from '@/lib/concertFilters';
 import { followedArtistOptions } from '@/lib/concertList';
 import { leadName } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
 import { useConcertUrl } from '@/app/useConcertUrl';
-import { useSavedMarks } from '@/app/useSavedMarks';
+import { useSavedMarksIn } from '@/app/useSavedMarks';
 import { StatusBadge, StatusIcon } from '@/app/components/ConcertStatus';
 import SharedFilters from '@/app/components/FilterControls';
 import Sheet, { FilterSheetButtons, SheetButton } from '@/app/components/Sheet';
 import Link from 'next/link';
+import { usePastDays } from './usePastDays';
 
 type Concert = {
   id: number;
@@ -77,6 +78,43 @@ const dayDetails = (day: Date, concerts: Concert[]) =>
         .map((c) => (isSaved(c.status) ? `${leadName(c)} (${STATUS_LABEL[c.status].toLowerCase()})` : leadName(c)))
         .join(', ')}`;
 
+/** A concert in the list next to the calendar. */
+function ListRow({ concert, past = false }: { concert: Concert; past?: boolean }) {
+  const startDate = concertDay(concert.dateStart);
+  return (
+    <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700 rounded-lg p-3 transition-colors">
+      <div className="text-center min-w-12">
+        <div className="text-xl font-bold">{format(startDate, 'd')}</div>
+        <div className="text-xs text-gray-600 dark:text-gray-300">{format(startDate, 'MMM')}</div>
+      </div>
+
+      <Link href={`/concerts/${concert.id}`} className="min-w-0 flex-1 hover:opacity-80">
+        <StatusBadge status={concert.status} className="mb-1" />
+        <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
+          {leadName(concert)}
+        </div>
+        <h3 className="font-bold">{concert.eventName}</h3>
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
+          {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
+        </p>
+      </Link>
+
+      <a
+        href={concert.eventUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`max-sm:p-3.5 sm:px-3 sm:py-1.5 text-white rounded-lg transition-colors text-xs font-medium whitespace-nowrap ${
+          past ? 'bg-gray-600 hover:bg-gray-700' : 'bg-blue-600 hover:bg-blue-700'
+        }`}
+      >
+        <ExternalLink aria-hidden="true" className="h-4 w-4 sm:hidden" />
+        <span className="max-sm:sr-only">View Event</span>
+      </a>
+    </div>
+  );
+}
+
 export default function CalendarView({ initialConcerts, nearHome, hasFavorites, countryNames, serverToday }: CalendarViewProps) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
@@ -84,17 +122,6 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
 
   const today = useViewerToday(serverToday);
-  const concerts = useSavedMarks(initialConcerts);
-
-  // The filters are those of the list and the map (lib/concertFilters.ts).
-  const { filters: urlFilters, setFilters } = useConcertUrl();
-  const filters = useMemo(() => forCalendar(nearHome ? urlFilters : withoutHome(urlFilters)), [urlFilters, nearHome]);
-  const filteredConcerts = useMemo(() => concerts.filter((c) => matchesFilters(c, filters, today)), [concerts, filters, today]);
-  const countries = useMemo(
-    () => countryOptions(filters.past ? concerts : concerts.filter((c) => isUpcoming(c, today)), filters, today, countryNames),
-    [concerts, filters, today, countryNames]
-  );
-  const artistNames = useMemo(() => followedArtistOptions(concerts).map((a) => a.name), [concerts]);
 
   // Calendar calculations
   const monthStart = startOfMonth(currentMonth);
@@ -102,6 +129,28 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
   const calendarStart = startOfWeek(monthStart);
   const calendarEnd = endOfWeek(monthEnd);
   const days = eachDayOfInterval({ start: calendarStart, end: calendarEnd });
+  const monthKey = format(currentMonth, 'yyyy-MM');
+  /** The whole month is over: the list has its concerts instead of the upcoming ones. */
+  const monthOver = localDay(monthEnd) < today;
+
+  // The page has the concerts from today on; the days before are loaded with their month.
+  const { state: pastDays, lists: pastLists, retry } = usePastDays<Concert>(localDay(calendarStart), localDay(calendarEnd), serverToday);
+  const lists = useMemo(() => [initialConcerts, ...pastLists], [initialConcerts, pastLists]);
+  const concerts = useSavedMarksIn(lists);
+
+  // The filters are those of the list and the map (lib/concertFilters.ts).
+  const { filters: urlFilters, setFilters } = useConcertUrl();
+  const filters = useMemo(() => forCalendar(nearHome ? urlFilters : withoutHome(urlFilters)), [urlFilters, nearHome]);
+  const filteredConcerts = useMemo(() => concerts.filter((c) => matchesFilters(c, filters, today)), [concerts, filters, today]);
+  const countries = useMemo(() => {
+    const inMonth = (c: Concert) => concertDayKey(c.dateStart).startsWith(monthKey);
+    const upcoming = concerts.filter((c) => isUpcoming(c, today));
+    if (!monthOver) return countryOptions(filters.past ? concerts.filter((c) => isUpcoming(c, today) || inMonth(c)) : upcoming, filters, today, countryNames);
+    // Counted in this month; a country without a concert in it can still be chosen.
+    const others = new Set(upcoming.map((c) => c.countryObj?.code.toLowerCase() ?? '').filter(Boolean));
+    return countryOptions(concerts.filter(inMonth), filters, today, countryNames, Array.from(others));
+  }, [concerts, filters, today, countryNames, monthKey, monthOver]);
+  const artistNames = useMemo(() => followedArtistOptions(concerts).map((a) => a.name), [concerts]);
 
   // Group concerts by date
   const concertsByDate = filteredConcerts.reduce((acc, concert) => {
@@ -118,12 +167,45 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
     ? concertsByDate[format(selectedDay, 'yyyy-MM-dd')] || []
     : [];
 
-  // Split into upcoming and past
+  // The list: what is upcoming with, on demand, what is over in the open month; or a past month's concerts
   const upcomingConcerts = filteredConcerts.filter(c => isUpcoming(c, today));
-  const pastConcerts = filteredConcerts.filter(c => !isUpcoming(c, today));
+  const monthConcerts = filteredConcerts.filter(c => concertDayKey(c.dateStart).startsWith(monthKey));
+  const pastConcerts = monthConcerts.filter(c => !isUpcoming(c, today));
+  const listed = monthOver ? monthConcerts : upcomingConcerts;
+  const allListed = !monthOver || pastDays === 'ready';
+
+  // What "Show Past" adds is under a list that can be long: the button leads there.
+  const pastHeadingRef = useRef<HTMLHeadingElement>(null);
+  const pastWanted = useRef(false);
+  useEffect(() => {
+    if (pastWanted.current && filters.past) pastHeadingRef.current?.focus();
+    pastWanted.current = false;
+  }, [filters.past]);
+  const togglePast = () => {
+    pastWanted.current = !filters.past;
+    setFilters((now) => ({ past: !now.past }));
+  };
+
+  const openMonth = (month: Date) => {
+    setCurrentMonth(month);
+    // A day of the month before would stay in the list's place.
+    setSelectedDay(null);
+  };
 
   const filterCount = pageFilterCount(filters);
   const clearFilters = () => setFilters(clearedOnCalendar);
+  /** What an empty list says, with the way out when it is the filters'. */
+  const nothing = (what: string) =>
+    filterCount > 0 ? (
+      <>
+        {what} match.{' '}
+        <button type="button" onClick={clearFilters} className="font-semibold text-red-700 underline underline-offset-[3px] dark:text-red-400">
+          Clear filters
+        </button>
+      </>
+    ) : (
+      `${what}.`
+    );
 
   return (
     <div className="flex flex-col lg:flex-row gap-4 flex-1 lg:overflow-hidden">
@@ -137,7 +219,7 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
         className="lg:w-64 lg:flex-none lg:overflow-y-auto lg:rounded-lg lg:bg-white lg:p-4 lg:shadow-md lg:dark:bg-gray-800"
         footer={
           <FilterSheetButtons onReset={clearFilters} onShow={() => setFiltersOpen(false)}>
-            Show {upcomingConcerts.length} {upcomingConcerts.length === 1 ? 'concert' : 'concerts'}
+            Show {allListed ? `${listed.length} ${listed.length === 1 ? 'concert' : 'concerts'}` : 'concerts'}
           </FilterSheetButtons>
         }
       >
@@ -168,7 +250,7 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-3 sm:p-5 flex flex-col overflow-hidden">
           <div className="flex items-center gap-1.5 lg:justify-between mb-3 lg:mb-4 flex-shrink-0">
             <button
-              onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
+              onClick={() => openMonth(subMonths(currentMonth, 1))}
               aria-label="Previous month"
               className="inline-flex items-center justify-center gap-1.5 max-lg:h-11 max-lg:w-11 lg:px-3 lg:py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >
@@ -183,7 +265,7 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
             </h2>
             
             <button
-              onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
+              onClick={() => openMonth(addMonths(currentMonth, 1))}
               aria-label="Next month"
               className="inline-flex items-center justify-center gap-1.5 max-lg:h-11 max-lg:w-11 lg:px-3 lg:py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >
@@ -197,6 +279,15 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
             </SheetButton>
           </div>
 
+          {pastDays === 'failed' && (
+            <p role="alert" className="mb-2 flex flex-shrink-0 flex-wrap items-center gap-x-3 text-sm text-red-700 dark:text-red-400">
+              Couldn&apos;t load past concerts.
+              <button type="button" onClick={retry} className="max-lg:min-h-11 font-semibold underline underline-offset-[3px]">
+                Try again
+              </button>
+            </p>
+          )}
+
           {/* Day headers */}
           <div className="grid grid-cols-7 gap-1 mb-1 flex-shrink-0">
             {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
@@ -207,7 +298,15 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
           </div>
 
           {/* Calendar days */}
-          <div className="grid grid-cols-7 gap-1 flex-1" style={{ gridAutoRows: '1fr' }}>
+          <div className="relative grid grid-cols-7 gap-1 flex-1" style={{ gridAutoRows: '1fr' }}>
+          {/* Over the days: they stay where they are when it goes */}
+          <div role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+            {pastDays === 'loading' && (
+              <span className="rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white shadow-lg dark:bg-gray-100 dark:text-gray-900">
+                Loading past concerts…
+              </span>
+            )}
+          </div>
           {days.map((day) => {
             const dateKey = format(day, 'yyyy-MM-dd');
             const dayConcerts = concertsByDate[dateKey] || [];
@@ -314,12 +413,26 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
                         rel="noopener noreferrer"
                         className="ml-4 px-3 py-1 bg-blue-600 text-white rounded text-sm hover:bg-blue-700"
                       >
-                        Tickets
+                        {isUpcoming(concert, today) ? 'Tickets' : 'View Event'}
                       </a>
                     </div>
                   </div>
                 ))}
               </div>
+            </>
+          ) : monthOver ? (
+            <>
+              <h2 className="text-lg font-bold pb-3 xl:mb-3 xl:sticky xl:-top-5 bg-white dark:bg-gray-800 xl:pt-5 z-10">
+                Concerts in {format(currentMonth, 'MMMM yyyy')}{allListed && ` (${monthConcerts.length})`}
+              </h2>
+              <div className="space-y-2">
+                {monthConcerts.map((concert) => <ListRow key={concert.id} concert={concert} past={!isUpcoming(concert, today)} />)}
+              </div>
+              {pastDays !== 'ready' ? (
+                <p className="text-gray-600 dark:text-gray-400">{pastDays === 'loading' ? 'Loading…' : "Couldn't be loaded."}</p>
+              ) : monthConcerts.length === 0 && (
+                <p className="text-gray-600 dark:text-gray-400">{nothing('No concerts')}</p>
+              )}
             </>
           ) : (
             <>
@@ -329,7 +442,7 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
                 </h2>
                 {pastConcerts.length > 0 && (
                   <button
-                    onClick={() => setFilters((now) => ({ past: !now.past }))}
+                    onClick={togglePast}
                     className="text-xs px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600"
                   >
                     {filters.past ? 'Hide' : 'Show'} Past ({pastConcerts.length})
@@ -338,101 +451,22 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
               </div>
               <div className="space-y-2">
                 {upcomingConcerts.length === 0 ? (
-                  <p className="text-gray-600 dark:text-gray-400">
-                    No upcoming concerts match.{' '}
-                    {filterCount > 0 && (
-                      <button type="button" onClick={clearFilters} className="font-semibold text-red-700 underline underline-offset-[3px] dark:text-red-400">
-                        Clear filters
-                      </button>
-                    )}
-                  </p>
+                  <p className="text-gray-600 dark:text-gray-400">{nothing('No upcoming concerts')}</p>
                 ) : (
-                  upcomingConcerts.map((concert) => {
-                    const startDate = concertDay(concert.dateStart);
-
-                    return (
-                      <div
-                        key={concert.id}
-                        className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700 rounded-lg p-3 transition-colors"
-                      >
-                        <div className="text-center min-w-12">
-                          <div className="text-xl font-bold">{format(startDate, 'd')}</div>
-                          <div className="text-xs text-gray-600 dark:text-gray-300">{format(startDate, 'MMM')}</div>
-                        </div>
-                        
-                        <Link href={`/concerts/${concert.id}`} className="min-w-0 flex-1 hover:opacity-80">
-                          <StatusBadge status={concert.status} className="mb-1" />
-                          <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
-                            {leadName(concert)}
-                          </div>
-                          <h3 className="font-bold">{concert.eventName}</h3>
-                          <p className="text-sm text-gray-600 dark:text-gray-300">
-                            <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
-                          {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
-                          </p>
-                        </Link>
-                        
-                        <a
-                          href={concert.eventUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="max-sm:p-3.5 sm:px-3 sm:py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-xs font-medium whitespace-nowrap"
-                        >
-                          <ExternalLink aria-hidden="true" className="h-4 w-4 sm:hidden" />
-                          <span className="max-sm:sr-only">View Event</span>
-                        </a>
-                      </div>
-                    );
-                  })
+                  upcomingConcerts.map((concert) => <ListRow key={concert.id} concert={concert} />)
                 )}
               </div>
 
-              {/* Past Concerts */}
+              {/* The past concerts of the open month */}
               {filters.past && pastConcerts.length > 0 && (
-                <>
-                  <h2 className="text-lg font-bold mt-4 mb-3 text-gray-500 dark:text-gray-400">
+                <section aria-labelledby="past-heading">
+                  <h2 id="past-heading" ref={pastHeadingRef} tabIndex={-1} className="text-lg font-bold mt-4 mb-3 text-gray-600 dark:text-gray-400 outline-none">
                     Past Concerts
                   </h2>
-                  <div className="space-y-2 opacity-75">
-                    {pastConcerts.map((concert) => {
-                      const startDate = concertDay(concert.dateStart);
-
-                      return (
-                        <div
-                          key={concert.id}
-                          className="flex items-center gap-4 bg-gray-50 dark:bg-gray-700 rounded-lg p-4 transition-colors"
-                        >
-                          <div className="text-center min-w-16">
-                            <div className="text-2xl font-bold">{format(startDate, 'd')}</div>
-                            <div className="text-sm text-gray-600 dark:text-gray-300">{format(startDate, 'MMM')}</div>
-                          </div>
-                          
-                          <Link href={`/concerts/${concert.id}`} className="min-w-0 flex-1 hover:opacity-80">
-                            <StatusBadge status={concert.status} className="mb-1" />
-                            <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
-                              {leadName(concert)}
-                            </div>
-                            <h3 className="font-bold">{concert.eventName}</h3>
-                            <p className="text-sm text-gray-600 dark:text-gray-300">
-                              <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
-                          {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
-                            </p>
-                          </Link>
-                          
-                          <a
-                            href={concert.eventUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="max-sm:p-3.5 sm:px-3 sm:py-1.5 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors text-xs font-medium whitespace-nowrap"
-                          >
-                            <ExternalLink aria-hidden="true" className="h-4 w-4 sm:hidden" />
-                            <span className="max-sm:sr-only">View Event</span>
-                          </a>
-                        </div>
-                      );
-                    })}
+                  <div className="space-y-2">
+                    {pastConcerts.map((concert) => <ListRow key={concert.id} concert={concert} past />)}
                   </div>
-                </>
+                </section>
               )}
             </>
           )}

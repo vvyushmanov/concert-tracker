@@ -437,6 +437,7 @@ Notifications
 
 ### Concert Management
 - `GET /api/concerts` - List concerts with filters (country, city, pagination)
+- `GET /api/concerts/past?before=` - The user's past concerts, a page at a time (the list); with `from=` too, all of those days (a month of the calendar, #140)
 - `GET /api/concerts/{id}` - Concert detail
 - `PATCH /api/concerts/{id}` - Update user interest/notes
 

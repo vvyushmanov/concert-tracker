@@ -18,12 +18,17 @@ export function utcDayStart(unixSeconds: number): number {
   return Math.floor(unixSeconds / DAY_SECONDS) * DAY_SECONDS;
 }
 
+/** The calendar day that `date` is on in the local zone, in the encoding of concert days: the way back from concertDay(). */
+export function localDay(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 1000;
+}
+
 /**
  * The viewer's "today" in the same encoding as concert days: their local
  * calendar date, as midnight UTC. Pass `now` for tests.
  */
 export function viewerToday(now: Date = new Date()): number {
-  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 1000;
+  return localDay(now);
 }
 
 /**
