@@ -24,49 +24,35 @@ export default function AuditLog() {
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null);
 
   useEffect(() => {
-    fetchLogs();
+    // Every letter of the filter asks again: only the last answer counts.
+    let current = true;
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams({ limit: String(limit) });
+        if (filterKey) params.set('key', filterKey);
+        const response = await fetch(`/api/settings/audit?${params}`);
+        if (response.status === 403) {
+          throw new Error('Access denied. Audit log is only available to administrators.');
+        }
+        if (!response.ok) throw new Error('Failed to fetch audit logs');
+        const data = await response.json();
+        if (current) setLogs(data.logs);
+      } catch (err: any) {
+        if (!current) return;
+        console.error('Error fetching audit logs:', err);
+        setError(err.message || 'Failed to load audit logs');
+        setLogs([]);
+      } finally {
+        if (current) setLoading(false);
+      }
+    };
+    load();
+    return () => {
+      current = false;
+    };
   }, [filterKey, limit]);
-
-  const fetchLogs = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      if (filterKey) params.append('key', filterKey);
-      params.append('limit', limit.toString());
-
-      const response = await fetch(`/api/settings/audit?${params}`);
-      
-      if (response.status === 403) {
-        setError('Access denied. Audit log is only available to administrators.');
-        setLogs([]);
-        return;
-      }
-      
-      if (!response.ok) {
-        throw new Error('Failed to fetch audit logs');
-      }
-      
-      const data = await response.json();
-      
-      // Handle both array response and object with logs array
-      if (Array.isArray(data)) {
-        setLogs(data);
-      } else if (data && Array.isArray(data.logs)) {
-        setLogs(data.logs);
-      } else {
-        console.error('Invalid response format:', data);
-        setError('Invalid response format from server');
-        setLogs([]);
-      }
-    } catch (err: any) {
-      console.error('Error fetching audit logs:', err);
-      setError(err.message || 'Failed to load audit logs');
-      setLogs([]);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const formatDate = (timestamp: number) => {
     return new Date(timestamp * 1000).toLocaleString();
@@ -77,14 +63,6 @@ export default function AuditLog() {
     if (value === '') return <span className="text-gray-500 italic">empty</span>;
     return value;
   };
-
-  if (loading) {
-    return (
-      <div className="text-center py-8">
-        <div className="text-gray-600">Loading audit logs...</div>
-      </div>
-    );
-  }
 
   return (
     <div>
@@ -131,7 +109,7 @@ export default function AuditLog() {
         {/* Audit Log Table */}
         {logs.length === 0 ? (
           <div className="text-center text-gray-600 py-8">
-            {filterKey ? 'No audit logs match your filter' : 'No audit logs found'}
+            {loading ? 'Loading audit logs...' : filterKey ? 'No audit logs match your filter' : 'No audit logs found'}
           </div>
         ) : (
           <div className="overflow-x-auto">

@@ -28,7 +28,9 @@ test('an audit entry opens with the keyboard', async ({ page, user }) => {
   const name = `UI_TEST_${user.username}`;
   await prisma.settingAuditLog.create({ data: { userId: user.id, key: name, oldValue: null, newValue: '40', createdAt: Math.floor(Date.now() / 1000) } });
   await page.goto('/admin/audit');
-  await page.getByLabel('Filter by Setting Key').fill(name);
+  const filter = page.getByLabel('Filter by Setting Key');
+  await filter.pressSequentially(name); // letter by letter: the field stays while the list loads
+  await expect(filter).toHaveValue(name);
   await expect(page.getByRole('row')).toHaveCount(2); // the headings and the entry
   const entry = page.getByRole('row').filter({ hasText: name });
   await entry.getByRole('button').focus();

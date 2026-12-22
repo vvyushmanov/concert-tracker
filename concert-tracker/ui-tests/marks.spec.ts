@@ -58,6 +58,22 @@ test('a mark pressed while the page is just coming to life stays', async ({ page
   await expect(going).toHaveAttribute('aria-pressed', ON);
 });
 
+test('a mark saved while the visit is being recorded is not refused', async ({ page, user }) => {
+  // Both change what belongs to the user, and the database refuses the one that comes second
+  // (lib/retryWrite.ts). Not every pair meets: enough of them do.
+  const marked = await prisma.userConcert.findMany({ where: { userId: user.id }, select: { concertId: true } });
+  const concerts = await prisma.concert.findMany({ where: { id: { notIn: marked.map((m) => m.concertId) } }, select: { id: true }, take: 30 });
+  let loadedAt = user.lastLoadAt!; // a later one every time, or nothing changes
+  for (const { id } of concerts) {
+    const [save] = await Promise.all([
+      page.request.patch(`/api/concerts/${id}`, { data: { status: 'GOING' } }),
+      ...[1, 2, 3, 4].map(() => page.request.post('/api/visits', { data: { loadedAt: ++loadedAt } })),
+    ]);
+    expect(save.status(), `the mark on concert ${id}`).toBe(200);
+  }
+  expect(await prisma.userConcert.count({ where: { userId: user.id, status: 'GOING', concertId: { in: concerts.map((c) => c.id) } } })).toBe(concerts.length);
+});
+
 test('a mark stays when the list is loaded again while it is being saved', async ({ page }) => {
   await page.goto('/');
   const release = await holdSaves(page);
