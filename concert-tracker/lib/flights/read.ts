@@ -5,7 +5,7 @@ import { distanceKm, NO_FLIGHT_KM, type Departure } from '@/lib/distance';
 import { airport } from './airports';
 import { OTHER_DAYS_EURO } from './offers';
 import { maxAge, tripKey, type Kind } from './rules';
-import { dayOf, tripDays } from './tripDays';
+import { dayOf, daysKey, tripDays } from './tripDays';
 import { offerCost, type Flight, type FlightInfo } from './view';
 
 interface ConcertPlace {
@@ -43,7 +43,7 @@ export async function flightsFor(departures: Departure[], concerts: ConcertPlace
   });
 
   const best = new Map<number, { flight: Flight; cost: number }>();
-  /** The days our own searches from an airport asked for, when they found a flight. */
+  /** The days our own searches from an airport covered, when they found a flight. */
   const searched = new Map<string, string[]>();
   /** When our own search from an airport found none. */
   const none = new Map<string, number>();
@@ -60,11 +60,10 @@ export async function flightsFor(departures: Departure[], concerts: ConcertPlace
     }
     if (!from || !to || r.price === null || r.outMinutes === null || r.backMinutes === null || r.outStops === null || r.backStops === null) continue;
     if (r.outDay === null || r.backDay === null || r.outDay <= today || r.pricedAt === null) continue;
-    const days = `${dayOf(r.outDay)} ${dayOf(r.backDay)}`;
+    const days = daysKey(dayOf(r.outDay), dayOf(r.backDay));
     if (r.kind === 'live') {
-      // The search starts with the concert's own days, then looks at the ones around.
       const { out, back } = tripDays(c);
-      searched.set(key, [`${out} ${back}`, days]);
+      searched.set(key, [daysKey(out, back), days, ...(r.searched?.split(',') ?? [])]);
     } else if (searched.has(key) && (!r.fits || searched.get(key)!.includes(days))) continue;
 
     const { latitude: lat, longitude: lon } = c.cityMapping;

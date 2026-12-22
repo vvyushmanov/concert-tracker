@@ -31,6 +31,16 @@ export function otherDays(c: ConcertDays, earliest: number): { nights: number; f
   return [1, 2].map((more) => ({ nights: nights + more, firstOut: dayOf(Math.max(c.dateStart - (1 + more) * DAY, earliest)), lastOut: dayOf(c.dateStart, -1) }));
 }
 
+/** A trip's days in one word, to compare: "2027-01-23 2027-01-25". */
+export const daysKey = (out: string, back: string) => `${out} ${back}`;
+
+/** Every trip such a search covers. */
+export function tripsOf(stay: { nights: number; firstOut: string; lastOut: string }): string[] {
+  const trips: string[] = [];
+  for (let out = unixOf(stay.firstOut); out <= unixOf(stay.lastOut); out += DAY) trips.push(daysKey(dayOf(out), dayOf(out, stay.nights)));
+  return trips;
+}
+
 /** On the ground by early afternoon of the first day, and not leaving right after the last show. */
 const LANDS_BY = 'T15:00';
 const LEAVES_FROM = 'T05:00';

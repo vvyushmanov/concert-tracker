@@ -24,7 +24,7 @@ import { countPaidRequest, endPause, Guard, PAID_PER_DAY, PAID_PER_MONTH, paidRe
 import { bestOffer, bestPerDays, OTHER_DAYS_EURO, type Offer } from './offers';
 import { flightsEnabled, liveEvery, MONTH_EVERY, tripKey, type Kind } from './rules';
 import { aviasalesMonth, ignavCheapestDays, ignavRoundTrip, type Answer, type Source } from './sources';
-import { dayOf, fitsConcert, otherDays, tripDays, unixOf } from './tripDays';
+import { dayOf, daysKey, fitsConcert, otherDays, tripDays, tripsOf, unixOf } from './tripDays';
 
 const DAY = 86_400;
 const HOUR = 3_600;
@@ -93,7 +93,7 @@ async function claim(t: Trip, kind: Kind, known: boolean): Promise<boolean> {
   return (await prisma.flightOffer.updateMany({ where: { concertId, origin, kind, nextAt: { lte: now() } }, data: next })).count === 1;
 }
 
-async function store(t: Trip, kind: Kind, offer: Offer | null, nextIn: number): Promise<void> {
+async function store(t: Trip, kind: Kind, offer: Offer | null, nextIn: number, searched: string[] = []): Promise<void> {
   const at = now();
   await prisma.flightOffer.updateMany({
     where: { concertId: t.concertId, origin: t.origin, kind, tripKey: t.key },
@@ -111,6 +111,7 @@ async function store(t: Trip, kind: Kind, offer: Offer | null, nextIn: number): 
       fits: offer !== null && fitsConcert(offer, t),
       airline: offer?.airline ?? null,
       pricedAt: offer ? (offer.pricedAt ?? at) : null,
+      searched: searched.join(',') || null,
     },
   });
 }
@@ -244,6 +245,7 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
     const exact = await ask(() => ignavRoundTrip(key, t.origin, to.code, out, back));
     if (exact.kind !== 'ok') continue;
     const offers = exact.value;
+    const searchedDays = [daysKey(out, back)];
     // Low-cost airlines fly on some days only: where a direct flight exists, look around the exact days.
     const nonStop = (o: { outStops: number | null; backStops: number | null }) => o.outStops === 0 && o.backStops === 0;
     let complete = true;
@@ -251,6 +253,7 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
       for (const stay of otherDays(t, today + DAY)) {
         const days = await ask(() => ignavCheapestDays(key, t.origin, to.code, stay.firstOut, stay.lastOut, stay.nights));
         if (days.kind !== 'ok') { complete = false; break; }
+        searchedDays.push(...tripsOf(stay));
         const cheapest = days.value.sort((a, b) => a.price - b.price)[0];
         if (!cheapest) continue;
         const around = await ask(() => ignavRoundTrip(key, t.origin, to.code, cheapest.out, cheapest.back));
@@ -262,7 +265,7 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
     const best = bestOffer(offers.filter((o) => fitsConcert(o, t)), () => to.km);
     if (best) found++;
     // An unfinished search is stored for its flights, but "nothing" is not believed.
-    if (best || complete) await store(t, 'live', best, complete ? liveEvery((t.dateStart - today) / DAY) : RETRY.live);
+    if (best || complete) await store(t, 'live', best, complete ? liveEvery((t.dateStart - today) / DAY) : RETRY.live, searchedDays);
   }
   if (searched > 0) console.log(`[job=flights] ignav: ${searched} trip(s) searched, ${found} with an offer; ${requests} request(s)`);
   return guard;
