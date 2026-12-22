@@ -15,26 +15,35 @@ It writes one JSON line per artist and prints the counts and the replacements.
 Interrupted, or stopped by a MusicBrainz outage, it goes on where it was when run
 again with the same file. MusicBrainz allows one request a second: a full pass over
 6000 artists takes hours, but the artists whose stored MBID carries another name
-come first, and only those can become replacements. Read the replacements; to
-veto one, change its verdict in the file from "replace" to "keep" (a deleted line
-would only be checked again). Then:
+come first, and only those can become replacements. Read the replacements and the
+mismatches; to veto one, change its verdict in the file to "keep" (a deleted line would
+only be checked again). Then:
 
     python recheck_mbids.py --report mbid-recheck.jsonl --apply
 
 It does what the file says and asks MusicBrainz nothing. A row that changed since
 (name, MBID or source) is left alone. The file is the log of old -> new MBIDs: keep it.
 
+Add --clear-mismatches to also drop the MBIDs that belong to somebody else with no
+replacement known, and their images: no image beats a stranger's.
+
 Verdicts (`verdict` in the file):
     confirmed   the same MBID                           -> mbidSource = 'musicbrainz'
     merged      the same artist, MusicBrainz merged its
                 MBID into another                       -> the new MBID; image kept, stamp cleared
-    replace     another artist has this name, and the
-                stored one does not                     -> the new MBID; image and stamp cleared
+    replace     another artist has this very name (an
+                alias is not enough), and the stored
+                one does not                            -> the new MBID; image and stamp cleared
+    mismatch    the stored one is called something else
+                (or was deleted), and nobody can
+                replace it with confidence              -> kept; with --clear-mismatches no MBID, no image
     namesake    another artist of this name scored
                 higher, but the stored one has it too   -> kept
     ambiguous   several artists have this name          -> kept
-    no_match    MusicBrainz finds nobody of this name   -> kept
-    keep        a replacement you vetoed                -> kept
+    no_match    MusicBrainz finds nobody of exactly
+                this name, but the stored one is close
+                ("The Strivers" for "Strivers")         -> kept
+    keep        your veto of a replace or a mismatch    -> kept
 
 The next metadata run fetches the images of replaced artists.
 
@@ -45,6 +54,7 @@ Exit codes: 0 done, 1 failed, 2 MusicBrainz failed for some artists (run it agai
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -64,10 +74,10 @@ from utils import get_logger, setup_logging
 
 logger = get_logger(__name__)
 
-CONFIRMED, MERGED, REPLACE = 'confirmed', 'merged', 'replace'
+CONFIRMED, MERGED, REPLACE, MISMATCH = 'confirmed', 'merged', 'replace', 'mismatch'
 NAMESAKE, AMBIGUOUS, NO_MATCH = 'namesake', 'ambiguous', 'no_match'
-KEEP = 'keep'  # written by hand over a "replace"
-VERDICTS = (CONFIRMED, MERGED, REPLACE, NAMESAKE, AMBIGUOUS, NO_MATCH, KEEP)
+KEEP = 'keep'  # written by hand over a "replace" or "mismatch"
+VERDICTS = (CONFIRMED, MERGED, REPLACE, MISMATCH, NAMESAKE, AMBIGUOUS, NO_MATCH, KEEP)
 
 # Rows this job may touch: an MBID that no current-rules MusicBrainz match stands behind.
 UNCHECKED = or_(Artist.mbidSource.is_(None), Artist.mbidSource == SOURCE_LASTFM)
@@ -140,6 +150,24 @@ def describe(artist: Optional[Dict]) -> Optional[str]:
     return artist['name'] + (f' ({facts})' if facts else '')
 
 
+# Letters that Unicode does not split into a base letter and a mark.
+_LETTERS = str.maketrans({'ø': 'o', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'ħ': 'h', 'ı': 'i', 'æ': 'ae', 'œ': 'oe',
+                          'þ': 'th', '&': ' and ', '+': ' and '})
+
+
+def loose_name(name: str) -> str:
+    """A name down to its letters and digits, without a leading "The". Only good
+    for telling a different spelling from a different artist, not for matching."""
+    plain = normalize_name(name)
+    letters = ''.join(c for c in re.sub(r'^the ', '', plain.translate(_LETTERS)) if c.isalnum())
+    return letters or plain
+
+
+def is_spelled_like(artist: Dict, name: str) -> bool:
+    names = [artist['name']] + [al.get('name') or '' for al in artist.get('aliases') or []]
+    return loose_name(name) in {loose_name(n) for n in names if n}
+
+
 def judge(name: str, mbid: str, stored: Optional[Dict], candidates: List[Dict]) -> Dict:
     """The verdict on one artist.
 
@@ -148,20 +176,24 @@ def judge(name: str, mbid: str, stored: Optional[Dict], candidates: List[Dict]) 
     the search by name.
     """
     match, why = pick_match(name, candidates, MusicBrainzService.MIN_SCORE)
-    row = {'new_mbid': None, 'stored_artist': describe(stored), 'new_artist': None, 'detail': why}
-    if match is None:
-        return {**row, 'verdict': AMBIGUOUS if why.startswith('ambiguous') else NO_MATCH}
-    if stored is not None and match['id'] == stored['id']:
-        if stored['id'] == mbid:
-            return {**row, 'verdict': CONFIRMED}
-        return {**row, 'verdict': MERGED, 'new_mbid': stored['id'], 'new_artist': describe(match)}
-    by_alias = '' if normalize_name(match['name']) == normalize_name(name) else ', by an alias'
-    row.update(new_artist=describe(match), detail=f"score {match['score']}{by_alias}")
-    if stored is not None and is_named(stored, name):
-        # Both artists have exactly this name: the search score says which is
-        # better known, not which one plays our concerts.
-        return {**row, 'verdict': NAMESAKE}
-    return {**row, 'verdict': REPLACE, 'new_mbid': match['id']}
+    row = {'new_mbid': None, 'stored_artist': describe(stored), 'new_artist': describe(match), 'detail': why}
+    if match is not None:
+        if stored is not None and match['id'] == stored['id']:
+            if stored['id'] == mbid:
+                return {**row, 'verdict': CONFIRMED}
+            return {**row, 'verdict': MERGED, 'new_mbid': stored['id']}
+        row['detail'] = f"score {match['score']}"
+        if stored is not None and is_named(stored, name):
+            # Both artists have exactly this name: the search score says which is
+            # better known, not which one plays our concerts.
+            return {**row, 'verdict': NAMESAKE}
+        if normalize_name(match['name']) == normalize_name(name):
+            return {**row, 'verdict': REPLACE, 'new_mbid': match['id']}
+        # An alias may be anybody's nickname ("Howard" is a film composer's).
+        row['detail'] += ', only by an alias'
+    if stored is None or not is_spelled_like(stored, name):
+        return {**row, 'verdict': MISMATCH}
+    return {**row, 'verdict': AMBIGUOUS if why.startswith('ambiguous') else NO_MATCH}
 
 
 class Checker:
@@ -258,7 +290,7 @@ def run_check(session: Session, path: str, limit: Optional[int], wait: bool) -> 
                 continue
             writer.write({'id': artist_id, 'name': name, 'mbid': mbid, **verdict,
                           'checked_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())})
-            if verdict['verdict'] in (REPLACE, MERGED):
+            if verdict['verdict'] in (REPLACE, MERGED, MISMATCH):
                 logger.info(f"{verdict['verdict']}: {name}: {mbid} {verdict['stored_artist']} "
                             f"-> {verdict['new_mbid']} {verdict['new_artist']}")
             if n % 100 == 0:
@@ -272,32 +304,38 @@ def run_check(session: Session, path: str, limit: Optional[int], wait: bool) -> 
 
 
 def summarize(rows: List[Dict]) -> str:
-    """Counts and the replacement list, for the log and the issue."""
+    """Counts, replacements and mismatches, for the log and the issue."""
     counts = Counter(r['verdict'] for r in rows)
     lines = [f'{len(rows)} checked: ' + ', '.join(f'{v} {counts[v]}' for v in VERDICTS)]
-    for row in sorted((r for r in rows if r['verdict'] == REPLACE), key=lambda r: r['name'].casefold()):
-        lines.append(f"  {row['name']} (id {row['id']}): {row['mbid']} {row['stored_artist'] or '(deleted)'}"
-                     f" -> {row['new_mbid']} {row['new_artist']}")
+    for verdict in (REPLACE, MISMATCH):
+        for row in sorted((r for r in rows if r['verdict'] == verdict), key=lambda r: r['name'].casefold()):
+            lines.append(f"  {verdict}: {row['name']} (id {row['id']}): {row['mbid']} "
+                         f"{row['stored_artist'] or '(deleted)'}"
+                         + (f" -> {row['new_mbid']} {row['new_artist']}" if verdict == REPLACE else ''))
     return '\n'.join(lines)
 
 
 # -- applying ------------------------------------------------------------------------
 
-def apply_report(session: Session, rows: List[Dict]) -> Counter:
+def apply_report(session: Session, rows: List[Dict], clear_mismatches: bool = False) -> Counter:
     """Write the verdicts that change something. Returns what happened, per verdict
     ('stale': the row is not as it was when checked, so it was left alone)."""
     done: Counter = Counter()
     for row in rows:
-        verdict = row['verdict']
-        if verdict not in (CONFIRMED, MERGED, REPLACE):
+        verdict, now = row['verdict'], int(time.time())
+        if verdict not in (CONFIRMED, MERGED, REPLACE) and not (verdict == MISMATCH and clear_mismatches):
             continue
-        values = {'mbidSource': SOURCE_MUSICBRAINZ}
-        if verdict != CONFIRMED:
-            # The stamp says that nobody had an image for the old MBID.
-            values.update(mbid=clean_mbid(row['new_mbid']), mbidCheckedAt=None, imageCheckedAt=None,
-                          updatedAt=int(time.time()))
-        if verdict == REPLACE:
-            values.update(imageUrl=None, imageSource=None)
+        if verdict == CONFIRMED:
+            values = {'mbidSource': SOURCE_MUSICBRAINZ}
+        else:
+            # The image stamp says that nobody had an image for the old MBID.
+            values = {'imageCheckedAt': None, 'updatedAt': now}
+            if verdict == MISMATCH:  # MusicBrainz was just asked: not again for a while
+                values.update(mbid=None, mbidSource=None, mbidCheckedAt=now)
+            else:
+                values.update(mbid=clean_mbid(row['new_mbid']), mbidSource=SOURCE_MUSICBRAINZ, mbidCheckedAt=None)
+            if verdict != MERGED:
+                values.update(imageUrl=None, imageSource=None)
         changed = session.execute(
             update(Artist)
             .where(Artist.id == row['id'], Artist.name == row['name'], Artist.mbid == row['mbid'], UNCHECKED)
@@ -316,6 +354,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         description='Check the MBIDs stored before #64 against MusicBrainz (reads only, unless --apply)')
     parser.add_argument('--report', required=True, help='the JSON-lines file of verdicts, written and resumed')
     parser.add_argument('--apply', action='store_true', help='write the verdicts in --report to the database')
+    parser.add_argument('--clear-mismatches', action='store_true',
+                        help='with --apply: also drop the MBID and image of every "mismatch"')
     parser.add_argument('--limit', type=int, help='check at most this many artists')
     parser.add_argument('--wait', action='store_true', help='sit out a MusicBrainz cooldown instead of stopping')
     parser.add_argument('--db-path', help='SQLite database (default: DATABASE_URL)')
@@ -333,8 +373,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 logger.error(f'{args.report} has no verdicts: run without --apply first')
                 return 1
             logger.info(summarize(rows))
-            done = apply_report(session, rows)
-            logger.info('Applied: ' + ', '.join(f'{k} {done[k]}' for k in (CONFIRMED, MERGED, REPLACE))
+            done = apply_report(session, rows, args.clear_mismatches)
+            logger.info('Applied: ' + ', '.join(f'{k} {done[k]}' for k in (CONFIRMED, MERGED, REPLACE, MISMATCH))
                         + f"; {done['stale']} left alone, changed since the check")
             return 0
         lock = acquire_lock()

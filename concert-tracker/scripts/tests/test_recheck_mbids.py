@@ -2,7 +2,7 @@
 """
 recheck_mbids.py (#78) against the real database, MusicBrainz canned. No network.
 
-  - each verdict: confirmed, merged, replace, namesake, ambiguous, no_match;
+  - each verdict: confirmed, merged, replace, mismatch, namesake, ambiguous, no_match;
   - a dry run writes only its report; the suspicious artists come first;
   - it goes on where it stopped: after a limit, an outage, a half-written line;
   - an outage ends it with exit 2 and a cooldown, --wait sits the cooldown out;
@@ -59,8 +59,11 @@ SEED = {
     'Moved': (uuid(4), None),        # merged into 40
     'Gone': (uuid(5), None),         # deleted on MusicBrainz
     'Twin': (uuid(6), None),         # another "Twin" scores higher
-    'Many': (uuid(7), None),         # two others of this name at the top score
-    'Nobody': (uuid(8), None),
+    'Many': (uuid(7), None),         # "Many Others"; two artists of this name at the top score
+    'Nobody': (uuid(8), None),       # "Someone"; no artist of this name
+    'Nick': (uuid(10), None),        # "Someone Else"; this name is only another artist's alias
+    'Tied': (uuid(11), None),        # one of two of this name at the top score
+    'Strivers & Søn': (uuid(12), None),  # "The Strivers and Son!": another spelling
     'New': (uuid(9), 'musicbrainz'),  # checked under the current rules already
 }
 
@@ -71,14 +74,21 @@ def mb_artist(n, name, score=100, **extra):
 
 STORED = {uuid(1): mb_artist(1, 'Same'), uuid(2): mb_artist(2, 'Lastfm'),
           uuid(3): mb_artist(3, 'Wrong Tribute', country='DE'), uuid(6): mb_artist(6, 'Twin'),
-          uuid(7): mb_artist(7, 'Many Others'), uuid(8): mb_artist(8, 'Someone')}
+          uuid(7): mb_artist(7, 'Many Others'), uuid(8): mb_artist(8, 'Someone'),
+          uuid(10): mb_artist(10, 'Someone Else'), uuid(11): mb_artist(11, 'Tied'),
+          uuid(12): dict(mb_artist(12, ''), name=f'The {PREFIX}Strivers and Son!')}
 SEARCH = {'Same': [mb_artist(1, 'Same')], 'Lastfm': [mb_artist(2, 'Lastfm')],
           'Wrong': [mb_artist(3, 'Wrong Tribute'), mb_artist(30, 'Wrong', 98, type='Group')],
           'Moved': [mb_artist(40, 'Moved')], 'Gone': [mb_artist(50, 'Gone')],
           'Twin': [mb_artist(60, 'Twin'), mb_artist(6, 'Twin', 95)],
-          'Many': [mb_artist(70, 'Many'), mb_artist(71, 'Many')], 'Nobody': [mb_artist(8, 'Someone')]}
+          'Many': [mb_artist(70, 'Many'), mb_artist(71, 'Many')], 'Nobody': [mb_artist(8, 'Someone')],
+          'Nick': [mb_artist(100, 'Nicholas', aliases=[{'name': PREFIX + 'Nick'}])],
+          'Tied': [mb_artist(11, 'Tied'), mb_artist(110, 'Tied')],
+          'Strivers & Søn': [STORED[uuid(12)]]}
 EXPECTED = {'Same': 'confirmed', 'Lastfm': 'confirmed', 'Wrong': 'replace', 'Moved': 'merged', 'Gone': 'replace',
-            'Twin': 'namesake', 'Many': 'ambiguous', 'Nobody': 'no_match'}
+            'Twin': 'namesake', 'Many': 'mismatch', 'Nobody': 'mismatch', 'Nick': 'mismatch', 'Tied': 'ambiguous',
+            'Strivers & Søn': 'no_match'}
+SUSPICIOUS = {'Wrong', 'Moved', 'Gone', 'Many', 'Nobody', 'Nick', 'Strivers & Søn'}  # another name behind the MBID
 
 
 def cleanup():
@@ -147,7 +157,7 @@ code, http = run(full)
 check(code == 0 and verdicts(full) == EXPECTED, f'every verdict (exit {code}, got {verdicts(full)})')
 check(rows() == before, 'the database is as it was')
 order = [r['name'][len(PREFIX):] for r in report(full)]
-check(set(order[:5]) == {'Wrong', 'Moved', 'Gone', 'Many', 'Nobody'}, f'another name behind the MBID: first (got {order})')
+check(set(order[:len(SUSPICIOUS)]) == SUSPICIOUS, f'another name behind the MBID: first (got {order})')
 line = next(r for r in report(full) if r['name'] == PREFIX + 'Wrong')
 check(line['new_mbid'] == uuid(30) and line['stored_artist'] == PREFIX + 'Wrong Tribute (DE)'
       and line['new_artist'] == PREFIX + 'Wrong (Group)', f'the line says who is who (got {line})')
@@ -220,9 +230,19 @@ check(now['Wrong'] == (uuid(30), 'musicbrainz', None, None, None), f'replaced: n
 check(now['Gone'][:3] == (uuid(50), 'musicbrainz', None), 'a deleted MBID: replaced too')
 check(now['Moved'] == (uuid(40), 'musicbrainz', 'https://img/Moved.jpg', 'coverart', None),
       'merged: new MBID, the image stays, the stamp of the old MBID goes')
-check(all(now[k] == before[k] for k in ('Twin', 'Many', 'Nobody', 'New')), 'namesake, ambiguous, no match: untouched')
+untouched = ('Twin', 'Tied', 'Strivers & Søn', 'New')
+mismatches = ('Many', 'Nobody', 'Nick')
+check(all(now[k] == before[k] for k in untouched), 'namesake, ambiguous, no match: untouched')
+check(all(now[k] == before[k] for k in mismatches), 'mismatch: untouched unless asked for')
 code, _ = run(full, '--apply')
 check(code == 0 and rows() == now, 'applied twice: no change')
+run(full, '--apply', '--clear-mismatches')
+now = rows()
+check(all(now[k] == (None, None, None, None, None) for k in mismatches), '--clear-mismatches: no MBID, no image')
+session.commit()
+check(session.query(Artist).filter_by(name=PREFIX + 'Nobody').one().mbidCheckedAt is not None,
+      'and MusicBrainz is not asked about them again right away')
+check(all(now[k] == before[k] for k in untouched), 'the others stay')
 
 full = fresh_report('changed.jsonl')
 session.execute(text('UPDATE Artist SET mbid = :m WHERE name = :n'), {'m': uuid(31), 'n': PREFIX + 'Wrong'})
