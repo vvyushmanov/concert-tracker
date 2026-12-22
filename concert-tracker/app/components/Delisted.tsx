@@ -14,7 +14,7 @@ export function DelistedBadge({ id, className = '' }: { id?: string; className?:
   return (
     <span
       id={id}
-      className={`inline-flex items-center gap-1 rounded border border-amber-700 dark:border-amber-400 px-1 py-px align-middle text-[11px] font-bold uppercase leading-snug tracking-wide text-amber-900 dark:text-amber-200 ${className}`}
+      className={`inline-flex whitespace-nowrap items-center gap-1 rounded border border-amber-700 dark:border-amber-400 px-1 py-px align-middle text-[11px] font-bold leading-snug text-amber-900 dark:text-amber-200 ${className}`}
     >
       <TriangleAlert aria-hidden="true" strokeWidth={2.5} className="h-3 w-3 flex-none" />
       No longer listed
