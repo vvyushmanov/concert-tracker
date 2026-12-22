@@ -19,7 +19,7 @@
  * HMR-safe: all mutable state lives on globalThis, so Next.js dev module reloads
  * never spawn a second drain loop (same trick as ./state.ts and lib/prisma.ts).
  */
-import { spawn } from 'child_process';
+import type { Prisma } from '@prisma/client';
 import { writeFile, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -28,13 +28,11 @@ import { workerEnabled } from '@/lib/ingestSwitch';
 import { checkDelisted } from '@/lib/delisted';
 import { announceNewConcerts } from '@/lib/newsDigest';
 import { planBatchUpdate } from './outcome';
-import { createLineForwarder, endedWell, forwardJob, jobTag, logJobExit } from '@/lib/jobLog';
+import { endedWell, jobTag } from '@/lib/jobLog';
+import { runJob, runScript, type Script } from '@/lib/runScript';
 
-// The image's paths; the tests run the scripts of their checkout (as lib/placeSearch.ts does)
-const SCRIPTS_DIR = process.env.SCRIPTS_DIR ?? '/app/scripts';
-const PYTHON = process.env.PYTHON_BIN ?? 'python3';
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
-const STALE_MS = 10 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed
+const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed; its script has 2 min (lib/runScript.ts)
 const SAFETY_INTERVAL_MS = 60 * 1000; // periodic kick: catches retries + batches enqueued while the worker was idle
 const METADATA_DEBOUNCE_MS = 20 * 1000; // run fetch_metadata.py once, this long after the queue settles
 const SANITY_QUIET_MS = 15 * 60 * 1000; // no batch for this long: the crawl is over (its pages come seconds apart)
@@ -60,68 +58,42 @@ const state: WorkerState =
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 /**
- * Run ingest_json.py on a JSON file and resolve its parsed INGEST_RESULT line.
+ * Run ingest_json.py on a JSON file and resolve its parsed INGEST_RESULT line;
+ * rejects if it failed, or hung and was stopped (lib/runScript.ts).
  * Its log lines (stderr) are forwarded to the server log at their own level and
  * tagged `[job=ingest id=<batch id>]` (lib/jobLog.ts); the INGEST_RESULT line on
  * stdout is parsed, not echoed. How much it logs is LOG_LEVEL on the Deployment
  * (DEBUG: per concert, artist and city); INGEST_VERBOSE=1 still forces DEBUG.
  */
-function runIngest(inputPath: string, tag: string, observedAt: number): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    // --observed-at: the records are as of the enqueue time, so a retried (old)
-    // batch never overwrites what a later scrape of the same listing wrote.
-    const argv = ['-u', `${SCRIPTS_DIR}/ingest_json.py`, '--input-json', inputPath, '--observed-at', String(observedAt)];
-    if (process.env.INGEST_VERBOSE === '1') argv.push('--debug');
-    const proc = spawn(PYTHON, argv, { cwd: SCRIPTS_DIR });
-    let stdout = '';
-    let stderrTail = '';
-
-    const out = createLineForwarder(tag, { skip: (l) => l.startsWith('INGEST_RESULT ') });
-    const err = createLineForwarder(tag);
-    proc.stdout.on('data', (d) => { const s = d.toString(); stdout += s; out.push(s); });
-    proc.stderr.on('data', (d) => { const s = d.toString(); stderrTail = (stderrTail + s).slice(-2000); err.push(s); });
-
-    proc.on('error', reject);
-    proc.on('close', (code) => {
-      out.end();
-      err.end();
-      if (code !== 0) return reject(new Error(`ingest_json.py exited ${code}: ${stderrTail.slice(-800)}`));
-      const line = stdout.split('\n').find((l) => l.startsWith('INGEST_RESULT '));
-      if (!line) return reject(new Error('ingest_json.py produced no INGEST_RESULT line'));
-      try {
-        resolve(JSON.parse(line.slice('INGEST_RESULT '.length)));
-      } catch {
-        reject(new Error('ingest_json.py INGEST_RESULT line was not valid JSON'));
-      }
-    });
-  });
+async function runIngest(inputPath: string, tag: string, observedAt: number): Promise<Record<string, unknown>> {
+  // --observed-at: the records are as of the enqueue time, so a retried (old)
+  // batch never overwrites what a later scrape of the same listing wrote.
+  const args = ['--input-json', inputPath, '--observed-at', String(observedAt)];
+  if (process.env.INGEST_VERBOSE === '1') args.push('--debug');
+  const run = await runScript('ingest_json.py', args, { tag, answers: ['INGEST_RESULT '] });
+  if (run.code !== 0) throw new Error(`ingest_json.py: ${run.ended}${run.stderrTail ? `: ${run.stderrTail.slice(-800)}` : ''}`);
+  if (!run.answer) throw new Error('ingest_json.py produced no INGEST_RESULT line');
+  try {
+    return JSON.parse(run.answer.slice('INGEST_RESULT '.length));
+  } catch {
+    throw new Error('ingest_json.py INGEST_RESULT line was not valid JSON');
+  }
 }
 
 /**
- * Spawn a Python enrichment pass with its output forwarded (lib/jobLog.ts), so
- * its progress and failures are visible at their level. Fire-and-forget: it
- * never blocks the drain, and if the server restarts the child dies, which is
- * fine because these passes are idempotent/resumable (they re-select the work
- * that still needs doing on the next run).
+ * Start a Python enrichment pass with its output forwarded, so its progress and
+ * failures are visible at their level. Fire-and-forget: it never blocks the
+ * drain, and if the server restarts the child dies, which is fine because these
+ * passes are idempotent/resumable (they re-select the work that still needs
+ * doing on the next run).
  */
-function spawnStreamed(
-  script: string,
+function startPass(
+  script: Script,
   job: string,
-  onClose?: (code: number | null) => void,
+  onEnd?: (code: number | null) => void,
   okCodes: Record<number, string> = {},
 ): void {
-  const tag = jobTag(job);
-  try {
-    const proc = spawn(PYTHON, ['-u', `${SCRIPTS_DIR}/${script}`], { cwd: SCRIPTS_DIR });
-    forwardJob(proc, tag);
-    proc.on('error', (e) => console.error(`${tag} spawn error:`, e));
-    proc.on('close', (code) => {
-      logJobExit(tag, code, console, okCodes);
-      onClose?.(code);
-    });
-  } catch (e) {
-    console.error(`[ingest-worker] failed to spawn ${script}:`, e);
-  }
+  void runJob(script, [], { tag: jobTag(job), okCodes }).then((run) => onEnd?.(run.code));
 }
 
 const BACKFILL_MORE_REMAIN = 10; // backfill exit code: hit --limit, more rows still need coords
@@ -157,7 +129,7 @@ function retryUnlessDone(job: string, code: number | null, run: () => void, okCo
 /** Global metadata enrichment (MBID repair + images, via MusicBrainz/Fanart). */
 export function spawnMetadataRefresh(): void {
   console.log('[ingest-worker] queue drained — running fetch_metadata.py (MBID repair + images)');
-  spawnStreamed('fetch_metadata.py', 'metadata', (code) => retryUnlessDone('metadata', code, spawnMetadataRefresh));
+  startPass('fetch_metadata.py', 'metadata', (code) => retryUnlessDone('metadata', code, spawnMetadataRefresh));
 }
 
 /**
@@ -171,7 +143,7 @@ export function spawnMetadataRefresh(): void {
 export function spawnCoordBackfill(): void {
   const okCodes = { [BACKFILL_MORE_REMAIN]: 'more rows remain, next pass starts' };
   console.log('[ingest-worker] queue settled — running coordinate backfill');
-  spawnStreamed('backfill_city_coords.py', 'coord-backfill', (code) => {
+  startPass('backfill_city_coords.py', 'coord-backfill', (code) => {
     if (code === BACKFILL_MORE_REMAIN) spawnCoordBackfill();
     retryUnlessDone('coord-backfill', code, spawnCoordBackfill, okCodes);
   }, okCodes);
@@ -192,7 +164,7 @@ async function recoverStale(): Promise<void> {
  * updateMany guard (status still PENDING) makes the claim race-safe even if a
  * second drain ever ran. Returns the claimed row or null when none remain.
  */
-type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; attempts: number; received: number; createdAt: number };
+type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; attempts: number; received: number; createdAt: number; startedAt: number };
 
 async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   const where = deferred.size > 0
@@ -200,15 +172,31 @@ async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
     : { status: 'PENDING' as const };
   const cand = await prisma.ingestBatch.findFirst({ where, orderBy: { createdAt: 'asc' }, select: { id: true } });
   if (!cand) return null;
+  const startedAt = nowSec();
   const claim = await prisma.ingestBatch.updateMany({
     where: { id: cand.id, status: 'PENDING' },
-    data: { status: 'PROCESSING', startedAt: nowSec() },
+    data: { status: 'PROCESSING', startedAt },
   });
   if (claim.count !== 1) return claimNext(deferred); // lost the race — try the next one
-  return prisma.ingestBatch.findUnique({
+  const batch = await prisma.ingestBatch.findUnique({
     where: { id: cand.id },
     select: { id: true, batchId: true, source: true, payload: true, attempts: true, received: true, createdAt: true },
   });
+  return batch && { ...batch, startedAt };
+}
+
+/**
+ * Write what became of a batch, unless it is no longer ours: the row must still
+ * carry the startedAt of our own claim. Otherwise another process took it back
+ * (recoverStale) and it is that one's to complete; false then, and nothing changed.
+ */
+async function complete(batch: ClaimedBatch, data: Prisma.IngestBatchUpdateManyMutationInput): Promise<boolean> {
+  const { count } = await prisma.ingestBatch.updateMany({
+    where: { id: batch.id, status: 'PROCESSING', startedAt: batch.startedAt },
+    data,
+  });
+  if (count === 0) console.warn(`[ingest-worker] batch ${batch.id} was taken over by another run: its outcome is not ours to write`);
+  return count > 0;
 }
 
 async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise<void> {
@@ -225,9 +213,11 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
     const update = planBatchUpdate({
       result, payload: batch.payload, attempts: batch.attempts, maxAttempts: MAX_ATTEMPTS, now: nowSec(),
     });
-    await prisma.ingestBatch.update({ where: { id: batch.id }, data: update });
+    const ours = await complete(batch, update);
+    // Also when it was taken over: the concerts are written, and its next run finds none of them new
     state.ingestedSinceCheck = true;
     if (typeof result.new === 'number' && result.new > 0) state.newSinceMeta = true;
+    if (!ours) return;
     const totals = `received=${result.received ?? '?'} new=${result.new ?? '?'} updated=${result.concerts_updated ?? '?'} (total ${result.before ?? '?'}→${result.after ?? '?'})${result.skipped ? ` skipped=${result.skipped} (no lineup yet)` : ''}`;
     if (update.status === 'DONE') {
       console.log(`[ingest-worker] ✓ batch ${batch.id} [${label}] done — ${totals}`);
@@ -242,16 +232,14 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
     const message = e instanceof Error ? e.message : String(e);
     const attempts = batch.attempts + 1;
     const dead = attempts >= MAX_ATTEMPTS;
-    await prisma.ingestBatch.update({
-      where: { id: batch.id },
-      data: {
-        status: dead ? 'ERROR' : 'PENDING',
-        attempts,
-        error: message.slice(0, 1000),
-        startedAt: null,
-        finishedAt: dead ? nowSec() : null,
-      },
+    const ours = await complete(batch, {
+      status: dead ? 'ERROR' : 'PENDING',
+      attempts,
+      error: message.slice(0, 1000),
+      startedAt: null,
+      finishedAt: dead ? nowSec() : null,
     });
+    if (!ours) return;
     if (!dead) deferred.add(batch.id); // retry on a later drain, not in a hot loop
     console.error(`[ingest-worker] batch ${batch.id} failed (attempt ${attempts}/${MAX_ATTEMPTS})${dead ? ' → ERROR' : ' → will retry'}: ${message}`);
   } finally {
@@ -295,7 +283,7 @@ function scheduleCrawlEnd(restarted = false): void {
     state.sanityTimer = null;
     void announceNewConcerts();
     if (restarted) return;
-    spawnStreamed('data_sanity_report.py', 'data-sanity', undefined, { [SANITY_FINDINGS]: 'some records look wrong, listed above' });
+    startPass('data_sanity_report.py', 'data-sanity', undefined, { [SANITY_FINDINGS]: 'some records look wrong, listed above' });
   }, SANITY_QUIET_MS);
   state.sanityTimer.unref?.();
 }

@@ -80,7 +80,7 @@ async function passes() {
   // Each run takes the next line as its exit code; "kill" is a run that was killed
   const script = `read -r code < codes; sed -i 1d codes; [ "$code" != kill ] || kill -9 $$; exit "$code"\n`;
   for (const name of ['fetch_metadata.py', 'backfill_city_coords.py']) writeFileSync(join(dir, name), script);
-  process.env.PYTHON_BIN = '/bin/sh'; // read by the worker when it is imported
+  process.env.PYTHON_BIN = '/bin/sh'; // both are read when lib/runScript.ts is imported
   process.env.SCRIPTS_DIR = dir;
   const { spawnMetadataRefresh, spawnCoordBackfill } = await import('../app/api/ingest/worker');
 
@@ -96,7 +96,7 @@ async function passes() {
     retries.length = 0;
     Object.assign(console, { log: count, warn: count, error: count });
     globalThis.setTimeout = ((run: () => void, ms: number) =>
-      (ms < 60_000 ? real.setTimeout(run, ms) : (retries.push({ run, ms }), { unref() {} }))) as typeof setTimeout;
+      (ms === HALF_HOUR ? (retries.push({ run, ms }), { unref() {} }) : real.setTimeout(run, ms))) as typeof setTimeout;
     try {
       start();
       for (let i = 0; i < 1000 && ended < codes.length; i++) await new Promise((r) => real.setTimeout(r, 10));
@@ -112,7 +112,7 @@ async function passes() {
     for (const [name, start] of [['metadata', spawnMetadataRefresh], ['coordinates', spawnCoordBackfill]] as const) {
       for (const [how, code] of [['a write failed', 1], ['a provider failed', 2], ['another run held the lock', 3], ['it was killed', 'kill']] as const) {
         const [retry, ...more] = await ends(start, code);
-        check(retry?.ms === HALF_HOUR && more.length === 0, `${name}, ${how}: one more run in half an hour`);
+        check(!!retry && more.length === 0, `${name}, ${how}: one more run in half an hour`);
         check((await ends(retry?.run ?? start, 0)).length === 0, '  that one does its work: no other');
       }
       let next: () => void = start;

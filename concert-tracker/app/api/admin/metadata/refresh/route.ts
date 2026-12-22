@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
-import { spawn } from 'child_process';
 import { auth } from '@/auth';
-import { globalMetadataRefreshState } from '../../../state';
-import { forwardJob, jobTag, logJobExit } from '@/lib/jobLog';
+import { globalRefresh } from '../../../state';
+import { jobTag } from '@/lib/jobLog';
+import { runJob } from '@/lib/runScript';
 
 /**
  * Admin-only GLOBAL metadata refresh: enriches ALL artists (MBID + images) with
@@ -14,41 +14,16 @@ export async function POST() {
   if (!session || session.user.role !== 'ADMIN') {
     return NextResponse.json({ error: 'Admin only' }, { status: 403 });
   }
-  if (globalMetadataRefreshState.isRefreshing) {
+  if (globalRefresh.running) {
     return NextResponse.json({ error: 'A global metadata refresh is already running' }, { status: 409 });
   }
 
-  try {
-    const proc = spawn(
-      'python3',
-      ['-u', '/app/scripts/fetch_metadata.py', '--no-color-log'],
-      { cwd: '/app/scripts' }
-    );
-    globalMetadataRefreshState.isRefreshing = true;
-    globalMetadataRefreshState.process = proc;
-    globalMetadataRefreshState.startTime = Date.now();
+  globalRefresh.running = true;
+  globalRefresh.startTime = Date.now();
+  void runJob('fetch_metadata.py', ['--no-color-log'], { tag: jobTag('metadata-global') })
+    .finally(() => { globalRefresh.running = false; });
 
-    const tag = jobTag('metadata-global');
-    forwardJob(proc, tag);
-    proc.on('close', (code) => {
-      logJobExit(tag, code);
-      globalMetadataRefreshState.isRefreshing = false;
-      globalMetadataRefreshState.process = null;
-    });
-    proc.on('error', (err) => {
-      console.error('[job=metadata-global] spawn error:', err);
-      globalMetadataRefreshState.isRefreshing = false;
-      globalMetadataRefreshState.process = null;
-    });
-
-    return NextResponse.json({ success: true, message: 'Global metadata refresh started for all artists.' });
-  } catch (error) {
-    globalMetadataRefreshState.isRefreshing = false;
-    globalMetadataRefreshState.process = null;
-    console.error('[job=metadata-global] could not start:', error);
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
+  return NextResponse.json({ success: true, message: 'Global metadata refresh started for all artists.' });
 }
 
 export async function GET() {
@@ -57,7 +32,7 @@ export async function GET() {
     return NextResponse.json({ error: 'Admin only' }, { status: 403 });
   }
   return NextResponse.json({
-    isRefreshing: globalMetadataRefreshState.isRefreshing,
-    startTime: globalMetadataRefreshState.startTime || null,
+    isRefreshing: globalRefresh.running,
+    startTime: globalRefresh.startTime || null,
   });
 }

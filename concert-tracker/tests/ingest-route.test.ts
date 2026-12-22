@@ -14,7 +14,7 @@ import { ingestHealth } from '@/lib/ingestHealth';
 const TOKEN = 'test-ingest-route-token';
 process.env.INGEST_TOKEN = TOKEN;
 process.env.INGEST_WORKER_ENABLED = 'false'; // a post only stores: the test drains the queue itself
-process.env.SCRIPTS_DIR = join(__dirname, '../scripts'); // read by the worker when it is imported
+process.env.SCRIPTS_DIR = join(__dirname, '../scripts'); // read when lib/runScript.ts is imported
 
 const P = 'test-ingest-route-';
 const PAGE = `${P}de-p1`;

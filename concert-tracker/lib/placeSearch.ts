@@ -2,14 +2,10 @@
  * Look a city up by name (#38) through scripts/search_place.py: the same
  * rate-limited Nominatim client the other geocoding jobs use. Server only.
  */
-import { spawn } from 'child_process';
-import { createLineForwarder, jobTag } from '@/lib/jobLog';
+import { jobTag } from '@/lib/jobLog';
+import { runScript } from '@/lib/runScript';
 import { parsePlace, type Place } from '@/lib/distance';
 
-const SCRIPTS_DIR = process.env.SCRIPTS_DIR ?? '/app/scripts';
-const PYTHON = process.env.PYTHON_BIN ?? 'python3';
-/** Python's start, the wait for the shared request clock and one request. */
-const TIMEOUT_MS = 30_000;
 /** Each search is a Python process: a few at a time, the rest are told to wait. */
 const MAX_RUNNING = 2;
 
@@ -38,25 +34,11 @@ export async function searchPlaces(query: string): Promise<PlaceSearchResult> {
   if (running >= MAX_RUNNING) return { outcome: 'busy', places: [] };
   running += 1;
   try {
-    return await new Promise<PlaceSearchResult>((resolve) => {
-      // `--query=` keeps a name that starts with a dash from being read as an option.
-      const proc = spawn(PYTHON, ['-u', `${SCRIPTS_DIR}/search_place.py`, `--query=${query}`], { cwd: SCRIPTS_DIR });
-      let out = '';
-      const log = createLineForwarder(jobTag('place-search'), { skip: (l) => l.startsWith('PLACES_RESULT ') });
-      const timer = setTimeout(() => proc.kill('SIGKILL'), TIMEOUT_MS);
-      proc.stdout.on('data', (d) => (out += d));
-      proc.stderr.on('data', (d) => log.push(d.toString()));
-      const done = () => {
-        clearTimeout(timer);
-        log.end();
-        resolve(parsePlacesResult(out) ?? { outcome: 'failed', places: [] });
-      };
-      proc.on('error', (e) => {
-        console.error('[place-search] could not start:', e);
-        done();
-      });
-      proc.on('close', done);
-    });
+    // `--query=` keeps a name that starts with a dash from being read as an option.
+    const run = await runScript('search_place.py', [`--query=${query}`], { tag: jobTag('place-search'), answers: ['PLACES_RESULT '] });
+    const found = parsePlacesResult(run.answer);
+    if (!found) console.error(`[place-search] no answer (${run.ended})`);
+    return found ?? { outcome: 'failed', places: [] };
   } finally {
     running -= 1;
   }
