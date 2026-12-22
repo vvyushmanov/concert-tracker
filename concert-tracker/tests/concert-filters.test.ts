@@ -19,6 +19,7 @@ import {
   parseFilters,
   sortOf,
   toggleLens,
+  tourSortOf,
   withoutHome,
   type ConcertFilters,
   type FilterableConcert,
@@ -52,7 +53,7 @@ console.log('\nparseFilters');
 eq(parse(''), DEFAULT_FILTERS, 'empty params give the defaults');
 eq(
   parse('lens=near&q=Paris&when=90&cc=fr,de&wknd=1&past=1&sort=recent'),
-  { lens: 'near', q: 'Paris', when: 90, cc: ['fr', 'de'], wknd: true, past: true, sort: 'recent' },
+  { lens: 'near', q: 'Paris', when: 90, cc: ['fr', 'de'], wknd: true, past: true, sort: 'recent', view: 'timeline', tsort: null },
   'every key is parsed'
 );
 eq(parse('saved=1').lens, 'saved', 'a link from before the lenses: saved=1 is the Saved lens');
@@ -70,7 +71,9 @@ eq(parse('q=  Düs ').q, '  Düs ', 'q is kept as typed');
 // ── filtersToParams ──────────────────────────────────────────────────────────
 console.log('\nfiltersToParams');
 eq(filtersToParams(DEFAULT_FILTERS).toString(), '', 'defaults leave nothing in the URL');
-const full: ConcertFilters = { lens: 'near', q: 'Düsseldorf', when: 180, cc: ['fr', 'de'], wknd: true, past: true, sort: 'distance' };
+const full: ConcertFilters = {
+  lens: 'near', q: 'Düsseldorf', when: 180, cc: ['fr', 'de'], wknd: true, past: true, sort: 'distance', view: 'tours', tsort: 'distance',
+};
 eq(parseFilters(filtersToParams(full)), full, 'a fully set filter round-trips');
 {
   const p = filtersToParams(F({ q: 'new' }), 'concert=12&q=old');
@@ -87,7 +90,7 @@ eq(activeFilterCount(DEFAULT_FILTERS), 0, 'none for the defaults');
 eq(activeFilterCount(F({ q: 'x', sort: 'recent', past: true })), 0, 'search, sort and past do not count');
 eq(activeFilterCount(full), 4, 'when + 2 countries + wknd = 4; the lens is not behind the button');
 eq(filtersToParams(F(), 'saved=1&near=1&concert=3').toString(), 'concert=3', 'the old keys go with the next change');
-eq(withoutHome(full), { ...full, lens: null, sort: null }, 'no home city: the near lens and the distance sort do nothing');
+eq(withoutHome(full), { ...full, lens: null, sort: null, tsort: null }, 'no home city: the near lens and the distance sort do nothing');
 eq(withoutHome(F({ sort: 'recent' })).sort, 'recent', 'no home city: other sorts stay');
 
 // ── lenses ───────────────────────────────────────────────────────────────────
@@ -110,6 +113,15 @@ eq(toggleLens(toggleLens(F(), 'near'), 'soon'), F({ when: 30 }), 'also when anot
 eq(toggleLens(F({ sort: 'playcount' }), 'near'), F({ lens: 'near', sort: 'playcount' }), 'a chosen sort stays');
 eq(clearedFilters(F({ lens: 'near', cc: ['fr'], q: 'x', past: true })), F({ past: true }), 'clear all: past stays');
 eq(clearedFilters(F({ lens: 'near', sort: 'distance', wknd: true })), F({ sort: 'distance' }), 'clear all: a chosen sort stays');
+eq(clearedFilters(F({ view: 'tours', tsort: 'dates', q: 'x' })), F({ view: 'tours', tsort: 'dates' }), 'clear all: the tours view and its sort stay');
+
+console.log('\nthe tours view');
+eq([parse('view=tours').view, parse('view=nope').view, parse('').view], ['tours', 'timeline', 'timeline'], 'view');
+eq(tourSortOf(parse('view=tours')), 'playcount', 'most listened first');
+eq(tourSortOf(parse('view=tours&lens=near')), 'distance', 'the closest first with closer to home');
+eq(tourSortOf(parse('view=tours&lens=near&tsort=dates')), 'dates', 'a chosen order stays');
+eq(tourSortOf(parse('tsort=nope')), 'playcount', 'unknown order: the default');
+eq(sortOf(parse('view=tours&tsort=dates')), 'date', 'the timeline keeps its own order');
 
 // ── hasWeekendDay ────────────────────────────────────────────────────────────
 console.log('\nhasWeekendDay');

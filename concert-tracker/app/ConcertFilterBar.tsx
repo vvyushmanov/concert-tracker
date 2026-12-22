@@ -16,11 +16,13 @@ import {
   clearedFilters,
   defaultSort,
   sortOf,
+  tourSortOf,
   type ConcertFilters,
   type CountryOption,
   type ListSort,
   type WhenDays,
 } from '@/lib/concertFilters';
+import type { TourSort } from '@/lib/tours';
 
 const WHEN_LABELS: [WhenDays, string][] = [
   [0, 'Any time'],
@@ -35,7 +37,19 @@ const SORT_LABELS: [ListSort, string][] = [
   ['recent', 'Recently added'],
 ];
 /** Offered only with a home city. */
-const DISTANCE_SORT = (city: string): [ListSort, string] => ['distance', `Closest to ${city}`];
+const DISTANCE_SORT = (city: string): ['distance', string] => ['distance', `Closest to ${city}`];
+const TOUR_SORT_LABELS: [TourSort, string][] = [
+  ['playcount', 'Most listened'],
+  ['date', 'Soonest'],
+  ['dates', 'Most dates'],
+];
+/** Said in the status line: on a phone the order is behind "Filters". */
+const TOUR_SORT_NOTES: Record<TourSort, string> = {
+  playcount: 'most listened first',
+  date: 'soonest first',
+  dates: 'most dates first',
+  distance: 'closest first',
+};
 
 const chipBase =
   'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 min-h-11 md:min-h-9 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
@@ -63,6 +77,8 @@ interface ConcertFilterBarProps {
   /** Upcoming concerts that pass the filters, and all upcoming concerts. */
   shown: number;
   total: number;
+  /** In the Tours view: tours with a concert that passes, and all tours. */
+  tours: { shown: number; total: number } | null;
   /** The user's home city; null hides what needs a distance. */
   homeCity: string | null;
   lensContext: LensContext;
@@ -74,7 +90,7 @@ interface ConcertFilterBarProps {
   notice?: string | null;
 }
 
-export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, homeCity, lensContext, lensAction, lensDetail, notice }: ConcertFilterBarProps) {
+export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, tours, homeCity, lensContext, lensAction, lensDetail, notice }: ConcertFilterBarProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -165,6 +181,8 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
     active.push({ key: `cc:${code}`, label: name, remove: () => onChange(({ cc }) => ({ cc: cc.filter((c) => c !== code) })) });
   }
   if (filters.wknd) active.push({ key: 'wknd', label: 'Fri–Sun', remove: () => onChange({ wknd: false }) });
+
+  const narrowed = active.length > 0 || lens !== null;
 
   return (
     <>
@@ -273,14 +291,19 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
             <label htmlFor="concert-sort" className={groupLabel}>Sort</label>
             <select
               id="concert-sort"
-              value={sortOf(filters)}
+              value={tours ? tourSortOf(filters) : sortOf(filters)}
               onChange={(e) => {
-                const sort = e.target.value as ListSort;
-                onChange((now) => ({ sort: sort === defaultSort(now) ? null : sort }));
+                const value = e.target.value;
+                // The default order is no choice: the URL stays clean, and a lens can bring its own.
+                onChange((now) =>
+                  tours
+                    ? { tsort: value === tourSortOf({ ...now, tsort: null }) ? null : (value as TourSort) }
+                    : { sort: value === defaultSort(now) ? null : (value as ListSort) }
+                );
               }}
               className={`${chip(false)} pr-2`}
             >
-              {(homeCity ? [...SORT_LABELS, DISTANCE_SORT(homeCity)] : SORT_LABELS).map(([v, label]) => (
+              {[...(tours ? TOUR_SORT_LABELS : SORT_LABELS), ...(homeCity ? [DISTANCE_SORT(homeCity)] : [])].map(([v, label]) => (
                 <option key={v} value={v}>{label}</option>
               ))}
             </select>
@@ -305,18 +328,30 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
         </div>
       </div>
 
-      {(active.length > 0 || lens || notice) && (
+      {(narrowed || notice || tours) && (
         <div className="flex flex-wrap items-center gap-2 pt-2 text-sm text-gray-600 dark:text-gray-400" aria-live="polite">
           {notice && <span className="font-semibold text-gray-900 dark:text-gray-100">{notice}</span>}
-          {(active.length > 0 || lens) && (
+          {(tours || narrowed) && (
             <span>
-              <b className="text-gray-900 dark:text-gray-100">{shown}</b> {lensDetail ?? (
+              {tours && (
                 <>
-                  of {total} concerts
-                  {lens && ` · ${lensText(lens, lensContext)}`}
-                  {lens === 'near' && sortOf(filters) === 'distance' && ', closest first'}
+                  <b className="text-gray-900 dark:text-gray-100">{tours.shown}</b> {tours.shown < tours.total && `of ${tours.total} `}
+                  {tours.total === 1 ? 'tour or event' : 'tours and events'}
+                  {narrowed && ' · '}
                 </>
               )}
+              {narrowed && (
+                <>
+                  <b className={tours ? 'font-normal' : 'text-gray-900 dark:text-gray-100'}>{shown}</b>{' '}
+                  {lensDetail ?? (
+                    <>
+                      {tours ? (shown === 1 ? 'concert' : 'concerts') : `of ${total} concerts`}
+                      {lens && ` · ${lensText(lens, lensContext)}`}
+                    </>
+                  )}
+                </>
+              )}
+              {tours ? `, ${TOUR_SORT_NOTES[tourSortOf(filters)]}` : lens === 'near' && sortOf(filters) === 'distance' && ', closest first'}
             </span>
           )}
           {active.map((a) => (
