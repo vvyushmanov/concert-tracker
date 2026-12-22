@@ -8,6 +8,7 @@ import { ArrowLeft, ExternalLink, Lock, Ticket, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, isSingleDay } from '@/lib/concertDates';
 import type { ConcertStatus } from '@/lib/concertStatus';
+import { saveConcertStatus } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 
@@ -107,18 +108,7 @@ export default function ConcertDetailPage() {
     setIsSaving(true);
     setStatusError(false);
     try {
-      const response = await fetch(`/api/concerts/${concert.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: next }),
-      });
-      
-      if (response.ok) {
-        const updated = await response.json();
-        setConcert(updated);
-      } else {
-        setStatusError(true);
-      }
+      setConcert(await saveConcertStatus(concert.id, next));
     } catch (err) {
       console.error('Failed to save the status:', err);
       setStatusError(true);

@@ -11,6 +11,7 @@ import { countryOptions, matchesFilters } from '@/lib/concertFilters';
 import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
+import { saveConcertStatus } from '@/lib/saveStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
 
 type Concert = {
@@ -189,14 +190,14 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
 
   // State from the panel: loaded from the server, or notes and privacy saved
   // there. Its mark counts only if it was read after the last click on it and
-  // no save of it is running.
+  // no save of it is running. The image before #35 sends none (a rollout).
   const onConcertUpdated = useCallback((state: ConcertUserState) => {
     const keepStatus =
       statusSync.current.has(state.id) || (statusSetAt.current.get(state.id) ?? -Infinity) >= state.readAt;
     const merge = (list: Concert[]) =>
       list.map((c) =>
         c.id === state.id
-          ? { ...c, status: keepStatus ? c.status : state.status, notes: state.notes, isPrivate: state.isPrivate }
+          ? { ...c, status: keepStatus ? c.status : (state.status ?? c.status), notes: state.notes, isPrivate: state.isPrivate }
           : c
       );
     setConcerts(merge);
@@ -220,12 +221,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         try {
           while (s.wanted !== s.confirmed) {
             const value = s.wanted;
-            const response = await fetch(`/api/concerts/${id}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status: value }),
-            });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            await saveConcertStatus(id, value);
             s.confirmed = value;
           }
         } catch (err) {

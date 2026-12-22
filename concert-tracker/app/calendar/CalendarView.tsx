@@ -254,7 +254,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                   ${isPast ? 'bg-gray-50 dark:bg-gray-900' : ''}
                   ${dayConcerts.length > 0 && !isPast ? 'bg-green-50 dark:bg-green-900/20 hover:bg-green-100 dark:hover:bg-green-900/30' : 'hover:bg-gray-50 dark:hover:bg-gray-700'}
                   ${isSelected ? 'ring-2 ring-purple-500' : ''}
-                  ${dayStatus === 'GOING' ? 'border-red-600 dark:border-red-400' : dayStatus === 'INTERESTED' ? 'border-yellow-400' : ''}
+                  ${dayStatus === 'GOING' ? 'border-red-600 dark:border-red-400' : dayStatus === 'INTERESTED' ? 'border-amber-500' : ''}
                 `}
               >
                 <div className={`text-xs font-semibold mb-0.5 ${isCurrentDay ? 'text-blue-600 dark:text-blue-400' : ''}`}>
@@ -270,7 +270,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                           concert.status === 'GOING'
                             ? 'bg-red-700 text-white dark:bg-red-400 dark:text-gray-950'
                             : concert.status === 'INTERESTED'
-                            ? 'bg-yellow-200 dark:bg-yellow-800 text-yellow-900 dark:text-yellow-100'
+                            ? 'bg-amber-100 dark:bg-amber-900 text-amber-900 dark:text-amber-100'
                             : 'bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200'
                         }`}
                         title={`${isSaved(concert.status) ? `${STATUS_LABEL[concert.status]}: ` : ''}${concert.artist.name} - ${concert.eventName}`}

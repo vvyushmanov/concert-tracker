@@ -6,7 +6,9 @@
  *   medium:  date | thumb | who | where | status
  *   wide:    date | thumb | who | where | price | status
  *
- * status: the Interested and Going buttons, 3.75rem each (#35).
+ * status: the Interested and Going buttons (#35). Narrow: one over the other,
+ * the icon beside the word, so two buttons fit a three-line row. From medium
+ * on: side by side, the icon over the word.
  */
 
 .list {
@@ -16,7 +18,7 @@
 .row {
   position: relative;
   display: grid;
-  grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr) 3.75rem;
+  grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr) 5.25rem;
   grid-template-areas:
     'date thumb who status'
     'date thumb where status';
@@ -28,7 +30,7 @@
 /* Very narrow (a small window with the concert panel open): no thumbnail. */
 @container (max-width: 319px) {
   .row {
-    grid-template-columns: 2.75rem minmax(0, 1fr) 3.75rem;
+    grid-template-columns: 2.75rem minmax(0, 1fr) 5.25rem;
     grid-template-areas:
       'date who status'
       'date where status';
@@ -41,7 +43,7 @@
 
 @container (min-width: 600px) {
   .row {
-    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 7.5rem;
+    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 8rem;
     grid-template-areas: 'date thumb who where status';
     column-gap: 0.875rem;
     padding: 0.5rem 0.25rem;
@@ -50,7 +52,7 @@
 
 @container (min-width: 860px) {
   .row {
-    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 6.5rem 7.5rem;
+    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 6.5rem 8rem;
     grid-template-areas: 'date thumb who where price status';
   }
 }
@@ -58,7 +60,7 @@
 /* Wide: the artists column stops growing, so the place stays near them. */
 @container (min-width: 1200px) {
   .row {
-    grid-template-columns: 3.5rem 3rem minmax(0, 28rem) minmax(0, 1fr) 6.5rem 7.5rem;
+    grid-template-columns: 3.5rem 3rem minmax(0, 28rem) minmax(0, 1fr) 6.5rem 8rem;
   }
 }
 
@@ -145,11 +147,26 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
+  gap: 0.125rem;
+}
+
+.status > button {
+  height: 2.25rem;
+  gap: 0.25rem;
+  justify-content: flex-start;
+  padding-left: 0.3125rem;
 }
 
 @container (min-width: 600px) {
   .status {
     flex-direction: row;
+  }
+  .status > button {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    height: 2.75rem;
+    padding-left: 0;
   }
 }
 

@@ -5,7 +5,7 @@
  *
  *   eval "$(tools/test-db.sh up)"
  *   cd concert-tracker && npm run ux:seed && npm run dev
- *   UX_BASE_URL=http://localhost:3000 UX_PASSWORD=admin npm run ux:capture
+ *   UX_BASE_URL=http://localhost:3000 UX_PASSWORD=test-admin npm run ux:capture
  *
  * It WIPES the concerts, artists and follows it finds, so it only runs against
  * a database whose name ends in `_test`. Dates are relative to today; the rest
@@ -162,7 +162,7 @@ async function main() {
   await prisma.cityNormalized.deleteMany();
   await prisma.friendship.deleteMany();
 
-  const admin = await user('admin', 'admin', 'ADMIN');
+  const admin = await user('admin', 'test-admin', 'ADMIN');
   const friends = { mira: await user('mira', 'mira', 'USER'), jonas: await user('jonas', 'jonas', 'USER') };
   for (const f of Object.values(friends)) {
     await prisma.friendship.create({ data: { userId: admin.id, friendId: f.id, status: 'ACCEPTED', ...stamps } });

@@ -3,7 +3,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { CalendarDays, Flame, Music, Trash2, TriangleAlert } from 'lucide-react';
 import { DAY_SECONDS, viewerToday } from '@/lib/concertDates';
-import { useSession } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import { MapFilters, MapConcert, MapFriend, TIMELINE_PRESETS } from '@/app/types/map';
 import { getUserColor } from '@/app/lib/mapColors';
@@ -75,8 +74,7 @@ const dateStringToUnix = (dateString: string, endOfDay: boolean = false): number
   }
 };
 
-export default function MapClient() {
-  const { data: session } = useSession();
+export default function MapClient({ userId }: { userId: number }) {
   const [concerts, setConcerts] = useState<MapConcert[]>([]);
   const [friends, setFriends] = useState<MapFriend[]>([]);
   const [loading, setLoading] = useState(true);
@@ -352,8 +350,8 @@ export default function MapClient() {
                     className="w-4 h-4 rounded-full border-2 border-white shadow-sm"
                     style={{ 
                       backgroundColor: getUserColor(
-                        session ? parseInt(session.user.id) : 0, 
-                        session ? parseInt(session.user.id) : 0, 
+                        userId, 
+                        userId, 
                         filters.friendIds
                       )
                     }}
@@ -369,7 +367,13 @@ export default function MapClient() {
                     No friends yet. Add friends to see their concerts!
                   </p>
                 ) : (
-                  friends.map((friend) => (
+                  <>
+                  <p className="flex flex-wrap items-center gap-x-3 px-2 text-xs text-gray-600 dark:text-gray-400">
+                    On the map:
+                    <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full bg-gray-500" /> going</span>
+                    <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full border-[2.5px] border-gray-500 bg-white" /> interested</span>
+                  </p>
+                  {friends.map((friend) => (
                     <label
                       key={friend.id}
                       className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
@@ -400,7 +404,7 @@ export default function MapClient() {
                         style={{ 
                           backgroundColor: getUserColor(
                             friend.id, 
-                            session ? parseInt(session.user.id) : 0, 
+                            userId, 
                             filters.friendIds
                           )
                         }}
@@ -409,7 +413,8 @@ export default function MapClient() {
                         {friend.username}
                       </span>
                     </label>
-                  ))
+                  ))}
+                  </>
                 )}
               </div>
             </div>
@@ -534,7 +539,7 @@ export default function MapClient() {
                 <ConcertMap
                   key="concert-map-singleton"
                   concerts={filteredConcerts}
-                  currentUserId={session ? parseInt(session.user.id) : 0}
+                  currentUserId={userId}
                   selectedFriendIds={filters.friendIds}
                   onMarkerClick={handleMarkerClick}
                   onViewportChange={handleViewportChange}
@@ -557,7 +562,7 @@ export default function MapClient() {
               {/* Concert Sidebar */}
               <ConcertSidebar
                 concerts={filteredConcerts}
-                currentUserId={session ? parseInt(session.user.id) : 0}
+                currentUserId={userId}
                 selectedFriendIds={filters.friendIds}
                 selectedConcertIds={selectedConcertIds}
                 visibleConcertIds={visibleConcertIds}

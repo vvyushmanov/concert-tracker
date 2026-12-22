@@ -113,12 +113,12 @@ export default function ConcertRow({
       )}
 
       <div className={`${styles.who} min-w-0`}>
-        <Title className="text-base font-bold leading-snug truncate">
+        <Title className="text-base font-bold leading-snug">
           <button
             type="button"
             data-concert-open={concert.id}
             onClick={(e) => onOpen(concert.id, e.currentTarget)}
-            className={`${styles.open} text-left`}
+            className={`${styles.open} block w-full truncate text-left`}
           >
             {who}
           </button>
@@ -150,7 +150,9 @@ export default function ConcertRow({
             </abbr>
           )}
           {price && (
-            <span className={`${styles.priceInline} flex-none text-gray-600 dark:text-gray-400`}>· from {formatPrice(price)}</span>
+            <span className={`${styles.priceInline} flex-none text-gray-600 dark:text-gray-400`}>
+              · <span className="sr-only">from </span>{formatPrice(price)}
+            </span>
           )}
         </p>
         <p className={`${styles.venue} text-gray-600 dark:text-gray-400 truncate`}>{concert.venue}</p>

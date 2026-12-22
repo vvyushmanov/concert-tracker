@@ -23,8 +23,8 @@ export function isConcertStatus(v: unknown): v is ConcertStatus {
 }
 
 /** "Saved" is a filter over both marks. */
-export function isSaved(status: ConcertStatus): status is SavedStatus {
-  return status !== 'NONE';
+export function isSaved(status: ConcertStatus | undefined): status is SavedStatus {
+  return status === 'INTERESTED' || status === 'GOING';
 }
 
 /** One tap on a mark: sets it, moves to it from the other one, or clears it when it's on. */
