@@ -6,9 +6,12 @@ test('a friend request is announced and accepted', async ({ page, user }) => {
   const mira = await prisma.user.findUniqueOrThrow({ where: { username: 'mira' } });
   await prisma.friendship.create({ data: { userId: mira.id, friendId: user.id, status: 'PENDING', ...stamps } });
   await page.goto('/friends');
+  const badge = page.getByRole('navigation').getByText(/^1\s*friend requests$/);
+  await expect(badge.filter({ visible: true })).toHaveCount(1);
   await page.getByRole('button', { name: 'Incoming (1)' }).click();
   await page.getByRole('button', { name: 'Accept' }).click();
   await expect(page.getByText('Friend request accepted!')).toBeVisible();
+  await expect(badge).toHaveCount(0);
   await page.getByRole('button', { name: 'Friends (1)' }).click();
   await expect(page.getByRole('heading', { name: 'mira' })).toBeVisible();
 });
@@ -37,6 +40,45 @@ test('the bell shows the latest notifications, its page all of them', async ({ p
   await expect(page.getByRole('button', { name: 'All (30)' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Unread (30)' })).toBeVisible();
   await expect(page.getByText('Message number 1.', { exact: true })).toBeVisible();
+});
+
+test('the bell follows what is read and deleted on the page of notifications', async ({ page, user, allowErrors }) => {
+  const now = Math.floor(Date.now() / 1000);
+  await prisma.notification.createMany({
+    data: [1, 2, 3].map((i) => ({ userId: user.id, type: 'CONCERT_GONE' as const, message: `Message number ${i}.`, createdAt: now - i })),
+  });
+  await page.goto('/notifications');
+  const bell = (unread: number) => page.getByRole('button', { name: unread ? `Notifications, ${unread} unread` : 'Notifications', exact: true });
+  const remove = page.getByRole('button', { name: 'Delete notification' });
+  await expect(bell(3)).toBeVisible();
+  await remove.first().click();
+  await expect(remove).toHaveCount(2);
+  await expect(bell(2)).toBeVisible();
+
+  // The server is out for a moment: nothing looks read or deleted that isn't.
+  allowErrors(/status of 503/);
+  const alert = page.getByRole('main').getByRole('alert');
+  await page.route('**/api/notifications**', (route) => (route.request().method() === 'GET' ? route.fallback() : route.fulfill({ status: 503, json: {} })));
+  await page.getByRole('button', { name: 'Mark all as read' }).click();
+  await expect(alert).toHaveText("Couldn't save. Try again.");
+  await expect(page.getByRole('button', { name: 'Unread (2)' })).toBeVisible();
+  await page.unroute('**/api/notifications**');
+
+  await page.getByRole('button', { name: 'Mark all as read' }).click();
+  await expect(page.getByRole('button', { name: 'Unread (0)' })).toBeVisible();
+  await expect(bell(0)).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
+
+test('notifications that cannot be loaded are not called none', async ({ page, allowErrors }) => {
+  allowErrors(/status of 503/);
+  await page.route('**/api/notifications**', (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto('/notifications');
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText("Couldn't load the notifications. Try again later.");
+  await expect(page.getByText('No notifications yet')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+  await expect(page.getByRole('banner').getByRole('alert')).toBeVisible();
+  await expect(page.getByText('No notifications', { exact: true })).toHaveCount(0);
 });
 
 test('a notification opens its concert and is read then', async ({ page, user }) => {

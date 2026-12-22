@@ -1,93 +1,19 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { NotificationType } from '@prisma/client';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { notificationHref } from '@/app/components/notificationLink';
+import { useNotifications, type Notification } from '@/app/components/useNotifications';
 import { Bell, CalendarCheck, Music, TriangleAlert, UserCheck, UserPlus } from 'lucide-react';
 
-interface Notification {
-  id: number;
-  type: string;
-  message: string;
-  read: boolean;
-  createdAt: number;
-  fromUser: {
-    id: number;
-    username: string;
-  } | null;
-  concertId: number | null;
-}
-
 export default function NotificationsClient() {
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { notifications, loading, error, markAsRead, markAllAsRead, deleteNotification } = useNotifications({ all: true });
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const router = useRouter();
   const filterQuery = useFilterQuery();
-
-  useEffect(() => {
-    fetchNotifications();
-  }, []);
-
-  const fetchNotifications = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/notifications?all=1');
-      if (res.ok) {
-        const data = await res.json();
-        setNotifications(data.notifications);
-      }
-    } catch (error) {
-      console.error('Failed to fetch notifications:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const markAsRead = async (notificationId: number) => {
-    try {
-      await fetch('/api/notifications', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notificationIds: [notificationId] })
-      });
-      
-      setNotifications(prev =>
-        prev.map(n => n.id === notificationId ? { ...n, read: true } : n)
-      );
-    } catch (error) {
-      console.error('Failed to mark notification as read:', error);
-    }
-  };
-
-  const markAllAsRead = async () => {
-    try {
-      await fetch('/api/notifications', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ markAllRead: true })
-      });
-      
-      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-    } catch (error) {
-      console.error('Failed to mark all as read:', error);
-    }
-  };
-
-  const deleteNotification = async (notificationId: number) => {
-    try {
-      await fetch(`/api/notifications/${notificationId}`, {
-        method: 'DELETE'
-      });
-      
-      setNotifications(prev => prev.filter(n => n.id !== notificationId));
-    } catch (error) {
-      console.error('Failed to delete notification:', error);
-    }
-  };
 
   const handleNotificationClick = async (notification: Notification) => {
     if (!notification.read) {
@@ -187,13 +113,15 @@ export default function NotificationsClient() {
           </div>
         </div>
 
+        {error && <p role="alert" className="mb-4 text-red-700 dark:text-red-400">{error}</p>}
+
         {/* Notifications List */}
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md">
           {loading ? (
             <div className="p-12 text-center text-gray-500 dark:text-gray-400">
               Loading notifications...
             </div>
-          ) : filteredNotifications.length === 0 ? (
+          ) : notifications.length === 0 && error ? null : filteredNotifications.length === 0 ? (
             <div className="p-12 text-center text-gray-500 dark:text-gray-400">
               {filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
             </div>

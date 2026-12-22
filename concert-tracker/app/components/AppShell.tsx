@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
+import { ReloadBadges } from './BadgesContext';
 import BottomBar from './BottomBar';
 import TopBar from './TopBar';
 import { useFilterQuery } from '@/app/useFilterQuery';
@@ -19,11 +20,10 @@ export interface ShellProps {
   unread: number;
   /** Friend requests waiting for an answer. */
   requests: number;
-  onUnreadChange: () => void;
   onLogout: () => void;
 }
 
-/** Counts for the badges, polled every 30 seconds while signed in. */
+/** Counts for the badges, polled every 30 seconds while signed in. `reload`: at once, after a change. */
 function useCounts(signedIn: boolean) {
   const [unread, setUnread] = useState(0);
   const [requests, setRequests] = useState(0);
@@ -45,18 +45,19 @@ function useCounts(signedIn: boolean) {
     }
   }, []);
 
+  const reload = useCallback(() => {
+    loadUnread();
+    loadRequests();
+  }, [loadUnread, loadRequests]);
+
   useEffect(() => {
     if (!signedIn) return;
-    const load = () => {
-      loadUnread();
-      loadRequests();
-    };
-    load();
-    const interval = setInterval(load, 30000);
+    reload();
+    const interval = setInterval(reload, 30000);
     return () => clearInterval(interval);
-  }, [signedIn, loadUnread, loadRequests]);
+  }, [signedIn, reload]);
 
-  return { unread, requests, loadUnread };
+  return { unread, requests, reload };
 }
 
 /** Clicks a button again that was clicked before it worked. */
@@ -81,7 +82,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const user = useSession().data?.user;
   const bars = pathname !== '/login';
-  const { unread, requests, loadUnread } = useCounts(bars && !!user);
+  const { unread, requests, reload } = useCounts(bars && !!user);
 
   const logout = async () => {
     // Relative client-side redirect: the server-built URL is the container's
@@ -97,12 +98,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     isAdmin: user?.role === 'ADMIN',
     unread,
     requests,
-    onUnreadChange: loadUnread,
     onLogout: logout,
   };
 
   return (
-    <>
+    <ReloadBadges.Provider value={reload}>
       {bars && (
         <a
           href="#main-content"
@@ -116,6 +116,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       {bars && <BottomBar {...props} />}
-    </>
+    </ReloadBadges.Provider>
   );
 }

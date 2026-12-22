@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { CalendarDays, MicVocal, Music } from 'lucide-react';
+import { ReloadBadges } from '@/app/components/BadgesContext';
 
 interface Friend {
   id: number;
@@ -60,6 +61,12 @@ export default function FriendsClient() {
     }
   };
 
+  const reloadBadges = useContext(ReloadBadges);
+  const changed = () => {
+    fetchData();
+    reloadBadges();
+  };
+
   const showMessage = (type: 'success' | 'error', text: string) => {
     setMessage({ type, text });
     setTimeout(() => setMessage(null), 3000);
@@ -84,7 +91,7 @@ export default function FriendsClient() {
       if (res.ok) {
         showMessage('success', data.autoAccepted ? 'Friend request auto-accepted!' : 'Friend request sent!');
         form.reset();
-        fetchData();
+        changed();
       } else {
         showMessage('error', data.error || 'Failed to send friend request');
       }
@@ -103,7 +110,7 @@ export default function FriendsClient() {
 
       if (res.ok) {
         showMessage('success', 'Friend request accepted!');
-        fetchData();
+        changed();
       } else {
         showMessage('error', 'Failed to accept request');
       }
@@ -122,7 +129,7 @@ export default function FriendsClient() {
 
       if (res.ok) {
         showMessage('success', 'Friend request declined');
-        fetchData();
+        changed();
       } else {
         showMessage('error', 'Failed to decline request');
       }
@@ -139,7 +146,7 @@ export default function FriendsClient() {
 
       if (res.ok) {
         showMessage('success', 'Friend request cancelled');
-        fetchData();
+        changed();
       } else {
         showMessage('error', 'Failed to cancel request');
       }
@@ -157,7 +164,7 @@ export default function FriendsClient() {
       if (res.ok) {
         showMessage('success', 'Friend removed');
         setUnfriendConfirm(null);
-        fetchData();
+        changed();
       } else {
         showMessage('error', 'Failed to remove friend');
       }
