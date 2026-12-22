@@ -166,7 +166,7 @@ export async function PATCH(
           userId,
           concertId,
           status: status ?? 'NONE',
-          interested: isSaved(status ?? 'NONE'), // for the image before #35, see schema.prisma
+          interested: isSaved(status ?? 'NONE'), // for a rollback, see schema.prisma
           notes: notes ?? null,
           isPrivate: isPrivate ?? false,
           createdAt: now,

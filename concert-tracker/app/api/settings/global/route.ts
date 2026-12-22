@@ -2,35 +2,17 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { checkFlightsNow } from '@/lib/flights/job';
 
+/** Every global setting there is: the page shows these, and no other can be stored. */
+const KEYS = ['LASTFM_API_KEY', 'FANART_API_KEY', 'TRAVELPAYOUTS_TOKEN', 'IGNAV_API_KEY'];
+
 export async function GET() {
   const session = await auth();
   if (!session || session.user.role !== 'ADMIN') {
     return new Response('Forbidden', { status: 403 });
   }
 
-  const settings = await prisma.setting.findMany({
-    orderBy: { key: 'asc' }
-  });
-
-  // Define defaults for global settings (always show these even if not in DB)
-  const defaults = [
-    { key: 'LASTFM_API_KEY', value: '', valueType: 'string' },
-    { key: 'FANART_API_KEY', value: '', valueType: 'string' },
-    { key: 'WEBSHARE_PROXY_URL', value: '', valueType: 'string' },
-    { key: 'TRAVELPAYOUTS_TOKEN', value: '', valueType: 'string' },
-    { key: 'IGNAV_API_KEY', value: '', valueType: 'string' },
-  ];
-
-  // Merge with actual settings
-  const merged = defaults.map(def => {
-    const dbSetting = settings.find(s => s.key === def.key);
-    return dbSetting || def;
-  });
-
-  // Add any other settings from DB that aren't in defaults
-  const otherSettings = settings.filter(s => !defaults.find(d => d.key === s.key));
-
-  return Response.json([...merged, ...otherSettings]);
+  const stored = await prisma.setting.findMany({ where: { key: { in: KEYS } } });
+  return Response.json(KEYS.map((key) => stored.find((s) => s.key === key) ?? { key, value: '', valueType: 'string' }));
 }
 
 export async function PATCH(request: Request) {
@@ -39,7 +21,12 @@ export async function PATCH(request: Request) {
     return new Response('Forbidden', { status: 403 });
   }
 
-  const updates = await request.json();
+  const updates: { key: string; value: unknown; valueType: string }[] = await request.json();
+  const unknown = updates.find((u) => !KEYS.includes(u.key));
+  if (unknown) {
+    // A page from before the setting was removed
+    return Response.json({ error: `There is no setting ${unknown.key} any more. Reload the page.` }, { status: 400 });
+  }
   const userId = parseInt(session.user.id);
   const now = Math.floor(Date.now() / 1000);
   const changed = new Set<string>();

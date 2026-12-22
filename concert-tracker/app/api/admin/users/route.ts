@@ -121,7 +121,7 @@ export async function POST(request: Request) {
     });
 
     // Create default user settings
-    // NOTE: LASTFM_API_KEY is a global setting only, not per-user
+    // LASTFM_API_KEY is not among them: a user without a key of their own uses the global one
     await prisma.userSetting.createMany({
       data: [
         {

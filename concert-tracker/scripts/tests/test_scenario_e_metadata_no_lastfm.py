@@ -20,7 +20,6 @@ from fake_http import FakeHTTP, reply
 
 import fetch_metadata
 from database.models import Artist, UserArtist
-from services import ArtistMetadataService
 
 failures = []
 
@@ -59,20 +58,9 @@ def mbids():
 
 fx = testenv.Fixtures('scene')
 user = fx.user()
-artists = {name: fx.artist(name) for name in [*KNOWN, UNKNOWN]}
-for a in artists.values():
-    fx.follow(user, a, playcount=5, playcount12month=1, recent=True)
+for name in [*KNOWN, UNKNOWN]:
+    fx.follow(user, fx.artist(name), playcount=5, playcount12month=1, recent=True)
 
-print('ArtistMetadataService, one artist')
-service = ArtistMetadataService(lastfm_api_key=None, fanart_api_key=None, lastfm_user=None)
-check(not service.has_lastfm() and not service.has_fanart(), 'neither Last.fm nor fanart.tv')
-with FakeHTTP() as http:
-    http.on('musicbrainz.org', musicbrainz)
-    report = service.bulk_repair_mbids(fx.session, [artists[P + 'Theater']])
-check((report.repaired, report.failed) == (1, 0), f'repaired (got {report.repaired}, failed {report.failed})')
-check(mbids()[P + 'Theater'] == KNOWN[P + 'Theater'], 'its MBID is stored')
-
-print('fetch_metadata.py, the whole job')
 log = io.StringIO()
 with FakeHTTP() as http, contextlib.redirect_stderr(log):
     http.on('musicbrainz.org', musicbrainz)

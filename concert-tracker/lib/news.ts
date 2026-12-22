@@ -22,9 +22,11 @@ export interface NewsConcert extends TourConcert {
   createdAt: number;
   /** Vanished from the source since (lib/delisted.ts): probably off, so no news. */
   delistedAt?: number | null;
+  /** Marked Interested / Going since then: on the list whoever plays (#123). */
+  markedAt?: number | null;
   artists?: (NonNullable<TourConcert['artists']>[number] & {
     artistId: number;
-    /** When the artist joined the bill. One who left it and came back has joined again: it was off the list. */
+    /** When the artist joined the bill. One who left it and came back has joined again: without a mark it was off the list. */
     createdAt: number;
   })[];
 }
@@ -46,6 +48,8 @@ function isUnseen(c: NewsConcert, ctx: NewsContext): boolean {
   for (const a of c.artists ?? []) {
     const followedAt = ctx.followedAt.get(a.artistId);
     if (followedAt === undefined) continue;
+    // The mark had already put it on the list when this artist joined.
+    if (c.markedAt != null && c.markedAt < a.createdAt) continue;
     const added = Math.max(c.createdAt, a.createdAt);
     const waitingSince = Math.max(followedAt, countryAt);
     // This artist had already put it on the list.

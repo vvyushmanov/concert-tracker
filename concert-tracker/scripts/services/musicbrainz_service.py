@@ -4,7 +4,7 @@ MusicBrainz service for fetching artist data
 
 import time
 import unicodedata
-from typing import Callable, List, Dict, Optional, TYPE_CHECKING
+from typing import Callable, List, Dict
 from utils import get_logger
 from utils.user_agent import HEADERS
 from services.http_client import HTTPClient
@@ -12,9 +12,6 @@ from utils.validation import is_musicbrainz_id
 from services.provider_result import (
     LookupResult, call_with_retries, found, not_found, retryable,
 )
-
-if TYPE_CHECKING:
-    from services.proxy import ProxyManager
 
 logger = get_logger(__name__)
 
@@ -26,23 +23,16 @@ class MusicBrainzService:
     MAX_RETRIES = 3  # Number of retry attempts
     RETRY_BACKOFF = 2.0  # Exponential backoff multiplier
 
-    def __init__(self, proxy_manager: Optional['ProxyManager'] = None, timeout: int = 10):
+    def __init__(self, timeout: int = 10):
         """Initialize MusicBrainz service
 
         Args:
-            proxy_manager: Optional ProxyManager for proxy rotation
             timeout: Request timeout in seconds
         """
         self.timeout = timeout
         self.last_request_time = 0
         self.request_count = 0
-
-        # Initialize HTTP client (no FlareSolverr for MusicBrainz API)
-        self.http_client = HTTPClient(
-            timeout=timeout,
-            proxy_manager=proxy_manager,
-            use_flaresolverr=False  # Never use FlareSolverr for MusicBrainz API
-        )
+        self.http_client = HTTPClient(timeout=timeout)
 
     def _rate_limit_wait(self):
         """Ensure we respect MusicBrainz rate limiting (1 request/second)"""

@@ -57,7 +57,7 @@ async function main() {
   // 1. The first admin (password from ADMIN_INITIAL_PASSWORD, or random and printed once)
   await ensureInitialAdmin(prisma, process.env)
 
-  // 2. Seed countries from COUNTRY_CODES env var
+  // 2. The first countries of an empty database, from COUNTRY_CODES; read nowhere else
   const countryCount = await prisma.country.count()
 
   if (countryCount === 0) {
@@ -115,7 +115,6 @@ async function main() {
   const settingsToSeed = [
     { key: 'LASTFM_API_KEY', envVar: process.env.LASTFM_API_KEY, valueType: 'string', description: 'Last.fm API key for fetching artist data' },
     { key: 'FANART_API_KEY', envVar: process.env.FANART_API_KEY, valueType: 'string', description: 'Fanart.tv API key for fetching artist images' },
-    { key: 'WEBSHARE_PROXY_URL', envVar: process.env.WEBSHARE_PROXY_URL, valueType: 'string', description: 'Webshare.io proxy download URL' },
     { key: 'TRAVELPAYOUTS_TOKEN', envVar: process.env.TRAVELPAYOUTS_TOKEN, valueType: 'string', description: 'Travelpayouts token for flight prices from Aviasales' },
     { key: 'IGNAV_API_KEY', envVar: process.env.IGNAV_API_KEY, valueType: 'string', description: 'Ignav API key for live flight prices' },
   ]

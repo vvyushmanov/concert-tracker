@@ -41,7 +41,6 @@ import sync_user_artists  # noqa: E402
 from clear_outage_negative_cache import clear_stamps  # noqa: E402
 from database.models import (  # noqa: E402
     Artist, CityMapping, CityNormalized, User, UserArtist)
-from services.artist_source_manager import ArtistSourceManager, LastfmUnavailable  # noqa: E402
 from services.lastfm_service import LastFMService  # noqa: E402
 from utils.credentials import UserCredentials  # noqa: E402
 from utils.validation import ValidationResult, ValidationStatus  # noqa: E402
@@ -173,7 +172,7 @@ GOOD_LIBRARY = lastfm_library(GOOD_OVERALL, GOOD_12M)
 def credentials(user_id, lastfm_user='someone'):
     creds = UserCredentials(user_id=user_id, username=PREFIX + 'user', lastfm_api_key='lf-key',
                             lastfm_user=lastfm_user, fanart_api_key='fa-key', min_playcount=40,
-                            country_codes=[], settings={})
+                            settings={})
     return creds, ValidationResult(ValidationStatus.VALID, 'test credentials')
 
 
@@ -290,18 +289,6 @@ code = run_sync(uid, [GOOD_LIBRARY])
 p = plays(uid)
 check(code == 0 and p['Alpha'] == (900, 90, True), f'a good reply syncs (exit {code}, Alpha {p.get("Alpha")})')
 check(p['Delta'] == (200, 20, True), 'sync leaves a follow that is not in the library alone')
-
-print('parse_concerts artist sources')
-uid = seed()
-with FakeHTTP() as http:
-    http.on('audioscrobbler.com', reply(500))
-    asm = ArtistSourceManager(session, uid, LastFMService('lf-key'), 'someone', min_playcount=40)
-    try:
-        asm.fetch_filtering_artists()
-        check(False, 'Last.fm down: LastfmUnavailable raised')
-    except LastfmUnavailable:
-        check(True, 'Last.fm down: LastfmUnavailable raised (the scraper stops, writes nothing)')
-check(plays(uid) == start_plays(), 'nothing changed')
 
 # -- backfill_city_coords -----------------------------------------------------------
 
