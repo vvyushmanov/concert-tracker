@@ -162,8 +162,8 @@ async function main() {
   await prisma.userArtist.create({ data: { userId: userB, artistId: artistY, playcount: 50, createdAt: now, updatedAt: now } });
   await prisma.userActiveCountry.create({ data: { userId: userB, countryId: B.countryId, createdAt: now, updatedAt: now } });
 
-  // A marks the XA concert interested (pure user-state)
-  await prisma.userConcert.create({ data: { userId: userA, concertId: cXA, interested: true, createdAt: now, updatedAt: now } });
+  // A marks the XA concert as going (pure user-state)
+  await prisma.userConcert.create({ data: { userId: userA, concertId: cXA, status: 'GOING', createdAt: now, updatedAt: now } });
 
   console.log('\n— User A (follows ArtistX, active country A) —');
   const rA = await getRelevantConcerts(userA);
@@ -191,8 +191,8 @@ async function main() {
   console.log('\n— UserConcert interest left-join (pure user-state) —');
   const xaForA = rA.concerts.find((c) => c.eventUrl === `https://test.local/${P}XA`);
   const xyaForA = rA.concerts.find((c) => c.eventUrl === `https://test.local/${P}XYA`);
-  check(xaForA?.interested === true, 'A: XA shows interested=true (has a UserConcert row)');
-  check(xyaForA?.interested === false, 'A: XYA shows interested=false (no UserConcert row, defaulted)');
+  check(xaForA?.status === 'GOING', 'A: XA shows status GOING (has a UserConcert row)');
+  check(xyaForA?.status === 'NONE', 'A: XYA shows status NONE (no UserConcert row, defaulted)');
 
   console.log('\n— Per-artist followed flag + playcount merge —');
   const xPerf = xaForA?.artists.find((a: any) => a.artistId === artistX);
@@ -225,13 +225,13 @@ async function main() {
   );
   check(!xUrls.has(`https://test.local/${P}ZA`), 'artist X detail excludes ZA (X is not on it)');
 
-  console.log('\n— friend-stats count interested=true only (immune to legacy rows) —');
-  await prisma.userConcert.create({ data: { userId: userB, concertId: cYB, interested: true, createdAt: now, updatedAt: now } });
-  await prisma.userConcert.create({ data: { userId: userB, concertId: cXB, interested: false, createdAt: now, updatedAt: now } });
-  const interestedTotal = await prisma.userConcert.count({ where: { userId: userB, interested: true } });
+  console.log('\n— friend-stats count saved concerts only (immune to legacy rows) —');
+  await prisma.userConcert.create({ data: { userId: userB, concertId: cYB, status: 'INTERESTED', createdAt: now, updatedAt: now } });
+  await prisma.userConcert.create({ data: { userId: userB, concertId: cXB, status: 'NONE', createdAt: now, updatedAt: now } });
+  const savedTotal = await prisma.userConcert.count({ where: { userId: userB, status: { not: 'NONE' } } });
   const allRows = await prisma.userConcert.count({ where: { userId: userB } });
-  check(interestedTotal === 1, `interested-only count = 1 (got ${interestedTotal})`);
-  check(allRows === 2, `total UserConcert rows = 2 (got ${allRows}) — the interested=false row would have inflated the old stat`);
+  check(savedTotal === 1, `saved count = 1 (got ${savedTotal})`);
+  check(allRows === 2, `total UserConcert rows = 2 (got ${allRows}) — the NONE row would have inflated the old stat`);
 
   console.log('\n— Empty followed set → sees nothing —');
   const userC = await makeUser('UserC');

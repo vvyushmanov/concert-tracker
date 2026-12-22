@@ -205,7 +205,8 @@ ProviderCooldown (#64)
 UserConcert
 ├── userId (FK)
 ├── concertId (FK)
-├── interested (Boolean)
+├── status (NONE | INTERESTED | GOING; "saved" = the last two, #35)
+├── interested (Boolean, write-only copy for the previous image, until #86)
 ├── notes (Text)
 ├── isPrivate (Boolean)
 └── tracks user interest in concerts
@@ -350,7 +351,7 @@ Scan Execution (Background)
     │   ├── UserArtist table (per-user saved artists)
     │   └── Last.fm API (optional, if configured)
     ├── Filters concerts by union of sources (or all if --no-filter)
-    ├── Creates UserConcert entries (interested=false by default)
+    ├── Creates UserConcert entries (status NONE by default)
     ├── Stores user-specific stats in UserArtist
     └── Triggers metadata enrichment (MusicBrainz → Last.fm)
 
@@ -363,7 +364,7 @@ User Views Concerts
 
 User Marks Interest
 └── PATCH /api/concerts/{id}
-    ├── Updates UserConcert.interested = true
+    ├── Updates UserConcert.status (INTERESTED | GOING | NONE)
     └── Triggers friend notifications (if public)
 ```
 

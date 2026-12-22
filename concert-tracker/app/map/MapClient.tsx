@@ -96,7 +96,7 @@ export default function MapClient() {
     friendIds: [],
     artistIds: [],
     countryIds: [],
-    interestedOnly: false,
+    savedOnly: false,
     sharedOnly: false,
   });
 
@@ -129,7 +129,7 @@ export default function MapClient() {
       const params = new URLSearchParams({
         startDate: filters.startDate.toString(),
         endDate: filters.endDate.toString(),
-        interestedOnly: filters.interestedOnly.toString(),
+        savedOnly: filters.savedOnly.toString(),
       });
 
       if (filters.friendIds.length > 0) {
@@ -183,7 +183,7 @@ export default function MapClient() {
 
   // Trigger viewport recalculation when filtered concerts change
   useEffect(() => {
-    // When filters change (e.g., sharedOnly toggle, interestedOnly toggle), trigger map to recalculate viewport
+    // When filters change (e.g., sharedOnly toggle, savedOnly toggle), trigger map to recalculate viewport
     // Skip initial render (when concerts is empty array on mount)
     if (concerts.length > 0 || filteredConcerts.length > 0) {
       setTriggerViewportUpdate(prev => prev + 1);
@@ -201,7 +201,7 @@ export default function MapClient() {
             </h1>
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
               {loading ? 'Loading...' : `${filteredConcerts.length} concerts found`}
-              {filters.interestedOnly && ' • Pinned only'}
+              {filters.savedOnly && ' • Saved only'}
               {filters.sharedOnly && ' • Shared only'}
               {filters.friendIds.length > 0 && ` • ${filters.friendIds.length} friend${filters.friendIds.length > 1 ? 's' : ''}`}
             </p>
@@ -421,12 +421,12 @@ export default function MapClient() {
                 <label className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={filters.interestedOnly}
-                    onChange={(e) => setFilters({ ...filters, interestedOnly: e.target.checked })}
+                    checked={filters.savedOnly}
+                    onChange={(e) => setFilters({ ...filters, savedOnly: e.target.checked })}
                     className="rounded border-gray-300 dark:border-gray-600"
                   />
                   <span className="text-sm text-gray-900 dark:text-white">
-                    ⭐ Pinned concerts only
+                    Saved concerts only (interested or going)
                   </span>
                 </label>
                 <label 
@@ -455,7 +455,7 @@ export default function MapClient() {
             </div>
 
             {/* Clear Filters Button */}
-            {(filters.friendIds.length > 0 || filters.interestedOnly || filters.sharedOnly) && (
+            {(filters.friendIds.length > 0 || filters.savedOnly || filters.sharedOnly) && (
               <button
                 onClick={() => {
                   const today = viewerToday();
@@ -465,7 +465,7 @@ export default function MapClient() {
                     friendIds: [],
                     artistIds: [],
                     countryIds: [],
-                    interestedOnly: false,
+                    savedOnly: false,
                     sharedOnly: false,
                   });
                   setSelectedPreset('Next 3 Months');
