@@ -185,15 +185,27 @@ class Checker:
         self.guard.record(result)
         return None if result.failed else result
 
+    BATCH_ROUNDS = 5
+
     def stored_artists(self, mbids: List[str]) -> Dict[str, Dict]:
-        """The artists behind the MBIDs, MBIDS_PER_REQUEST at a time. Those
-        missing were merged, deleted, or not answered: looked at one by one later."""
+        """The artists behind the MBIDs, MBIDS_PER_REQUEST at a time; a batch
+        MusicBrainz did not answer is asked again later. An MBID missing from the
+        result was merged, deleted or not answered: looked at on its own later."""
         size = self.service.MBIDS_PER_REQUEST
+        batches = [mbids[i:i + size] for i in range(0, len(mbids), size)]
         known: Dict[str, Dict] = {}
-        for i in range(0, len(mbids), size):
-            answer = self.ask(self.service.artists_by_mbid, mbids[i:i + size])
-            if answer is not None:
-                known.update(answer.value)
+        for _ in range(self.BATCH_ROUNDS):
+            unanswered = []
+            for batch in batches:
+                answer = self.ask(self.service.artists_by_mbid, batch)
+                if answer is None:
+                    unanswered.append(batch)
+                else:
+                    known.update(answer.value)
+            batches = unanswered
+            if not batches or not self.ready():
+                break
+        logger.info(f'Names behind {len(known)} of {len(mbids)} stored MBIDs known')
         return known
 
     def check(self, name: str, mbid: str, stored: Optional[Dict]) -> Optional[Dict]:
