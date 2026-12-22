@@ -30,18 +30,17 @@ import os
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
 from typing import Optional
 
 # Resolve sibling packages (database/, utils/) regardless of cwd.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dotenv import load_dotenv
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, update
 from sqlalchemy.orm import sessionmaker
 
 from database.config import get_engine
-from database.models import CityMapping
+from database.models import CityMapping, CityNormalized, Country
 from database.normalizers.city import CityNormalizer
 from services.provider_guard import ProviderGuard
 from utils import get_logger, setup_logging
@@ -69,6 +68,31 @@ def pending_coords_filter(now: int):
         CityMapping.latitude.is_(None),
         or_(CityMapping.coordsCheckedAt.is_(None), CityMapping.coordsCheckedAt < cutoff),
     )
+
+
+def store(session, mapping_id: int, normalized_id: int, what: str, **values) -> bool:
+    """Write what came of one mapping's lookup; True if it was written.
+
+    Only if it is still the city that was looked up, without coordinates: another job
+    may have changed either meanwhile. A transaction of its own, with nothing read in
+    it: MariaDB refuses an UPDATE of a row that changed after the first read (error 1020).
+    """
+    try:
+        written = session.execute(
+            update(CityMapping)
+            .where(CityMapping.id == mapping_id, CityMapping.cityNormalizedId == normalized_id,
+                   CityMapping.latitude.is_(None))
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        ).rowcount == 1
+        session.commit()
+    except Exception as e:
+        session.rollback()
+        logger.error(f"Could not save {what}; it is looked up again on the next pass: {e}")
+        return False
+    if not written:
+        logger.info(f"Mapping {mapping_id} was changed by another job meanwhile: {what} not saved")
+    return written
 
 
 def acquire_lock() -> Optional[int]:
@@ -132,12 +156,16 @@ def main(argv=None) -> int:
         # the recheck window. Oldest first → fair, deterministic progress.
         now = int(time.time())
         pending = (
-            session.query(CityMapping)
+            session.query(CityMapping.id, CityMapping.originalCity, CityMapping.cityNormalizedId,
+                          CityNormalized.normalizedCity, Country.name)
+            .outerjoin(CityNormalized, CityNormalized.id == CityMapping.cityNormalizedId)
+            .outerjoin(Country, Country.id == CityNormalized.countryId)
             .filter(pending_coords_filter(now))
             .order_by(CityMapping.id.asc())
             .limit(args.limit)
             .all()
         )
+        session.commit()  # no transaction stays open while Nominatim is asked: see store()
 
         if not pending:
             logger.info("No city mappings need coordinates — nothing to backfill.")
@@ -152,60 +180,42 @@ def main(argv=None) -> int:
         missed = 0
         examined = 0
         guard = ProviderGuard('nominatim', session, label='Nominatim')
-        for mapping in pending:
+        for mapping_id, original_city, normalized_id, normalized_city, country_name in pending:
             if guard.blocked():
                 # Down, rate-limiting us, or in cooldown: stop, nothing stamped.
                 # The rest resumes on a later pass once the cooldown is over.
                 guard.skip(len(pending) - examined)
                 break
             examined += 1
-            cn = mapping.city_normalized
-            normalized_city = cn.normalizedCity if cn else None
-            country_name = cn.country.name if (cn and cn.country) else None
             if not normalized_city or not country_name:
                 logger.warning(
-                    f"Mapping id={mapping.id} ('{mapping.originalCity}') has no normalized city/country — skipping"
+                    f"Mapping id={mapping_id} ('{original_city}') has no normalized city/country — skipping"
                 )
                 missed += 1
                 # Structurally un-geocodable (no city/country to query). Stamp so we
                 # don't re-examine it every pass; the recheck window still lets it
                 # retry later in case the normalized relation gets repaired.
-                mapping.coordsCheckedAt = int(time.time())
-                try:
-                    session.commit()
-                except Exception as e:
-                    session.rollback()
-                    logger.warning(f"Could not mark mapping {mapping.id} as checked; "
-                                   f"it is looked up again on the next pass: {e}")
+                store(session, mapping_id, normalized_id, f"that mapping {mapping_id} was checked",
+                      coordsCheckedAt=int(time.time()))
                 continue
 
             result = normalizer.geocode_result(normalized_city, country_name)
             guard.record(result)
             if result.found:
                 metadata = result.value
-                mapping.latitude = metadata['lat']
-                mapping.longitude = metadata['lon']
-                mapping.source = 'geocoded'
-                mapping.updatedAt = int(datetime.now(timezone.utc).timestamp())
-                try:
-                    session.commit()
+                if store(session, mapping_id, normalized_id, f"the coordinates of '{normalized_city}, {country_name}'",
+                         latitude=metadata['lat'], longitude=metadata['lon'], source='geocoded',
+                         updatedAt=int(time.time())):
                     filled += 1
                     logger.info(f"✓ {normalized_city}, {country_name} → ({metadata['lat']:.4f}, {metadata['lon']:.4f})")
-                except Exception as e:
-                    session.rollback()
+                else:
                     missed += 1
-                    logger.error(f"Failed to save coordinates for '{normalized_city}, {country_name}': {e}")
             elif result.not_found:
                 missed += 1
                 # A real "no match": stamp so we don't re-geocode this city every
                 # pass; retried only after COORDS_RECHECK_SECONDS.
-                mapping.coordsCheckedAt = int(time.time())
-                try:
-                    session.commit()
-                except Exception as e:
-                    session.rollback()
-                    logger.warning(f"Could not mark mapping {mapping.id} as checked; "
-                                   f"it is looked up again on the next pass: {e}")
+                store(session, mapping_id, normalized_id, f"that mapping {mapping_id} was checked",
+                      coordsCheckedAt=int(time.time()))
             else:
                 missed += 1  # failed lookup: not stamped, immediately retryable
 

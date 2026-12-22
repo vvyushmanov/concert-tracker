@@ -8,6 +8,7 @@ Handles MBID repair and playcount updates; images are services/artist_images.py.
 from dataclasses import dataclass, field
 from typing import Optional, Set, Tuple, List, Any, TYPE_CHECKING
 from sqlalchemy import update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 
@@ -39,15 +40,17 @@ EXIT_PARTIAL = 2  # same meaning as fetch_metadata.EXIT_PARTIAL
 class MbidRepairReport:
     """What an MBID repair pass found.
 
-    ``mb_not_found``: MusicBrainz answered that it has no such artist — the only
-    artists that may be stamped mbidCheckedAt (a MusicBrainz-only negative
+    ``mb_not_found``: ids MusicBrainz answered that it has no such artist for — the
+    only artists that may be stamped mbidCheckedAt (a MusicBrainz-only negative
     cache). ``failed_ids``: artists whose lookup failed or was skipped
-    (provider down, in cooldown, Last.fm library incomplete): retried by a
-    later run. A set, as MusicBrainz and Last.fm may both fail for one artist.
+    (provider down, in cooldown, Last.fm library incomplete) or whose MBID could
+    not be stored: retried by a later run. A set, as MusicBrainz and Last.fm may
+    both fail for one artist. ``store_errors``: the MBIDs that could not be stored.
     """
     repaired: int = 0
-    mb_not_found: List[Artist] = field(default_factory=list)
+    mb_not_found: List[int] = field(default_factory=list)
     failed_ids: Set[int] = field(default_factory=set)
+    store_errors: int = 0
     lastfm_failed: bool = False  # the user's Last.fm library could not be fetched
 
     @property
@@ -131,63 +134,88 @@ class ArtistMetadataService:
         ).rowcount
         return (playcount, playcount12month) if updated else None
 
+    @staticmethod
+    def _store_mbid(session: Session, artist: Artist, artist_id: int, name: str, mbid: str,
+                    source: str, report: MbidRepairReport) -> bool:
+        """Set the MBID in a transaction of its own; True if it was set.
+
+        The row is read again and written at once. If it changes even in between
+        (MariaDB's error 1020), or is gone, that costs this artist only: a later
+        run asks about it again.
+        """
+        try:
+            stored = set_artist_mbid(session, artist, mbid, source)
+            session.commit()
+        except SQLAlchemyError as e:
+            session.rollback()
+            report.store_errors += 1
+            report.failed_ids.add(artist_id)
+            logger.warning(f"Could not store the MBID of {name}, a later run asks again: {e}")
+            return False
+        report.repaired += stored
+        return stored
+
     def lookup_mbids_on_musicbrainz(self, artists: List[Artist], guard: ProviderGuard,
                                     report: MbidRepairReport, session: Session) -> None:
         """MusicBrainz lookups for artists without an MBID, into ``report``.
-        Commits each MBID it sets."""
+
+        Commits each MBID it sets, and once before asking: MariaDB refuses an
+        UPDATE of a row that changed after the transaction's snapshot (error
+        1020), and this loop runs for minutes at 1 request/second. So it holds
+        plain values: reading an artist would begin a transaction again.
+        """
         mb_service = self._get_musicbrainz_service()
-        todo = [a for a in artists if not a.mbid]
-        if todo:
-            logger.info(f"Looking up {len(todo)} MBIDs on MusicBrainz...")
-        for idx, artist in enumerate(todo, 1):
+        todo = [(a, a.id, a.name, a.mbidSource) for a in artists if not a.mbid]
+        if not todo:
+            return
+        session.commit()
+        logger.info(f"Looking up {len(todo)} MBIDs on MusicBrainz...")
+        for idx, (artist, artist_id, name, mbid_source) in enumerate(todo, 1):
             if guard.blocked():
                 guard.skip()
-                report.failed_ids.add(artist.id)
+                report.failed_ids.add(artist_id)
                 continue
             # An artist that had a stranger's MBID gets a new one only on the exact name.
-            result = mb_service.lookup_artist(artist.name, by_alias=artist.mbidSource != SOURCE_REJECTED)
+            result = mb_service.lookup_artist(name, by_alias=mbid_source != SOURCE_REJECTED)
             guard.record(result)
             if result.found:
-                if set_artist_mbid(session, artist, result.value['id'], SOURCE_MUSICBRAINZ):
-                    # Commit now: the conditional UPDATE locks the row, and this
-                    # loop runs for minutes at MusicBrainz's 1 request/second.
-                    session.commit()
-                    report.repaired += 1
-                    logger.info(f"Found MBID for {artist.name} via MusicBrainz: {artist.mbid}")
+                mbid = result.value['id']
+                if self._store_mbid(session, artist, artist_id, name, mbid, SOURCE_MUSICBRAINZ, report):
+                    logger.info(f"Found MBID for {name} via MusicBrainz: {mbid}")
             elif result.not_found:
-                report.mb_not_found.append(artist)
+                report.mb_not_found.append(artist_id)
                 # The artist isn't looked up again for a month: say why
-                logger.info(f"MusicBrainz has no {artist.name}: {result.detail}")
+                logger.info(f"MusicBrainz has no {name}: {result.detail}")
             else:
-                report.failed_ids.add(artist.id)
-                logger.warning(f"MusicBrainz lookup failed for {artist.name}: {result.detail}")
+                report.failed_ids.add(artist_id)
+                logger.warning(f"MusicBrainz lookup failed for {name}: {result.detail}")
             if idx % 25 == 0:
                 logger.info(f"MusicBrainz: {idx}/{len(todo)} looked up")
 
     def fill_mbids_from_lastfm(self, artists: List[Artist], report: MbidRepairReport,
                                session: Session) -> bool:
         """MBIDs Last.fm reports for the user's own artists, for any artist still
-        without one (whatever the MusicBrainz cache says). False if the user's
-        library could not be fetched: those artists wait for a later run."""
+        without one (whatever the MusicBrainz cache says). Commits each. False if the
+        user's library could not be fetched: those artists wait for a later run."""
         if not self.has_lastfm():
             return True
-        todo = [a for a in artists if not a.mbid]
+        todo = [(a, a.id, a.name) for a in artists if not a.mbid]
         if not todo:
             return True
+        session.commit()  # the library is many requests: as in lookup_mbids_on_musicbrainz
         library = self.get_library()
         if not library.ok:
             logger.warning(f"Last.fm MBIDs unavailable ({library.detail}); "
                            f"{len(todo)} artist(s) wait for a later run")
-            report.failed_ids.update(a.id for a in todo)
+            report.failed_ids.update(artist_id for _, artist_id, _ in todo)
             report.lastfm_failed = True
             return False
-        for artist in todo:
+        for artist, artist_id, name in todo:
             _, _, mbid = self.lastfm_service.lookup_artist_playcounts(
-                artist.name, None, library.overall, library.month12)
-            if mbid and set_artist_mbid(session, artist, mbid, SOURCE_LASTFM):
-                report.repaired += 1
-                report.failed_ids.discard(artist.id)  # resolved after all
-                logger.info(f"Found MBID for {artist.name} via Last.fm: {mbid}")
+                name, None, library.overall, library.month12)
+            if mbid and self._store_mbid(session, artist, artist_id, name, mbid, SOURCE_LASTFM, report):
+                report.failed_ids.discard(artist_id)  # resolved after all
+                logger.info(f"Found MBID for {name} via Last.fm: {mbid}")
         return True
 
     def bulk_repair_mbids(self, session: Session, artists: List[Artist],
@@ -231,7 +259,8 @@ def fetch_artist_metadata(
 
     Returns:
         0 on success, 1 on error, EXIT_PARTIAL (2) if a provider failed for
-        some artists (nothing was stored for them; a later run retries)
+        some artists or an MBID could not be stored (nothing was stored for
+        them; a later run retries)
 
     Example:
         >>> from services.metadata_service import fetch_artist_metadata
@@ -319,13 +348,13 @@ def fetch_artist_metadata(
         # =====================================================================
         mb_guard = ProviderGuard('musicbrainz', session, label='MusicBrainz')
         finder = metadata_service.image_finder(session, mb_guard)
-        lastfm_failed = False
+        mbids_incomplete = False
         artists_missing_mbid = [a for a in all_artists if not a.mbid]
 
         if artists_missing_mbid:
             logger.info(f"Repairing MBIDs for {len(artists_missing_mbid)} artists...")
             report = metadata_service.bulk_repair_mbids(session, artists_missing_mbid, guard=mb_guard)
-            lastfm_failed = report.lastfm_failed
+            mbids_incomplete = report.lastfm_failed or report.store_errors > 0
 
             try:
                 session.commit()
@@ -379,7 +408,7 @@ def fetch_artist_metadata(
         guards = list(dict.fromkeys([mb_guard, *finder.guards]))
         for guard in guards:
             guard.log_summary()
-        if any(g.had_problems for g in guards) or lastfm_failed:
+        if any(g.had_problems for g in guards) or mbids_incomplete:
             return EXIT_PARTIAL
         return 0
 
