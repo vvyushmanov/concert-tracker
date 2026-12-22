@@ -44,7 +44,8 @@ done
 
 port="$(docker port "$name" 3306/tcp | head -n1 | sed 's/.*://')"
 export DATABASE_URL="mysql://ci:ci@127.0.0.1:${port}/${db}"
-{
+# A subshell, not { }: the trap above must still write to the real stdout if a step fails.
+(
   docker exec -i -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE="$db" -e MYSQL_USER=ci "$name" \
     bash <"$top/concert-tracker/scripts/init-db.sh" >/dev/null
   cd "$top/concert-tracker"
@@ -52,5 +53,5 @@ export DATABASE_URL="mysql://ci:ci@127.0.0.1:${port}/${db}"
   npx prisma generate
   npx prisma migrate deploy
   npx tsx prisma/seed.ts
-} >&2
+) >&2
 echo "export DATABASE_URL='$DATABASE_URL'"
