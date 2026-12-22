@@ -64,6 +64,7 @@ SEED = {
     'Many': (uuid(7), None),         # "Many Others"; two artists of this name at the top score
     'Nobody': (uuid(8), None),       # "Someone"; no artist of this name
     'Nick': (uuid(10), None),        # "Someone Else"; this name is only another artist's alias
+    'Howard': (uuid(14), None),      # "Stranger"; an alias scores above the artist of this name
     'Tied': (uuid(11), None),        # one of two of this name at the top score
     'Strivers & Søn': (uuid(12), None),  # "The Strivers and Son!": another spelling
     'Sirens': (uuid(13), None),      # "The Sirens!"; another artist is exactly "Sirens"
@@ -79,7 +80,7 @@ STORED = {uuid(1): mb_artist(1, 'Same'), uuid(2): mb_artist(2, 'Lastfm'),
           uuid(3): mb_artist(3, 'Wrong Tribute', country='DE'), uuid(6): mb_artist(6, 'Twin'),
           uuid(7): mb_artist(7, 'Many Others'), uuid(8): mb_artist(8, 'Someone'),
           uuid(10): mb_artist(10, 'Someone Else'), uuid(11): mb_artist(11, 'Tied'),
-          uuid(13): dict(mb_artist(13, ''), name=f'The {PREFIX}Sirens!'),
+          uuid(14): mb_artist(14, 'Stranger'), uuid(13): dict(mb_artist(13, ''), name=f'The {PREFIX}Sirens!'),
           uuid(12): dict(mb_artist(12, ''), name=f'The {PREFIX}Strivers and Son!')}
 SEARCH = {'Same': [mb_artist(1, 'Same')], 'Lastfm': [mb_artist(2, 'Lastfm')],
           'Wrong': [mb_artist(3, 'Wrong Tribute'), mb_artist(30, 'Wrong', 98, type='Group')],
@@ -87,12 +88,13 @@ SEARCH = {'Same': [mb_artist(1, 'Same')], 'Lastfm': [mb_artist(2, 'Lastfm')],
           'Twin': [mb_artist(60, 'Twin'), mb_artist(6, 'Twin', 95)],
           'Many': [mb_artist(70, 'Many'), mb_artist(71, 'Many')], 'Nobody': [mb_artist(8, 'Someone')],
           'Nick': [mb_artist(100, 'Nicholas', aliases=[{'name': PREFIX + 'Nick'}])],
+          'Howard': [mb_artist(140, 'James Howard', aliases=[{'name': PREFIX + 'Howard'}]), mb_artist(141, 'Howard', 95)],
           'Tied': [mb_artist(11, 'Tied'), mb_artist(110, 'Tied')],
           'Strivers & Søn': [STORED[uuid(12)]], 'Sirens': [mb_artist(130, 'Sirens')]}
 EXPECTED = {'Same': 'confirmed', 'Lastfm': 'confirmed', 'Wrong': 'replace', 'Moved': 'merged', 'Gone': 'replace',
-            'Twin': 'namesake', 'Many': 'mismatch', 'Nobody': 'mismatch', 'Nick': 'mismatch', 'Tied': 'ambiguous',
+            'Twin': 'namesake', 'Many': 'mismatch', 'Nobody': 'mismatch', 'Nick': 'mismatch', 'Howard': 'replace', 'Tied': 'ambiguous',
             'Strivers & Søn': 'no_match', 'Sirens': 'namesake'}
-SUSPICIOUS = {'Wrong', 'Moved', 'Gone', 'Many', 'Nobody', 'Nick', 'Strivers & Søn', 'Sirens'}  # another name behind the MBID
+SUSPICIOUS = {'Howard', 'Wrong', 'Moved', 'Gone', 'Many', 'Nobody', 'Nick', 'Strivers & Søn', 'Sirens'}  # another name behind the MBID
 
 
 def cleanup():

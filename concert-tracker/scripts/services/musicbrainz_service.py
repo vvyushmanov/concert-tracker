@@ -92,8 +92,9 @@ class MusicBrainzService:
         FOUND (value = the MusicBrainz artist dict) only for a candidate whose
         name or one of its aliases equals ``artist_name`` once case, diacritics,
         spacing and typographic punctuation are ignored, with a score of at
-        least MIN_SCORE; the highest-scored such candidate wins. Without
-        ``by_alias`` only the name itself counts. NOT_FOUND when MusicBrainz answered
+        least MIN_SCORE; the highest-scored such candidate wins, one with the
+        name itself before one with the alias. Without ``by_alias`` only the
+        name itself counts. NOT_FOUND when MusicBrainz answered
         and nothing qualifies (its top-scored unrelated artist is not taken).
         RETRYABLE/CONFIG_ERROR when it did not answer: nothing may be stored.
         """
@@ -255,12 +256,15 @@ def is_named(artist: Dict, name: str, by_alias: bool = True) -> bool:
 
 
 def pick_match(artist_name: str, candidates: List[Dict], min_score: int, by_alias: bool = True):
-    """(candidate, '') for the one candidate named ``artist_name`` (or with it as an
-    alias) at the top score, else (None, why). Two such candidates at the same
-    top score are ambiguous: no MBID beats a wrong one."""
+    """(candidate, '') for the one candidate named ``artist_name`` at the top score,
+    else (None, why). An alias counts only when nobody has the name itself. Two
+    such candidates at the same top score are ambiguous: no MBID beats a wrong one."""
     if not normalize_name(artist_name):
         return None, 'empty name'
-    ok = [a for a in candidates if a['score'] >= min_score and is_named(a, artist_name, by_alias)]
+    scored = [a for a in candidates if a['score'] >= min_score]
+    ok = [a for a in scored if is_named(a, artist_name, by_alias=False)]
+    if not ok and by_alias:
+        ok = [a for a in scored if is_named(a, artist_name)]
     if not ok:
         why = f'{len(candidates)} candidate(s), none named so with score >= {min_score}'
         if candidates:
