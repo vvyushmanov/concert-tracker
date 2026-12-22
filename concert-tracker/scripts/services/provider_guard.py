@@ -18,6 +18,7 @@ Retry-After longer than the provider-call code waits inline. A config error
 (bad key) stops the provider for this run only: fixing the key should work at once.
 """
 
+import math
 import time
 from typing import Optional
 
@@ -74,14 +75,20 @@ class ProviderGuard:
         self.skipped += n
 
     def record(self, result: LookupResult, wait: bool = True) -> None:
-        """Count a result. wait=False: no pause for a short Retry-After (a job with no next lookup)."""
+        """Count a result.
+
+        wait=False is for a job with no next lookup: it doesn't sleep through a
+        short Retry-After, it stores it for the next process to keep.
+        """
         if result.outcome is Outcome.RETRYABLE:
             self.failures += 1
             self.consecutive += 1
             long_wait = result.retry_after is not None and result.retry_after > MAX_INLINE_WAIT
             if self.consecutive >= TRIP_AFTER or long_wait:
                 self._trip(result)
-            elif result.retry_after and wait:
+            elif result.retry_after and not wait:
+                self._trip(result, at_least=0)
+            elif result.retry_after:
                 # A short Retry-After on the last attempt holds for the next
                 # lookup too (another artist is still the same provider).
                 logger.info(f"{self.label}: waiting {result.retry_after:.0f}s as asked (Retry-After)")
@@ -130,11 +137,11 @@ class ProviderGuard:
             logger.warning(f"{self.label} is in cooldown until {_fmt(self.until)} "
                            f"({row[1]}); its lookups wait for a later run")
 
-    def _trip(self, result: LookupResult) -> None:
+    def _trip(self, result: LookupResult, at_least: int = BASE_COOLDOWN) -> None:
         if self.until is not None:
             return
         now = int(time.time())
-        wait = min(MAX_COOLDOWN, max(BASE_COOLDOWN, int(result.retry_after or 0)))
+        wait = min(MAX_COOLDOWN, max(at_least, math.ceil(result.retry_after or 0)))
         self.until = now + wait
         reason = redact(f"{self.consecutive} failure(s) in a row, last: {result.detail}")[:255]
         logger.warning(f"{self.label}: {reason}; pausing it until {_fmt(self.until)}")

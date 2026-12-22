@@ -417,18 +417,23 @@ class CityNormalizer:
         for the answer, and they can press Search again.
         """
         def parse(places: List) -> LookupResult:
+            options = [(_place_option(p), p.get('addresstype') in ('country', 'state', 'region', 'province'))
+                       for p in places]
+            # "settlement" goes from a state down to a suburb. New York is both a
+            # state and a city: only the city is offered. Tokyo is a province only.
+            cities = {(o['name'].split(',')[0], o['name'].split(', ')[-1]) for o, area in options if not area}
             result: List[Dict] = []
-            for place in places:
-                # "settlement" goes from a state down to a suburb: New York is
-                # both a state and a city. City states come as a city.
-                if place.get('addresstype') in ('country', 'state', 'region', 'province'):
+            for item, area in options:
+                if area and (item['name'].split(',')[0], item['name'].split(', ')[-1]) in cities:
                     continue
-                item = _place_option(place)
                 # Nominatim lists a city as a boundary and again as a point, or
-                # with its wider area: equal names nearby are no choice to offer.
+                # with its wider area: equal names nearby are no choice to offer,
+                # unless each is in a county of its own.
                 if any(haversine_distance(item['lat'], item['lon'], r['lat'], r['lon'])
                        < (100 if r['name'] == item['name'] else 15)
-                       and r['name'].split(',')[0] == item['name'].split(',')[0] for r in result):
+                       and r['name'].split(',')[0] == item['name'].split(',')[0]
+                       and not (item['county'] and r['county'] and item['county'] != r['county'])
+                       for r in result):
                     continue
                 result.append(item)
             # Two of a name in one state: the county tells them apart.
@@ -438,7 +443,7 @@ class CityNormalizer:
                 if county and names.count(r['name']) > 1:
                     city, _, rest = r['name'].partition(', ')
                     r['name'] = ', '.join(p for p in (city, county, rest) if p)
-            return found(result[:limit]) if result else not_found('no city by that name')
+            return found(result[:limit])
 
         return self._query_nominatim(
             query,
