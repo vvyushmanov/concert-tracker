@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { NotificationType } from '@prisma/client';
-import { Bell, UserCheck, UserPlus } from 'lucide-react';
+import { Bell, CalendarCheck, TriangleAlert, UserCheck, UserPlus } from 'lucide-react';
 
 interface Notification {
   id: number;
@@ -15,6 +15,7 @@ interface Notification {
     id: number;
     username: string;
   } | null;
+  concertId: number | null;
 }
 
 export default function NotificationsClient() {
@@ -92,8 +93,9 @@ export default function NotificationsClient() {
     // Navigate based on notification type
     if (notification.type === NotificationType.FRIEND_REQUEST || notification.type === NotificationType.FRIEND_ACCEPTED) {
       router.push('/friends');
+    } else if (notification.concertId != null) {
+      router.push(`/?concert=${notification.concertId}`);
     }
-    // Add more navigation logic for other notification types in the future
   };
 
   const formatTime = (timestamp: number) => {
@@ -117,6 +119,10 @@ export default function NotificationsClient() {
         return <UserPlus aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       case NotificationType.FRIEND_ACCEPTED:
         return <UserCheck aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
+      case NotificationType.CONCERT_GONE:
+        return <TriangleAlert aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
+      case NotificationType.CONCERT_BACK:
+        return <CalendarCheck aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       default:
         return <Bell aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
     }
@@ -204,9 +210,10 @@ export default function NotificationsClient() {
                         {getNotificationIcon(notification.type)}
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm text-gray-900 dark:text-white">
+                        {/* A button, so the keyboard can open it too; the click reaches the row. */}
+                        <button type="button" className="text-left text-sm text-gray-900 dark:text-white">
                           {notification.message}
-                        </p>
+                        </button>
                         <div className="flex items-center gap-3 mt-1">
                           <p className="text-xs text-gray-600 dark:text-gray-400">
                             {formatTime(notification.createdAt)}

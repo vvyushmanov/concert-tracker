@@ -24,6 +24,8 @@ enum FriendshipStatus {
 enum NotificationType {
   FRIEND_REQUEST
   FRIEND_ACCEPTED
+  CONCERT_GONE // a concert the user saved vanished from the source (#92)
+  CONCERT_BACK // ...and is listed again
 }
 
 // What a user decided about a concert (#35). "Saved" is INTERESTED or GOING.
@@ -306,6 +308,7 @@ model Notification {
   userId     Int              // Recipient of the notification
   type       NotificationType
   fromUserId Int?             // User who triggered the notification
+  concertId  Int?             // The concert it is about. No relation: a merged duplicate's id still opens (ConcertAlias)
   message    String           @db.Text
   read       Boolean          @default(false)
   createdAt  Int              // Unix timestamp

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { UserCheck, UserPlus, X } from 'lucide-react';
+import { CalendarCheck, TriangleAlert, UserCheck, UserPlus, X } from 'lucide-react';
 import { NotificationType } from '@prisma/client';
 
 interface Notification {
@@ -15,6 +15,7 @@ interface Notification {
     id: number;
     username: string;
   } | null;
+  concertId: number | null;
 }
 
 interface NotificationPanelProps {
@@ -95,7 +96,7 @@ export default function NotificationPanel({ onClose, onUpdate }: NotificationPan
       await markAsRead(notification.id);
     }
     onClose();
-    router.push('/notifications');
+    router.push(notification.concertId != null ? `/?concert=${notification.concertId}` : '/notifications');
   };
 
   const formatTime = (timestamp: number) => {
@@ -159,6 +160,12 @@ export default function NotificationPanel({ onClose, onUpdate }: NotificationPan
                 )}
                 {notification.type === NotificationType.FRIEND_ACCEPTED && (
                   <UserCheck aria-hidden="true" className="h-5 w-5 flex-none text-green-700 dark:text-green-400" />
+                )}
+                {notification.type === NotificationType.CONCERT_GONE && (
+                  <TriangleAlert aria-hidden="true" className="h-5 w-5 flex-none text-amber-700 dark:text-amber-400" />
+                )}
+                {notification.type === NotificationType.CONCERT_BACK && (
+                  <CalendarCheck aria-hidden="true" className="h-5 w-5 flex-none text-green-700 dark:text-green-400" />
                 )}
                 <span className="min-w-0 text-sm text-gray-900 dark:text-white">
                   {notification.message}

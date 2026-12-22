@@ -1,23 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { trimNotifications } from '@/lib/notifications';
 import { FriendshipStatus, NotificationType } from '@prisma/client';
-
-// Helper: Keep only last 100 notifications per user
-async function cleanupNotifications(userId: number) {
-  const notifications = await prisma.notification.findMany({
-    where: { userId },
-    orderBy: { createdAt: 'desc' },
-    select: { id: true }
-  });
-  
-  if (notifications.length > 100) {
-    const toDelete = notifications.slice(100).map(n => n.id);
-    await prisma.notification.deleteMany({
-      where: { id: { in: toDelete } }
-    });
-  }
-}
 
 // PATCH /api/friends/[id] - Accept or decline friend request
 export async function PATCH(
@@ -91,7 +76,7 @@ export async function PATCH(
     });
     
     // Clean up old notifications
-    await cleanupNotifications(friendship.userId);
+    await trimNotifications(friendship.userId);
     
     return NextResponse.json({ message: 'Friend request accepted' });
   } else {

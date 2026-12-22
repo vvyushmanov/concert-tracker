@@ -26,6 +26,7 @@ const ids = {} as Record<Key, number>;
 let countryId = 0;
 let normalizedId = 0;
 let mappingId = 0;
+let userIds: number[] = [];
 
 interface Page { first: string; listings: number | null; status?: 'DONE' | 'PARTIAL' | 'ERROR' }
 const sawThem = (seen: Key[], hoursAgo: number) => prisma.concertSource.updateMany({
@@ -50,7 +51,9 @@ const marked = async () => {
 
 async function cleanup() {
   await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
-  await prisma.concert.deleteMany({ where: { eventName: { startsWith: P } } }); // sources cascade
+  await prisma.userConcert.deleteMany({ where: { userId: { in: userIds } } });
+  await prisma.user.deleteMany({ where: { id: { in: userIds } } }); // notifications cascade
+  await prisma.concert.deleteMany({ where: { eventUrl: { contains: P } } }); // sources cascade
   if (mappingId) await prisma.cityMapping.delete({ where: { id: mappingId } });
   if (normalizedId) await prisma.cityNormalized.delete({ where: { id: normalizedId } });
   if (countryId) await prisma.country.delete({ where: { id: countryId } });
@@ -75,6 +78,12 @@ async function main() {
   };
   for (const [i, k] of (Object.keys(DAYS) as Key[]).entries()) ids[k] = await concert(k, 941000 + i, DAYS[k]);
   const whole = [{ first: DAYS.a, listings: 25 }, { first: DAYS.c, listings: 3 }];
+  for (const [i, status] of (['GOING', 'NONE'] as const).entries()) {
+    const u = await prisma.user.create({ data: { username: `${P}user${i}`, hashedPassword: 'x', ...stamp } });
+    userIds.push(u.id);
+    await prisma.userConcert.create({ data: { userId: u.id, concertId: ids.b, status, notes: 'seats', ...stamp } });
+  }
+  const told = () => prisma.notification.findMany({ where: { userId: { in: userIds } }, orderBy: { id: 'asc' } });
 
   console.log('— three crawls in a row —');
   await crawl('r1', 48, whole, ['a', 'b', 'c', 'd']);
@@ -87,6 +96,11 @@ async function main() {
   await crawl('r4', 12, whole, ['a', 'c', 'd']);
   let r = await run();
   check(await marked() === 'b' && r?.gone.length === 1 && r.upcoming === 4 && r.until === Infinity, 'the third marks it, and only it');
+  await run();
+  let news = await told();
+  check(news.length === 1 && news[0].userId === userIds[0] && news[0].type === 'CONCERT_GONE' && news[0].concertId === ids.b,
+    'who saved it is told, once; who only has a note on it is not');
+  check(news[0]?.message.startsWith(`No longer listed: ${P}b, ${P}city, 10 Feb 2027.`), 'with the concert, the city and the day');
 
   console.log('— crawls that did not get to the end —');
   // Full pages only, the last one starting on c's day: nothing from that day on was looked at
@@ -108,8 +122,13 @@ async function main() {
 
   console.log('— back again —');
   await crawl('r8', -60, whole, ['a', 'b', 'c', 'd']);
+  await prisma.concert.update({ where: { id: ids.b }, data: { eventName: '', performers: '["Ann", "Bob"]' } });
   r = await run(61);
   check(await marked() === '' && r?.back.length === 1, 'a listing that returns clears the mark');
+  news = await told();
+  check(news.length === 2 && news[1].type === 'CONCERT_BACK', 'and who saved it is told');
+  check(news[1]?.message.startsWith(`Listed again: Ann · Bob, ${P}city, `), 'by its artists when the event has no name');
+  await prisma.concert.update({ where: { id: ids.b }, data: { eventName: `${P}b` } });
 
   console.log('— listed under another number —');
   await prisma.concert.update({ where: { id: ids.b }, data: { performers: '["Other", "x "]' } });
@@ -124,8 +143,12 @@ async function main() {
   check(await marked() === 'c', 'the same artist, day and city: on; another artist there that day changes nothing');
   check(r?.relisted.length === 1 && r.relisted[0].endsWith(`→ ${twin}`), 'and it is reported');
   await prisma.concert.update({ where: { id: ids.c }, data: { performers: '["Z"]' } });
+  await prisma.userConcert.create({ data: { userId: userIds[1], concertId: ids.c, status: 'INTERESTED', ...stamp } });
   r = await run(97);
-  check(await marked() === '' && r?.back.length === 1, 'a marked one that is posted again loses the mark');
+  check(await marked() === '' && r?.back.length === 1 && r.back[0].endsWith(`→ ${away}`), 'a marked one that is posted again loses the mark');
+  news = (await told()).filter((n) => n.userId === userIds[1]);
+  check(news.length === 1 && news[0].type === 'CONCERT_BACK' && news[0].concertId === away && news[0].message.includes(`${P}elsewhere`),
+    'and who saved it is sent to the new listing, not the old one');
 
   console.log('— too many at once —');
   const many: number[] = [];

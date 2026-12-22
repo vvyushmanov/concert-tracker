@@ -34,7 +34,8 @@ export async function GET() {
       message: n.message,
       read: n.read,
       createdAt: n.createdAt,
-      fromUser: n.fromUser
+      fromUser: n.fromUser,
+      concertId: n.concertId
     }))
   });
 }
