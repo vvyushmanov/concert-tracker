@@ -40,6 +40,7 @@ function sentBatchId(page, now) {
 function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, onOutboxChange = () => {}, now = Date.now }) {
   const outbox = createOutbox(dir, { log });
   let tracker = null;  // of the current crawl, or of one that is to be continued
+  let running = false;
   let stopped = false; // the user picked "Stop this crawl"
   let pushPausedUntil = 0;
 
@@ -70,17 +71,27 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
     cc: e.cc, page: e.page, total: e.total, count: e.count, now: e.scrapedAt,
   });
 
-  /** An interrupted crawl to continue under the current settings, or null (its checkpoint is deleted then). */
-  function findResumable(cfg) {
-    const { cp, reason } = checkpoint.read(dir);
-    if (!cp) {
+  /**
+   * An interrupted crawl to continue under the current settings, or null (its checkpoint is deleted then).
+   * @param {object} cfg
+   * @param {(fallback:string[])=>Promise<string[]>} countriesNow  what a new crawl would crawl, or
+   *   `fallback` if the web app can't be reached now; called only if there is a checkpoint
+   */
+  async function findResumable(cfg, countriesNow) {
+    if (running) return null; // the checkpoint is the running crawl's
+    const { cp: before, reason } = checkpoint.read(dir);
+    if (!before) {
       if (reason === 'unreadable') {
         log('crawl checkpoint unreadable — dropped it');
         checkpoint.clear(dir);
       }
       return null;
     }
-    const plan = checkpoint.planResume(cp, { countries: cfg.countries, maxPages: scraper.pageLimit(cfg.maxPages) }, now());
+    const countries = await countriesNow(before.countries);
+    // While the web app was asked, a crawl can have started, or "Stop" can have ended this one for good.
+    const { cp } = checkpoint.read(dir);
+    if (running || isQuitting() || !cp || cp.runId !== before.runId) return null;
+    const plan = checkpoint.planResume(cp, { countries, maxPages: scraper.pageLimit(cfg.maxPages) }, now());
     for (const c of plan.changes) log(`settings changed since the crawl started — ${c}`);
     if (!plan.resume) {
       log(`not resuming: ${plan.reason}`);
@@ -91,14 +102,30 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
   }
 
   /**
+   * What a fresh crawl is to crawl, or null if it was stopped (or the app quit) while
+   * the web app was asked: that can take half a minute, and "Stop" is shown by then.
+   * @param {()=>Promise<string[]>} countriesNow
+   */
+  async function askCountries(countriesNow) {
+    stopped = false;
+    const countries = await countriesNow();
+    return stopped || isQuitting() ? null : countries;
+  }
+
+  /**
    * Crawl, delivering page by page.
    * @param {object} win   the scraper window
-   * @param {object} cfg   the agent's settings
+   * @param {object} cfg   the agent's settings; `countries`: what to crawl (crawlCountries.js)
    * @param {object} opts  resume: from findResumable(); the rest: more hooks for scraper.crawl()
    * @returns {Promise<{result:object, concerts:object[], retry:{reason:string, delayMs:number|null}|null}>}
    *   retry: not every country was read to its end; go on after delayMs (null: given up).
    */
-  async function run(win, cfg, { resume = null, ...hooks } = {}) {
+  async function run(win, cfg, opts = {}) {
+    running = true;
+    try { return await crawlAndDeliver(win, cfg, opts); } finally { running = false; }
+  }
+
+  async function crawlAndDeliver(win, cfg, { resume = null, ...hooks }) {
     stopped = false;
     // The runId is part of every batchId: a page pushed twice within a run is a no-op
     // for the backend, and a resumed crawl keeps its runId.
@@ -192,6 +219,7 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
     outbox,
     deliver,
     findResumable,
+    askCountries,
     run,
     /** "Stop this crawl": it is not continued, not even after a restart. */
     stop() {
