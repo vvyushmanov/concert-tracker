@@ -151,11 +151,11 @@ test('signing out forgets the filters', async ({ page, user, isMobile }) => {
   await page.getByRole('button', { name: isMobile ? 'More' : /^Account: / }).click();
   await page.getByRole('button', { name: 'Log out' }).click();
   await expect(page).toHaveURL('/login');
+  // To a page without filters: one of the three would overwrite what the tab remembers.
+  await page.goto('/login?callbackUrl=/artists');
   await page.getByLabel('Username').fill(user.username);
   await page.getByLabel('Password').fill(user.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await shows(page, 'Concerts', 39);
-  await go(page, 'Artists');
   await expect(page).toHaveURL('/artists');
   await go(page, 'Map');
   await expect(page).toHaveURL('/map');
@@ -273,11 +273,14 @@ test("a link's friends count only when they are the viewer's own", async ({ page
   const friend = await someone('friend', user, await concertId('Black Orchard', 'Praha'), true);
   const stranger = await someone('stranger', user, await concertId('Black Orchard', 'Berlin'), false);
 
-  const answer = page.waitForResponse((r) => r.url().includes('/api/map/concerts') && r.ok());
-  await page.goto(`/map?friends=${friend.id},${stranger.id}&shared=1`);
-  const people = (await (await answer).json()).concerts.flatMap((c: { userInteractions: { userId: number }[] }) => c.userInteractions.map((ui) => ui.userId));
+  const today = Math.floor(Date.now() / 1000 / DAY) * DAY;
+  const answer = await page.request.get(`/api/map/concerts?startDate=${today}&endDate=${today + 365 * DAY}&friendIds=${friend.id},${stranger.id}`);
+  const { concerts } = (await answer.json()) as { concerts: { userInteractions: { userId: number }[] }[] };
+  const people = concerts.flatMap((c) => c.userInteractions.map((ui) => ui.userId));
   expect(people).toContain(friend.id);
   expect(people).not.toContain(stranger.id);
+
+  await page.goto(`/map?friends=${friend.id},${stranger.id}&shared=1`);
   await expect(page.getByText(/^1 concerts found • Shared only • 1 friend$/)).toBeAttached();
   await inFilters(page, isMobile, async () => {
     await expect(page.getByLabel(friend.username)).toBeChecked();
