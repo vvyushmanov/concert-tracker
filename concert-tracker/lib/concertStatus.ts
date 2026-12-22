@@ -27,6 +27,15 @@ export function isSaved(status: ConcertStatus | undefined): status is SavedStatu
   return status === 'INTERESTED' || status === 'GOING';
 }
 
+/**
+ * No artist the user follows is on the bill: only the mark keeps the concert on the list
+ * (#123). The act dropped out, or the user unfollowed it, or never followed one of them
+ * (a friend's concert); which of these, nobody has stored.
+ */
+export function onlyMarked(c: { status?: ConcertStatus; artists?: { artist: { followed?: boolean } }[] | null }): boolean {
+  return isSaved(c.status) && !(c.artists ?? []).some((a) => a.artist.followed);
+}
+
 /** One tap on a mark: sets it, moves to it from the other one, or clears it when it's on. */
 export function nextStatus(current: ConcertStatus, tapped: SavedStatus): ConcertStatus {
   return current === tapped ? 'NONE' : tapped;

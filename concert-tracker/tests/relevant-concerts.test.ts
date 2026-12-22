@@ -13,6 +13,7 @@
 import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { onlyMarked } from '@/lib/concertStatus';
 import { getHome, setHome, setNearHours } from '@/lib/homeCity';
 import { reconcileStatus } from '@/lib/statusReconcile';
 
@@ -268,6 +269,38 @@ async function main() {
   await prisma.userActiveCountry.create({ data: { userId: userC, countryId: A.countryId, createdAt: now, updatedAt: now } });
   const rC = await getRelevantConcerts(userC);
   check(rC.concerts.length === 0, 'A user who follows no artists sees 0 concerts');
+
+  console.log('\n— a marked concert stays, whoever plays (#123) —');
+  const markFor = (userId: number, concertId: number, status: 'NONE' | 'INTERESTED' | 'GOING') =>
+    prisma.userConcert.upsert({
+      where: { userId_concertId: { userId, concertId } },
+      update: { status },
+      create: { userId, concertId, status, createdAt: now, updatedAt: now },
+    });
+  const listOf = async (userId: number, opts = {}) => (await getRelevantConcerts(userId, opts)).concerts;
+  await markFor(userC, cXA, 'INTERESTED');
+  check((await listOf(userC)).map((c) => c.id).join() === String(cXA), 'a user who follows no artists sees what they marked, and nothing else');
+
+  const userD = await makeUser('UserD');
+  await prisma.userArtist.create({ data: { userId: userD, artistId: artistY, createdAt: now, updatedAt: now } });
+  await prisma.userActiveCountry.create({ data: { userId: userD, countryId: A.countryId, createdAt: now, updatedAt: now } });
+  await markFor(userD, cXYA, 'GOING');
+  const inList = async (opts = {}) => (await listOf(userD, opts)).find((c) => c.id === cXYA);
+  check(!onlyMarked((await inList())!), 'ArtistY plays: on the list for them, not only for the mark');
+  // What the writer does when ArtistY leaves the lineup (#57).
+  await prisma.artistConcert.deleteMany({ where: { concertId: cXYA, artistId: artistY } });
+  const left = await inList();
+  check(left?.status === 'GOING' && onlyMarked(left), 'ArtistY drops out: the marked concert stays, and is told apart');
+  check((await inList({ artistIds: [artistY] })) === undefined, 'asked for the concerts of ArtistY, it is not one');
+  check((await inList({ countryName: P + 'CountryB' })) === undefined, 'nor is it in another country');
+  check((await inList({ startDate: FUTURE + 5 * 86_400 })) === undefined, 'nor in a window of days after it');
+  await prisma.userActiveCountry.updateMany({ where: { userId: userD }, data: { countryId: B.countryId } });
+  check((await inList()) === undefined, 'a country turned off hides it as any other concert');
+  await prisma.userActiveCountry.updateMany({ where: { userId: userD }, data: { countryId: A.countryId } });
+  await markFor(userD, cXYA, 'NONE');
+  check((await inList()) === undefined, 'the mark taken off: nothing keeps it');
+  await markFor(userA, cXYA, 'GOING');
+  check((await inList()) === undefined, "another user's mark doesn't count");
 }
 
 main()

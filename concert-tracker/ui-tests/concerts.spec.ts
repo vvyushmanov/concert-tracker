@@ -1,4 +1,4 @@
-import { concertId, expect, opener, panel, row, test } from './fixtures';
+import { concertId, expect, mark, noSeriousProblems, opener, panel, pressMark, prisma, row, test, textUnderMarks } from './fixtures';
 
 const LENSES = ['soon', 'near', 'saved', 'new'];
 
@@ -120,6 +120,29 @@ test('"Mark all as seen" empties the New view', async ({ page }) => {
   await expect(fresh.locator('b')).toHaveText('0');
   await page.reload();
   await expect(fresh.locator('b')).toHaveText('0');
+});
+
+test('a marked concert stays when none of its artists is followed, and says so', async ({ page, user }) => {
+  await prisma.userArtist.deleteMany({ where: { userId: user.id, artist: { name: 'Saint Voltage' } } });
+  await page.goto('/');
+  const marked = row(page, 'Saint Voltage', 'Paris');
+  await expect(marked.getByText('None of your artists')).toBeVisible();
+  await expect(row(page, 'Saint Voltage', 'Berlin'), 'the same tour, not marked').toHaveCount(0);
+  await expect(page.getByText('None of your artists'), 'only that one').toHaveCount(1);
+  expect(await textUnderMarks(page)).toEqual([]);
+  await noSeriousProblems(page);
+
+  await opener(marked).click();
+  await expect(panel(page).getByRole('note')).toContainText('stays on your list because you marked it');
+  await page.goto(`/concerts/${await concertId('Saint Voltage', 'Paris')}`);
+  await expect(page.getByRole('note')).toContainText('No artist you follow is in the line-up');
+
+  await page.goto('/');
+  await pressMark(page, mark(marked, 'Interested'));
+  await expect(marked.getByText('None of your artists')).toHaveCount(0);
+  await page.reload();
+  await expect(row(page, 'Glass Cathedral', 'Athens')).toBeVisible();
+  await expect(marked, 'without the mark nothing keeps it').toHaveCount(0);
 });
 
 test('a concert the source dropped says so', async ({ page }) => {
