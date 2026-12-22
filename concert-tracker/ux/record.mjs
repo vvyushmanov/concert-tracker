@@ -59,7 +59,7 @@ const flows = {
     }
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
     await sleep(1500);
-    await page.getByRole('button', { name: /More$/ }).click();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /More$/ }).click();
     await sleep(1500);
   },
 };
