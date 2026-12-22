@@ -120,3 +120,15 @@ test('a place left behind before is not the one to come back to', async ({ page 
   await page.goBack();
   await expect.poll(() => place(page)).toEqual(there);
 });
+
+test('works in a browser that keeps nothing', async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'sessionStorage', {
+      get: () => {
+        throw new DOMException('Access is denied for this document.', 'SecurityError');
+      },
+    })
+  );
+  await page.goto('/');
+  await scrollUntil(page, async () => (await rows(page).count()) === 150);
+});

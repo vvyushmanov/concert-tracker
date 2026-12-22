@@ -15,6 +15,14 @@ const keepRows = (rows: number) => window.history.replaceState({ ...window.histo
 
 /** Where a page nobody sees was scrolled to. In the tab's storage: a page that is being left can't change its history entry. */
 const Y_KEY = 'listY';
+/** A browser that blocks it has none. */
+const tabStorage = () => {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * How many of `total` rows are on the page (#12): the first ones, and more as the user comes
@@ -32,8 +40,8 @@ export function useListRows(total: number): { rows: number; end: RefObject<HTMLD
   // Before the browser scrolls to where the page was: it does that right after Back's render.
   useLayoutEffect(() => {
     const kept = keptRows();
-    const left = JSON.parse(sessionStorage.getItem(Y_KEY) ?? 'null') as { url: string; y: number } | null;
-    sessionStorage.removeItem(Y_KEY);
+    const left = JSON.parse(tabStorage()?.getItem(Y_KEY) ?? 'null') as { url: string; y: number } | null;
+    tabStorage()?.removeItem(Y_KEY);
     if (!kept) return;
     // After a full load it has tried already, on a page of LIST_STEP rows.
     if (left?.url === window.location.href && left.y > document.documentElement.scrollHeight - window.innerHeight) goTo.current = left.y;
@@ -54,8 +62,8 @@ export function useListRows(total: number): { rows: number; end: RefObject<HTMLD
   // background. Seen again, it was neither, and the place would be an old one later on.
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') sessionStorage.setItem(Y_KEY, JSON.stringify({ url: window.location.href, y: window.scrollY }));
-      else sessionStorage.removeItem(Y_KEY);
+      if (document.visibilityState === 'hidden') tabStorage()?.setItem(Y_KEY, JSON.stringify({ url: window.location.href, y: window.scrollY }));
+      else tabStorage()?.removeItem(Y_KEY);
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
@@ -65,8 +73,9 @@ export function useListRows(total: number): { rows: number; end: RefObject<HTMLD
   useEffect(() => {
     if (!end.current) return;
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) startTransition(() => setRows((n) => n + LIST_STEP));
+      (entries) => {
+        // A busy phone hands over several at once: the last one tells how it is now.
+        if (entries[entries.length - 1].isIntersecting) startTransition(() => setRows((n) => n + LIST_STEP));
       },
       { rootMargin: `${AHEAD_PX}px 0px` }
     );
