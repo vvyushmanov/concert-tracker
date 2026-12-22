@@ -42,18 +42,21 @@ export async function flightsFor(departures: Departure[], concerts: ConcertPlace
 
   const best = new Map<number, { flight: Flight; cost: number }>();
   const live = new Set<string>();
+  /** When our own search from an airport found none. */
+  const none = new Map<string, number>();
   // Live rows first: they decide which of the month's offers still count.
   for (const r of usable.sort((a, b) => Number(b.kind === 'live') - Number(a.kind === 'live'))) {
     const c = shown.get(r.concertId)!;
     const from = airport(r.origin);
     const to = r.destination ? airport(r.destination) : undefined;
+    const key = `${c.id} ${r.origin}`;
     if (r.kind === 'live' && r.price === null) {
+      none.set(key, r.checkedAt!);
       const known = result.get(c.id)?.noneCheckedAt ?? 0;
       result.set(c.id, { flight: null, noneCheckedAt: Math.max(known, r.checkedAt!) });
     }
     if (!from || !to || r.price === null || r.outMinutes === null || r.backMinutes === null || r.outStops === null || r.backStops === null) continue;
     if (r.outDay === null || r.backDay === null || r.outDay <= today || r.pricedAt === null) continue;
-    const key = `${c.id} ${r.origin}`;
     if (r.kind === 'live') live.add(key);
     else if (live.has(key)) continue;
 
@@ -68,8 +71,8 @@ export async function flightsFor(departures: Departure[], concerts: ConcertPlace
     if (cost < (best.get(c.id)?.cost ?? Infinity)) best.set(c.id, { flight, cost });
   }
   best.forEach(({ flight }, id) => {
-    // One airport with a live offer: that another has none is no news.
-    result.set(id, { flight, noneCheckedAt: flight.live ? null : (result.get(id)?.noneCheckedAt ?? null) });
+    // That another airport has none says nothing about this flight.
+    result.set(id, { flight, noneCheckedAt: none.get(`${id} ${flight.from}`) ?? null });
   });
   return result;
 }

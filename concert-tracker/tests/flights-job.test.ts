@@ -8,7 +8,7 @@
 import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { runFlights } from '@/lib/flights/job';
-import { PAID_PER_DAY } from '@/lib/flights/limits';
+import { Guard, PAID_PER_DAY } from '@/lib/flights/limits';
 import { flightsFor } from '@/lib/flights/read';
 import { dayOf, unixOf } from '@/lib/flights/tripDays';
 import { airport } from '@/lib/flights/airports';
@@ -215,6 +215,11 @@ async function main() {
   eq(got.filter((a) => a.source !== 'aviasales').map((a) => a.from), ['OPO'], 'paid searches only where others found a route');
   eq([(await show(['LIS', 'OPO']))?.flight?.from, (await show(['LIS']))?.flight ?? null], ['OPO', null], 'the best of the user\'s airports, and only of theirs');
   await forget();
+  await run((a) => (a.source === 'aviasales' && a.to === 'BER' ? [200, { data: [seen(a.from, 'BER', a.from === 'OPO' ? 99 : 141, OUT, BACK)] }] : nothing(a)));
+  await prisma.flightOffer.deleteMany({ where: { concertId, origin: 'OPO', kind: 'live' } });
+  const [both, lisbon] = [await show(['LIS', 'OPO']), await show(['LIS'])];
+  eq([both?.flight?.from, both?.noneCheckedAt, lisbon?.flight?.from, typeof lisbon?.noneCheckedAt], ['OPO', null, 'LIS', 'number'], 'none on sale from one airport is not said of a flight from the other');
+  await forget();
   got = await run(nothing);
   eq(got.filter((a) => a.source !== 'aviasales').map((a) => a.from), ['LIS'], 'no route at all: one search, from the first airport');
   eq((await run(nothing)).length, 0, 'and the second airport is not tried in the next run');
@@ -245,6 +250,10 @@ async function main() {
   await allDue();
   await run(direct);
   eq(await prisma.providerCooldown.findUnique({ where: { provider: 'aviasales' } }), null, 'until the key works again');
+  const guard = await Guard.load('aviasales');
+  await guard.record({ kind: 'refused', status: 401, detail: 'HTTP 401' });
+  await guard.record({ kind: 'ok', value: [] });
+  eq([guard.refused, guard.paused, (await Guard.load('aviasales')).refused], [true, true, true], 'an answer that was on its way doesn\'t undo the refusal');
   await from('LIS');
 
   console.log('Two processes at once');

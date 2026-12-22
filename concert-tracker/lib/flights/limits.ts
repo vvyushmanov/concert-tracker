@@ -47,9 +47,10 @@ export class Guard {
   async record(answer: Answer<unknown>): Promise<void> {
     if (answer.kind === 'ok') {
       this.failures = 0;
-      if (this.refused) await endPause(this.source);
+      // During the pause it answers a request sent before the refusal.
+      if (!this.refused || this.paused) return;
       this.refused = false;
-      return;
+      return endPause(this.source);
     }
     if (answer.kind === 'refused') {
       this.refused = true;
