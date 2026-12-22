@@ -331,6 +331,9 @@ check(r.value[0]['lat'] == 48.85889 and r.value[0]['lon'] == 2.32004, 'coordinat
 check(http.calls[0][2]['q'] == 'Paris' and http.calls[0][2]['accept-language'] == 'en', 'asked in English')
 r, _ = places(reply(200, [{'lat': '38.71', 'lon': '-9.14', 'name': 'Lisbon', 'address': {'state': 'Lisbon', 'country': 'Portugal'}}]))
 check(r.value == [{'name': 'Lisbon, Portugal', 'lat': 38.71, 'lon': -9.14}], 'a state named like the city is left out')
+lisbon = {'lat': '38.7078', 'lon': '-9.1366', 'name': 'Lisbon', 'address': {'country': 'Portugal'}}
+r, _ = places(reply(200, [lisbon, dict(lisbon, lat='39.0', lon='-9.0')]))
+check(len(r.value) == 1, 'a city and its wider area under one name: once')
 r, _ = places(reply(200, [paris, texas]), limit=1)
 check(len(r.value) == 1, 'at most `limit` places')
 r, _ = places(reply(200, []))

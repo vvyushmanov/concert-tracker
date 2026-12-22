@@ -114,7 +114,7 @@ export default function HomeCitySection() {
 
       {home && !editing && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <p className="mr-2 text-base font-semibold">{home.name}</p>
+          <p className="w-full sm:w-auto sm:mr-2 text-base font-semibold">{home.name}</p>
           <button ref={changeRef} type="button" className={buttonClass} disabled={saving} onClick={() => { setMessage(null); setEditing(true); }}>
             Change
           </button>

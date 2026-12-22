@@ -419,8 +419,10 @@ class CityNormalizer:
             result: List[Dict] = []
             for place in places:
                 item = _place_option(place)
-                # Nominatim lists a city as a boundary and again as a point.
-                if any(haversine_distance(item['lat'], item['lon'], r['lat'], r['lon']) < 15
+                # Nominatim lists a city as a boundary and again as a point, or
+                # with its wider area: equal names nearby are no choice to offer.
+                if any(haversine_distance(item['lat'], item['lon'], r['lat'], r['lon'])
+                       < (100 if r['name'] == item['name'] else 15)
                        and r['name'].split(',')[0] == item['name'].split(',')[0] for r in result):
                     continue
                 result.append(item)
