@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
+import { CalendarDays, Flame, Music, Trash2, TriangleAlert } from 'lucide-react';
 import { DAY_SECONDS, viewerToday } from '@/lib/concertDates';
 import { useSession } from 'next-auth/react';
 import dynamic from 'next/dynamic';
@@ -193,11 +194,11 @@ export default function MapClient() {
   return (
     <div className="flex flex-col bg-gray-50 dark:bg-gray-900 h-page">
       {/* Header */}
-      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
+      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 sm:px-8 py-4">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">
-              Concert Map
+            <h1 className="text-4xl font-bold text-gray-900 dark:text-white">
+              Map
             </h1>
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
               {loading ? 'Loading...' : `${filteredConcerts.length} concerts found`}
@@ -269,13 +270,14 @@ export default function MapClient() {
               {/* Custom Date Range Toggle */}
               <button
                 onClick={() => setShowCustomDateRange(!showCustomDateRange)}
-                className={`w-full px-3 py-2 text-sm rounded-lg border transition-colors ${
+                className={`flex w-full items-center justify-center gap-2 px-3 py-2 text-sm rounded-lg border transition-colors ${
                   showCustomDateRange
                     ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300'
                     : 'border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
                 }`}
               >
-                📅 Custom Range
+                <CalendarDays aria-hidden="true" className="h-4 w-4 flex-none" />
+                Custom Range
               </button>
               
               {/* Custom Date Range Inputs */}
@@ -447,8 +449,9 @@ export default function MapClient() {
                     disabled={filters.friendIds.length === 0}
                     className="rounded border-gray-300 dark:border-gray-600 disabled:opacity-50"
                   />
-                  <span className="text-sm text-gray-900 dark:text-white">
-                    🔥 Shared concerts only
+                  <span className="inline-flex items-center gap-1.5 text-sm text-gray-900 dark:text-white">
+                    <Flame aria-hidden="true" className="h-4 w-4 flex-none" />
+                    Shared concerts only
                   </span>
                 </label>
               </div>
@@ -471,9 +474,10 @@ export default function MapClient() {
                   setSelectedPreset('Next 3 Months');
                   setShowCustomDateRange(false);
                 }}
-                className="w-full px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
+                className="flex w-full items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
               >
-                🗑️ Clear All Filters
+                <Trash2 aria-hidden="true" className="h-4 w-4 flex-none" />
+                Clear All Filters
               </button>
             )}
           </div>
@@ -485,7 +489,10 @@ export default function MapClient() {
           {error ? (
             <div className="absolute inset-0 flex items-center justify-center z-10">
               <div className="text-center">
-                <p className="text-red-600 dark:text-red-400 mb-2">❌ {error}</p>
+                <p role="alert" className="mb-2 flex items-center justify-center gap-2 text-red-600 dark:text-red-400">
+                  <TriangleAlert aria-hidden="true" className="h-4 w-4 flex-none" />
+                  {error}
+                </p>
                 <button
                   onClick={fetchConcerts}
                   className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
@@ -507,7 +514,7 @@ export default function MapClient() {
               {!loading && filteredConcerts.length === 0 && (
                 <div className="absolute inset-0 flex items-center justify-center z-10 bg-gray-100 dark:bg-gray-800">
                   <div className="text-center">
-                    <div className="text-6xl mb-4">🎸</div>
+                    <Music aria-hidden="true" className="mx-auto mb-4 h-12 w-12 text-gray-500 dark:text-gray-400" />
                     <p className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
                       No concerts found
                     </p>

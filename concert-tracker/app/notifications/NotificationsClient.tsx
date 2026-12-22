@@ -129,8 +129,9 @@ export default function NotificationsClient() {
   const unreadCount = notifications.filter(n => !n.read).length;
 
   return (
-    <div className="min-h-page bg-gray-50 dark:bg-gray-900 py-8">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="min-h-page bg-gray-50 dark:bg-gray-900 py-6 sm:py-8">
+      <div className="page-column">
+      <div className="max-w-4xl">
         {/* Header */}
         <div className="mb-8">
           <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
@@ -169,7 +170,7 @@ export default function NotificationsClient() {
             {unreadCount > 0 && (
               <button
                 onClick={markAllAsRead}
-                className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transition-colors"
+                className="px-4 py-2 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-900 dark:text-white text-sm font-medium rounded-lg transition-colors"
               >
                 Mark all as read
               </button>
@@ -207,7 +208,7 @@ export default function NotificationsClient() {
                           {notification.message}
                         </p>
                         <div className="flex items-center gap-3 mt-1">
-                          <p className="text-xs text-gray-500 dark:text-gray-400">
+                          <p className="text-xs text-gray-600 dark:text-gray-400">
                             {formatTime(notification.createdAt)}
                           </p>
                           {!notification.read && (
@@ -236,6 +237,7 @@ export default function NotificationsClient() {
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

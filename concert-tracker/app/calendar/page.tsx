@@ -56,10 +56,10 @@ export default async function CalendarPage() {
   ) as { city: string; country: string }[];
 
   return (
-    <div className="bg-gray-50 dark:bg-gray-900 p-6 h-page">
+    <div className="bg-gray-50 dark:bg-gray-900 px-4 sm:px-8 py-6 h-page">
       <div className="h-full flex flex-col max-w-[1800px] mx-auto">
         <div className="mb-4 flex-shrink-0">
-          <h1 className="text-3xl font-bold mb-1">Concert Calendar</h1>
+          <h1 className="text-4xl font-bold mb-1">Calendar</h1>
           <p className="text-sm text-gray-600 dark:text-gray-400">
             View concerts by date with filters
           </p>

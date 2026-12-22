@@ -4,7 +4,7 @@ import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Globe, Headphones, Ticket, Volume2, X } from 'lucide-react';
+import { Globe, Headphones, Music, Volume2, X } from 'lucide-react';
 
 type Artist = {
   id: number;
@@ -174,17 +174,16 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
               )}
 
               <div className="p-6">
-                <div className="flex items-start justify-between mb-3">
-                  <h2 className="text-xl font-bold flex-1 pr-6">{artist.name}</h2>
-                  {artist.recent && (
-                    <span className="text-xs bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300 px-2 py-1 rounded-full">Recent</span>
-                  )}
-                </div>
+                {/* Without a picture the Unfollow button is beside the name */}
+                <h2 className={`mb-3 text-xl font-bold ${artist.imageUrl ? '' : 'pr-20'}`}>{artist.name}</h2>
 
                 <div className="space-y-2 text-sm text-gray-600 dark:text-gray-400">
                   <div className="flex items-center gap-2">
                     <Headphones aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                     <span>{artist.playcount12month.toLocaleString()} plays (12 months)</span>
+                    {artist.recent && (
+                      <span className="text-xs bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300 px-2 py-0.5 rounded-full">Recent</span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <Volume2 aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
@@ -193,7 +192,7 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
                   {artist.upcomingConcertCount > 0 ? (
                     <>
                       <div className="flex items-center gap-2">
-                        <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                        <Music aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                         <span>{artist.upcomingConcertCount} upcoming {artist.upcomingConcertCount === 1 ? 'concert' : 'concerts'}</span>
                       </div>
                       <div className="flex items-center gap-2">
@@ -203,7 +202,7 @@ export default function ArtistsList({ artists }: ArtistsListProps) {
                     </>
                   ) : (
                     <div className="flex items-center gap-2 text-gray-400 dark:text-gray-500">
-                      <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                      <Music aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                       <span>No upcoming concerts in your countries</span>
                     </div>
                   )}

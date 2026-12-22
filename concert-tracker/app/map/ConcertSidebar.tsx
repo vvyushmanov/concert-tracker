@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { Music } from 'lucide-react';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
 import { getUserColor, isConcertShared, SHARED_CONCERT_EMOJI } from '@/app/lib/mapColors';
@@ -216,7 +217,7 @@ export default function ConcertSidebar({
       <div className="flex-1 overflow-y-auto">
         {filteredConcerts.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center p-6">
-            <div className="text-4xl mb-3">🎸</div>
+            <Music aria-hidden="true" className="mb-3 h-10 w-10 text-gray-500 dark:text-gray-400" />
             <p className="text-gray-600 dark:text-gray-400">
               {searchQuery ? 'No concerts match your search' : 'No concerts to display'}
             </p>

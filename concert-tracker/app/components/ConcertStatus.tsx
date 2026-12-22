@@ -15,7 +15,7 @@ import {
   type SavedStatus,
 } from '@/lib/concertStatus';
 
-const PATHS: Record<SavedStatus, string> = {
+export const PATHS: Record<SavedStatus, string> = {
   INTERESTED: 'm12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
   GOING: 'M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z',
 };

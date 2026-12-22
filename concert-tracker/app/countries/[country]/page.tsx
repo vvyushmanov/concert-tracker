@@ -3,7 +3,7 @@ import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Globe, MapPin, MicVocal, Ticket } from 'lucide-react';
+import { ArrowLeft, Globe, MapPin, MicVocal, Music } from 'lucide-react';
 import CountryConcerts from './CountryConcerts';
 
 export const dynamic = 'force-dynamic';
@@ -36,8 +36,8 @@ export default async function CountryDetailPage({ params }: { params: Promise<{ 
   ).size;
 
   return (
-    <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
-      <div className="max-w-7xl mx-auto">
+    <div className="min-h-page py-6 sm:py-8 bg-gray-50 dark:bg-gray-900">
+      <div className="page-column">
         {/* Back button */}
         <Link 
           href="/countries"
@@ -56,7 +56,7 @@ export default async function CountryDetailPage({ params }: { params: Promise<{ 
           
           <div className="flex flex-wrap gap-6 text-gray-600 dark:text-gray-400">
             <div className="flex items-center gap-2">
-              <Ticket aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
+              <Music aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
               <span>{transformedConcerts.length} {transformedConcerts.length === 1 ? 'concert' : 'concerts'}</span>
             </div>
             <div className="flex items-center gap-2">

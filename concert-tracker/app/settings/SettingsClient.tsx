@@ -100,6 +100,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
         return (
           <input
             type="number"
+            id={setting.key}
             value={setting.value}
             onChange={(e) => handleChange(setting.key, e.target.value)}
             className={commonClasses}
@@ -125,6 +126,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
         return (
           <input
             type="text"
+            id={setting.key}
             value={setting.value}
             onChange={(e) => handleChange(setting.key, e.target.value)}
             className={commonClasses}
@@ -144,7 +146,8 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
 
   return (
     <div className="min-h-page bg-gray-50 dark:bg-gray-900">
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className="page-column py-6 sm:py-8">
+    <div className="max-w-4xl">
       <div className="mb-6">
         <h1 className="text-4xl font-bold mb-2">Settings</h1>
         <p className="text-gray-600 dark:text-gray-400">{TABS.find((tab) => tab.id === activeTab)?.about}</p>
@@ -195,7 +198,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
             ) : (
               settings.map((setting) => (
                 <div key={setting.key} className="border-b border-gray-200 pb-6 last:border-b-0 last:pb-0">
-                  <label className="block mb-2">
+                  <label htmlFor={setting.key} className="block mb-2">
                     <span className="text-sm font-semibold text-gray-700">
                       {setting.key.replace(/_/g, ' ')}
                     </span>
@@ -213,7 +216,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
           <div className="mt-6 flex justify-end space-x-4">
             <button
               onClick={() => router.push('/')}
-              className="px-6 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 transition-colors"
+              className="px-6 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
             >
               Cancel
             </button>
@@ -227,6 +230,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
           </div>
         </>
       )}
+    </div>
     </div>
     </div>
   );

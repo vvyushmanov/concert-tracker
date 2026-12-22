@@ -2,7 +2,7 @@ import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
-import { Globe, MapPin, MicVocal, Ticket } from 'lucide-react';
+import { Globe, MapPin, MicVocal, Music } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,8 +12,8 @@ export default async function CountriesPage() {
   // Require authentication
   if (!session) {
     return (
-      <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
-        <div className="max-w-7xl mx-auto">
+      <div className="min-h-page py-6 sm:py-8 bg-gray-50 dark:bg-gray-900">
+        <div className="page-column">
           <div className="text-center py-16">
             <h1 className="text-4xl font-bold mb-4">Please Log In</h1>
             <p className="text-gray-600 dark:text-gray-400">
@@ -62,8 +62,8 @@ export default async function CountriesPage() {
     .sort((a, b) => b.concertCount - a.concertCount);
 
   return (
-    <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
-      <div className="max-w-7xl mx-auto">
+    <div className="min-h-page py-6 sm:py-8 bg-gray-50 dark:bg-gray-900">
+      <div className="page-column">
         <div className="mb-6">
           <h1 className="text-4xl font-bold mb-2">Countries</h1>
           <p className="text-gray-600 dark:text-gray-400">
@@ -85,7 +85,7 @@ export default async function CountriesPage() {
               
               <div className="space-y-3 text-sm text-gray-600 dark:text-gray-400">
                 <div className="flex items-center gap-2">
-                  <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                  <Music aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                   <span>
                     <strong className="text-gray-900 dark:text-white">
                       {countryData.concertCount}

@@ -5,7 +5,7 @@ import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Globe, Headphones, Ticket, Volume2 } from 'lucide-react';
+import { ArrowLeft, Globe, Headphones, Music, Volume2 } from 'lucide-react';
 import ArtistConcerts from './ArtistConcerts';
 import FollowButton from './FollowButton';
 
@@ -23,8 +23,8 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
   // Require authentication
   if (!session) {
     return (
-      <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
-        <div className="max-w-7xl mx-auto">
+      <div className="min-h-page py-6 sm:py-8 bg-gray-50 dark:bg-gray-900">
+        <div className="page-column">
           <div className="text-center py-16">
             <h1 className="text-3xl font-bold mb-4">Please Log In</h1>
             <p className="text-gray-600 dark:text-gray-400">
@@ -66,8 +66,8 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
   const countries = [...new Set(concerts.map(c => c.countryObj?.name || 'Unknown'))];
 
   return (
-    <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
-      <div className="max-w-7xl mx-auto">
+    <div className="min-h-page py-6 sm:py-8 bg-gray-50 dark:bg-gray-900">
+      <div className="page-column">
         {/* Back button */}
         <Link 
           href="/artists"
@@ -119,7 +119,7 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
                   <span>{(userArtistStats?.playcount || 0).toLocaleString()} all-time plays</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Ticket aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
+                  <Music aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
                   <span>{concerts.length} {concerts.length === 1 ? 'concert' : 'concerts'}</span>
                 </div>
                 <div className="flex items-center gap-2">

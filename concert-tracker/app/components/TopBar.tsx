@@ -8,7 +8,9 @@ import { ADMIN_NAV, NAV, isActive } from './nav';
 import type { ShellProps } from './AppShell';
 
 const BAR_BUTTON =
-  'flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm font-medium text-shell-mute hover:text-white hover:bg-shell-hover aria-expanded:text-white aria-expanded:bg-shell-active transition-colors';
+  'flex items-center gap-1.5 h-9 px-2 xl:px-2.5 rounded-lg text-sm font-medium hover:text-white hover:bg-shell-hover aria-expanded:text-white aria-expanded:bg-shell-active transition-colors';
+/** The menu that holds the current page is lit like a nav item. */
+const lit = (here: boolean) => (here ? 'bg-shell-active text-white' : 'text-shell-mute');
 const PANEL =
   'absolute right-0 top-full mt-2 w-56 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow-lg';
 const PANEL_ITEM = 'flex w-full items-center gap-3 px-4 py-2.5 text-sm text-left hover:bg-gray-100 dark:hover:bg-gray-700';
@@ -19,8 +21,8 @@ export default function TopBar({ pathname, user, isAdmin, unread, requests, onUn
 
   return (
     <header className="shell fixed inset-x-0 top-0 z-40 h-12 bg-shell text-shell-ink">
-      <div className="mx-auto flex h-full max-w-[1240px] items-center gap-2 px-4 sm:px-8">
-        <Link href="/" className="mr-3 xl:mr-5 flex flex-none items-center gap-2 font-head text-[21px] font-bold leading-none">
+      <div className="page-column flex h-full items-center gap-2">
+        <Link href="/" className="mr-1 xl:mr-5 flex flex-none items-center gap-2 font-head text-[21px] font-bold leading-none">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-shell-brand" />
           Concert Tracker
         </Link>
@@ -33,11 +35,11 @@ export default function TopBar({ pathname, user, isAdmin, unread, requests, onUn
                 key={href}
                 href={href}
                 aria-current={active ? 'page' : undefined}
-                className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors ${
+                className={`flex h-9 items-center gap-1.5 rounded-lg px-2 xl:px-2.5 text-sm font-medium transition-colors ${
                   active ? 'bg-shell-active text-white' : 'text-shell-mute hover:bg-shell-hover hover:text-white'
                 }`}
               >
-                <Icon aria-hidden="true" className="h-4 w-4 flex-none" />
+                <Icon aria-hidden="true" className={`h-4 w-4 flex-none ${active ? 'text-shell-brand' : ''}`} />
                 {label}
                 {href === '/friends' && requests > 0 && <Badge count={requests} what="friend requests" />}
               </Link>
@@ -49,12 +51,12 @@ export default function TopBar({ pathname, user, isAdmin, unread, requests, onUn
           {isAdmin && (
             <div className="hidden lg:block">
               <Dropdown
-                buttonClassName={`${BAR_BUTTON} ${adminHere ? 'bg-shell-active text-white' : ''}`}
+                buttonClassName={`${BAR_BUTTON} ${lit(adminHere)}`}
                 button={
                   <>
                     <ShieldCheck aria-hidden="true" className="h-4 w-4" />
                     Admin
-                    <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+                    <ChevronDown aria-hidden="true" className="hidden xl:block h-3.5 w-3.5" />
                   </>
                 }
               >
@@ -80,7 +82,7 @@ export default function TopBar({ pathname, user, isAdmin, unread, requests, onUn
 
           <Dropdown
             label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
-            buttonClassName={`${BAR_BUTTON} relative justify-center max-lg:h-11 max-lg:w-11`}
+            buttonClassName={`${BAR_BUTTON} ${lit(pathname === '/notifications')} relative justify-center max-lg:h-11 max-lg:w-11`}
             button={
               <>
                 <Bell aria-hidden="true" className="h-5 w-5" />
@@ -98,14 +100,15 @@ export default function TopBar({ pathname, user, isAdmin, unread, requests, onUn
             {(close) => <NotificationPanel onClose={close} onUpdate={onUnreadChange} />}
           </Dropdown>
 
-          {user && <div className="hidden lg:block">
+          {user && (
+          <div className="hidden lg:block">
             <Dropdown
               label={`Account: ${user.username}`}
-              buttonClassName={BAR_BUTTON}
+              buttonClassName={`${BAR_BUTTON} ${lit(pathname === '/settings')}`}
               button={
                 <>
                   <Avatar name={user.username} />
-                  <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+                  <ChevronDown aria-hidden="true" className="hidden xl:block h-3.5 w-3.5" />
                 </>
               }
             >
@@ -126,7 +129,8 @@ export default function TopBar({ pathname, user, isAdmin, unread, requests, onUn
                 </div>
               )}
             </Dropdown>
-          </div>}
+          </div>
+          )}
         </div>
       </div>
     </header>

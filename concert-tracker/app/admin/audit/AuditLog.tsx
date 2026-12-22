@@ -96,12 +96,13 @@ export default function AuditLog() {
 
       <div className="bg-white rounded-lg shadow-md p-6">
         {/* Filters */}
-        <div className="mb-6 flex gap-4">
+        <div className="mb-6 flex flex-col sm:flex-row gap-4">
           <div className="flex-1">
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="audit-key" className="block text-sm font-medium text-gray-700 mb-2">
               Filter by Setting Key
             </label>
             <input
+              id="audit-key"
               type="text"
               value={filterKey}
               onChange={(e) => setFilterKey(e.target.value)}
@@ -109,14 +110,15 @@ export default function AuditLog() {
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
             />
           </div>
-          <div className="w-48">
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+          <div className="sm:w-48">
+            <label htmlFor="audit-limit" className="block text-sm font-medium text-gray-700 mb-2">
               Show Last
             </label>
             <select
+              id="audit-limit"
               value={limit}
               onChange={(e) => setLimit(parseInt(e.target.value))}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              className="w-full bg-white px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
             >
               <option value="25">25 entries</option>
               <option value="50">50 entries</option>

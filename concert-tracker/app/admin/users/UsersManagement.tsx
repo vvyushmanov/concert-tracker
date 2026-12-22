@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
-import { Globe, MicVocal, Plus, Ticket } from 'lucide-react';
+import { Globe, MicVocal, Music, Plus } from 'lucide-react';
 
 interface User {
   id: number;
@@ -241,7 +241,7 @@ export default function UsersManagement() {
             <button
               type="submit"
               disabled={creating}
-              className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50"
+              className="px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 disabled:opacity-50"
             >
               {creating ? 'Creating...' : 'Create User'}
             </button>
@@ -262,7 +262,7 @@ export default function UsersManagement() {
       )}
 
       {/* Users Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden">
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-x-auto">
         <table className="w-full">
           <thead className="bg-gray-50 dark:bg-gray-700">
             <tr>
@@ -307,7 +307,7 @@ export default function UsersManagement() {
                     {user._count.artists} artists
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                    <Music aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                     {user._count.concerts} concerts
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -330,7 +330,7 @@ export default function UsersManagement() {
                       />
                       <button
                         onClick={() => handleResetPassword(user.id)}
-                        className="px-2 py-1 bg-green-600 text-white rounded text-xs"
+                        className="px-2 py-1 bg-green-700 text-white rounded text-xs"
                       >
                         Save
                       </button>

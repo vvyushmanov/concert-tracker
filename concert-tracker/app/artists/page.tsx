@@ -13,8 +13,8 @@ export default async function ArtistsPage() {
   // Require authentication
   if (!session) {
     return (
-      <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
-        <div className="max-w-7xl mx-auto">
+      <div className="min-h-page py-6 sm:py-8 bg-gray-50 dark:bg-gray-900">
+        <div className="page-column">
           <div className="text-center py-16">
             <h1 className="text-4xl font-bold mb-4">Please Log In</h1>
             <p className="text-gray-600 dark:text-gray-400">
@@ -89,8 +89,8 @@ export default async function ArtistsPage() {
   });
 
   return (
-    <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
-      <div className="max-w-7xl mx-auto">
+    <div className="min-h-page py-6 sm:py-8 bg-gray-50 dark:bg-gray-900">
+      <div className="page-column">
         <div className="mb-6">
           <h1 className="text-4xl font-bold mb-2">Artists</h1>
           <p className="text-gray-600 dark:text-gray-400">

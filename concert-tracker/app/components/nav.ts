@@ -6,7 +6,7 @@ import {
   MicVocal,
   ScanSearch,
   SlidersHorizontal,
-  Ticket,
+  Music,
   UserCog,
   Users,
   type LucideIcon,
@@ -20,7 +20,7 @@ export interface NavItem {
 
 /** Everyday pages. On a phone the first four are in the bottom bar, the rest under "More". */
 export const NAV: NavItem[] = [
-  { href: '/', label: 'Concerts', icon: Ticket },
+  { href: '/', label: 'Concerts', icon: Music },
   { href: '/artists', label: 'Artists', icon: MicVocal },
   { href: '/calendar', label: 'Calendar', icon: CalendarDays },
   { href: '/map', label: 'Map', icon: Map },

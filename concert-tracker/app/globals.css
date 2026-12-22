@@ -61,6 +61,13 @@
   }
 }
 
+@layer components {
+  /* The bar and every page share this column, so titles start under the logo. */
+  .page-column {
+    @apply mx-auto w-full max-w-[1240px] px-4 sm:px-8;
+  }
+}
+
 @layer utilities {
   .animate-slide-up {
     animation: slideUp 0.3s ease-out;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { ArrowLeft, ArrowRight, MapPin } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOfWeek, endOfWeek, addMonths, subMonths, isToday, isBefore, startOfDay } from 'date-fns';
 import { concertDay, concertDayKey, isUpcoming } from '@/lib/concertDates';
 import { isSaved, STATUS_LABEL, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
@@ -203,9 +204,10 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
           <div className="flex items-center justify-between mb-4 flex-shrink-0">
             <button
               onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
-              className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >
-              ← Previous
+              <ArrowLeft aria-hidden="true" className="h-4 w-4 flex-none" />
+              Previous
             </button>
             
             <h2 className="text-lg font-bold">
@@ -214,9 +216,10 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
             
             <button
               onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
-              className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >
-              Next →
+              Next
+              <ArrowRight aria-hidden="true" className="h-4 w-4 flex-none" />
             </button>
           </div>
 
@@ -309,7 +312,8 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                         </div>
                         <h4 className="font-bold mb-1">{concert.eventName}</h4>
                         <p className="text-sm text-gray-600 dark:text-gray-400">
-                          📍 {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
+                          <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
+                          {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
                         </p>
                       </Link>
                       <a
@@ -364,7 +368,8 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                           </div>
                           <h4 className="font-bold">{concert.eventName}</h4>
                           <p className="text-sm text-gray-600 dark:text-gray-400">
-                            📍 {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
+                            <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
+                          {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
                           </p>
                         </Link>
                         
@@ -409,7 +414,8 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                             </div>
                             <h4 className="font-bold">{concert.eventName}</h4>
                             <p className="text-sm text-gray-600 dark:text-gray-400">
-                              📍 {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
+                              <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
+                          {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
                             </p>
                           </Link>
                           

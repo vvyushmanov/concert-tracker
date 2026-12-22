@@ -14,8 +14,8 @@ export default async function AdminUsersPage() {
   }
 
   return (
-    <div className="px-4 py-8 sm:px-8 bg-gray-50 dark:bg-gray-900 min-h-page">
-      <div className="max-w-7xl mx-auto">
+    <div className="py-6 sm:py-8 bg-gray-50 dark:bg-gray-900 min-h-page">
+      <div className="page-column">
         <div className="mb-8">
           <h1 className="text-4xl font-bold mb-2">Users</h1>
           <p className="text-gray-600 dark:text-gray-400">

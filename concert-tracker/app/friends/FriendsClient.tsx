@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { CalendarDays, MicVocal, Ticket } from 'lucide-react';
+import { CalendarDays, MicVocal, Music } from 'lucide-react';
 
 interface Friend {
   id: number;
@@ -169,8 +169,9 @@ export default function FriendsClient() {
   };
 
   return (
-    <div className="bg-gray-50 dark:bg-gray-900 py-8 min-h-page">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="bg-gray-50 dark:bg-gray-900 py-6 sm:py-8 min-h-page">
+      <div className="page-column">
+      <div className="max-w-5xl">
         {/* Header */}
         <div className="mb-8">
           <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
@@ -238,7 +239,7 @@ export default function FriendsClient() {
                     : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:border-gray-300'
                 }`}
               >
-                Incoming Requests ({incomingRequests.length})
+                Incoming ({incomingRequests.length})
               </button>
               <button
                 onClick={() => setActiveTab('outgoing')}
@@ -248,7 +249,7 @@ export default function FriendsClient() {
                     : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:border-gray-300'
                 }`}
               >
-                Sent Requests ({outgoingRequests.length})
+                Sent ({outgoingRequests.length})
               </button>
             </nav>
           </div>
@@ -279,7 +280,7 @@ export default function FriendsClient() {
                             </h3>
                             <div className="flex flex-wrap gap-x-6 gap-y-1 mt-2 text-sm text-gray-600 dark:text-gray-400">
                               <span className="inline-flex items-center gap-1.5">
-                                <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                                <Music aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                                 {friend.stats.totalConcerts} concerts
                               </span>
                               <span className="inline-flex items-center gap-1.5">
@@ -345,7 +346,7 @@ export default function FriendsClient() {
                           <div className="flex gap-2">
                             <button
                               onClick={() => handleAcceptRequest(request.id)}
-                              className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transition-colors"
+                              className="px-4 py-2 bg-green-700 hover:bg-green-800 text-white text-sm font-medium rounded-lg transition-colors"
                             >
                               Accept
                             </button>
@@ -398,6 +399,7 @@ export default function FriendsClient() {
             )}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
