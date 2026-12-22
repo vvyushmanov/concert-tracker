@@ -554,7 +554,7 @@ class ConcertDatabaseWriter:
                 self.stats['concerts_stale_skipped'] += 1
                 logger.info(f"Listing {sid} was seen after this record was scraped; keeping the newer data")
                 return concert
-            takes_over = self._is_primary_listing(concert, source, new_values['venue'])
+            takes_over = self._is_primary_listing(concert, source, new_values['venue'], date_start)
             source.lastSeenAt = now
             source.eventUrl = event_url
             if takes_over:
@@ -612,13 +612,14 @@ class ConcertDatabaseWriter:
                          f"{concert.venue or 'no venue'}, {original_city}, {country_name}")
         return concert
 
-    def _is_primary_listing(self, concert: Concert, source: ConcertSource, venue: Optional[str]) -> bool:
+    def _is_primary_listing(self, concert: Concert, source: ConcertSource, venue: Optional[str],
+                            date_start: int) -> bool:
         """Whether this listing is the one that owns the concert's content.
 
         It is when the concert's eventUrl is this listing's. It takes over when it knows
         the venue and the concert has none, or when the listing the eventUrl belongs to
         was last seen 7 days before this one (or has no ConcertSource row at all); but
-        never without a venue from one that knew it.
+        never without a venue from one that knew it for the same day.
         `source` still says when this one was seen before today: after a break in the
         crawls the old listing of a moved show may only come first, not alone.
 
@@ -628,8 +629,10 @@ class ConcertDatabaseWriter:
         primary_sid = source_id_from_url(concert.eventUrl)
         if primary_sid == source.sourceId:
             return True
-        if no_venue(concert.venue) != no_venue(venue):
-            return no_venue(concert.venue)
+        if no_venue(concert.venue) and not no_venue(venue):
+            return True
+        if no_venue(venue) and not no_venue(concert.venue) and concert.dateStart == date_start:
+            return False
         primary = self.session.get(ConcertSource, primary_sid) if primary_sid else None
         return primary is None or primary.lastSeenAt < source.lastSeenAt - PRIMARY_STALE_SECONDS
 
