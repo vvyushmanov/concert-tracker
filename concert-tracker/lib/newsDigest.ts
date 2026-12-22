@@ -38,19 +38,23 @@ export async function getNewsRules(userId: number): Promise<NewsRules> {
   return parseNewsRules(parseJson(row?.value)) ?? DEFAULT_NEWS_RULES;
 }
 
-export async function setNewsRules(userId: number, rules: NewsRules): Promise<void> {
+/** A message at all, wherever. */
+const wants = (rules: NewsRules) => rules.bell || rules.telegram;
+
+export async function setNewsRules(userId: number, wanted: NewsRules): Promise<void> {
   const now = nowSec();
-  const before = await getNewsRules(userId);
+  const [before, chat] = await Promise.all([getNewsRules(userId), prisma.telegramChat.findUnique({ where: { userId } })]);
+  const rules = { ...wanted, telegram: wanted.telegram && !!chat?.chatId };
   const value = JSON.stringify(rules);
-  await prisma.$transaction([
+  await retryWrite(() => prisma.$transaction([
     prisma.userSetting.upsert({
       where: { userId_key: { userId, key: KEY } },
       update: { value, valueType: 'json', updatedAt: now },
       create: { userId, key: KEY, value, valueType: 'json', createdAt: now, updatedAt: now },
     }),
     // On again: what came in between was not asked for.
-    ...(rules.bell && !before.bell ? [prisma.user.update({ where: { id: userId }, data: { notifiedUntil: now } })] : []),
-  ]);
+    ...(wants(rules) && !wants(before) ? [prisma.user.update({ where: { id: userId }, data: { notifiedUntil: now } })] : []),
+  ]));
 }
 
 /** The user's list and their conditions as they count today. */
@@ -147,7 +151,8 @@ export function digestMessage(concerts: DigestConcert[]): string {
 async function announceTo(user: { id: number; notifiedUntil: number | null; createdAt: number }, now: number): Promise<number> {
   const until = now - COMMIT_LAG_SECONDS;
   const since = user.notifiedUntil ?? user.createdAt;
-  if (since >= until || !(await getNewsRules(user.id)).bell) return 0;
+  const rules = await getNewsRules(user.id);
+  if (since >= until || !wants(rules)) return 0;
   const concerts = await digestFor(user.id, since, until);
   const told = await retryWrite(() =>
     prisma.$transaction(async (tx) => {
@@ -157,6 +162,7 @@ async function announceTo(user: { id: number; notifiedUntil: number | null; crea
       await tx.notification.create({
         data: {
           userId: user.id, type: NotificationType.NEW_CONCERTS, message: digestMessage(concerts), createdAt: now,
+          inApp: rules.bell, telegramAt: rules.telegram ? now : null, // lib/telegramOutbox.ts sends it
           ...(concerts.length === 1 ? { concertId: concerts[0].id } : { concertIds: JSON.stringify(concerts.map((c) => c.id)) }),
         },
       });
@@ -198,12 +204,29 @@ export interface Digest {
   concertIds: number[];
 }
 
+/** The concerts of a message as they are now, those still on the user's list. */
+export async function messageConcerts(userId: number, id: number) {
+  const row = await prisma.notification.findFirst({ where: { id, userId, type: NotificationType.NEW_CONCERTS } });
+  const stored = row?.concertId != null ? [row.concertId] : idsIn(row?.concertIds);
+  const ids = new Set(await merged(stored));
+  return (await listFor(userId)).concerts.filter((c) => ids.has(c.id));
+}
+
+const idsIn = (concertIds: string | null | undefined): number[] => {
+  const stored = parseJson(concertIds);
+  return Array.isArray(stored) ? stored.filter((n): n is number => Number.isInteger(n)) : [];
+};
+
+/** The ids as they are today: one merged into another since is that one, once. */
+async function merged(ids: number[]): Promise<number[]> {
+  const aliases = new Map((await prisma.concertAlias.findMany({ where: { oldId: { in: ids } } })).map((a) => [a.oldId, a.concertId]));
+  return Array.from(new Set(ids.map((n) => aliases.get(n) ?? n)));
+}
+
 /** The message behind `/?news=<id>`; null when it is not one of the user's own, or about nothing to list. */
 export async function getDigest(userId: number, id: number): Promise<Digest | null> {
   const row = await prisma.notification.findFirst({ where: { id, userId, type: NotificationType.NEW_CONCERTS } });
-  const stored = parseJson(row?.concertIds);
-  if (!row || !Array.isArray(stored)) return null;
-  const ids = stored.filter((n): n is number => Number.isInteger(n));
-  const aliases = new Map((await prisma.concertAlias.findMany({ where: { oldId: { in: ids } } })).map((a) => [a.oldId, a.concertId]));
-  return { id, createdAt: row.createdAt, concertIds: Array.from(new Set(ids.map((n) => aliases.get(n) ?? n))) };
+  const ids = idsIn(row?.concertIds);
+  if (!row || ids.length === 0) return null;
+  return { id, createdAt: row.createdAt, concertIds: await merged(ids) };
 }

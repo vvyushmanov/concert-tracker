@@ -5,10 +5,11 @@
  * stays as wide as it is; this is for what matters most. Every choice is saved at once.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { KM_OPTIONS, onlyFavorites, type NewsRules } from '@/lib/newsRules';
 import type { NewsSettings } from '@/lib/newsDigest';
+import TelegramSwitch from './TelegramSwitch';
 
 const OTHERS: [NewsRules['others'], string, string][] = [
   ['all', 'All of them', 'Every new concert on your list.'],
@@ -33,15 +34,18 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
   const wanted = useRef<NewsRules | null>(null);
   const saving = useRef(false);
 
-  useEffect(() => {
-    fetch('/api/settings/news')
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((s: NewsSettings) => {
-        setInfo(s);
-        setRules(s.rules);
-      })
-      .catch(() => setFailed('load'));
-  }, []);
+  const load = useCallback(
+    () =>
+      fetch('/api/settings/news')
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then((s: NewsSettings) => {
+          setInfo(s);
+          setRules(s.rules);
+        })
+        .catch(() => setFailed('load')),
+    []
+  );
+  useEffect(() => void load(), [load]);
 
   const change = async (part: Partial<NewsRules>) => {
     if (!info || !rules) return;
@@ -95,9 +99,10 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
             <span className="block text-gray-600">Under the bell at the top.</span>
           </span>
         </label>
+        <TelegramSwitch on={rules.telegram} onSwitch={(telegram) => change({ telegram })} onConnection={load} />
       </section>
 
-      {rules.bell && (
+      {(rules.bell || rules.telegram) && (
         <section aria-labelledby="news-what" className="bg-white rounded-lg shadow-md p-6">
           <h2 id="news-what" className="text-lg font-semibold">What I hear about</h2>
 

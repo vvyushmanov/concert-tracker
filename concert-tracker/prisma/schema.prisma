@@ -201,6 +201,7 @@ model User {
   friendships     Friendship[]      @relation("UserFriendships")
   friendOf        Friendship[]      @relation("FriendFriendships")
   notifications   Notification[]    @relation("UserNotifications")
+  telegramChat    TelegramChat?
   notificationsSent Notification[]  @relation("NotificationsFrom")
 }
 
@@ -322,12 +323,29 @@ model Notification {
   message    String           @db.Text
   read       Boolean          @default(false)
   createdAt  Int              // Unix timestamp
+  inApp         Boolean       @default(true) // false: for Telegram only, the bell doesn't show it
+  telegramAt    Int?          // to be sent in Telegram, not before this; null: nothing to send (any more)
+  telegramTries Int           @default(0)
 
   user     User  @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
   fromUser User? @relation("NotificationsFrom", fields: [fromUserId], references: [id], onDelete: Cascade)
 
   @@index([userId, read])
   @@index([createdAt])
+}
+
+// Where a user's messages go in Telegram (#9). Without a chatId they have only begun to connect:
+// the bot gets the one-time code from the link they opened.
+model TelegramChat {
+  userId    Int     @id
+  chatId    String? @db.VarChar(32)
+  name      String? @db.VarChar(100) // of the account, so that the user sees which one it is
+  codeHash  String? @unique @db.Char(64) // SHA-256
+  codeUntil Int?
+  createdAt Int
+  updatedAt Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // One listing on the source site, by its own number (`cm:233624` from
