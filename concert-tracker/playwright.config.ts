@@ -1,0 +1,58 @@
+/**
+ * UI tests (#116): the flows people use, in a real browser, against the production build
+ * and a throwaway database of made-up concerts. Run them with tools/ui-tests.sh, which
+ * brings the database and the build.
+ */
+import { defineConfig } from '@playwright/test';
+// First, before anything opens a database: only one named *_test.
+import './tests/require-test-db';
+
+const port = Number(process.env.UI_PORT ?? 3119);
+const baseURL = `http://localhost:${port}`;
+const ci = !!process.env.CI;
+
+export default defineConfig({
+  testDir: 'ui-tests',
+  outputDir: 'ui-tests/out/results',
+  globalSetup: './ui-tests/global-setup.ts',
+  fullyParallel: true,
+  workers: ci ? 2 : 6,
+  forbidOnly: ci,
+  // A second try gets a trace. The report still calls the test flaky: look into it, don't ignore it.
+  retries: ci ? 1 : 0,
+  timeout: 30_000,
+  expect: { timeout: 7_000 },
+  reporter: [['list'], ['html', { outputFolder: 'ui-tests/out/report', open: 'never' }], ...(ci ? ([['github']] as const) : [])],
+  use: {
+    baseURL,
+    locale: 'en-GB',
+    timezoneId: 'UTC',
+    screenshot: 'only-on-failure',
+    trace: 'retain-on-failure',
+  },
+  projects: [
+    { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
+    { name: 'phone', use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
+  ],
+  webServer: {
+    // What the image runs (Dockerfile): the standalone server, with the static files beside it.
+    command: 'rm -rf .next/standalone/.next/static && cp -r .next/static .next/standalone/.next/static && node .next/standalone/server.js',
+    url: `${baseURL}/login`,
+    timeout: 60_000,
+    // A server that already runs may have another database.
+    reuseExistingServer: false,
+    env: {
+      PORT: String(port),
+      HOSTNAME: 'localhost',
+      // The image's time zone.
+      TZ: 'UTC',
+      DATABASE_URL: process.env.DATABASE_URL!,
+      AUTH_SECRET: 'ui-tests-only',
+      AUTH_URL: baseURL,
+      NEXTAUTH_URL: baseURL,
+      AUTH_TRUST_HOST: 'true',
+      INGEST_WORKER_ENABLED: 'false',
+      FLIGHTS_JOB_ENABLED: 'false',
+    },
+  },
+});

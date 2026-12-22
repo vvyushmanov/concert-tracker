@@ -18,7 +18,7 @@
  *   never leaves the site.
  */
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { filtersToParams, parseFilters, type ConcertFilters } from '@/lib/concertFilters';
 
@@ -59,6 +59,20 @@ export function useConcertUrl() {
     const n = Number(searchParams.get('concert'));
     return Number.isInteger(n) && n > 0 ? n : null;
   }, [searchParams]);
+
+  /*
+   * The page takes taps a moment before Next.js starts to listen to window.history (an
+   * effect of its router, so after ours). A change made in between is in the URL and
+   * nowhere else, and the list would ignore it: write it once more when Next.js listens.
+   */
+  const rendered = useRef(searchParams);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const now = currentParams();
+      if (now.toString() !== rendered.current.toString()) write(now, 'replace');
+    });
+    return () => clearTimeout(timer);
+  }, []);
 
   /**
    * Change some filters; the rest stay as the URL has them now. The URL can be

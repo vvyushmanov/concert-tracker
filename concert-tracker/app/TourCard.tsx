@@ -82,8 +82,9 @@ function DateMeta({ concert, mark, showDistance }: { concert: ConcertRowData; ma
       )}
       <p className={`${styles.metaColumn} text-[13px] leading-snug ${muted} whitespace-nowrap`}>
         {showDistance && length}
-        {showDistance && ticket && ' · '}
-        {ticket}
+        {/* "distance unknown" fills the line, and has no flight below it. */}
+        {showDistance && ticket && km !== null && ' · '}
+        {showDistance && km === null ? <span className="block">{ticket}</span> : ticket}
         {flight && (
           <span className="block">
             <FlightTime km={km} flight={concert.flight} linked />

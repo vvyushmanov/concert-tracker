@@ -1,4 +1,4 @@
-# CI for concert-tracker: check → test → build an image → push it to GHCR.
+# CI for concert-tracker: checks, tests, the app in a browser → build an image → push it to GHCR.
 #
 # This is the "CI" half of a pull-based GitOps setup. CI never talks to the
 # server: it only publishes an immutable, tested image. Flux on homeserver
@@ -6,7 +6,8 @@
 # commits it to the fleet repo and rolls the cluster forward on its own.
 #
 #   push main ─▶ check ─┐
-#                test  ─┴▶ image: ghcr.io/vvyushmanov/concert-tracker:main-<sha>-<UTC timestamp>
+#                test  ─┤
+#                ui    ─┴▶ image: ghcr.io/vvyushmanov/concert-tracker:main-<sha>-<UTC timestamp>
 #                                    └─▶ Flux rolls the newest one out to staging
 #   release vX.Y.Z ─▶ release.yml tags that commit's image vX.Y.Z ─▶ Flux: production
 #
@@ -41,10 +42,26 @@ jobs:
   # Fast static checks: no database, no network.
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read    # the PR's text (tools/ui-tests-needed.py)
     steps:
       # Actions are pinned to a commit SHA (a tag can be moved; a SHA cannot).
       # The trailing comment keeps it readable and lets Renovate/Dependabot bump it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2     # a PR's checkout is its merge into main: HEAD^1 is main
+      # Fails when users see something else than before and no UI test changed. The text is
+      # read as it is now: after adding a reason to it, re-run this job.
+      - name: a change of the interface comes with a UI test
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/pr.md"
+          tools/ui-tests-needed.py --base HEAD^1 --head HEAD --body-file "$RUNNER_TEMP/pr.md"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -61,6 +78,7 @@ jobs:
         run: |
           bash tools/tests/test_codex_pr_gate.sh
           bash tools/tests/test_codex_review.sh
+          bash tools/tests/test_ui_tests_needed.sh
           python3 -m unittest tools/log-triage/test_log_triage.py
 
   # Integration tests against a real MariaDB, the same version as production.
@@ -115,9 +133,56 @@ jobs:
       - name: Python tests
         run: python scripts/tests/run_tests.py
 
+  # The app in a real browser (tools/ui-tests.sh runs the same locally): the production build
+  # against made-up concerts. Its own job, next to `test`: it needs a build and a browser.
+  # `image` needs it, so what fails here is neither merged nor deployed (#116).
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: concerts_ui_test
+          MARIADB_USER: ci
+          MARIADB_PASSWORD: ci
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/concerts_ui_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: concert-tracker/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - run: npx tsx prisma/seed.ts
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run build
+      - run: npm run test:ui
+      # Screenshots and traces of what failed: open index.html, or a trace at
+      # https://trace.playwright.dev
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ui-report
+          path: concert-tracker/ui-tests/out/report
+          retention-days: 14
+          if-no-files-found: ignore
+
   # Build the production image (target "runner") and, on main, push it.
   image:
-    needs: [check, test]
+    needs: [check, test, ui]
+    # Also after a failure, to fail as well (the first step): this job is a required check,
+    # and GitHub counts a skipped one as passed.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -125,6 +190,12 @@ jobs:
       id-token: write        # signed build provenance (attestations)
       attestations: write
     steps:
+      - name: only what passed every test
+        if: needs.check.result != 'success' || needs.test.result != 'success' || needs.ui.result != 'success'
+        working-directory: /
+        run: |
+          echo "::error::Not building an image: check ${{ needs.check.result }}, test ${{ needs.test.result }}, ui ${{ needs.ui.result }}"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

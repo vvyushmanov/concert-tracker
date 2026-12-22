@@ -108,6 +108,7 @@ lastfm-parser/
 │   ├── lib/                        # Shared utilities
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
+│   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
 │   ├── auth.ts                     # NextAuth configuration
 │   ├── middleware.ts               # Request authentication
 │   ├── Dockerfile                  # Production container
@@ -902,6 +903,21 @@ sys.exit(1 if failures else 0)
 - Name rows after the test (`__test_mytest_...`) and create what you need. The database has only the seed: `admin`, three countries.
 - Print each check with ✅ or ❌ and exit 1 on any failure; `test_scenario_b_userartist_only.py` is a short example.
 
+### UI tests (Playwright)
+Located in: `concert-tracker/ui-tests/`. They go through the app in a real browser, as a user would, on a computer's and a phone's screen: sign-in, the list and its filters, marks, tours, flights, settings, friends, notifications. `pages.spec.ts` opens every page and checks that nothing scrolls sideways and nothing is unreadable (axe).
+
+```bash
+tools/ui-tests.sh                          # database, production build, all tests (~1.5 min)
+UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any Playwright argument works
+(cd concert-tracker && npx playwright show-report ui-tests/out/report)   # after a failure: screenshots, traces
+```
+
+- **Nobody has to remember them.** CI runs them on every PR (job `ui`), and without them nothing is merged and no image is built, so neither staging nor production gets it. A page that `pages.spec.ts` doesn't know fails it.
+- **Every change of the interface (new, changed or fixed) adds or changes a UI test, in the same PR. Enforced:** `tools/ui-tests-needed.py` compares the PR with its base; when files users see changed (`app/` without `app/api/`, `lib/` files it imports, the Tailwind config) and no `ui-tests/*.spec.ts` did, the hook blocks `gh pr create` and the CI job `check` fails. The only way around is a line in the PR's text, `No UI test: <reason>`, for a change nobody can see or a test covers already. Never write it to save the work. The review before a PR checks that the test is the right one (`AGENTS.md`, "Review guidelines").
+- `import { test, expect } from './fixtures'`: every test gets a user of its own (`user`, a copy of the seed's admin) and a page signed in as that user. It fails on an error in the browser console (`allowErrors(/…/)` for expected ones) and on a request that leaves the machine.
+- The concerts are made up (`ux/seed.ts`, dates counted from today). Need another case? Add it there.
+- Wait for what the user sees (`expect(…).toBeVisible()`), never for time. A test that fails once in a while is a bug, in the test or in the app: `--repeat-each 20` shows which. The first such one was a real bug in the app.
+
 ### Manual Testing
 1. Scanner: Fetch concerts via UI
 2. Map: Add friends, filter by interests
@@ -917,7 +933,7 @@ sys.exit(1 if failures else 0)
 4. Return JSON: `NextResponse.json(data)`
 
 ### Add Frontend Page
-1. Create `app/feature/page.tsx` (Server Component)
+1. Create `app/feature/page.tsx` (Server Component), and add the page to `ui-tests/pages.spec.ts`
 2. Create `app/feature/FeatureClient.tsx` (Client Component if interactive)
 3. Use `app/page.tsx` pattern for authentication
 4. A page as tall as the screen uses `min-h-page` / `h-page` (Tailwind: the height between the bars), not `100vh`

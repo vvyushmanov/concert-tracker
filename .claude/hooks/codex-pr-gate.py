@@ -13,6 +13,9 @@ remote-tracking refs, which can be stale. The PR is allowed only if
 exists. tools/codex-review.sh writes that file after a successful review, by Codex or, when
 Codex is unavailable, by Claude Opus in a clean context.
 
+The PR also needs a UI test when it changes the interface, or a line in its body that says why
+not (tools/ui-tests-needed.py; CI runs the same check).
+
 Anything the gate can't pin down (unparseable quoting, a branch name or a flag built by
 the shell, a fork head, --repo/GH_REPO, origin unreachable) is blocked, not waved through.
 
@@ -28,10 +31,12 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 REVIEW_SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "codex-review.sh"
+UI_TESTS_SCRIPT = REVIEW_SCRIPT.with_name("ui-tests-needed.py")
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # gh pr create flags that take a value (pflag: --x v, --x=v, -x v, -xv).
 VALUE_FLAGS = {"-a": "assignee", "-B": "base", "-b": "body", "-F": "body-file", "-H": "head",
@@ -562,6 +567,7 @@ def check(pr: PrCreate) -> None:
     mb = git(pr.cwd, "merge-base", base_sha, head_sha)
     if not mb:
         raise Block(f"{head} and {base} share no history.")
+    check_ui_tests(pr.cwd, mb, head_sha, a)
     marker = Path(common) / "codex-reviews" / f"{head_sha}_{mb}.md"
     if marker.is_file():
         return
@@ -574,6 +580,27 @@ def check(pr: PrCreate) -> None:
         "('Opus review' if the script fell back to Opus). "
         "Then create the PR again."
     )
+
+
+def check_ui_tests(cwd: str, base_sha: str, head_sha: str, a: dict[str, tuple[str, bool]]) -> None:
+    args = [sys.executable, str(UI_TESTS_SCRIPT), "--base", base_sha, "--head", head_sha]
+    text = None
+    if "body-file" in a and not a["body-file"][1] and a["body-file"][0] != "-":
+        path = Path(cwd, os.path.expanduser(a["body-file"][0]))
+        text = path.read_text(encoding="utf-8") if path.is_file() else None
+    elif "body" in a:
+        text = a["body"][0]
+    with tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8") as body:
+        if text is not None:
+            body.write(text)
+            body.flush()
+            args += ["--body-file", body.name]
+        r = subprocess.run(args, cwd=git(cwd, "rev-parse", "--show-toplevel") or cwd, capture_output=True, text=True)
+    if r.returncode != 0:
+        known = text is not None and not ("body" in a and "body-file" not in a and a["body"][1])
+        unread = "" if known or r.returncode != 1 else (
+            "\n(The PR's text was not read: write it to a file and pass --body-file <file>.)")
+        raise Block((r.stdout + r.stderr).strip() + unread)
 
 
 def main() -> int:

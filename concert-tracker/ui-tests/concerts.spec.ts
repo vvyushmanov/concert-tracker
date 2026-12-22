@@ -1,0 +1,131 @@
+import { concertId, expect, opener, panel, row, test } from './fixtures';
+
+const LENSES = ['soon', 'near', 'saved', 'new'];
+
+test('each quick view leaves as many concerts as its card says', async ({ page }) => {
+  await page.goto('/');
+  const rows = page.getByRole('article');
+  const all = await rows.count();
+  expect(all).toBeGreaterThan(20);
+  for (const lens of LENSES) {
+    const card = page.locator(`[data-lens=${lens}]`);
+    const count = parseInt(await card.locator('b').innerText(), 10);
+    expect(count, lens).toBeGreaterThan(0);
+    expect(count, lens).toBeLessThan(all);
+    await card.click();
+    await expect(card).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows, lens).toHaveCount(count);
+    await card.click();
+    await expect(rows).toHaveCount(all);
+  }
+});
+
+test('the months count their concerts', async ({ page }) => {
+  await page.goto('/');
+  const months = page.getByRole('heading', { level: 3 }).filter({ hasText: /\d+ concerts?$/ });
+  const counts = (await months.allInnerTexts()).map((t) => parseInt(t.match(/(\d+) concerts?$/)![1], 10));
+  expect(counts.reduce((a, b) => a + b, 0)).toBe(await page.getByRole('article').count());
+});
+
+test('the search finds an artist and stays in the link', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Search').fill('glass cath');
+  await expect(page).toHaveURL(/\?q=glass/);
+  // Six dates of the tour and a festival.
+  await expect(page.getByRole('article')).toHaveCount(7);
+  await page.reload();
+  await expect(page.getByLabel('Search')).toHaveValue('glass cath');
+  await expect(page.getByRole('article')).toHaveCount(7);
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(page).toHaveURL('/');
+});
+
+for (const [what, selector, writes] of [
+  ['a quick view', '[data-lens=saved]', 'replaceState'],
+  ['a concert', '[data-concert-open]', 'pushState'],
+] as const) {
+  test(`a tap while the page is just coming to life counts: ${what}`, async ({ page }) => {
+    // Next.js puts its own functions in place of the history's when it starts to listen for
+    // address changes. The page takes taps already: here is one right before that.
+    await page.addInitScript(
+      ({ selector, writes }) => {
+        Object.defineProperty(history, writes, {
+          configurable: true,
+          get: () => History.prototype[writes],
+          set: (value) => {
+            document.querySelector<HTMLElement>(selector)!.click();
+            Object.defineProperty(history, writes, { value, writable: true, configurable: true });
+          },
+        });
+      },
+      { selector, writes }
+    );
+    await page.goto('/');
+    if (what === 'a concert') {
+      await expect(page).toHaveURL(/\?concert=\d+$/);
+      await expect(panel(page)).toBeVisible();
+      await page.goBack();
+      await expect(panel(page)).toBeHidden();
+      await expect(page).toHaveURL('/');
+    } else {
+      await expect(page).toHaveURL('/?lens=saved');
+      await expect(page.locator(selector)).toHaveAttribute('aria-pressed', 'true');
+    }
+  });
+}
+
+test('filters by country', async ({ page, isMobile }) => {
+  await page.goto('/');
+  if (isMobile) await page.getByRole('button', { name: /^Filters/ }).click();
+  const chip = page.getByRole('group', { name: 'Countries' }).getByRole('button', { name: /^Turkey/ });
+  const count = parseInt((await chip.innerText()).replace(/\D/g, ''), 10);
+  await chip.click();
+  if (isMobile) await page.getByRole('button', { name: `Show ${count} concerts` }).click();
+  await expect(page.getByRole('article')).toHaveCount(count);
+  for (const text of await page.getByRole('article').allInnerTexts()) expect(text).toContain('TR');
+  await page.getByRole('button', { name: 'Remove filter Turkey' }).click();
+  await expect(page).toHaveURL('/');
+});
+
+test('Back closes the panel and leaves the list where it was', async ({ page }) => {
+  await page.goto('/');
+  const concert = row(page, 'The Quiet Machinery', 'Amsterdam');
+  await concert.scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => scrollY);
+  await opener(concert).click();
+  await expect(page).toHaveURL(/\?concert=\d+$/);
+  await expect(panel(page)).toBeVisible();
+  await page.goBack();
+  await expect(panel(page)).toBeHidden();
+  await expect(page).toHaveURL('/');
+  expect(Math.abs((await page.evaluate(() => scrollY)) - y)).toBeLessThan(5);
+});
+
+test("the panel leads to the tour's other dates", async ({ page }) => {
+  await page.goto(`/?concert=${await concertId('Glass Cathedral', 'Wien')}`);
+  const dates = panel(page).getByRole('region', { name: 'All 6 dates of this tour' }).getByRole('button');
+  await expect(dates).toHaveCount(6);
+  await dates.filter({ hasText: 'Athens' }).click();
+  await expect(page).toHaveURL(`/?concert=${await concertId('Glass Cathedral', 'Athens')}`);
+  await expect(panel(page).getByText('Fournos Live, Athens, Greece')).toBeVisible();
+});
+
+test('"Mark all as seen" empties the New view', async ({ page }) => {
+  await page.goto('/');
+  const fresh = page.locator('[data-lens=new]');
+  await expect(row(page, 'Glass Cathedral', 'Athens').getByText('Extra date').filter({ visible: true })).toHaveCount(1);
+  await fresh.click();
+  await page.getByRole('button', { name: 'Mark all as seen' }).click();
+  await expect(page.getByText(/^\d+ concerts marked as seen$/)).toBeVisible();
+  await expect(fresh.locator('b')).toHaveText('0');
+  await page.reload();
+  await expect(fresh.locator('b')).toHaveText('0');
+});
+
+test('a concert the source dropped says so', async ({ page }) => {
+  await page.goto('/');
+  const gone = row(page, 'Saint Voltage', 'Lyon');
+  await expect(gone.getByText('No longer listed')).toBeVisible();
+  await opener(gone).click();
+  await expect(panel(page).getByRole('note')).toContainText('no longer lists this concert');
+});
