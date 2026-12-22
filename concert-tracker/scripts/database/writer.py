@@ -28,7 +28,7 @@ from database.models import (Artist, Concert, ArtistConcert, ConcertSource, City
 from database.normalizers.city import CityNormalizer
 from database.artist_mbid import clean_mbid, set_artist_mbid, SOURCE_LASTFM
 from database.normalizers.country import UnknownCountryError
-from database.same_show import Show, find_show, knows_better, lineup_of, no_venue
+from database.same_show import Show, find_show, fold, knows_better, lineup_of, no_venue
 from database.transaction import run_in_transaction
 
 
@@ -662,7 +662,8 @@ class ConcertDatabaseWriter:
         the venue and the concert has none, or when the listing the eventUrl belongs to
         was last seen 7 days before this one (or has no ConcertSource row at all); but
         never without a venue from one that knew it for the same day. Nor does a band's own
-        listing of a festival's evening (#135) only because it knows the venue.
+        listing of a festival's evening (#135) only because it knows the venue. Of one bill in
+        two orders the later listing takes over, whichever of the two named a new band first.
         `source` still says when this one was seen before today: after a break in the
         crawls the old listing of a moved show may only come first, not alone.
 
@@ -673,6 +674,9 @@ class ConcertDatabaseWriter:
         if primary is source:
             return True
         stored = self._show_of(concert)
+        if (listing.lineup and set(listing.lineup) == set(stored.lineup) and listing.start == stored.start
+                and fold(listing.venue) == fold(stored.venue) and knows_better(listing, stored)):
+            return True
         bands_own = (bool(listing.lineup) and set(listing.lineup) < set(stored.lineup)
                      and listing.lineup[0] != stored.lineup[0])
         if no_venue(stored.venue) and not no_venue(listing.venue) and not bands_own:

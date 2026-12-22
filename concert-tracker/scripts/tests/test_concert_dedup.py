@@ -546,6 +546,14 @@ def run(t):
         moved = [{**d, 'date_start': '2027-06-01', 'date_end': '2027-06-01'} for d in (own, full)]
         turns_into([own, full], moved, [(moved[1], 2)], 'another day')
 
+        crawls(own, full)
+        # The last crawl was interrupted between the two, and went on five hours later
+        t.s.query(ConcertSource).filter_by(sourceId=f"cm:{N['A']}").update({'lastSeenAt': ConcertSource.lastSeenAt - 5 * 3600})
+        t.s.commit()
+        crawls(*renamed)
+        is_one(renamed[1]['event_url'], hall, 2, 'the last crawl had seen them five hours apart')
+        t.cleanup()
+
         print("30. one listing says more, or something else")
         more = {**own, 'performers': [band, new]}
         turns_into([own, full], [more, full], [(full, 1), (more, 1)], 'the band brings somebody to an evening of its own')
@@ -554,6 +562,8 @@ def run(t):
         ab, ba = listing('A', 'ab', [band, fest]), listing('B', 'ba', [fest, band])
         grown = {**ab, 'performers': [band, fest, third]}
         turns_into([ab, ba], [grown, ba], [(grown, 2)], 'the first of two listings of one bill gets a third band')
+        both = {**ba, 'performers': [fest, band, third]}
+        turns_into([ab, ba], [grown, both], [(both, 2)], 'both get it: still the later one')
 
         print("... the festival has the whole bill now, the band's own listing is gone")
         crawls(own, {**full, 'performers': [band]})
