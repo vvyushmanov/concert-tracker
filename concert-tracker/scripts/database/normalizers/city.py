@@ -62,7 +62,7 @@ def _place_metadata(result: Dict) -> Dict:
 
 
 def _place_option(place: Dict) -> Dict:
-    """A place to choose from: {name, lat, lon}; ValueError if malformed."""
+    """A place to choose from: {name, lat, lon, county}; ValueError if malformed."""
     meta = _place_metadata(place)
     address = place.get('address') or {}
     name = place.get('name') or str(place.get('display_name') or '').split(',')[0].strip()
@@ -73,7 +73,8 @@ def _place_option(place: Dict) -> Dict:
     for part in (address.get('state'), address.get('country')):
         if part and part not in parts:
             parts.append(part)
-    return {'name': ', '.join(parts), 'lat': round(meta['lat'], 5), 'lon': round(meta['lon'], 5)}
+    return {'name': ', '.join(parts), 'lat': round(meta['lat'], 5), 'lon': round(meta['lon'], 5),
+            'county': address.get('county')}
 
 
 # One Nominatim breaker per process and database: get_or_create_city_mapping()
@@ -418,6 +419,10 @@ class CityNormalizer:
         def parse(places: List) -> LookupResult:
             result: List[Dict] = []
             for place in places:
+                # "settlement" goes from a state down to a suburb: New York is
+                # both a state and a city. City states come as a city.
+                if place.get('addresstype') in ('country', 'state', 'region', 'province'):
+                    continue
                 item = _place_option(place)
                 # Nominatim lists a city as a boundary and again as a point, or
                 # with its wider area: equal names nearby are no choice to offer.
@@ -426,7 +431,14 @@ class CityNormalizer:
                        and r['name'].split(',')[0] == item['name'].split(',')[0] for r in result):
                     continue
                 result.append(item)
-            return found(result[:limit])
+            # Two of a name in one state: the county tells them apart.
+            names = [r['name'] for r in result]
+            for r in result:
+                county = r.pop('county')
+                if county and names.count(r['name']) > 1:
+                    city, _, rest = r['name'].partition(', ')
+                    r['name'] = ', '.join(p for p in (city, county, rest) if p)
+            return found(result[:limit]) if result else not_found('no city by that name')
 
         return self._query_nominatim(
             query,

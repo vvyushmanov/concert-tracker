@@ -61,7 +61,7 @@ export function kmForHours(hours: number): number {
 
 /** Compares the hours as shown, so a trip that reads "4.0 h" is within 4 h. */
 export function isNear(km: number | null | undefined, nearHours: number): boolean {
-  return km != null && Math.round(flightHours(km) * 10) / 10 <= nearHours;
+  return km != null && Number(flightHours(km).toFixed(1)) <= nearHours;
 }
 
 /** "2,690 km", or "Home city". */

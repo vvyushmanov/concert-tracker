@@ -51,7 +51,7 @@ eq(shortPlace({ name: 'Paris, Texas, United States', lat: 0, lon: 0 }), 'Paris',
 
 console.log('\ncloser to home');
 eq(Math.round(kmForHours(4)), 2275, '4 h is about 2,300 km');
-eq([isNear(2275, 4), isNear(2298, 4), isNear(2312, 4), isNear(null, 4), isNear(0, 2)], [true, true, false, false, true], 'what reads "4.0 h" is within 4 h; unknown is not near');
+eq([isNear(2275, 4), isNear(2310, 4), isNear(3010, 5), isNear(2312, 4), isNear(null, 4), isNear(0, 2)], [true, true, true, false, false, true], 'what reads "4.0 h" is within 4 h; unknown is not near');
 eq([isNearHours(4), isNearHours(7), isNearHours('4'), isNearHours(NaN)], [true, false, false, false], 'only the offered thresholds');
 
 console.log('\nparsePlace: what the browser or the settings hold');

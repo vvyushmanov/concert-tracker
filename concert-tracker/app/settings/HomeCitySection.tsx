@@ -39,6 +39,8 @@ export default function HomeCitySection() {
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
+  /** The search on screen: the answer to a cancelled one is dropped. */
+  const searchId = useRef(0);
 
   useEffect(() => {
     fetch('/api/settings/home')
@@ -51,9 +53,19 @@ export default function HomeCitySection() {
     if (editing) inputRef.current?.focus();
   }, [editing]);
 
+  // The pressed button goes away with the form or the city: once the new view
+  // is drawn, the focus moves to what took its place.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    (changeRef.current ?? inputRef.current)?.focus();
+  });
+
   const search = async (e: React.FormEvent) => {
     e.preventDefault();
     if (searching || query.trim().length < 2) return;
+    const id = ++searchId.current;
     setSearching(true);
     setPlaces(null);
     setMessage(null);
@@ -61,6 +73,7 @@ export default function HomeCitySection() {
       const r = await fetch(`/api/settings/home/search?q=${encodeURIComponent(query.trim())}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const answer = await r.json();
+      if (id !== searchId.current) return;
       if (answer.outcome === 'found' && answer.places.length > 0) {
         setPlaces(answer.places);
         setMessage({ error: false, text: answer.places.length === 1 ? 'One city found. Pick it to save.' : `${answer.places.length} cities found. Pick yours.` });
@@ -68,9 +81,9 @@ export default function HomeCitySection() {
         setMessage({ error: true, text: SEARCH_MESSAGES[answer.outcome] ?? SEARCH_MESSAGES.not_found });
       }
     } catch {
-      setMessage({ error: true, text: SEARCH_MESSAGES.failed });
+      if (id === searchId.current) setMessage({ error: true, text: SEARCH_MESSAGES.failed });
     } finally {
-      setSearching(false);
+      if (id === searchId.current) setSearching(false);
     }
   };
 
@@ -87,11 +100,10 @@ export default function HomeCitySection() {
       setInfo(await r.json());
       setMessage({ error: false, text: done });
       if (change.home !== undefined) {
+        refocus.current = true;
         setEditing(false);
         setPlaces(null);
         setQuery('');
-        // The pressed button is gone: keep the keyboard user in the section.
-        requestAnimationFrame(() => (changeRef.current ?? inputRef.current)?.focus());
       }
     } catch {
       setMessage({ error: true, text: "Couldn't save. Try again." });
@@ -153,10 +165,12 @@ export default function HomeCitySection() {
                 type="button"
                 className={buttonClass}
                 onClick={() => {
+                  searchId.current++;
+                  setSearching(false);
                   setEditing(false);
                   setPlaces(null);
                   setMessage(null);
-                  requestAnimationFrame(() => changeRef.current?.focus());
+                  refocus.current = true;
                 }}
               >
                 Cancel

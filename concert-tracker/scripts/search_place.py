@@ -43,7 +43,7 @@ def search(session, query: str) -> dict:
     if guard.blocked():
         return {'outcome': 'paused', 'places': [], 'until': guard.until}
     result = CityNormalizer(session).search_places(query)
-    guard.record(result)
+    guard.record(result, wait=False)  # someone is waiting for this one answer
     if result.found:
         return {'outcome': 'found', 'places': result.value}
     if result.not_found:

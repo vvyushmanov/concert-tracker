@@ -334,6 +334,20 @@ check(r.value == [{'name': 'Lisbon, Portugal', 'lat': 38.71, 'lon': -9.14}], 'a 
 lisbon = {'lat': '38.7078', 'lon': '-9.1366', 'name': 'Lisbon', 'address': {'country': 'Portugal'}}
 r, _ = places(reply(200, [lisbon, dict(lisbon, lat='39.0', lon='-9.0')]))
 check(len(r.value) == 1, 'a city and its wider area under one name: once')
+state = {'lat': '43.16', 'lon': '-75.84', 'name': 'New York', 'addresstype': 'state',
+         'address': {'state': 'New York', 'country': 'United States'}}
+city = dict(state, lat='40.71', lon='-74.01', addresstype='city')
+r, _ = places(reply(200, [state, city]))
+check([p['lat'] for p in r.value] == [40.71], f'a state named like its city is not offered (got {r.value})')
+r, _ = places(reply(200, [state]))
+outcome_is(r, Outcome.NOT_FOUND, 'only a state by that name: no city')
+twin = {'lat': '40.0', 'lon': '-75.0', 'name': 'Newtown', 'addresstype': 'town',
+        'address': {'county': 'Bucks County', 'state': 'Pennsylvania', 'country': 'United States'}}
+other = dict(twin, lat='41.9', lon='-78.0', address=dict(twin['address'], county='Potter County'))
+r, _ = places(reply(200, [twin, other]))
+check([p['name'] for p in r.value] == ['Newtown, Bucks County, Pennsylvania, United States',
+                                       'Newtown, Potter County, Pennsylvania, United States']
+      and 'county' not in r.value[0], f'two of a name in one state: the county too (got {r.value})')
 r, _ = places(reply(200, [paris, texas]), limit=1)
 check(len(r.value) == 1, 'at most `limit` places')
 r, _ = places(reply(200, []))
@@ -379,6 +393,12 @@ from services.provider_result import found, config_error, not_found  # noqa: E40
 g.record(not_found())
 g.record(retryable('503'))
 check(not g.blocked(), 'an answer in between resets the count')
+with FakeHTTP() as http:
+    g = ProviderGuard('test')
+    g.record(retryable('429', status=429, retry_after=20), wait=False)
+    check(http.sleeps == [], 'wait=False: no pause for a short Retry-After')
+    g.record(retryable('429', status=429, retry_after=20))
+    check(http.sleeps == [20], 'by default the next lookup waits for it')
 g = ProviderGuard('test')
 g.record(retryable('429', status=429, retry_after=MAX_INLINE_WAIT + 600))
 check(g.blocked(), 'a long Retry-After blocks at once')
