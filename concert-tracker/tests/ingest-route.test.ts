@@ -9,6 +9,7 @@
 import './require-test-db';
 import { join } from 'path';
 import { prisma } from '@/lib/prisma';
+import { ingestHealth } from '@/lib/ingestHealth';
 
 const TOKEN = 'test-ingest-route-token';
 process.env.INGEST_TOKEN = TOKEN;
@@ -121,6 +122,10 @@ async function main() {
     'its concert is in the database, with the artist and the city');
   const after = await status();
   check(after.body.inFlight === 0 && after.body.counts.DONE - queued.body.counts.DONE === queued.body.inFlight, 'the status shows the queue empty and the batches done');
+  const shown = await ingestHealth();
+  check(shown.last?.name === 'Germany, page 1' && shown.last.status === 'DONE' && shown.last.concerts === 1 && shown.last.added === 1,
+    `the admin page says what was written last (${JSON.stringify(shown.last)})`);
+  check(shown.countries.some((c) => c.code === 'de' && !c.late && c.pages === 1 && c.concerts === 1), 'and that Germany was just delivered');
   const late = await post({ batchId: PAGE, concerts: [concert(URL_A)] });
   check(late.status === 202 && late.body.status === 'DONE' && (await batch(PAGE))?.status === 'DONE', 'sent once more: reported done, not processed again');
 }

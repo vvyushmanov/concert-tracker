@@ -1,0 +1,136 @@
+import { auth } from '@/auth';
+import { redirect } from 'next/navigation';
+import { formatDistance } from 'date-fns';
+import { ingestHealth, KEPT_DAYS } from '@/lib/ingestHealth';
+import RetryFailed from './RetryFailed';
+
+const STATUS = {
+  PENDING: 'Waiting',
+  PROCESSING: 'In progress',
+  DONE: 'Written',
+  PARTIAL: 'Partly written',
+  ERROR: 'Failed',
+} as const;
+const card = 'bg-white rounded-lg shadow-md p-6 mb-6 text-gray-900';
+const heading = 'text-2xl font-semibold mb-4';
+
+/** "3 hours ago", the exact time on hover. Drawn on the server only: a browser's own clock would disagree. */
+function Ago({ unix, now }: { unix: number; now: number }) {
+  const iso = new Date(unix * 1000).toISOString();
+  return (
+    <time dateTime={iso} title={`${iso.slice(0, 16).replace('T', ' ')} UTC`}>
+      {formatDistance(unix * 1000, now * 1000, { addSuffix: true })}
+    </time>
+  );
+}
+
+export default async function AdminIngestPage() {
+  const session = await auth();
+
+  if (!session) {
+    redirect('/login?callbackUrl=/admin/ingest');
+  }
+  if (session.user.role !== 'ADMIN') {
+    redirect('/');
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const { workerOn, counts, last, failures, countries } = await ingestHealth(now);
+  const failed = counts.PARTIAL + counts.ERROR;
+
+  return (
+    <div className="min-h-page bg-gray-50 dark:bg-gray-900">
+      <div className="page-column py-6 sm:py-8">
+        <div className="max-w-4xl">
+          <h1 className="mb-2 text-4xl font-bold">Deliveries</h1>
+          <p className="mb-6 text-gray-600 dark:text-gray-400">
+            Pages of concerts from the scraper agent, and the queue that writes them to the database
+          </p>
+
+          <section aria-labelledby="queue" className={card}>
+            <h2 id="queue" className={heading}>Queue</h2>
+            {!workerOn && (
+              <p className="mb-4 font-medium text-amber-800">
+                This server stores deliveries but doesn&apos;t write them (INGEST_WORKER_ENABLED)
+              </p>
+            )}
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+              {(Object.keys(STATUS) as (keyof typeof STATUS)[]).map((status) => (
+                <div key={status}>
+                  <dt className="text-sm text-gray-600">{STATUS[status]}</dt>
+                  <dd className="text-2xl font-semibold tabular-nums">{counts[status]}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-4 text-sm text-gray-600">
+              {last ? (
+                <>
+                  Last page: {last.name}, {STATUS[last.status].toLowerCase()} <Ago unix={last.finishedAt} now={now} />
+                  {' '}({last.concerts} concerts{last.added !== null && `, ${last.added} new`}).
+                </>
+              ) : (
+                'Nothing written yet.'
+              )}{' '}
+              Written pages are counted for {KEPT_DAYS} days.
+            </p>
+          </section>
+
+          <section aria-labelledby="failures" className={card}>
+            <h2 id="failures" className={heading}>Not written</h2>
+            {failed === 0 ? (
+              <p className="text-gray-600">Nothing waits for a retry.</p>
+            ) : (
+              <>
+                <ul className="mb-4 divide-y divide-gray-200">
+                  {failures.map((f) => (
+                    <li key={f.batchId} className="py-3 first:pt-0">
+                      <p className="font-medium">
+                        {f.name}{' '}
+                        <span className="text-sm font-normal text-gray-600">
+                          {STATUS[f.status].toLowerCase()}{f.finishedAt !== null && <> <Ago unix={f.finishedAt} now={now} /></>}
+                        </span>
+                      </p>
+                      <p className="mt-1 break-words text-sm text-red-700">{f.error}</p>
+                    </li>
+                  ))}
+                </ul>
+                {failed > failures.length && <p className="mb-4 text-sm text-gray-600">And {failed - failures.length} more.</p>}
+              </>
+            )}
+            <RetryFailed count={failed} />
+          </section>
+
+          <section aria-labelledby="countries" className={card}>
+            <h2 id="countries" className={heading}>Last crawl of each country</h2>
+            {countries.length === 0 ? (
+              <p className="text-gray-600">No country is on anybody&apos;s list, and none was delivered.</p>
+            ) : (
+              <table className="w-full text-left text-sm">
+                <thead className="text-gray-600">
+                  <tr>
+                    <th scope="col" className="py-2 pr-4 font-medium">Country</th>
+                    <th scope="col" className="py-2 pr-4 font-medium">Last page</th>
+                    <th scope="col" className="py-2 pr-4 text-right font-medium">Pages</th>
+                    <th scope="col" className="py-2 text-right font-medium">Concerts</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200">
+                  {countries.map((c) => (
+                    <tr key={c.code}>
+                      <th scope="row" className="py-2 pr-4 font-medium">{c.name}</th>
+                      <td className={`py-2 pr-4 ${c.late ? 'font-medium text-amber-800' : ''}`}>
+                        {c.lastAt === null ? `none in ${KEPT_DAYS} days` : <><Ago unix={c.lastAt} now={now} />{c.late && ', late'}</>}
+                      </td>
+                      <td className="py-2 pr-4 text-right tabular-nums">{c.pages}</td>
+                      <td className="py-2 text-right tabular-nums">{c.concerts}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -34,7 +34,20 @@ const ADMIN: Record<string, Record<string, Url>> = {
       return '/admin/audit';
     },
   },
-  '/scanner': { scanner: () => '/scanner' },
+  '/admin/ingest': {
+    deliveries: async () => {
+      const createdAt = Math.floor(Date.now() / 1000) - 3600;
+      const page = { received: 25, listings: 25, payload: '', createdAt, finishedAt: createdAt + 60 };
+      await prisma.ingestBatch.createMany({
+        skipDuplicates: true,
+        data: [
+          { ...page, batchId: 'pages-spec-fr-p1', status: 'DONE' },
+          { ...page, batchId: 'pages-spec-fr-p2', status: 'ERROR', error: `ingest_json.py exited with code 1: ${'x'.repeat(200)}` },
+        ],
+      });
+      return '/admin/ingest';
+    },
+  },
 };
 const SIGNED_OUT: Record<string, Record<string, Url>> = { '/login': { login: () => '/login' } };
 
