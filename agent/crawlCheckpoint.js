@@ -45,8 +45,8 @@ const VERSION = 1;
 //    is near (or has already been missed), and it re-reads every page anyway.
 const MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
-// Resumes in a row that made no progress (no new page read, no country
-// finished; a page the backend is still to take counts as read). If a page crashes the agent every time (OOM on it, a renderer
+// Resumes in a row that made no progress: none read a page, or finished a
+// country, that the crawl hadn't before (`reached`). If a page crashes the agent every time (OOM on it, a renderer
 // crash that kills the process), resuming at that page would crash-loop the
 // pod forever. After this many, the checkpoint is dropped.
 const MAX_RESUMES_WITHOUT_PROGRESS = 3;
@@ -90,6 +90,7 @@ function create({ runId, countries, maxPages, now }) {
     totals: {},               // concerts scraped per country
     counters: { queued: 0, batches: 0 }, // concerts and pages
     resumesWithoutProgress: 0,
+    reached: { pages: {}, done: [] }, // the furthest this run ever read, delivered or not
   };
 }
 
@@ -109,7 +110,6 @@ function pageAccepted(cp, { cc, page, total, count, now }) {
     counters: { queued: cp.counters.queued + count, batches: cp.counters.batches + 1 },
     updatedAt: now,
     progressAt: now,
-    resumesWithoutProgress: 0,
   };
 }
 
@@ -129,27 +129,38 @@ function countryDone(cp, { cc, total, now }) {
     nextPage: (cp.pages && cp.pages[next]) || 1,
     updatedAt: now,
     progressAt: now,
-    resumesWithoutProgress: 0,
   };
+}
+
+/** `reached`, moved on to where `cp` is. The same object if `cp` is nowhere beyond it. */
+function further(reached, cp) {
+  const pages = Object.entries(cp.pages || {}).filter(([c, p]) => p > (reached.pages[c] || 1));
+  const done = cp.done.filter((c) => !reached.done.includes(c));
+  if (!pages.length && !done.length) return reached;
+  return { pages: { ...reached.pages, ...Object.fromEntries(pages) }, done: [...reached.done, ...done] };
 }
 
 /**
  * Follow a crawl whose pages may still be waiting in the outbox. `crawled` is how
  * far the crawl got; what `save` gets is how far every page before that point has
  * been acknowledged. A step (a page, a finished country) reaches the saved
- * checkpoint only after all the pages taken before it. Only the count of resumes
- * without progress is saved as the crawl has it: a crawl that reads on while the
- * backend is down is getting further.
+ * checkpoint only after all the pages taken before it.
+ *
+ * So a resumed crawl may do over what came after an undelivered page. That is no
+ * progress: the count of resumes without any starts over only when the crawl gets
+ * beyond `reached`. Both are saved as the crawl has them, because a crawl that reads
+ * on while the backend is down is getting further.
  * @param {object} start  the checkpoint to begin with
  * @param {(cp:object)=>void} save
  */
 function createTracker(start, save) {
   let crawled = start;
   let delivered = start;
+  let reached = further(start.reached || { pages: {}, done: [] }, start);
   const waiting = []; // steps between the two, oldest first: {step, page|null}
   const settle = () => {
     while (waiting.length && !waiting[0].page) delivered = waiting.shift().step(delivered);
-    save({ ...delivered, resumesWithoutProgress: crawled.resumesWithoutProgress });
+    save({ ...delivered, reached, resumesWithoutProgress: crawled.resumesWithoutProgress });
   };
   settle();
   return {
@@ -159,6 +170,9 @@ function createTracker(start, save) {
     /** step: (cp) => cp. page: the one it stands for, {batchId, …}; none = nothing to wait for. */
     take(step, page = null) {
       crawled = step(crawled);
+      const now = further(reached, crawled);
+      if (now !== reached) crawled = { ...crawled, resumesWithoutProgress: 0 };
+      reached = now;
       waiting.push({ step, page });
       settle();
     },
@@ -188,6 +202,8 @@ function invalidReason(cp) {
   const c = cp.counters;
   if (!c || !isNonNegInt(c.queued) || !isNonNegInt(c.batches)) return 'bad counters';
   if (!isNonNegInt(cp.resumesWithoutProgress)) return 'bad resume count';
+  const r = cp.reached; // absent before #66
+  if (r !== undefined && !(r && r.pages && typeof r.pages === 'object' && Object.values(r.pages).every(isPosInt) && isStrArr(r.done))) return 'bad reached';
   return null;
 }
 

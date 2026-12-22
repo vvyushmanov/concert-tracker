@@ -175,8 +175,11 @@ fails, the page waits and the crawl goes on.
 - **A page the backend refuses for its content** (400, 413) stays queued and is tried again at the
   next run, but doesn't hold up the others. Any other answer (401, 5xx, a login page) is about the
   backend, and everything waits.
-- **A page the disk can't read** just now is treated the same way: it stays, and is tried again at the
-  next run. Only a file that is gone or damaged is given up. Its crawl doesn't count as complete then.
+- **A page the disk can't read** just now is treated the same way. Only a file that is gone or damaged
+  is given up, or one of an earlier process that can't be read at the next run either. Its crawl
+  doesn't count as complete then.
+- **Such a page has an end:** once a newer crawl has delivered a page of the same country, it is
+  dropped. That crawl reads the country anew, and the old page would only overwrite its facts.
 - No limit on age or size: a whole crawl is a few MB.
 
 The dashboard shows how many pages wait and since when. Metrics: `agent_outbox_pages`,
@@ -300,7 +303,8 @@ A page with concerts on it is used whatever the transport said.
    retry time if it comes first. A restart in the meantime continues at once. Each retry is a
    resume and counts toward the same 3-resumes-without-progress limit, so after the third failed
    retry the checkpoint is dropped and the next scheduled crawl starts from p1. A retry that reads
-   at least a page further starts the backoff over, even if that page then waits in the outbox.
+   at least a page further than the crawl ever got starts the backoff over, even if that page then
+   waits in the outbox. Pages it does over (they come after an undelivered one) don't count.
 4. A fresh crawl (Run now, the schedule) cancels a pending retry: it starts over anyway.
 
 ## The proof (M2 acceptance)

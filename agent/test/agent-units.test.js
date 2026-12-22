@@ -392,7 +392,9 @@ function check(cond, msg) {
       loop = p.resume.checkpoint; n += 1;
     }
     check(n === ckp.MAX_RESUMES_WITHOUT_PROGRESS, `resumed ${n}× without progress, then dropped`);
-    const progressed = ckp.pageAccepted(loop, { cc: 'fr', page: 3, total: 60, count: 20, now: T + 6000 });
+    // What a run saves after it read that page.
+    const readOn = (cp, e) => { let saved; ckp.createTracker(cp, (c) => { saved = c; }).take((c) => ckp.pageAccepted(c, e)); return saved; };
+    const progressed = readOn(loop, { cc: 'fr', page: 3, total: 60, count: 20, now: T + 6000 });
     check(progressed.resumesWithoutProgress === 0 && ckp.planResume(progressed, same, T + 7000).resume !== null, 'an accepted page resets the crash-loop count');
 
     console.log('— crawlCheckpoint: retry after a page that never loaded —');
@@ -413,7 +415,7 @@ function check(cond, msg) {
         cp = p.resume.checkpoint; // the retry got no further and failed again
       }
       check(delays.join() === '10,20,40' && ckp.retryDelayMs(cp) === null, 'fail/retry cycle: 3 retries (70 min), then dropped');
-      const moved = ckp.pageAccepted(cp, { cc: 'fr', page: 3, total: 60, count: 20, now: T });
+      const moved = readOn(cp, { cc: 'fr', page: 3, total: 60, count: 20, now: T });
       check(ckp.retryDelayMs(moved) === 10 * m, 'a retry that got a page further starts the backoff over');
     }
 
@@ -461,6 +463,15 @@ function check(cond, msg) {
       t.acknowledged('f2');
       check(at() === 'fr1', 'a later page acknowledged first moves nothing');
       check(t.undelivered.map((p) => p.batchId).join() === 'f1,g1', 'the pages not acknowledged are known');
+      const reached = saved[saved.length - 1].reached;
+      check(JSON.stringify(reached) === '{"pages":{"fr":3,"ge":2},"done":["fr"]}', 'how far the crawl read is saved all the same');
+      const again = [];
+      const t2 = ckp.createTracker({ ...saved[saved.length - 1], resumesWithoutProgress: 2 }, (cp) => again.push(cp.resumesWithoutProgress));
+      t2.take(page('fr', 1)); t2.take(page('fr', 2)); t2.take((cp) => ckp.countryDone(cp, { cc: 'fr', total: 40, now: T })); t2.take(page('ge', 1));
+      const before = again[again.length - 1];
+      t2.take(page('ge', 2));
+      check(before === 2 && again[again.length - 1] === 0, 'pages done over are no progress, the first new one is');
+      check(ckp.invalidReason({ ...c0, reached: { pages: { fr: 'x' }, done: [] } }) === 'bad reached' && ckp.invalidReason({ ...c0, reached: null }) === 'bad reached', 'a malformed one is not trusted');
       t.acknowledged('f1');
       check(at() === 'ge1' && saved[saved.length - 1].done.join() === 'fr', 'the gap closed: past both pages and the finished country');
       t.acknowledged('g1');

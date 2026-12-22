@@ -109,12 +109,12 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
     const { runId, maxPages } = start;
     const countries = resume ? resume.countries : start.countries;
     tracker = checkpoint.createTracker(start, saveCheckpoint);
+    outbox.retrySetAside();
     // Pages of this crawl that were still undelivered when it was interrupted: no need
-    // to read them again, but the checkpoint waits for them as before. They were read
-    // before this resume, so they are no progress of it.
+    // to read them again, but the checkpoint waits for them as before.
     for (const e of outbox.pages()) {
       if (e.runId === runId && countries.includes(e.cc) && e.page === checkpoint.nextPageOf(tracker.crawled, e.cc)) {
-        tracker.take((cp) => ({ ...pageStep(e)(cp), resumesWithoutProgress: cp.resumesWithoutProgress }), e);
+        tracker.take(pageStep(e), e);
       }
     }
     log(resume
@@ -123,7 +123,6 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
 
     if (outbox.size) {
       log(`${outbox.size} page(s) of earlier crawls wait in the outbox: sending them first`);
-      outbox.retrySetAside();
       await deliver();
     }
 

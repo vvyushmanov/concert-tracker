@@ -13,9 +13,11 @@
  *
  * The one exception is a page that is set aside: one the backend refuses for what is
  * in it (400, 413), or one the disk can't read just now. It stays queued and is tried
- * again at the next run, but doesn't hold up the rest.
+ * again at the next run, but doesn't hold up the rest. Once a page of a newer crawl of
+ * the same country is delivered, it is dropped: that crawl reads the country anew, and
+ * the old page would only overwrite its facts.
  *
- * A page is only given up when its file is gone or damaged.
+ * Otherwise a page is given up only when its file is gone or damaged.
  */
 const fs = require('fs');
 const path = require('path');
@@ -40,6 +42,7 @@ function createOutbox(userData, { log = () => {} } = {}) {
   // Oldest first. Everything about a page except its concerts, which stay on disk.
   const entries = [];
   let lastSeq = 0;
+  let unread = []; // files the disk couldn't read at the start
   let flushing = null;
 
   function readPage(e) {
@@ -47,31 +50,41 @@ function createOutbox(userData, { log = () => {} } = {}) {
     return JSON.parse(fs.readFileSync(fileOf(e), 'utf8')).concerts;
   }
 
+  // A file that can't be deleted is only sent again after a restart: a no-op for the backend.
+  function remove(file) {
+    try { fs.rmSync(file, { force: true }); } catch (err) { log(`outbox: couldn't delete ${path.basename(file)} (${err.message})`); }
+  }
+
   function drop(e) {
     const i = entries.findIndex((x) => x.seq === e.seq);
     if (i >= 0) entries.splice(i, 1);
-    // A file that can't be deleted is only sent again after a restart: a no-op for the backend.
-    try { fs.rmSync(fileOf(e), { force: true }); } catch (err) { log(`outbox: couldn't delete ${e.batchId} (${err.message})`); }
+    remove(fileOf(e));
+  }
+
+  /** Queue the page in a file of an earlier process. One that can't be read gets a second chance. */
+  function loadFile(name, isLastTry) {
+    const seq = Number(name.slice(0, 10));
+    lastSeq = Math.max(lastSeq, seq); // also of a file that can't be read: it must not be overwritten
+    const file = path.join(dir, name);
+    try {
+      const { concerts, ...page } = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!page.batchId || !Array.isArray(concerts)) throw new Error('not a page');
+      entries.push({ ...page, seq });
+    } catch (err) {
+      if (isReadError(err) && !isLastTry) {
+        unread.push(name);
+        log(`outbox: couldn't read ${name} (${err.message}), it is tried again at the next run`);
+        return;
+      }
+      // The checkpoint never moved past it, so an interrupted crawl reads the page again.
+      log(`outbox: dropped unreadable ${name} (${err.message})`);
+      remove(file);
+    }
   }
 
   function load() {
     fs.mkdirSync(dir, { recursive: true });
-    for (const name of fs.readdirSync(dir).sort()) {
-      const m = /^(\d{10})\.json$/.exec(name);
-      if (!m) continue;
-      const e = { seq: Number(m[1]) };
-      lastSeq = Math.max(lastSeq, e.seq); // of every file, so that none is overwritten
-      try {
-        const { concerts, ...page } = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
-        if (!page.batchId || !Array.isArray(concerts)) throw new Error('not a page');
-        entries.push({ ...page, ...e });
-      } catch (err) {
-        if (isReadError(err)) { log(`outbox: couldn't read ${name} (${err.message}), it is tried again at the next start`); continue; }
-        // The checkpoint never moved past it, so an interrupted crawl reads the page again.
-        log(`outbox: dropped unreadable ${name} (${err.message})`);
-        fs.rmSync(path.join(dir, name), { force: true });
-      }
-    }
+    for (const name of fs.readdirSync(dir).sort()) if (/^\d{10}\.json$/.test(name)) loadFile(name, false);
   }
   try { load(); } catch (e) { log(`outbox: can't read ${dir}: ${e.message}`); }
 
@@ -115,6 +128,10 @@ function createOutbox(userData, { log = () => {} } = {}) {
           continue;
         }
         drop(e);
+        for (const old of entries.filter((x) => x.setAside && x.cc === e.cc && x.runId !== e.runId && x.seq < e.seq)) {
+          log(`outbox: dropped ${old.batchId}: a newer crawl reads ${e.cc} anew`);
+          drop(old);
+        }
         onDelivered(e, reply);
       }
     } finally {
@@ -135,8 +152,18 @@ function createOutbox(userData, { log = () => {} } = {}) {
       if (!flushing) flushing = drain(send, onDelivered);
       return flushing;
     },
-    /** Give the pages set aside another chance (a new run: the backend may have been updated). */
-    retrySetAside() { for (const e of entries) e.setAside = false; },
+    /**
+     * A new run: give the pages set aside another chance (the backend may have been
+     * updated). A file that still can't be read is given up, so that it can't turn up
+     * after newer crawls.
+     */
+    retrySetAside() {
+      const names = unread;
+      unread = [];
+      for (const name of names) loadFile(name, true);
+      entries.sort((a, b) => a.seq - b.seq);
+      for (const e of entries) e.setAside = false;
+    },
     has(batchId) { return entries.some((e) => e.batchId === batchId); },
     /** The queued pages, oldest first, without their concerts. */
     pages() { return [...entries]; },

@@ -202,21 +202,46 @@ async function crawls() {
   }
 
   {
+    // A crawl that gets no further: what comes after an undelivered page is done over at
+    // every retry, and that must not pass for progress.
+    const retries = async (site, countries, answer, maxPages = 10) => {
+      fresh();
+      let a = agent(dir, { answer });
+      const delays = [];
+      let r = await a.crawl(site, countries, { maxPages });
+      while (r.retry && r.retry.delayMs !== null && delays.length < 9) {
+        delays.push(r.retry.delayMs / MIN);
+        if (delays.length === 2) a = agent(dir, { answer, at: a.time }); // a restart in between
+        const resume = a.runner.findResumable({ countries, maxPages });
+        if (!resume) { delays.push('dropped'); break; }
+        r = await a.crawl(site, countries, { resume });
+      }
+      return [delays, r.retry && r.retry.delayMs, a.waiting()];
+    };
+    const down = () => { throw new Error('ECONNREFUSED'); };
+    const threeThenGivenUp = (waiting) => [[10, 20, 40], null, waiting];
+    same(await retries({ ...FR3, '/next_fr_p3.html': 'http503' }, ['fr'], down),
+      threeThenGivenUp(['fr-p1', 'fr-p2']), 'the same with pages waiting in the outbox');
+    same(await retries({ ...FR3, '/next_ge_p1.html': 'http503' }, ['fr', 'ge'], down, 3),
+      threeThenGivenUp(['fr-p1', 'fr-p2', 'fr-p3']), '…with a whole country waiting');
+    same(await retries({ ...FR3, '/next_ge_p1.html': 'http503' }, ['fr', 'ge'], (p) => { if (p === 'fr-p2') throw httpError(400); }),
+      threeThenGivenUp(['fr-p2']), '…with a refused page, after which everything is read again');
+  }
+  {
     fresh();
-    const down = (p) => { if (p !== 'fr-p1') throw new Error('ECONNREFUSED'); };
-    let a = agent(dir, { answer: down });
-    const site = { ...FR3, '/next_fr_p3.html': 'http503' };
-    const cfg = { countries: ['fr'], maxPages: 10 };
-    const delays = [];
-    let r = await a.crawl(site, ['fr']);
-    while (r.retry && r.retry.delayMs !== null && delays.length < 9) {
-      delays.push(r.retry.delayMs / MIN);
-      if (delays.length === 2) a = agent(dir, { answer: down, at: a.time }); // a restart in between
-      const resume = a.runner.findResumable(cfg);
-      if (!resume) { delays.push('dropped'); break; }
-      r = await a.crawl(site, ['fr'], { resume });
+    let starts = 0;
+    for (; starts < 9; starts++) {
+      const a = agent(dir, { answer: () => { throw new Error('ECONNREFUSED'); } });
+      const resume = starts ? a.runner.findResumable({ countries: ['fr', 'ge'], maxPages: 3 }) : null;
+      if (starts && !resume) break;
+      const crash = new Promise((r) => { a.crashed = r; });
+      const win = fakeWin({ ...FR3 });
+      const load = win.loadURL;
+      win.loadURL = (u) => { if (u.endsWith('/next_ge_p1.html')) { a.crashed(); return new Promise(() => {}); } return load(u); };
+      a.runner.run(win, { countries: ['fr', 'ge'], maxPages: 3 }, { resume, loadRetryDelaysMs: [1] });
+      await crash; // the process is gone: nothing after this point runs
     }
-    same([delays, r.retry && r.retry.delayMs, a.waiting()], [[10, 20, 40], null, ['fr-p2']], 'the same with a page waiting in the outbox (the network is down): it is no progress');
+    same(starts, 4, 'a page that crashes the agent every time, behind undelivered ones: three resumes, then given up');
   }
   {
     fresh();
@@ -284,10 +309,10 @@ async function crawls() {
     await Promise.all([again.flush(send, () => {}), again.flush(send, () => {})]);
     same([sent, again.size], [[1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], 0], 'two flushes at once send each page once, a new one too');
 
-    // A directory in the file's place: reading it fails (EISDIR), as on a disk that has trouble.
+    // A link to itself in the file's place: reading it fails (ELOOP), as on a disk that has trouble.
     const file = (n) => path.join(dir, 'outbox', `${String(n).padStart(10, '0')}.json`);
-    const trouble = (n) => { fs.renameSync(file(n), `${file(n)}.ok`); fs.mkdirSync(file(n)); };
-    const over = (n) => { fs.rmdirSync(file(n)); fs.renameSync(`${file(n)}.ok`, file(n)); };
+    const trouble = (n) => { fs.renameSync(file(n), `${file(n)}.ok`); fs.symlinkSync(file(n), file(n)); };
+    const over = (n) => { fs.unlinkSync(file(n)); fs.renameSync(`${file(n)}.ok`, file(n)); };
     const names = () => fs.readdirSync(path.join(dir, 'outbox')).filter((f) => f.endsWith('.json')).length;
     const pagesSent = async (b) => { const got = []; await b.flush(async (e) => { got.push(e.page); }, () => {}); return got; };
     const bad = createOutbox(dir);
@@ -304,7 +329,19 @@ async function crawls() {
     started.put(page(6));
     over(5);
     same([started.pages().map((e) => e.page), names()], [[4, 6], 3], 'the same at a start: the file is left alone, and a new page gets another one');
-    same(createOutbox(dir).pages().map((e) => e.page), [4, 5, 6], '…so the next start has it');
+    started.retrySetAside();
+    same(started.pages().map((e) => e.page), [4, 5, 6], '…and the next run has it, in its place');
+    trouble(5);
+    const third = createOutbox(dir);
+    third.retrySetAside();
+    same([third.pages().map((e) => e.page), names()], [[4, 6], 2], 'if it still fails then, it is given up: it must not turn up after newer crawls');
+
+    fs.rmSync(path.join(dir, 'outbox'), { recursive: true });
+    const of = (runId, cc, n) => ({ ...page(n), batchId: `${runId}-${cc}-p${n}`, runId, cc });
+    const mixed = createOutbox(dir);
+    for (const p of [of('old', 'fr', 1), of('old', 'ge', 1), of('new', 'fr', 1), of('new', 'fr', 2), of('new', 'fr', 3)]) mixed.put(p);
+    await mixed.flush(async (e) => { if (['old-fr-p1', 'old-ge-p1', 'new-fr-p2'].includes(e.batchId)) throw httpError(400); }, () => {});
+    same(mixed.pages().map((e) => e.batchId), ['old-ge-p1', 'new-fr-p2'], 'a refused page is dropped once a newer crawl of its country is delivered, not by its own crawl or by another country');
 
     fs.rmSync(path.join(dir, 'outbox'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'outbox'), 'in the way');
