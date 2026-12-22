@@ -4,6 +4,7 @@
  *   npx tsx tests/concert-status.test.ts
  */
 import { isConcertStatus, isSaved, nextStatus, peopleByStatus, strongestStatus } from '@/lib/concertStatus';
+import { saveConcertStatus } from '@/lib/saveStatus';
 
 let passed = 0;
 let failed = 0;
@@ -46,5 +47,22 @@ eq(
 );
 eq(peopleByStatus([{ name: 'You', status: 'NONE' }]), [], 'no marks: no groups');
 
-console.log(`\n${passed} passed, ${failed} failed`);
-if (failed > 0) process.exit(1);
+async function main() {
+  console.log('\nsaveConcertStatus: only a mark the server took counts as saved');
+  const realFetch = globalThis.fetch;
+  const answer = async (httpStatus: number, body: unknown) => {
+    globalThis.fetch = (async () => new Response(JSON.stringify(body), { status: httpStatus })) as typeof fetch;
+    return saveConcertStatus(1, 'GOING').then(
+      (c) => c.status as string,
+      () => 'threw'
+    );
+  };
+  eq(await answer(200, { status: 'GOING' }), 'GOING', 'taken');
+  eq(await answer(500, {}), 'threw', 'HTTP error');
+  eq(await answer(200, { interested: false }), 'threw', 'the previous image answers 200 without the mark');
+  globalThis.fetch = realFetch;
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  if (failed > 0) process.exit(1);
+}
+main();

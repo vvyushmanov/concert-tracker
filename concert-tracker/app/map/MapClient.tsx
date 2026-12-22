@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { DAY_SECONDS, viewerToday } from '@/lib/concertDates';
-import { useSession } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import { MapFilters, MapConcert, MapFriend, TIMELINE_PRESETS } from '@/app/types/map';
 import { getUserColor } from '@/app/lib/mapColors';
@@ -74,8 +73,7 @@ const dateStringToUnix = (dateString: string, endOfDay: boolean = false): number
   }
 };
 
-export default function MapClient() {
-  const { data: session } = useSession();
+export default function MapClient({ userId }: { userId: number }) {
   const [concerts, setConcerts] = useState<MapConcert[]>([]);
   const [friends, setFriends] = useState<MapFriend[]>([]);
   const [loading, setLoading] = useState(true);
@@ -350,8 +348,8 @@ export default function MapClient() {
                     className="w-4 h-4 rounded-full border-2 border-white shadow-sm"
                     style={{ 
                       backgroundColor: getUserColor(
-                        session ? parseInt(session.user.id) : 0, 
-                        session ? parseInt(session.user.id) : 0, 
+                        userId, 
+                        userId, 
                         filters.friendIds
                       )
                     }}
@@ -404,7 +402,7 @@ export default function MapClient() {
                         style={{ 
                           backgroundColor: getUserColor(
                             friend.id, 
-                            session ? parseInt(session.user.id) : 0, 
+                            userId, 
                             filters.friendIds
                           )
                         }}
@@ -533,7 +531,7 @@ export default function MapClient() {
                 <ConcertMap
                   key="concert-map-singleton"
                   concerts={filteredConcerts}
-                  currentUserId={session ? parseInt(session.user.id) : 0}
+                  currentUserId={userId}
                   selectedFriendIds={filters.friendIds}
                   onMarkerClick={handleMarkerClick}
                   onViewportChange={handleViewportChange}
@@ -556,7 +554,7 @@ export default function MapClient() {
               {/* Concert Sidebar */}
               <ConcertSidebar
                 concerts={filteredConcerts}
-                currentUserId={session ? parseInt(session.user.id) : 0}
+                currentUserId={userId}
                 selectedFriendIds={filters.friendIds}
                 selectedConcertIds={selectedConcertIds}
                 visibleConcertIds={visibleConcertIds}

@@ -246,6 +246,8 @@ export default function ConcertDrawer({
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const updated = await response.json();
+      // As in lib/saveStatus.ts: the image before #35 ignores the field.
+      if (body.status !== undefined && updated.status !== body.status) throw new Error('the server did not take the status');
       onUpdated?.({ id: updated.id, status: updated.status, notes: updated.notes, isPrivate: updated.isPrivate, readAt });
       if (activeIdRef.current !== id) return false;
       setConcert(updated);

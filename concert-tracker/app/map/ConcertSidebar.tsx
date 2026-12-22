@@ -6,6 +6,7 @@ import { concertDay } from '@/lib/concertDates';
 import { getUserColor, isConcertShared, SHARED_CONCERT_EMOJI } from '@/app/lib/mapColors';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import type { ConcertStatus } from '@/lib/concertStatus';
+import { saveConcertStatus } from '@/lib/saveStatus';
 
 interface ConcertSidebarProps {
   concerts: MapConcert[];
@@ -40,18 +41,9 @@ export default function ConcertSidebar({
     setSaveFailedFor(null);
     setSaving((ids) => [...ids, concertId]);
     try {
-      const response = await fetch(`/api/concerts/${concertId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      });
-
-      if (response.ok) {
-        // Refresh concerts data without full page reload
-        onConcertsUpdate();
-      } else {
-        setSaveFailedFor(concertId);
-      }
+      await saveConcertStatus(concertId, status);
+      // Refresh concerts data without full page reload
+      onConcertsUpdate();
     } catch (error) {
       console.error('Failed to save the status:', error);
       setSaveFailedFor(concertId);

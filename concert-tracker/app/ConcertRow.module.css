@@ -18,7 +18,7 @@
 .row {
   position: relative;
   display: grid;
-  grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr) 5rem;
+  grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr) 5.25rem;
   grid-template-areas:
     'date thumb who status'
     'date thumb where status';
@@ -30,7 +30,7 @@
 /* Very narrow (a small window with the concert panel open): no thumbnail. */
 @container (max-width: 319px) {
   .row {
-    grid-template-columns: 2.75rem minmax(0, 1fr) 5rem;
+    grid-template-columns: 2.75rem minmax(0, 1fr) 5.25rem;
     grid-template-areas:
       'date who status'
       'date where status';

@@ -11,6 +11,7 @@ import { countryOptions, matchesFilters } from '@/lib/concertFilters';
 import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
+import { saveConcertStatus } from '@/lib/saveStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
 
 type Concert = {
@@ -220,12 +221,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         try {
           while (s.wanted !== s.confirmed) {
             const value = s.wanted;
-            const response = await fetch(`/api/concerts/${id}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status: value }),
-            });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            await saveConcertStatus(id, value);
             s.confirmed = value;
           }
         } catch (err) {
