@@ -4,7 +4,10 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
+import NotificationsTab from './NotificationsTab';
 import HomeCitySection from './HomeCitySection';
+import { useFilterQuery } from '@/app/useFilterQuery';
+import { filterPageHref } from '@/lib/concertFilters';
 
 interface Setting {
   key: string;
@@ -12,22 +15,25 @@ interface Setting {
   valueType: string;
 }
 
-type Tab = 'user' | 'countries' | 'privacy';
+type Tab = 'user' | 'countries' | 'notifications' | 'privacy';
 const TABS: { id: Tab; label: string; about: string }[] = [
   { id: 'user', label: 'My Settings', about: 'Configure your personal settings' },
   { id: 'countries', label: 'Countries', about: 'Choose which countries’ concerts you want to see' },
+  { id: 'notifications', label: 'Notifications', about: 'Choose which new concerts you are told about' },
   { id: 'privacy', label: 'Privacy', about: 'Control who can see your concerts on the map' },
 ];
 
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
-export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; userId: string }) {
+/** `tab`: the one a link asks for (`/settings?tab=notifications`). */
+export default function SettingsClient({ isAdmin, tab }: { isAdmin: boolean; tab?: string }) {
   const router = useRouter();
+  const filterQuery = useFilterQuery();
   const [settings, setSettings] = useState<Setting[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<StatusMessage>(null);
-  const [activeTab, setActiveTab] = useState<Tab>('user');
+  const [activeTab, setActiveTab] = useState<Tab>(TABS.find((t) => t.id === tab)?.id ?? 'user');
 
   useEffect(() => {
     fetchSettings();
@@ -156,13 +162,13 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
 
       {/* Tab Navigation */}
       <div className="mb-6 border-b border-gray-200 dark:border-gray-700">
-        <nav aria-label="Settings" className="-mb-px flex gap-6 sm:gap-8">
+        <nav aria-label="Settings" className="-mb-px flex justify-between gap-2 overflow-x-auto sm:justify-start sm:gap-8">
           {TABS.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               aria-current={activeTab === tab.id ? 'true' : undefined}
-              className={`py-4 px-1 border-b-2 font-medium text-sm ${
+              className={`py-4 px-1 border-b-2 font-medium text-sm whitespace-nowrap ${
                 activeTab === tab.id
                   ? 'border-blue-500 text-blue-600 dark:text-blue-400'
                   : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 hover:border-gray-300'
@@ -179,6 +185,8 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
         <CountriesTab isAdmin={isAdmin} />
       ) : activeTab === 'privacy' ? (
         <PrivacyTab />
+      ) : activeTab === 'notifications' ? (
+        <NotificationsTab onHomeCity={() => setActiveTab('user')} />
       ) : (
         <>
           <HomeCitySection />
@@ -218,7 +226,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
 
           <div className="mt-6 flex justify-end space-x-4">
             <button
-              onClick={() => router.push('/')}
+              onClick={() => router.push(filterPageHref('/', filterQuery))}
               className="px-6 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
             >
               Cancel

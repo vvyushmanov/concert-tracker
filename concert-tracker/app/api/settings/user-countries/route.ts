@@ -1,6 +1,6 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
-import { spawn } from 'child_process';
+import { addCountry, addedMessage, UnknownCountryError } from '@/lib/addCountry';
 
 /**
  * GET /api/settings/user-countries
@@ -45,7 +45,7 @@ export async function GET() {
 
 /**
  * POST /api/settings/user-countries
- * Add a new country (any user can add)
+ * Put a country on the user's list, creating it if it is new (any user can)
  */
 export async function POST(request: Request) {
   const session = await auth();
@@ -60,19 +60,12 @@ export async function POST(request: Request) {
       return Response.json({ error: 'Country name or code is required' }, { status: 400 });
     }
     
-    // Adds the country if it is new and puts it on this user's list, in one transaction
-    const result = await addCountryViaPython(input.trim(), userId);
-
-    if (result.success && result.country) {
-      return Response.json({
-        success: true,
-        country: { ...result.country, userActive: true },
-        message: result.message
-      });
-    } else {
-      return Response.json({ error: result.error }, { status: 400 });
-    }
+    const added = await addCountry(input, userId);
+    return Response.json({ success: true, country: { ...added.country, userActive: true }, message: addedMessage(added) });
   } catch (error) {
+    if (error instanceof UnknownCountryError) {
+      return Response.json({ error: error.message }, { status: 400 });
+    }
     console.error('Error adding country:', error);
     return Response.json({ error: 'Failed to add country' }, { status: 500 });
   }
@@ -184,75 +177,4 @@ export async function DELETE(request: Request) {
     console.error('Error deleting country:', error);
     return Response.json({ error: 'Failed to delete country' }, { status: 500 });
   }
-}
-
-/**
- * Helper function to add country using Python add_country.py
- */
-async function addCountryViaPython(input: string, userId: number): Promise<{
-  success: boolean;
-  country?: any;
-  message?: string;
-  error?: string;
-}> {
-  return new Promise((resolve) => {
-    const process = spawn('python', [
-      '/app/scripts/add_country.py',
-      input,
-      // Globally off if this creates it. An existing country keeps its flag: a user
-      // adding it to their own list changes nothing for the others.
-      'false',
-      '--create-only',
-      '--user-id', String(userId)
-    ]);
-    
-    let output = '';
-    let errorOutput = '';
-    
-    process.stdout.on('data', (data) => {
-      output += data.toString();
-    });
-    
-    process.stderr.on('data', (data) => {
-      errorOutput += data.toString();
-    });
-    
-    process.on('close', (code) => {
-      console.log(`[add_country.py] Exit code: ${code}`);
-      console.log(`[add_country.py] stdout:`, output);
-      console.log(`[add_country.py] stderr:`, errorOutput);
-
-      if (code === 0) {
-        try {
-          const result = JSON.parse(output.trim());
-          resolve(result);
-        } catch (e) {
-          console.error('[add_country.py] JSON parse error:', e);
-          console.error('[add_country.py] Raw output:', output);
-          resolve({
-            success: false,
-            error: 'Failed to parse Python script output'
-          });
-        }
-      } else {
-        // A refused input (e.g. an unknown country) exits 1 with {success:false, error} on stdout.
-        let scriptError: string | undefined;
-        try {
-          const parsed = JSON.parse(output.trim());
-          if (parsed && typeof parsed.error === 'string') scriptError = parsed.error;
-        } catch { /* not JSON: fall back to stderr */ }
-        resolve({
-          success: false,
-          error: scriptError || errorOutput || 'Python script failed'
-        });
-      }
-    });
-    
-    process.on('error', (error) => {
-      resolve({
-        success: false,
-        error: `Failed to spawn Python process: ${error.message}`
-      });
-    });
-  });
 }

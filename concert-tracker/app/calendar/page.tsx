@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
+import { getCountryNames } from '@/lib/storedCountryNames';
+import { nearHomeText } from '@/lib/distance';
 import CalendarView from './CalendarView';
 
 export const dynamic = 'force-dynamic';
@@ -29,31 +31,7 @@ export default async function CalendarPage() {
 
   // Personalized read: global concerts filtered by the user's followed artists
   // and active countries (see lib/concerts.ts). No re-scan needed on pref change.
-  const { concerts: concertsWithUserData } = await getRelevantConcerts(userId);
-
-  // Get unique artists from user's concerts
-  const uniqueArtistIds = new Set(concertsWithUserData.map((c: any) => c.artistId).filter(Boolean));
-  const uniqueArtists = Array.from(uniqueArtistIds).map(id => {
-    const concert = concertsWithUserData.find((c: any) => c.artistId === id);
-    return concert?.artist;
-  }).filter(Boolean);
-
-  // Get unique countries from user's concerts
-  const uniqueCountryNames = Array.from(
-    new Set(concertsWithUserData.map(c => c.countryObj?.name).filter(Boolean))
-  ) as string[];
-
-  // Get unique cities from user's concerts
-  const cities = Array.from(
-    new Map(
-      concertsWithUserData
-        .filter(c => c.cityMapping?.cityNormalized?.normalizedCity)
-        .map(c => [
-          `${c.cityMapping.cityNormalized.normalizedCity}-${c.countryObj?.name}`,
-          { city: c.cityMapping.cityNormalized.normalizedCity, country: c.countryObj?.name || 'Unknown' }
-        ])
-    ).values()
-  ) as { city: string; country: string }[];
+  const [{ concerts: concertsWithUserData, hasFavorites, home }, countryNames] = await Promise.all([getRelevantConcerts(userId), getCountryNames()]);
 
   return (
     <div className="bg-gray-50 dark:bg-gray-900 px-4 sm:px-8 py-4 lg:py-6 min-h-page lg:h-page lg:min-h-0">
@@ -81,9 +59,9 @@ export default async function CalendarPage() {
         ) : (
           <CalendarView
             initialConcerts={concertsWithUserData}
-            artists={uniqueArtists}
-            countries={uniqueCountryNames}
-            cities={cities}
+            nearHome={nearHomeText(home)}
+            hasFavorites={hasFavorites}
+            countryNames={countryNames}
             serverToday={serverToday()}
           />
         )}

@@ -28,7 +28,6 @@ export default function FriendsClient() {
   const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<FriendRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [addFriendUsername, setAddFriendUsername] = useState('');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [unfriendConfirm, setUnfriendConfirm] = useState<number | null>(null);
 
@@ -66,22 +65,25 @@ export default function FriendsClient() {
     setTimeout(() => setMessage(null), 3000);
   };
 
-  const handleAddFriend = async (e: React.FormEvent) => {
+  const handleAddFriend = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!addFriendUsername.trim()) return;
+    const form = e.currentTarget;
+    // From the field, not from state: it may have been filled before React ran the page (#147)
+    const username = String(new FormData(form).get('username'));
+    if (!username.trim()) return;
 
     try {
       const res = await fetch('/api/friends', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: addFriendUsername })
+        body: JSON.stringify({ username })
       });
 
       const data = await res.json();
 
       if (res.ok) {
         showMessage('success', data.autoAccepted ? 'Friend request auto-accepted!' : 'Friend request sent!');
-        setAddFriendUsername('');
+        form.reset();
         fetchData();
       } else {
         showMessage('error', data.error || 'Failed to send friend request');
@@ -203,8 +205,8 @@ export default function FriendsClient() {
           <form onSubmit={handleAddFriend} className="flex flex-wrap gap-3">
             <input
               type="text"
-              value={addFriendUsername}
-              onChange={(e) => setAddFriendUsername(e.target.value)}
+              name="username"
+              autoComplete="off"
               placeholder="Enter username"
               className="min-w-0 flex-1 basis-48 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />

@@ -31,10 +31,10 @@ COPY . .
 # Create public directory if it doesn't exist
 RUN mkdir -p public
 
-# Build Next.js application, and the seed to plain JS so the runner needs no tsx
+# Build Next.js application, and the migrate step and the seed to plain JS so the runner needs no tsx
 RUN npm run build \
-    && npx esbuild prisma/seed.ts --bundle --platform=node --external:@prisma/client \
-       --outfile=prisma/seed.js --log-level=warning
+    && npx esbuild prisma/migrate.ts prisma/seed.ts --bundle --platform=node --external:@prisma/client \
+       --outdir=prisma --log-level=warning
 
 # Stage 2: Prisma CLI for `migrate deploy` at container start (~30 MB, vs the
 # full builder node_modules). Its query engine duplicates the app's, so drop it.
@@ -135,4 +135,4 @@ ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
 # Migrate + seed (both idempotent), then hand PID 1 to the server
-CMD ["sh", "-c", "node /opt/prisma/node_modules/prisma/build/index.js migrate deploy && node prisma/seed.js && exec node server.js"]
+CMD ["sh", "-c", "node prisma/migrate.js && node prisma/seed.js && exec node server.js"]

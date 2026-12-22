@@ -1,12 +1,14 @@
 'use client';
 
 import { useState, useMemo, type RefObject } from 'react';
-import { ChevronRight, Flame, Music, Search, X } from 'lucide-react';
+import { ChevronRight, Flame, Heart, Music, Search, X } from 'lucide-react';
 import { MapConcert, NOT_ON_MAP_ID } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
+import { leadName } from '@/lib/concertRow';
 import { getUserColor, isConcertShared } from '@/app/lib/mapColors';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import Sheet from '@/app/components/Sheet';
+import { useSearchText } from '@/app/useConcertUrl';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { saveConcertStatus } from '@/lib/saveStatus';
 
@@ -19,6 +21,7 @@ interface ConcertSidebarProps {
   atMarker: boolean;
   currentUserId: number;
   selectedFriendIds: number[];
+  /** The search all filters share: it is applied to the concerts already. */
   searchQuery: string;
   onSearch: (query: string) => void;
   /** Below 1024 px the list is a bottom sheet over the map. */
@@ -45,6 +48,7 @@ export default function ConcertSidebar({
   onToggleMinimize,
   onConcertsUpdate,
 }: ConcertSidebarProps) {
+  const [typed, setTyped] = useSearchText(searchQuery, onSearch);
   const [saveFailedFor, setSaveFailedFor] = useState<number | null>(null);
   // One save at a time per concert: its buttons wait, so the last tap is what stays.
   const [saving, setSaving] = useState<number[]>([]);
@@ -65,23 +69,11 @@ export default function ConcertSidebar({
     }
   };
 
+  // In date order: a saved concert is marked, not pinned on top.
   const [listed, listedNotOnMap] = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    const found = (list: MapConcert[]) =>
-      list
-        .filter(
-          (concert) =>
-            !query ||
-            concert.eventName.toLowerCase().includes(query) ||
-            concert.venue.toLowerCase().includes(query) ||
-            concert.city.toLowerCase().includes(query) ||
-            concert.country.name.toLowerCase().includes(query) ||
-            concert.artists.some((a) => a.artist.name.toLowerCase().includes(query))
-        )
-        // In date order: a saved concert is marked, not pinned on top.
-        .sort((a, b) => a.dateStart - b.dateStart || a.id - b.id);
-    return [found(concerts), found(notOnMap)];
-  }, [concerts, notOnMap, searchQuery]);
+    const byDate = (list: MapConcert[]) => [...list].sort((a, b) => a.dateStart - b.dateStart || a.id - b.id);
+    return [byDate(concerts), byDate(notOnMap)];
+  }, [concerts, notOnMap]);
 
   // Format date
   const formatDate = (timestamp: number) => {
@@ -91,12 +83,6 @@ export default function ConcertSidebar({
       day: 'numeric', 
       year: 'numeric' 
     });
-  };
-
-  // Get primary artist name
-  const getPrimaryArtist = (concert: MapConcert) => {
-    const primary = concert.artists.find(a => a.isPrimary);
-    return primary?.artist.name || concert.artists[0]?.artist.name || 'Unknown Artist';
   };
 
   // Get user color for concert tile
@@ -122,7 +108,6 @@ export default function ConcertSidebar({
   const card = (concert: MapConcert) => {
     const isShared = isConcertShared(concert.userInteractions);
     const color = getConcertColor(concert);
-    const primaryArtist = getPrimaryArtist(concert);
     const ownStatus = concert.userInteractions.find(ui => ui.userId === currentUserId)?.status ?? 'NONE';
     const friendMarks = concert.userInteractions.filter(ui => ui.userId !== currentUserId);
 
@@ -158,6 +143,14 @@ export default function ConcertSidebar({
           {concert.eventName}
         </a>
 
+        {/* The event name says the headliner at best */}
+        {concert.artists.some((a) => a.artist.favorite) && (
+          <p className="mb-1 flex items-start gap-1 text-xs font-medium text-red-700 dark:text-red-400">
+            <Heart role="img" aria-label="Favorite:" className="mt-0.5 h-3 w-3 flex-none fill-current" />
+            {leadName(concert)}
+          </p>
+        )}
+
         {/* Location */}
         <div className="flex items-center text-xs text-gray-600 dark:text-gray-400 mb-1">
           <svg className="w-3 h-3 mr-1 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -190,7 +183,7 @@ export default function ConcertSidebar({
           status={ownStatus}
           disabled={saving.includes(concert.id)}
           onChange={(next) => setStatus(concert.id, next)}
-          concert={`${primaryArtist}, ${concert.city}, ${formatDate(concert.dateStart)}`}
+          concert={`${leadName(concert)}, ${concert.city}, ${formatDate(concert.dateStart)}`}
           className="flex gap-1.5 mt-2"
         />
         {saveFailedFor === concert.id && (
@@ -256,16 +249,16 @@ export default function ConcertSidebar({
             <input
               type="text"
               placeholder="Search concerts..."
-              value={searchQuery}
-              onChange={(e) => onSearch(e.target.value)}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
               aria-label="Search concerts"
               className="w-full px-9 py-2 text-base lg:text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-            {searchQuery && (
+            {typed && (
               <button
                 type="button"
-                onClick={() => onSearch('')}
+                onClick={() => setTyped('')}
                 aria-label="Clear the search"
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
               >

@@ -7,13 +7,13 @@ import { waitMessage } from '@/lib/signInLimit';
 
 export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
   const router = useRouter();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // From the fields, not from state: they may have been filled before React ran the page (#147)
+    const { username, password } = Object.fromEntries(new FormData(e.currentTarget));
     setError('');
     setLoading(true);
 
@@ -57,8 +57,6 @@ export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
             type="text"
             autoComplete="username"
             required
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
             className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-t-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm"
             placeholder="Username"
             disabled={loading}
@@ -74,8 +72,6 @@ export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
             type="password"
             autoComplete="current-password"
             required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
             className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-b-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm"
             placeholder="Password"
             disabled={loading}

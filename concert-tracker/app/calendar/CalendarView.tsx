@@ -1,13 +1,18 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useRef } from 'react';
 import { ArrowLeft, ArrowRight, ExternalLink, ListFilter, MapPin } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOfWeek, endOfWeek, addMonths, subMonths, isToday, isBefore, startOfDay } from 'date-fns';
 import { concertDay, concertDayKey, isUpcoming } from '@/lib/concertDates';
+import { clearedOnCalendar, countryOptions, forCalendar, matchesFilters, pageFilterCount, withoutHome } from '@/lib/concertFilters';
+import { followedArtistOptions } from '@/lib/concertList';
+import { leadName } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
+import { useConcertUrl } from '@/app/useConcertUrl';
 import { useSavedMarks } from '@/app/useSavedMarks';
 import { StatusBadge, StatusIcon } from '@/app/components/ConcertStatus';
+import SharedFilters from '@/app/components/FilterControls';
 import Sheet, { FilterSheetButtons, SheetButton } from '@/app/components/Sheet';
 import Link from 'next/link';
 
@@ -38,6 +43,8 @@ type Concert = {
     code: string;
   } | null;
   status: ConcertStatus;
+  /** Within the user's "closer to home" distance. */
+  near: boolean;
   artistId: number;
   artist: {
     id: number;
@@ -45,15 +52,19 @@ type Concert = {
   };
   artists?: {
     artistId: number;
-    artist: { id: number; name: string; followed?: boolean };
+    isPrimary: boolean;
+    artist: { id: number; name: string; followed?: boolean; favorite?: boolean };
   }[];
 };
 
 type CalendarViewProps = {
   initialConcerts: Concert[];
-  artists: { id: number; name: string }[];
-  countries: string[];
-  cities: { city: string; country: string }[];
+  /** What "closer to home" means, null without a home city. */
+  nearHome: string | null;
+  /** The user has marked an artist as a favorite (#15). */
+  hasFavorites: boolean;
+  /** By lower-case code. */
+  countryNames: Record<string, string>;
   /** Today as the server sees it; the browser switches to the viewer's own day. */
   serverToday: number;
 };
@@ -63,48 +74,27 @@ const dayDetails = (day: Date, concerts: Concert[]) =>
   concerts.length === 0
     ? format(day, 'MMMM')
     : `${format(day, 'MMMM')}: ${concerts.length} ${concerts.length === 1 ? 'concert' : 'concerts'}, ${concerts
-        .map((c) => (isSaved(c.status) ? `${c.artist.name} (${STATUS_LABEL[c.status].toLowerCase()})` : c.artist.name))
+        .map((c) => (isSaved(c.status) ? `${leadName(c)} (${STATUS_LABEL[c.status].toLowerCase()})` : leadName(c)))
         .join(', ')}`;
 
-export default function CalendarView({ initialConcerts, artists, countries, cities, serverToday }: CalendarViewProps) {
+export default function CalendarView({ initialConcerts, nearHome, hasFavorites, countryNames, serverToday }: CalendarViewProps) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
-  const [selectedArtist, setSelectedArtist] = useState<number | null>(null);
-  const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
-  const [selectedCity, setSelectedCity] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
-  const [showSavedOnly, setShowSavedOnly] = useState(false);
-  const [showPastEvents, setShowPastEvents] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
 
   const today = useViewerToday(serverToday);
   const concerts = useSavedMarks(initialConcerts);
 
-  // Filter cities based on selected country
-  const availableCities = selectedCountry
-    ? cities.filter(c => c.country === selectedCountry).map(c => c.city)
-    : cities.map(c => c.city);
-
-  // Remove duplicates and sort
-  const uniqueCities = Array.from(new Set(availableCities)).sort();
-
-  // Reset city selection if it's not in available cities when country changes
-  useEffect(() => {
-    if (selectedCity && !uniqueCities.includes(selectedCity)) {
-      setSelectedCity(null);
-    }
-  }, [selectedCountry, selectedCity, uniqueCities]);
-
-  // Filter concerts
-  const filteredConcerts = concerts.filter(concert => {
-    // Artist filter - check if artist performs at this concert (any role)
-    if (selectedArtist && concert.artists && !concert.artists.some((ac: any) => ac.artistId === selectedArtist)) return false;
-    // Country filter
-    if (selectedCountry && concert.countryObj?.name !== selectedCountry) return false;
-    if (selectedCity && concert.cityMapping?.cityNormalized?.normalizedCity !== selectedCity) return false;
-    if (showSavedOnly && !isSaved(concert.status)) return false;
-    return true;
-  });
+  // The filters are those of the list and the map (lib/concertFilters.ts).
+  const { filters: urlFilters, setFilters } = useConcertUrl();
+  const filters = useMemo(() => forCalendar(nearHome ? urlFilters : withoutHome(urlFilters)), [urlFilters, nearHome]);
+  const filteredConcerts = useMemo(() => concerts.filter((c) => matchesFilters(c, filters, today)), [concerts, filters, today]);
+  const countries = useMemo(
+    () => countryOptions(filters.past ? concerts : concerts.filter((c) => isUpcoming(c, today)), filters, today, countryNames),
+    [concerts, filters, today, countryNames]
+  );
+  const artistNames = useMemo(() => followedArtistOptions(concerts).map((a) => a.name), [concerts]);
 
   // Calendar calculations
   const monthStart = startOfMonth(currentMonth);
@@ -132,13 +122,8 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
   const upcomingConcerts = filteredConcerts.filter(c => isUpcoming(c, today));
   const pastConcerts = filteredConcerts.filter(c => !isUpcoming(c, today));
 
-  const filterCount = [selectedArtist, selectedCountry, selectedCity, showSavedOnly].filter(Boolean).length;
-  const clearFilters = () => {
-    setSelectedArtist(null);
-    setSelectedCountry(null);
-    setSelectedCity(null);
-    setShowSavedOnly(false);
-  };
+  const filterCount = pageFilterCount(filters);
+  const clearFilters = () => setFilters(clearedOnCalendar);
 
   return (
     <div className="flex flex-col lg:flex-row gap-4 flex-1 lg:overflow-hidden">
@@ -159,63 +144,14 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
         <h2 className="max-lg:hidden text-lg font-bold mb-4">Filters</h2>
         
         <div className="space-y-4">
-          <div>
-            <label htmlFor="filter-artist" className="block text-sm font-medium mb-2">Artist</label>
-            <select
-              id="filter-artist"
-              value={selectedArtist || ''}
-              onChange={(e) => setSelectedArtist(e.target.value ? parseInt(e.target.value) : null)}
-              className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
-            >
-              <option value="">All Artists</option>
-              {artists.map(artist => (
-                <option key={artist.id} value={artist.id}>{artist.name}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="filter-country" className="block text-sm font-medium mb-2">Country</label>
-            <select
-              id="filter-country"
-              value={selectedCountry || ''}
-              onChange={(e) => setSelectedCountry(e.target.value || null)}
-              className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
-            >
-              <option value="">All Countries</option>
-              {countries.map(country => (
-                <option key={country} value={country}>{country}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="filter-city" className="block text-sm font-medium mb-2">City</label>
-            <select
-              id="filter-city"
-              value={selectedCity || ''}
-              onChange={(e) => setSelectedCity(e.target.value || null)}
-              className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
-              disabled={uniqueCities.length === 0}
-            >
-              <option value="">{selectedCountry ? 'All Cities' : 'Select Country First'}</option>
-              {uniqueCities.map(city => (
-                <option key={city} value={city}>{city}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showSavedOnly}
-                onChange={(e) => setShowSavedOnly(e.target.checked)}
-                className="w-4 h-4"
-              />
-              <span className="text-sm font-medium">Saved only (interested or going)</span>
-            </label>
-          </div>
+          <SharedFilters
+            filters={filters}
+            onChange={setFilters}
+            countries={countries}
+            artistNames={artistNames}
+            nearHome={nearHome}
+            hasFavorites={hasFavorites}
+          />
 
           <button
             onClick={clearFilters}
@@ -329,9 +265,9 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                             ? 'bg-amber-100 dark:bg-amber-900 text-amber-900 dark:text-amber-100'
                             : 'bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200'
                         }`}
-                        title={`${isSaved(concert.status) ? `${STATUS_LABEL[concert.status]}: ` : ''}${concert.artist.name} - ${concert.eventName}`}
+                        title={`${isSaved(concert.status) ? `${STATUS_LABEL[concert.status]}: ` : ''}${leadName(concert)} - ${concert.eventName}`}
                       >
-                        {isSaved(concert.status) && <><StatusIcon status={concert.status} filled className="inline w-2.5 h-2.5 mr-0.5 -mt-0.5" /></>}{concert.artist.name}
+                        {isSaved(concert.status) && <><StatusIcon status={concert.status} filled className="inline w-2.5 h-2.5 mr-0.5 -mt-0.5" /></>}{leadName(concert)}
                       </div>
                     ))}
                     {dayConcerts.length > 1 && (
@@ -364,7 +300,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                       <Link href={`/concerts/${concert.id}`} className="min-w-0 flex-1 hover:opacity-80">
                         <StatusBadge status={concert.status} className="mb-2" />
                         <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
-                          {concert.artist.name}
+                          {leadName(concert)}
                         </div>
                         <h3 className="font-bold mb-1">{concert.eventName}</h3>
                         <p className="text-sm text-gray-600 dark:text-gray-400">
@@ -393,16 +329,23 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                 </h2>
                 {pastConcerts.length > 0 && (
                   <button
-                    onClick={() => setShowPastEvents(!showPastEvents)}
+                    onClick={() => setFilters((now) => ({ past: !now.past }))}
                     className="text-xs px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600"
                   >
-                    {showPastEvents ? 'Hide' : 'Show'} Past ({pastConcerts.length})
+                    {filters.past ? 'Hide' : 'Show'} Past ({pastConcerts.length})
                   </button>
                 )}
               </div>
               <div className="space-y-2">
                 {upcomingConcerts.length === 0 ? (
-                  <p className="text-gray-500 dark:text-gray-400">No upcoming concerts found.</p>
+                  <p className="text-gray-600 dark:text-gray-400">
+                    No upcoming concerts match.{' '}
+                    {filterCount > 0 && (
+                      <button type="button" onClick={clearFilters} className="font-semibold text-red-700 underline underline-offset-[3px] dark:text-red-400">
+                        Clear filters
+                      </button>
+                    )}
+                  </p>
                 ) : (
                   upcomingConcerts.map((concert) => {
                     const startDate = concertDay(concert.dateStart);
@@ -420,7 +363,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                         <Link href={`/concerts/${concert.id}`} className="min-w-0 flex-1 hover:opacity-80">
                           <StatusBadge status={concert.status} className="mb-1" />
                           <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
-                            {concert.artist.name}
+                            {leadName(concert)}
                           </div>
                           <h3 className="font-bold">{concert.eventName}</h3>
                           <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -445,7 +388,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
               </div>
 
               {/* Past Concerts */}
-              {showPastEvents && pastConcerts.length > 0 && (
+              {filters.past && pastConcerts.length > 0 && (
                 <>
                   <h2 className="text-lg font-bold mt-4 mb-3 text-gray-500 dark:text-gray-400">
                     Past Concerts
@@ -467,7 +410,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                           <Link href={`/concerts/${concert.id}`} className="min-w-0 flex-1 hover:opacity-80">
                             <StatusBadge status={concert.status} className="mb-1" />
                             <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
-                              {concert.artist.name}
+                              {leadName(concert)}
                             </div>
                             <h3 className="font-bold">{concert.eventName}</h3>
                             <p className="text-sm text-gray-600 dark:text-gray-300">

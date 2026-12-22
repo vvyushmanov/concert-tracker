@@ -94,7 +94,9 @@ def main():
     aurora = writer.session.query(Artist).filter_by(name=name_a).first()
     check(aurora.mbid == mbid_a, "Aurora Artist got its MBID stored")
 
-    # Update path: re-run with a higher playcount → updates, no duplicate row
+    # Update path: re-run with a higher playcount → updates, no duplicate row, and the user's own mark stays (#15)
+    byname[name_a].favorite = True
+    writer.session.commit()
     overall[name_a.lower()]["playcount"] = 150
     synced2 = upsert_lastfm_artists(writer, overall, month12, min_playcount=40)
     check(synced2 == 2, "re-sync processes the same 2 artists")
@@ -108,6 +110,7 @@ def main():
         .first()
     )
     check(aurora_ua.playcount == 150, f"Aurora playcount updated to 150 (got {aurora_ua.playcount})")
+    check(aurora_ua.favorite is True, "Aurora is still a favorite after the sync")
 
     passed = sum(1 for r in results if r)
     print(f"\n{'✅ PASS' if passed == len(results) else '❌ FAIL'} — {passed}/{len(results)} checks")

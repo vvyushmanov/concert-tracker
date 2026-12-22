@@ -77,6 +77,7 @@ lastfm-parser/
 │   │   ├── backfill_city_coords.py # Coordinates of new cities
 │   │   ├── search_place.py         # Home city search in the settings
 │   │   ├── data_sanity_report.py   # Records that look wrong; read-only, runs after each crawl
+│   │   ├── merge_duplicates.py     # Stored concerts that are one show; dry run without --apply
 │   │   ├── config/                 # Configuration management
 │   │   │   ├── manager.py          # DB-first config (singleton)
 │   │   │   └── user.py             # User-specific config
@@ -108,6 +109,9 @@ lastfm-parser/
 │   ├── lib/                        # Shared utilities
 │   │   ├── addCountry.ts           # Adds a country, and puts it on a user's list
 │   │   ├── ingestHealth.ts         # What the Deliveries page shows
+│   │   ├── news.ts                 # Which concerts are new to a user
+│   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
+│   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
@@ -165,6 +169,7 @@ User
 ├── username (unique)
 ├── hashedPassword
 ├── role (USER | ADMIN)
+├── lastLoadAt, seenUntil (the visit behind the "New" view, #40), notifiedUntil (the last message about new concerts, #9)
 └── relationships: concerts, artists, settings, friends, notifications
 
 Artist
@@ -196,7 +201,7 @@ ArtistConcert (Junction)
 ├── unique constraint: (artistId, concertId)
 └── follows the lineup (#57): a record with every performer removes the links of artists
     who left it and makes its first performer the headliner; a filtered write
-    (matched_artists), a repost and a second listing only add
+    (matched_artists) and a listing that doesn't own the content only add
 
 ConcertSource (one listing on the source site)
 ├── sourceId (PK, "cm:<number>" from the URL's trailing -<number>.html)
@@ -204,7 +209,11 @@ ConcertSource (one listing on the source site)
 ├── lastSeenAt (its record last reached the writer), listedAt (it was last on a crawled
 │   page, even if that record was skipped or rejected)
 └── the writer finds a concert by this first, then by eventUrl: a renamed
-    listing keeps its number, a reposted show adds a second listing (#33)
+    listing keeps its number, a reposted show adds a second listing (#33).
+    What is one show (#89, database/same_show.py): same days, city and headliner, and
+    the same venue, an unknown one (TBD), or another one posted weeks later: it moved.
+    Two venues posted together are two shows. The concert says what the listing in its
+    eventUrl says: the one that knows the venue, else the later one
 
 Concert.delistedAt (#92): vanished from the source, probably cancelled or moved
 ├── IngestBatch.listings + firstDay (what a page held) say how far each crawl of a
@@ -215,7 +224,7 @@ Concert.delistedAt (#92): vanished from the source, probably cancelled or moved
 └── a page limit, a stopped crawl or a lost page never marks anything
 
 ConcertAlias
-├── oldId (PK, id of a duplicate merged away), concertId (FK)
+├── oldId (PK, id of a duplicate merged away: scripts/merge_duplicates.py), concertId (FK)
 └── old links (/?concert=<oldId>, /concerts/<oldId>) resolve to the survivor
 
 ProviderCooldown (#64)
@@ -245,6 +254,7 @@ UserArtist
 ├── artistId (FK)
 ├── playcount (user's Last.fm playcount)
 ├── playcount12month (12-month playcount)
+├── favorite (Boolean, the user's own mark, #15: a filter on Concerts, Calendar and Map; a Last.fm sync never touches it)
 └── tracks user's artist listening stats
 
 Country
@@ -278,8 +288,9 @@ Friendship
 Notification
 ├── id (PK)
 ├── userId (recipient)
-├── type (FRIEND_REQUEST | FRIEND_ACCEPTED)
+├── type (FRIEND_REQUEST | FRIEND_ACCEPTED | CONCERT_GONE | CONCERT_BACK | NEW_CONCERTS)
 ├── fromUserId (FK - who triggered it)
+├── concertId (FK), or concertIds (JSON array: a NEW_CONCERTS message about several, #9)
 ├── message (Text)
 ├── read (Boolean)
 └── auto-trims to 100 per user
@@ -292,7 +303,7 @@ Setting (Global config)
 UserSetting (Per-user config)
 ├── userId, key (unique pair)
 ├── value, valueType
-└── includes: MAP_PRIVACY_GLOBAL, active countries
+└── includes: MAP_PRIVACY_GLOBAL, HOME_CITY, NEWS_RULES (docs/CONFIGURATION_HIERARCHY.md)
 
 UserActiveCountry
 ├── userId, countryId (unique pair)
@@ -326,7 +337,8 @@ UserActiveCountry
    ├── a record that can't be stored stays in the batch and is retried; what never
    │   works ends as PARTIAL (some records) or ERROR (the whole page)
    ├── after a queue with new concerts: backfill_city_coords.py and fetch_metadata.py
-   ├── 15 minutes after the last batch: data_sanity_report.py
+   ├── 15 minutes after the last batch: the message about new concerts (below), then
+   │   data_sanity_report.py
    └── /admin/ingest shows the queue, the last page and each country's last crawl
        (lib/ingestHealth.ts); "Retry all" there puts PARTIAL and ERROR back
 
@@ -402,6 +414,14 @@ Concert Sharing
     ├── Returns union of concerts
     └── Shows on interactive Leaflet map with markers
 
+New Concerts (#9)
+└── lib/newsDigest.ts announceNewConcerts(), at the end of a crawl and when the app starts
+    ├── what is new (lib/news.ts) since User.notifiedUntil, among the concerts of the user's list
+    ├── of that, what fits NEWS_RULES: favorites always, the others all / by country and
+    │   distance from home / none. The Concerts page itself stays as wide as it is
+    ├── one Notification for all of it; nothing fits: none. notifiedUntil moves on either way
+    └── a tap opens /?news=<notification id>: exactly those concerts
+
 Notifications
 └── Friendship state changes
     ├── POST /api/friends/requests (create request)
@@ -428,11 +448,17 @@ Notifications
 - `GET /api/friends/requests` - List pending requests
 - `PATCH /api/friends/{id}` - Accept/decline request
 
+### Followed Artists
+- `POST /api/user-artists` - Follow an artist, by id or by name
+- `PATCH /api/user-artists` - Mark followed artists as favorites, or take the mark off (`{ artistIds, favorite }`)
+- `DELETE /api/user-artists?artistId=` - Unfollow; the mark goes with it
+
 ### Settings & Configuration
 - `GET /api/settings/user` - User settings
 - `PATCH /api/settings/user` - Update user settings
 - `GET /api/settings/countries` - Available countries
 - `POST /api/settings/user-countries` - Set active countries
+- `GET /api/settings/news`, `PUT /api/settings/news` - Which new concerts the user is told about
 - `GET /api/settings/audit` - Audit log (admin)
 - `GET /api/settings/global` - Global settings (admin)
 
@@ -676,12 +702,20 @@ python fetch_metadata.py \
 # The ingest worker runs it 15 minutes after a crawl's last batch: job=data-sanity in the pod log.
 python data_sanity_report.py --examples 20  # findings to list per check
 
+# === merge_duplicates.py ===
+# The likely duplicates in one city, merged: listings, marks and notes move to the oldest concert.
+# The ingest merges new listings by the same rule, so this is for what is stored already.
+python merge_duplicates.py                  # what it would merge; changes nothing
+python merge_duplicates.py --apply          # merge, all or nothing. Back the database up first
+
 ```
 
 ### Schema changes
 ```bash
 # Edit prisma/schema.prisma, then inside the web container:
-docker compose -f docker-compose.dev.yml exec web npx prisma migrate dev --name <desc>
+docker compose -f docker-compose.dev.yml exec web npx prisma migrate dev --create-only --name <desc>
+# put `SET SESSION lock_wait_timeout = 60;` first in its migration.sql (#130), then apply it:
+docker compose -f docker-compose.dev.yml exec web npx prisma migrate dev
 # (the running dev server holds the old client in memory — restart web to load the new one)
 docker compose -f docker-compose.dev.yml restart web
 ```
@@ -855,8 +889,8 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 
 ### Schema Changes
 1. Edit `prisma/schema.prisma`
-2. Run: `npx prisma migrate dev --name description`
-3. Review generated migration
+2. Run: `npx prisma migrate dev --create-only --name description`
+3. Review generated migration and make `SET SESSION lock_wait_timeout = 60;` its first statement: without it, it can block every reader for a day (#130; `tests/migrations.test.ts` checks). Then apply it: `npx prisma migrate dev`
 4. The same change in `scripts/database/models.py`, or a line in `NOT_IN_MODELS` of `scripts/tests/test_models_match_schema.py` for a column only the web app uses. CI fails otherwise.
 5. Test with `docker compose -f docker-compose.dev.yml restart web`
 

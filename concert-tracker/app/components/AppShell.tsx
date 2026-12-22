@@ -1,13 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import BottomBar from './BottomBar';
 import TopBar from './TopBar';
+import { useFilterQuery } from '@/app/useFilterQuery';
+import { takeEarlyClick } from '@/lib/earlyClick';
 
 export interface ShellProps {
   pathname: string;
+  /** The filters that Concerts, Calendar and Map share, for the links to them (filterPageHref). */
+  filters: string;
   /** Unknown for a moment when the session can't be read (server restarting): the menus stay. */
   user?: { username: string };
   isAdmin: boolean;
@@ -55,9 +59,25 @@ function useCounts(signedIn: boolean) {
   return { unread, requests, loadUnread };
 }
 
+/** Clicks a button again that was clicked before it worked. */
+function useEarlyClick() {
+  const button = useRef<HTMLButtonElement | null>(null);
+  // Part of the same step that makes the buttons work: a click is either kept or React's, never both.
+  useLayoutEffect(() => {
+    button.current = takeEarlyClick();
+  }, []);
+  // After the effects of everything on the page, which may set a component to its first state.
+  useEffect(() => {
+    button.current?.click();
+    button.current = null;
+  }, []);
+}
+
 /** The bars around every page. The sign-in page has none: nothing there leads anywhere yet. */
 export default function AppShell({ children }: { children: React.ReactNode }) {
+  useEarlyClick();
   const pathname = usePathname();
+  const filters = useFilterQuery();
   const router = useRouter();
   const user = useSession().data?.user;
   const bars = pathname !== '/login';
@@ -72,6 +92,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   };
   const props: ShellProps = {
     pathname,
+    filters,
     user,
     isAdmin: user?.role === 'ADMIN',
     unread,

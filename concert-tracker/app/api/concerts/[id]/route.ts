@@ -37,7 +37,7 @@ async function loadConcert(concertId: number, userId: number | null) {
 
   // "Your artist" = the user has a UserArtist row for it (follows it), whatever
   // the playcount. Mirrors getRelevantConcerts() so the chips are consistent.
-  let statsMap = new Map<number, { playcount: number }>();
+  let statsMap = new Map<number, { playcount: number; favorite: boolean }>();
   if (userId) {
     const stats = await prisma.userArtist.findMany({
       where: { userId, artistId: { in: concert.artists.map((ac) => ac.artistId) } },
@@ -71,6 +71,7 @@ async function loadConcert(concertId: number, userId: number | null) {
         ...ac.artist,
         playcount: statsMap.get(ac.artistId)?.playcount ?? 0,
         followed: statsMap.has(ac.artistId),
+        favorite: statsMap.get(ac.artistId)?.favorite ?? false,
       },
     })),
   };

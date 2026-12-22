@@ -204,6 +204,16 @@ async function main() {
   const yPerf = xyaForA?.artists.find((a: any) => a.artistId === artistY);
   check(yPerf?.artist.followed === false, 'A: co-performer ArtistY (not followed by A) marked followed=false');
 
+  console.log('\n— favorites (#15) —');
+  const favoritesOf = (r: Awaited<ReturnType<typeof getRelevantConcerts>>) =>
+    [...new Set(r.concerts.flatMap((c) => c.artists.filter((a: any) => a.artist.favorite).map((a: any) => a.artistId)))];
+  check(!rA.hasFavorites && favoritesOf(rA).length === 0, 'A has no favorites yet');
+  await prisma.userArtist.updateMany({ where: { userId: userA, artistId: artistX }, data: { favorite: true } });
+  const rFav = await getRelevantConcerts(userA);
+  check(rFav.hasFavorites && favoritesOf(rFav).join() === String(artistX), 'A: ArtistX is one on every concert, their co-performer is not');
+  check(rFav.concerts.length === rA.concerts.length, 'a favorite changes nothing about which concerts are listed');
+  check(!(await getRelevantConcerts(userB)).hasFavorites, "and is not another user's");
+
   console.log('\n— Preference change without re-scrape: A starts following ArtistZ —');
   await prisma.userArtist.create({ data: { userId: userA, artistId: artistZ, playcount: 5, createdAt: now, updatedAt: now } });
   const rA2 = urlsOf(await getRelevantConcerts(userA));

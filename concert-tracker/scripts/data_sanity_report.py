@@ -9,7 +9,9 @@ The ingest worker runs it once a crawl is over; run it by hand the same way:
 
 It looks for:
   - countries whose code isn't ISO 3166-1 alpha-2;
-  - likely duplicates: same day, same headliner, same city or same venue;
+  - likely duplicates: same day, same headliner, same city or same venue. Two known
+    venues in one city count only as a move (database/same_show.py): an artist may
+    play twice a day. merge_duplicates.py merges those in one city;
   - concerts the map can't show: their city has no coordinates;
   - concerts without any linked artist;
   - dates over before the concert was stored, or more than two years ahead;
@@ -37,8 +39,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sqlalchemy import and_, select
 
 from database.config import get_engine
-from database.models import Artist, ArtistConcert, CityMapping, Concert, Country
+from database.models import Artist, ArtistConcert, CityMapping, Concert, ConcertSource, Country
 from database.normalizers.country import lookup_country_by_code
+from database.same_show import Show, fold, no_venue, same_place
+from database.writer import source_id_from_url
 from utils import get_logger, setup_logging
 
 logger = get_logger(__name__)
@@ -48,7 +52,6 @@ EXIT_FINDINGS = 5
 DAY = 86400
 FAR_AHEAD = 2 * 365 * DAY
 NEWLY_STORED = 7 * DAY
-NO_VENUE = {'', 'tbd', 'tba', 'tbc'}  # not a place, so not a reason to call two concerts one
 # A city the coordinate backfill hasn't looked up yet isn't a finding for this
 # long: that job runs after the crawl too, and waits out a failing geocoder.
 BACKFILL_GRACE = DAY
@@ -74,6 +77,11 @@ class Row:
     country_id: int
     headliner_id: int | None
     headliner: str | None
+    listings: list
+    listed_at: int | None
+
+    def show(self):
+        return Show.of(self.start, self.end, self.city_id, self.venue, None, source_id_from_url(self.url), self.listings, self.listed_at)
 
     def __str__(self):
         day = time.strftime('%Y-%m-%d', time.gmtime(self.start))
@@ -81,6 +89,11 @@ class Row:
 
 
 def load_concerts(db):
+    listings, listed_at = defaultdict(list), {}
+    for concert_id, source_id, at in db.execute(
+            select(ConcertSource.concertId, ConcertSource.sourceId, ConcertSource.listedAt)):
+        listings[concert_id].append(source_id)
+        listed_at[concert_id] = max(at or 0, listed_at.get(concert_id, 0))
     rows = db.execute(
         select(Concert.id, Concert.eventName, Concert.eventUrl, Concert.dateStart, Concert.dateEnd, Concert.venue,
                Concert.createdAt, Concert.ticketLinks, Concert.delistedAt.is_not(None),
@@ -92,7 +105,7 @@ def load_concerts(db):
         .outerjoin(ArtistConcert, and_(ArtistConcert.concertId == Concert.id, ArtistConcert.isPrimary.is_(True)))
         .outerjoin(Artist, Artist.id == ArtistConcert.artistId)
         .order_by(Concert.dateStart, Concert.id))
-    return list({r[0]: Row(*r) for r in rows}.values())  # one row per concert, even with two headliners
+    return list({r[0]: Row(*r, listings[r[0]], listed_at.get(r[0])) for r in rows}.values())  # one row per concert, even with two headliners
 
 
 # -- the checks: each returns one line per finding --------------------------------
@@ -108,10 +121,13 @@ def likely_duplicates(concerts):
         if c.headliner_id is None:
             continue
         groups[c.start, c.headliner_id, 'city', c.city_id].append(c)
-        venue = c.venue.strip().casefold()
-        if venue not in NO_VENUE:
-            groups[c.start, c.headliner_id, 'venue', c.country_id, venue].append(c)
-    found = {tuple(c.id for c in g): g for g in groups.values() if len(g) > 1}
+        if not no_venue(c.venue):
+            groups[c.start, c.headliner_id, 'venue', c.country_id, fold(c.venue)].append(c)
+    found = {}
+    for g in groups.values():
+        g = [c for c in g if any(o is not c and same_place(o.show(), c.show()) for o in g)]
+        if g:
+            found[tuple(c.id for c in g)] = g
     return [f'{g[0].headliner}: ' + ' | '.join(map(str, g)) for g in found.values()]
 
 

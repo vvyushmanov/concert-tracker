@@ -29,6 +29,7 @@ import {
   groupByMonth,
   isFestival,
   lowestPrice,
+  leadName,
   rowArtists,
   tourName,
   type RowConcert,
@@ -164,6 +165,15 @@ const tour: RowConcert = {
   artists: [art('Big Head', false, 0, true), art('Small One', true, 10), art('Loved Band', true, 500)],
 };
 eq(rowArtists(tour), ['Loved Band', 'Small One'], 'row title: followed artists, most played first');
+{
+  const [head, small, loved] = tour.artists!;
+  const withFavorite = { ...tour, artists: [head, { ...small, artist: { ...small.artist, favorite: true } }, loved] };
+  eq(rowArtists(withFavorite), ['Small One', 'Loved Band'], 'a favorite before the more played');
+  eq([leadName(tour), leadName(withFavorite), leadName({ artists: [] })], ['Big Head', 'Small One', 'Unknown Artist'], 'one name: the favorite, otherwise the headliner');
+  const festival = ['A', 'B', 'C', 'D', 'E'].map((name, i) => ({ ...small, artist: { ...small.artist, name, playcount: i, favorite: true } }));
+  eq(leadName({ artists: festival }), 'E · D · C +2', 'a festival with many favorites names the three most played');
+  eq(rowArtists(withFavorite, 'loved'), ['Loved Band', 'Small One'], 'but after what the search found');
+}
 eq(rowArtists(tour, 'big'), ['Big Head', 'Loved Band', 'Small One'], 'a searched artist comes first');
 eq(rowArtists(tour, 'small'), ['Small One', 'Loved Band'], 'a searched followed artist is not listed twice');
 eq(tourName(tour), 'Europe 2027', 'tour name drops the "Headliner - " prefix');

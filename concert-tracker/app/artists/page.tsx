@@ -7,7 +7,7 @@ import ArtistManager from './ArtistManager';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ArtistsPage() {
+export default async function ArtistsPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const session = await auth();
   
   // Require authentication
@@ -82,6 +82,7 @@ export default async function ArtistsPage() {
       playcount: r.playcount,
       playcount12month: r.playcount12month,
       recent: r.recent,
+      favorite: r.favorite,
       upcomingConcertCount: up?.upcomingConcertCount ?? 0,
       countryCount: up?.countryCount ?? 0,
       countries: up?.countries ?? [],
@@ -108,7 +109,7 @@ export default async function ArtistsPage() {
             </p>
           </div>
         ) : (
-          <ArtistsList artists={allFollowed} />
+          <ArtistsList artists={allFollowed} show={(await searchParams).show === 'favorites' ? 'favorites' : 'concerts'} />
         )}
       </div>
     </div>

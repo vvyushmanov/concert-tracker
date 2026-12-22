@@ -1,6 +1,6 @@
 /**
  * Which concerts are news to a user (#40). The one definition: the concerts
- * page uses it, and the Telegram digest (#9) will.
+ * page uses it, and the message after a crawl (#9, lib/newsDigest.ts).
  *
  * A concert is new when it got onto the user's list after their previous visit
  * (lib/visits.ts) and the user was already waiting for it: they followed one of
@@ -73,13 +73,17 @@ export function classifyNews(concerts: NewsConcert[], ctx: NewsContext): Map<num
   return new Map(fresh.map((c) => [c.id, known.has(tourKey(c)) ? 'date' : 'tour']));
 }
 
-/** The news for a user among the concerts on their list (getRelevantConcerts). */
-export async function getNews(userId: number, concerts: NewsConcert[], seenUntil: number): Promise<Map<number, News>> {
+/**
+ * The news for a user among the concerts on their list (getRelevantConcerts).
+ * `onlyFavorites`: as if they followed their favorites (#15) and nobody else, so a favorite
+ * who joins the bill of a concert that is on the list already makes it news.
+ */
+export async function getNews(userId: number, concerts: NewsConcert[], seenUntil: number, onlyFavorites = false): Promise<Map<number, News>> {
   const candidates = concerts.filter((c) => c.createdAt > seenUntil || (c.artists ?? []).some((a) => a.createdAt > seenUntil));
   if (candidates.length === 0) return new Map();
 
   const [follows, countries, earlier] = await Promise.all([
-    prisma.userArtist.findMany({ where: { userId }, select: { artistId: true, createdAt: true } }),
+    prisma.userArtist.findMany({ where: { userId, ...(onlyFavorites && { favorite: true }) }, select: { artistId: true, createdAt: true } }),
     prisma.userActiveCountry.findMany({ where: { userId }, select: { countryId: true, createdAt: true } }),
     // A tour whose dates so far are over is still a tour the user knows. Not one long ago:
     // many shows are named just after the artist, and that name comes back every time.
