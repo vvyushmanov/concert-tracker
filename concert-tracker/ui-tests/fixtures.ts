@@ -24,6 +24,7 @@ export interface Account extends User {
   password: string;
 }
 
+let addresses = 0;
 let made = 0;
 /** A copy of the seed's admin under a new name. */
 async function createUser(worker: number, role: 'USER' | 'ADMIN'): Promise<Account> {
@@ -75,6 +76,9 @@ export const test = base.extend<Options & Fixtures>({
     // clears them out (global-setup.ts).
     await use(await createUser(info.parallelIndex, role));
   },
+  // An address of the test's own (X-Forwarded-For, as a proxy sends it): the failed sign-ins of one
+  // test never make another wait (lib/signInLimit.ts).
+  extraHTTPHeaders: async ({}, use, info) => use({ 'x-forwarded-for': `ui-${info.parallelIndex}-${process.pid}-${++addresses}` }),
   allowed: async ({}, use) => use([]),
   allowErrors: async ({ allowed }, use) => use((pattern) => void allowed.push(pattern)),
   context: async ({ context, baseURL }, use) => {

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
+import { waitMessage } from '@/lib/signInLimit';
 
 export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
   const router = useRouter();
@@ -24,7 +25,7 @@ export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
       });
 
       if (result?.error) {
-        setError('Invalid username or password');
+        setError(waitMessage(result.code) ?? 'Invalid username or password');
         setLoading(false);
       } else {
         // Successful login - redirect
@@ -40,7 +41,7 @@ export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
   return (
     <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
       {error && (
-        <div className="rounded-md bg-red-50 p-4">
+        <div role="alert" className="rounded-md bg-red-50 p-4">
           <div className="text-sm text-red-800">{error}</div>
         </div>
       )}

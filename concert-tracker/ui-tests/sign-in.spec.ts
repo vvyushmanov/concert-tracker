@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { concertId, expect, panel, test } from './fixtures';
 
 test.use({ signedIn: false });
@@ -23,6 +24,40 @@ test('a wrong password is refused with a message', async ({ page, user, allowErr
   await expect(page).toHaveURL('/login');
 });
 
+/** Fills in the form and waits for the answer. */
+async function tryToSignIn(page: Page, username: string, password: string) {
+  await page.getByLabel('Username').fill(username);
+  await page.getByLabel('Password').fill(password);
+  const answer = page.waitForResponse((r) => r.url().includes('/api/auth/callback/credentials'));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await answer;
+}
+
+test('after five wrong passwords the page says how long to wait', async ({ page, user, allowErrors }) => {
+  allowErrors(/401/);
+  await page.goto('/login');
+  // The same for a name nobody has: the page doesn't give away who exists.
+  for (const username of [user.username, `nobody-${user.username}`]) {
+    for (let i = 0; i < 5; i++) {
+      await tryToSignIn(page, username, 'not it');
+      await expect(page.getByText('Invalid username or password')).toBeVisible();
+    }
+    // The right password too: a refusal says nothing about it.
+    await tryToSignIn(page, username, user.password);
+    await expect(page.getByText('Too many attempts. Wait 1 minute, then try again.')).toBeVisible();
+    await expect(page).toHaveURL('/login');
+  }
+});
+
+test('an address waits after 20 failures, whatever the names', async ({ request, user, isMobile }) => {
+  test.skip(isMobile, 'nothing on the screen: once is enough');
+  const { csrfToken } = await (await request.get('/api/auth/csrf')).json();
+  const signIn = async (username: string, password: string) =>
+    (await request.post('/api/auth/callback/credentials', { form: { csrfToken, username, password } })).url();
+  for (let i = 0; i < 20; i++) expect(await signIn(`nobody-${i}-${user.username}`, 'not it')).toContain('code=credentials');
+  expect(await signIn(user.username, user.password)).toContain('code=wait-1');
+});
+
 test('the scraper agent is not sent to the sign-in page', async ({ request }) => {
   // It has a token, not a session. The rest of the contract: tests/ingest-route.test.ts
   const post = (headers = {}) => request.post('/api/ingest', { headers, data: { not: 'a page' }, maxRedirects: 0 });
@@ -41,6 +76,23 @@ test.describe('signed in', () => {
     await expect(page).toHaveURL('/login');
     await page.goto('/friends');
     await expect(page).toHaveURL(/\/login\?callbackUrl=%2Ffriends/);
+  });
+
+  test("somebody else's wrong passwords don't keep a user out", async ({ page, user, isMobile, playwright, baseURL }) => {
+    const stranger = await playwright.request.newContext({ baseURL });
+    const { csrfToken } = await (await stranger.get('/api/auth/csrf')).json();
+    const guess = async () => (await stranger.post('/api/auth/callback/credentials', { form: { csrfToken, username: user.username, password: 'not it' } })).url();
+    for (let i = 0; i < 5; i++) expect(await guess()).toContain('code=credentials');
+    expect(await guess()).toContain('code=wait-1');
+    await stranger.dispose();
+
+    await page.goto('/');
+    await page.getByRole('button', { name: isMobile ? 'More' : /^Account: / }).click();
+    await page.getByRole('button', { name: 'Log out' }).click();
+    await expect(page).toHaveURL('/login');
+    // This browser has signed in as the user before.
+    await tryToSignIn(page, user.username, user.password);
+    await expect(page).toHaveURL('/');
   });
 
   test('the admin pages are closed to a user', async ({ page }) => {
