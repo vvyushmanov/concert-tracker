@@ -7,7 +7,7 @@ import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
 import { getUserColor } from '@/app/lib/mapColors';
 import { statusSvg } from '@/app/components/ConcertStatus';
-import { isSaved, peopleByStatus } from '@/lib/concertStatus';
+import { isSaved, peopleByStatus, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
 
 /** Text into the popup's HTML string. */
 const escapeHtml = (s: string) =>
@@ -30,6 +30,16 @@ interface ConcertMapProps {
   sidebarMinimized?: boolean;
   triggerViewportUpdate?: number;
 }
+
+/** A friend's dot on a marker or a cluster, as in the legend: solid is going, a ring is interested. */
+const friendDot = (color: string, status: ConcertStatus) => `<div style="
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: ${status === 'GOING' ? color : 'white'};
+  border: ${status === 'GOING' ? '1px solid white' : `2.5px solid ${color}`};
+"></div>`;
 
 export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange, sidebarMinimized, triggerViewportUpdate }: ConcertMapProps) {
   const mapRef = useRef<L.Map | null>(null);
@@ -143,21 +153,10 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         // Build friend badge dots ONLY if current user has concerts AND friends are present
         let friendBadge = '';
         if (hasCurrentUser && friendIds.length > 0) {
-          const friendColors = friendIds.slice(0, 3).map(id => 
-            getUserColor(id, currentUserIdRef.current, selectedFriendIdsRef.current)
-          );
-          
-          const dots = friendColors.map(color => 
-            `<div style="
-              width: 8px;
-              height: 8px;
-              border-radius: 50%;
-              background-color: ${color};
-              border: 1px solid white;
-              display: inline-block;
-              margin-left: 1px;
-            "></div>`
-          ).join('');
+          const dots = friendIds.slice(0, 3).map(id => friendDot(
+            getUserColor(id, currentUserIdRef.current, selectedFriendIdsRef.current),
+            strongestStatus(concerts.flatMap(c => c.userInteractions.filter(ui => ui.userId === id).map(ui => ui.status)))
+          )).join('');
           
           friendBadge = `
             <div style="
@@ -166,7 +165,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
               right: -2px;
               display: flex;
               gap: 1px;
-              background: rgba(0,0,0,0.3);
+              background: rgba(0,0,0,0.55);
               padding: 2px;
               border-radius: 10px;
             ">
@@ -305,20 +304,12 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       
       const isShared = concert.userInteractions.length > 1;
 
-      // One dot per friend who saved it: solid is going, a ring is interested.
+      // One dot per friend who saved it.
       let friendBadge = '';
       if (friendMarks.length > 0) {
-        const dots = friendMarks.map(ui => {
-          const color = getUserColor(ui.userId, currentUserId, selectedFriendIds);
-          return `<div style="
-            box-sizing: border-box;
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            background-color: ${ui.status === 'GOING' ? color : 'white'};
-            border: ${ui.status === 'GOING' ? '1px solid white' : `2.5px solid ${color}`};
-          "></div>`;
-        }).join('');
+        const dots = friendMarks
+          .map(ui => friendDot(getUserColor(ui.userId, currentUserId, selectedFriendIds), ui.status))
+          .join('');
         
         friendBadge = `
           <div style="

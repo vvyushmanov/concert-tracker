@@ -46,7 +46,7 @@ interface Concert {
 /** The user's state on a concert, sent to the list after every load and save. */
 export interface ConcertUserState {
   id: number;
-  status: ConcertStatus;
+  status?: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
   /** performance.now() when the request that read this state was sent. */

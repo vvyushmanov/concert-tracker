@@ -190,14 +190,14 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
 
   // State from the panel: loaded from the server, or notes and privacy saved
   // there. Its mark counts only if it was read after the last click on it and
-  // no save of it is running.
+  // no save of it is running. The image before #35 sends none (a rollout).
   const onConcertUpdated = useCallback((state: ConcertUserState) => {
     const keepStatus =
       statusSync.current.has(state.id) || (statusSetAt.current.get(state.id) ?? -Infinity) >= state.readAt;
     const merge = (list: Concert[]) =>
       list.map((c) =>
         c.id === state.id
-          ? { ...c, status: keepStatus ? c.status : state.status, notes: state.notes, isPrivate: state.isPrivate }
+          ? { ...c, status: keepStatus ? c.status : (state.status ?? c.status), notes: state.notes, isPrivate: state.isPrivate }
           : c
       );
     setConcerts(merge);

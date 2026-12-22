@@ -18,6 +18,8 @@ function eq<T>(actual: T, expected: T, msg: string) {
   }
 }
 
+eq([isSaved('NONE'), isSaved('INTERESTED'), isSaved('GOING'), isSaved(undefined)], [false, true, true, false], 'isSaved: either mark; a missing status is not one');
+
 console.log('\nnextStatus: one tap');
 eq(nextStatus('NONE', 'INTERESTED'), 'INTERESTED', 'star on nothing sets Interested');
 eq(nextStatus('NONE', 'GOING'), 'GOING', 'ticket on nothing sets Going');
