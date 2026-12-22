@@ -19,7 +19,7 @@ export const DEADLINE_S = {
   'fetch_metadata.py': 180 * MIN, // 733 artists took 36 min
   'backfill_city_coords.py': 15 * MIN, // up to 4 min
   'data_sanity_report.py': 5 * MIN, // 1 s
-  'sync_user_artists.py': 2 * MIN, // someone waits. A Last.fm that is down answers for itself first, after 93 s
+  'sync_user_artists.py': 10 * MIN, // 10,000 artists take about 2 min. A Last.fm that is down ends it after 93 s
   'search_place.py': 30, // someone waits: Python's start, the shared request clock and one request
 };
 export type Script = keyof typeof DEADLINE_S;

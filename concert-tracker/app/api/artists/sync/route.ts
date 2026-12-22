@@ -7,8 +7,8 @@ export const dynamic = 'force-dynamic';
 /**
  * POST /api/artists/sync
  * Refresh the current user's followed artists from their Last.fm top artists
- * (decoupled from concert scraping). Answers when it is done, two minutes at most;
- * 409 while another sync of the same user runs.
+ * (decoupled from concert scraping). Answers when it is done; 409 while another
+ * sync of the same user runs.
  */
 export async function POST() {
   const session = await auth();
