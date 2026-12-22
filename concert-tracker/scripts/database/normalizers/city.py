@@ -141,6 +141,7 @@ class CityNormalizer:
         # coordinate backfill) detect a block and stop early instead of hammering.
         self._last_was_rate_limited = False
         self._nominatim_guard = None  # created on the first inline geocode
+        self._looking_up = False  # inside look_up(): the transaction is ours to end
         self._geocode_cache = {}  # "city|country" -> (name, lat, lon), or None: the lookup failed
         self.verbose = verbose
 
@@ -159,14 +160,22 @@ class CityNormalizer:
 
         For before the transaction that calls get_or_create_mapping(): the answer is
         remembered, so no row stays locked while Nominatim and Overpass take their time.
+        Its own reads end before each request too: a migration would wait for them (#130).
         """
         if not (self.geocode_enabled and city and country):
             return
+        self._looking_up = True
         try:
             if self._find_mapping(city, country) is None:
                 self._resolve(city, country)
         except UnknownCountryError:
             pass  # get_or_create_mapping() says so
+        finally:
+            self._looking_up = False
+
+    def _before_request(self) -> None:
+        if self._looking_up:
+            self.db.commit()
 
     def preview(self, city: str, country: str) -> str:
         """The normalized name the city has, or would get; writes nothing."""
@@ -262,6 +271,7 @@ class CityNormalizer:
             return cluster_center, lat, lon
 
         # 2. Use Overpass API to find largest nearby city
+        self._before_request()
         largest_nearby = self._find_largest_nearby_city_overpass(lat, lon, country)
         if largest_nearby:
             # Text-normalize the Overpass result
@@ -299,6 +309,7 @@ class CityNormalizer:
         # The inline path (a scan making new city mappings) honours the shared
         # Nominatim cooldown like the backfill does; a skipped city keeps no
         # coordinates and the backfill fills it later.
+        self._before_request()
         if self._nominatim_guard is None:
             self._nominatim_guard = _inline_nominatim_guard(self.db)
         if self._nominatim_guard.blocked():

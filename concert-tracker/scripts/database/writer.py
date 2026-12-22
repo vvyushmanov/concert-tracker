@@ -948,6 +948,7 @@ class ConcertDatabaseWriter:
                 concert = self.in_transaction(lambda: self._write_record(
                     concert_data, artist_playcounts, artist_playcounts_12month, recent_artists, artist_mbids))
                 self._report_outcome(concert)
+                self.session.commit()  # nothing to write: it ends the read _report_outcome() began
 
             except Exception as e:
                 # The DB driver's own message, not SQLAlchemy's wrapper with the SQL
@@ -965,7 +966,7 @@ class ConcertDatabaseWriter:
                              'invalid' if isinstance(cause, UnknownCountryError) else 'failed')
                 continue
 
-        self.session.commit()  # nothing to write: it ends the read _report_outcome() began
+        self.session.commit()  # no record written: the caller's own read ends here
 
     def print_stats(self) -> None:
         """Print statistics about database operations"""

@@ -80,6 +80,41 @@ fleet repo:
   for that commit, after checking its signed provenance. Nothing is rebuilt, so
   production runs exactly what staging ran. Flux picks the highest `vX.Y.Z`.
 
+  **Release when no crawl is running, nor a job after it** (artists' images,
+  coordinates, the data report, which comes 15 minutes after the crawl's last
+  batch). A migration changes tables, and a table can't be changed while a
+  transaction that has read it is open. Each of these jobs logs its end in the
+  web pod: `job=metadata`, `job=coord-backfill`, `job=data-sanity`.
+
+### When a table is in use during a migration
+
+An `ALTER TABLE` waits for such a transaction, and everybody who reads the
+table next waits behind it: the app stands still. Two things keep that short.
+
+- `prisma/migrate.ts`, which the image runs before the server starts, first
+  checks that every table is free. If one isn't for a minute, it says which and
+  exits with 1. Nothing was changed; the container is started again and tries
+  again, and the previous pod serves meanwhile.
+- Every migration starts with `SET SESSION lock_wait_timeout = 60;`
+  (`tests/migrations.test.ts` checks it), for a transaction that starts right
+  after that check, or where `prisma migrate deploy` is run directly.
+
+In the second case the migration has failed halfway: MariaDB can't undo an
+`ALTER TABLE`. Prisma prints `Lock wait timeout exceeded` with the number of the
+statement that failed, and every later start stops with `P3009`. To recover:
+
+1. Find the statement in the migration's `migration.sql`; the `SET` is number 1.
+   Undo by hand the ones before it (drop the added column, and so on). Often
+   there are none.
+2. Mark it as rolled back, in the web container that still runs (it needn't know
+   the migration):
+
+   ```bash
+   node /opt/prisma/node_modules/prisma/build/index.js migrate resolve --rolled-back <migration>
+   ```
+
+3. The next start of the new container applies it from the beginning.
+
 ## Database
 
 MariaDB 11.8 through Prisma's `mysql` provider, with a low-memory profile in

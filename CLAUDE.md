@@ -676,7 +676,9 @@ python data_sanity_report.py --examples 20  # findings to list per check
 ### Schema changes
 ```bash
 # Edit prisma/schema.prisma, then inside the web container:
-docker compose -f docker-compose.dev.yml exec web npx prisma migrate dev --name <desc>
+docker compose -f docker-compose.dev.yml exec web npx prisma migrate dev --create-only --name <desc>
+# put `SET SESSION lock_wait_timeout = 60;` first in its migration.sql (#130), then apply it:
+docker compose -f docker-compose.dev.yml exec web npx prisma migrate dev
 # (the running dev server holds the old client in memory — restart web to load the new one)
 docker compose -f docker-compose.dev.yml restart web
 ```
@@ -850,8 +852,8 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 
 ### Schema Changes
 1. Edit `prisma/schema.prisma`
-2. Run: `npx prisma migrate dev --name description`
-3. Review generated migration
+2. Run: `npx prisma migrate dev --create-only --name description`
+3. Review generated migration and make `SET SESSION lock_wait_timeout = 60;` its first statement: without it, it can block every reader for a day (#130; `tests/migrations.test.ts` checks). Then apply it: `npx prisma migrate dev`
 4. The same change in `scripts/database/models.py`, or a line in `NOT_IN_MODELS` of `scripts/tests/test_models_match_schema.py` for a column only the web app uses. CI fails otherwise.
 5. Test with `docker compose -f docker-compose.dev.yml restart web`
 
