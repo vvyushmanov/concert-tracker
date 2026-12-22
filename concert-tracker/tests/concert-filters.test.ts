@@ -214,9 +214,9 @@ eq(countryOptions([], DEFAULT_FILTERS, TODAY), [], 'no concerts, no options');
 console.log('\nlensCounts');
 {
   const far = { dateStart: TODAY + 60 * DAY_SECONDS, dateEnd: TODAY + 60 * DAY_SECONDS };
-  const all = [fr(1, { near: true }), fr(2, { status: 'GOING', ...far }), de(3, { status: 'INTERESTED' }), de(4, { near: true, ...far })];
-  eq(lensCounts(all, F(), TODAY), { soon: 2, near: 2, saved: 2 }, 'over the whole list');
-  eq(lensCounts(all, F({ cc: ['fr'] }), TODAY), { soon: 1, near: 1, saved: 1 }, 'with the other filters');
+  const all = [fr(1, { near: true, news: 'tour' }), fr(2, { status: 'GOING', ...far }), de(3, { status: 'INTERESTED' }), de(4, { near: true, ...far })];
+  eq(lensCounts(all, F(), TODAY), { soon: 2, near: 2, saved: 2, new: 1 }, 'over the whole list');
+  eq(lensCounts(all, F({ cc: ['fr'] }), TODAY), { soon: 1, near: 1, saved: 1, new: 1 }, 'with the other filters');
   for (const f of [F(), F({ cc: ['de'] }), F({ when: 30 }), F({ lens: 'near' }), F({ when: 90, lens: 'saved' })]) {
     const counts = lensCounts(all, f, TODAY);
     const opened = LENSES.map((l) => all.filter((c) => matchesFilters(c, activeLens(f) === l ? f : toggleLens(f, l), TODAY)).length);
