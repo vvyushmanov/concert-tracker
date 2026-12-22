@@ -24,6 +24,22 @@ docker compose -f docker-compose.dev.yml up
 
 Then open http://localhost:3000. The first run takes two to three minutes.
 
+### First sign-in
+
+On a database without an admin, the seed creates the user `admin`. Its password
+is `ADMIN_INITIAL_PASSWORD` from `.env` (at least 6 characters, in single quotes
+so that docker compose leaves a `$` alone). If that is empty, the seed generates a random one and prints it once in the web
+container's log:
+
+```bash
+docker compose -f docker-compose.dev.yml logs web | grep -A3 'created one'
+```
+
+The variable is only read at that moment. Changing it later does nothing: an
+existing admin is never touched, and passwords are reset on the Users page.
+
+### Production
+
 For production, on the machine that will run it:
 
 ```bash
@@ -96,8 +112,8 @@ data over, dump it once with a throwaway `mysql:8.0` container started on
 ## The parts worth reading
 
 `concert-tracker/scripts/startup.sh` (dev) waits for the database, applies
-migrations only when `_prisma_migrations` says they are needed, seeds an admin
-user, and then starts the server. Running it again never destroys data.
+migrations only when `_prisma_migrations` says they are needed, seeds the first
+admin, and then starts the server. Running it again never destroys data.
 
 Both compose files pair a database healthcheck with
 `depends_on: condition: service_healthy`, so the app cannot race the database

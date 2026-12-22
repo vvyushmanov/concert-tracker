@@ -14,6 +14,7 @@
 #   (cd concert-tracker/scripts && ~/lastfm-parser/venv/bin/python tests/test_artist_concert_links.py)
 # Run the Python tests in the order .github/workflows/ci.yml has them: some need the city
 # mapping that test_artist_concert_links leaves behind (#67).
+# For the ux/ scripts and a local dev server, the seeded login is admin / test-admin.
 set -euo pipefail
 
 top="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -44,6 +45,7 @@ done
 
 port="$(docker port "$name" 3306/tcp | head -n1 | sed 's/.*://')"
 export DATABASE_URL="mysql://ci:ci@127.0.0.1:${port}/${db}"
+export ADMIN_INITIAL_PASSWORD="${ADMIN_INITIAL_PASSWORD:-test-admin}"  # throwaway, loopback only
 # A subshell, not { }: the trap above must still write to the real stdout if a step fails.
 (
   docker exec -i -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE="$db" -e MYSQL_USER=ci "$name" \
