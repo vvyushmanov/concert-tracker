@@ -189,7 +189,7 @@ export default function ConcertDetailPage() {
   const isSameDay = isSingleDay(concert);
 
   return (
-    <div className="bg-gray-50 dark:bg-gray-900">
+    <div className="min-h-page bg-gray-50 dark:bg-gray-900">
       {/* Back button - minimal padding */}
       <div className="px-6 py-3 border-b border-gray-200 dark:border-gray-700">
         <Link
@@ -201,14 +201,14 @@ export default function ConcertDetailPage() {
         </Link>
       </div>
 
-      {/* Main content: as tall as the space between the bars, minus the back button (~44px) */}
-      <div className="px-4 py-4 lg:px-40 lg:py-10 lg:h-[calc(theme(height.page)-44px)]">
-        <div className="h-full bg-white dark:bg-gray-800 rounded-xl shadow-xl overflow-hidden">
-          {/* Horizontal layout: image left (poster ratio ~0.8:1), content right */}
-          <div className="flex flex-col lg:flex-row h-full p-6">
+      {/* Main content: as tall as it needs to be, the page scrolls */}
+      <div className="mx-auto max-w-6xl px-4 py-4 lg:px-8 lg:py-10">
+        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl">
+          {/* Horizontal layout: image left, content right */}
+          <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 p-4 sm:p-6">
             {/* Concert Image - poster aspect ratio (728x911 ≈ 4:5) */}
             {concert.imageUrl && (
-              <div className="w-full lg:w-[28%] lg:flex-shrink-0 h-64 lg:h-full relative bg-gray-900 rounded-lg overflow-hidden lg:mr-6">
+              <div className="w-full lg:w-[28%] lg:flex-none h-64 lg:h-auto lg:aspect-[4/5] lg:self-start relative bg-gray-900 rounded-lg overflow-hidden">
                 <Image
                   src={concert.imageUrl}
                   alt={concert.eventName}
@@ -219,8 +219,7 @@ export default function ConcertDetailPage() {
               </div>
             )}
 
-            {/* Content area - scrollable */}
-            <div className="flex-1 overflow-y-auto mt-4 lg:mt-0">
+            <div className="min-w-0 flex-1 break-words">
             {/* Header: Title + Action Buttons */}
             <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 mb-4 pb-4 border-b border-gray-200 dark:border-gray-700">
               <div className="min-w-0 flex-1 basis-64">
