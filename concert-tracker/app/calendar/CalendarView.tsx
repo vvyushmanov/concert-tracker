@@ -253,14 +253,13 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                 className={`
                   h-full p-1.5 border rounded text-left transition-all text-xs
                   ${isCurrentDay ? 'border-blue-500 ring-1 ring-blue-300' : 'border-gray-200 dark:border-gray-700'}
-                  ${!isCurrentMonth ? 'opacity-70' : ''}
                   ${isPast ? 'bg-gray-50 dark:bg-gray-900' : ''}
                   ${dayConcerts.length > 0 && !isPast ? 'bg-green-50 dark:bg-green-900/20 hover:bg-green-100 dark:hover:bg-green-900/30' : 'hover:bg-gray-50 dark:hover:bg-gray-700'}
                   ${isSelected ? 'ring-2 ring-purple-500' : ''}
                   ${dayStatus === 'GOING' ? 'border-red-600 dark:border-red-400' : dayStatus === 'INTERESTED' ? 'border-amber-500' : ''}
                 `}
               >
-                <div className={`text-xs font-semibold mb-0.5 ${isCurrentDay ? 'text-blue-600 dark:text-blue-400' : ''}`}>
+                <div className={`text-xs mb-0.5 ${isCurrentDay ? 'font-semibold text-blue-600 dark:text-blue-400' : isCurrentMonth ? 'font-semibold' : 'text-gray-500 dark:text-gray-400'}`}>
                   {format(day, 'd')}
                 </div>
                 
