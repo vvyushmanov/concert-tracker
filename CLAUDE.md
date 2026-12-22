@@ -842,6 +842,8 @@ Located in: `concert-tracker/scripts/tests/`
 **Master Test Runner:**
 - `run_phase7_tests.py` - Runs all Phase 7 integration tests
 
+**Test database:** `eval "$(tools/test-db.sh up)"` starts a throwaway MariaDB for this checkout (CI's version, grants, migrations and seed, on a free port) and exports `DATABASE_URL`; `tools/test-db.sh down` removes it. Each worktree gets its own. Never run tests against a real database.
+
 **Running Tests:**
 ```bash
 # Run individual test

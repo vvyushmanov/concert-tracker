@@ -164,12 +164,14 @@ rc="$(CODEX_REVIEW_REVIEWER=codex FAKE_CODEX_EXIT=1 run --base main)"
 for answer in halfway error garbage; do
   rc="$(FAKE_CODEX_EXIT=1 FAKE_CLAUDE=$answer run --base main)"
   [[ "$rc" != 0 && ! -f "$marker3" ]] && ok "both reviewers fail ($answer): no marker" || bad "fallback $answer (rc=$rc)"
+  grep -q 'progress noise' "$TMP/err" && grep -q '^opus review failed' "$TMP/err" && ok "...and both logs are shown" || bad "logs $answer: $(cat "$TMP/err")"
 done
 rc="$(ANTHROPIC_API_KEY=sk-test CLAUDECODE=1 FAKE_CODEX_EXIT=1 FAKE_CODEX_ERROR="You've hit your usage limit." run --base main)"
 [[ "$rc" == 0 && -f "$marker3" ]] && grep -q 'Fake finding' "$marker3" && ok "Codex at its limit: Opus reviews and the marker is written" || bad "fallback (rc=$rc; $(cat "$TMP/err"))"
 grep -q "^- reviewer: opus (codex failed (exit 1): ERROR: You've hit your usage limit.)" "$marker3" && grep -q '^- model: claude-opus-5-6 (effort xhigh)' "$marker3" \
   && ok "the marker says who reviewed and why" || bad "fallback marker: $(head -12 "$marker3")"
 [[ "$(tail -n1 "$FAKE_CLAUDE_LOG")" == *"--model claude-opus-5-6 --effort xhigh"*"--safe-mode --restricted"* ]] && ok "Opus runs at xhigh with no customizations" || bad "claude args: $(tail -n1 "$FAKE_CLAUDE_LOG")"
+[[ "$(tail -n1 "$FAKE_CLAUDE_LOG")" == *"--permission-mode dontAsk"* && "$(tail -n1 "$FAKE_CLAUDE_LOG")" != *allowed* ]] && ok "Opus gets no Bash allow rules (git options can write files)" || bad "allow rules: $(tail -n1 "$FAKE_CLAUDE_LOG")"
 [[ "$(tail -n1 "$FAKE_CLAUDE_SEEN")" == "head=$head3 dirty=0 key= session=" ]] && ok "Opus sees the committed HEAD, no API key and no parent session" || bad "claude saw: $(tail -n1 "$FAKE_CLAUDE_SEEN")"
 grep -q "git diff $head4 $head3" "$FAKE_CLAUDE_PROMPT" && ok "the prompt names the range since the last round" || bad "prompt: $(head -5 "$FAKE_CLAUDE_PROMPT")"
 
@@ -180,7 +182,7 @@ rc="$(run --base main)"
 [[ "$rc" == 0 && "$(grep '^review' "$FAKE_CODEX_LOG" | tail -n1)" == "review --base $head3"* ]] && ok "Codex picks up after an Opus round" || bad "after opus (rc=$rc)"
 rm "$REVIEWS/${head6}_${MB}.md"
 rc="$(FAKE_CODEX_SILENT=1 run --base main)"
-[[ "$rc" == 0 ]] && grep -q '^- reviewer: opus' "$REVIEWS/${head6}_${MB}.md" && ok "an empty Codex answer is a failure, not a clean review" || bad "silent codex (rc=$rc)"
+[[ "$rc" == 0 ]] && grep -q '^- reviewer: opus (codex returned no review (exit 0))' "$REVIEWS/${head6}_${MB}.md" && ok "an empty Codex answer is a failure, not a clean review" || bad "silent codex (rc=$rc)"
 rm "$REVIEWS/${head6}_${MB}.md"
 n="$(calls)"; rc="$(CODEX_REVIEW_REVIEWER=opus run --base main)"
 [[ "$rc" == 0 && "$(calls)" == "$n" ]] && ok "REVIEWER=opus skips Codex" || bad "reviewer=opus (rc=$rc)"

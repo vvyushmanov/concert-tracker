@@ -133,10 +133,10 @@ fi
 
 [[ -z "$(git status --porcelain)" ]] || echo "note: uncommitted changes are left out; reviewing commit ${sha:0:7} only" >&2
 
-out="$(mktemp)"; err="$(mktemp)"; wt="$(mktemp -d)"
+out="$(mktemp)"; err="$(mktemp)"; opus_err="$(mktemp)"; wt="$(mktemp -d)"
 cleanup() {
   git worktree remove --force "$wt" >/dev/null 2>&1
-  rm -rf "$wt" "$out" "$err"
+  rm -rf "$wt" "$out" "$err" "$opus_err"
   git worktree prune >/dev/null 2>&1
 }
 trap cleanup EXIT
@@ -175,20 +175,22 @@ End with one line of exactly this form: REVIEW COMPLETE: <number of findings> fi
 EOF
 }
 
-# A fresh Claude session that can only read the checkout. The caller's CLAUDE_* and
+# A fresh Claude session that can only read the checkout: file tools stay inside it
+# (--restricted), and Bash runs only what Claude Code itself knows to be read-only. No
+# --allowedTools: a pattern like `git diff *` would also allow --output=<any file>, and
+# `git grep -O` runs a program. The caller's CLAUDE_* and
 # ANTHROPIC_* variables are dropped: they tie it to the session that runs this script, and an
 # API key would bill API credits instead of the plan.
 run_opus() {
   local clean=() name raw rc
-  command -v claude >/dev/null || { echo "claude CLI not found" >"$err"; return 127; }
+  command -v claude >/dev/null || { echo "claude CLI not found" >"$opus_err"; return 127; }
   announce opus "$opus_model" "$opus_effort"
   while IFS= read -r name; do clean+=(-u "$name"); done < <(compgen -e | grep -E '^(CLAUDE|ANTHROPIC)')
   raw="$(cd "$wt" && opus_prompt | env ${clean[@]+"${clean[@]}"} CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
     claude -p --model "$opus_model" --effort "$opus_effort" \
       --safe-mode --restricted --strict-mcp-config --no-session-persistence \
       --tools "Read,Grep,Glob,Bash" --permission-mode dontAsk \
-      --allowedTools "Bash(git diff *)" "Bash(git log *)" "Bash(git show *)" "Bash(git blame *)" "Bash(git grep *)" \
-      --output-format json 2>"$err")"
+      --output-format json 2>"$opus_err")"
   rc=$?
   # Exit 0 isn't enough: the answer must be a finished review, not an error or a half-way stop.
   printf '%s' "$raw" | python3 -c '
@@ -204,7 +206,7 @@ if r.get("is_error"):
 if not re.search(r"^\W*REVIEW COMPLETE: \d+ finding", text, re.M):
     sys.exit("claude stopped before the end of the review: " + text[-300:])
 print(text)
-' >"$out" 2>>"$err" || return $((rc ? rc : 1))
+' >"$out" 2>>"$opus_err" || return $((rc ? rc : 1))
   return "$rc"
 }
 
@@ -218,14 +220,15 @@ else
   if [[ $rc -eq 0 && -s "$out" ]]; then
     who=codex
   else
-    [[ $rc -ne 0 ]] || rc=1
-    why="$(grep -iE '^error' "$err" | tail -n1 | cut -c1-300)"
-    why="codex failed (exit $rc)${why:+: $why}"
-    if [[ "$reviewer" == codex ]]; then
-      echo "$why. Last lines of its log:" >&2
-      tail -n 20 "$err" >&2
-      exit "$rc"
+    if [[ $rc -eq 0 ]]; then
+      why="codex returned no review (exit 0)"
+    else
+      why="$(grep -iE '^error' "$err" | tail -n1 | cut -c1-300)"
+      why="codex failed (exit $rc)${why:+: $why}"
     fi
+    echo "$why. Last lines of its log:" >&2
+    tail -n 20 "$err" >&2
+    [[ "$reviewer" != codex ]] || exit $((rc ? rc : 1))
   fi
 fi
 if [[ -z "$who" ]]; then
@@ -233,7 +236,7 @@ if [[ -z "$who" ]]; then
   run_opus; rc=$?
   if [[ $rc -ne 0 ]]; then
     echo "opus review failed (exit $rc). Last lines of its log:" >&2
-    tail -n 20 "$err" >&2
+    tail -n 20 "$opus_err" >&2
     exit "$rc"
   fi
   who=opus model="$opus_model" effort="$opus_effort"
