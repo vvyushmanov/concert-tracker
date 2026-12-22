@@ -7,9 +7,13 @@
 #   tools/test-db.sh down             remove it
 #
 # The data lives in memory and is gone after `down` or a reboot. Needs docker; runs
-# `npm ci` in concert-tracker/ when node_modules is missing. Then, for example:
+# `npm ci` in concert-tracker/ when node_modules is missing. If `up` fails, the eval fails
+# too and DATABASE_URL is unset, so `eval ... && <tests>` never runs against another database.
+# Then, for example:
 #   (cd concert-tracker && npm run test:db)
-#   (cd concert-tracker/scripts && ~/lastfm-parser/venv/bin/python tests/test_ingest_json.py)
+#   (cd concert-tracker/scripts && ~/lastfm-parser/venv/bin/python tests/test_artist_concert_links.py)
+# Run the Python tests in the order .github/workflows/ci.yml has them: some need the city
+# mapping that test_artist_concert_links leaves behind (#67).
 set -euo pipefail
 
 top="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,6 +26,9 @@ case "${1:-}" in
   -h|--help) sed -n '2,/^set -/{/^set -/!p;}' "$0"; exit 0 ;;
   *) echo "usage: $0 up|down" >&2; exit 2 ;;
 esac
+
+# stdout is for eval: a failure must reach it, or eval "" would succeed.
+trap 'rc=$?; ((rc == 0)) || { echo "test-db.sh up failed (exit $rc)" >&2; echo "unset DATABASE_URL; false"; }' EXIT
 
 if [[ -z "$(docker ps -q --filter "name=^${name}$")" ]]; then
   docker rm -f "$name" >/dev/null 2>&1 || true
@@ -39,7 +46,7 @@ port="$(docker port "$name" 3306/tcp | head -n1 | sed 's/.*://')"
 export DATABASE_URL="mysql://ci:ci@127.0.0.1:${port}/${db}"
 {
   docker exec -i -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE="$db" -e MYSQL_USER=ci "$name" \
-    bash <"$top/concert-tracker/scripts/init-db.sh" >/dev/null 2>&1
+    bash <"$top/concert-tracker/scripts/init-db.sh" >/dev/null
   cd "$top/concert-tracker"
   [[ -d node_modules ]] || npm ci --no-audit --no-fund --prefer-offline
   npx prisma generate
