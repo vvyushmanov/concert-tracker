@@ -71,6 +71,8 @@ services:
       - FANART_API_KEY=${FANART_API_KEY}
       - COUNTRY_CODES=${COUNTRY_CODES:-}
       - WEBSHARE_PROXY_URL=${WEBSHARE_PROXY_URL:-}
+      # First admin's password; empty: the seed generates one and logs it once
+      - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD:-}
       # As in prod: secret from env, any Host trusted (LAN/Tailscale testing)
       - AUTH_SECRET=${AUTH_SECRET}
       - AUTH_TRUST_HOST=true

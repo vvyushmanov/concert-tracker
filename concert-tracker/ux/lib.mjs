@@ -4,6 +4,7 @@
 //   UX_BASE_URL   app to capture (required, e.g. http://localhost:3000)
 //   UX_USER       login (default admin)
 //   UX_PASSWORD   password (required; no default, so no credential lives in the repo)
+//                 (on a tools/test-db.sh database: test-admin)
 //   UX_OUT        output folder (default ux/out/<UTC timestamp>)
 //
 // The scripts only read: they never click star / privacy / notes / settings.

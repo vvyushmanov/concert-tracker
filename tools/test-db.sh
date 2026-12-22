@@ -13,6 +13,7 @@
 #   (cd concert-tracker && npm run test:db)
 #   ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py
 # The tests refuse a database whose name doesn't end in _test.
+# For the ux/ scripts and a local dev server, the seeded login is admin / test-admin.
 set -euo pipefail
 
 top="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,6 +44,7 @@ done
 
 port="$(docker port "$name" 3306/tcp | head -n1 | sed 's/.*://')"
 export DATABASE_URL="mysql://ci:ci@127.0.0.1:${port}/${db}"
+export ADMIN_INITIAL_PASSWORD="${ADMIN_INITIAL_PASSWORD:-test-admin}"  # throwaway, loopback only
 # A subshell, not { }: the trap above must still write to the real stdout if a step fails.
 (
   docker exec -i -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE="$db" -e MYSQL_USER=ci "$name" \
@@ -51,6 +53,7 @@ export DATABASE_URL="mysql://ci:ci@127.0.0.1:${port}/${db}"
   [[ -d node_modules ]] || npm ci --no-audit --no-fund --prefer-offline
   npx prisma generate
   npx prisma migrate deploy
-  npx tsx prisma/seed.ts
+  # Without the shell's keys, which the seed would copy into the database
+  env -u LASTFM_API_KEY -u FANART_API_KEY -u WEBSHARE_PROXY_URL -u COUNTRY_CODES npx tsx prisma/seed.ts
 ) >&2
 echo "export DATABASE_URL='$DATABASE_URL'"
