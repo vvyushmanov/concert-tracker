@@ -441,22 +441,3 @@ class ConfigManager:
 def get_config() -> ConfigManager:
     """Get ConfigManager singleton instance"""
     return ConfigManager()
-
-
-if __name__ == '__main__':
-    # Test the config manager
-    config = ConfigManager()
-    
-    logger.info("=== ConfigManager Test ===")
-    
-    logger.info("All settings:")
-    all_settings = config.get_all()
-    for key, value in all_settings.items():
-        logger.info(f"  {key}: {value}")
-    
-    logger.info("--- Type-safe getters ---")
-    logger.info(f"LASTFM_API_KEY (string): {config.get('LASTFM_API_KEY')}")
-    logger.info(f"FANART_API_KEY (string): {config.get('FANART_API_KEY')}")
-    logger.info(f"WEBSHARE_PROXY_URL (string): {config.get('WEBSHARE_PROXY_URL')}")
-    
-    logger.info("✅ ConfigManager test complete")

@@ -140,7 +140,7 @@ async function main() {
       seededSettings++
       console.log(`   ✓ ${key}: Seeded from environment`)
     } else {
-      console.log(`   ⊘ ${key}: Already set in database (value: ${existing.value.substring(0, 10)}...)`)
+      console.log(`   ⊘ ${key}: Already set in database`)
     }
   }
 
