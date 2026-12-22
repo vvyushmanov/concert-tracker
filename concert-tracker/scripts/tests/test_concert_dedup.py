@@ -280,8 +280,13 @@ def run(t):
         is_one(url('hall', 'A'), hall, 2, 'one concert, the venue stays')
         t.s.query(ConcertSource).filter_by(sourceId=f"cm:{N['A']}").update({'lastSeenAt': old})
         t.s.commit()
-        t.up(nowhere)
-        is_one(url('nowhere', 'X'), hall, 2, 'also once the first listing is gone')
+        for _ in range(3):
+            t.up(nowhere)
+            is_one(url('nowhere', 'X'), hall, 2, 'also once the first listing is gone')
+        t.cleanup()
+        t.up(t.data(url('hall', 'A'), venue=hall))
+        t.up(t.data(url('hall', 'A'), venue='TBD'))
+        is_one(url('hall', 'A'), 'TBD', 1, 'the only listing takes its venue back: unknown again')
         t.cleanup()
 
         print("17. both without a venue, then one learns it")
@@ -304,6 +309,12 @@ def run(t):
         crawls(after, before)
         is_one(url('club', 'X'), club, 2, 'the same when the later listing is met first')
         t.cleanup()
+        for first_said in ('TBD', hall):
+            crawls(before, t.data(url('club', 'X'), venue=first_said))
+            is_one(url('hall', 'A'), hall, 2, f'the later listing says {first_said!r} at first')
+            crawls(before, after, times=3)
+            is_one(url('club', 'X'), club, 2, 'and names the new venue later: it moved')
+            t.cleanup()
 
         print("19. two shows on one day, posted together")
         early, late = t.data(url('hall', 'A'), venue=hall), t.data(url('club', 'B'), venue=club)

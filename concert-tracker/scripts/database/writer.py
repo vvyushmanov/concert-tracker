@@ -28,7 +28,7 @@ from database.models import (Artist, Concert, ArtistConcert, ConcertSource, City
 from database.normalizers.city import CityNormalizer
 from database.artist_mbid import clean_mbid, set_artist_mbid, SOURCE_LASTFM
 from database.normalizers.country import UnknownCountryError
-from database.same_show import Show, find_show, knows_better, no_venue
+from database.same_show import Show, find_show, knows_better, moved_to, no_venue
 from database.transaction import run_in_transaction
 
 
@@ -544,6 +544,9 @@ class ConcertDatabaseWriter:
             'ticketLinks': json.dumps(ticket_links) if ticket_links is not None else None,
         }
 
+        listing = Show.of(date_start, date_start if date_end is None else date_end, city_mapping.cityNormalizedId,
+                          new_values['venue'], new_values['performers'], sid)
+
         # a. by the listing number
         source = self.session.get(ConcertSource, sid) if sid else None
         if source is not None:
@@ -554,12 +557,12 @@ class ConcertDatabaseWriter:
                 self.stats['concerts_stale_skipped'] += 1
                 logger.info(f"Listing {sid} was seen after this record was scraped; keeping the newer data")
                 return concert
-            takes_over = self._is_primary_listing(concert, source, new_values['venue'])
+            takes_over = self._is_primary_listing(concert, source, listing)
             source.lastSeenAt = now
             source.eventUrl = event_url
             if takes_over:
-                if no_venue(new_values['venue']) and source_id_from_url(concert.eventUrl) != sid:
-                    new_values['venue'] = None  # it takes over, but the other one knew the venue
+                if no_venue(listing.venue) and concert.dateStart == date_start and len(concert.sources) > 1:
+                    new_values['venue'] = None  # "TBD" says nothing: another listing knew the venue
                 self._apply_changes(concert, self._keep_known(concert, new_values, city_mapping), event_url)
             else:
                 self.last_owns_content = False
@@ -581,8 +584,6 @@ class ConcertDatabaseWriter:
             return concert
 
         # c. a show we already have under another number
-        listing = Show.of(date_start, date_start if date_end is None else date_end, city_mapping.cityNormalizedId,
-                          new_values['venue'], new_values['performers'], sid)
         concert = self._find_show(listing) if sid else None
         if concert is not None:
             self.session.add(ConcertSource(sourceId=sid, concertId=concert.id,
@@ -614,17 +615,20 @@ class ConcertDatabaseWriter:
                          f"{concert.venue or 'no venue'}, {original_city}, {country_name}")
         return concert
 
-    def _is_primary_listing(self, concert: Concert, source: ConcertSource, venue: Optional[str]) -> bool:
+    def _is_primary_listing(self, concert: Concert, source: ConcertSource, listing: Show) -> bool:
         """Whether this listing is the one that owns the concert's content.
 
         It is when the concert's eventUrl is this listing's. It takes over when it knows
-        the venue and the concert has none, or when the listing the eventUrl belongs to
-        was last seen 7 days before this one (or has no ConcertSource row at all).
+        the venue and the concert has none, when it says that the show has moved, or when
+        the listing the eventUrl belongs to was last seen 7 days before this one (or has
+        no ConcertSource row at all).
         `source` still says when this one was seen before today: after a break in the
         crawls the old listing of a moved show may only come first, not alone.
         """
         primary_sid = source_id_from_url(concert.eventUrl)
-        if primary_sid == source.sourceId or (no_venue(concert.venue) and not no_venue(venue)):
+        if primary_sid == source.sourceId or (no_venue(concert.venue) and not no_venue(listing.venue)):
+            return True
+        if moved_to(listing, self._show_of(concert)):
             return True
         primary = self.session.get(ConcertSource, primary_sid) if primary_sid else None
         return primary is None or primary.lastSeenAt < source.lastSeenAt - PRIMARY_STALE_SECONDS
@@ -726,7 +730,8 @@ class ConcertDatabaseWriter:
     def _show_of(self, concert: Concert) -> Show:
         """A stored concert, to compare a listing with."""
         return Show.of(concert.dateStart, concert.dateEnd, self.session.get(CityMapping, concert.cityMappingId).cityNormalizedId,
-                       concert.venue, concert.performers, source_id_from_url(concert.eventUrl))
+                       concert.venue, concert.performers, source_id_from_url(concert.eventUrl),
+                       [s.sourceId for s in concert.sources])
 
     def _find_show(self, listing: Show) -> Optional[Concert]:
         """The stored concert this listing is another posting of, or None.

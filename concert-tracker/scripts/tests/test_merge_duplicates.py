@@ -109,6 +109,12 @@ g1 = stored(gone, 9100030, 'Hall', listed=NOW - 5 * DAY, delistedAt=NOW - DAY)
 g2 = stored(gone, 9100031, 'Club', listed=NOW)
 latest_gone = day()
 stored(latest_gone, 9100040, 'Hall', listed=NOW), stored(latest_gone, 9100041, 'Club', listed=NOW - 5 * DAY)
+down_again = day()
+stored(down_again, 9100045, 'Hall', listed=NOW), stored(down_again, 9105045, 'Club', listed=NOW - 5 * DAY, delistedAt=NOW - DAY)
+reposted = day()
+r1, r2 = stored(reposted, 9105050, 'Hall', (head, sup)), stored(reposted, 9100047, 'Club')
+db.add(ConcertSource(sourceId='cm:9100046', concertId=r1, eventUrl=url(9100046), lastSeenAt=NOW))
+db.commit()
 other_head = day()
 stored(other_head, 9100050, 'TBD'), stored(other_head, 9100051, 'Hall', (sup, head))
 past = (NOW // DAY - 20) * DAY
@@ -139,8 +145,9 @@ check((c.id, c.venue, c.ticketLinks, c.postalCode, c.organizer) == (m1, 'Club', 
 check(links(m1) == {'Head': True, 'Support': False}, f'who left the lineup is not linked any more: {links(m1)}')
 c, = concerts(gone)
 check((c.id, c.venue, c.delistedAt) == (g1, 'Club', None), 'the old listing is gone: the new venue, and it is listed')
-check([len(concerts(d)) for d in (two, latest_gone, other_head, other_site)] == [2, 2, 2, 2],
-      'untouched: two venues posted together, the later one gone, another headliner, another site')
+check([len(concerts(d)) for d in (two, latest_gone, down_again, other_head, other_site)] == [2] * 5,
+      'untouched: two venues posted together, the later one gone (posted together, or weeks later), another headliner, another site')
+check([c.id for c in concerts(reposted)] == [r1, r2], 'untouched: two shows posted together, one of them again weeks later')
 check({s.sourceId for s in db.query(ConcertSource).filter_by(concertId=u1)} == {'cm:9100001', 'cm:9100002'}, 'both listings are its own')
 check(db.get(ConcertAlias, u2).concertId == u1 and db.get(ConcertAlias, m2).concertId == m1 and db.get(ConcertAlias, g2).concertId == g1,
       'the merged ids still lead to it')
@@ -179,6 +186,12 @@ a1 = stored(partly, 9100090, 'TBD', (head, sup, stranger), linked=(head, sup, st
 stored(partly, 9100091, 'Hall', (head, sup), linked=(head,))
 run('--apply')
 check(links(a1) == {'Head': True, 'Support': False}, f'linked because the lineup names them, others not: {links(a1)}')
+
+filtered = day()
+f1 = stored(filtered, 9100095, 'TBD', (head, sup))
+stored(filtered, 9100096, 'Hall', (head, sup, guest), linked=(sup, guest))
+run('--apply')
+check(links(f1) == {'Head': True, 'Support': False, 'Guest': False}, f'the headliner is the first of the lineup: {links(f1)}')
 
 print("the users' marks and notes")
 both = day()

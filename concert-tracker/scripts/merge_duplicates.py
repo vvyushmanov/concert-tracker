@@ -21,11 +21,10 @@ import os
 import sys
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from sqlalchemy import func
 from sqlalchemy.orm.attributes import flag_modified
 
 from database.models import (ArtistConcert, CityMapping, Concert, ConcertAlias, ConcertSource, UserConcert,
@@ -59,13 +58,17 @@ class Merge:
 
 def find_merges(session) -> list[Merge]:
     """Every group of concerts that are one show, in the order the writer would have met them."""
-    listed = dict(session.query(ConcertSource.concertId, func.max(ConcertSource.listedAt)).group_by(ConcertSource.concertId))
+    listings, listed_at = defaultdict(list), {}
+    for concert_id, source_id, at in session.query(ConcertSource.concertId, ConcertSource.sourceId, ConcertSource.listedAt):
+        listings[concert_id].append(source_id)
+        listed_at[concert_id] = max(at or 0, listed_at.get(concert_id, 0))
     by_day = defaultdict(list)
     for c, city_id in (session.query(Concert, CityMapping.cityNormalizedId)
                        .join(CityMapping, CityMapping.id == Concert.cityMappingId).order_by(Concert.id)):
         if can_be_merged(c):
             by_day[c.dateStart, c.dateEnd, city_id].append((c, Show.of(
-                c.dateStart, c.dateEnd, city_id, c.venue, c.performers, source_id_from_url(c.eventUrl), listed.get(c.id))))
+                c.dateStart, c.dateEnd, city_id, c.venue, c.performers, source_id_from_url(c.eventUrl),
+                listings[c.id], listed_at.get(c.id))))
     merges = []
     for concerts in by_day.values():
         shows: list[Merge] = []
@@ -76,8 +79,10 @@ def find_merges(session) -> list[Merge]:
                 continue
             known = shows[found]
             known.others.append(c)
+            numbers, last = known.show.numbers | show.numbers, max(known.show.listed_at or 0, show.listed_at or 0)
             if knows_better(show, known.show):
                 known.content, known.show = c, show
+            known.show = replace(known.show, numbers=numbers, listed_at=last)
         merges += [m for m in shows if m.others]
     return sorted(merges, key=lambda m: (m.keep.dateStart, m.keep.id))
 
@@ -118,14 +123,17 @@ def merge_user_rows(session, keep_id: int, other_ids: list[int]) -> int:
 def merge_links(session, m: Merge) -> None:
     """The kept concert's artists are those of the listing it follows from now on."""
     ids = [m.keep.id, *(c.id for c in m.others)]
-    lineup = {fold(str(p)) for p in json.loads(m.content.performers)}
+    lineup = m.show.lineup  # headliner first
     links = session.query(ArtistConcert).filter(ArtistConcert.concertId.in_(ids)).all()
     links.sort(key=lambda link: (link.concertId != m.content.id, link.id))
+    # A crawl for one user's artists linked only those, the first of them as the headliner:
+    # another copy may have the rest of the lineup, and who is first in it
+    first = next((link.artistId for link in links if fold(link.artist.name) == lineup[0]), None)
     wanted = {}
     for link in links:
-        # A crawl for one user's artists linked only those: another copy may have the rest of the lineup
         if link.concertId == m.content.id or fold(link.artist.name) in lineup:
-            wanted.setdefault(link.artistId, link.isPrimary and link.concertId == m.content.id)
+            headlines = link.isPrimary and link.concertId == m.content.id if first is None else link.artistId == first
+            wanted.setdefault(link.artistId, headlines)
     own = {link.artistId: link for link in links if link.concertId == m.keep.id}
     for artist_id, link in own.items():
         if artist_id not in wanted:

@@ -36,7 +36,7 @@ from urllib.parse import urljoin, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, select
 
 from database.config import get_engine
 from database.models import Artist, ArtistConcert, CityMapping, Concert, ConcertSource, Country
@@ -77,10 +77,11 @@ class Row:
     country_id: int
     headliner_id: int | None
     headliner: str | None
+    listings: list
     listed_at: int | None
 
     def show(self):
-        return Show.of(self.start, self.end, self.city_id, self.venue, None, source_id_from_url(self.url), self.listed_at)
+        return Show.of(self.start, self.end, self.city_id, self.venue, None, source_id_from_url(self.url), self.listings, self.listed_at)
 
     def __str__(self):
         day = time.strftime('%Y-%m-%d', time.gmtime(self.start))
@@ -88,19 +89,23 @@ class Row:
 
 
 def load_concerts(db):
+    listings, listed_at = defaultdict(list), {}
+    for concert_id, source_id, at in db.execute(
+            select(ConcertSource.concertId, ConcertSource.sourceId, ConcertSource.listedAt)):
+        listings[concert_id].append(source_id)
+        listed_at[concert_id] = max(at or 0, listed_at.get(concert_id, 0))
     rows = db.execute(
         select(Concert.id, Concert.eventName, Concert.eventUrl, Concert.dateStart, Concert.dateEnd, Concert.venue,
                Concert.createdAt, Concert.ticketLinks, Concert.delistedAt.is_not(None),
                CityMapping.originalCity, CityMapping.cityNormalizedId,
                and_(CityMapping.latitude.is_not(None), CityMapping.longitude.is_not(None)),
                CityMapping.coordsCheckedAt.is_not(None), CityMapping.createdAt, Concert.countryId,
-               Artist.id, Artist.name,
-               select(func.max(ConcertSource.listedAt)).where(ConcertSource.concertId == Concert.id).scalar_subquery())
+               Artist.id, Artist.name)
         .join(CityMapping, CityMapping.id == Concert.cityMappingId)
         .outerjoin(ArtistConcert, and_(ArtistConcert.concertId == Concert.id, ArtistConcert.isPrimary.is_(True)))
         .outerjoin(Artist, Artist.id == ArtistConcert.artistId)
         .order_by(Concert.dateStart, Concert.id))
-    return list({r[0]: Row(*r) for r in rows}.values())  # one row per concert, even with two headliners
+    return list({r[0]: Row(*r, listings[r[0]], listed_at.get(r[0])) for r in rows}.values())  # one row per concert, even with two headliners
 
 
 # -- the checks: each returns one line per finding --------------------------------
