@@ -4,6 +4,7 @@
  * test database (tools/test-db.sh):
  *   npx tsx tests/delisted.test.ts
  */
+import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { updateDelisted } from '@/lib/delisted';
 import { POST } from '@/app/api/ingest/route';

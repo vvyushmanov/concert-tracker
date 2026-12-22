@@ -7,7 +7,10 @@ import sys
 import os
 import requests
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/
+import testenv
+
+testenv.allow_network()
 
 from config import ConfigManager
 
@@ -34,7 +37,7 @@ def main():
         'period': '12month'
     }
 
-    response = requests.get('http://ws.audioscrobbler.com/2.0/', params=params, timeout=30)
+    response = requests.get('https://ws.audioscrobbler.com/2.0/', params=params, timeout=30)
     response.raise_for_status()
     data = response.json()
 

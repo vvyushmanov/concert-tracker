@@ -9,8 +9,10 @@ This test checks if ArtistSourceManager correctly fetches and returns
 import sys
 import os
 
-# Add parent directory to path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/
+import testenv
+
+testenv.allow_network()
 
 from sqlalchemy.orm import sessionmaker
 from database.config import get_engine

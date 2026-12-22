@@ -12,15 +12,10 @@ Tests the adaptive behavior:
 
 import sys
 import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/
+import testenv
 
-from dotenv import load_dotenv
-from pathlib import Path
-
-# Load environment variables from .env file in project root
-project_root = Path(__file__).parent.parent.parent.parent
-dotenv_path = project_root / '.env'
-load_dotenv(dotenv_path=dotenv_path)
+testenv.allow_network()
 
 from utils import get_logger, setup_logging
 from services.http_client import HTTPClient, get_flaresolverr_config

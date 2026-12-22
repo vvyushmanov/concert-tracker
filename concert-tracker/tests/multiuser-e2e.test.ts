@@ -1,7 +1,7 @@
 /**
  * M1.6 — Multi-user read-time personalization, end-to-end proof.
  *
- *   docker compose -f docker-compose.dev.yml exec -T web npx tsx tests/multiuser-e2e.test.ts
+ *   npx tsx tests/multiuser-e2e.test.ts
  *
  * Builds an ISOLATED global concert graph (no scraping, no geocoding — rows are
  * created directly) and proves the invariants the whole M1 model rests on:
@@ -37,6 +37,7 @@
  *   U2: active=[CY], follows {B1, C1}  → expects {Y1, SY}
  *   X2 (A2): followed by neither       → invisible to both
  */
+import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
 

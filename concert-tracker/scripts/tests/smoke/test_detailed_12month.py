@@ -6,7 +6,10 @@ Detailed test to understand 12-month playcount flow
 import sys
 import os
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/
+import testenv
+
+testenv.allow_network()
 
 from sqlalchemy.orm import sessionmaker
 from database.config import get_engine

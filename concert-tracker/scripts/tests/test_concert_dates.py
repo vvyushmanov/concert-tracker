@@ -12,7 +12,7 @@ import os
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import testenv  # noqa: F401  (first: no real database, no network)
 
 from database.writer import ConcertDatabaseWriter  # noqa: E402
 
