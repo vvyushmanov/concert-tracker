@@ -1,139 +1,135 @@
 /**
- * Ingest test — POST /api/ingest + GET /api/ingest/status contract (auth,
- * validation, durable idempotent enqueue, worker drain).
- *
- * Runs INSIDE the web container (where the Next.js server listens on :3000 and
- * INGEST_TOKEN is in the process env). Uses fetch (no curl in the container) and
- * reads the token from env so no secret is hardcoded here.
- *
- *   docker compose -f docker-compose.dev.yml exec -T web npx tsx tests/ingest-route.test.ts
- *
- * Covers:
- *   - 503 is NOT expected here (token is configured); we assert the configured path.
- *   - 401 on missing Authorization and on a wrong Bearer token (constant-time).
- *   - 400 on a non-array body and on invalid JSON.
- *   - 202 enqueue on an empty array (the worker runs the real subprocess; no concert rows).
- *   - batchId idempotency: re-POSTing the same id is a no-op that reports the stored row,
- *     and polling it that way shows the worker draining it to DONE.
- *   - concurrent posts both enqueue (202) — there is no single-flight 409 any more.
- *   - GET /api/ingest/status: 401 without a token, counts with one.
- * Leaves a few empty IngestBatch rows (`test-ingest-route-*`); the worker's DONE
- * retention prunes them after 30 days.
+ * Integration test for what the scraper agent talks to: POST /api/ingest and GET
+ * /api/ingest/status (the token, what a body may be, a batch sent twice), and the worker
+ * that writes a stored page to the database with the real ingest_json.py. Needs a test
+ * database (tools/test-db.sh) and a Python with scripts/requirements.txt ($PYTHON_BIN,
+ * else python3):
+ *   npx tsx tests/ingest-route.test.ts
  */
-const INGEST_URL = 'http://localhost:3000/api/ingest';
-const TOKEN = process.env.INGEST_TOKEN;
+import './require-test-db';
+import { join } from 'path';
+import { prisma } from '@/lib/prisma';
 
+const TOKEN = 'test-ingest-route-token';
+process.env.INGEST_TOKEN = TOKEN;
+process.env.INGEST_WORKER_ENABLED = 'false'; // a post only stores: the test drains the queue itself
+process.env.SCRIPTS_DIR = join(__dirname, '../scripts'); // read by the worker when it is imported
+
+const P = 'test-ingest-route-';
+const PAGE = `${P}de-p1`;
+const URL_A = `https://${P}site.example/concert_-_a-951001.html`;
 let passed = 0;
 let failed = 0;
-function check(cond: boolean, msg: string) {
-  if (cond) { passed++; console.log(`  ✅ ${msg}`); }
-  else { failed++; console.error(`  ❌ ${msg}`); }
-}
+const check = (c: boolean, m: string) => {
+  c ? passed++ : failed++;
+  console.log((c ? '  ✅ ' : '  ❌ ') + m);
+};
 
-function getStatus(token?: string) {
-  const headers: Record<string, string> = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(`${INGEST_URL}/status`, { headers });
-}
+/** A concert as the agent sends it (agent/scraper.js). */
+const concert = (eventUrl: string) => ({
+  event_url: eventUrl, event_name: `${P}event`, date_start: '2027-03-20', date_end: '2027-03-20', venue: 'Hall', city: `${P}city`,
+  country: 'Germany', postal_code: null, performers: [`${P}artist`], image_url: null, organizer: null, organizer_url: null, ticket_links: [],
+  _sourceCountry: 'de',
+});
 
-function post(opts: { token?: string | null; body?: string; json?: unknown }) {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (opts.token) headers['Authorization'] = `Bearer ${opts.token}`;
-  const body = opts.body !== undefined ? opts.body : JSON.stringify(opts.json ?? []);
-  return fetch(INGEST_URL, { method: 'POST', headers, body });
-}
-
-async function waitForServer() {
-  // Dev server may still be (re)starting + route compiles lazily on first hit.
-  for (let i = 0; i < 90; i++) {
-    try {
-      // Unauthenticated POST — any HTTP response means the route is serving.
-      const r = await fetch(INGEST_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[]' });
-      if (r.status > 0) return;
-    } catch {
-      // connection refused — server not up yet
-    }
-    await new Promise((res) => setTimeout(res, 1000));
-  }
-  throw new Error('server did not become ready within 90s');
+const unnamed: string[] = []; // the ids given to batches that came without one
+async function cleanup() {
+  await prisma.ingestBatch.deleteMany({ where: { OR: [{ batchId: { startsWith: P } }, { batchId: { in: unnamed } }] } });
+  await prisma.concert.deleteMany({ where: { eventUrl: { contains: P } } }); // sources and links cascade
+  await prisma.artist.deleteMany({ where: { name: { startsWith: P } } });
+  await prisma.cityMapping.deleteMany({ where: { originalCity: { startsWith: P } } });
+  await prisma.cityNormalized.deleteMany({ where: { normalizedCity: { startsWith: P } } });
 }
 
 async function main() {
-  if (!TOKEN) {
-    console.error('  ❌ INGEST_TOKEN not in env — cannot run route auth tests');
-    process.exit(1);
+  const { POST } = await import('@/app/api/ingest/route');
+  const { GET } = await import('@/app/api/ingest/status/route');
+  const { drainLoop } = await import('@/app/api/ingest/worker');
+  await cleanup(); // of a run that was cut off
+
+  const auth = (token: string | null): Record<string, string> => (token === null ? {} : { authorization: `Bearer ${token}` });
+  const send = async (body: string, token: string | null = TOKEN) => {
+    const res = await POST(new Request('http://localhost/api/ingest', { method: 'POST', headers: auth(token), body }));
+    return { status: res.status, body: await res.json() };
+  };
+  const post = (json: unknown) => send(JSON.stringify(json));
+  const status = async (token: string | null = TOKEN) => {
+    const res = await GET(new Request('http://localhost/api/ingest/status', { headers: auth(token) }));
+    return { status: res.status, body: await res.json() };
+  };
+  const batch = (batchId: string) => prisma.ingestBatch.findUnique({ where: { batchId } });
+
+  console.log('— the token —');
+  const before = await prisma.ingestBatch.count();
+  for (const [name, token] of [['no token', null], ['a wrong one', 'definitely-not-the-token'], ['a wrong one of another length', 'x']] as const) {
+    check((await send('[]', token)).status === 401 && (await status(token)).status === 401, `${name}: 401`);
   }
-  await waitForServer();
+  delete process.env.INGEST_TOKEN;
+  check((await send('[]')).status === 503 && (await status()).status === 503, 'none set on the server: 503, not open to all');
+  process.env.INGEST_TOKEN = TOKEN;
 
-  console.log('\n— auth —');
-  const noAuth = await post({ json: [] });
-  check(noAuth.status === 401, `missing Authorization → 401 (got ${noAuth.status})`);
+  console.log('— the body —');
+  const refused: [string, string][] = [
+    ['not JSON', 'this is not json'],
+    ['no array', '{"not":"an array"}'],
+    ['more concerts than a page can hold', JSON.stringify(Array(1001).fill({}))],
+    ['a batchId too long for its column', JSON.stringify({ batchId: P.padEnd(256, 'x'), concerts: [] })],
+  ];
+  for (const [name, body] of refused) check((await send(body)).status === 400, `${name}: 400`);
+  check(await prisma.ingestBatch.count() === before, 'nothing refused was stored');
+  const bare = await post([]);
+  unnamed.push(bare.body.batchId);
+  check(bare.status === 202 && bare.body.accepted === true && bare.body.received === 0 && /^auto-/.test(bare.body.batchId),
+    'a bare array is accepted and gets an id');
 
-  const badAuth = await post({ token: 'definitely-not-the-token', json: [] });
-  check(badAuth.status === 401, `wrong Bearer token → 401 (got ${badAuth.status})`);
+  console.log('— a page, sent twice —');
+  const first = await post({ batchId: PAGE, source: 'de p1', concerts: [concert(URL_A)] });
+  check(first.status === 202 && first.body.batchId === PAGE && first.body.received === 1 && first.body.status === 'PENDING', 'stored under its id, to be processed');
+  const again = await post({ batchId: PAGE, concerts: [{ bogus: true }, {}] });
+  const stored = await batch(PAGE);
+  check(again.status === 202 && again.body.received === 1 && JSON.parse(stored?.payload ?? 'null')?.[0]?.event_url === URL_A,
+    'the same id again changes nothing, whatever it holds');
 
-  // A token of different length than the real one — exercises the SHA-256
-  // equal-length path (timingSafeEqual would throw on raw unequal-length bufs).
-  const shortAuth = await post({ token: 'x', json: [] });
-  check(shortAuth.status === 401, `short wrong token → 401, not a crash (got ${shortAuth.status})`);
-
-  console.log('\n— body validation (authed) —');
-  const notArray = await post({ token: TOKEN, json: { not: 'an array' } });
-  check(notArray.status === 400, `non-array body → 400 (got ${notArray.status})`);
-
-  const badJson = await post({ token: TOKEN, body: 'this is not json' });
-  check(badJson.status === 400, `invalid JSON → 400 (got ${badJson.status})`);
-
-  console.log('\n— enqueue: empty array (bare-array back-compat) —');
-  const okRes = await post({ token: TOKEN, json: [] });
-  check(okRes.status === 202, `valid empty array → 202 (got ${okRes.status})`);
-  const okBody: any = await okRes.json().catch(() => null);
-  check(okBody?.accepted === true, 'response.accepted === true');
-  check(okBody?.received === 0, `received === 0 for empty array (got ${okBody?.received})`);
-  check(
-    typeof okBody?.batchId === 'string' && okBody.batchId.startsWith('auto-'),
-    `bare array gets a generated batchId (got ${okBody?.batchId})`
-  );
-
-  console.log('\n— idempotency + worker drain: envelope with a batchId —');
-  const batchId = `test-ingest-route-${Date.now()}`;
-  const first = await post({ token: TOKEN, json: { batchId, source: 'ingest-route test', concerts: [] } });
-  const firstBody: any = await first.json().catch(() => null);
-  check(first.status === 202 && firstBody?.batchId === batchId, `envelope → 202 with our batchId (got ${first.status})`);
-  // Same id, different payload: must not re-enqueue or overwrite the stored row
-  const again = await post({ token: TOKEN, json: { batchId, concerts: [{ bogus: true }] } });
-  const againBody: any = await again.json().catch(() => null);
-  check(again.status === 202 && againBody?.received === 0,
-    `re-POST of same batchId is a no-op (received stays 0, got ${againBody?.received})`);
-  let finalStatus = againBody?.status;
-  for (let i = 0; i < 60 && finalStatus !== 'DONE' && finalStatus !== 'ERROR'; i++) {
-    await new Promise((res) => setTimeout(res, 1000));
-    const poll: any = await (await post({ token: TOKEN, json: { batchId, concerts: [] } })).json();
-    finalStatus = poll?.status;
+  console.log('— at the same moment —');
+  const [a, b] = await Promise.all([post({ batchId: `${P}a`, concerts: [] }), post({ batchId: `${P}b`, concerts: [] })]);
+  check(a.status === 202 && b.status === 202 && !!(await batch(`${P}a`)) && !!(await batch(`${P}b`)), 'two pages: both stored');
+  // Several rounds: whether the two collide is up to the timing
+  const statuses: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const page = { batchId: `${P}twin${i}`, concerts: [] };
+    statuses.push(...(await Promise.all([post(page), post(page)])).map((r) => r.status));
   }
-  check(finalStatus === 'DONE', `worker drains the batch to DONE (got ${finalStatus})`);
+  check(statuses.every((s) => s === 202), `one page twice: accepted both times (got ${[...new Set(statuses)].join(', ')})`);
+  check(await prisma.ingestBatch.count({ where: { batchId: { startsWith: `${P}twin` } } }) === 3, 'and stored once');
 
-  console.log('\n— concurrency: two simultaneous posts —');
-  const [r1, r2] = await Promise.all([post({ token: TOKEN, json: [] }), post({ token: TOKEN, json: [] })]);
-  check(r1.status === 202 && r2.status === 202, `both enqueue → [202, 202] (got [${r1.status}, ${r2.status}])`);
-  await Promise.all([r1.text(), r2.text()]);
-
-  console.log('\n— status endpoint —');
-  const stNoAuth = await getStatus();
-  check(stNoAuth.status === 401, `status without token → 401 (got ${stNoAuth.status})`);
-  await stNoAuth.text();
-  const st = await getStatus(TOKEN);
-  const stBody: any = await st.json().catch(() => null);
-  check(
-    st.status === 200 && ['PENDING', 'PROCESSING', 'DONE', 'ERROR'].every((k) => typeof stBody?.counts?.[k] === 'number'),
-    `status → 200 with counts per state (got ${st.status})`
-  );
-
-  console.log(`\nTotal: ${passed + failed}, Passed: ${passed}, Failed: ${failed}`);
-  process.exit(failed === 0 ? 0 : 1);
+  console.log('— the worker —');
+  // Every batch is a Python process of a second or more: two are enough, the page and the bare array
+  await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P, not: PAGE } } });
+  const queued = await status();
+  check(queued.status === 200 && ['PENDING', 'PROCESSING', 'DONE', 'PARTIAL', 'ERROR'].every((k) => typeof queued.body.counts[k] === 'number'),
+    'the status counts the batches of every state');
+  await drainLoop();
+  // A pass with new concerts asks for their coordinates and pictures 20 s later: not from here
+  const { __ingestWorker: worker } = globalThis as unknown as { __ingestWorker?: { metaTimer: NodeJS.Timeout | null } };
+  if (worker?.metaTimer) clearTimeout(worker.metaTimer);
+  const done = await batch(PAGE);
+  check(done?.status === 'DONE' && done.payload === '' && done.finishedAt !== null, `the page is done (${done?.status}${done?.error ? `: ${done.error}` : ''})`);
+  const written = await prisma.concert.findUnique({
+    where: { eventUrl: URL_A }, include: { artists: { include: { artist: true } }, cityMapping: true, countryObj: true },
+  });
+  check(written?.artists[0]?.artist.name === `${P}artist` && written.cityMapping?.originalCity === `${P}city` && written.countryObj?.name === 'Germany',
+    'its concert is in the database, with the artist and the city');
+  const after = await status();
+  check(after.body.inFlight === 0 && after.body.counts.DONE - queued.body.counts.DONE === queued.body.inFlight, 'the status shows the queue empty and the batches done');
+  const late = await post({ batchId: PAGE, concerts: [concert(URL_A)] });
+  check(late.status === 202 && late.body.status === 'DONE' && (await batch(PAGE))?.status === 'DONE', 'sent once more: reported done, not processed again');
 }
 
-main().catch((e) => {
-  console.error('FATAL', e);
-  process.exit(1);
-});
+main()
+  .catch((e) => { failed++; console.error(e); })
+  .finally(async () => {
+    await cleanup();
+    await prisma.$disconnect();
+    console.log(`\n${passed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+  });
