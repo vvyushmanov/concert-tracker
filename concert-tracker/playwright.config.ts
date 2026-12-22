@@ -10,6 +10,9 @@ import './tests/require-test-db';
 const port = Number(process.env.UI_PORT ?? 3119);
 const baseURL = `http://localhost:${port}`;
 const ci = !!process.env.CI;
+/** tests/fake-telegram.ts, instead of Telegram (#9). The specs reach it by TELEGRAM_API_URL too. */
+const telegramPort = port + 1;
+process.env.TELEGRAM_API_URL = `http://localhost:${telegramPort}`;
 
 export default defineConfig({
   testDir: 'ui-tests',
@@ -34,7 +37,11 @@ export default defineConfig({
     { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
     { name: 'phone', use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
   ],
-  webServer: {
+  webServer: [{
+    command: `npx tsx tests/fake-telegram.ts ${telegramPort}`,
+    url: process.env.TELEGRAM_API_URL,
+    reuseExistingServer: false,
+  }, {
     // What the image runs (Dockerfile): the standalone server, with the static files beside it.
     command: 'rm -rf .next/standalone/.next/static && cp -r .next/static .next/standalone/.next/static && node .next/standalone/server.js',
     url: `${baseURL}/login`,
@@ -54,8 +61,10 @@ export default defineConfig({
       INGEST_TOKEN: 'ui-tests-only',
       INGEST_WORKER_ENABLED: 'false',
       FLIGHTS_JOB_ENABLED: 'false',
+      TELEGRAM_BOT_TOKEN: '1:fake',
+      TELEGRAM_API_URL: process.env.TELEGRAM_API_URL,
       // As behind a proxy: the tests send the address (ui-tests/fixtures.ts).
       SIGN_IN_LIMIT_BY_ADDRESS: 'true',
     },
-  },
+  }],
 });

@@ -5,10 +5,11 @@
  * stays as wide as it is; this is for what matters most. Every choice is saved at once.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { KM_OPTIONS, onlyFavorites, type NewsRules } from '@/lib/newsRules';
 import type { NewsSettings } from '@/lib/newsDigest';
+import TelegramSwitch from './TelegramSwitch';
 
 const OTHERS: [NewsRules['others'], string, string][] = [
   ['all', 'All of them', 'Every new concert on your list.'],
@@ -29,52 +30,46 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
   /** As chosen on screen; the server follows. */
   const [rules, setRules] = useState<NewsRules | null>(null);
   const [failed, setFailed] = useState<'load' | 'save' | null>(null);
-  /** The last choice wins, whichever answer comes last. */
-  const wanted = useRef<NewsRules | null>(null);
-  const saving = useRef(false);
+  /** Chosen and not sent yet. Only that is sent: another page may have changed the rest. `{}`: only ask. */
+  const wanted = useRef<Partial<NewsRules> | null>(null);
+  const known = useRef<NewsSettings | null>(null);
+  const queue = useRef<Promise<void> | null>(null);
 
-  useEffect(() => {
-    fetch('/api/settings/news')
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((s: NewsSettings) => {
-        setInfo(s);
-        setRules(s.rules);
-      })
-      .catch(() => setFailed('load'));
-  }, []);
-
-  const change = async (part: Partial<NewsRules>) => {
-    if (!info || !rules) return;
-    const next = { ...(wanted.current ?? rules), ...part };
-    wanted.current = next;
-    setRules(next);
-    setFailed(null);
-    if (saving.current) return;
-    saving.current = true;
-    let saved = info;
-    try {
-      for (let sent: NewsRules | null = null; wanted.current !== sent; ) {
-        sent = wanted.current;
-        const r = await fetch('/api/settings/news', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sent) });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        saved = await r.json();
+  // Asking and saving in one queue: the last choice wins, and no answer is older than what is on screen.
+  // Done when the queue is empty.
+  const change = useCallback((part: Partial<NewsRules>): Promise<void> => {
+    const work = async () => {
+      while (wanted.current) {
+        const sent: Partial<NewsRules> = wanted.current;
+        wanted.current = null;
+        const asks = Object.keys(sent).length === 0;
+        try {
+          const r = await fetch('/api/settings/news', asks ? undefined : { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sent) });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          known.current = await r.json();
+        } catch {
+          setFailed((before) => before ?? (asks ? 'load' : 'save'));
+          if (!asks) wanted.current ??= {}; // what does the server have now?
+        }
       }
-      setInfo(saved);
-    } catch {
-      setInfo(saved);
-      setRules(saved.rules);
-      setFailed('save');
-    } finally {
-      wanted.current = null;
-      saving.current = false;
-    }
-  };
+      setInfo(known.current);
+      setRules(known.current?.rules ?? null);
+      queue.current = null;
+    };
+    wanted.current = { ...wanted.current, ...part };
+    setRules((now) => now && { ...now, ...part });
+    setFailed(null);
+    return (queue.current ??= work());
+  }, []);
+  const load = useCallback(() => change({}), [change]);
+  useEffect(() => void load(), [load]);
 
-  if (failed === 'load') return <p role="alert" className="text-red-700 dark:text-red-400">Couldn&apos;t load your choices. Reload the page.</p>;
+  const loadFailed = <p role="alert" className="text-red-700 dark:text-red-400">Couldn&apos;t load your choices. Reload the page.</p>;
+  if (failed && !info) return loadFailed;
   if (!info || !rules) return <p className="text-gray-600 dark:text-gray-400">Loading…</p>;
 
   const toggleCountry = (code: string, on: boolean) => {
-    const now = (wanted.current ?? rules).countries;
+    const now = rules.countries;
     change({ countries: on ? [...now, code] : now.filter((c) => c !== code) });
   };
   const some = rules.others === 'some';
@@ -95,9 +90,10 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
             <span className="block text-gray-600">Under the bell at the top.</span>
           </span>
         </label>
+        <TelegramSwitch on={rules.telegram} onSwitch={(telegram) => change({ telegram })} onConnection={load} />
       </section>
 
-      {rules.bell && (
+      {(rules.bell || rules.telegram) && (
         <section aria-labelledby="news-what" className="bg-white rounded-lg shadow-md p-6">
           <h2 id="news-what" className="text-lg font-semibold">What I hear about</h2>
 
@@ -185,6 +181,7 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
           </div>
         </section>
       )}
+      {failed === 'load' && loadFailed}
       {failed === 'save' && <p role="alert" className="text-red-700 dark:text-red-400">Couldn&apos;t save. Try again.</p>}
     </div>
   );
