@@ -254,5 +254,3 @@ concert.cityMappingId = city_mapping.id
 - **Grouping:** Always use `cityNormalized.normalizedCity` for grouping
 - **Display:** Always use `cityMapping.originalCity` for display
 - **No string fields:** Concert table has NO city string fields after migration
-
-See `CITY_RESTRUCTURING_PLAN.md` for detailed step-by-step implementation guide.
