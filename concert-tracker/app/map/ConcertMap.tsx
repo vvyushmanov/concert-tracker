@@ -33,7 +33,6 @@ interface ConcertMapProps {
   selectedFriendIds: number[];
   onMarkerClick?: (concertIds: number[]) => void;
   onViewportChange?: (visibleConcertIds: number[]) => void;
-  sidebarMinimized?: boolean;
   triggerViewportUpdate?: number;
 }
 
@@ -47,7 +46,30 @@ const friendDot = (color: string, status: ConcertStatus) => `<div style="
   border: ${status === 'GOING' ? '1px solid white' : `2.5px solid ${color}`};
 "></div>`;
 
-export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange, sidebarMinimized, triggerViewportUpdate }: ConcertMapProps) {
+/** The concerts whose city is in the visible part of the map. */
+const idsInView = (map: L.Map, concerts: MapConcert[]) => {
+  const bounds = map.getBounds();
+  return concerts.filter((c) => c.coordinates && bounds.contains([c.coordinates.lat, c.coordinates.lng])).map((c) => c.id);
+};
+
+/**
+ * Keeps a popup and its marker on the map together: a marker that leaves the map takes its popup with
+ * it. A long popup scrolls inside, and its top stays under the buttons over the map (MapClient) where
+ * there is room for that, which there isn't on a phone held sideways. Leaflet reads these options each
+ * time the popup opens, so they go by the sizes of that moment.
+ */
+const fitToMap = (popup: L.Popup) => {
+  const mapHeight = () => popup.getElement()?.closest('.leaflet-container')?.clientHeight ?? 0;
+  Object.defineProperties(popup.options, {
+    maxHeight: { get: () => mapHeight() - 60 },
+    autoPanPaddingTopLeft: {
+      get: () => [10, Math.max(5, Math.min(110, mapHeight() - (popup.getElement()?.offsetHeight ?? 0) - 50))],
+    },
+  });
+  return popup;
+};
+
+export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange, triggerViewportUpdate }: ConcertMapProps) {
   const mapRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.MarkerClusterGroup | null>(null);
 
@@ -90,39 +112,22 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       }
     });
 
-    // Track viewport changes only when user releases the map
     const updateVisibleConcerts = () => {
-      const currentOnViewportChange = onViewportChangeRef.current;
-      if (!currentOnViewportChange) return;
-      
       try {
-        const bounds = map.getBounds();
-        const visibleIds: number[] = [];
-        
-        // Use ref to get current concerts array
-        const currentConcerts = concertsRef.current;
-        
-        // Check which concerts are in the current viewport
-        currentConcerts.forEach(concert => {
-          if (concert.coordinates) {
-            const { lat, lng } = concert.coordinates;
-            if (bounds.contains([lat, lng])) {
-              visibleIds.push(concert.id);
-            }
-          }
-        });
-        
-        currentOnViewportChange(visibleIds);
+        onViewportChangeRef.current?.(idsInView(map, concertsRef.current));
       } catch (error) {
         // Map not fully initialized yet, skip this update
         console.log('Map not ready for viewport calculation');
       }
     };
 
-    // Update visible concerts only when drag ends or zoom ends
-    map.on('dragend', updateVisibleConcerts);  // Fires when user releases mouse after dragging
-    map.on('zoomend', updateVisibleConcerts);  // Fires when zoom animation completes
-    
+    // Whenever the map comes to rest: after a drag, a zoom, or a change of its size.
+    map.on('moveend', updateVisibleConcerts);
+
+    // Its size changes with the window and with the list next to it.
+    const resize = new ResizeObserver(() => map.invalidateSize());
+    resize.observe(map.getContainer());
+
     // Initial update after map is fully loaded
     map.whenReady(() => {
       updateVisibleConcerts();
@@ -216,6 +221,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     console.log('✅ Map and cluster layer initialized');
 
     return () => {
+      resize.disconnect();
       map.remove();
       mapRef.current = null;
       markersLayerRef.current = null;
@@ -394,9 +400,9 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       
       const popupContent = `
         <div style="min-width: 200px;">
-          <h3 style="font-weight: bold; margin-bottom: 8px; font-size: 14px;">
+          <h2 style="font-weight: bold; margin-bottom: 8px; font-size: 14px;">
             ${escapeHtml(concert.eventName)}
-          </h3>
+          </h2>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
             <strong>${escapeHtml(artistNames)}</strong>
           </div>
@@ -428,7 +434,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         </div>
       `;
 
-      marker.bindPopup(popupContent);
+      marker.bindPopup(fitToMap(L.popup().setContent(popupContent)));
 
       // Handle marker click - find all concerts at this location
       if (onMarkerClick) {
@@ -471,47 +477,15 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     }
   }, [concerts, currentUserId, selectedFriendIds]);
 
-  // Invalidate map size when sidebar is toggled
-  useEffect(() => {
-    if (!mapRef.current) return;
-    
-    // Wait for CSS transition to complete (300ms) before invalidating size
-    const timer = setTimeout(() => {
-      mapRef.current?.invalidateSize();
-      console.log('🗺️ Map size invalidated after sidebar toggle');
-    }, 350);
-    
-    return () => clearTimeout(timer);
-  }, [sidebarMinimized]);
-
   // Recalculate viewport when triggered by filter changes
   useEffect(() => {
     if (!mapRef.current || !onViewportChangeRef.current || triggerViewportUpdate === 0) return;
 
-    const updateVisibleConcerts = () => {
-      try {
-        const bounds = mapRef.current!.getBounds();
-        const visibleIds: number[] = [];
-        
-        const currentConcerts = concertsRef.current;
-        
-        currentConcerts.forEach(concert => {
-          if (concert.coordinates) {
-            const { lat, lng } = concert.coordinates;
-            if (bounds.contains([lat, lng])) {
-              visibleIds.push(concert.id);
-            }
-          }
-        });
-        
-        onViewportChangeRef.current!(visibleIds);
-        console.log('🔄 Viewport recalculated after filter change');
-      } catch (error) {
-        console.log('Map not ready for viewport calculation');
-      }
-    };
-
-    updateVisibleConcerts();
+    try {
+      onViewportChangeRef.current(idsInView(mapRef.current, concertsRef.current));
+    } catch (error) {
+      console.log('Map not ready for viewport calculation');
+    }
   }, [triggerViewportUpdate]);
 
   return (

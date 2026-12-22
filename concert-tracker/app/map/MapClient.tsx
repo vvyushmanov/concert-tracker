@@ -1,11 +1,13 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { CalendarDays, Flame, Music, Trash2, TriangleAlert } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { flushSync } from 'react-dom';
+import { CalendarDays, Flame, List, ListFilter, MapPinOff, Music, Trash2, TriangleAlert } from 'lucide-react';
 import { DAY_SECONDS, viewerToday } from '@/lib/concertDates';
 import dynamic from 'next/dynamic';
-import { MapFilters, MapConcert, MapFriend, TIMELINE_PRESETS } from '@/app/types/map';
+import { MapFilters, MapConcert, MapFriend, NOT_ON_MAP_ID, TIMELINE_PRESETS } from '@/app/types/map';
 import { getUserColor } from '@/app/lib/mapColors';
+import Sheet, { FilterSheetButtons, SheetButton } from '@/app/components/Sheet';
 
 // Dynamically import client-only components (no SSR)
 const ConcertMap = dynamic(() => import('./ConcertMap'), {
@@ -74,30 +76,42 @@ const dateStringToUnix = (dateString: string, endOfDay: boolean = false): number
   }
 };
 
+/** What the page opens with, and what clearing the filters goes back to: a year from today. */
+const DEFAULT_PRESET = 'Next Year';
+const defaultFilters = (): MapFilters => ({
+  startDate: viewerToday(),
+  endDate: viewerToday() + 365 * DAY_SECONDS - 1, // matches the timeline's end
+  friendIds: [],
+  artistIds: [],
+  countryIds: [],
+  savedOnly: false,
+  sharedOnly: false,
+});
+
 export default function MapClient({ userId }: { userId: number }) {
   const [concerts, setConcerts] = useState<MapConcert[]>([]);
   const [friends, setFriends] = useState<MapFriend[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedPreset, setSelectedPreset] = useState<string>('Next Year');
+  const [selectedPreset, setSelectedPreset] = useState<string>(DEFAULT_PRESET);
   const [showCustomDateRange, setShowCustomDateRange] = useState(false);
   
   // Sidebar state
   const [isSidebarMinimized, setIsSidebarMinimized] = useState(false);
   const [selectedConcertIds, setSelectedConcertIds] = useState<number[]>([]);
-  const [visibleConcertIds, setVisibleConcertIds] = useState<number[]>([]);
+  /** Null until the map has said what it shows. */
+  const [visibleConcertIds, setVisibleConcertIds] = useState<number[] | null>(null);
   const [triggerViewportUpdate, setTriggerViewportUpdate] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Below 1024 px the filters and the list are sheets over the map, one at a time.
+  const [sheet, setSheet] = useState<'filters' | 'list' | null>(null);
+  const filtersButtonRef = useRef<HTMLButtonElement>(null);
+  const listButtonRef = useRef<HTMLButtonElement>(null);
+  const closeSheet = () => setSheet(null);
 
   // Filter state
-  const [filters, setFilters] = useState<MapFilters>({
-    startDate: viewerToday(),
-    endDate: viewerToday() + 365 * DAY_SECONDS - 1, // 1 year (matches timeline max)
-    friendIds: [],
-    artistIds: [],
-    countryIds: [],
-    savedOnly: false,
-    sharedOnly: false,
-  });
+  const [filters, setFilters] = useState<MapFilters>(defaultFilters);
 
   // Fetch friends list on mount
   useEffect(() => {
@@ -163,21 +177,44 @@ export default function MapClient({ userId }: { userId: number }) {
     return concerts.filter(concert => concert.userInteractions.length > 1);
   }, [concerts, filters.sharedOnly]);
 
-  // Handle concert selection from map or sidebar
-  const handleConcertClick = (concertId: number) => {
-    // For now, just select the single concert
-    // In the future, this could be enhanced to support multi-select
-    setSelectedConcertIds([concertId]);
+  /** Concerts without a marker: the coordinates of their city aren't known yet. */
+  const notOnMap = useMemo(() => filteredConcerts.filter((c) => !c.coordinates), [filteredConcerts]);
+  const atMarker = selectedConcertIds.length > 0;
+  /** What the list shows of the others: a clicked marker's concerts, or those in the visible area. */
+  const listed = useMemo(() => {
+    const visible = visibleConcertIds && new Set(visibleConcertIds);
+    return filteredConcerts.filter(
+      (c) => c.coordinates && (!visible || visible.has(c.id)) && (!atMarker || selectedConcertIds.includes(c.id))
+    );
+  }, [filteredConcerts, visibleConcertIds, atMarker, selectedConcertIds]);
+
+  const showNotOnMap = () => {
+    // On the screen first, whatever hid it; then there is something to go to.
+    flushSync(() => {
+      setSelectedConcertIds([]);
+      setSearchQuery('');
+      setIsSidebarMinimized(false);
+      if (!window.matchMedia('(min-width: 1024px)').matches) setSheet('list');
+    });
+    const heading = document.getElementById(NOT_ON_MAP_ID);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'start' });
+  };
+
+  const filterCount =
+    (selectedPreset !== DEFAULT_PRESET ? 1 : 0) +
+    filters.friendIds.length +
+    (filters.savedOnly ? 1 : 0) +
+    (filters.sharedOnly ? 1 : 0);
+  const clearFilters = () => {
+    setFilters(defaultFilters());
+    setSelectedPreset(DEFAULT_PRESET);
+    setShowCustomDateRange(false);
   };
 
   // Handle marker click from map (can have multiple concerts at same location)
   const handleMarkerClick = (concertIds: number[]) => {
     setSelectedConcertIds(concertIds);
-  };
-
-  // Handle viewport change from map
-  const handleViewportChange = (visibleIds: number[]) => {
-    setVisibleConcertIds(visibleIds);
   };
 
   // Trigger viewport recalculation when filtered concerts change
@@ -191,8 +228,8 @@ export default function MapClient({ userId }: { userId: number }) {
 
   return (
     <div className="flex flex-col bg-gray-50 dark:bg-gray-900 h-page">
-      {/* Header */}
-      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 sm:px-8 py-4">
+      {/* Header: below 1024 px the map takes its place, and the bottom bar says where we are */}
+      <div className="max-lg:sr-only bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 sm:px-8 py-4">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-4xl font-bold text-gray-900 dark:text-white">
@@ -231,10 +268,22 @@ export default function MapClient({ userId }: { userId: number }) {
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Sidebar - Filters & Controls */}
-        <div className="w-80 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 overflow-y-auto">
-          <div className="p-6 space-y-6">
+        <Sheet
+          title="Filters"
+          open={sheet === 'filters'}
+          onClose={closeSheet}
+          below="lg"
+          openerRef={filtersButtonRef}
+          className="lg:w-80 lg:flex-none lg:overflow-y-auto lg:border-r lg:border-gray-200 lg:bg-white lg:dark:border-gray-700 lg:dark:bg-gray-800"
+          footer={
+            <FilterSheetButtons onReset={clearFilters} onShow={closeSheet}>
+              Show {filteredConcerts.length} {filteredConcerts.length === 1 ? 'concert' : 'concerts'}
+            </FilterSheetButtons>
+          }
+        >
+          <div className="lg:p-6 space-y-6">
             {/* Timeline Selector */}
             <div>
               <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
@@ -254,7 +303,7 @@ export default function MapClient({ userId }: { userId: number }) {
                       setSelectedPreset(preset.label);
                       setShowCustomDateRange(false);
                     }}
-                    className={`px-3 py-2 text-sm rounded-lg border transition-colors ${
+                    className={`px-3 py-2 max-lg:min-h-11 text-sm rounded-lg border transition-colors ${
                       selectedPreset === preset.label && !showCustomDateRange
                         ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300'
                         : 'border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
@@ -268,7 +317,8 @@ export default function MapClient({ userId }: { userId: number }) {
               {/* Custom Date Range Toggle */}
               <button
                 onClick={() => setShowCustomDateRange(!showCustomDateRange)}
-                className={`flex w-full items-center justify-center gap-2 px-3 py-2 text-sm rounded-lg border transition-colors ${
+                aria-expanded={showCustomDateRange}
+                className={`flex w-full items-center justify-center gap-2 px-3 py-2 max-lg:min-h-11 text-sm rounded-lg border transition-colors ${
                   showCustomDateRange
                     ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300'
                     : 'border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
@@ -282,10 +332,11 @@ export default function MapClient({ userId }: { userId: number }) {
               {showCustomDateRange && (
                 <div className="mt-3 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg space-y-2">
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    <label htmlFor="map-start-date" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                       Start Date
                     </label>
                     <input
+                      id="map-start-date"
                       type="date"
                       value={unixToDateString(filters.startDate)}
                       onChange={(e) => {
@@ -299,6 +350,7 @@ export default function MapClient({ userId }: { userId: number }) {
                             ...prev,
                             startDate: unixTimestamp,
                           }));
+                          setSelectedPreset('Custom');
                         }
                       }}
                       min={unixToDateString(viewerToday())}
@@ -307,10 +359,11 @@ export default function MapClient({ userId }: { userId: number }) {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    <label htmlFor="map-end-date" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                       End Date
                     </label>
                     <input
+                      id="map-end-date"
                       type="date"
                       value={unixToDateString(filters.endDate)}
                       onChange={(e) => {
@@ -324,6 +377,7 @@ export default function MapClient({ userId }: { userId: number }) {
                             ...prev,
                             endDate: unixTimestamp,
                           }));
+                          setSelectedPreset('Custom');
                         }
                       }}
                       min={unixToDateString(filters.startDate)}
@@ -465,32 +519,42 @@ export default function MapClient({ userId }: { userId: number }) {
             {/* Clear Filters Button */}
             {(filters.friendIds.length > 0 || filters.savedOnly || filters.sharedOnly) && (
               <button
-                onClick={() => {
-                  const today = viewerToday();
-                  setFilters({
-                    startDate: today,
-                    endDate: today + 90 * DAY_SECONDS - 1,
-                    friendIds: [],
-                    artistIds: [],
-                    countryIds: [],
-                    savedOnly: false,
-                    sharedOnly: false,
-                  });
-                  setSelectedPreset('Next 3 Months');
-                  setShowCustomDateRange(false);
-                }}
-                className="flex w-full items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
+                onClick={clearFilters}
+                className="max-lg:hidden flex w-full items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
               >
                 <Trash2 aria-hidden="true" className="h-4 w-4 flex-none" />
                 Clear All Filters
               </button>
             )}
           </div>
-        </div>
+        </Sheet>
 
-        {/* Map Container with Sidebar */}
+        {/* Map */}
         {/* Leaflet stacks its layers up to z-index 1000: `isolate` keeps them under the app menus */}
-        <div className="flex-1 flex relative isolate">
+        <div className="flex-1 min-w-0 relative isolate">
+          {/* Above the messages too: with no concert left, the filters are the way back */}
+          <div className="pointer-events-none absolute right-2.5 top-2.5 left-14 z-20 flex flex-wrap justify-end gap-2 *:pointer-events-auto *:shadow-md">
+            <SheetButton ref={filtersButtonRef} open={sheet === 'filters'} onOpen={() => setSheet('filters')}>
+              <ListFilter aria-hidden="true" className="h-4 w-4 flex-none" />
+              Filters{filterCount > 0 && <small className="text-xs">({filterCount})</small>}
+            </SheetButton>
+            {!error && (
+              <SheetButton ref={listButtonRef} open={sheet === 'list'} onOpen={() => setSheet('list')}>
+                <List aria-hidden="true" className="h-4 w-4 flex-none" />
+                List<small className="text-xs">({listed.length})</small>
+              </SheetButton>
+            )}
+            {notOnMap.length > 0 && !error && (
+              <button
+                type="button"
+                onClick={showNotOnMap}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-amber-600 bg-amber-100 px-3 text-xs font-medium text-amber-900 hover:bg-amber-200 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900"
+              >
+                <MapPinOff aria-hidden="true" className="h-4 w-4 flex-none" />
+                {notOnMap.length} {notOnMap.length === 1 ? 'concert is' : 'concerts are'} not on the map
+              </button>
+            )}
+          </div>
           {error ? (
             <div className="absolute inset-0 flex items-center justify-center z-10">
               <div className="text-center">
@@ -529,23 +593,17 @@ export default function MapClient({ userId }: { userId: number }) {
                   </div>
                 </div>
               )}
-              {/* Map */}
-              <div 
-                className="flex-1 relative transition-all duration-300"
-                style={{ 
-                  marginRight: isSidebarMinimized ? '48px' : '384px' 
-                }}
-              >
-                <ConcertMap
-                  key="concert-map-singleton"
-                  concerts={filteredConcerts}
-                  currentUserId={userId}
-                  selectedFriendIds={filters.friendIds}
-                  onMarkerClick={handleMarkerClick}
-                  onViewportChange={handleViewportChange}
-                  sidebarMinimized={isSidebarMinimized}
-                  triggerViewportUpdate={triggerViewportUpdate}
-                />
+              <ConcertMap
+                key="concert-map-singleton"
+                concerts={filteredConcerts}
+                currentUserId={userId}
+                selectedFriendIds={filters.friendIds}
+                onMarkerClick={handleMarkerClick}
+                onViewportChange={setVisibleConcertIds}
+                triggerViewportUpdate={triggerViewportUpdate}
+              />
+              {/* It needs a mouse and room: on a phone the dates are among the filters */}
+              <div className="max-lg:hidden">
                 <TimelineSlider
                   startDate={filters.startDate}
                   endDate={filters.endDate}
@@ -558,22 +616,27 @@ export default function MapClient({ userId }: { userId: number }) {
                   }}
                 />
               </div>
-
-              {/* Concert Sidebar */}
-              <ConcertSidebar
-                concerts={filteredConcerts}
-                currentUserId={userId}
-                selectedFriendIds={filters.friendIds}
-                selectedConcertIds={selectedConcertIds}
-                visibleConcertIds={visibleConcertIds}
-                onConcertClick={handleConcertClick}
-                isMinimized={isSidebarMinimized}
-                onToggleMinimize={() => setIsSidebarMinimized(!isSidebarMinimized)}
-                onConcertsUpdate={fetchConcerts}
-              />
             </>
           )}
         </div>
+
+        {!error && (
+          <ConcertSidebar
+            concerts={listed}
+            notOnMap={atMarker ? [] : notOnMap}
+            atMarker={atMarker}
+            currentUserId={userId}
+            selectedFriendIds={filters.friendIds}
+            searchQuery={searchQuery}
+            onSearch={setSearchQuery}
+            sheetOpen={sheet === 'list'}
+            onCloseSheet={closeSheet}
+            sheetButtonRef={listButtonRef}
+            isMinimized={isSidebarMinimized}
+            onToggleMinimize={() => setIsSidebarMinimized(!isSidebarMinimized)}
+            onConcertsUpdate={fetchConcerts}
+          />
+        )}
       </div>
     </div>
   );

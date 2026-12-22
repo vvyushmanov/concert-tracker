@@ -31,6 +31,7 @@ export interface MapConcert {
     };
   }[];
   imageUrl: string | null;
+  /** null: the city's coordinates aren't known yet, so the concert has no marker. */
   coordinates: {
     lat: number;
     lng: number;
@@ -87,6 +88,9 @@ export const TIMELINE_PRESETS: TimelinePreset[] = [
   { label: 'Next 3 Months', days: 90 },
   { label: 'Next Year', days: 365 }
 ];
+
+/** The id of the list's heading over the concerts without a marker: the note on the map leads there. */
+export const NOT_ON_MAP_ID = 'not-on-map';
 
 export const MAX_SELECTED_FRIENDS = 5;
 export const MAX_TIMEFRAME_DAYS = 365;

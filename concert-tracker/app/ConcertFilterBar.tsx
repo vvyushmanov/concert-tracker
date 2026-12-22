@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import Sheet, { FilterSheetButtons } from './components/Sheet';
 import { lensText, type LensContext } from './ConcertLenses';
 import type { FilterChange } from './useConcertUrl';
 import {
@@ -93,8 +94,6 @@ interface ConcertFilterBarProps {
 export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, tours, homeCity, lensContext, lensAction, lensDetail, notice }: ConcertFilterBarProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const sheetCloseRef = useRef<HTMLButtonElement>(null);
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
 
@@ -116,51 +115,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
     return () => ro.disconnect();
   }, []);
 
-  const closeSheet = () => {
-    setSheetOpen(false);
-    requestAnimationFrame(() => filtersButtonRef.current?.focus());
-  };
-
-  useEffect(() => {
-    if (!sheetOpen) return;
-    sheetCloseRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        // The sheet is on top: Esc closes it, not the concert drawer.
-        e.preventDefault();
-        closeSheet();
-        return;
-      }
-      if (e.key !== 'Tab' || !sheetRef.current) return;
-      // A modal sheet: Tab cycles inside it, never into the list behind.
-      const items = Array.from(
-        sheetRef.current.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')
-      ).filter((el) => !el.hasAttribute('disabled') && el.offsetParent !== null);
-      if (!items.length) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      const inside = sheetRef.current.contains(document.activeElement);
-      if (e.shiftKey && (document.activeElement === first || !inside)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (document.activeElement === last || !inside)) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    // Capture: runs before the drawer's own Esc handler.
-    document.addEventListener('keydown', onKey, true);
-    // The sheet exists only on phones: widening the window closes it.
-    const wide = window.matchMedia('(min-width: 768px)');
-    const onWide = () => wide.matches && setSheetOpen(false);
-    wide.addEventListener('change', onWide);
-    return () => {
-      document.removeEventListener('keydown', onKey, true);
-      wide.removeEventListener('change', onWide);
-    };
-    // closeSheet only touches state setters and a ref.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheetOpen]);
+  const closeSheet = () => setSheetOpen(false);
 
   const lens = activeLens(filters);
   const count = activeFilterCount(filters);
@@ -224,32 +179,19 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
           Filters{count > 0 && <small className="text-xs">({count})</small>}
         </button>
 
-        {sheetOpen && <div className="md:hidden fixed inset-0 z-[55] bg-black/40" onClick={closeSheet} aria-hidden="true" />}
-
-        <div
-          ref={sheetRef}
-          role={sheetOpen ? 'dialog' : 'group'}
-          aria-modal={sheetOpen ? true : undefined}
-          aria-label="Filters"
-          className={
-            sheetOpen
-              ? 'max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-[60] max-md:max-h-[85vh] max-md:overflow-y-auto max-md:flex max-md:flex-col max-md:items-stretch max-md:gap-4 max-md:rounded-t-2xl max-md:bg-white max-md:dark:bg-gray-900 max-md:px-4 max-md:pt-4 max-md:shadow-[0_-10px_40px_rgba(0,0,0,0.35)] md:contents'
-              : 'hidden md:contents'
+        <Sheet
+          title="Filters"
+          open={sheetOpen}
+          onClose={closeSheet}
+          below="md"
+          openerRef={filtersButtonRef}
+          className="md:contents"
+          footer={
+            <FilterSheetButtons onReset={clearAll} onShow={closeSheet}>
+              Show {shown} {shown === 1 ? 'concert' : 'concerts'}
+            </FilterSheetButtons>
           }
         >
-          <div className="md:hidden flex items-center justify-between">
-            <b className="text-lg">Filters</b>
-            <button
-              ref={sheetCloseRef}
-              type="button"
-              onClick={closeSheet}
-              aria-label="Close filters"
-              className="w-11 h-11 grid place-items-center rounded-lg bg-gray-100 dark:bg-gray-800"
-            >
-              <Icon d={X} className="w-5 h-5" />
-            </button>
-          </div>
-
           <div role="group" aria-label="When" className="flex flex-wrap items-center gap-1.5">
             <span className={groupLabel} aria-hidden="true">When</span>
             {WHEN_LABELS.map(([days, label]) => (
@@ -308,24 +250,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
               ))}
             </select>
           </div>
-
-          <div className="md:hidden sticky bottom-0 flex gap-2.5 bg-white dark:bg-gray-900 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-700">
-            <button
-              type="button"
-              onClick={clearAll}
-              className="min-h-11 px-4 rounded-lg border border-gray-200 dark:border-gray-700 font-semibold"
-            >
-              Reset
-            </button>
-            <button
-              type="button"
-              onClick={closeSheet}
-              className="flex-1 min-h-11 px-4 rounded-lg bg-red-700 text-white dark:bg-red-400 dark:text-gray-950 font-semibold"
-            >
-              Show {shown} {shown === 1 ? 'concert' : 'concerts'}
-            </button>
-          </div>
-        </div>
+        </Sheet>
       </div>
 
       {(narrowed || notice || tours) && (
