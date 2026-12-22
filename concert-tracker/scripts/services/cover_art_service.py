@@ -20,13 +20,13 @@ from services.provider_result import (
     result_from_response, retryable,
 )
 from utils import get_logger
+from utils.user_agent import HEADERS
 
 logger = get_logger(__name__)
 
 
 class CoverArtService:
     BASE_URL = 'https://archive.org'
-    USER_AGENT = 'ConcertTracker/1.0'
     RATE_LIMIT_DELAY = 1.0  # seconds between requests; archive.org publishes no number
     MAX_RETRIES = 3
     RETRY_BACKOFF = 2.0
@@ -40,8 +40,7 @@ class CoverArtService:
         if wait > 0:
             time.sleep(wait)
         self._last_request = time.time()
-        return requests.get(self.BASE_URL + path, timeout=self.timeout,
-                            headers={'User-Agent': self.USER_AGENT})
+        return requests.get(self.BASE_URL + path, timeout=self.timeout, headers=HEADERS)
 
     def lookup_front(self, release_id: str) -> LookupResult:
         """The front cover of a release, 500 px wide.

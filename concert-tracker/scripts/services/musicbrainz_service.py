@@ -6,6 +6,7 @@ import time
 import unicodedata
 from typing import Callable, List, Dict, Optional, TYPE_CHECKING
 from utils import get_logger
+from utils.user_agent import HEADERS
 from services.http_client import HTTPClient
 from utils.validation import is_musicbrainz_id
 from services.provider_result import (
@@ -24,7 +25,6 @@ class MusicBrainzService:
     RATE_LIMIT_DELAY = 1.1  # MusicBrainz requires 1 request/second minimum
     MAX_RETRIES = 3  # Number of retry attempts
     RETRY_BACKOFF = 2.0  # Exponential backoff multiplier
-    USER_AGENT = "ConcertTracker/1.0"
 
     def __init__(self, proxy_manager: Optional['ProxyManager'] = None, timeout: int = 10):
         """Initialize MusicBrainz service
@@ -66,7 +66,7 @@ class MusicBrainzService:
         def attempt() -> LookupResult:
             self._rate_limit_wait()
             response = self.http_client.get(self.BASE_URL + path, max_retries=1,
-                                            headers={"User-Agent": self.USER_AGENT},
+                                            headers=HEADERS,
                                             params={**params, "fmt": "json"})
             if response is None:
                 if _is_not_found_body(self.http_client.last_error_response):

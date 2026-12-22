@@ -13,6 +13,7 @@ import testenv
 testenv.allow_network()
 
 from config import ConfigManager
+from utils.user_agent import HEADERS
 
 
 def main():
@@ -40,12 +41,8 @@ def main():
         'period': '12month'
     }
 
-    headers = {
-        'User-Agent': 'ConcertTracker/1.0'
-    }
-
     print("Fetching 12-month top artists from Last.fm API...")
-    response = requests.get('https://ws.audioscrobbler.com/2.0/', params=params, timeout=30, headers=headers)
+    response = requests.get('https://ws.audioscrobbler.com/2.0/', params=params, timeout=30, headers=HEADERS)
     response.raise_for_status()
     data = response.json()
 

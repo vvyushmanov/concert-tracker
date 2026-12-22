@@ -5,6 +5,7 @@ Fanart.tv API service for fetching artist images
 import requests
 from typing import Optional, Tuple
 from utils import get_logger
+from utils.user_agent import HEADERS
 from services.provider_result import (
     LookupResult, call_with_retries, classify_exception, found, not_found,
     result_from_response, retryable,
@@ -45,7 +46,7 @@ class FanartService:
 
         def attempt() -> LookupResult:
             try:
-                response = requests.get(url, params=params, timeout=self.timeout)
+                response = requests.get(url, params=params, timeout=self.timeout, headers=HEADERS)
             except requests.RequestException as e:
                 return classify_exception(e)
             try:

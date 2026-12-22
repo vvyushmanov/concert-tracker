@@ -97,6 +97,7 @@ lastfm-parser/
 │   │   ├── utils/                  # Shared utilities
 │   │   │   ├── credentials.py      # Centralized credential loading
 │   │   │   ├── validation.py       # Validation utilities
+│   │   │   ├── user_agent.py       # The one User-Agent for outside APIs
 │   │   │   ├── logging_config.py   # Structured logging setup
 │   │   │   └── rate_limiter.py     # Rate limiting with graceful shutdown
 │   │   ├── tests/                  # Integration tests
