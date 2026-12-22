@@ -86,20 +86,21 @@ class MusicBrainzService:
         return call_with_retries(attempt, attempts=self.MAX_RETRIES,
                                  backoff=self.RETRY_BACKOFF, on_retry=on_retry)
 
-    def lookup_artist(self, artist_name: str) -> LookupResult:
+    def lookup_artist(self, artist_name: str, by_alias: bool = True) -> LookupResult:
         """Look an artist up by name.
 
         FOUND (value = the MusicBrainz artist dict) only for a candidate whose
         name or one of its aliases equals ``artist_name`` once case, diacritics,
-        spacing and typographic punctuation are ignored, with a score of at least MIN_SCORE; the
-        highest-scored such candidate wins. NOT_FOUND when MusicBrainz answered
+        spacing and typographic punctuation are ignored, with a score of at
+        least MIN_SCORE; the highest-scored such candidate wins. Without
+        ``by_alias`` only the name itself counts. NOT_FOUND when MusicBrainz answered
         and nothing qualifies (its top-scored unrelated artist is not taken).
         RETRYABLE/CONFIG_ERROR when it did not answer: nothing may be stored.
         """
         result = self.search_artists(artist_name)
         if not result.found:
             return result
-        best, why = pick_match(artist_name, result.value, self.MIN_SCORE)
+        best, why = pick_match(artist_name, result.value, self.MIN_SCORE, by_alias)
         return found(best) if best is not None else not_found(why)
 
     def search_artists(self, artist_name: str) -> LookupResult:
@@ -242,20 +243,24 @@ def validate_candidate(a) -> Dict:
     return a
 
 
-def is_named(artist: Dict, name: str) -> bool:
-    """True if the artist's name or one of its aliases is ``name``."""
+def artist_names(artist: Dict, by_alias: bool = True) -> List[str]:
+    aliases = [al.get('name') or '' for al in artist.get('aliases') or []] if by_alias else []
+    return [artist['name']] + aliases
+
+
+def is_named(artist: Dict, name: str, by_alias: bool = True) -> bool:
+    """True if the artist's name (or one of its aliases) is ``name``."""
     wanted = normalize_name(name)
-    names = [artist['name']] + [al.get('name') or '' for al in artist.get('aliases') or []]
-    return bool(wanted) and any(normalize_name(n) == wanted for n in names)
+    return bool(wanted) and any(normalize_name(n) == wanted for n in artist_names(artist, by_alias))
 
 
-def pick_match(artist_name: str, candidates: List[Dict], min_score: int):
+def pick_match(artist_name: str, candidates: List[Dict], min_score: int, by_alias: bool = True):
     """(candidate, '') for the one candidate named ``artist_name`` (or with it as an
     alias) at the top score, else (None, why). Two such candidates at the same
     top score are ambiguous: no MBID beats a wrong one."""
     if not normalize_name(artist_name):
         return None, 'empty name'
-    ok = [a for a in candidates if a['score'] >= min_score and is_named(a, artist_name)]
+    ok = [a for a in candidates if a['score'] >= min_score and is_named(a, artist_name, by_alias)]
     if not ok:
         return None, f'{len(candidates)} candidate(s), none named so with score >= {min_score}'
     top = max(a['score'] for a in ok)

@@ -38,7 +38,8 @@ Verdicts (`verdict` in the file):
                 (or was deleted), and nobody can
                 replace it with confidence              -> kept; with --clear-mismatches no MBID, no image
     namesake    another artist of this name scored
-                higher, but the stored one has it too   -> kept
+                higher, but the stored one is called
+                that too, give or take the spelling     -> kept
     ambiguous   several artists have this name          -> kept
     no_match    MusicBrainz finds nobody of exactly
                 this name, but the stored one is close
@@ -64,11 +65,12 @@ from dotenv import load_dotenv
 from sqlalchemy import or_, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from database.artist_mbid import SOURCE_LASTFM, SOURCE_MUSICBRAINZ, clean_mbid
+from database.artist_mbid import SOURCE_LASTFM, SOURCE_MUSICBRAINZ, SOURCE_REJECTED, clean_mbid
 from database.config import get_engine
 from database.models import Artist
 from fetch_metadata import EXIT_BUSY, EXIT_PARTIAL, acquire_lock, release_lock
-from services.musicbrainz_service import MusicBrainzService, is_named, normalize_name, pick_match
+from services.musicbrainz_service import (
+    MusicBrainzService, artist_names, is_named, normalize_name, pick_match)
 from services.provider_guard import ProviderGuard
 from utils import get_logger, setup_logging
 
@@ -164,8 +166,7 @@ def loose_name(name: str) -> str:
 
 
 def is_spelled_like(artist: Dict, name: str) -> bool:
-    names = [artist['name']] + [al.get('name') or '' for al in artist.get('aliases') or []]
-    return loose_name(name) in {loose_name(n) for n in names if n}
+    return loose_name(name) in {loose_name(n) for n in artist_names(artist) if n}
 
 
 def judge(name: str, mbid: str, stored: Optional[Dict], candidates: List[Dict]) -> Dict:
@@ -177,21 +178,22 @@ def judge(name: str, mbid: str, stored: Optional[Dict], candidates: List[Dict]) 
     """
     match, why = pick_match(name, candidates, MusicBrainzService.MIN_SCORE)
     row = {'new_mbid': None, 'stored_artist': describe(stored), 'new_artist': describe(match), 'detail': why}
+    ours = stored is not None and is_spelled_like(stored, name)
     if match is not None:
         if stored is not None and match['id'] == stored['id']:
             if stored['id'] == mbid:
                 return {**row, 'verdict': CONFIRMED}
             return {**row, 'verdict': MERGED, 'new_mbid': stored['id']}
         row['detail'] = f"score {match['score']}"
-        if stored is not None and is_named(stored, name):
-            # Both artists have exactly this name: the search score says which is
-            # better known, not which one plays our concerts.
+        if ours:
+            # Both artists are called that: the search score says which is better
+            # known, not which one plays our concerts.
             return {**row, 'verdict': NAMESAKE}
-        if normalize_name(match['name']) == normalize_name(name):
+        if is_named(match, name, by_alias=False):
             return {**row, 'verdict': REPLACE, 'new_mbid': match['id']}
         # An alias may be anybody's nickname ("Howard" is a film composer's).
         row['detail'] += ', only by an alias'
-    if stored is None or not is_spelled_like(stored, name):
+    if not ours:
         return {**row, 'verdict': MISMATCH}
     return {**row, 'verdict': AMBIGUOUS if why.startswith('ambiguous') else NO_MATCH}
 
@@ -331,7 +333,7 @@ def apply_report(session: Session, rows: List[Dict], clear_mismatches: bool = Fa
             # The image stamp says that nobody had an image for the old MBID.
             values = {'imageCheckedAt': None, 'updatedAt': now}
             if verdict == MISMATCH:  # MusicBrainz was just asked: not again for a while
-                values.update(mbid=None, mbidSource=None, mbidCheckedAt=now)
+                values.update(mbid=None, mbidSource=SOURCE_REJECTED, mbidCheckedAt=now)
             else:
                 values.update(mbid=clean_mbid(row['new_mbid']), mbidSource=SOURCE_MUSICBRAINZ, mbidCheckedAt=None)
             if verdict != MERGED:

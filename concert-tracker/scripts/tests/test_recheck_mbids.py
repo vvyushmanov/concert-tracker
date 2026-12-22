@@ -33,7 +33,10 @@ setup_logging(verbose=False)
 from sqlalchemy import text  # noqa: E402
 
 import recheck_mbids  # noqa: E402
+from database.artist_mbid import SOURCE_LASTFM, set_artist_mbid  # noqa: E402
 from database.models import Artist, get_session  # noqa: E402
+from services.metadata_service import ArtistMetadataService, MbidRepairReport  # noqa: E402
+from services.provider_guard import ProviderGuard  # noqa: E402
 
 PREFIX = '__test_recheck_'
 failures = []
@@ -64,6 +67,7 @@ SEED = {
     'Nick': (uuid(10), None),        # "Someone Else"; this name is only another artist's alias
     'Tied': (uuid(11), None),        # one of two of this name at the top score
     'Strivers & Søn': (uuid(12), None),  # "The Strivers and Son!": another spelling
+    'Sirens': (uuid(13), None),      # "The Sirens!"; another artist is exactly "Sirens"
     'New': (uuid(9), 'musicbrainz'),  # checked under the current rules already
 }
 
@@ -76,6 +80,7 @@ STORED = {uuid(1): mb_artist(1, 'Same'), uuid(2): mb_artist(2, 'Lastfm'),
           uuid(3): mb_artist(3, 'Wrong Tribute', country='DE'), uuid(6): mb_artist(6, 'Twin'),
           uuid(7): mb_artist(7, 'Many Others'), uuid(8): mb_artist(8, 'Someone'),
           uuid(10): mb_artist(10, 'Someone Else'), uuid(11): mb_artist(11, 'Tied'),
+          uuid(13): dict(mb_artist(13, ''), name=f'The {PREFIX}Sirens!'),
           uuid(12): dict(mb_artist(12, ''), name=f'The {PREFIX}Strivers and Son!')}
 SEARCH = {'Same': [mb_artist(1, 'Same')], 'Lastfm': [mb_artist(2, 'Lastfm')],
           'Wrong': [mb_artist(3, 'Wrong Tribute'), mb_artist(30, 'Wrong', 98, type='Group')],
@@ -84,11 +89,11 @@ SEARCH = {'Same': [mb_artist(1, 'Same')], 'Lastfm': [mb_artist(2, 'Lastfm')],
           'Many': [mb_artist(70, 'Many'), mb_artist(71, 'Many')], 'Nobody': [mb_artist(8, 'Someone')],
           'Nick': [mb_artist(100, 'Nicholas', aliases=[{'name': PREFIX + 'Nick'}])],
           'Tied': [mb_artist(11, 'Tied'), mb_artist(110, 'Tied')],
-          'Strivers & Søn': [STORED[uuid(12)]]}
+          'Strivers & Søn': [STORED[uuid(12)]], 'Sirens': [mb_artist(130, 'Sirens')]}
 EXPECTED = {'Same': 'confirmed', 'Lastfm': 'confirmed', 'Wrong': 'replace', 'Moved': 'merged', 'Gone': 'replace',
             'Twin': 'namesake', 'Many': 'mismatch', 'Nobody': 'mismatch', 'Nick': 'mismatch', 'Tied': 'ambiguous',
-            'Strivers & Søn': 'no_match'}
-SUSPICIOUS = {'Wrong', 'Moved', 'Gone', 'Many', 'Nobody', 'Nick', 'Strivers & Søn'}  # another name behind the MBID
+            'Strivers & Søn': 'no_match', 'Sirens': 'namesake'}
+SUSPICIOUS = {'Wrong', 'Moved', 'Gone', 'Many', 'Nobody', 'Nick', 'Strivers & Søn', 'Sirens'}  # another name behind the MBID
 
 
 def cleanup():
@@ -230,7 +235,7 @@ check(now['Wrong'] == (uuid(30), 'musicbrainz', None, None, None), f'replaced: n
 check(now['Gone'][:3] == (uuid(50), 'musicbrainz', None), 'a deleted MBID: replaced too')
 check(now['Moved'] == (uuid(40), 'musicbrainz', 'https://img/Moved.jpg', 'coverart', None),
       'merged: new MBID, the image stays, the stamp of the old MBID goes')
-untouched = ('Twin', 'Tied', 'Strivers & Søn', 'New')
+untouched = ('Twin', 'Tied', 'Strivers & Søn', 'Sirens', 'New')
 mismatches = ('Many', 'Nobody', 'Nick')
 check(all(now[k] == before[k] for k in untouched), 'namesake, ambiguous, no match: untouched')
 check(all(now[k] == before[k] for k in mismatches), 'mismatch: untouched unless asked for')
@@ -238,11 +243,34 @@ code, _ = run(full, '--apply')
 check(code == 0 and rows() == now, 'applied twice: no change')
 run(full, '--apply', '--clear-mismatches')
 now = rows()
-check(all(now[k] == (None, None, None, None, None) for k in mismatches), '--clear-mismatches: no MBID, no image')
+check(all(now[k] == (None, 'rejected', None, None, None) for k in mismatches), '--clear-mismatches: no MBID, no image')
 session.commit()
 check(session.query(Artist).filter_by(name=PREFIX + 'Nobody').one().mbidCheckedAt is not None,
       'and MusicBrainz is not asked about them again right away')
 check(all(now[k] == before[k] for k in untouched), 'the others stay')
+
+print('A rejected MBID does not come back')
+
+
+def look_up(name):
+    """The metadata job's MBID lookup for one artist."""
+    artist = session.query(Artist).filter_by(name=PREFIX + name).one()
+    with FakeHTTP() as http:
+        http.on('musicbrainz.org', search)
+        ArtistMetadataService().lookup_mbids_on_musicbrainz(
+            [artist], ProviderGuard('musicbrainz'), MbidRepairReport(), session)
+    session.commit()
+
+
+nick = session.query(Artist).filter_by(name=PREFIX + 'Nick').one()
+check(not set_artist_mbid(session, nick, uuid(10), SOURCE_LASTFM), "Last.fm's MBID is refused")
+session.commit()
+look_up('Nick')
+check(rows()['Nick'][:2] == (None, 'rejected'), 'an alias of somebody else does not fill it')
+SEARCH['Nick'].append(mb_artist(101, 'Nick', 95))
+look_up('Nick')
+check(rows()['Nick'][:2] == (uuid(101), 'musicbrainz'), 'an artist of this very name on MusicBrainz does')
+SEARCH['Nick'].pop()
 
 full = fresh_report('changed.jsonl')
 session.execute(text('UPDATE Artist SET mbid = :m WHERE name = :n'), {'m': uuid(31), 'n': PREFIX + 'Wrong'})
