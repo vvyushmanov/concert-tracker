@@ -12,6 +12,7 @@ fills a global key the database doesn't have yet.
 | `NEWS_RULES` | the user's | a message about every new concert on their list (`lib/newsRules.ts`) |
 | `FANART_API_KEY` | global | artists get a release cover at best |
 | `TRAVELPAYOUTS_TOKEN`, `IGNAV_API_KEY` | global | that flight source is off ([FLIGHTS.md](FLIGHTS.md)) |
+| `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL` | the environment's, never in the database | no messages in Telegram; messages without a link ([TELEGRAM.md](TELEGRAM.md)) |
 
 Countries are not a setting. `UserActiveCountry` lists each user's, and the agent's own
 settings say which ones it crawls. `COUNTRY_CODES` (environment) only names the countries

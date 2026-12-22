@@ -39,7 +39,7 @@ test('the conditions are saved as they are chosen, and say how much is left', as
   await near.getByRole('checkbox', { name: 'Not further from Lisbon, Portugal than' }).check();
   await near.getByRole('combobox').selectOption({ label: '3,000 km' });
   await expect.poll(async () => (await fit(page)).fits, 'and the close ones').toBeGreaterThan(turkey);
-  await expect.poll(() => stored(user)).toEqual({ bell: true, others: 'some', countries: ['tr'], km: 3000 });
+  await expect.poll(() => stored(user)).toEqual({ bell: true, telegram: false, others: 'some', countries: ['tr'], km: 3000 });
 
   await page.reload();
   await expect(countries.getByRole('checkbox', { name: 'Turkey' })).toBeChecked();
@@ -51,7 +51,7 @@ test('the conditions are saved as they are chosen, and say how much is left', as
 
 test('a choice that could not be saved is taken back', async ({ page, user, allowErrors }) => {
   allowErrors(/500/);
-  await page.route('**/api/settings/news', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
+  await page.route('**/api/settings/news', (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
   await page.goto('/settings?tab=notifications');
   await others(page, 'None').click();
   await expect(page.getByRole('alert').filter({ hasText: "Couldn't save" })).toBeVisible();

@@ -7,7 +7,7 @@
 import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { DEFAULT_NEWS_RULES, type NewsRules } from '@/lib/newsRules';
-import { announceNewConcerts, getDigest, getNewsRules, getNewsSettings, setNewsRules } from '@/lib/newsDigest';
+import { announceNewConcerts, changeNewsRules, getDigest, getNewsRules, getNewsSettings } from '@/lib/newsDigest';
 
 const P = '__test_digest_';
 const DAY = 86_400;
@@ -59,7 +59,7 @@ async function main() {
       await prisma.userArtist.create({ data: { userId: id, artistId, playcount, favorite: artistId === fav, ...at(start) } });
     }
     await prisma.userActiveCountry.createMany({ data: [near, far].map(({ countryId }) => ({ userId: id, countryId, createdAt: start })) });
-    if (rules) await setNewsRules(id, { ...DEFAULT_NEWS_RULES, ...rules });
+    if (rules) await changeNewsRules(id, { ...DEFAULT_NEWS_RULES, ...rules });
     return id;
   };
   const all = await makeUser('all');
@@ -116,7 +116,7 @@ async function main() {
   eq((await told(all)).slice(0, -1), [[single]], 'one message, however many ask at the same moment');
   eq(await message(all), `New concert: two, near, ${await day(single)}.`, 'about one concert: which one');
   eq((await told(onlyFav)).length, 1, 'not for those it does not fit');
-  await setNewsRules(onlyFav, DEFAULT_NEWS_RULES);
+  await changeNewsRules(onlyFav, DEFAULT_NEWS_RULES);
   await crawlEnds(t2 + 7200);
   eq((await told(onlyFav)).length, 1, 'other conditions later do not bring it up');
 
@@ -130,7 +130,7 @@ async function main() {
 
   console.log('a favorite joins a bill');
   const t4 = now - 5 * DAY;
-  await setNewsRules(onlyFav, { ...DEFAULT_NEWS_RULES, others: 'none' });
+  await changeNewsRules(onlyFav, { ...DEFAULT_NEWS_RULES, others: 'none' });
   await prisma.artistConcert.create({ data: { concertId: twoFar, artistId: fav, isPrimary: false, ...at(t4) } });
   await crawlEnds(t4 + 3600);
   eq((await told(onlyFav))[0], [twoFar], 'told, though the concert is an old one');
@@ -149,15 +149,15 @@ async function main() {
   const t6 = now - 3 * DAY;
   await concert([fav], near, t6);
   await crawlEnds(t6 + 3600);
-  await setNewsRules(off, DEFAULT_NEWS_RULES);
+  await changeNewsRules(off, DEFAULT_NEWS_RULES);
   await crawlEnds(now + 3600);
   eq(await told(off), [], 'what came while it was off is not made up for');
   const later = await concert([one], near, now + 7200);
   await crawlEnds(now + 10_800);
   eq(await told(off), [[later]], 'what comes from then on is told');
   const during = await concert([one], near, now + 14_400);
-  await setNewsRules(off, { ...DEFAULT_NEWS_RULES, bell: false });
-  await setNewsRules(off, DEFAULT_NEWS_RULES);
+  await changeNewsRules(off, { ...DEFAULT_NEWS_RULES, bell: false });
+  await changeNewsRules(off, DEFAULT_NEWS_RULES);
   await crawlEnds(now + 18_000);
   eq((await told(off))[0], [during], 'off and on again within a crawl loses nothing of it');
 
