@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
+import { ArrowLeft, ExternalLink, Lock, Ticket, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, isSingleDay } from '@/lib/concertDates';
 import type { ConcertStatus } from '@/lib/concertStatus';
@@ -172,7 +173,7 @@ export default function ConcertDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
+      <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="text-xl">Loading...</div>
       </div>
     );
@@ -180,15 +181,16 @@ export default function ConcertDetailPage() {
 
   if (error || !concert) {
     return (
-      <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
+      <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="text-center">
-          <h1 className="text-2xl font-bold mb-4">Concert Not Found</h1>
+          <h1 className="text-3xl font-bold mb-4">Concert Not Found</h1>
           <p className="text-gray-600 dark:text-gray-400 mb-4">{error}</p>
           <Link
             href="/"
-            className="text-blue-600 dark:text-blue-400 hover:underline"
+            className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline"
           >
-            ← Back to all concerts
+            <ArrowLeft aria-hidden="true" className="h-4 w-4 flex-none" />
+            Back to all concerts
           </Link>
         </div>
       </div>
@@ -205,14 +207,15 @@ export default function ConcertDetailPage() {
       <div className="px-6 py-3 border-b border-gray-200 dark:border-gray-700">
         <Link
           href="/"
-          className="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline text-sm font-medium"
+          className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline text-sm font-medium"
         >
-          ← Back to concerts
+          <ArrowLeft aria-hidden="true" className="h-4 w-4 flex-none" />
+          Back to concerts
         </Link>
       </div>
 
-      {/* Main content - account for navbar (3rem) and back button (~44px) */}
-      <div className="px-40 py-10" style={{ height: 'calc(100vh - 3rem - 44px)' }}>
+      {/* Main content: as tall as the space between the bars, minus the back button (~44px) */}
+      <div className="px-4 py-4 lg:px-40 lg:py-10 lg:h-[calc(theme(height.page)-44px)]">
         <div className="h-full bg-white dark:bg-gray-800 rounded-xl shadow-xl overflow-hidden">
           {/* Horizontal layout: image left (poster ratio ~0.8:1), content right */}
           <div className="flex flex-col lg:flex-row h-full p-6">
@@ -232,16 +235,17 @@ export default function ConcertDetailPage() {
             {/* Content area - scrollable */}
             <div className="flex-1 overflow-y-auto mt-4 lg:mt-0">
             {/* Header: Title + Action Buttons */}
-            <div className="flex items-start justify-between gap-4 mb-4 pb-4 border-b border-gray-200 dark:border-gray-700">
-              <div className="flex-1 min-w-0">
-                <h1 className="text-2xl font-bold mb-2">{concert.eventName}</h1>
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 mb-4 pb-4 border-b border-gray-200 dark:border-gray-700">
+              <div className="min-w-0 flex-1 basis-64">
+                <h1 className="text-3xl font-bold mb-2">{concert.eventName}</h1>
                 {concert.isPrivate && (
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 rounded text-xs font-medium">
-                    🔒 Hidden from friends
+                    <Lock aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
+                    Hidden from friends
                   </div>
                 )}
               </div>
-              <div className="flex flex-wrap gap-2 flex-shrink-0">
+              <div className="flex flex-wrap gap-2">
                 <StatusButtons
                   status={concert.status}
                   onChange={setStatus}
@@ -257,8 +261,10 @@ export default function ConcertDetailPage() {
                       : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
                   } disabled:opacity-50`}
                   title={concert.isPrivate ? 'Hidden from friends on map' : 'Visible to friends on map'}
+                  aria-label="Hide from friends"
+                  aria-pressed={concert.isPrivate}
                 >
-                  {concert.isPrivate ? '🔒' : '🌐'}
+                  {concert.isPrivate ? <Lock aria-hidden="true" className="h-4 w-4 flex-none" /> : <Users aria-hidden="true" className="h-4 w-4 flex-none" />}
                 </button>
                 {statusError && (
                   <p role="alert" className="basis-full text-right text-sm text-red-600 dark:text-red-400">Couldn&apos;t save. Try again.</p>
@@ -273,7 +279,7 @@ export default function ConcertDetailPage() {
                 {/* Your Artists */}
                 {concert.artists && concert.artists.length > 0 && (
                   <div>
-                    <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">🎸 Your Artists</div>
+                    <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Your Artists</div>
                     <div className="flex flex-wrap gap-2">
                       {concert.artists
                         .filter(ac => ac.artist.followed)
@@ -297,7 +303,7 @@ export default function ConcertDetailPage() {
 
                 {/* Date */}
                 <div>
-                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">📅 Date</div>
+                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Date</div>
                   <div className="text-gray-900 dark:text-gray-100">
                     {format(startDate, 'EEEE, MMMM dd, yyyy')}
                     {!isSameDay && (
@@ -312,7 +318,7 @@ export default function ConcertDetailPage() {
                 {/* Performers */}
                 {concert.performers.length > 0 && (
                   <div>
-                    <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">🎤 Performers</div>
+                    <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Performers</div>
                     <div className="text-gray-900 dark:text-gray-100">
                       {concert.performers.join(', ')}
                     </div>
@@ -324,7 +330,7 @@ export default function ConcertDetailPage() {
               <div className="space-y-4">
                 {/* Location */}
                 <div>
-                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">📍 Location</div>
+                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Location</div>
                   <div className="text-gray-900 dark:text-gray-100">
                     {concert.venue}
                     <br />
@@ -339,7 +345,7 @@ export default function ConcertDetailPage() {
                 {/* Organizer */}
                 {concert.organizer && (
                   <div>
-                    <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">🎪 Organizer</div>
+                    <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Organizer</div>
                     <div className="text-gray-900 dark:text-gray-100">
                       {concert.organizerUrl ? (
                         <a
@@ -359,7 +365,7 @@ export default function ConcertDetailPage() {
 
                 {/* Tickets & Event Link */}
                 <div>
-                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">🎫 Tickets & Info</div>
+                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Tickets & Info</div>
                   <div className="flex flex-wrap gap-2">
                     {concert.ticketLinks.map((link) => (
                       <a
@@ -367,18 +373,20 @@ export default function ConcertDetailPage() {
                         href={link.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
                       >
-                        <span aria-hidden="true">🎫&nbsp;</span>{link.label}
+                        <Ticket aria-hidden="true" className="h-4 w-4 flex-none" />
+                        {link.label}
                       </a>
                     ))}
                     <a
                       href={concert.eventUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center px-4 py-2 text-sm bg-gray-700 dark:bg-gray-600 text-white rounded-lg hover:bg-gray-800 dark:hover:bg-gray-700 transition-colors font-medium"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-sm bg-gray-700 dark:bg-gray-600 text-white rounded-lg hover:bg-gray-800 dark:hover:bg-gray-700 transition-colors font-medium"
                     >
-                      🔗 Event Details
+                      <ExternalLink aria-hidden="true" className="h-4 w-4 flex-none" />
+                      Event Details
                     </a>
                   </div>
                 </div>
@@ -387,7 +395,7 @@ export default function ConcertDetailPage() {
 
             {/* Personal Notes */}
             <div>
-              <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">📝 Personal Notes</div>
+              <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">Personal Notes</div>
               {isEditing ? (
                 <div>
                   <textarea
@@ -428,7 +436,7 @@ export default function ConcertDetailPage() {
                       {concert.notes}
                     </p>
                   ) : (
-                    <p className="text-gray-400 dark:text-gray-500 mb-2.5 italic">
+                    <p className="text-gray-600 dark:text-gray-400 mb-2.5 italic">
                       No notes yet
                     </p>
                   )}

@@ -10,7 +10,7 @@ import logging
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import testenv  # noqa: F401  (first: no real database, no network)
 
 from utils.logging_config import redact, setup_logging, level_from_env  # noqa: E402
 

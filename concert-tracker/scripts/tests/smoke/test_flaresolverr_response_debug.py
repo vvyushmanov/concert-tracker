@@ -5,18 +5,13 @@ Debug FlareSolverr response to see all available fields for detection
 
 import sys
 import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/
+import testenv
 
-from dotenv import load_dotenv
-from pathlib import Path
+testenv.allow_network()
+
 import requests
-import json
 import time
-
-# Load environment variables
-project_root = Path(__file__).parent.parent.parent.parent
-dotenv_path = project_root / '.env'
-load_dotenv(dotenv_path=dotenv_path)
 
 from utils import get_logger, setup_logging
 from services.http_client import get_flaresolverr_config

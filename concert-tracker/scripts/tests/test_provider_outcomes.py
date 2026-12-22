@@ -10,14 +10,12 @@ errors, empty and malformed replies, Last.fm's error envelope, broken paging.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_provider_outcomes.py
 """
-import os
 import sys
 import tempfile
 import time
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv  # noqa: F401  (first: no real database, no network)
 
 from fake_http import FakeHTTP, conn_error, reply, timeout  # noqa: E402
 from utils import setup_logging  # noqa: E402

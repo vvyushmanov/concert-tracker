@@ -304,7 +304,7 @@ export default function ConcertDrawer({
         aria-label={concert ? undefined : 'Concert details'}
         aria-hidden={!open}
         tabIndex={-1}
-        className={`fixed inset-y-0 right-0 z-50 w-full sm:w-[460px] overflow-y-auto bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-700 shadow-[-18px_0_40px_rgba(0,0,0,0.2)] duration-200 ease-out motion-reduce:transition-none ${
+        className={`fixed inset-y-0 right-0 z-50 w-full sm:w-[460px] pr-[env(safe-area-inset-right)] overflow-y-auto bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-700 shadow-[-18px_0_40px_rgba(0,0,0,0.2)] duration-200 ease-out motion-reduce:transition-none ${
           // Opening: visible at once, so the close button can take the focus.
           // Closing: hidden only after the slide.
           open ? 'translate-x-0 visible transition-transform' : 'translate-x-[105%] invisible transition-[transform,visibility]'

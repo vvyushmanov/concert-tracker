@@ -1,6 +1,6 @@
 /**
  * Made-up concerts for `npm run ux:capture` and for clicking through the app
- * locally: bands, tours, festivals, two friends. Nothing here is real, so
+ * locally: bands, tours, festivals, friends. Nothing here is real, so
  * screenshots of it can go into a public PR.
  *
  *   eval "$(tools/test-db.sh up)"
@@ -174,6 +174,16 @@ async function main() {
   for (const f of Object.values(friends)) {
     await prisma.friendship.create({ data: { userId: admin.id, friendId: f.id, status: 'ACCEPTED', ...stamps } });
   }
+  // A request to answer and two notifications, so the menu's badges and lists have something in them.
+  const oleg = await user('Олег', 'oleg', 'USER');
+  await prisma.friendship.create({ data: { userId: oleg.id, friendId: admin.id, status: 'PENDING', ...stamps } });
+  await prisma.notification.deleteMany();
+  await prisma.notification.createMany({
+    data: [
+      { userId: admin.id, type: 'FRIEND_REQUEST', fromUserId: oleg.id, message: 'Олег sent you a friend request', createdAt: now - 600 },
+      { userId: admin.id, type: 'FRIEND_ACCEPTED', fromUserId: friends.mira.id, message: 'mira accepted your friend request', read: true, createdAt: now - 3 * DAY },
+    ],
+  });
 
   const countryId = new Map<string, number>();
   for (const [code, name] of Object.entries(COUNTRIES)) {

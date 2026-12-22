@@ -12,9 +12,10 @@
  * Existing tests all followed with playcount 10/100, so `playcount > 0` and
  * `followed` were indistinguishable — this pins the playcount-0 case explicitly.
  *
- * Run inside the web container:
- *   docker compose -f docker-compose.dev.yml exec -T web npx tsx tests/followed-flag-decoupled.test.ts
+ * Against a test database (tools/test-db.sh):
+ *   npx tsx tests/followed-flag-decoupled.test.ts
  */
+import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
 

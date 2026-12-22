@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { UserCheck, UserPlus, X } from 'lucide-react';
 import { NotificationType } from '@prisma/client';
 
 interface Notification {
@@ -24,24 +25,11 @@ interface NotificationPanelProps {
 export default function NotificationPanel({ onClose, onUpdate }: NotificationPanelProps) {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
-  const panelRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
   useEffect(() => {
     fetchNotifications();
   }, []);
-
-  // Close panel when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(event.target as Node)) {
-        onClose();
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [onClose]);
 
   const fetchNotifications = async () => {
     try {
@@ -127,14 +115,12 @@ export default function NotificationPanel({ onClose, onUpdate }: NotificationPan
 
   return (
     <div
-      ref={panelRef}
-      className="absolute right-0 top-12 w-96 bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-200 dark:border-gray-700 z-50"
+      // On a phone the panel is as wide as the screen; the bell isn't at its edge.
+      className="max-sm:fixed max-sm:inset-x-2 max-sm:top-[var(--bar-top)] sm:absolute sm:right-0 sm:top-full mt-2 sm:w-96 bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-200 dark:border-gray-700 z-50"
     >
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
-        <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-          Notifications
-        </h3>
+        <h2 className="text-xl font-bold text-gray-900 dark:text-white">Notifications</h2>
         {notifications.some(n => !n.read) && (
           <button
             onClick={markAllAsRead}
@@ -146,7 +132,7 @@ export default function NotificationPanel({ onClose, onUpdate }: NotificationPan
       </div>
 
       {/* Notifications List */}
-      <div className="max-h-96 overflow-y-auto">
+      <div className="max-h-[min(24rem,60dvh)] overflow-y-auto">
         {loading ? (
           <div className="p-8 text-center text-gray-500 dark:text-gray-400">
             Loading...
@@ -159,41 +145,34 @@ export default function NotificationPanel({ onClose, onUpdate }: NotificationPan
           notifications.map((notification) => (
             <div
               key={notification.id}
-              className={`
-                p-4 border-b border-gray-200 dark:border-gray-700 cursor-pointer
-                hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors
-                ${!notification.read ? 'bg-blue-50 dark:bg-blue-900/20' : ''}
-              `}
-              onClick={() => handleNotificationClick(notification)}
+              className={`flex items-start border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors ${
+                !notification.read ? 'bg-blue-50 dark:bg-blue-900/20' : ''
+              }`}
             >
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center space-x-2">
-                    {notification.type === NotificationType.FRIEND_REQUEST && (
-                      <span className="text-lg">👋</span>
-                    )}
-                    {notification.type === NotificationType.FRIEND_ACCEPTED && (
-                      <span className="text-lg">✅</span>
-                    )}
-                    <p className="text-sm text-gray-900 dark:text-white">
-                      {notification.message}
-                    </p>
-                  </div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    {formatTime(notification.createdAt)}
-                  </p>
-                </div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteNotification(notification.id);
-                  }}
-                  className="ml-2 text-gray-400 hover:text-red-600 dark:hover:text-red-400"
-                  title="Delete notification"
-                >
-                  ✕
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => handleNotificationClick(notification)}
+                className="flex min-w-0 flex-1 items-start gap-3 p-4 text-left"
+              >
+                {notification.type === NotificationType.FRIEND_REQUEST && (
+                  <UserPlus aria-hidden="true" className="h-5 w-5 flex-none text-blue-600 dark:text-blue-400" />
+                )}
+                {notification.type === NotificationType.FRIEND_ACCEPTED && (
+                  <UserCheck aria-hidden="true" className="h-5 w-5 flex-none text-green-700 dark:text-green-400" />
+                )}
+                <span className="min-w-0 text-sm text-gray-900 dark:text-white">
+                  {notification.message}
+                  <span className="mt-1 block text-xs text-gray-600 dark:text-gray-400">{formatTime(notification.createdAt)}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteNotification(notification.id)}
+                aria-label={`Delete: ${notification.message}`}
+                className="flex h-11 w-11 flex-none items-center justify-center text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-400"
+              >
+                <X aria-hidden="true" className="h-4 w-4" />
+              </button>
             </div>
           ))
         )}

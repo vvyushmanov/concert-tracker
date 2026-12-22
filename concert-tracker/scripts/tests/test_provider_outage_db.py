@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Provider outages against the real database (#63, #64). No network.
+Provider outages against a database (#63, #64). No network.
 
 The jobs run end to end (fetch_metadata.py, sync_user_artists.py,
 backfill_city_coords.py) with canned HTTP (tests/fake_http.py), and the test
@@ -15,23 +15,20 @@ checks what landed in the database:
   - a playcount refresh never creates a follow;
   - the one-off cleanup clears only stamps inside its window.
 
-Needs DATABASE_URL (MariaDB). Touches only its own rows (prefix __test_outage_)
-and the ProviderCooldown rows, which it removes.
+Needs a test database (tools/test-db.sh).
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_provider_outage_db.py
 """
 import contextlib
 import io
-import os
 import re
 import sys
 import time
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv
 
-from fake_http import FakeHTTP, reply, timeout  # noqa: E402
+from fake_http import FakeHTTP, lastfm_library, lastfm_page, reply, timeout  # noqa: E402
 from utils import setup_logging  # noqa: E402
 
 setup_logging(verbose=False)
@@ -43,7 +40,7 @@ import fetch_metadata  # noqa: E402
 import sync_user_artists  # noqa: E402
 from clear_outage_negative_cache import clear_stamps  # noqa: E402
 from database.models import (  # noqa: E402
-    Artist, CityMapping, CityNormalized, Country, User, UserArtist, get_session)
+    Artist, CityMapping, CityNormalized, User, UserArtist)
 from services.artist_source_manager import ArtistSourceManager, LastfmUnavailable  # noqa: E402
 from services.lastfm_service import LastFMService  # noqa: E402
 from utils.credentials import UserCredentials  # noqa: E402
@@ -62,7 +59,8 @@ START_PLAYS = {'Alpha': (500, 50), 'Beta': (400, 40), 'Gamma': (300, 30), 'Delta
 CITIES = ('outagecity one', 'outagecity two', 'outagecity three', 'outagecity four')
 
 failures = []
-session = get_session()
+fx = testenv.Fixtures('outage')
+session = fx.session
 
 
 def check(cond, msg):
@@ -162,17 +160,6 @@ def mb_by_name(found):
 NO_RELEASES = reply(200, {'releases': [], 'release-count': 0})
 
 
-def lf_page(artists, page, total_pages, total=None, per_page=None):
-    """One user.gettopartists page. By default every page is full (perPage =
-    this page's size) and total matches: a consistent library."""
-    n = len(artists) if isinstance(artists, list) else 1
-    per_page = per_page or max(n, 1)
-    if total is None:
-        total = n if total_pages <= 1 else per_page * total_pages
-    return reply(200, {'topartists': {'artist': artists, '@attr': {
-        'page': str(page), 'totalPages': str(total_pages), 'total': str(total), 'perPage': str(per_page)}}})
-
-
 def lf_artist(key, playcount, mbid=''):
     return {'name': NAMES[key], 'playcount': str(playcount), 'mbid': mbid}
 
@@ -180,13 +167,7 @@ def lf_artist(key, playcount, mbid=''):
 GOOD_OVERALL = [lf_artist('Alpha', 900, MBID_A), lf_artist('Beta', 800, MBID_B_LASTFM),
                 lf_artist('Gamma', 700, MBID_G), lf_artist('Zeta', 600), lf_artist('Epsilon', 50)]
 GOOD_12M = [lf_artist('Alpha', 90), lf_artist('Epsilon', 5)]
-
-
-def lastfm_library(overall=GOOD_OVERALL, month12=GOOD_12M):
-    def answer(params):
-        items = month12 if params.get('period') == '12month' else overall
-        return lf_page(items, int(params['page']), 1)
-    return answer
+GOOD_LIBRARY = lastfm_library(GOOD_OVERALL, GOOD_12M)
 
 
 def credentials(user_id, lastfm_user='someone'):
@@ -224,7 +205,7 @@ check((cooldown('musicbrainz') or 0) > time.time(), 'MusicBrainz cooldown stored
 
 print('fetch_metadata: the next run honours the cooldown')
 code, http = run_metadata(uid, [mb_by_name({NAMES['Alpha']: MBID_A})], [reply(200, {})],
-                          [lastfm_library()], refresh=False)
+                          [GOOD_LIBRARY], refresh=False)
 check(http.count('musicbrainz.org') == 0, 'no MusicBrainz call while in cooldown')
 check(code == 2, f'skipped lookups → exit 2 (got {code})')
 check(artist('Alpha').mbidCheckedAt is None, 'skipped artists are not stamped')
@@ -235,8 +216,8 @@ lastfm_failures = {
     'timeout': [timeout()],
     '429 with Retry-After': [reply(429, headers={'Retry-After': '5'})],
     'error 29 envelope on HTTP 200': [reply(200, {'error': 29, 'message': 'Rate Limit Exceeded'})],
-    'page 2 of 2 fails': [lambda p: lf_page(GOOD_OVERALL, 1, 2) if p['page'] == 1 else reply(503)],
-    'empty page 2 of 3': [lambda p: lf_page(GOOD_OVERALL, 1, 3) if p['page'] == 1 else lf_page([], int(p['page']), 3)],
+    'page 2 of 2 fails': [lambda p: lastfm_page(GOOD_OVERALL, 1, 2) if p['page'] == 1 else reply(503)],
+    'empty page 2 of 3': [lambda p: lastfm_page(GOOD_OVERALL, 1, 3) if p['page'] == 1 else lastfm_page([], int(p['page']), 3)],
 }
 for label, lf in lastfm_failures.items():
     print(f'fetch_metadata --refresh-playcounts, Last.fm: {label}')
@@ -257,7 +238,7 @@ with FakeHTTP() as http, mock.patch.object(fetch_metadata, 'load_credentials', r
     http.on('musicbrainz.org/ws/2/release', NO_RELEASES)
     http.on('fanart.tv', reply(200, {}))  # Alpha's new MBID: no images
     http.on(f'fanart.tv/v3/music/{MBID_B}', reply(200, {'artistthumb': [{'url': 'https://img/beta.jpg', 'likes': '3'}]}))
-    http.on('audioscrobbler.com', lastfm_library())
+    http.on('audioscrobbler.com', GOOD_LIBRARY)
     code = fetch_metadata.main(['--user-id', str(uid), '--no-color-log', '--refresh-playcounts'])
 check(code == 0, f'exit 0 (got {code})')
 a = artist('Alpha')
@@ -293,7 +274,7 @@ check(code == 2, f'Last.fm 503 → exit 2 (got {code})')
 check(plays(uid) == start_plays(), 'nothing changed')
 code = run_sync(uid, [reply(200, {'error': 29, 'message': 'Rate Limit Exceeded'})])
 check(code == 2 and plays(uid) == start_plays(), 'error 29 on HTTP 200 → exit 2, nothing changed')
-code = run_sync(uid, [lambda p: lf_page(GOOD_OVERALL, 1, 2) if p['page'] == 1 else reply(500)])
+code = run_sync(uid, [lambda p: lastfm_page(GOOD_OVERALL, 1, 2) if p['page'] == 1 else reply(500)])
 check(code == 2 and plays(uid) == start_plays(), 'a failed page → exit 2, nothing changed')
 code = run_sync(uid, [reply(400, {'error': 6, 'message': 'User not found'})])
 check(code == 4, f'unknown Last.fm user → exit 4 (got {code})')
@@ -305,7 +286,7 @@ check(code == 4 and 'SYNC_ERROR' in out.getvalue() and 'Pro Required' in out.get
 check(plays(uid) == start_plays(), 'nothing changed')
 code = run_sync(uid, [reply(500)], lastfm_user=None)
 check(code == 4, f'not configured → exit 4 (got {code})')
-code = run_sync(uid, [lastfm_library()])
+code = run_sync(uid, [GOOD_LIBRARY])
 p = plays(uid)
 check(code == 0 and p['Alpha'] == (900, 90, True), f'a good reply syncs (exit {code}, Alpha {p.get("Alpha")})')
 check(p['Delta'] == (200, 20, True), 'sync leaves a follow that is not in the library alone')
@@ -328,11 +309,7 @@ check(plays(uid) == start_plays(), 'nothing changed')
 def seed_cities():
     cleanup()
     now = int(time.time())
-    country = session.query(Country).filter_by(code='de').first()
-    if not country:
-        country = Country(name='Germany', code='de', createdAt=now, updatedAt=now)
-        session.add(country)
-        session.flush()
+    country = fx.country('Germany')
     ids = []
     for city in CITIES:
         cn = CityNormalized(normalizedCity=city, countryId=country.id, createdAt=now, updatedAt=now)
@@ -408,8 +385,6 @@ check(artist('Gamma').mbidCheckedAt == future - 5000, 'a stamp before the window
 check(artist('Beta').imageCheckedAt is None, 'a "no image" stamp in the window cleared')
 check(artist('Delta').imageCheckedAt == future, 'an artist that has an image keeps its stamp')
 
-cleanup()
-session.close()
 print()
 if failures:
     print(f'❌ {len(failures)} check(s) failed')

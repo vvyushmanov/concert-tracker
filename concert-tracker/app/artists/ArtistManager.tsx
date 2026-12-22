@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Check, Plus, RefreshCw } from 'lucide-react';
 
 type SearchHit = { id: number; name: string; imageUrl: string | null; following: boolean };
 
@@ -106,7 +107,12 @@ export default function ArtistManager({ followedCount }: { followedCount: number
             syncing ? 'bg-gray-300 dark:bg-gray-600 text-gray-500 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 text-white'
           }`}
         >
-          {syncing ? 'Syncing…' : '🔄 Sync from Last.fm'}
+          {syncing ? 'Syncing…' : (
+            <span className="inline-flex items-center gap-2">
+              <RefreshCw aria-hidden="true" className="h-4 w-4 flex-none" />
+              Sync from Last.fm
+            </span>
+          )}
         </button>
       </div>
 
@@ -137,11 +143,17 @@ export default function ArtistManager({ followedCount }: { followedCount: number
                 <span className="text-sm">{h.name}</span>
                 {h.following ? (
                   <button onClick={() => unfollow(h.id)} disabled={busyId === h.id} className="text-xs px-3 py-1 rounded-full bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600">
-                    Following ✓
+                    <span className="inline-flex items-center gap-1.5">
+                      Following
+                      <Check aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
+                    </span>
                   </button>
                 ) : (
                   <button onClick={() => follow({ artistId: h.id })} disabled={busyId === h.id} className="text-xs px-3 py-1 rounded-full bg-blue-600 hover:bg-blue-700 text-white">
-                    + Follow
+                    <span className="inline-flex items-center gap-1.5">
+                      <Plus aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
+                      Follow
+                    </span>
                   </button>
                 )}
               </div>
@@ -150,7 +162,10 @@ export default function ArtistManager({ followedCount }: { followedCount: number
               <div className="flex items-center justify-between px-4 py-2 bg-gray-50 dark:bg-gray-900/40">
                 <span className="text-sm text-gray-600 dark:text-gray-400">Add new artist “{q.trim()}”</span>
                 <button onClick={() => follow({ name: q.trim() })} disabled={busyId === q.trim()} className="text-xs px-3 py-1 rounded-full bg-green-600 hover:bg-green-700 text-white">
-                  + Add &amp; follow
+                  <span className="inline-flex items-center gap-1.5">
+                    <Plus aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
+                    Add &amp; follow
+                  </span>
                 </button>
               </div>
             )}

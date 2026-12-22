@@ -1,222 +1,99 @@
 #!/usr/bin/env python3
 """
-Test script for ArtistSourceManager
+ArtistSourceManager: which artists filter a scan, and their playcounts.
 
-Tests various configurations:
-- UserArtist only (no Last.fm)
-- Last.fm only (no UserArtist)
-- Both sources (union)
-- No sources (error case)
+  - followed artists only (no Last.fm), Last.fm only, both (a union), neither;
+  - 12-month playcounts and "recent" come from Last.fm's 12-month list;
+  - an artist with a hyphen in the name is an artist, and an MBID key isn't one.
+
+Needs a test database (tools/test-db.sh); Last.fm is canned (fake_http.py).
+
+    ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_artist_source_manager.py
 """
-
 import sys
-import os
 
-# Add parent directory to path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import testenv
+from fake_http import FakeHTTP, lastfm_library
 
-from sqlalchemy.orm import sessionmaker
-from database.config import get_engine
 from services import ArtistSourceManager, LastFMService
-from config import ConfigManager
+
+failures = []
 
 
-def test_user_artist_only(user_id: int):
-    """Test with UserArtist source only (no Last.fm)"""
-    print("=" * 60)
-    print("TEST 1: UserArtist Only (No Last.fm)")
-    print("=" * 60)
-
-    engine = get_engine()
-    Session = sessionmaker(bind=engine)
-    session = Session()
-
-    manager = ArtistSourceManager(
-        session=session,
-        user_id=user_id,
-        lastfm_service=None,
-        lastfm_user=None,
-        min_playcount=40
-    )
-
-    print(f"Has Last.fm: {manager.has_lastfm()}")
-    print(f"Has UserArtist: {manager.has_user_artist()}")
-    print(f"Has any source: {manager.has_any_source()}")
-    print(f"Source summary: {manager.get_source_summary()}")
-    print()
-
-    if manager.has_any_source():
-        artists, recent, playcounts, playcounts_12m, mbids = manager.fetch_filtering_artists()
-        print(f"Total artists: {len(artists)}")
-        print(f"Artists with playcounts: {len(playcounts)}")
-        print(f"Artists with 12-month playcounts: {len(playcounts_12m)}")
-        print(f"Recent artists: {len(recent)}")
-        print(f"Artists with MBIDs: {len(mbids)}")
-        print(f"Sample artists: {list(artists)[:5]}")
-    else:
-        print("ERROR: No artist sources available!")
-
-    session.close()
-    print()
+def check(cond, msg):
+    print(f"  {'✅' if cond else '❌'} {msg}")
+    if not cond:
+        failures.append(msg)
 
 
-def test_lastfm_only(user_id: int):
-    """Test with Last.fm source only (no UserArtist records)"""
-    print("=" * 60)
-    print("TEST 2: Last.fm Only (No UserArtist)")
-    print("=" * 60)
+P = '__test_asm_'
+SABATON = '39a31de6-763d-48b6-a45c-f7cfad58ffd8'
+FOLLOWED, BOTH, PLAYED, HYPHEN, RARE = P + 'Followed', P + 'Both', P + 'Played', P + 'A-ha-ha', P + 'Rare'
 
-    config = ConfigManager()
-    lastfm_api_key = config.get('LASTFM_API_KEY')
-    lastfm_user = config.get('LASTFM_USER')
+LIBRARY = lastfm_library(
+    overall=[{'name': PLAYED, 'playcount': '900', 'mbid': SABATON},
+             {'name': BOTH, 'playcount': '700', 'mbid': ''},
+             {'name': HYPHEN, 'playcount': '60', 'mbid': ''},
+             {'name': RARE, 'playcount': '39', 'mbid': ''}],
+    month12=[{'name': PLAYED, 'playcount': '120', 'mbid': SABATON},
+             {'name': HYPHEN, 'playcount': '7', 'mbid': ''},
+             {'name': RARE, 'playcount': '3', 'mbid': ''}])
 
-    if not lastfm_api_key or not lastfm_user:
-        print("SKIPPED: Last.fm not configured")
-        print()
-        return
-
-    engine = get_engine()
-    Session = sessionmaker(bind=engine)
-    session = Session()
-
-    # Use a user ID with no UserArtist records (e.g., 999)
-    test_user_id = 999
-
-    manager = ArtistSourceManager(
-        session=session,
-        user_id=test_user_id,
-        lastfm_service=LastFMService(lastfm_api_key),
-        lastfm_user=lastfm_user,
-        min_playcount=40
-    )
-
-    print(f"Has Last.fm: {manager.has_lastfm()}")
-    print(f"Has UserArtist: {manager.has_user_artist()}")
-    print(f"Has any source: {manager.has_any_source()}")
-    print(f"Source summary: {manager.get_source_summary()}")
-    print()
-
-    if manager.has_any_source():
-        artists, recent, playcounts, playcounts_12m, mbids = manager.fetch_filtering_artists()
-        print(f"Total artists: {len(artists)}")
-        print(f"Artists with playcounts: {len(playcounts)}")
-        print(f"Artists with 12-month playcounts: {len(playcounts_12m)}")
-        print(f"Recent artists: {len(recent)}")
-        print(f"Artists with MBIDs: {len(mbids)}")
-        print(f"Sample artists: {list(artists)[:5]}")
-    else:
-        print("ERROR: No artist sources available!")
-
-    session.close()
-    print()
+fx = testenv.Fixtures('asm')
+follower, stranger = fx.user('follower'), fx.user('stranger')
+fx.follow(follower, fx.artist(FOLLOWED, mbid='5182c1d9-c7d2-4dad-afa0-ccfeada921a8'))
+fx.follow(follower, fx.artist(BOTH), playcount=10, playcount12month=2)
 
 
-def test_both_sources(user_id: int):
-    """Test with both UserArtist and Last.fm (union)"""
-    print("=" * 60)
-    print("TEST 3: Both Sources (UserArtist + Last.fm)")
-    print("=" * 60)
-
-    config = ConfigManager()
-    lastfm_api_key = config.get('LASTFM_API_KEY')
-    lastfm_user = config.get('LASTFM_USER')
-
-    if not lastfm_api_key or not lastfm_user:
-        print("SKIPPED: Last.fm not configured")
-        print()
-        return
-
-    engine = get_engine()
-    Session = sessionmaker(bind=engine)
-    session = Session()
-
-    manager = ArtistSourceManager(
-        session=session,
-        user_id=user_id,
-        lastfm_service=LastFMService(lastfm_api_key),
-        lastfm_user=lastfm_user,
-        min_playcount=40
-    )
-
-    print(f"Has Last.fm: {manager.has_lastfm()}")
-    print(f"Has UserArtist: {manager.has_user_artist()}")
-    print(f"Has any source: {manager.has_any_source()}")
-    print(f"Source summary: {manager.get_source_summary()}")
-    print()
-
-    if manager.has_any_source():
-        artists, recent, playcounts, playcounts_12m, mbids = manager.fetch_filtering_artists()
-        print(f"Total artists: {len(artists)}")
-        print(f"Artists with playcounts: {len(playcounts)}")
-        print(f"Artists with 12-month playcounts: {len(playcounts_12m)}")
-        print(f"Recent artists: {len(recent)}")
-        print(f"Artists with MBIDs: {len(mbids)}")
-        print(f"Sample artists: {list(artists)[:5]}")
-    else:
-        print("ERROR: No artist sources available!")
-
-    session.close()
-    print()
+def manager(user, lastfm=False, min_playcount=40):
+    return ArtistSourceManager(session=fx.session, user_id=user.id,
+                               lastfm_service=LastFMService('key') if lastfm else None,
+                               lastfm_user='someone' if lastfm else None, min_playcount=min_playcount)
 
 
-def test_no_sources():
-    """Test with no sources (error case)"""
-    print("=" * 60)
-    print("TEST 4: No Sources (Error Case)")
-    print("=" * 60)
-
-    engine = get_engine()
-    Session = sessionmaker(bind=engine)
-    session = Session()
-
-    # Use a user ID with no UserArtist records and no Last.fm
-    test_user_id = 999
-
-    manager = ArtistSourceManager(
-        session=session,
-        user_id=test_user_id,
-        lastfm_service=None,
-        lastfm_user=None,
-        min_playcount=40
-    )
-
-    print(f"Has Last.fm: {manager.has_lastfm()}")
-    print(f"Has UserArtist: {manager.has_user_artist()}")
-    print(f"Has any source: {manager.has_any_source()}")
-    print(f"Source summary: {manager.get_source_summary()}")
-    print()
-
-    if not manager.has_any_source():
-        print("✓ Correctly detected no sources available")
-        print("This should trigger an error in parse_concerts.py")
-    else:
-        print("ERROR: Should have no sources but has_any_source() returned True")
-
-    session.close()
-    print()
+def fetch(m):
+    with FakeHTTP() as http:
+        http.on('audioscrobbler.com', LIBRARY)
+        return m.fetch_filtering_artists()
 
 
-def main():
-    """Run all tests"""
-    import argparse
+print('followed artists only')
+m = manager(follower)
+check(m.has_user_artist() and not m.has_lastfm() and m.has_any_source(), 'the one source is seen')
+check(m.get_source_summary() == 'UserArtist (2 artists)', f'summary: {m.get_source_summary()}')
+artists, recent, plays, plays12, mbids = fetch(m)
+check(artists == {FOLLOWED, BOTH}, f'exactly the followed artists (got {sorted(artists)})')
+check(plays == {BOTH: 10} and plays12 == {BOTH: 2}, 'stored playcounts, none for an artist without plays')
+check(recent == set(), 'recent comes from Last.fm only')
+check(mbids == {FOLLOWED: '5182c1d9-c7d2-4dad-afa0-ccfeada921a8'}, 'stored MBIDs')
 
-    parser = argparse.ArgumentParser(description='Test ArtistSourceManager')
-    parser.add_argument('--user-id', type=int, default=1, help='User ID for testing')
-    args = parser.parse_args()
+print('Last.fm only')
+m = manager(stranger, lastfm=True)
+check(m.has_lastfm() and not m.has_user_artist() and m.has_any_source(), 'the one source is seen')
+check(m.get_source_summary() == 'Last.fm (min playcount: 40)', f'summary: {m.get_source_summary()}')
+artists, recent, plays, plays12, mbids = fetch(m)
+check(artists == {PLAYED, BOTH, HYPHEN},
+      f'artists over the threshold: a hyphenated name kept, no MBID among them (got {sorted(artists)})')
+check(plays == {PLAYED: 900, BOTH: 700, HYPHEN: 60}, f'playcounts (got {plays})')
+check(plays12 == {PLAYED: 120, HYPHEN: 7}, f'12-month playcounts (got {plays12})')
+check(recent == {PLAYED, HYPHEN}, f'recent = played in the last 12 months (got {sorted(recent)})')
+check(mbids == {PLAYED: SABATON}, f'MBIDs (got {mbids})')
+artists = fetch(manager(stranger, lastfm=True, min_playcount=1))[0]
+check(RARE in artists, 'a lower threshold lets the rare one in')
 
-    print("\n" + "=" * 60)
-    print("ARTIST SOURCE MANAGER TESTS")
-    print("=" * 60 + "\n")
+print('both')
+m = manager(follower, lastfm=True)
+check(m.get_source_summary() == 'UserArtist (2 artists) + Last.fm (min playcount: 40)',
+      f'summary: {m.get_source_summary()}')
+artists, recent, plays, plays12, mbids = fetch(m)
+check(artists == {FOLLOWED, BOTH, PLAYED, HYPHEN}, f'the union (got {sorted(artists)})')
+check(plays[BOTH] == 700, "Last.fm's playcount wins over the stored one")
 
-    test_user_artist_only(args.user_id)
-    test_lastfm_only(args.user_id)
-    test_both_sources(args.user_id)
-    test_no_sources()
+print('neither')
+m = manager(stranger)
+check(not m.has_any_source(), 'no source')
+check(m.get_source_summary() == 'No artist sources available', f'summary: {m.get_source_summary()}')
+check(fetch(m) == (set(), set(), {}, {}, {}), 'nothing to filter by')
 
-    print("=" * 60)
-    print("ALL TESTS COMPLETED")
-    print("=" * 60)
-
-
-if __name__ == '__main__':
-    main()
+print(f"\n{'FAILED: ' + str(len(failures)) if failures else 'All checks passed'}")
+sys.exit(1 if failures else 0)

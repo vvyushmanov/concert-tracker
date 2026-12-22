@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { NotificationType } from '@prisma/client';
+import { Bell, UserCheck, UserPlus } from 'lucide-react';
 
 interface Notification {
   id: number;
@@ -113,11 +114,11 @@ export default function NotificationsClient() {
   const getNotificationIcon = (type: string) => {
     switch (type) {
       case NotificationType.FRIEND_REQUEST:
-        return '👋';
+        return <UserPlus aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       case NotificationType.FRIEND_ACCEPTED:
-        return '✅';
+        return <UserCheck aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       default:
-        return '🔔';
+        return <Bell aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
     }
   };
 
@@ -128,12 +129,13 @@ export default function NotificationsClient() {
   const unreadCount = notifications.filter(n => !n.read).length;
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="min-h-page bg-gray-50 dark:bg-gray-900 py-6 sm:py-8">
+      <div className="page-column">
+      <div className="max-w-4xl">
         {/* Header */}
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-            🔔 Notifications
+          <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
+            Notifications
           </h1>
           <p className="text-gray-600 dark:text-gray-400">
             Stay updated with your friend requests and activity
@@ -168,7 +170,7 @@ export default function NotificationsClient() {
             {unreadCount > 0 && (
               <button
                 onClick={markAllAsRead}
-                className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transition-colors"
+                className="px-4 py-2 border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-900 dark:text-white text-sm font-medium rounded-lg transition-colors"
               >
                 Mark all as read
               </button>
@@ -198,7 +200,7 @@ export default function NotificationsClient() {
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex items-start space-x-3 flex-1">
-                      <span className="text-2xl flex-shrink-0">
+                      <span className="flex h-8 items-center flex-shrink-0">
                         {getNotificationIcon(notification.type)}
                       </span>
                       <div className="flex-1 min-w-0">
@@ -206,7 +208,7 @@ export default function NotificationsClient() {
                           {notification.message}
                         </p>
                         <div className="flex items-center gap-3 mt-1">
-                          <p className="text-xs text-gray-500 dark:text-gray-400">
+                          <p className="text-xs text-gray-600 dark:text-gray-400">
                             {formatTime(notification.createdAt)}
                           </p>
                           {!notification.read && (
@@ -235,6 +237,7 @@ export default function NotificationsClient() {
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );
