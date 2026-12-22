@@ -147,7 +147,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
     active.push({ key: `cc:${code}`, label: name, remove: () => toggleCountry(code) });
   }
   if (filters.wknd) active.push({ key: 'wknd', label: 'Fri–Sun', remove: () => onChange({ wknd: false }) });
-  if (filters.saved) active.push({ key: 'saved', label: 'saved', remove: () => onChange({ saved: false }) });
+  if (filters.saved) active.push({ key: 'saved', label: 'interested + going', remove: () => onChange({ saved: false }) });
 
   return (
     <>

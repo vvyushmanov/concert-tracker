@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { DAY_SECONDS, viewerToday } from '@/lib/concertDates';
-import { useSession } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import { MapFilters, MapConcert, MapFriend, TIMELINE_PRESETS } from '@/app/types/map';
 import { getUserColor } from '@/app/lib/mapColors';
@@ -74,8 +73,7 @@ const dateStringToUnix = (dateString: string, endOfDay: boolean = false): number
   }
 };
 
-export default function MapClient() {
-  const { data: session } = useSession();
+export default function MapClient({ userId }: { userId: number }) {
   const [concerts, setConcerts] = useState<MapConcert[]>([]);
   const [friends, setFriends] = useState<MapFriend[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,7 +94,7 @@ export default function MapClient() {
     friendIds: [],
     artistIds: [],
     countryIds: [],
-    interestedOnly: false,
+    savedOnly: false,
     sharedOnly: false,
   });
 
@@ -129,7 +127,7 @@ export default function MapClient() {
       const params = new URLSearchParams({
         startDate: filters.startDate.toString(),
         endDate: filters.endDate.toString(),
-        interestedOnly: filters.interestedOnly.toString(),
+        savedOnly: filters.savedOnly.toString(),
       });
 
       if (filters.friendIds.length > 0) {
@@ -183,7 +181,7 @@ export default function MapClient() {
 
   // Trigger viewport recalculation when filtered concerts change
   useEffect(() => {
-    // When filters change (e.g., sharedOnly toggle, interestedOnly toggle), trigger map to recalculate viewport
+    // When filters change (e.g., sharedOnly toggle, savedOnly toggle), trigger map to recalculate viewport
     // Skip initial render (when concerts is empty array on mount)
     if (concerts.length > 0 || filteredConcerts.length > 0) {
       setTriggerViewportUpdate(prev => prev + 1);
@@ -201,7 +199,7 @@ export default function MapClient() {
             </h1>
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
               {loading ? 'Loading...' : `${filteredConcerts.length} concerts found`}
-              {filters.interestedOnly && ' • Pinned only'}
+              {filters.savedOnly && ' • Saved only'}
               {filters.sharedOnly && ' • Shared only'}
               {filters.friendIds.length > 0 && ` • ${filters.friendIds.length} friend${filters.friendIds.length > 1 ? 's' : ''}`}
             </p>
@@ -350,8 +348,8 @@ export default function MapClient() {
                     className="w-4 h-4 rounded-full border-2 border-white shadow-sm"
                     style={{ 
                       backgroundColor: getUserColor(
-                        session ? parseInt(session.user.id) : 0, 
-                        session ? parseInt(session.user.id) : 0, 
+                        userId, 
+                        userId, 
                         filters.friendIds
                       )
                     }}
@@ -367,7 +365,13 @@ export default function MapClient() {
                     No friends yet. Add friends to see their concerts!
                   </p>
                 ) : (
-                  friends.map((friend) => (
+                  <>
+                  <p className="flex flex-wrap items-center gap-x-3 px-2 text-xs text-gray-600 dark:text-gray-400">
+                    On the map:
+                    <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full bg-gray-500" /> going</span>
+                    <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full border-[2.5px] border-gray-500 bg-white" /> interested</span>
+                  </p>
+                  {friends.map((friend) => (
                     <label
                       key={friend.id}
                       className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
@@ -398,7 +402,7 @@ export default function MapClient() {
                         style={{ 
                           backgroundColor: getUserColor(
                             friend.id, 
-                            session ? parseInt(session.user.id) : 0, 
+                            userId, 
                             filters.friendIds
                           )
                         }}
@@ -407,7 +411,8 @@ export default function MapClient() {
                         {friend.username}
                       </span>
                     </label>
-                  ))
+                  ))}
+                  </>
                 )}
               </div>
             </div>
@@ -421,12 +426,12 @@ export default function MapClient() {
                 <label className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={filters.interestedOnly}
-                    onChange={(e) => setFilters({ ...filters, interestedOnly: e.target.checked })}
+                    checked={filters.savedOnly}
+                    onChange={(e) => setFilters({ ...filters, savedOnly: e.target.checked })}
                     className="rounded border-gray-300 dark:border-gray-600"
                   />
                   <span className="text-sm text-gray-900 dark:text-white">
-                    ⭐ Pinned concerts only
+                    Saved concerts only (interested or going)
                   </span>
                 </label>
                 <label 
@@ -455,7 +460,7 @@ export default function MapClient() {
             </div>
 
             {/* Clear Filters Button */}
-            {(filters.friendIds.length > 0 || filters.interestedOnly || filters.sharedOnly) && (
+            {(filters.friendIds.length > 0 || filters.savedOnly || filters.sharedOnly) && (
               <button
                 onClick={() => {
                   const today = viewerToday();
@@ -465,7 +470,7 @@ export default function MapClient() {
                     friendIds: [],
                     artistIds: [],
                     countryIds: [],
-                    interestedOnly: false,
+                    savedOnly: false,
                     sharedOnly: false,
                   });
                   setSelectedPreset('Next 3 Months');
@@ -526,7 +531,7 @@ export default function MapClient() {
                 <ConcertMap
                   key="concert-map-singleton"
                   concerts={filteredConcerts}
-                  currentUserId={session ? parseInt(session.user.id) : 0}
+                  currentUserId={userId}
                   selectedFriendIds={filters.friendIds}
                   onMarkerClick={handleMarkerClick}
                   onViewportChange={handleViewportChange}
@@ -549,7 +554,7 @@ export default function MapClient() {
               {/* Concert Sidebar */}
               <ConcertSidebar
                 concerts={filteredConcerts}
-                currentUserId={session ? parseInt(session.user.id) : 0}
+                currentUserId={userId}
                 selectedFriendIds={filters.friendIds}
                 selectedConcertIds={selectedConcertIds}
                 visibleConcertIds={visibleConcertIds}

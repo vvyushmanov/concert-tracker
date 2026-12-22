@@ -6,6 +6,12 @@ import 'leaflet.markercluster';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
 import { getUserColor } from '@/app/lib/mapColors';
+import { statusSvg } from '@/app/components/ConcertStatus';
+import { isSaved, peopleByStatus, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
+
+/** Text into the popup's HTML string. */
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 // Fix for default marker icons in Next.js
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -24,6 +30,16 @@ interface ConcertMapProps {
   sidebarMinimized?: boolean;
   triggerViewportUpdate?: number;
 }
+
+/** A friend's dot on a marker or a cluster, as in the legend: solid is going, a ring is interested. */
+const friendDot = (color: string, status: ConcertStatus) => `<div style="
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: ${status === 'GOING' ? color : 'white'};
+  border: ${status === 'GOING' ? '1px solid white' : `2.5px solid ${color}`};
+"></div>`;
 
 export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange, sidebarMinimized, triggerViewportUpdate }: ConcertMapProps) {
   const mapRef = useRef<L.Map | null>(null);
@@ -137,21 +153,10 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         // Build friend badge dots ONLY if current user has concerts AND friends are present
         let friendBadge = '';
         if (hasCurrentUser && friendIds.length > 0) {
-          const friendColors = friendIds.slice(0, 3).map(id => 
-            getUserColor(id, currentUserIdRef.current, selectedFriendIdsRef.current)
-          );
-          
-          const dots = friendColors.map(color => 
-            `<div style="
-              width: 8px;
-              height: 8px;
-              border-radius: 50%;
-              background-color: ${color};
-              border: 1px solid white;
-              display: inline-block;
-              margin-left: 1px;
-            "></div>`
-          ).join('');
+          const dots = friendIds.slice(0, 3).map(id => friendDot(
+            getUserColor(id, currentUserIdRef.current, selectedFriendIdsRef.current),
+            strongestStatus(concerts.flatMap(c => c.userInteractions.filter(ui => ui.userId === id).map(ui => ui.status)))
+          )).join('');
           
           friendBadge = `
             <div style="
@@ -160,7 +165,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
               right: -2px;
               display: flex;
               gap: 1px;
-              background: rgba(0,0,0,0.3);
+              background: rgba(0,0,0,0.55);
               padding: 2px;
               border-radius: 10px;
             ">
@@ -264,7 +269,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
 
       // Create a hash of the concert data to detect changes
       const dataHash = JSON.stringify({
-        userInteractions: concert.userInteractions.map(ui => ({ userId: ui.userId, interested: ui.interested })),
+        userInteractions: concert.userInteractions.map(ui => ({ userId: ui.userId, status: ui.status })),
         selectedFriendIds: selectedFriendIds.sort()
       });
       
@@ -287,9 +292,10 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
 
       // Check if current user has this concert
       const hasCurrentUser = concert.userInteractions.some(ui => ui.userId === currentUserId);
-      const friendUserIds = concert.userInteractions
-        .map(ui => ui.userId)
-        .filter(id => id !== currentUserId && selectedFriendIds.includes(id));
+      const ownStatus = concert.userInteractions.find(ui => ui.userId === currentUserId)?.status ?? 'NONE';
+      const friendMarks = concert.userInteractions.filter(
+        ui => ui.userId !== currentUserId && selectedFriendIds.includes(ui.userId) && isSaved(ui.status)
+      );
       
       // Determine marker color - use current user's color if they have it
       const primaryColor = hasCurrentUser
@@ -298,40 +304,37 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       
       const isShared = concert.userInteractions.length > 1;
 
-      // Build friend badge for single markers (only if current user has concert AND friends present)
+      // One dot per friend who saved it.
       let friendBadge = '';
-      if (hasCurrentUser && friendUserIds.length > 0) {
-        const friendColors = friendUserIds.slice(0, 3).map(id => 
-          getUserColor(id, currentUserId, selectedFriendIds)
-        );
-        
-        const dots = friendColors.map(color => 
-          `<div style="
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background-color: ${color};
-            border: 1px solid white;
-            display: inline-block;
-            margin-left: 1px;
-          "></div>`
-        ).join('');
+      if (friendMarks.length > 0) {
+        const dots = friendMarks
+          .map(ui => friendDot(getUserColor(ui.userId, currentUserId, selectedFriendIds), ui.status))
+          .join('');
         
         friendBadge = `
           <div style="
             position: absolute;
-            top: -3px;
-            right: -3px;
+            top: -7px;
+            left: 18px;
             display: flex;
-            gap: 1px;
-            background: rgba(0,0,0,0.4);
-            padding: 1px 2px;
+            gap: 2px;
+            background: rgba(0,0,0,0.55);
+            padding: 2px;
             border-radius: 8px;
           ">
             ${dots}
           </div>
         `;
       }
+
+      // The user's own mark; friends' are the dots.
+      const ownBadge = isSaved(ownStatus)
+        ? `<div style="position: absolute; bottom: -8px; left: -8px; width: 18px; height: 18px; border-radius: 50%; background: ${
+            ownStatus === 'GOING' ? '#b91c1c' : '#fef3c7'
+          }; border: 1px solid white; box-shadow: 0 1px 3px rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center;">${statusSvg(
+            ownStatus, 12, ownStatus === 'GOING' ? 'white' : '#92400e'
+          )}</div>`
+        : '';
 
       // Create custom icon
       const iconHtml = `
@@ -349,7 +352,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
           position: relative;
         ">
           ${isShared ? '🔥' : '🎸'}
-          ${concert.userInteractions.some(ui => ui.interested) ? '<div style="position: absolute; top: -5px; left: -5px; font-size: 12px;">⭐</div>' : ''}
+          ${ownBadge}
           ${friendBadge}
         </div>
       `;
@@ -367,26 +370,17 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         concertData: concert,
       } as any);
 
-      // Build user list for popup
-      let userList = '';
-      if (concert.userInteractions.length > 0) {
-        const currentUserInteraction = concert.userInteractions.find(ui => ui.userId === currentUserId);
-        const friendInteractions = concert.userInteractions.filter(ui => ui.userId !== currentUserId);
-        
-        const names = [];
-        if (currentUserInteraction) {
-          names.push('You');
-        }
-        names.push(...friendInteractions.map(ui => ui.username));
-        
-        if (names.length > 1) {
-          userList = `
-            <div style="font-size: 11px; color: #666; padding-top: 4px; border-top: 1px solid #eee; margin-bottom: 4px;">
-              ${names.join(', ')} ${names.length === 2 ? 'are' : 'are'} interested
-            </div>
-          `;
-        }
-      }
+      // Who is going and who is interested, for the popup
+      const people = peopleByStatus(
+        [...concert.userInteractions]
+          .sort((a, b) => Number(b.userId === currentUserId) - Number(a.userId === currentUserId))
+          .map(ui => ({ name: ui.userId === currentUserId ? 'You' : ui.username, status: ui.status }))
+      );
+      const userList = people.length === 0 ? '' : `
+        <div style="font-size: 12px; color: #444; padding-top: 4px; border-top: 1px solid #eee; margin-bottom: 4px;">
+          ${people.map(([label, names]) => `<div>${statusSvg(label === 'Going' ? 'GOING' : 'INTERESTED', 14, label === 'Going' ? '#b91c1c' : '#b45309')} <strong>${label}:</strong> ${names.map(escapeHtml).join(', ')}</div>`).join('')}
+        </div>
+      `;
 
       // Create popup content
       const primaryArtist = concert.artists.find(a => a.isPrimary) || concert.artists[0];
@@ -395,19 +389,19 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       const popupContent = `
         <div style="min-width: 200px;">
           <h3 style="font-weight: bold; margin-bottom: 8px; font-size: 14px;">
-            ${concert.eventName}
+            ${escapeHtml(concert.eventName)}
           </h3>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
-            <strong>${artistNames}</strong>
+            <strong>${escapeHtml(artistNames)}</strong>
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
-            📍 ${concert.cityMapping?.originalCity || 'Unknown'}, ${concert.country.name}
+            📍 ${escapeHtml(`${concert.cityMapping?.originalCity || 'Unknown'}, ${concert.country.name}`)}
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
             📅 ${concertDay(concert.dateStart).toLocaleDateString()}
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 8px;">
-            🎪 ${concert.venue}
+            🎪 ${escapeHtml(concert.venue)}
           </div>
           ${userList}
           <a 
