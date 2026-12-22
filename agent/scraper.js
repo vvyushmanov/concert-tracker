@@ -278,6 +278,20 @@ async function getPage(win, url, hooks = {}) {
   }
 }
 
+// "All pages" still ends somewhere, in case the site never returns an empty page.
+const ALL_PAGES_CAP = 500;
+
+/** The page limit to crawl with: 0 = every page the country has. (pure) */
+function pageLimit(maxPages) {
+  return maxPages === 0 ? ALL_PAGES_CAP : (maxPages || 3);
+}
+
+/** Two pages with exactly the same listings: the site repeats its last page. (pure) */
+function samePage(a, b) {
+  return a.length > 0 && a.length === b.length
+    && a.every((e, i) => e.event_url && e.event_url === b[i].event_url);
+}
+
 /**
  * Crawl the configured countries/pages and return the combined concerts array.
  * @param {BrowserWindow} win
@@ -300,10 +314,11 @@ async function getPage(win, url, hooks = {}) {
  *   down for minutes, every next page would fail the same way, and ending each
  *   country there would throw away the rest of the run. The caller keeps the
  *   checkpoint and continues from that page later.
+ *   cfg.maxPages 0 = until the country has no more pages.
  */
 async function crawl(win, cfg, hooks = {}) {
   const countries = cfg.countries || ['fr', 'ge', 'de', 'tr'];
-  const maxPages = cfg.maxPages || 3;
+  const maxPages = pageLimit(cfg.maxPages);
   const baseDelay = cfg.pageDelayMs || 2200;
   const startPage = cfg.startPage || 1;
   const priorTotals = cfg.priorTotals || {};
@@ -318,6 +333,8 @@ async function crawl(win, cfg, hooks = {}) {
     let page = i === 0 ? startPage : 1;
     let total = i === 0 ? (priorTotals[cc] || 0) : 0;
     let error = null;
+    let previous = [];
+    let ended = false; // saw the end of the listing (an empty or repeated page)
     while (page <= maxPages) {
       if (aborted()) break;
       const url = buildPageUrl(cc, page);
@@ -331,13 +348,22 @@ async function crawl(win, cfg, hooks = {}) {
       }
       if (res.error) { error = res.error; if (hooks.onProgress) hooks.onProgress(`  ${cc} p${page} error: ${res.error}`); break; }
       if (hooks.onProgress) hooks.onProgress(`  ${cc} p${page}: ${res.count} events`);
-      if (res.count === 0) break;
+      if (res.count === 0) { ended = true; break; }
+      if (samePage(res.events, previous)) {
+        ended = true;
+        if (hooks.onProgress) hooks.onProgress(`  ${cc} p${page} repeats p${page - 1} — end of the listing`);
+        break;
+      }
+      previous = res.events;
       for (const e of res.events) { e._sourceCountry = cc; all.push(e); }
       total += res.count;
       // Hand this page's batch to the caller to push now, before scraping on.
       if (hooks.onPage) await hooks.onPage(res.events, { cc, page, total });
       page += 1;
       await wait(baseDelay + Math.floor(Math.random() * 1600)); // human-paced jitter
+    }
+    if (page > maxPages && !ended && hooks.onProgress) {
+      hooks.onProgress(`  ⚠ ${cc}: stopped at the page limit (${maxPages}); later listings, if any, are missing`);
     }
     perCountry[cc] = total;
     if (!aborted() && !loadFailed && hooks.onCountryDone) await hooks.onCountryDone(cc, { total, error });
@@ -348,5 +374,5 @@ async function crawl(win, cfg, hooks = {}) {
 }
 
 module.exports = {
-  EXTRACTOR, LOAD_RETRY_DELAYS_MS, buildPageUrl, isListingUrl, loadURL, loadFailure, extract, getPage, crawl,
+  EXTRACTOR, LOAD_RETRY_DELAYS_MS, buildPageUrl, isListingUrl, loadURL, loadFailure, extract, getPage, crawl, pageLimit,
 };
