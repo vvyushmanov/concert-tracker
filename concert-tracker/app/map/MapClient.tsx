@@ -367,7 +367,13 @@ export default function MapClient() {
                     No friends yet. Add friends to see their concerts!
                   </p>
                 ) : (
-                  friends.map((friend) => (
+                  <>
+                  <p className="flex flex-wrap items-center gap-x-3 px-2 text-xs text-gray-600 dark:text-gray-400">
+                    On the map:
+                    <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full bg-gray-500" /> going</span>
+                    <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full border-[2.5px] border-gray-500 bg-white" /> interested</span>
+                  </p>
+                  {friends.map((friend) => (
                     <label
                       key={friend.id}
                       className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
@@ -407,7 +413,8 @@ export default function MapClient() {
                         {friend.username}
                       </span>
                     </label>
-                  ))
+                  ))}
+                  </>
                 )}
               </div>
             </div>

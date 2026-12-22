@@ -4,7 +4,7 @@ import { useState, useMemo } from 'react';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
 import { getUserColor, isConcertShared, SHARED_CONCERT_EMOJI } from '@/app/lib/mapColors';
-import { StatusBadge, StatusButtons } from '@/app/components/ConcertStatus';
+import { StatusButtons } from '@/app/components/ConcertStatus';
 import type { ConcertStatus } from '@/lib/concertStatus';
 
 interface ConcertSidebarProps {
@@ -32,10 +32,13 @@ export default function ConcertSidebar({
 }: ConcertSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [saveFailedFor, setSaveFailedFor] = useState<number | null>(null);
+  // One save at a time per concert: its buttons wait, so the last tap is what stays.
+  const [saving, setSaving] = useState<number[]>([]);
 
   // Set the user's own mark on a concert
   const setStatus = async (concertId: number, status: ConcertStatus) => {
     setSaveFailedFor(null);
+    setSaving((ids) => [...ids, concertId]);
     try {
       const response = await fetch(`/api/concerts/${concertId}`, {
         method: 'PATCH',
@@ -52,6 +55,8 @@ export default function ConcertSidebar({
     } catch (error) {
       console.error('Failed to save the status:', error);
       setSaveFailedFor(concertId);
+    } finally {
+      setSaving((ids) => ids.filter((id) => id !== concertId));
     }
   };
 
@@ -283,8 +288,7 @@ export default function ConcertSidebar({
                             className="w-3 h-3 rounded-full border border-white shadow-sm"
                             style={{ backgroundColor: getUserColor(ui.userId, currentUserId, selectedFriendIds) }}
                           />
-                          {ui.username}
-                          <StatusBadge status={ui.status} />
+                          {ui.username} is {ui.status === 'GOING' ? 'going' : 'interested'}
                         </li>
                       ))}
                     </ul>
@@ -293,6 +297,7 @@ export default function ConcertSidebar({
                   <StatusButtons
                     variant="small"
                     status={ownStatus}
+                    disabled={saving.includes(concert.id)}
                     onChange={(next) => setStatus(concert.id, next)}
                     concert={`${primaryArtist}, ${concert.city}, ${formatDate(concert.dateStart)}`}
                     className="flex gap-1.5 mt-2"

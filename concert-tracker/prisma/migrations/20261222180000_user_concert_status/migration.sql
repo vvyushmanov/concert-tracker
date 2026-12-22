@@ -3,11 +3,9 @@
 -- writing it (status <> 'NONE'), so the previous image can still read and
 -- write this table while the new pod starts, and after a rollback.
 --
--- The previous image writes `interested` only. After running it for a while
--- (a rollback), bring `status` back in step before going forward again:
---   UPDATE `UserConcert` SET `status` = CASE
---     WHEN NOT `interested` THEN 'NONE'
---     WHEN `status` = 'GOING' THEN 'GOING' ELSE 'INTERESTED' END;
+-- The previous image writes `interested` only. Marks it writes after this
+-- migration (during the rollout, or after a rollback) are taken over by
+-- lib/statusReconcile.ts when the new server starts and 5 minutes later.
 
 -- AlterTable
 ALTER TABLE `UserConcert` ADD COLUMN `status` ENUM('NONE', 'INTERESTED', 'GOING') NOT NULL DEFAULT 'NONE';

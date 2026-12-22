@@ -12,7 +12,7 @@ import Image from 'next/image';
 import { format } from 'date-fns';
 import { concertDay, DAY_SECONDS, isSingleDay } from '@/lib/concertDates';
 import { normalizeText } from '@/lib/concertList';
-import { artistsLabel, eventLine, formatPrice, isFestival, lowestPrice, parsePrice, rowArtists } from '@/lib/concertRow';
+import { artistsLabel, eventLine, formatPrice, isFestival, parsePrice, rowArtists } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
@@ -84,6 +84,8 @@ interface ConcertDrawerProps {
 const sectionTitle = 'text-[13px] font-semibold text-gray-600 dark:text-gray-400 mb-2';
 const button =
   'inline-flex items-center gap-2 min-h-11 px-4 rounded-lg border font-semibold text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
+const linkRow =
+  'flex items-center justify-between gap-2 min-h-11 px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-gray-900 dark:hover:border-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600';
 const plainButton = `${button} border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-gray-500`;
 
 /** "today", "tomorrow", "in 5 days", "in 3 weeks", "in 4 months", "2 weeks ago". */
@@ -117,7 +119,6 @@ function Icon({ d, className = 'w-5 h-5', filled = false }: { d: string; classNa
 const ICONS = {
   close: 'M6 6l12 12M18 6 6 18',
   ext: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
-  down: 'M12 5v14M6 13l6 6 6-6',
   cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
 };
@@ -280,7 +281,6 @@ export default function ConcertDrawer({
   const names = asRow ? rowArtists(asRow) : [];
   const title = artistsLabel(names, 6);
   const what = asRow ? (isFestival(asRow) ? `Festival · ${asRow.eventName}` : eventLine(asRow, names.slice(0, 6))) : null;
-  const price = concert ? lowestPrice(concert.ticketLinks, concert.eventUrl) : null;
   const followed = new Set((concert?.artists ?? []).filter((a) => a.artist.followed).map((a) => normalizeText(a.artist.name)));
   const lineup = concert ? (concert.performers.length ? concert.performers : concert.artists.map((a) => a.artist.name)) : [];
   const otherDates = concert && tourDates.length > 1 && tourDates.some((t) => t.id === concert.id) ? tourDates : [];
@@ -377,56 +377,31 @@ export default function ConcertDrawer({
                   className="grid grid-cols-2 gap-2 [&>button]:justify-center"
                 />
 
-                <div className="flex flex-wrap gap-2 -mt-2">
-                  {concert.ticketLinks.length > 0 && (
-                    <a
-                      href={`#tickets-${concert.id}`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        document.getElementById(`tickets-${concert.id}`)?.scrollIntoView({
-                          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-                        });
-                      }}
-                      className={plainButton}
-                    >
-                      <Icon d={ICONS.down} />
-                      Tickets{price ? ` from ${formatPrice(price)}` : ''}
-                    </a>
-                  )}
-                  <a href={concert.eventUrl} target="_blank" rel="noopener noreferrer" className={plainButton}>
-                    <Icon d={ICONS.ext} />
-                    Event page
-                  </a>
-                </div>
                 {(saveError || statusError) && (
                   <p role="alert" className="-mt-2 text-sm text-red-600 dark:text-red-400">{saveError || statusError}</p>
                 )}
 
-                {concert.ticketLinks.length > 0 && (
-                  <section id={`tickets-${concert.id}`} aria-labelledby={`tickets-h-${concert.id}`} className="scroll-mt-20">
-                    <h3 id={`tickets-h-${concert.id}`} className={sectionTitle}>Tickets</h3>
-                    <div className="grid gap-1.5">
-                      {concert.ticketLinks.map((link) => (
-                        <a
-                          key={link.url}
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center justify-between gap-2 min-h-11 px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-gray-900 dark:hover:border-gray-200"
-                        >
+                <section aria-labelledby="links-h">
+                  <h3 id="links-h" className={sectionTitle}>{concert.ticketLinks.length > 0 ? 'Tickets' : 'More about it'}</h3>
+                  <div className="grid gap-1.5">
+                    {concert.ticketLinks.map((link) => {
+                      const p = parsePrice(link.price);
+                      return (
+                        <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" className={linkRow}>
                           <span className="truncate">{link.vendor || 'Tickets'}</span>
                           <b className="flex items-center gap-1.5 whitespace-nowrap">
-                            {(() => {
-                              const p = parsePrice(link.price);
-                              return p ? formatPrice(p, true) : (link.price ?? '');
-                            })()}
+                            {p ? formatPrice(p, true) : (link.price ?? '')}
                             <Icon d={ICONS.ext} className="w-4 h-4" />
                           </b>
                         </a>
-                      ))}
-                    </div>
-                  </section>
-                )}
+                      );
+                    })}
+                    <a href={concert.eventUrl} target="_blank" rel="noopener noreferrer" className={linkRow}>
+                      Event page
+                      <Icon d={ICONS.ext} className="w-4 h-4" />
+                    </a>
+                  </div>
+                </section>
 
                 {lineup.length > 0 && (
                   <section aria-labelledby="lineup-h">

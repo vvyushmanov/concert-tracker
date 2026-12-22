@@ -94,17 +94,17 @@ export async function GET(request: Request) {
 
     // 3) Merge own + friend concerts, keyed by concert id.
     type Inter = { userId: number; username: string; status: ConcertStatus; isPrivate: boolean };
-    const merged = new Map<number, { concert: any; interactions: Map<number, Inter> }>();
+    const merged = new Map<number, { concert: any; own: boolean; interactions: Map<number, Inter> }>();
 
     for (const c of ownConcerts) {
       // The user's own layer respects savedOnly.
       if (savedOnly && !isSaved(c.status)) continue;
-      const entry = merged.get(c.id) || { concert: c, interactions: new Map<number, Inter>() };
+      const entry = merged.get(c.id) || { concert: c, own: true, interactions: new Map<number, Inter>() };
       entry.interactions.set(userId, { userId, username: myUsername, status: c.status, isPrivate: c.isPrivate });
       merged.set(c.id, entry);
     }
     for (const c of friendConcerts as any[]) {
-      const entry = merged.get(c.id) || { concert: c, interactions: new Map<number, Inter>() };
+      const entry = merged.get(c.id) || { concert: c, own: false, interactions: new Map<number, Inter>() };
       for (const ui of c.userInteractions) {
         entry.interactions.set(ui.userId, {
           userId: ui.userId,
@@ -118,7 +118,7 @@ export async function GET(request: Request) {
 
     // 4) Shape output + apply privacy filtering.
     const processedConcerts = Array.from(merged.values())
-      .map(({ concert, interactions }) => {
+      .map(({ concert, own, interactions }) => {
         const coords = concert.cityMapping
           ? { lat: concert.cityMapping.latitude || '0', lng: concert.cityMapping.longitude || '0' }
           : null;
@@ -130,7 +130,9 @@ export async function GET(request: Request) {
           return true;
         });
 
-        if (visibleInteractions.length === 0) return null;
+        // Here only because of a friend's mark: without a visible one, showing the
+        // concert would give a private mark away, the user's own mark or not.
+        if (!own && !visibleInteractions.some((intr) => intr.userId !== userId)) return null;
 
         return {
           id: concert.id,

@@ -6,7 +6,8 @@ import 'leaflet.markercluster';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
 import { getUserColor } from '@/app/lib/mapColors';
-import { peopleByStatus, strongestStatus } from '@/lib/concertStatus';
+import { statusSvg } from '@/app/components/ConcertStatus';
+import { isSaved, peopleByStatus } from '@/lib/concertStatus';
 
 /** Text into the popup's HTML string. */
 const escapeHtml = (s: string) =>
@@ -292,9 +293,10 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
 
       // Check if current user has this concert
       const hasCurrentUser = concert.userInteractions.some(ui => ui.userId === currentUserId);
-      const friendUserIds = concert.userInteractions
-        .map(ui => ui.userId)
-        .filter(id => id !== currentUserId && selectedFriendIds.includes(id));
+      const ownStatus = concert.userInteractions.find(ui => ui.userId === currentUserId)?.status ?? 'NONE';
+      const friendMarks = concert.userInteractions.filter(
+        ui => ui.userId !== currentUserId && selectedFriendIds.includes(ui.userId) && isSaved(ui.status)
+      );
       
       // Determine marker color - use current user's color if they have it
       const primaryColor = hasCurrentUser
@@ -303,34 +305,30 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       
       const isShared = concert.userInteractions.length > 1;
 
-      // Build friend badge for single markers (only if current user has concert AND friends present)
+      // One dot per friend who saved it: solid is going, a ring is interested.
       let friendBadge = '';
-      if (hasCurrentUser && friendUserIds.length > 0) {
-        const friendColors = friendUserIds.slice(0, 3).map(id => 
-          getUserColor(id, currentUserId, selectedFriendIds)
-        );
-        
-        const dots = friendColors.map(color => 
-          `<div style="
-            width: 6px;
-            height: 6px;
+      if (friendMarks.length > 0) {
+        const dots = friendMarks.map(ui => {
+          const color = getUserColor(ui.userId, currentUserId, selectedFriendIds);
+          return `<div style="
+            box-sizing: border-box;
+            width: 10px;
+            height: 10px;
             border-radius: 50%;
-            background-color: ${color};
-            border: 1px solid white;
-            display: inline-block;
-            margin-left: 1px;
-          "></div>`
-        ).join('');
+            background-color: ${ui.status === 'GOING' ? color : 'white'};
+            border: ${ui.status === 'GOING' ? '1px solid white' : `2.5px solid ${color}`};
+          "></div>`;
+        }).join('');
         
         friendBadge = `
           <div style="
             position: absolute;
-            top: -3px;
-            right: -3px;
+            top: -7px;
+            left: 18px;
             display: flex;
-            gap: 1px;
-            background: rgba(0,0,0,0.4);
-            padding: 1px 2px;
+            gap: 2px;
+            background: rgba(0,0,0,0.55);
+            padding: 2px;
             border-radius: 8px;
           ">
             ${dots}
@@ -338,9 +336,14 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         `;
       }
 
-      // The strongest mark among the people shown: a ticket for going, a star for interested.
-      const strongest = strongestStatus(concert.userInteractions.map(ui => ui.status));
-      const statusBadge = strongest === 'GOING' ? '🎟️' : strongest === 'INTERESTED' ? '⭐' : '';
+      // The user's own mark; friends' are the dots.
+      const ownBadge = isSaved(ownStatus)
+        ? `<div style="position: absolute; bottom: -8px; left: -8px; width: 18px; height: 18px; border-radius: 50%; background: ${
+            ownStatus === 'GOING' ? '#b91c1c' : '#fef3c7'
+          }; border: 1px solid white; box-shadow: 0 1px 3px rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center;">${statusSvg(
+            ownStatus, 12, ownStatus === 'GOING' ? 'white' : '#92400e'
+          )}</div>`
+        : '';
 
       // Create custom icon
       const iconHtml = `
@@ -358,7 +361,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
           position: relative;
         ">
           ${isShared ? '🔥' : '🎸'}
-          ${statusBadge ? `<div style="position: absolute; top: -7px; left: -7px; font-size: 13px;">${statusBadge}</div>` : ''}
+          ${ownBadge}
           ${friendBadge}
         </div>
       `;
@@ -384,7 +387,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       );
       const userList = people.length === 0 ? '' : `
         <div style="font-size: 12px; color: #444; padding-top: 4px; border-top: 1px solid #eee; margin-bottom: 4px;">
-          ${people.map(([label, names]) => `<div>${label === 'Going' ? '🎟️' : '⭐'} <strong>${label}:</strong> ${names.map(escapeHtml).join(', ')}</div>`).join('')}
+          ${people.map(([label, names]) => `<div>${statusSvg(label === 'Going' ? 'GOING' : 'INTERESTED', 14, label === 'Going' ? '#b91c1c' : '#b45309')} <strong>${label}:</strong> ${names.map(escapeHtml).join(', ')}</div>`).join('')}
         </div>
       `;
 
