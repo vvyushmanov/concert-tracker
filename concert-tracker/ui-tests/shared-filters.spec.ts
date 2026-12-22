@@ -369,8 +369,14 @@ test('the filters of the calendar and the map fit the screen and can be read', a
     await page.goto(`${path}?cc=tr,at&lens=near&wknd=1&q=a`);
     if (isMobile) await filtersButton(page).click();
     await expect(country(page, 'Turkey')).toBeVisible();
+    // Once the concerts are there: until then the countries are only those of the link.
+    await expect(country(page, 'Germany')).toBeVisible();
     await noSeriousProblems(page);
     expect(await sideways(page)).toBe(0);
+    if (isMobile) continue;
+    // Below the fold, where axe can't judge its colours.
+    await page.getByRole('button', { name: /^Clear (All )?Filters$/ }).scrollIntoViewIfNeeded();
+    await noSeriousProblems(page);
   }
 });
 

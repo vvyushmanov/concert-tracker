@@ -135,13 +135,18 @@ export const sideways = (page: Page) => page.evaluate(() => document.documentEle
 
 /** What axe calls serious or critical, in the light and in the dark colours: text nobody can read, a button without a name. */
 export async function noSeriousProblems(page: Page) {
-  // Colours halfway from light to dark are nobody's problem.
-  await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important }' });
+  // Colours halfway from light to dark are nobody's problem. And axe crashes on the blend mode of the map's tiles.
+  await page.addStyleTag({
+    content: '*, *::before, *::after { transition: none !important } .leaflet-container img.leaflet-tile { mix-blend-mode: normal !important }',
+  });
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     const axe = new AxeBuilder({ page }).exclude('.leaflet-container');
     // Only the contrast depends on the colours.
-    const { violations } = await (colorScheme === 'light' ? axe.withTags(['wcag2a', 'wcag2aa']) : axe.withRules('color-contrast')).analyze();
+    const { violations, incomplete } = await (colorScheme === 'light' ? axe.withTags(['wcag2a', 'wcag2aa']) : axe.withRules('color-contrast')).analyze();
+    // A rule that crashed has checked nothing, and axe only calls it incomplete.
+    const crashed = (incomplete as ((typeof incomplete)[number] & { error?: { message: string } })[]).filter((v) => v.error);
+    expect(crashed.map((v) => `${v.id}: ${v.error?.message}`), `rules axe couldn't check, ${colorScheme} colours`).toEqual([]);
     const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), `${colorScheme} colours`).toEqual([]);
   }

@@ -470,7 +470,7 @@ export default function MapClient({ userId, nearHome, countryNames, serverToday 
             {filterCount > 0 && (
               <button
                 onClick={clearFilters}
-                className="max-lg:hidden flex w-full items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
+                className="max-lg:hidden flex w-full items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
               >
                 <Trash2 aria-hidden="true" className="h-4 w-4 flex-none" />
                 Clear All Filters
