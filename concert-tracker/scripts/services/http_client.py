@@ -14,6 +14,9 @@ from utils.user_agent import HEADERS
 
 logger = get_logger(__name__)
 
+# In English: Nominatim answers in the local language otherwise, and its names become the cities'.
+DEFAULT_HEADERS = {**HEADERS, 'Accept-Language': 'en'}
+
 
 class HTTPClient:
     """GET and POST with retries. A request that failed returns None, and says why in
@@ -40,7 +43,7 @@ class HTTPClient:
             self.last_error_response = None
             logger.debug(f'{method} {url}')
             try:
-                response = self.session.request(method, url, timeout=self.timeout, headers={**HEADERS, **(headers or {})}, **kwargs)
+                response = self.session.request(method, url, timeout=self.timeout, headers={**DEFAULT_HEADERS, **(headers or {})}, **kwargs)
                 response.raise_for_status()
                 return response
             except requests.RequestException as e:

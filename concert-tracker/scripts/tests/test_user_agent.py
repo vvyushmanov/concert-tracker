@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Every client of an outside API sends the one generic User-Agent (#91). No network, no database.
+Every client of an outside API sends the one generic User-Agent (#91), and Nominatim is
+asked in English. No network, no database.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_user_agent.py
 """
@@ -42,6 +43,8 @@ for host, call in CLIENTS.items():
         call()
     sent = {agent for (where, _, _), agent in zip(http.calls, http.user_agents) if where == host}
     check(sent == {USER_AGENT}, f'{host} (got {sent or "no request"})')
+    if host.startswith('nominatim'):
+        check(http.languages[0] == 'en', f'in English: its names become the cities\' (got {http.languages[0]!r})')
 
 print('\n❌ FAIL' if failures else '\n✅ PASS')
 sys.exit(1 if failures else 0)
