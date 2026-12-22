@@ -27,8 +27,8 @@ Then open http://localhost:3000. The first run takes two to three minutes.
 ### First sign-in
 
 On a database without an admin, the seed creates the user `admin`. Its password
-is `ADMIN_INITIAL_PASSWORD` from `.env` (at least 6 characters). If that is
-empty, the seed generates a random one and prints it once in the web
+is `ADMIN_INITIAL_PASSWORD` from `.env` (at least 6 characters, in single quotes
+so that docker compose leaves a `$` alone). If that is empty, the seed generates a random one and prints it once in the web
 container's log:
 
 ```bash
