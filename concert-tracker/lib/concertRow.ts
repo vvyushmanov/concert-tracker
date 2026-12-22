@@ -72,10 +72,10 @@ export function rowArtists(c: RowConcert, query = ''): string[] {
   return primary ? [primary.name] : [];
 }
 
-/** Who a line with room for one name names: the user's favorites on the bill (#15), otherwise the headliner. */
+/** Who a short line names: the user's favorites on the bill (#15), as many as a row has room for; otherwise the headliner. */
 export function leadName(c: Pick<RowConcert, 'artists'>): string {
   const favorites = (c.artists ?? []).filter((a) => a.artist.favorite).map((a) => a.artist.name);
-  return favorites.length > 0 ? favorites.join(' · ') : primaryArtist(c)?.name ?? 'Unknown Artist';
+  return favorites.length > 0 ? artistsLabel(favorites) : primaryArtist(c)?.name ?? 'Unknown Artist';
 }
 
 /** "A · B · C +2". */

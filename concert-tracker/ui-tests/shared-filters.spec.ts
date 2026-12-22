@@ -1,6 +1,6 @@
 /** Concerts, Calendar and Map have one filter state (#13): what is chosen on one page holds on the others. */
 import type { Page } from '@playwright/test';
-import { concertId, expect, noSeriousProblems, panel, prisma, sideways, test } from './fixtures';
+import { concertId, expect, noSeriousProblems, opener, panel, prisma, row, sideways, test } from './fixtures';
 
 const DAY = 86400;
 const PAGES = ['Concerts', 'Calendar', 'Map'] as const;
@@ -105,7 +105,18 @@ test('favorite artists: chosen from the filters, then a filter on all three page
   await inFilters(page, isMobile, () => chip.click());
   await shows(page, 'Concerts', 12);
   await expect(page).toHaveURL('/?fav=1');
-  await expect(page.getByRole('article').filter({ hasText: 'Wien' }).locator('[data-concert-open]')).toHaveText(/^Vow of Salt · Ashen Meridian/);
+  const wien = opener(row(page, 'Ashen Meridian', 'Wien'));
+  await expect(wien).toHaveText(/^Vow of Salt · Ashen Meridian/);
+  await wien.click();
+  await expect(panel(page).getByRole('heading', { level: 2 }).first()).toHaveText(/^Vow of Salt · Ashen Meridian/);
+  await page.goBack();
+  await expect(panel(page)).toBeHidden();
+
+  await page.getByRole('button', { name: 'Remove filter Favorite artists' }).click();
+  await shows(page, 'Concerts', 39);
+  await expect(page).toHaveURL('/');
+  await inFilters(page, isMobile, () => chip.click());
+  await shows(page, 'Concerts', 12);
 
   await go(page, 'Calendar');
   await shows(page, 'Calendar', 12);
