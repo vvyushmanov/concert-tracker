@@ -306,7 +306,27 @@ async function main() {
       }
     }
   }
-  console.log(`seeded ${n} concerts, ${Object.keys(ARTISTS).length} artists into ${dbName}`);
+
+  // A list longer than the page starts with (#12): 75 tours of two dates. Nobody follows these bands but long-list.spec.ts.
+  const cities = Object.keys(CITIES);
+  const roads = Array.from({ length: 75 }, (_, i) => `Long Road ${String(i + 1).padStart(2, '0')}`);
+  await prisma.artist.createMany({ data: roads.map((name) => ({ name, ...stamps })) });
+  const bands = await prisma.artist.findMany({ where: { name: { in: roads } }, orderBy: { name: 'asc' } });
+  await prisma.concert.createMany({
+    data: Array.from({ length: 150 }, (_, i) => {
+      const city = cities[i % cities.length];
+      const dateStart = today + (3 + i * 2) * DAY;
+      return {
+        eventName: 'Two Nights Out', eventUrl: `https://example.com/road_-_${i}-${200000 + i}.html`, dateStart, dateEnd: dateStart, venue: CITIES[city][3],
+        cityMappingId: cityId.get(city)!, countryId: countryId.get(CITIES[city][0])!, performers: JSON.stringify([bands[i % 75].name]), ticketLinks: '[]',
+        createdAt: now - 30 * DAY, updatedAt: now - DAY,
+      };
+    }),
+  });
+  const nights = await prisma.concert.findMany({ where: { eventName: 'Two Nights Out' }, orderBy: { dateStart: 'asc' }, select: { id: true } });
+  await prisma.artistConcert.createMany({ data: nights.map(({ id }, i) => ({ concertId: id, artistId: bands[i % 75].id, isPrimary: true, ...stamps })) });
+
+  console.log(`seeded ${n + nights.length} concerts, ${Object.keys(ARTISTS).length + bands.length} artists into ${dbName}`);
 }
 
 main()

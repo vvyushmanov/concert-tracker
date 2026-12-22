@@ -9,14 +9,14 @@ import DigestBanner from './DigestBanner';
 import TourCard from './TourCard';
 import rowStyles from './ConcertRow.module.css';
 import { useConcertUrl } from './useConcertUrl';
+import { useListRows } from './useListRows';
 import { isUpcoming } from '@/lib/concertDates';
 import { activeLens, clearedFilters, countryOptions, lensCounts, matchesFilters, sortOf, toggleLens, tourSortOf, withoutHome, type ListSort } from '@/lib/concertFilters';
 import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
-import type { News } from '@/lib/news';
 import type { Digest } from '@/lib/newsDigest';
-import type { FlightBrief } from '@/lib/flights/view';
+import type { PageConcert } from '@/lib/pageConcert';
 import { onSaved, withSavedMarks, type ConcertUserState } from '@/lib/savedMarks';
 import { saveConcertStatus } from '@/lib/saveStatus';
 import { groupTours, sortTours, tourKey } from '@/lib/tours';
@@ -27,70 +27,8 @@ import { useNews } from './useNews';
 /** Mark new rows only while they are fewer than this share of the list. */
 const NEWS_MARKER_MAX_SHARE = 0.4;
 
-type Concert = {
-  id: number;
-  eventName: string;
-  eventUrl: string;
-  imageUrl: string | null;
-  dateStart: number;
-  dateEnd: number;
-  createdAt: number;
-  venue: string;
-  /** JSON arrays as text, as stored. */
-  performers: string;
-  ticketLinks: string;
-  delistedAt: number | null;
-  cityMapping: {
-    id: number;
-    originalCity: string;
-    latitude: string | null;
-    longitude: string | null;
-    cityNormalized: {
-      normalizedCity: string;
-      country: {
-        id: number;
-        name: string;
-        code: string;
-      };
-    };
-  };
-  countryObj?: {
-    id: number;
-    name: string;
-    code: string;
-  } | null;
-  status: ConcertStatus;
-  notes: string | null;
-  isPrivate: boolean;
-  distanceKm: number | null;
-  near: boolean;
-  /** New since the user's previous visit (#40). */
-  news?: News | null;
-  /** The best flight there (#39); upcoming concerts only. */
-  flight?: FlightBrief | null;
-  artistId: number;
-  artist: {
-    id: number;
-    name: string;
-    playcount: number;
-    followed?: boolean;
-  };
-  artists?: {
-    id: number;
-    artistId: number;
-    isPrimary: boolean;
-    artist: {
-      id: number;
-      name: string;
-      playcount: number;
-      followed?: boolean;
-      favorite?: boolean;
-    };
-  }[];
-};
-
 type ConcertGridProps = {
-  initialConcerts: Concert[];
+  initialConcerts: PageConcert[];
   /** Today as the server sees it (midnight UTC); the browser replaces it with the viewer's own day. */
   serverToday: number;
   /** The user's home city, "Lisbon"; null when none is set: no distances then. */
@@ -115,7 +53,7 @@ const SORT_NOTES: Record<Exclude<ListSort, 'date'>, (city: string) => string> = 
 };
 
 export default function ConcertGrid({ initialConcerts, serverToday, homeCity, hasFavorites, nearHours, countryNames, visit, digest }: ConcertGridProps) {
-  const [concerts, setConcerts] = useState<Concert[]>(() => withSavedMarks(initialConcerts));
+  const [concerts, setConcerts] = useState<PageConcert[]>(() => withSavedMarks(initialConcerts));
   /** "6 concerts marked as seen", for a few seconds. */
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -136,7 +74,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
   const today = useViewerToday(serverToday);
 
   // Past concerts are loaded on demand, a page at a time.
-  const [pastConcerts, setPastConcerts] = useState<Concert[]>([]);
+  const [pastConcerts, setPastConcerts] = useState<PageConcert[]>([]);
   const [pastHasMore, setPastHasMore] = useState(false);
   const [pastLoading, setPastLoading] = useState(false);
   const [pastError, setPastError] = useState<string | null>(null);
@@ -215,7 +153,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
   const lenses = useMemo(() => lensCounts(allUpcoming, filters, today), [allUpcoming, filters, today]);
 
   const applyFilters = useCallback(
-    (list: Concert[]) => list.filter((concert) => matchesFilters(concert, filters, today)),
+    (list: PageConcert[]) => list.filter((concert) => matchesFilters(concert, filters, today)),
     [filters, today]
   );
 
@@ -238,10 +176,13 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
     return sortBy === 'date' ? [...filtered].sort((a, b) => b.dateStart - a.dateStart || b.id - a.id) : sortConcerts(filtered, sortBy);
   }, [pastConcerts, applyFilters, sortBy]);
 
-  const openConcert = (id: number, opener: HTMLElement) => {
-    openerRef.current = opener;
-    openInUrl(id);
-  };
+  const openConcert = useCallback(
+    (id: number, opener: HTMLElement) => {
+      openerRef.current = opener;
+      openInUrl(id);
+    },
+    [openInUrl]
+  );
 
   // Focus goes back to the row that opened the drawer, whichever way it
   // closed (the button, Esc, or Back).
@@ -265,26 +206,20 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
   const [statusError, setStatusError] = useState<string | null>(null);
 
   const setStatusLocal = useCallback((id: number, value: ConcertStatus) => {
-    const merge = (list: Concert[]) => list.map((c) => (c.id === id ? { ...c, status: value } : c));
+    const merge = (list: PageConcert[]) =>
+      list.some((c) => c.id === id && c.status !== value) ? list.map((c) => (c.id === id ? { ...c, status: value } : c)) : list;
     setConcerts(merge);
     setPastConcerts(merge);
   }, []);
 
-  // State from the panel: loaded from the server, or notes and privacy saved
-  // there. Its mark counts only if it was read after the last click on it and
-  // no save of it is running. The image before #35 sends none (a rollout).
+  // State from the panel: loaded from the server, or saved there. Its mark
+  // counts only if it was read after the last click on it and no save of it is
+  // running. The image before #35 sends none (a rollout).
   const onConcertUpdated = useCallback((state: ConcertUserState) => {
     const keepStatus =
       statusSync.current.has(state.id) || (statusSetAt.current.get(state.id) ?? -Infinity) >= state.readAt;
-    const merge = (list: Concert[]) =>
-      list.map((c) =>
-        c.id === state.id
-          ? { ...c, status: keepStatus ? c.status : (state.status ?? c.status), notes: state.notes, isPrivate: state.isPrivate }
-          : c
-      );
-    setConcerts(merge);
-    setPastConcerts(merge);
-  }, []);
+    if (!keepStatus && state.status) setStatusLocal(state.id, state.status);
+  }, [setStatusLocal]);
 
   // A save that began before this page was left and brought back ends here too,
   // also when it ended while the page was coming back.
@@ -354,8 +289,13 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
       }));
   }, [everyUpcoming, selected]);
 
-  const renderRows = (list: Concert[], past: boolean, idPrefix: string) => {
-    const row = (concert: Concert, underMonth: boolean) => (
+  // The first concerts, or tours, of the list; the rest as the user gets to them (#12).
+  const listTotal = byTour ? tours.length : upcomingConcerts.length;
+  const { rows, end: listEnd } = useListRows(listTotal);
+
+  /** The first `max` of the list. A month's header counts all of its concerts. */
+  const renderRows = (list: PageConcert[], past: boolean, idPrefix: string, max = Infinity) => {
+    const row = (concert: PageConcert, underMonth: boolean) => (
       <ConcertRow
         key={concert.id}
         concert={concert}
@@ -370,10 +310,11 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
         onSetStatus={setStatus}
       />
     );
-    if (sortBy !== 'date') return <div className={rowStyles.list}>{list.map((c) => row(c, false))}</div>;
+    if (sortBy !== 'date') return <div className={rowStyles.list}>{list.slice(0, max).map((c) => row(c, false))}</div>;
+    const counts = new Map(groupByMonth(list).map((month) => [month.key, month.items.length]));
     return (
       <div className={rowStyles.list}>
-        {groupByMonth(list).map((month) => (
+        {groupByMonth(list.slice(0, max)).map((month) => (
           <Fragment key={month.key}>
             <h3
               id={`${idPrefix}-${month.key}`}
@@ -382,7 +323,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
             >
               <span className="text-xl font-bold">{month.label}</span>
               <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
-                {month.items.length} {month.items.length === 1 ? 'concert' : 'concerts'}
+                {counts.get(month.key)} {counts.get(month.key) === 1 ? 'concert' : 'concerts'}
               </span>
             </h3>
             {month.items.map((c) => row(c, true))}
@@ -483,7 +424,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
           ) : byTour ? (
             <div className={`${rowStyles.list} pt-3`}>
               <div className="grid gap-2.5 md:gap-3">
-                {tours.map((t) => (
+                {tours.slice(0, rows).map((t) => (
                   <TourCard
                     key={t.key}
                     tour={t}
@@ -507,12 +448,13 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
               {sortBy !== 'date' && !(filters.lens === 'near' && sortBy === 'distance') && (
                 <p className="pt-2 pb-1.5 text-[13px] text-gray-600 dark:text-gray-400">{SORT_NOTES[sortBy](homeCity ?? '')}</p>
               )}
-              {renderRows(upcomingConcerts, false, 'upcoming')}
+              {renderRows(upcomingConcerts, false, 'upcoming', rows)}
             </>
           )}
+          {rows < listTotal && <div ref={listEnd} className="h-px" />}
         </section>
 
-        {showPastEvents && (
+        {showPastEvents && rows >= listTotal && (
           <section aria-labelledby="past-heading" className="mb-8">
             <h2 id="past-heading" className="text-xl font-bold mb-4 text-gray-600 dark:text-gray-400">Past concerts</h2>
             {pastError && <p role="alert" className="mb-4 text-red-600 dark:text-red-400">{pastError}</p>}

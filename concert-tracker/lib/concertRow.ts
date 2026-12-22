@@ -14,8 +14,8 @@ export interface RowConcert {
   dateEnd?: number | null;
   /** JSON array as text, as stored in Concert.performers. */
   performers?: string | null;
-  /** JSON array as text, as stored in Concert.ticketLinks. */
-  ticketLinks?: string | null;
+  /** isFestival(), where the performers aren't sent (lib/pageConcert.ts). */
+  festival?: boolean;
   artists?: { isPrimary: boolean; artist: ListArtist }[];
 }
 
@@ -46,6 +46,7 @@ export function primaryArtist(c: Pick<RowConcert, 'artists'>): ListArtist | null
  * event type (not stored) is a reliable sign.
  */
 export function isFestival(c: RowConcert): boolean {
+  if (c.festival !== undefined) return c.festival;
   if (c.dateEnd != null && utcDayStart(c.dateEnd) > utcDayStart(c.dateStart)) return true;
   const performers = parseJsonArray(c.performers).length;
   return Math.max(performers, c.artists?.length ?? 0) >= FESTIVAL_MIN_PERFORMERS;

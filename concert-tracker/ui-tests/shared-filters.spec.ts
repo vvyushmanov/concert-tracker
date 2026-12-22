@@ -1,6 +1,6 @@
 /** Concerts, Calendar and Map have one filter state (#13): what is chosen on one page holds on the others. */
 import type { Page } from '@playwright/test';
-import { concertId, expect, noSeriousProblems, opener, panel, prisma, row, sideways, test } from './fixtures';
+import { concertId, expect, noSeriousProblems, ofTheirArtists, opener, panel, prisma, row, sideways, test } from './fixtures';
 
 const DAY = 86400;
 const PAGES = ['Concerts', 'Calendar', 'Map'] as const;
@@ -413,7 +413,7 @@ test('a marker lists all concerts of its place, also those a filter had hidden',
   await expect(page.getByText('3 concerts at selected location')).toBeAttached();
 });
 
-test('the timeline is dragged to whole days', async ({ page, isMobile }) => {
+test('the timeline is dragged to whole days', async ({ page, isMobile, user }) => {
   test.skip(isMobile, 'It needs a mouse: a phone has the dates among the filters.');
   await page.goto('/map');
   await shows(page, 'Map', 39);
@@ -427,7 +427,7 @@ test('the timeline is dragged to whole days', async ({ page, isMobile }) => {
   const [first, last] = new URL(page.url()).searchParams.get('period')!.split('_').map((day) => Date.parse(day) / 1000);
   expect(first).toBe(Math.floor(Date.now() / 1000 / DAY) * DAY);
   // Until the end of its last day, as with the dates.
-  const within = await prisma.concert.count({ where: { dateStart: { gte: first, lt: last + DAY } } });
+  const within = await prisma.concert.count({ where: { ...ofTheirArtists(user), dateStart: { gte: first, lt: last + DAY } } });
   expect(within).toBeLessThan(39);
   await shows(page, 'Map', within);
 });

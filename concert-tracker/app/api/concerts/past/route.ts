@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS } from '@/lib/concertDates';
+import { toPageConcert } from '@/lib/pageConcert';
 
 const MAX_LIMIT = 100;
 
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
       take: limit + 1,
     });
     return NextResponse.json({
-      concerts: concerts.slice(0, limit),
+      concerts: concerts.slice(0, limit).map((c) => toPageConcert(c)),
       hasMore: concerts.length > limit,
     });
   } catch (error) {

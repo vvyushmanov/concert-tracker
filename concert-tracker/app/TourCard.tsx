@@ -11,13 +11,13 @@ import { format } from 'date-fns';
 import { StatusButtons, StatusIcon } from './components/ConcertStatus';
 import { DelistedBadge } from './components/Delisted';
 import { distanceColor, FlightTime, looksNear, TicketPrice } from './components/DistanceFromHome';
-import type { ConcertRowData } from './ConcertRow';
 import rowStyles from './ConcertRow.module.css';
 import styles from './TourCard.module.css';
 import { concertDay, concertDayKey, isSingleDay } from '@/lib/concertDates';
-import { artistsLabel, eventLine, formatPrice, isFestival, lowestPrice, ROW_MAX_ARTISTS, rowArtists } from '@/lib/concertRow';
+import { artistsLabel, eventLine, formatPrice, isFestival, ROW_MAX_ARTISTS, rowArtists } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, type ConcertStatus, type SavedStatus } from '@/lib/concertStatus';
 import { formatFlight, formatKm } from '@/lib/distance';
+import type { PageConcert } from '@/lib/pageConcert';
 import { leadDate, listedDates, tourArtists, type Tour } from '@/lib/tours';
 
 const MAX_SAVED = 2;
@@ -28,7 +28,7 @@ const countryTag = 'flex-none no-underline text-xs font-bold border border-gray-
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 interface TourCardProps {
-  tour: Tour<ConcertRowData>;
+  tour: Tour<PageConcert>;
   query: string;
   expanded: boolean;
   onToggle: () => void;
@@ -39,11 +39,11 @@ interface TourCardProps {
   byDistance: boolean;
   showNews: boolean;
   onOpen: (id: number, opener: HTMLElement) => void;
-  onSetStatus: (concert: ConcertRowData, next: ConcertStatus) => void;
+  onSetStatus: (concert: PageConcert, next: ConcertStatus) => void;
 }
 
 /** "1,388 km · ✈ 2.7 h · ~€95". */
-function Distance({ concert }: { concert: ConcertRowData }) {
+function Distance({ concert }: { concert: PageConcert }) {
   const km = concert.distanceKm;
   if (km === null) return <span>distance unknown</span>;
   return (
@@ -57,13 +57,10 @@ function Distance({ concert }: { concert: ConcertRowData }) {
   );
 }
 
-const ticketOf = (concert: ConcertRowData) => {
-  const price = lowestPrice(concert.ticketLinks, concert.eventUrl);
-  return price && <TicketPrice price={formatPrice(price)} />;
-};
+const ticketOf = ({ price }: PageConcert) => price && <TicketPrice price={formatPrice(price)} />;
 
 /** The distance, the ticket and the flight of a date: on one line, or the flight below (TourCard.module.css). */
-function DateMeta({ concert, mark, showDistance }: { concert: ConcertRowData; mark: boolean; showDistance: boolean }) {
+function DateMeta({ concert, mark, showDistance }: { concert: PageConcert; mark: boolean; showDistance: boolean }) {
   const km = showDistance ? concert.distanceKm : null;
   const ticket = ticketOf(concert);
   const length = km === null ? 'distance unknown' : <span className={distanceColor(mark && looksNear(concert))}>{formatKm(km)}</span>;
@@ -103,7 +100,7 @@ function span(from: Date, to: Date): string {
   return `${format(from, 'd')}–${format(to, 'd MMM yyyy')}`;
 }
 
-function Country({ country }: { country: ConcertRowData['countryObj'] }) {
+function Country({ country }: { country: PageConcert['countryObj'] }) {
   if (!country?.code) return null;
   return (
     <abbr title={country.name} className={countryTag}>
@@ -124,7 +121,7 @@ export default function TourCard({ tour, query, expanded, onToggle, selectedId, 
   const listed = listedDates(matching);
   const { date: next, is } = showDistance ? leadDate(listed, byDistance) : { date: listed[0], is: 'next' as const };
   // Every country, the closest first: "+2" would hide the one that matters.
-  const far = (c: ConcertRowData) => (showDistance ? (c.distanceKm ?? Infinity) : 0);
+  const far = (c: PageConcert) => (showDistance ? (c.distanceKm ?? Infinity) : 0);
   const countries = new Map(
     [...dates].sort((a, b) => (far(a) === far(b) ? 0 : far(a) < far(b) ? -1 : 1)).map((c) => [c.countryObj?.code, c.countryObj])
   );

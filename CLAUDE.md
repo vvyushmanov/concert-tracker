@@ -109,6 +109,7 @@ lastfm-parser/
 │   ├── lib/                        # Shared utilities
 │   │   ├── addCountry.ts           # Adds a country, and puts it on a user's list
 │   │   ├── ingestHealth.ts         # What the Deliveries page shows
+│   │   ├── pageConcert.ts          # What the browser gets of a concert on the concerts page: a new field of a row goes here (#12)
 │   │   ├── news.ts                 # Which concerts are new to a user
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
 │   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
@@ -385,7 +386,7 @@ Following by hand
 └── POST /api/user-artists
 
 User Views Concerts
-└── GET / (or /api/concerts)
+└── GET / (app/page.tsx)
     ├── Fetches the concerts of the user's artists in their active countries (lib/concerts.ts)
     ├── Includes the user's mark and notes (UserConcert)
     ├── Loads UserArtist playcount stats
@@ -434,7 +435,6 @@ Notifications
 ## API Endpoints
 
 ### Concert Management
-- `GET /api/concerts` - List concerts with filters (country, city, pagination)
 - `GET /api/concerts/{id}` - Concert detail
 - `PATCH /api/concerts/{id}` - Update user interest/notes
 
@@ -848,6 +848,7 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 - **Every change of the interface (new, changed or fixed) adds or changes a UI test, in the same PR. Enforced:** `tools/ui-tests-needed.py` compares the PR with its base; when files users see changed (`app/` without `app/api/`, `lib/` files it imports, the Tailwind config) and no `ui-tests/*.spec.ts` did, the hook blocks `gh pr create` and the CI job `check` fails. The only way around is a line in the PR's text, `No UI test: <reason>`, for a change nobody can see or a test covers already. Never write it to save the work. The review before a PR checks that the test is the right one (`AGENTS.md`, "Review guidelines").
 - `import { test, expect } from './fixtures'`: every test gets a user of its own (`user`, a copy of the seed's admin) and a page signed in as that user. It fails on an error in the browser console (`allowErrors(/…/)` for expected ones) and on a request that leaves the machine.
 - The concerts are made up (`ux/seed.ts`, dates counted from today). Need another case? Add it there.
+- The concerts page starts with 50 rows and adds more on the way down (`app/useListRows.ts`, #12), so what a test looks for must be among them. How fast is it with a long list: `npm run ux:seed`, `npm run ux:seed-many -- 1000`, then `npm run ux:measure -- /` against a production build.
 - Wait for what the user sees (`expect(…).toBeVisible()`), never for time. A test that fails once in a while is a bug, in the test or in the app: `--repeat-each 20` shows which. The first such one was a real bug in the app.
 
 ### Manual Testing

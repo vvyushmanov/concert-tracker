@@ -130,6 +130,9 @@ export async function concertId(artist: string, city: string): Promise<number> {
   return c.id;
 }
 
+/** Prisma's `where` for the concerts of a user's artists. The seed has others too: those of long-list.spec.ts. */
+export const ofTheirArtists = (user: User) => ({ artists: { some: { artist: { userStats: { some: { userId: user.id } } } } } });
+
 /** How far the page can be scrolled sideways: 0 on a page that fits. */
 export const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 

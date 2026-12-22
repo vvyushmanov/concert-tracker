@@ -34,6 +34,8 @@ import {
   tourName,
   type RowConcert,
 } from '@/lib/concertRow';
+import { toPageConcert } from '@/lib/pageConcert';
+import { tourKey } from '@/lib/tours';
 import { format } from 'date-fns';
 
 let passed = 0;
@@ -118,21 +120,21 @@ const concerts: ListConcert[] = [
     cityMapping: { originalCity: 'Düsseldorf' }, countryObj: { name: 'Germany' },
     artist: HEAD,
     artists: [
-      { artistId: 1, isPrimary: true, artist: HEAD },
-      { artistId: 2, isPrimary: false, artist: SUPPORT },
+      { isPrimary: true, artist: HEAD },
+      { isPrimary: false, artist: SUPPORT },
     ],
   },
   {
     id: 11, eventName: 'Mid Band live', venue: 'Club', dateStart: 100, createdAt: 3,
     cityMapping: { originalCity: 'Paris' }, countryObj: { name: 'France' },
     artist: OTHER,
-    artists: [{ artistId: 3, isPrimary: true, artist: OTHER }],
+    artists: [{ isPrimary: true, artist: OTHER }],
   },
   {
     id: 12, eventName: 'Fest', venue: 'Field', dateStart: 200, createdAt: 2,
     cityMapping: { originalCity: 'Lyon' }, countryObj: { name: 'France' },
     artist: HEAD,
-    artists: [{ artistId: 1, isPrimary: true, artist: HEAD }],
+    artists: [{ isPrimary: true, artist: HEAD }],
   },
 ];
 check(matchesSearch(concerts[0], 'alpha support'), 'search finds a support act');
@@ -228,6 +230,33 @@ const months = groupByMonth([
   { dateStart: Date.UTC(2027, 1, 20) / 1000 },
 ]);
 eq(months.map((m) => [m.label, m.items.length]), [['January 2027', 1], ['February 2027', 2]], 'month groups by concert day');
+
+// ── What the concerts page is sent ───────────────────────────────────────────
+console.log('\nThe concert the browser gets (#12)');
+{
+  /** As getRelevantConcerts() returns it. */
+  const stored = (over: object) => ({
+    id: 1, eventUrl: EV, imageUrl: null, venue: 'Halle', createdAt: 1, updatedAt: 1, delistedAt: null, status: 'INTERESTED', notes: 'a note', isPrivate: true,
+    distanceKm: 100, near: true, ticketLinks: tickets, performers: '[]',
+    cityMapping: { id: 7, originalCity: 'Düsseldorf', latitude: '51.2', longitude: '6.8', cityNormalized: { normalizedCity: 'dusseldorf' } },
+    countryObj: { id: 3, name: 'Germany', code: 'de', createdAt: 1 },
+    ...tour,
+    ...over,
+  });
+  const cases = [stored({}), stored({ ...many, id: 2 }), stored({ ...own, id: 3, dateEnd: D + DAY_SECONDS }), stored({ artists: tour.artists!.map((x) => ({ ...x, artist: { ...x.artist, favorite: x.artist.name === 'Small One' } })), id: 4, ticketLinks: '[]' })];
+  for (const full of cases) {
+    const slim = toPageConcert(full);
+    const shown = (c: RowConcert & ListConcert) => [
+      isFestival(c), rowArtists(c), rowArtists(c, 'big'), eventLine(c, rowArtists(c)), leadName(c), tourKey(c), userArtistOn(c)?.name, followedArtistOptions([c]),
+      ['big head', 'dusseldorf', 'germany', 'halle', 'europe', 'metallica'].map((q) => matchesSearch(c, q)),
+    ];
+    eq(shown(slim), shown(full as RowConcert & ListConcert), `"${full.eventName}" reads the same as the whole record`);
+    eq(slim.price, lowestPrice(full.ticketLinks, full.eventUrl), 'and has the same price');
+  }
+  const slim = toPageConcert(cases[0], 'tour');
+  check(!/lkt_|a note|normalized/.test(JSON.stringify(slim)), 'no ticket links, notes or city records are sent');
+  eq(slim.artists[0].artist, { id: 8, name: 'Big Head' }, 'an artist the user does not follow is only a name');
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

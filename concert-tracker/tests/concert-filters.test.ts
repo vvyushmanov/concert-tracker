@@ -217,7 +217,7 @@ function mk(over: Partial<FilterableConcert> = {}): FilterableConcert {
     dateEnd: WED,
     status: 'NONE',
     countryObj: { name: 'France', code: 'FR' },
-    artists: [{ artistId: 1, isPrimary: true, artist: { id: 1, name: 'Mötley Crüe' } }],
+    artists: [{ isPrimary: true, artist: { id: 1, name: 'Mötley Crüe' } }],
     ...over,
   };
 }

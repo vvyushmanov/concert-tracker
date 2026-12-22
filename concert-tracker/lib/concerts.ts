@@ -82,10 +82,7 @@ export function dayWindowWhere(startDate?: number, endDate?: number): Record<str
 export interface RelevantArtist {
   id: number;
   name: string;
-  mbid: string | null;
   imageUrl: string | null;
-  createdAt: number;
-  updatedAt: number;
   /** Per-user listening stats merged from UserArtist (0 when not present). */
   playcount: number;
   playcount12month: number;
@@ -217,11 +214,12 @@ export async function getRelevantConcerts(
     where,
     include: {
       artists: {
-        include: { artist: true },
+        // A festival can have 300 of them: only what a page reads.
+        select: { id: true, artistId: true, concertId: true, isPrimary: true, createdAt: true, artist: { select: { id: true, name: true, imageUrl: true } } },
         orderBy: { isPrimary: 'desc' },
       },
       cityMapping: {
-        include: { cityNormalized: { include: { country: true } } },
+        include: { cityNormalized: { select: { normalizedCity: true } } },
       },
       countryObj: true,
     },
