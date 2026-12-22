@@ -6,6 +6,7 @@
  *   npx tsx tests/flights-job.test.ts
  */
 import './require-test-db';
+import { PrismaClient } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { runFlights } from '@/lib/flights/job';
 import { Guard, PAID_PER_DAY } from '@/lib/flights/limits';
@@ -52,6 +53,8 @@ interface Asked { source: 'aviasales' | 'round-trip' | 'cheapest-dates'; from: s
 type Reply = [status: number, body: unknown, headers?: Record<string, string>];
 let asked: Asked[] = [];
 let reply: (a: Asked) => Reply = () => [200, {}];
+/** What else happens while the source thinks. */
+let meanwhile: (a: Asked) => Promise<void> = async () => {};
 const nothing = (a: Asked): Reply => [200, a.source === 'aviasales' ? { data: [] } : a.source === 'round-trip' ? { itineraries: [] } : { dates: [] }];
 
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -67,6 +70,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   }
   if (!a) throw new Error(`unexpected request to ${url.host}`);
   asked.push(a);
+  await meanwhile(a);
   const [status, body, headers] = reply(a);
   return new Response(JSON.stringify(body), { status, headers });
 }) as typeof fetch;
@@ -313,6 +317,31 @@ async function main() {
   await Promise.all([runFlights(), runFlights()]);
   await runFlights();
   eq(of(asked, 'round-trip').length, 1, 'one paid search');
+
+  console.log('A migration while the job waits for an answer (#130)');
+  await forget();
+  // A connection of its own: a setting of the session, and an ALTER is not to wait for the job's pool.
+  const migration = new PrismaClient({ datasourceUrl: `${process.env.DATABASE_URL}?connection_limit=1` });
+  await migration.$executeRawUnsafe('SET SESSION lock_wait_timeout = 1');
+  const tables = (await migration.$queryRaw<{ name: string }[]>`
+    SELECT table_name AS name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'`).map((t) => t.name);
+  /** The tables an ALTER can't change now. */
+  const held = async () => {
+    const names: string[] = [];
+    for (const t of tables) await migration.$executeRawUnsafe(`ALTER TABLE \`${t}\` FORCE`).catch(() => names.push(t));
+    return names;
+  };
+  const during: Record<string, string[]> = {};
+  meanwhile = async (a) => {
+    if (during[a.source]) return;
+    during[a.source] = [];
+    during[a.source] = await held();
+  };
+  await run((a) => (a.source === 'aviasales' ? direct(a) : nothing(a)));
+  meanwhile = async () => {};
+  eq(during, { aviasales: [], 'round-trip': [], 'cheapest-dates': [] }, `every one of ${tables.length} tables can be changed`);
+  eq(await prisma.$transaction(async (tx) => { await tx.country.count(); return held(); }, { timeout: 60_000 }), ['Country'], 'only an open transaction would stop it');
+  await migration.$disconnect();
 
   console.log('An airport the source doesn\'t know');
   await forget();

@@ -972,7 +972,7 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 ### Schema Changes
 1. Edit `prisma/schema.prisma`
 2. Run: `npx prisma migrate dev --name description`
-3. Review generated migration
+3. Review generated migration. Its first statement is `SET SESSION lock_wait_timeout = 60;` (`tests/migrations.test.ts`): otherwise it can block every reader for a day (#130)
 4. The same change in `scripts/database/models.py`, or a line in `NOT_IN_MODELS` of `scripts/tests/test_models_match_schema.py` for a column only the web app uses. CI fails otherwise.
 5. Test with `docker compose -f docker-compose.dev.yml restart web`
 
