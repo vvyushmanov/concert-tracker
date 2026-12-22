@@ -351,8 +351,6 @@ class ConcertDatabaseWriter:
         artist_playcounts = artist_playcounts or {}
         artist_playcounts_12month = artist_playcounts_12month or {}
         recent_artists = recent_artists or set()
-        # Without any listening data (no Last.fm) nothing is known: not "0 plays, not recent"
-        stats_known = bool(artist_playcounts or artist_playcounts_12month or recent_artists)
 
         # Check if a primary artist already exists for this concert
         existing_primary = self.session.query(ArtistConcert).filter_by(
@@ -370,8 +368,9 @@ class ConcertDatabaseWriter:
             # Create/update UserArtist with user-specific stats for ALL matched artists
             if self.user_id:
                 playcount = artist_playcounts.get(artist_name)
-                playcount12month = artist_playcounts_12month.get(artist_name, 0) if stats_known else None
-                is_recent = artist_name in recent_artists if stats_known else None
+                playcount12month = artist_playcounts_12month.get(artist_name)
+                # Only Last.fm says who is recent: nobody at all means it wasn't asked
+                is_recent = artist_name in recent_artists if recent_artists else None
 
                 self.get_or_create_user_artist(
                     artist=artist,

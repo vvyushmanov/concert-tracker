@@ -179,6 +179,14 @@ check(len(met) == 1 and synced == 120, f'all artists are synced ({synced})')
 check(count(UserArtist, userId=user.id) == 120, f'and followed ({count(UserArtist, userId=user.id)})')
 check(w.stats['user_artists_created'] == 120, f"counted once ({w.stats['user_artists_created']})")
 check(count(Artist, name=f'{P}Lib 70') == 1, 'one row of the artist both added')
+for entry in library.values():
+    entry['playcount'] += 1000
+with meanwhile('UPDATE `UserArtist`', 'UPDATE UserArtist SET recent = 1 WHERE userId = :user', user=user.id) as met, \
+        ConcertDatabaseWriter(user_id=user.id) as w:
+    upsert_lastfm_artists(w, library, {}, min_playcount=1)
+fx.fresh()
+new = fx.session.query(UserArtist).filter(UserArtist.userId == user.id, UserArtist.playcount >= 1100).count()
+check(len(met) == 1 and new == 120, f'a followed artist changes meanwhile (1020): every new count is stored ({new})')
 
 print('two writers with the same page at the same time')
 page = [rec(20 + n, f'Head {n % 3}', f'Guest {n}', 'Everywhere', city=f'{P}Place {n % 4}') for n in range(12)]
