@@ -145,7 +145,6 @@ def get_or_create_country(session: Session, country_name: str, verbose: bool = F
 
     country = session.query(Country).filter_by(name=country_name).first()
     if country:
-        logger.debug(f"Found existing: {country.name} ({country.code})")
         return country
 
     resolved_name, country_code = resolve_country_info(country_name)
@@ -159,5 +158,5 @@ def get_or_create_country(session: Session, country_name: str, verbose: bool = F
     country = Country(name=resolved_name, code=country_code, createdAt=now, updatedAt=now)
     session.add(country)
     session.flush()
-    logger.debug(f"Created: {country.name} ({country.code}) with ID {country.id}")
+    logger.info(f"New country {country.id}: {country.name} ({country.code})")
     return country

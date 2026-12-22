@@ -5,7 +5,6 @@ Handles upserts and data conversion from parser format to database format
 
 import json
 import re
-import traceback
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from typing import List, Dict, Set, Optional, Any, TYPE_CHECKING
@@ -52,6 +51,32 @@ def source_id_from_url(url: Optional[str]) -> Optional[str]:
         return None
     m = _SOURCE_PATH_RE.search(parts.path)
     return f'cm:{m.group(1)}' if m else None
+
+
+# The fields that say which show it is and who plays: a second listing that differs
+# in one of these may know something the first one doesn't.
+SHOW_FIELDS = ('dateStart', 'dateEnd', 'venue', 'cityMappingId', 'performers')
+# Too long to be useful in a log line: say only that they changed.
+_LONG_FIELDS = ('imageUrl', 'organizerUrl', 'ticketLinks')
+
+
+def describe_change(field: str, old: Any, new: Any) -> str:
+    """One changed field for a log line: "venue 'A' → 'B'", "performers +X -Y"."""
+    if field in ('dateStart', 'dateEnd'):
+        old, new = (datetime.fromtimestamp(v, timezone.utc).strftime('%Y-%m-%d') if v is not None else None
+                    for v in (old, new))
+        return f"{field} {old} → {new}"
+    if field == 'performers':
+        try:
+            before, after = json.loads(old or '[]'), json.loads(new or '[]')
+            parts = [f"+{p}" for p in after if p not in before] + [f"-{p}" for p in before if p not in after]
+            return f"performers {', '.join(parts)}" if parts else "performers reordered"
+        except (ValueError, TypeError):
+            return "performers changed"
+    if field in _LONG_FIELDS:
+        empty = (None, '', '[]')
+        return f"{field} {'removed' if new in empty else 'added' if old in empty else 'changed'}"
+    return f"{field} {str(old)[:80]!r} → {str(new)[:80]!r}"
 
 
 class ConcertDatabaseWriter:
@@ -298,18 +323,11 @@ class ConcertDatabaseWriter:
         artist_playcounts_12month = artist_playcounts_12month or {}
         recent_artists = recent_artists or set()
 
-        if self.debug:
-            logger.debug(f"Creating ArtistConcert links for {len(matched_artists)} matched artist(s)...")
-
         # Check if a primary artist already exists for this concert
         existing_primary = self.session.query(ArtistConcert).filter_by(
             concertId=concert.id,
             isPrimary=True
         ).first()
-
-        if self.debug and existing_primary:
-            primary_artist = self.session.query(Artist).filter_by(id=existing_primary.artistId).first()
-            logger.debug(f"Concert already has primary artist: {primary_artist.name if primary_artist else 'Unknown'}")
 
         # Phase 1: Create all artist objects and collect them
         artist_objects = []
@@ -317,9 +335,6 @@ class ConcertDatabaseWriter:
             mbid = artist_mbids.get(artist_name)
             artist = self.get_or_create_artist(name=artist_name, mbid=mbid)
             artist_objects.append((idx, artist_name, artist))
-
-            if self.debug:
-                logger.debug(f"Artist ID: {artist.id} (Name: {artist.name}, MBID: {artist.mbid or 'none'})")
 
             # Create/update UserArtist with user-specific stats for ALL matched artists
             if self.user_id:
@@ -361,22 +376,10 @@ class ConcertDatabaseWriter:
             # Only mark as primary if: it's first in list AND no primary exists yet
             is_primary = allow_primary and (idx == 0) and (existing_primary is None)
 
-            if self.debug:
-                if idx == 0 and existing_primary:
-                    role = "ADDITIONAL (would be primary, but one exists)"
-                elif is_primary:
-                    role = "PRIMARY"
-                else:
-                    role = "ADDITIONAL"
-                logger.debug(f"[{idx+1}/{len(matched_artists)}] {role}: {artist_name}")
-
             # Skip if this artist is already linked — whether from a prior scan (DB)
             # or earlier in THIS concert's performer list (intra-call duplicate).
             if artist.id in linked_ids:
                 self.stats['artist_concert_links_skipped'] += 1
-                if self.debug:
-                    where = "in DB" if artist.id in existing_links_dict else "earlier in this concert"
-                    logger.debug(f"Link already exists ({where}) — skipping duplicate")
                 continue
 
             # Create new link
@@ -390,8 +393,7 @@ class ConcertDatabaseWriter:
             linked_ids.add(artist.id)
             self.stats['artist_concert_links_created'] += 1
 
-            if self.debug:
-                logger.debug(f"Created link (isPrimary={is_primary})")
+            logger.debug(f"Linked {artist.name} to concert {concert.id}{' as headliner' if is_primary else ''}")
     
     @staticmethod
     def parse_date(date_str: Optional[str]) -> int:
@@ -480,8 +482,6 @@ class ConcertDatabaseWriter:
             self.stats['cities_normalized'] += 1
         else:
             # We cannot insert a concert without a valid cityMappingId (NOT NULL constraint)
-            if self.debug:
-                logger.debug(f"Skipping concert - failed to create city mapping for '{original_city}' in '{country_name}'")
             raise ValueError(f"Failed to create city mapping for '{original_city}' in '{country_name}'")
 
         new_values = {
@@ -515,8 +515,11 @@ class ConcertDatabaseWriter:
                 self._apply_changes(concert, new_values, event_url, concert_data)
             else:
                 self.last_owns_content = False
-                if self.debug:
-                    logger.debug(f"Secondary listing {sid} of concert {concert.id}: no changes applied")
+                differs = [describe_change(*c) for c in self._changes(concert, new_values)
+                           if c[0] in SHOW_FIELDS]
+                if differs:
+                    logger.info(f"Second listing {sid} of concert {concert.id} '{concert.eventName}' "
+                                f"disagrees, kept as it was: {'; '.join(differs)}")
             return concert
 
         # b. by exact URL (rows from before ConcertSource)
@@ -551,13 +554,8 @@ class ConcertDatabaseWriter:
                                            eventUrl=event_url, lastSeenAt=now))
             self.session.flush()
         self.stats['concerts_created'] += 1
-        if self.debug:
-            normalized = city_mapping.city_normalized.normalizedCity if city_mapping and city_mapping.city_normalized else 'Unknown'
-            logger.debug(f"Created new concert: {concert_data.get('event_name', 'Unknown')}")
-            logger.debug(f"  - Date: {concert_data.get('date_start')}")
-            logger.debug(f"  - Venue: {concert_data.get('venue', 'Unknown')}")
-            logger.debug(f"  - City: {original_city} → {normalized}")
-            logger.debug(f"  - Country: {country_name}")
+        logger.info(f"New concert {concert.id} '{concert.eventName}': {concert_data.get('date_start')}, "
+                    f"{concert.venue or 'no venue'}, {original_city}, {country_name}")
         return concert
 
     def _is_primary_listing(self, concert: Concert, sid: str, now: int) -> bool:
@@ -573,15 +571,19 @@ class ConcertDatabaseWriter:
         primary = self.session.get(ConcertSource, primary_sid) if primary_sid else None
         return primary is None or primary.lastSeenAt < now - PRIMARY_STALE_SECONDS
 
+    @staticmethod
+    def _changes(concert: Concert, new_values: Dict[str, Any]) -> List[tuple]:
+        """(field, stored value, new value) for every field that differs."""
+        return [(field, getattr(concert, field), new) for field, new in new_values.items()
+                if getattr(concert, field) != new]
+
     def _apply_changes(self, concert: Concert, new_values: Dict[str, Any], event_url: str,
                        concert_data: Dict[str, Any]) -> None:
         """Write changed fields (and a changed eventUrl) onto an existing concert."""
         changed_fields = []
-        for field, new_value in new_values.items():
-            old_value = getattr(concert, field)
-            if old_value != new_value:
-                changed_fields.append(f"{field}: '{old_value}' → '{new_value}'")
-                setattr(concert, field, new_value)
+        for field, old_value, new_value in self._changes(concert, new_values):
+            changed_fields.append(describe_change(field, old_value, new_value))
+            setattr(concert, field, new_value)
 
         if concert.eventUrl != event_url:
             taken = self.session.query(Concert.id).filter(
@@ -590,19 +592,16 @@ class ConcertDatabaseWriter:
                 logger.warning(f"Concert {concert.id}: not moving eventUrl to {event_url}; "
                                f"concert {taken[0]} already has it")
             else:
-                changed_fields.append(f"eventUrl: '{concert.eventUrl}' → '{event_url}'")
+                changed_fields.append(f"eventUrl → {event_url}")
                 concert.eventUrl = event_url
                 self.stats['concerts_renamed'] += 1
 
         if changed_fields:
             concert.updatedAt = int(datetime.now(timezone.utc).timestamp())
             self.stats['concerts_updated'] += 1
-            if self.debug:
-                logger.debug(f"Updated concert: {concert_data.get('event_name', 'Unknown')}")
-                for change in changed_fields:
-                    logger.debug(f"  - {change}")
-        elif self.debug:
-            logger.debug(f"No changes for concert: {concert_data.get('event_name', 'Unknown')} (skipped update)")
+            logger.info(f"Updated concert {concert.id} '{concert.eventName}': {'; '.join(changed_fields)}")
+        else:
+            logger.debug(f"No changes: concert {concert.id} '{concert.eventName}'")
 
     @staticmethod
     def _is_solid(concert_data: Dict[str, Any]) -> bool:
@@ -769,14 +768,6 @@ class ConcertDatabaseWriter:
                 if not matched_artists:
                     matched_artists = all_performers
 
-                if self.debug:
-                    logger.debug(f"Processing concert: {concert_data.get('event_name', 'Unknown')}")
-                    logger.debug(f"  All performers: {', '.join(all_performers)}")
-                    has_filter = 'matched_artists' in concert_data
-                    mode = "FILTERED" if has_filter else "NO-FILTER"
-                    logger.debug(f"  Mode: {mode}")
-                    logger.debug(f"  Matched artists: {', '.join(matched_artists) if matched_artists else 'NONE'}")
-
                 # (A record without performers was skipped or rejected above.)
 
                 # Upsert concert
@@ -821,13 +812,12 @@ class ConcertDatabaseWriter:
                 
             except Exception as e:
                 # The DB driver's own message, not SQLAlchemy's wrapper with the SQL
-                # statement and parameters: short, and no payload values in it.
+                # statement and parameters: it is stored with the batch.
                 cause = getattr(e, 'orig', None) or e
                 reason = f"{type(cause).__name__}: {str(cause).splitlines()[0] if str(cause) else ''}"
-                logger.error(f"Error writing concert {concert_data.get('event_name', 'Unknown')}: {reason}")
-                # Only show full traceback in debug mode
-                if self.debug:
-                    logger.debug(traceback.format_exc())
+                # With the traceback, except for a country nobody knows: that is the data.
+                logger.error(f"Error writing concert {concert_data.get('event_name', 'Unknown')}: {reason}",
+                             exc_info=not isinstance(cause, UnknownCountryError))
                 # Critical: Rollback the session to clear the dirty state
                 # This prevents PendingRollbackError on subsequent operations
                 self.session.rollback()

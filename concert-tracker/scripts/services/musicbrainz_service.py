@@ -139,7 +139,11 @@ def pick_match(artist_name: str, candidates: List[Dict], min_score: int):
         if any(normalize_name(n) == wanted for n in names):
             ok.append(a)
     if not ok:
-        return None, f'{len(candidates)} candidate(s), none named so with score >= {min_score}'
+        why = f'{len(candidates)} candidate(s), none named so with score >= {min_score}'
+        if candidates:
+            closest = max(candidates, key=lambda a: a['score'])
+            why += f"; closest: {closest['name']!r} (score {closest['score']})"
+        return None, why
     top = max(a['score'] for a in ok)
     best = [a for a in ok if a['score'] == top]
     if len({a['id'] for a in best}) > 1:

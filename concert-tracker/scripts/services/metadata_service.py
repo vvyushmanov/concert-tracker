@@ -176,7 +176,8 @@ class ArtistMetadataService:
                     logger.info(f"Found MBID for {artist.name} via MusicBrainz: {artist.mbid}")
             elif result.not_found:
                 report.mb_not_found.append(artist)
-                logger.debug(f"MusicBrainz has no {artist.name}: {result.detail}")
+                # The artist isn't looked up again for a month: say why
+                logger.info(f"MusicBrainz has no {artist.name}: {result.detail}")
             else:
                 report.failed_ids.add(artist.id)
                 logger.warning(f"MusicBrainz lookup failed for {artist.name}: {result.detail}")
