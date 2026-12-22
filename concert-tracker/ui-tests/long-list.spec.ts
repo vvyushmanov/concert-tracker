@@ -132,3 +132,18 @@ test('works in a browser that keeps nothing', async ({ page }) => {
   await page.goto('/');
   await scrollUntil(page, async () => (await rows(page).count()) === 150);
 });
+
+test('grows when a busy phone reports the end of the list late', async ({ page }) => {
+  // It hands over "far away" together with the "near" that came after it.
+  await page.addInitScript(() => {
+    const Real = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Real {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        const far = (e: IntersectionObserverEntry) => ({ target: e.target, isIntersecting: false }) as unknown as IntersectionObserverEntry;
+        super((entries, observer) => callback([far(entries[0]), ...entries], observer), options);
+      }
+    };
+  });
+  await page.goto('/');
+  await scrollUntil(page, async () => (await rows(page).count()) === 150);
+});
