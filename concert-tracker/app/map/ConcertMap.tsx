@@ -53,14 +53,20 @@ const idsInView = (map: L.Map, concerts: MapConcert[]) => {
 };
 
 /**
- * Where a popup's top left may be when it opens and moves the map: under the buttons over the map
- * (MapClient). On a phone held sideways there is no room for that, and the marker must stay in sight:
- * without it the popup closes. Leaflet asks each time, for the sizes of that moment.
+ * Keeps a popup and its marker on the map together: a marker that leaves the map takes its popup with
+ * it. A long popup scrolls inside, and its top stays under the buttons over the map (MapClient) where
+ * there is room for that, which there isn't on a phone held sideways. Leaflet reads these options each
+ * time the popup opens, so they go by the sizes of that moment.
  */
-const clearOfButtons = (popup: L.Popup): L.PointTuple => {
-  const map = popup.getElement()?.closest('.leaflet-container');
-  const room = map ? map.clientHeight - popup.getElement()!.offsetHeight - 50 : 0;
-  return [10, Math.max(5, Math.min(110, room))];
+const fitToMap = (popup: L.Popup) => {
+  const mapHeight = () => popup.getElement()?.closest('.leaflet-container')?.clientHeight ?? 0;
+  Object.defineProperties(popup.options, {
+    maxHeight: { get: () => mapHeight() - 60 },
+    autoPanPaddingTopLeft: {
+      get: () => [10, Math.max(5, Math.min(110, mapHeight() - (popup.getElement()?.offsetHeight ?? 0) - 50))],
+    },
+  });
+  return popup;
 };
 
 export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange, triggerViewportUpdate }: ConcertMapProps) {
@@ -428,9 +434,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         </div>
       `;
 
-      const popup = L.popup().setContent(popupContent);
-      Object.defineProperty(popup.options, 'autoPanPaddingTopLeft', { get: () => clearOfButtons(popup) });
-      marker.bindPopup(popup);
+      marker.bindPopup(fitToMap(L.popup().setContent(popupContent)));
 
       // Handle marker click - find all concerts at this location
       if (onMarkerClick) {

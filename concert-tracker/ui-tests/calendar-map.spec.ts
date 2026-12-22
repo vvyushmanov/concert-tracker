@@ -200,8 +200,25 @@ test("a concert in a city without coordinates is in the list, not at 0°, 0°", 
   await expect(page.getByRole('link', { name: /^Black Orchard/ })).toHaveCount(1);
 });
 
+/** Opens a marker's popup and follows its link. */
+async function followPopup(page: Page, name: string, id: number) {
+  const marker = page.getByRole('button', { name });
+  await marker.click();
+  const link = page.getByRole('link', { name: 'View details' });
+  await expect(link).toBeVisible();
+  // The map moves to show the popup. A marker that leaves it takes its popup with it.
+  await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
+  await expect(marker).toBeInViewport();
+  await expect(page.getByText('1 concert at selected location')).toBeAttached();
+  await link.click();
+  await expect(page).toHaveURL(`/concerts/${id}`);
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+}
+/** A phone held sideways, with the browser's own bars. */
+const SIDEWAYS = { width: 740, height: 340 };
+
 test("a marker's popup leads to the concert, also on a phone held sideways", async ({ page, isMobile }) => {
-  for (const screen of isMobile ? [...screens(true), { width: 740, height: 340 }] : screens(false)) {
+  for (const screen of isMobile ? [...screens(true), SIDEWAYS] : screens(false)) {
     await page.setViewportSize(screen);
     await page.goto('/map');
     await expect(page.getByText('39 concerts found')).toBeAttached();
@@ -212,20 +229,41 @@ test("a marker's popup leads to the concert, also on a phone held sideways", asy
     if (isMobile) await page.keyboard.press('Escape');
     await expect(page.getByText(/^2 concerts found/)).toBeAttached();
     await expect(page.locator('.custom-concert-marker')).toHaveCount(2);
-    const marker = page.getByRole('button', { name: 'Glass Cathedral - European Tour' });
-    await marker.click();
-    const link = page.getByRole('link', { name: 'View details' });
-    await expect(link).toBeVisible();
-    // The map moves to show all of the popup. A marker that leaves it takes its popup with it.
-    await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
-    await expect(marker).toBeInViewport();
-    await expect(link).toBeInViewport({ ratio: 1 });
-    if (isMobile) await expect(page.getByRole('button', { name: /^List/ })).toHaveText('List(1)');
-    else await expect(page.getByText('1 concert at selected location')).toBeVisible();
-    await link.click();
-    await expect(page).toHaveURL(`/concerts/${await concertId('Glass Cathedral', 'İstanbul')}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Glass Cathedral - European Tour' })).toBeVisible();
+    await followPopup(page, 'Glass Cathedral - European Tour', await concertId('Glass Cathedral', 'İstanbul'));
   }
+});
+
+test('a period of its own on the map, and a popup longer than the map', async ({ page, isMobile }) => {
+  const festival = await prisma.concert.findFirstOrThrow({ where: { eventName: { startsWith: 'Rust Valley Open Air' } } });
+  expect((await page.request.patch(`/api/concerts/${festival.id}`, { data: { status: 'GOING' } })).ok()).toBe(true);
+  if (isMobile) await page.setViewportSize(SIDEWAYS);
+  await page.goto('/map');
+  await expect(page.getByText('39 concerts found')).toBeAttached();
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  if (isMobile) await filters.click();
+  await page.getByRole('button', { name: 'Custom Range' }).click();
+  // The last concert of the year alone.
+  await page.getByLabel('Start Date').fill(new Date(festival.dateStart * 1000).toISOString().slice(0, 10));
+  if (isMobile) {
+    await page.keyboard.press('Escape');
+    await expect(filters).toHaveText('Filters(1)');
+  }
+  await expect(page.getByText('1 concerts found')).toBeAttached();
+  await expect(page.locator('.custom-concert-marker')).toHaveCount(1);
+  await followPopup(page, festival.eventName, festival.id);
+});
+
+test('a map left open past midnight has no filter set', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the count is on the button that opens the filters');
+  await page.clock.install();
+  await page.goto('/map');
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  await expect(page.getByText('39 concerts found')).toBeAttached();
+  await page.clock.setSystemTime(Date.now() + 86400_000);
+  await filters.click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(filters).toHaveText('Filters');
 });
 
 test('an area of the map without concerts lists none', async ({ page, isMobile }) => {
