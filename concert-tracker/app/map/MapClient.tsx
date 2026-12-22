@@ -201,9 +201,8 @@ export default function MapClient({ userId }: { userId: number }) {
     heading?.scrollIntoView({ block: 'start' });
   };
 
-  const defaults = defaultFilters();
   const filterCount =
-    (filters.startDate !== defaults.startDate || filters.endDate !== defaults.endDate ? 1 : 0) +
+    (selectedPreset !== DEFAULT_PRESET ? 1 : 0) +
     filters.friendIds.length +
     (filters.savedOnly ? 1 : 0) +
     (filters.sharedOnly ? 1 : 0);
@@ -351,6 +350,7 @@ export default function MapClient({ userId }: { userId: number }) {
                             ...prev,
                             startDate: unixTimestamp,
                           }));
+                          setSelectedPreset('Custom');
                         }
                       }}
                       min={unixToDateString(viewerToday())}
@@ -377,6 +377,7 @@ export default function MapClient({ userId }: { userId: number }) {
                             ...prev,
                             endDate: unixTimestamp,
                           }));
+                          setSelectedPreset('Custom');
                         }
                       }}
                       min={unixToDateString(filters.startDate)}

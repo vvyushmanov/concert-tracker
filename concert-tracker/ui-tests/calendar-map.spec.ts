@@ -1,6 +1,6 @@
 /** The calendar and the map on every screen, and the concerts the map has no place for. */
 import type { Locator, Page } from '@playwright/test';
-import { concertId, expect, noSeriousProblems, test } from './fixtures';
+import { concertId, expect, noSeriousProblems, prisma, test } from './fixtures';
 
 /** Both sides of 1024 px, where the filters move into a sheet: a phone and a tablet, a small and a usual computer. */
 const SCREENS = {
@@ -18,8 +18,18 @@ const heightOf = (page: Page, bar: string) => page.evaluate((v) => {
   return height;
 }, bar);
 
-const DAY = 86400_000;
-const inDays = (n: number) => new Date(Math.floor(Date.now() / DAY) * DAY + n * DAY);
+/** The box around it that cuts it off for good: it hides what doesn't fit, and nothing inside it scrolls. */
+const cutOffBy = (l: Locator) => l.evaluate((el) => {
+  let inner: Element = el;
+  for (let box = el.parentElement; box; box = box.parentElement) {
+    const { overflowY } = getComputedStyle(box);
+    if (overflowY === 'auto' || overflowY === 'scroll') inner = box;
+    else if (overflowY !== 'visible' && inner.getBoundingClientRect().bottom > box.getBoundingClientRect().bottom + 1) return box.className;
+  }
+  return null;
+});
+
+const dayOf = async (id: number) => new Date((await prisma.concert.findUniqueOrThrow({ where: { id } })).dateStart * 1000);
 const say = (d: Date, options: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-US', { timeZone: 'UTC', ...options });
 
 /** The grid's cell of a concert's day, on whichever month it is. */
@@ -51,13 +61,13 @@ test('the calendar shows the whole month, with the concerts next to it or below'
       expect(boxes[6].x + boxes[6].width - boxes[0].x, 'the full width').toBeGreaterThan(screen.width * 0.8);
       expect(list.y, 'the list is under the month').toBeGreaterThan(last.y + last.height);
     }
-    await days.last().scrollIntoViewIfNeeded();
-    await expect(days.last()).toBeInViewport({ ratio: 1 });
+    expect(await cutOffBy(days.last())).toBeNull();
   }
 });
 
 test('a day of the calendar lists its concerts', async ({ page }) => {
-  const date = inDays(3);
+  const id = await concertId('Pale Harbour', 'München');
+  const date = await dayOf(id);
   await page.goto('/calendar');
   const day = await calendarDay(page, date);
   await expect(day).toHaveAccessibleName(/: 1 concert, Pale Harbour$/);
@@ -65,7 +75,20 @@ test('a day of the calendar lists its concerts', async ({ page }) => {
   await expect(day).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('heading', { name: `Concerts on ${say(date, { month: 'long', day: 'numeric', year: 'numeric' })}` })).toBeInViewport();
   await page.getByRole('link', { name: /Pale Harbour/ }).click();
-  await expect(page).toHaveURL(`/concerts/${await concertId('Pale Harbour', 'München')}`);
+  await expect(page).toHaveURL(`/concerts/${id}`);
+});
+
+test('a day of the calendar shows what is saved, by its name or on a phone by its mark', async ({ page, isMobile }) => {
+  await page.goto('/calendar');
+  for (const [artist, city, status] of [['Pale Harbour', 'München', null], ['Glass Cathedral', 'İstanbul', 'interested']] as const) {
+    const day = await calendarDay(page, await dayOf(await concertId(artist, city)));
+    await expect(day).toHaveAccessibleName(new RegExp(`: 1 concert, ${artist}${status ? ` \\(${status}\\)` : ''}$`));
+    // A star or a ticket for a saved concert, a dot for another; the names only where they fit.
+    const icon = day.locator('svg').filter({ visible: true });
+    await expect(icon).toHaveCount(status ? 1 : 0);
+    await expect(day.locator('.rounded-full').filter({ visible: true })).toHaveCount(isMobile && !status ? 1 : 0);
+    await expect(day.getByText(artist, { exact: true })).toBeVisible({ visible: !isMobile });
+  }
 });
 
 test("the calendar's filters", async ({ page, isMobile }) => {
@@ -175,4 +198,45 @@ test("a concert in a city without coordinates is in the list, not at 0°, 0°", 
   await search.fill('graz');
   await expect(page.getByText('0 concerts in this area')).toBeVisible();
   await expect(page.getByRole('link', { name: /^Black Orchard/ })).toHaveCount(1);
+});
+
+test("a marker's popup leads to the concert, also on a phone held sideways", async ({ page, isMobile }) => {
+  for (const screen of isMobile ? [...screens(true), { width: 844, height: 390 }] : screens(false)) {
+    await page.setViewportSize(screen);
+    await page.goto('/map');
+    await expect(page.getByText('39 concerts found')).toBeAttached();
+    // Two that stand alone, far from each other: Paris and İstanbul.
+    if (isMobile) await page.getByRole('button', { name: /^Filters/ }).click();
+    await page.getByRole('button', { name: 'Next 2 Weeks' }).click();
+    await page.getByLabel('Saved concerts only').check();
+    if (isMobile) await page.keyboard.press('Escape');
+    await expect(page.getByText(/^2 concerts found/)).toBeAttached();
+    await expect(page.locator('.custom-concert-marker')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Glass Cathedral - European Tour' }).click();
+    const link = page.getByRole('link', { name: 'View details' });
+    await expect(link).toBeInViewport({ ratio: 1 });
+    if (isMobile) await expect(page.getByRole('button', { name: /^List/ })).toHaveText('List(1)');
+    else await expect(page.getByText('1 concert at selected location')).toBeVisible();
+    // The map has come to rest, and the popup is still there.
+    await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
+    await link.click();
+    await expect(page).toHaveURL(`/concerts/${await concertId('Glass Cathedral', 'İstanbul')}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Glass Cathedral - European Tour' })).toBeVisible();
+  }
+});
+
+test('an area of the map without concerts lists none', async ({ page, isMobile }) => {
+  await page.goto('/map');
+  const count = isMobile ? page.getByRole('button', { name: /^List/ }) : page.getByText(/in this area$/);
+  const none = isMobile ? 'List(0)' : '0 concerts in this area';
+  await expect(count).not.toHaveText(none);
+  const map = await box(page.locator('.leaflet-container'));
+  // To the west: the ocean.
+  await expect(async () => {
+    await page.mouse.move(map.x + 20, map.y + map.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(map.x + map.width - 20, map.y + map.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await expect(count).toHaveText(none, { timeout: 1000 });
+  }).toPass();
 });

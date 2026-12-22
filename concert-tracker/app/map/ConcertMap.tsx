@@ -52,6 +52,17 @@ const idsInView = (map: L.Map, concerts: MapConcert[]) => {
   return concerts.filter((c) => c.coordinates && bounds.contains([c.coordinates.lat, c.coordinates.lng])).map((c) => c.id);
 };
 
+/**
+ * Where a popup's top left may be when it opens and moves the map: under the buttons over the map
+ * (MapClient). On a phone held sideways there is no room for that, and the marker must stay in sight:
+ * without it the popup closes. Leaflet asks each time, for the sizes of that moment.
+ */
+const clearOfButtons = (popup: L.Popup): L.PointTuple => {
+  const map = popup.getElement()?.closest('.leaflet-container');
+  const room = map ? map.clientHeight - popup.getElement()!.offsetHeight - 50 : 0;
+  return [10, Math.max(5, Math.min(110, room))];
+};
+
 export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange, triggerViewportUpdate }: ConcertMapProps) {
   const mapRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.MarkerClusterGroup | null>(null);
@@ -417,8 +428,9 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         </div>
       `;
 
-      // Opened near the top, it makes the map move: clear of the buttons over it (MapClient).
-      marker.bindPopup(popupContent, { autoPanPaddingTopLeft: [10, 110] });
+      const popup = L.popup().setContent(popupContent);
+      Object.defineProperty(popup.options, 'autoPanPaddingTopLeft', { get: () => clearOfButtons(popup) });
+      marker.bindPopup(popup);
 
       // Handle marker click - find all concerts at this location
       if (onMarkerClick) {
