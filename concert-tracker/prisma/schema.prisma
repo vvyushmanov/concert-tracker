@@ -26,6 +26,13 @@ enum NotificationType {
   FRIEND_ACCEPTED
 }
 
+// What a user decided about a concert (#35). "Saved" is INTERESTED or GOING.
+enum ConcertStatus {
+  NONE
+  INTERESTED // thinking about it (the star)
+  GOING // tickets bought (the ticket)
+}
+
 // Lifecycle of one ingest batch (a page's worth of scraped concerts) in the
 // durable async-delivery queue. See model IngestBatch.
 enum IngestBatchStatus {
@@ -201,6 +208,9 @@ model UserConcert {
   id         Int     @id @default(autoincrement())
   userId     Int
   concertId  Int
+  status     ConcertStatus @default(NONE)
+  // Write-only copy of `status <> NONE`: the image before #35 reads it, during
+  // a rollout and after a rollback. Nothing here reads it; #86 drops it.
   interested Boolean @default(false)
   notes      String? @db.Text
   isPrivate  Boolean @default(false)
@@ -214,8 +224,7 @@ model UserConcert {
   @@index([userId])
   @@index([concertId])
   @@index([isPrivate])
-  @@index([interested])
-  @@index([userId, interested])
+  @@index([userId, status])
 }
 
 model UserArtist {

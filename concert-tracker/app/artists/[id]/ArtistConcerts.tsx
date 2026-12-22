@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { format } from 'date-fns';
 import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
+import type { ConcertStatus } from '@/lib/concertStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
+import { StatusBadge } from '@/app/components/ConcertStatus';
 import Link from 'next/link';
 import Image from 'next/image';
 
@@ -33,7 +35,7 @@ type Concert = {
     name: string;
     code: string;
   } | null;
-  interested: boolean;
+  status: ConcertStatus;
 };
 
 type ArtistConcertsProps = {
@@ -77,11 +79,7 @@ export default function ArtistConcerts({ concerts, serverToday }: ArtistConcerts
         href={`/concerts/${concert.id}`}
         className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow block relative"
       >
-        {concert.interested && (
-          <div className="absolute top-2 right-2 z-10 bg-yellow-400 text-yellow-900 px-2 py-1 rounded-full text-xs font-bold">
-            ⭐ Pinned
-          </div>
-        )}
+        <StatusBadge status={concert.status} className="absolute top-2 right-2 z-10" />
         {concert.imageUrl && (
           <Image 
             src={concert.imageUrl} 

@@ -4,6 +4,8 @@ import { useState, useMemo } from 'react';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
 import { getUserColor, isConcertShared, SHARED_CONCERT_EMOJI } from '@/app/lib/mapColors';
+import { StatusBadge, StatusButtons } from '@/app/components/ConcertStatus';
+import type { ConcertStatus } from '@/lib/concertStatus';
 
 interface ConcertSidebarProps {
   concerts: MapConcert[];
@@ -29,22 +31,27 @@ export default function ConcertSidebar({
   onConcertsUpdate,
 }: ConcertSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [saveFailedFor, setSaveFailedFor] = useState<number | null>(null);
 
-  // Toggle interested status for a concert
-  const toggleInterested = async (concertId: number, currentStatus: boolean) => {
+  // Set the user's own mark on a concert
+  const setStatus = async (concertId: number, status: ConcertStatus) => {
+    setSaveFailedFor(null);
     try {
       const response = await fetch(`/api/concerts/${concertId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ interested: !currentStatus }),
+        body: JSON.stringify({ status }),
       });
 
       if (response.ok) {
         // Refresh concerts data without full page reload
         onConcertsUpdate();
+      } else {
+        setSaveFailedFor(concertId);
       }
     } catch (error) {
-      console.error('Failed to toggle interested status:', error);
+      console.error('Failed to save the status:', error);
+      setSaveFailedFor(concertId);
     }
   };
 
@@ -74,19 +81,8 @@ export default function ConcertSidebar({
       filtered = filtered.filter(c => selectedConcertIds.includes(c.id));
     }
 
-    // Sort: interested concerts first, then by date (earliest first)
-    return filtered.sort((a, b) => {
-      // Check if concerts have interested user interactions
-      const aHasInterested = a.userInteractions.some(ui => ui.interested);
-      const bHasInterested = b.userInteractions.some(ui => ui.interested);
-      
-      // Interested concerts come first
-      if (aHasInterested && !bHasInterested) return -1;
-      if (!aHasInterested && bHasInterested) return 1;
-      
-      // If both or neither are interested, sort by date
-      return a.dateStart - b.dateStart;
-    });
+    // In date order: a saved concert is marked, not pinned on top.
+    return [...filtered].sort((a, b) => a.dateStart - b.dateStart || a.id - b.id);
   }, [concerts, searchQuery, selectedConcertIds, visibleConcertIds]);
 
   // Format date
@@ -231,7 +227,8 @@ export default function ConcertSidebar({
               const isShared = isConcertShared(concert.userInteractions);
               const color = getConcertColor(concert);
               const primaryArtist = getPrimaryArtist(concert);
-              const isInterested = concert.userInteractions.some(ui => ui.interested);
+              const ownStatus = concert.userInteractions.find(ui => ui.userId === currentUserId)?.status ?? 'NONE';
+              const friendMarks = concert.userInteractions.filter(ui => ui.userId !== currentUserId);
 
               return (
                 <div
@@ -242,26 +239,10 @@ export default function ConcertSidebar({
                     backgroundColor: `${color}10`,
                   }}
                 >
-                  {/* Header with date, interested star, and shared indicator */}
+                  {/* Header with the date and the shared indicator */}
                   <div className="flex items-start justify-between mb-1.5">
-                    <div className="flex items-center gap-1">
-                      <div className="text-xs font-semibold text-gray-600 dark:text-gray-400">
-                        {formatDate(concert.dateStart)}
-                      </div>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleInterested(concert.id, isInterested);
-                        }}
-                        className="hover:scale-110 transition-transform"
-                        title={isInterested ? "Remove from interested" : "Mark as interested"}
-                      >
-                        {isInterested ? (
-                          <span className="text-yellow-500">⭐</span>
-                        ) : (
-                          <span className="text-gray-400 dark:text-gray-600">☆</span>
-                        )}
-                      </button>
+                    <div className="text-xs font-semibold text-gray-600 dark:text-gray-400">
+                      {formatDate(concert.dateStart)}
                     </div>
                     {isShared && (
                       <div className="text-sm" title="Shared concert">
@@ -292,20 +273,32 @@ export default function ConcertSidebar({
                     </span>
                   </div>
 
-                  {/* User indicators */}
-                  {concert.userInteractions.length > 0 && (
-                    <div className="flex items-center gap-1 mt-1.5">
-                      {concert.userInteractions.map((ui) => (
-                        <div
-                          key={ui.userId}
-                          className="w-4 h-4 rounded-full border-2 border-white shadow-sm"
-                          style={{ 
-                            backgroundColor: getUserColor(ui.userId, currentUserId, selectedFriendIds) 
-                          }}
-                          title={ui.username}
-                        />
+                  {/* Friends who saved it, and how */}
+                  {friendMarks.length > 0 && (
+                    <ul className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-xs text-gray-700 dark:text-gray-300">
+                      {friendMarks.map((ui) => (
+                        <li key={ui.userId} className="flex items-center gap-1.5">
+                          <span
+                            aria-hidden="true"
+                            className="w-3 h-3 rounded-full border border-white shadow-sm"
+                            style={{ backgroundColor: getUserColor(ui.userId, currentUserId, selectedFriendIds) }}
+                          />
+                          {ui.username}
+                          <StatusBadge status={ui.status} />
+                        </li>
                       ))}
-                    </div>
+                    </ul>
+                  )}
+
+                  <StatusButtons
+                    variant="small"
+                    status={ownStatus}
+                    onChange={(next) => setStatus(concert.id, next)}
+                    concert={`${primaryArtist}, ${concert.city}, ${formatDate(concert.dateStart)}`}
+                    className="flex gap-1.5 mt-2"
+                  />
+                  {saveFailedFor === concert.id && (
+                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">Couldn&apos;t save. Try again.</p>
                   )}
                 </div>
               );

@@ -8,12 +8,12 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test:unit": "tsx tests/concert-helpers.test.ts && tsx tests/ingest-switch.test.ts && tsx tests/concert-filters.test.ts && tsx tests/callback-and-price.test.ts && tsx tests/ingest-outcome.test.ts && tsx tests/job-log.test.ts && tsx tests/metrics-text.test.ts && tsx tests/initial-admin.test.ts && tsx tests/nav.test.ts",
+    "test:unit": "tsx tests/concert-helpers.test.ts && tsx tests/ingest-switch.test.ts && tsx tests/concert-filters.test.ts && tsx tests/concert-status.test.ts && tsx tests/callback-and-price.test.ts && tsx tests/ingest-outcome.test.ts && tsx tests/job-log.test.ts && tsx tests/metrics-text.test.ts && tsx tests/initial-admin.test.ts && tsx tests/nav.test.ts",
     "test:db": "tsx tests/followed-flag-decoupled.test.ts && tsx tests/multiuser-e2e.test.ts && tsx tests/relevant-concerts.test.ts && tsx tests/user-artists.test.ts",
+    "ux:seed": "tsx ux/seed.ts",
     "ux:capture": "node ux/capture.mjs",
     "ux:record": "node ux/record.mjs",
-    "ux:data": "node ux/home-data.mjs",
-    "ux:seed": "tsx ux/seed-demo.ts"
+    "ux:data": "node ux/home-data.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

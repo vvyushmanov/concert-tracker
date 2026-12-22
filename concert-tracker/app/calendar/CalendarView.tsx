@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOfWeek, endOfWeek, addMonths, subMonths, isToday, isBefore, startOfDay } from 'date-fns';
 import { concertDay, concertDayKey, isUpcoming } from '@/lib/concertDates';
+import { isSaved, STATUS_LABEL, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
+import { StatusBadge, StatusIcon } from '@/app/components/ConcertStatus';
 import Link from 'next/link';
 
 type Concert = {
@@ -32,7 +34,7 @@ type Concert = {
     name: string;
     code: string;
   } | null;
-  interested: boolean;
+  status: ConcertStatus;
   artistId: number;
   artist: {
     id: number;
@@ -59,7 +61,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
-  const [showInterestedOnly, setShowInterestedOnly] = useState(false);
+  const [showSavedOnly, setShowSavedOnly] = useState(false);
   const [showPastEvents, setShowPastEvents] = useState(false);
 
   const today = useViewerToday(serverToday);
@@ -86,7 +88,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
     // Country filter
     if (selectedCountry && concert.countryObj?.name !== selectedCountry) return false;
     if (selectedCity && concert.cityMapping?.cityNormalized?.normalizedCity !== selectedCity) return false;
-    if (showInterestedOnly && !concert.interested) return false;
+    if (showSavedOnly && !isSaved(concert.status)) return false;
     return true;
   });
 
@@ -171,11 +173,11 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={showInterestedOnly}
-                  onChange={(e) => setShowInterestedOnly(e.target.checked)}
+                  checked={showSavedOnly}
+                  onChange={(e) => setShowSavedOnly(e.target.checked)}
                   className="w-4 h-4"
                 />
-                <span className="text-sm font-medium">Interested Only</span>
+                <span className="text-sm font-medium">Saved only (interested or going)</span>
               </label>
             </div>
 
@@ -184,7 +186,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                 setSelectedArtist(null);
                 setSelectedCountry(null);
                 setSelectedCity(null);
-                setShowInterestedOnly(false);
+                setShowSavedOnly(false);
               }}
               className="w-full px-3 py-2 text-sm bg-gray-200 dark:bg-gray-700 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600"
             >
@@ -236,7 +238,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
             const isCurrentMonth = day.getMonth() === currentMonth.getMonth();
             const isPast = isBefore(day, startOfDay(new Date()));
             const isSelected = selectedDay && isSameDay(day, selectedDay);
-            const hasInterested = dayConcerts.some(c => c.interested);
+            const dayStatus = strongestStatus(dayConcerts.map(c => c.status));
 
             return (
               <button
@@ -249,7 +251,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                   ${isPast ? 'bg-gray-50 dark:bg-gray-900' : ''}
                   ${dayConcerts.length > 0 && !isPast ? 'bg-green-50 dark:bg-green-900/20 hover:bg-green-100 dark:hover:bg-green-900/30' : 'hover:bg-gray-50 dark:hover:bg-gray-700'}
                   ${isSelected ? 'ring-2 ring-purple-500' : ''}
-                  ${hasInterested ? 'border-yellow-400' : ''}
+                  ${dayStatus === 'GOING' ? 'border-red-600 dark:border-red-400' : dayStatus === 'INTERESTED' ? 'border-yellow-400' : ''}
                 `}
               >
                 <div className={`text-xs font-semibold mb-0.5 ${isCurrentDay ? 'text-blue-600 dark:text-blue-400' : ''}`}>
@@ -262,13 +264,15 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                       <div
                         key={concert.id}
                         className={`text-[10px] px-1 py-0.5 rounded truncate ${
-                          concert.interested 
+                          concert.status === 'GOING'
+                            ? 'bg-red-700 text-white dark:bg-red-400 dark:text-gray-950'
+                            : concert.status === 'INTERESTED'
                             ? 'bg-yellow-200 dark:bg-yellow-800 text-yellow-900 dark:text-yellow-100'
                             : 'bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200'
                         }`}
-                        title={`${concert.artist.name} - ${concert.eventName}`}
+                        title={`${isSaved(concert.status) ? `${STATUS_LABEL[concert.status]}: ` : ''}${concert.artist.name} - ${concert.eventName}`}
                       >
-                        {concert.interested && '⭐'}{concert.artist.name}
+                        {isSaved(concert.status) && <><StatusIcon status={concert.status} filled className="inline w-2.5 h-2.5 mr-0.5 -mt-0.5" /><span className="sr-only">{STATUS_LABEL[concert.status]}: </span></>}{concert.artist.name}
                       </div>
                     ))}
                     {dayConcerts.length > 1 && (
@@ -299,11 +303,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                   >
                     <div className="flex items-start justify-between">
                       <Link href={`/concerts/${concert.id}`} className="flex-1 hover:opacity-80">
-                        {concert.interested && (
-                          <span className="inline-block px-2 py-1 bg-yellow-400 text-yellow-900 text-xs font-bold rounded mb-2">
-                            ⭐ Interested
-                          </span>
-                        )}
+                        <StatusBadge status={concert.status} className="mb-2" />
                         <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
                           {concert.artist.name}
                         </div>
@@ -358,11 +358,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                         </div>
                         
                         <Link href={`/concerts/${concert.id}`} className="flex-1 hover:opacity-80">
-                          {concert.interested && (
-                            <span className="inline-block px-2 py-1 bg-yellow-400 text-yellow-900 text-xs font-bold rounded mb-1">
-                              ⭐ Interested
-                            </span>
-                          )}
+                          <StatusBadge status={concert.status} className="mb-1" />
                           <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
                             {concert.artist.name}
                           </div>
@@ -407,11 +403,7 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                           </div>
                           
                           <Link href={`/concerts/${concert.id}`} className="flex-1 hover:opacity-80">
-                            {concert.interested && (
-                              <span className="inline-block px-2 py-1 bg-yellow-400 text-yellow-900 text-xs font-bold rounded mb-1">
-                                ⭐ Interested
-                              </span>
-                            )}
+                            <StatusBadge status={concert.status} className="mb-1" />
                             <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
                               {concert.artist.name}
                             </div>

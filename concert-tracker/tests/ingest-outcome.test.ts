@@ -24,11 +24,22 @@ console.log('— all written —');
   check(u.attempts === 0, 'attempts unchanged');
 }
 
+console.log('— listings with no lineup yet are only counted (#81) —');
+{
+  const u = planBatchUpdate({ ...base, result: { new: 1, skipped: 2, rejected: [] } });
+  check(u.status === 'DONE' && u.payload === '' && u.error === null, 'skipped only: DONE, nothing kept');
+  check(JSON.parse(u.result).skipped === 2, 'the count is stored with the result');
+  const mixed = planBatchUpdate({ ...base, result: { skipped: 1, rejected: [rej(1, 'failed')] } });
+  check(mixed.status === 'PENDING' && mixed.payload === JSON.stringify([recs[1]]), 'next to a failed write: only the failed record is retried');
+}
+
 console.log('— only invalid records left —');
 {
   const u = planBatchUpdate({ ...base, result: { rejected: [rej(2, 'invalid', 'no performers'), rej(0, 'invalid', 'no performers')] } });
   check(u.status === 'PARTIAL', 'PARTIAL: a retry would not help');
-  check(u.payload === JSON.stringify([recs[0], recs[2]]), 'payload keeps exactly the unwritten records, in input order');
+  check(u.payload === JSON.stringify([{ ...recs[0], _lineups_missing: true }, { ...recs[2], _lineups_missing: true }]), 'payload keeps exactly the unwritten records, in input order, marked as a page without lineups');
+  const other = planBatchUpdate({ ...base, result: { rejected: [rej(1, 'invalid', 'no country')] } });
+  check(other.payload === JSON.stringify([recs[1]]), 'any other rejected record is kept as it came');
   check(u.received === 2 && u.finishedAt === 1000, 'received = kept records; finished');
   check(u.error === '2 of 3 not written: no performers (×2)', `reasons summarised (${u.error})`);
   const stored = JSON.parse(u.result).rejected;

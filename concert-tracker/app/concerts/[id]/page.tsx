@@ -6,7 +6,9 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { concertDay, isSingleDay } from '@/lib/concertDates';
+import type { ConcertStatus } from '@/lib/concertStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
+import { StatusButtons } from '@/app/components/ConcertStatus';
 
 interface Concert {
   id: number;
@@ -40,7 +42,7 @@ interface Concert {
   organizer: string | null;
   organizerUrl: string | null;
   ticketLinks: TicketLink[];
-  interested: boolean;
+  status: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
   artists: {
@@ -67,6 +69,7 @@ export default function ConcertDetailPage() {
   const [editNotes, setEditNotes] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -97,23 +100,27 @@ export default function ConcertDetailPage() {
     return () => controller.abort();
   }, [params.id, router]);
 
-  const toggleInterested = async () => {
+  const setStatus = async (next: ConcertStatus) => {
     if (!concert) return;
     
     setIsSaving(true);
+    setStatusError(false);
     try {
       const response = await fetch(`/api/concerts/${concert.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ interested: !concert.interested }),
+        body: JSON.stringify({ status: next }),
       });
       
       if (response.ok) {
         const updated = await response.json();
         setConcert(updated);
+      } else {
+        setStatusError(true);
       }
     } catch (err) {
-      console.error('Failed to update interested status:', err);
+      console.error('Failed to save the status:', err);
+      setStatusError(true);
     } finally {
       setIsSaving(false);
     }
@@ -241,17 +248,12 @@ export default function ConcertDetailPage() {
                 )}
               </div>
               <div className="flex flex-wrap gap-2 flex-shrink-0">
-                <button
-                  onClick={toggleInterested}
+                <StatusButtons
+                  status={concert.status}
+                  onChange={setStatus}
+                  concert={concert.eventName}
                   disabled={isSaving}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    concert.interested
-                      ? 'bg-yellow-400 dark:bg-yellow-600 text-yellow-900 dark:text-yellow-100 hover:bg-yellow-500 dark:hover:bg-yellow-700'
-                      : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
-                  } disabled:opacity-50`}
-                >
-                  {concert.interested ? '⭐' : '☆'}
-                </button>
+                />
                 <button
                   onClick={togglePrivacy}
                   disabled={isSaving}
@@ -264,6 +266,9 @@ export default function ConcertDetailPage() {
                 >
                   {concert.isPrivate ? '🔒' : '🌐'}
                 </button>
+                {statusError && (
+                  <p role="alert" className="basis-full text-right text-sm text-red-600 dark:text-red-400">Couldn&apos;t save. Try again.</p>
+                )}
               </div>
             </div>
 

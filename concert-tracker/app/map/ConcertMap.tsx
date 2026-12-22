@@ -6,6 +6,11 @@ import 'leaflet.markercluster';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
 import { getUserColor } from '@/app/lib/mapColors';
+import { peopleByStatus, strongestStatus } from '@/lib/concertStatus';
+
+/** Text into the popup's HTML string. */
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 // Fix for default marker icons in Next.js
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -264,7 +269,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
 
       // Create a hash of the concert data to detect changes
       const dataHash = JSON.stringify({
-        userInteractions: concert.userInteractions.map(ui => ({ userId: ui.userId, interested: ui.interested })),
+        userInteractions: concert.userInteractions.map(ui => ({ userId: ui.userId, status: ui.status })),
         selectedFriendIds: selectedFriendIds.sort()
       });
       
@@ -333,6 +338,10 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         `;
       }
 
+      // The strongest mark among the people shown: a ticket for going, a star for interested.
+      const strongest = strongestStatus(concert.userInteractions.map(ui => ui.status));
+      const statusBadge = strongest === 'GOING' ? '🎟️' : strongest === 'INTERESTED' ? '⭐' : '';
+
       // Create custom icon
       const iconHtml = `
         <div style="
@@ -349,7 +358,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
           position: relative;
         ">
           ${isShared ? '🔥' : '🎸'}
-          ${concert.userInteractions.some(ui => ui.interested) ? '<div style="position: absolute; top: -5px; left: -5px; font-size: 12px;">⭐</div>' : ''}
+          ${statusBadge ? `<div style="position: absolute; top: -7px; left: -7px; font-size: 13px;">${statusBadge}</div>` : ''}
           ${friendBadge}
         </div>
       `;
@@ -367,26 +376,17 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         concertData: concert,
       } as any);
 
-      // Build user list for popup
-      let userList = '';
-      if (concert.userInteractions.length > 0) {
-        const currentUserInteraction = concert.userInteractions.find(ui => ui.userId === currentUserId);
-        const friendInteractions = concert.userInteractions.filter(ui => ui.userId !== currentUserId);
-        
-        const names = [];
-        if (currentUserInteraction) {
-          names.push('You');
-        }
-        names.push(...friendInteractions.map(ui => ui.username));
-        
-        if (names.length > 1) {
-          userList = `
-            <div style="font-size: 11px; color: #666; padding-top: 4px; border-top: 1px solid #eee; margin-bottom: 4px;">
-              ${names.join(', ')} ${names.length === 2 ? 'are' : 'are'} interested
-            </div>
-          `;
-        }
-      }
+      // Who is going and who is interested, for the popup
+      const people = peopleByStatus(
+        [...concert.userInteractions]
+          .sort((a, b) => Number(b.userId === currentUserId) - Number(a.userId === currentUserId))
+          .map(ui => ({ name: ui.userId === currentUserId ? 'You' : ui.username, status: ui.status }))
+      );
+      const userList = people.length === 0 ? '' : `
+        <div style="font-size: 12px; color: #444; padding-top: 4px; border-top: 1px solid #eee; margin-bottom: 4px;">
+          ${people.map(([label, names]) => `<div>${label === 'Going' ? '🎟️' : '⭐'} <strong>${label}:</strong> ${names.map(escapeHtml).join(', ')}</div>`).join('')}
+        </div>
+      `;
 
       // Create popup content
       const primaryArtist = concert.artists.find(a => a.isPrimary) || concert.artists[0];
@@ -395,19 +395,19 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       const popupContent = `
         <div style="min-width: 200px;">
           <h3 style="font-weight: bold; margin-bottom: 8px; font-size: 14px;">
-            ${concert.eventName}
+            ${escapeHtml(concert.eventName)}
           </h3>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
-            <strong>${artistNames}</strong>
+            <strong>${escapeHtml(artistNames)}</strong>
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
-            📍 ${concert.cityMapping?.originalCity || 'Unknown'}, ${concert.country.name}
+            📍 ${escapeHtml(`${concert.cityMapping?.originalCity || 'Unknown'}, ${concert.country.name}`)}
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
             📅 ${concertDay(concert.dateStart).toLocaleDateString()}
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 8px;">
-            🎪 ${concert.venue}
+            🎪 ${escapeHtml(concert.venue)}
           </div>
           ${userList}
           <a 

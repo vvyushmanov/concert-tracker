@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { earliestToday, utcDayStart } from '@/lib/concertDates';
+import type { ConcertStatus } from '@/lib/concertStatus';
 
 /**
  * Read-time personalization core (Milestone 1).
@@ -9,7 +10,7 @@ import { earliestToday, utcDayStart } from '@/lib/concertDates';
  *   - the concert is in one of the user's active countries (UserActiveCountry), and
  *   - at least one linked artist is in the user's followed set (UserArtist).
  *
- * UserConcert is now pure user-state (interested / notes / isPrivate) and is
+ * UserConcert is now pure user-state (status / notes / isPrivate) and is
  * left-joined in — it does NOT gate visibility.
  *
  * Every read surface (home, calendar, countries, artists, map) goes through this
@@ -108,7 +109,7 @@ export interface RelevantConcert {
   cityMapping: any;
   countryObj: any;
   /** Pure user-state from UserConcert (defaults when no row exists). */
-  interested: boolean;
+  status: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
   /** Primary-artist convenience fields (backward compat with existing pages). */
@@ -243,7 +244,7 @@ export async function getRelevantConcerts(
     const primary = artists.find((a: any) => a.isPrimary) || artists[0];
     return {
       ...concert,
-      interested: uc?.interested ?? false,
+      status: uc?.status ?? 'NONE',
       notes: uc?.notes ?? null,
       isPrivate: uc?.isPrivate ?? false,
       artistId: primary?.artistId,

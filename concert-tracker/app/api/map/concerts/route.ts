@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import { dayWindowWhere, getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS, earliestToday } from '@/lib/concertDates';
+import { isSaved, type ConcertStatus } from '@/lib/concertStatus';
 
 export async function GET(request: Request) {
   try {
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
     const friendIds = searchParams.get('friendIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
     const artistIds = searchParams.get('artistIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
     const countryIds = searchParams.get('countryIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
-    const interestedOnly = searchParams.get('interestedOnly') === 'true';
+    const savedOnly = searchParams.get('savedOnly') === 'true';
 
     // Validate friend limit (max 5)
     if (friendIds.length > 5) {
@@ -58,14 +59,15 @@ export async function GET(request: Request) {
       artistIds: artistIds.length ? artistIds : undefined,
     });
 
-    // 2) Friends' interested concerts within the same window/scope.
+    // 2) Concerts friends saved (interested or going) within the same window/scope,
+    // with the user's own mark on them: they may not be on the user's own list.
     const friendConcerts = friendIds.length
       ? await prisma.concert.findMany({
           where: {
             ...dayWindowWhere(startDate, endDate),
             ...(effectiveCountryIds.length > 0 && { countryId: { in: effectiveCountryIds } }),
             ...(artistIds.length > 0 && { artists: { some: { artistId: { in: artistIds } } } }),
-            userInteractions: { some: { userId: { in: friendIds }, interested: true } },
+            userInteractions: { some: { userId: { in: friendIds }, status: { not: 'NONE' } } },
           },
           include: {
             artists: {
@@ -83,22 +85,22 @@ export async function GET(request: Request) {
             },
             countryObj: { select: { id: true, name: true, code: true } },
             userInteractions: {
-              where: { userId: { in: friendIds } },
-              select: { userId: true, interested: true, isPrivate: true, user: { select: { username: true } } },
+              where: { userId: { in: [...friendIds, userId] }, status: { not: 'NONE' } },
+              select: { userId: true, status: true, isPrivate: true, user: { select: { username: true } } },
             },
           },
         })
       : [];
 
     // 3) Merge own + friend concerts, keyed by concert id.
-    type Inter = { userId: number; username: string; interested: boolean; isPrivate: boolean };
+    type Inter = { userId: number; username: string; status: ConcertStatus; isPrivate: boolean };
     const merged = new Map<number, { concert: any; interactions: Map<number, Inter> }>();
 
     for (const c of ownConcerts) {
-      // The user's own layer respects interestedOnly.
-      if (interestedOnly && !c.interested) continue;
+      // The user's own layer respects savedOnly.
+      if (savedOnly && !isSaved(c.status)) continue;
       const entry = merged.get(c.id) || { concert: c, interactions: new Map<number, Inter>() };
-      entry.interactions.set(userId, { userId, username: myUsername, interested: c.interested, isPrivate: c.isPrivate });
+      entry.interactions.set(userId, { userId, username: myUsername, status: c.status, isPrivate: c.isPrivate });
       merged.set(c.id, entry);
     }
     for (const c of friendConcerts as any[]) {
@@ -107,7 +109,7 @@ export async function GET(request: Request) {
         entry.interactions.set(ui.userId, {
           userId: ui.userId,
           username: ui.user.username,
-          interested: ui.interested,
+          status: ui.status,
           isPrivate: ui.isPrivate,
         });
       }
@@ -159,7 +161,7 @@ export async function GET(request: Request) {
           userInteractions: visibleInteractions.map((ui) => ({
             userId: ui.userId,
             username: ui.username,
-            interested: ui.interested,
+            status: ui.status,
           })),
         };
       })

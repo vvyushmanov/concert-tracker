@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
 import { resolveConcertId } from '@/lib/concertAlias';
+import { CONCERT_STATUSES, isConcertStatus, isSaved } from '@/lib/concertStatus';
 
 /**
  * Load one concert with the user's state (UserConcert) and the user's artist
@@ -22,7 +23,7 @@ async function loadConcert(concertId: number, userId: number | null) {
       },
       countryObj: true,
       userInteractions: userId
-        ? { where: { userId }, select: { interested: true, notes: true, isPrivate: true } }
+        ? { where: { userId }, select: { status: true, notes: true, isPrivate: true } }
         : false,
     },
   });
@@ -43,7 +44,7 @@ async function loadConcert(concertId: number, userId: number | null) {
     ...concert,
     performers: JSON.parse(concert.performers),
     ticketLinks: normalizeTicketLinks(concert.ticketLinks, concert.eventUrl),
-    interested: userInteraction?.interested ?? false,
+    status: userInteraction?.status ?? 'NONE',
     notes: userInteraction?.notes || null,
     isPrivate: userInteraction?.isPrivate ?? false,
     userInteractions: undefined, // Remove from response
@@ -112,11 +113,16 @@ export async function PATCH(
     } catch {
       return NextResponse.json({ error: 'Body must be JSON' }, { status: 400 });
     }
-    const { interested, isPrivate } = body ?? {};
+    const { status, isPrivate } = body ?? {};
     let { notes } = body ?? {};
 
-    if (interested !== undefined && typeof interested !== 'boolean') {
-      return NextResponse.json({ error: 'interested must be a boolean' }, { status: 400 });
+    // A tab opened before #35 still sends `interested`: fail it loudly, so its
+    // star doesn't look saved.
+    if (body?.interested !== undefined) {
+      return NextResponse.json({ error: 'interested was replaced by status; reload the page' }, { status: 400 });
+    }
+    if (status !== undefined && !isConcertStatus(status)) {
+      return NextResponse.json({ error: `status must be one of ${CONCERT_STATUSES.join(', ')}` }, { status: 400 });
     }
     if (notes !== undefined && notes !== null && typeof notes !== 'string') {
       return NextResponse.json({ error: 'notes must be a string or null' }, { status: 400 });
@@ -136,7 +142,7 @@ export async function PATCH(
     await prisma.userConcert.upsert({
       where: { userId_concertId: { userId, concertId } },
       update: {
-        ...(interested !== undefined && { interested }),
+        ...(status !== undefined && { status, interested: isSaved(status) }),
         ...(notes !== undefined && { notes }),
         ...(isPrivate !== undefined && { isPrivate }),
         updatedAt: now,
@@ -144,7 +150,8 @@ export async function PATCH(
       create: {
         userId,
         concertId,
-        interested: interested ?? false,
+        status: status ?? 'NONE',
+        interested: isSaved(status ?? 'NONE'), // for the image before #35, see schema.prisma
         notes: notes ?? null,
         isPrivate: isPrivate ?? false,
         createdAt: now,

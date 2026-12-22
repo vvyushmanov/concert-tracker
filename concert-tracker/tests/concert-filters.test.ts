@@ -99,7 +99,7 @@ function mk(over: Partial<FilterableConcert> = {}): FilterableConcert {
     venue: 'Arena',
     dateStart: WED,
     dateEnd: WED,
-    interested: false,
+    status: 'NONE',
     countryObj: { name: 'France', code: 'FR' },
     artists: [{ artistId: 1, isPrimary: true, artist: { id: 1, name: 'Mötley Crüe' } }],
     ...over,
@@ -127,8 +127,9 @@ check(!matchesFilters(mk({ countryObj: null }), F({ cc: ['fr'] }), TODAY), 'cc r
 check(!matchesFilters(mk(), F({ wknd: true }), TODAY), 'wknd rejects a Wednesday');
 check(matchesFilters(mk({ dateStart: SAT, dateEnd: SAT }), F({ wknd: true }), TODAY), 'wknd passes a Saturday');
 
-check(!matchesFilters(mk(), F({ saved: true }), TODAY), 'saved rejects a concert that is not interested');
-check(matchesFilters(mk({ interested: true }), F({ saved: true }), TODAY), 'saved passes an interested one');
+check(!matchesFilters(mk(), F({ saved: true }), TODAY), 'saved rejects a concert without a mark');
+check(matchesFilters(mk({ status: 'INTERESTED' }), F({ saved: true }), TODAY), 'saved passes an interested one');
+check(matchesFilters(mk({ status: 'GOING' }), F({ saved: true }), TODAY), 'saved passes a going one');
 
 {
   const c = mk({ dateStart: TODAY + 40 * DAY_SECONDS, dateEnd: TODAY + 40 * DAY_SECONDS, countryObj: { name: 'Germany', code: 'DE' } });
@@ -149,7 +150,7 @@ console.log('\ncountryOptions');
 const fr = (id: number, over: Partial<FilterableConcert> = {}) => mk({ id, countryObj: { name: 'France', code: 'FR' }, ...over });
 const de = (id: number, over: Partial<FilterableConcert> = {}) => mk({ id, countryObj: { name: 'Germany', code: 'DE' }, ...over });
 const at = (id: number, over: Partial<FilterableConcert> = {}) => mk({ id, countryObj: { name: 'Austria', code: 'AT' }, ...over });
-const list = [fr(1), fr(2, { interested: true }), de(3), de(4, { interested: true }), at(5), mk({ id: 6, countryObj: null }), mk({ id: 7, countryObj: { name: 'Nowhere', code: '' } })];
+const list = [fr(1), fr(2, { status: 'INTERESTED' }), de(3), de(4, { status: 'INTERESTED' }), at(5), mk({ id: 6, countryObj: null }), mk({ id: 7, countryObj: { name: 'Nowhere', code: '' } })];
 
 eq(
   countryOptions(list, DEFAULT_FILTERS, TODAY),
