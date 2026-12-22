@@ -119,10 +119,12 @@ def same_show(a: Show, b: Show) -> bool:
 def find_show(listing: Show, stored: list[Show]) -> Optional[int]:
     """Which of the stored shows this listing is another posting of (its index), or None.
 
-    The one at its own venue comes first, then one where a venue is unknown. A move from
-    one of two stored shows can't be told from a third show: None.
+    One with the same headliner comes before the evening of another band on the bill. Of
+    those, the one at its own venue, then one where a venue is unknown. A move from one of
+    two stored shows can't be told from a third show: None.
     """
     same = [i for i, s in enumerate(stored) if same_show(listing, s)]
+    same = [i for i in same if stored[i].lineup[0] == listing.lineup[0]] or same
     for i in same:
         if fold(stored[i].venue) == fold(listing.venue):
             return i

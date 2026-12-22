@@ -216,8 +216,9 @@ ConcertSource (one listing on the source site)
     when everybody of one lineup plays in the other and that one is right about the venue
     too: a band's own evening at a festival, one bill in two orders. Lineups that only
     overlap are two. The concert says what the listing in its eventUrl says: the one that
-    knows the venue, else the fuller lineup, else the later one. A second listing whose
-    headliner is no longer on the concert's bill is looked up again, as if new
+    knows the venue, else the fuller lineup, else the later one. A second listing under
+    another headliner that names somebody else, or another day, is looked up again as if
+    new, once the concert's own listing was seen too: a rename may be on its way to both
 
 Concert.delistedAt (#92): vanished from the source, probably cancelled or moved
 ├── IngestBatch.listings + firstDay (what a page held) say how far each crawl of a
