@@ -33,9 +33,12 @@ export interface IngestHealth {
   countries: CountryDelivery[];
 }
 
+/** A page the agent couldn't deliver within an hour comes as `<its id>-late` (agent/crawlRun.js): here it is the same page. */
+const parsePage = (batchId: string) => parsePageBatchId(batchId.replace(/-late$/, ''));
+
 /** "Germany, page 3"; what the sender called it, if it isn't a page of the agent's. */
 function batchName(b: { batchId: string; source: string | null }, names: Map<string, string>): string {
-  const page = parsePageBatchId(b.batchId);
+  const page = parsePage(b.batchId);
   return page ? `${names.get(page.country) ?? page.country.toUpperCase()}, page ${page.page}` : b.source || b.batchId;
 }
 
@@ -82,14 +85,15 @@ export async function ingestHealth(now = Math.floor(Date.now() / 1000)): Promise
   ]);
   const names = new Map(countries.map((c) => [c.code, c.name]));
 
-  const crawls = new Map<string, { runId: string; lastAt: number; pages: number; concerts: number }>();
+  const crawls = new Map<string, { runId: string; lastAt: number; pages: Set<number>; concerts: number }>();
   for (const b of [...pages].sort((x, y) => y.createdAt - x.createdAt)) {
-    const id = parsePageBatchId(b.batchId);
+    const id = parsePage(b.batchId);
     if (!id) continue;
-    const crawl = crawls.get(id.country) ?? { runId: id.runId, lastAt: b.createdAt, pages: 0, concerts: 0 };
+    const crawl = crawls.get(id.country) ?? { runId: id.runId, lastAt: b.createdAt, pages: new Set<number>(), concerts: 0 };
     crawls.set(id.country, crawl);
-    if (crawl.runId !== id.runId) continue;
-    crawl.pages += 1;
+    // A page whose answer got lost on the way comes twice: on time and late
+    if (crawl.runId !== id.runId || crawl.pages.has(id.page)) continue;
+    crawl.pages.add(id.page);
     // `received` of a page written in part is only what is left of it
     crawl.concerts += b.listings ?? Math.max(b.received, lastRun(b.result).received ?? 0);
   }
@@ -113,7 +117,7 @@ export async function ingestHealth(now = Math.floor(Date.now() / 1000)): Promise
         return {
           code, name: names.get(code) ?? code.toUpperCase(),
           lastAt: crawl?.lastAt ?? null, late: !crawl || now - crawl.lastAt > LATE_SECONDS,
-          pages: crawl?.pages ?? 0, concerts: crawl?.concerts ?? 0,
+          pages: crawl?.pages.size ?? 0, concerts: crawl?.concerts ?? 0,
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name)),

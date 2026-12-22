@@ -134,6 +134,10 @@ async function main() {
   const unnumbered = await ingestHealth();
   check(unnumbered.last?.concerts === null && unnumbered.countries.find((c) => c.code === 'de')?.concerts === 1,
     'a page without a stored number shows none, and counts for its country with what the run was given');
+  await prisma.ingestBatch.update({ where: { batchId: PAGE }, data: { batchId: `${PAGE}-late` } });
+  const delayed = await ingestHealth();
+  check(delayed.last?.name === 'Germany, page 1' && delayed.countries.some((c) => c.code === 'de' && !c.late && c.pages === 1), 'a page delivered late is still that page of Germany');
+  await prisma.ingestBatch.update({ where: { batchId: `${PAGE}-late` }, data: { batchId: PAGE } });
   const late = await post({ batchId: PAGE, concerts: [concert(URL_A)] });
   check(late.status === 202 && late.body.status === 'DONE' && (await batch(PAGE))?.status === 'DONE', 'sent once more: reported done, not processed again');
 }
