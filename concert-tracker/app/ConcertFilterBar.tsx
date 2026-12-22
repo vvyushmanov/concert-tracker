@@ -9,10 +9,13 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { lensText } from './ConcertLenses';
+import type { FilterChange } from './useConcertUrl';
 import {
   activeFilterCount,
   activeLens,
   clearedFilters,
+  defaultSort,
+  sortOf,
   type ConcertFilters,
   type CountryOption,
   type ListSort,
@@ -53,7 +56,7 @@ const X = 'M6 6l12 12M18 6 6 18';
 
 interface ConcertFilterBarProps {
   filters: ConcertFilters;
-  onChange: (patch: Partial<ConcertFilters>) => void;
+  onChange: (change: FilterChange) => void;
   countries: CountryOption[];
   /** Names for the search box's suggestions: the user's artists on the list. */
   artistNames: string[];
@@ -141,10 +144,10 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
   const count = activeFilterCount(filters);
   const clearAll = () => {
     setQ('');
-    onChange(clearedFilters(filters));
+    onChange(clearedFilters);
   };
   const toggleCountry = (code: string) =>
-    onChange({ cc: filters.cc.includes(code) ? filters.cc.filter((c) => c !== code) : [...filters.cc, code] });
+    onChange(({ cc }) => ({ cc: cc.includes(code) ? cc.filter((c) => c !== code) : [...cc, code] }));
 
   // What the status line lists, each with its own remove button.
   const active: { key: string; label: string; remove: () => void }[] = [];
@@ -264,8 +267,11 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
             <label htmlFor="concert-sort" className={groupLabel}>Sort</label>
             <select
               id="concert-sort"
-              value={filters.sort}
-              onChange={(e) => onChange({ sort: e.target.value as ListSort })}
+              value={sortOf(filters)}
+              onChange={(e) => {
+                const sort = e.target.value as ListSort;
+                onChange((now) => ({ sort: sort === defaultSort(now) ? null : sort }));
+              }}
               className={`${chip(false)} pr-2`}
             >
               {(homeCity ? [...SORT_LABELS, DISTANCE_SORT(homeCity)] : SORT_LABELS).map(([v, label]) => (
@@ -298,7 +304,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
           <span>
             <b className="text-gray-900 dark:text-gray-100">{shown}</b> of {total} concerts
             {lens && ` · ${lensText(lens, homeCity, nearHours)}`}
-            {lens === 'near' && filters.sort === 'distance' && ', closest first'}
+            {lens === 'near' && sortOf(filters) === 'distance' && ', closest first'}
           </span>
           {active.map((a) => (
             <button key={a.key} type="button" onClick={a.remove} aria-label={`Remove filter ${a.label}`} className={chip(false)}>

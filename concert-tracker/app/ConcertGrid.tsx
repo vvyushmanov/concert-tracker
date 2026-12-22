@@ -8,7 +8,7 @@ import ConcertRow from './ConcertRow';
 import rowStyles from './ConcertRow.module.css';
 import { useConcertUrl } from './useConcertUrl';
 import { isUpcoming } from '@/lib/concertDates';
-import { activeLens, clearedFilters, countryOptions, lensCounts, matchesFilters, toggleLens, withoutHome, type ListSort } from '@/lib/concertFilters';
+import { activeLens, clearedFilters, countryOptions, lensCounts, matchesFilters, sortOf, toggleLens, withoutHome, type ListSort } from '@/lib/concertFilters';
 import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
@@ -94,7 +94,8 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
   // Filters and the open concert live in the URL (app/useConcertUrl.ts).
   const { filters: urlFilters, concertId: selectedConcertId, setFilters, openConcert: openInUrl, closeConcert } = useConcertUrl();
   const filters = useMemo(() => (homeCity ? urlFilters : withoutHome(urlFilters)), [urlFilters, homeCity]);
-  const { q: searchQuery, past: showPastEvents, sort: sortBy } = filters;
+  const { q: searchQuery, past: showPastEvents } = filters;
+  const sortBy = sortOf(filters);
   const today = useViewerToday(serverToday);
 
   // Past concerts are loaded on demand, a page at a time.
@@ -320,7 +321,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
         counts={lenses}
         homeCity={homeCity}
         nearHours={nearHours}
-        onToggle={(lens) => setFilters(toggleLens(filters, lens))}
+        onToggle={(lens) => setFilters((now) => toggleLens(now, lens))}
       />
       <ConcertFilterBar
         filters={filters}
@@ -342,7 +343,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
               No upcoming concerts match.{' '}
               <button
                 type="button"
-                onClick={() => setFilters(clearedFilters(filters))}
+                onClick={() => setFilters(clearedFilters)}
                 className="font-semibold text-red-700 dark:text-red-400 underline underline-offset-[3px]"
               >
                 Clear filters

@@ -43,7 +43,8 @@ export interface ConcertFilters {
   wknd: boolean;
   /** Show past concerts under the upcoming ones. */
   past: boolean;
-  sort: ListSort;
+  /** The sort the user chose; null is the default one, see sortOf(). */
+  sort: ListSort | null;
 }
 
 export const DEFAULT_FILTERS: ConcertFilters = {
@@ -53,7 +54,7 @@ export const DEFAULT_FILTERS: ConcertFilters = {
   cc: [],
   wknd: false,
   past: false,
-  sort: 'date',
+  sort: null,
 };
 
 /** The URL keys this module owns. `saved` and `near` are only read: links from before the lenses. */
@@ -79,7 +80,7 @@ export function parseFilters(params: ParamsLike): ConcertFilters {
     cc: Array.from(new Set(cc)),
     wknd: params.get('wknd') === '1',
     past: params.get('past') === '1',
-    sort: (LIST_SORTS as readonly string[]).includes(sort ?? '') ? (sort as ListSort) : 'date',
+    sort: (LIST_SORTS as readonly string[]).includes(sort ?? '') ? (sort as ListSort) : null,
   };
 }
 
@@ -97,7 +98,7 @@ export function filtersToParams(f: ConcertFilters, base?: string | URLSearchPara
   if (f.cc.length) p.set('cc', f.cc.join(','));
   if (f.wknd) p.set('wknd', '1');
   if (f.past) p.set('past', '1');
-  if (f.sort !== 'date') p.set('sort', f.sort);
+  if (f.sort) p.set('sort', f.sort);
   return p;
 }
 
@@ -109,36 +110,41 @@ export function activeFilterCount(f: ConcertFilters): number {
   return (f.when ? 1 : 0) + f.cc.length + (f.wknd ? 1 : 0);
 }
 
+/** The order without a choice: the closest first with "closer to home", otherwise by date. */
+export function defaultSort(f: ConcertFilters): ListSort {
+  return f.lens === 'near' ? 'distance' : 'date';
+}
+
+/** The order of the list. */
+export function sortOf(f: ConcertFilters): ListSort {
+  return f.sort ?? defaultSort(f);
+}
+
 export function activeLens(f: ConcertFilters): Lens | null {
   return f.lens ?? (f.when === 30 ? 'soon' : null);
 }
 
 /**
  * Tap a lens: it replaces the one that is on, or goes off when it is on. The
- * rest stays. "Closer to home" also sorts by distance while it is on, unless
- * another sort was chosen.
+ * rest stays, a chosen sort included.
  */
 export function toggleLens(f: ConcertFilters, lens: Lens): ConcertFilters {
   const was = activeLens(f);
   const next: ConcertFilters = { ...f, lens: null };
   if (was === 'soon') next.when = 0;
-  if (was === 'near' && f.sort === 'distance') next.sort = 'date';
   if (was === lens) return next;
   if (lens === 'soon') return { ...next, when: 30 };
-  if (lens === 'near' && next.sort === 'date') next.sort = 'distance';
   return { ...next, lens };
 }
 
 /** Everything that narrows the list off; past concerts and a chosen sort stay. */
 export function clearedFilters(f: ConcertFilters): ConcertFilters {
-  const lens = activeLens(f);
-  const base = lens ? toggleLens(f, lens) : f;
-  return { ...DEFAULT_FILTERS, past: base.past, sort: base.sort };
+  return { ...DEFAULT_FILTERS, past: f.past, sort: f.sort };
 }
 
 /** The filters for a user with no home city: a link's `lens=near` and `sort=distance` do nothing. */
 export function withoutHome(f: ConcertFilters): ConcertFilters {
-  return { ...f, lens: f.lens === 'near' ? null : f.lens, sort: f.sort === 'distance' ? 'date' : f.sort };
+  return { ...f, lens: f.lens === 'near' ? null : f.lens, sort: f.sort === 'distance' ? null : f.sort };
 }
 
 /** Does any of the concert's days (the first week of a long one) fall on Friday, Saturday or Sunday? */
