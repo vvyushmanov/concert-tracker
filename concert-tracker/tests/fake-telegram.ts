@@ -4,7 +4,7 @@
  *
  *   npx tsx tests/fake-telegram.ts 3120
  *
- * POST /say {chat, text}  a person writes to the bot
+ * POST /say {chat, text, at?}  a person writes to the bot
  * GET  /sent?chat=<id>    what the bot wrote to them
  */
 import { createServer, type Server } from 'node:http';
@@ -52,7 +52,7 @@ export class FakeTelegram {
   private answer(url: URL, body: Record<string, any>): { status: number; body: unknown } {
     const ok = (result: unknown) => ({ status: 200, body: { ok: true, result } });
     const no = (r: Reply) => ({ status: r.status, body: { ok: false, error_code: r.status, description: r.description, ...(r.retry_after && { parameters: { retry_after: r.retry_after } }) } });
-    if (url.pathname === '/say') return this.say(body.chat, body.text), ok(true);
+    if (url.pathname === '/say') return this.say(body.chat, body.text, { at: body.at }), ok(true);
     if (url.pathname === '/sent') return ok(this.sent.filter((m) => m.chat_id === url.searchParams.get('chat')));
     if (url.pathname === '/') return ok('ready');
     const [, token, method] = /^\/bot([^/]+)\/(\w+)$/.exec(url.pathname) ?? [];

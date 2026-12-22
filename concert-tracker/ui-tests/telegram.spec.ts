@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 
 /** A person writes to the bot, as Telegram's app does after a tap on Start. */
-const say = (chat: object, text: string) => fetch(`${process.env.TELEGRAM_API_URL}/say`, { method: 'POST', body: JSON.stringify({ chat, text }) });
+const say = (chat: object, text: string, at?: number) => fetch(`${process.env.TELEGRAM_API_URL}/say`, { method: 'POST', body: JSON.stringify({ chat, text, at }) });
 const inbox = async (chat: number): Promise<{ text: string }[]> => (await (await fetch(`${process.env.TELEGRAM_API_URL}/sent?chat=${chat}`)).json()).result;
 const settings = (page: Page) => page.goto('/settings?tab=notifications');
 const rules = async (user: { id: number }) =>
@@ -38,6 +38,24 @@ test('Telegram is connected from the settings, switched and disconnected', async
   await page.reload();
   await expect(switchOf(page)).toBeChecked();
 
+  // The server has lost its bot: the messages come under the bell, unless they are switched off here.
+  let bot = false;
+  await page.route('**/api/settings/telegram', async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), available: bot } });
+  });
+  await page.reload();
+  const underBell = page.getByText('Until it can, the messages come under the bell.');
+  await expect(underBell).toBeVisible();
+  await noSeriousProblems(page);
+  expect(await sideways(page)).toBe(0);
+  await switchOf(page).uncheck();
+  await expect(underBell).toBeHidden();
+  await expect.poll(() => rules(user)).toMatchObject({ bell: false, telegram: false });
+  bot = true;
+  await switchOf(page).check();
+  await expect(page.getByText("This server can't send to Telegram now.")).toBeHidden();
+
   await page.getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByRole('button', { name: 'Connect Telegram' })).toBeVisible();
   await expect(conditions).toBeHidden();
@@ -58,12 +76,29 @@ test('a page that was open before the chat was connected does not switch it off'
 
   // And the other way round: disconnected elsewhere, so it can't be switched on here.
   await page.reload();
+  await expect(switchOf(page)).toBeChecked();
+  const seen = page.waitForResponse('**/api/settings/telegram'); // after saving, the page looks at the chat
   await switchOf(page).uncheck();
-  await expect.poll(async () => (await rules(user)).telegram).toBe(false);
+  await seen;
+  expect((await rules(user)).telegram).toBe(false);
   await prisma.telegramChat.delete({ where: { userId: user.id } });
   await switchOf(page).click();
   await expect(page.getByRole('button', { name: 'Connect Telegram' })).toBeVisible();
   expect((await rules(user)).telegram).toBe(false);
+});
+
+test('Start was pressed in time, but the phone had put the page away', async ({ page, user }) => {
+  await settings(page);
+  await page.getByRole('checkbox', { name: 'Tell me in the app' }).uncheck();
+  await page.getByRole('button', { name: 'Connect Telegram' }).click();
+  const start = new URL((await page.getByRole('link', { name: 'Open Telegram' }).getAttribute('href'))!).searchParams.get('start');
+  await page.goto('/login'); // the page is gone
+  const now = Math.floor(Date.now() / 1000);
+  await prisma.telegramChat.update({ where: { userId: user.id }, data: { codeUntil: now - 60 } });
+  await say({ id: user.id, username: `tg${user.id}` }, `/start ${start}`, now - 90);
+  await settings(page);
+  await expect(switchOf(page)).toBeChecked();
+  await expect(page.getByRole('heading', { name: 'What I hear about' })).toBeVisible();
 });
 
 test('a link nobody opened in time asks for a new one', async ({ page, user }) => {
@@ -85,10 +120,13 @@ test('a server without a bot says so, and one that does not answer too', async (
   await settings(page);
   await expect(page.getByText("Messages in Telegram aren't set up on this server.")).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect Telegram' })).toHaveCount(0);
+  // One that had a bot before: the choice is still theirs.
   connected = '@annlee';
   await page.reload();
-  await expect(page.getByText("Messages in Telegram aren't set up on this server. Yours come under the bell.")).toBeVisible();
-  await expect(switchOf(page)).toHaveCount(0);
+  await expect(page.getByText("This server can't send to Telegram now.")).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
+  await expect(switchOf(page)).not.toBeChecked();
+  await expect(page.getByText('the messages come under the bell')).toHaveCount(0);
   connected = null;
   available = true;
   await page.reload();

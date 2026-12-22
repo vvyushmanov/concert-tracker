@@ -33,22 +33,24 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
   /** Chosen and not sent yet. Only that is sent: another page may have changed the rest. */
   const wanted = useRef<Partial<NewsRules> | null>(null);
   const saving = useRef(false);
+  const changes = useRef(0);
 
-  const load = useCallback(
-    () =>
-      fetch('/api/settings/news')
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-        .then((s: NewsSettings) => {
-          setInfo(s);
-          setRules(s.rules);
-        })
-        .catch(() => setFailed('load')),
-    []
-  );
+  const load = useCallback(() => {
+    const before = changes.current;
+    return fetch('/api/settings/news')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((s: NewsSettings) => {
+        if (changes.current !== before) return; // older than what was chosen meanwhile, and saving that answers too
+        setInfo(s);
+        setRules(s.rules);
+      })
+      .catch(() => setFailed('load'));
+  }, []);
   useEffect(() => void load(), [load]);
 
   const change = async (part: Partial<NewsRules>) => {
     if (!info || !rules) return;
+    changes.current++;
     wanted.current = { ...wanted.current, ...part };
     setRules((now) => now && { ...now, ...part });
     setFailed(null);
