@@ -69,6 +69,7 @@ lastfm-parser/
 │   ├── scripts/                    # Python CLI tools
 │   │   ├── parse_concerts.py       # Main concert parser (CLI)
 │   │   ├── fetch_metadata.py       # Metadata enrichment (CLI)
+│   │   ├── data_sanity_report.py   # Records that look wrong; read-only, runs after each crawl
 │   │   ├── add_country.py          # Add countries to DB
 │   │   ├── config/                 # Configuration management
 │   │   │   ├── manager.py          # DB-first config (singleton)
@@ -723,6 +724,12 @@ python fetch_metadata.py \
   --refresh-playcounts \     # Refresh playcounts for ALL artists
   --delay 0.25 \             # Delay between API calls (default: 0.25s)
   --db-path /path/to/db      # SQLite path (optional if DATABASE_URL set)
+
+# === data_sanity_report.py ===
+# Records that look wrong: likely duplicates, cities without coordinates, odd dates, broken links.
+# Changes nothing. Exit 0: clean, 5: findings (one WARNING line each), 1: the report failed.
+# The ingest worker runs it 15 minutes after a crawl's last batch: job=data-sanity in the pod log.
+python data_sanity_report.py --examples 20  # findings to list per check
 
 # === add_country.py ===
 python add_country.py tr                    # Add by ISO code

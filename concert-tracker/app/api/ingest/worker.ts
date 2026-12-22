@@ -33,6 +33,7 @@ const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed 
 const STALE_MS = 10 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed
 const SAFETY_INTERVAL_MS = 60 * 1000; // periodic kick: catches retries + batches enqueued while the worker was idle
 const METADATA_DEBOUNCE_MS = 20 * 1000; // run fetch_metadata.py once, this long after the queue settles
+const SANITY_QUIET_MS = 15 * 60 * 1000; // no batch for this long: the crawl is over (its pages come seconds apart)
 const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (payload already cleared) are kept this long for status history
 
 interface WorkerState {
@@ -40,6 +41,7 @@ interface WorkerState {
   newSinceMeta: boolean; // a batch added new concerts since the last metadata run → schedule one
   metaTimer: NodeJS.Timeout | null;
   interval: NodeJS.Timeout | null;
+  sanityTimer?: NodeJS.Timeout | null;
   // A pass that exited EXIT_PARTIAL (a provider failed; nothing stored for those
   // rows) is run again later, a bounded number of times in a row (by job name).
   partialRetries?: Record<string, { timer: NodeJS.Timeout | null; count: number }>;
@@ -265,6 +267,18 @@ function scheduleMetadata(): void {
   }, METADATA_DEBOUNCE_MS);
 }
 
+const SANITY_FINDINGS = 5; // data_sanity_report.py exit code: some records look wrong
+
+/** Report records that look wrong (data_sanity_report.py) once per crawl, SANITY_QUIET_MS after its last batch. */
+function scheduleSanityReport(): void {
+  if (state.sanityTimer) clearTimeout(state.sanityTimer);
+  state.sanityTimer = setTimeout(() => {
+    state.sanityTimer = null;
+    spawnStreamed('data_sanity_report.py', 'data-sanity', undefined, { [SANITY_FINDINGS]: 'some records look wrong, listed above' });
+  }, SANITY_QUIET_MS);
+  state.sanityTimer.unref?.();
+}
+
 /** Drain the queue to empty, then (debounced) trigger metadata. Idempotent: a second call no-ops while draining. */
 async function drainLoop(): Promise<void> {
   if (state.draining) return;
@@ -285,6 +299,7 @@ async function drainLoop(): Promise<void> {
       await prisma.ingestBatch.deleteMany({
         where: { status: 'DONE', finishedAt: { lt: nowSec() - DONE_RETENTION_S } },
       });
+      scheduleSanityReport();
     }
     scheduleMetadata();
   } catch (e) {
