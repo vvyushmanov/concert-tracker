@@ -66,7 +66,7 @@ export default async function AdminIngestPage() {
               {last ? (
                 <>
                   Last page: {last.name}, {STATUS[last.status].toLowerCase()} <Ago unix={last.finishedAt} now={now} />
-                  {' '}({last.concerts} concerts{last.added !== null && `, ${last.added} new`}).
+                  {last.concerts !== null && ` (${last.concerts} concerts${last.added !== null ? `, ${last.added} new` : ''})`}.
                 </>
               ) : (
                 'Nothing written yet.'

@@ -33,6 +33,11 @@ test('an admin sees what the agent delivered and retries what was not written', 
     await expect(page.getByText(/^Last page: Germany, page 1, written .+ \(25 concerts, 4 new\)\./)).toBeVisible();
     await expect(page.getByText(/^This server stores deliveries but doesn't write them/)).toBeVisible();
 
+    // A retry of one concert the page's first run left: its "1 new" isn't the page's
+    await prisma.ingestBatch.update({ where: { batchId: run('new-de-p1') }, data: { received: 1, result: JSON.stringify({ received: 1, new: 1 }) } });
+    await page.reload();
+    await expect(page.getByText(/^Last page: Germany, page 1, written .+ \(25 concerts\)\./)).toBeVisible();
+
     const country = (name: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name }) });
     await expect(country('Germany')).toHaveText('Germanyabout 3 hours ago235');
     await expect(country('Austria')).toContainText('3 days ago, late');

@@ -27,7 +27,7 @@ export interface IngestHealth {
   workerOn: boolean;
   counts: Record<IngestBatchStatus, number>;
   /** The batch the worker finished last, whatever became of it. */
-  last: { name: string; status: IngestBatchStatus; finishedAt: number; concerts: number; added: number | null } | null;
+  last: { name: string; status: IngestBatchStatus; finishedAt: number; concerts: number | null; added: number | null } | null;
   /** The newest of the batches that wait for a retry. */
   failures: { batchId: string; name: string; status: IngestBatchStatus; finishedAt: number | null; error: string }[];
   countries: CountryDelivery[];
@@ -39,18 +39,24 @@ function batchName(b: { batchId: string; source: string | null }, names: Map<str
   return page ? `${names.get(page.country) ?? page.country.toUpperCase()}, page ${page.page}` : b.source || b.batchId;
 }
 
-/**
- * How many concerts the page had and how many of them were new: null if that isn't known,
- * as `result` is of the last run, and a retry is given only what the runs before it left.
- */
-function written(b: { listings: number | null; received: number; result: string | null }): { concerts: number; added: number | null } {
+/** What the last run of a batch was given and how much of it was new; null if it isn't known. */
+function lastRun(result: string | null): { received: number | null; added: number | null } {
   let run: { received?: unknown; new?: unknown } = {};
   try {
-    run = JSON.parse(b.result ?? '{}');
+    run = JSON.parse(result ?? '{}');
   } catch { /* cut off: as if there was none */ }
-  const received = typeof run.received === 'number' ? run.received : 0;
-  const concerts = b.listings ?? Math.max(b.received, received);
-  return { concerts, added: typeof run.new === 'number' && received >= concerts ? run.new : null };
+  const number = (n: unknown) => (typeof n === 'number' ? n : null);
+  return { received: number(run.received), added: number(run.new) };
+}
+
+/**
+ * How many concerts the page had, and how many of them were new. A retry is given only what the
+ * runs before it left, so its numbers say nothing about the page: then `added` is null, and
+ * `concerts` too if the page's own number wasn't stored.
+ */
+function pageCounts(b: { listings: number | null; result: string | null }): { concerts: number | null; added: number | null } {
+  const { received, added } = lastRun(b.result);
+  return { concerts: b.listings, added: b.listings !== null && received === b.listings ? added : null };
 }
 
 export async function ingestHealth(now = Math.floor(Date.now() / 1000)): Promise<IngestHealth> {
@@ -69,7 +75,7 @@ export async function ingestHealth(now = Math.floor(Date.now() / 1000)): Promise
     }),
     prisma.ingestBatch.findMany({
       where: { createdAt: { gte: now - KEPT_DAYS * 24 * 3600 } },
-      select: { batchId: true, createdAt: true, received: true, listings: true },
+      select: { batchId: true, createdAt: true, received: true, listings: true, result: true },
     }),
     // One on somebody's list should be coming in, so it is listed even if it never was
     prisma.country.findMany({ select: { code: true, name: true, _count: { select: { userActiveCountries: true } } } }),
@@ -84,7 +90,8 @@ export async function ingestHealth(now = Math.floor(Date.now() / 1000)): Promise
     crawls.set(id.country, crawl);
     if (crawl.runId !== id.runId) continue;
     crawl.pages += 1;
-    crawl.concerts += b.listings ?? b.received;
+    // `received` of a page written in part is only what is left of it
+    crawl.concerts += b.listings ?? Math.max(b.received, lastRun(b.result).received ?? 0);
   }
   const codes = new Set([...crawls.keys(), ...countries.filter((c) => c._count.userActiveCountries > 0).map((c) => c.code)]);
 
@@ -97,7 +104,7 @@ export async function ingestHealth(now = Math.floor(Date.now() / 1000)): Promise
       name: batchName(last, names),
       status: last.status,
       finishedAt: last.finishedAt!,
-      ...written(last),
+      ...pageCounts(last),
     },
     failures: failures.map((b) => ({ batchId: b.batchId, name: batchName(b, names), status: b.status, finishedAt: b.finishedAt, error: b.error || 'No reason recorded' })),
     countries: [...codes]
