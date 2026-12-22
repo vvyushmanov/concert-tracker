@@ -379,6 +379,7 @@ model FlightOffer {
   fits        Boolean @default(false) // there for the whole concert, a few days longer at most
   airline     String? @db.VarChar(64)
   pricedAt    Int?                   // Unix ts: when somebody saw this price
+  searched    String? @db.VarChar(191) // 'live': the trips the search covered (lib/flights/tripDays.ts, Searched)
   concert     Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
 
   @@id([concertId, origin, kind])

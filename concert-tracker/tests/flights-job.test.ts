@@ -42,9 +42,9 @@ const seen = (from: string, to: string, price: number, out: string, back: string
   link: `/search/${from}${compact(out)}${to}${compact(back)}1?t=U217993986001799412100000225${from}${to}17998357001799848900000220${to}${from}_0a_${price}&search_date=21122026`,
 });
 /** An Ignav itinerary. */
-const onSale = (from: string, to: string, price: number, out: string, back: string, minutes = 230) => {
+const onSale = (from: string, to: string, price: number, out: string, back: string, minutes = 230, via?: string) => {
   const leg = (a: string, b: string, day: string) => ({ departure_airport: a, arrival_airport: b, departure_time_local: `${day}T08:00:00`, arrival_time_local: `${day}T13:00:00` });
-  const way = (a: string, b: string, day: string) => ({ carrier: 'easyJet', duration_minutes: minutes, segments: [leg(a, b, day)] });
+  const way = (a: string, b: string, day: string) => ({ carrier: 'easyJet', duration_minutes: minutes, segments: via ? [leg(a, via, day), leg(via, b, day)] : [leg(a, b, day)] });
   return { price: { amount: price, currency: 'EUR' }, outbound: way(from, to, out), inbound: way(to, from, back) };
 };
 
@@ -188,6 +188,53 @@ async function main() {
   eq([Math.round((next - Date.now() / 1000) / DAY), (await show(['LIS'], next))?.flight?.price], [20, 155], '80 days ahead: searched again at 60, and shown until then');
   await prisma.concert.update({ where: { id: concertId }, data: { dateStart: SHOW, dateEnd: SHOW } });
 
+  console.log('On sale, but others found a better one');
+  await forget();
+  /** Others found this for the days given; on sale for the concert's own days is only a dear one. */
+  const besides = async (price: number, out: string, back: string, via?: string, around: (a: Asked) => Reply | null = () => null) => {
+    await forget();
+    await run((a) => (a.days !== `${OUT} ${BACK}` && around(a)) || (a.source === 'round-trip' ? [200, { itineraries: [onSale('LIS', 'BER', 219, OUT, BACK, 380, via)] }] : a.source === 'aviasales' && a.to === 'BER' ? [200, { data: [seen('LIS', 'BER', price, out, back)] }] : nothing(a)));
+    eq((await rows()).filter((r) => r.price !== null).map((r) => r.kind).sort(), ['live', 'month'], 'both are known');
+    const f = (await show(['LIS']))?.flight;
+    return [f?.price, f?.live];
+  };
+  eq(await besides(113, dayOf(SHOW, -2), dayOf(SHOW, 3)), [113, false], 'a better flight that suits the concert on other days stays');
+  eq(await besides(350, dayOf(SHOW, -2), dayOf(SHOW, 3)), [219, true], 'a worse one doesn\'t');
+  eq(await besides(113, OUT, BACK), [219, true], 'nor one for the days that were searched: it is sold out or dearer now');
+  eq(await besides(60, ...otherDays), [219, true], 'nor one for days that don\'t suit the concert');
+  // With a change of planes the search looks at the days around too, and finds nothing there.
+  for (const [out, back] of [[-2, 1], [-1, 2], [-3, 1], [-2, 2], [-1, 3]]) {
+    eq(await besides(113, dayOf(SHOW, out), dayOf(SHOW, back), 'FRA'), [219, true], `nor one for ${out}/+${back} days when they were searched too`);
+  }
+  eq(await besides(113, dayOf(SHOW, -2), dayOf(SHOW, 1)), [113, false], 'but it stays when they weren\'t');
+  eq(await besides(113, dayOf(SHOW, -2), dayOf(SHOW, 3), 'FRA'), [113, false], 'and when they are outside that search');
+  // The search around the concert's days says the lowest price of each, and gets the flights of the cheapest only.
+  const [D2, D1] = [[dayOf(SHOW, -2), dayOf(SHOW, 1)], [dayOf(SHOW, -1), dayOf(SHOW, 2)]] as const;
+  const prices = (two: number, one: number, flights: (days: string) => Reply) => (a: Asked): Reply | null =>
+    a.source === 'round-trip' ? flights(a.days) : a.source !== 'cheapest-dates' ? null
+      : [200, { dates: [[D2, two] as const, [D1, one] as const].map(([[out, back], amount]) => ({ departure_date: out, return_date: back, price: { amount, currency: 'EUR' } })) }];
+  /** A flight nobody would take: 25 hours each way. */
+  const long = (price: number, [out, back]: readonly [string, string]) => (): Reply => [200, { itineraries: [onSale('LIS', 'BER', price, out, back, 1500, 'FRA')] }];
+  eq(await besides(113, ...D2, 'FRA', prices(110, 300, () => [500, {}])), [113, false], 'it stays when its day has a price and the search for its flights failed');
+  eq(await besides(113, ...D2, 'FRA', prices(110, 95, long(95, D1))), [113, false], 'and when only another, cheaper day was looked at');
+  eq(await besides(113, ...D2, 'FRA', prices(113.4, 95, long(95, D1))), [113, false], 'and when its day still costs the same, to the cent');
+  eq(await besides(113, ...D2, 'FRA', prices(180, 95, long(95, D1))), [219, true], 'but not when its day is dearer now');
+  await prisma.flightOffer.updateMany({ where: { concertId, kind: 'month' }, data: { price: 180 } });
+  eq((await show(['LIS']))?.flight?.price, 180, 'what others find later is compared with that day\'s price again');
+  await besides(113, ...D2, 'FRA', prices(110, 95, long(95, D1)));
+  const others = async (data: { price?: number; pricedAt?: number; destination?: string }) => {
+    await prisma.flightOffer.updateMany({ where: { concertId, kind: 'month' }, data });
+    return (await show(['LIS']))?.flight?.price;
+  };
+  eq(await others({ price: 108 }), 219, 'an offer below that day\'s lowest price is gone');
+  eq(await others({ pricedAt: Math.floor(Date.now() / 1000) + 3 * DAY }), 108, 'unless somebody found it after our search');
+  eq(await others({ pricedAt: today, destination: 'LEJ' }), 108, 'or it goes to another airport');
+  eq(await besides(113, ...D2, 'FRA', prices(110, 300, long(110, D2))), [219, true], 'nor when its day was looked at and has only a bad one');
+  await besides(113, dayOf(SHOW, -2), dayOf(SHOW, 3), 'FRA');
+  // A row from before the column: the concert's own days and the offer's are known.
+  await prisma.flightOffer.updateMany({ where: { concertId }, data: { searched: null } });
+  eq((await show(['LIS']))?.flight?.price, 113, 'an older row works as well');
+
   console.log('No direct flight on the day');
   await forget();
   const [altOut, altBack] = [dayOf(SHOW, -2), dayOf(SHOW, 1)];
@@ -199,6 +246,9 @@ async function main() {
   eq(got.filter((a) => a.source !== 'aviasales').map((a) => [a.source, a.days]), [['round-trip', `${OUT} ${BACK}`], ['cheapest-dates', `${altOut} 3`], ['round-trip', `${altOut} ${altBack}`]], 'looks at the days around it');
   flight = (await show(['LIS']))?.flight;
   eq([flight?.price, flight?.outDay], [92, unixOf(altOut)], 'and finds the flight a day earlier');
+  // What others found for the concert's own days is gone: that search came back empty.
+  await prisma.flightOffer.updateMany({ where: { concertId, kind: 'month' }, data: { price: 40 } });
+  eq((await show(['LIS']))?.flight?.price, 92, 'also when others had a cheaper one on the day');
 
   console.log('Nothing on sale');
   await forget();

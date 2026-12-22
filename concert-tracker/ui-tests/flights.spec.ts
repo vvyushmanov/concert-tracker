@@ -32,6 +32,7 @@ test('the kinds of price: on sale, seen lately, other days, an estimate', async 
     expect(row(page, artist, city).getByText(text).filter({ visible: true }), `${artist}, ${city}`).toHaveCount(1);
   await shows('Glass Cathedral', 'İstanbul', /^€231/);
   await shows('Ashen Meridian', 'Berlin', /^~€141/);
+  await shows('Ashen Meridian', 'Hamburg', /^~€152/); // and not the €289 on sale (#117)
   await shows('Ashen Meridian', 'Köln', /^from €87/);
   await shows('Saint Voltage', 'Toulouse', /^~\d\.\d h$/);
 });
