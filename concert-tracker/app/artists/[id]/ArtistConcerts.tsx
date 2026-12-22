@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { CalendarDays, Globe, MapPin } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
 import type { ConcertStatus } from '@/lib/concertStatus';
@@ -95,14 +96,14 @@ export default function ArtistConcerts({ concerts, serverToday }: ArtistConcerts
           </h3>
           <div className="text-sm text-gray-600 dark:text-gray-400 space-y-1">
             <p className="flex items-start gap-2">
-              <span>📅</span>
+              <CalendarDays aria-hidden="true" className="mt-0.5 h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
               <span>
                 {format(startDate, 'MMM dd, yyyy')}
                 {!isSameDay && ` - ${format(endDate, 'MMM dd, yyyy')}`}
               </span>
             </p>
             <p className="flex items-start gap-2">
-              <span>📍</span>
+              <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
               <span>{concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}</span>
             </p>
           </div>
@@ -136,7 +137,7 @@ export default function ArtistConcerts({ concerts, serverToday }: ArtistConcerts
           {Object.entries(upcomingByCountry).map(([country, countryConcerts]) => (
             <div key={country}>
               <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
-                <span>🌍</span>
+                <Globe aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
                 <span>{country}</span>
                 <span className="text-sm font-normal text-gray-500 dark:text-gray-400">
                   ({countryConcerts.length} {countryConcerts.length === 1 ? 'concert' : 'concerts'})
@@ -158,7 +159,7 @@ export default function ArtistConcerts({ concerts, serverToday }: ArtistConcerts
           {Object.entries(pastByCountry).map(([country, countryConcerts]) => (
             <div key={country}>
               <h3 className="text-xl font-bold mb-4 flex items-center gap-2 text-gray-500 dark:text-gray-400">
-                <span>🌍</span>
+                <Globe aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
                 <span>{country}</span>
                 <span className="text-sm font-normal">
                   ({countryConcerts.length} {countryConcerts.length === 1 ? 'concert' : 'concerts'})

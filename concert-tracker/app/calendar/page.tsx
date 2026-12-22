@@ -12,10 +12,10 @@ export default async function CalendarPage() {
   // Require authentication
   if (!session) {
     return (
-      <div className="bg-gray-50 dark:bg-gray-900 p-8 h-full" style={{ height: 'calc(100vh - 3rem)' }}>
+      <div className="bg-gray-50 dark:bg-gray-900 p-8 h-page">
         <div className="h-full">
           <div className="text-center py-16">
-            <h1 className="text-3xl font-bold mb-4">Please Log In</h1>
+            <h1 className="text-4xl font-bold mb-4">Please Log In</h1>
             <p className="text-gray-600 dark:text-gray-400">
               You need to be logged in to view your concert calendar.
             </p>
@@ -56,10 +56,10 @@ export default async function CalendarPage() {
   ) as { city: string; country: string }[];
 
   return (
-    <div className="bg-gray-50 dark:bg-gray-900 p-6 h-full" style={{ height: 'calc(100vh - 3rem)' }}>
+    <div className="bg-gray-50 dark:bg-gray-900 px-4 sm:px-8 py-6 h-page">
       <div className="h-full flex flex-col max-w-[1800px] mx-auto">
         <div className="mb-4 flex-shrink-0">
-          <h1 className="text-2xl font-bold mb-1">Concert Calendar</h1>
+          <h1 className="text-4xl font-bold mb-1">Calendar</h1>
           <p className="text-sm text-gray-600 dark:text-gray-400">
             View concerts by date with filters
           </p>
@@ -69,7 +69,7 @@ export default async function CalendarPage() {
           <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">
             <h2 className="text-2xl font-semibold mb-4">No matching concerts yet</h2>
             <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Follow some artists (or sync your Last.fm) and pick your countries to see relevant concerts. 🎵
+              Follow some artists (or sync your Last.fm) and pick your countries to see relevant concerts.
             </p>
             <Link
               href="/artists"

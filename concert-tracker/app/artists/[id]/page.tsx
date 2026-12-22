@@ -5,6 +5,7 @@ import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
+import { ArrowLeft, Globe, Headphones, Music, Volume2 } from 'lucide-react';
 import ArtistConcerts from './ArtistConcerts';
 import FollowButton from './FollowButton';
 
@@ -22,8 +23,8 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
   // Require authentication
   if (!session) {
     return (
-      <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900">
-        <div className="max-w-7xl mx-auto">
+      <div className="min-h-page py-6 sm:py-8 bg-gray-50 dark:bg-gray-900">
+        <div className="page-column">
           <div className="text-center py-16">
             <h1 className="text-3xl font-bold mb-4">Please Log In</h1>
             <p className="text-gray-600 dark:text-gray-400">
@@ -65,19 +66,20 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
   const countries = [...new Set(concerts.map(c => c.countryObj?.name || 'Unknown'))];
 
   return (
-    <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900">
-      <div className="max-w-7xl mx-auto">
+    <div className="min-h-page py-6 sm:py-8 bg-gray-50 dark:bg-gray-900">
+      <div className="page-column">
         {/* Back button */}
         <Link 
           href="/artists"
-          className="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline mb-6"
+          className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline mb-6"
         >
-          ← Back to Artists
+          <ArrowLeft aria-hidden="true" className="h-4 w-4 flex-none" />
+          Back to Artists
         </Link>
 
         {/* Artist header */}
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 mb-6">
-          <div className="flex gap-6">
+        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-5 sm:p-8 mb-6">
+          <div className="flex flex-wrap gap-6">
             {/* Artist Image */}
             {artist.imageUrl && (
               <div className="flex-shrink-0">
@@ -94,8 +96,8 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
             )}
             
             {/* Artist Info */}
-            <div className="flex-1">
-              <div className="flex items-start justify-between mb-4 gap-4">
+            <div className="min-w-0 flex-1 basis-60">
+              <div className="flex flex-wrap items-start justify-between mb-4 gap-x-4 gap-y-2">
                 <h1 className="text-4xl font-bold">{artist.name}</h1>
                 <div className="flex items-center gap-3 flex-shrink-0">
                   {userArtistStats?.recent && (
@@ -109,19 +111,19 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
               
               <div className="flex flex-wrap gap-6 text-gray-600 dark:text-gray-400">
                 <div className="flex items-center gap-2">
-                  <span className="text-xl">🎧</span>
+                  <Headphones aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
                   <span>{(userArtistStats?.playcount12month || 0).toLocaleString()} plays (12 months)</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xl">🔊</span>
+                  <Volume2 aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
                   <span>{(userArtistStats?.playcount || 0).toLocaleString()} all-time plays</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xl">🎤</span>
+                  <Music aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
                   <span>{concerts.length} {concerts.length === 1 ? 'concert' : 'concerts'}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xl">🌍</span>
+                  <Globe aria-hidden="true" className="h-5 w-5 flex-none text-gray-500 dark:text-gray-400" />
                   <span>{countries.length} {countries.length === 1 ? 'country' : 'countries'}</span>
                 </div>
               </div>

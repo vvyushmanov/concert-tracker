@@ -48,10 +48,12 @@ lastfm-parser/
 │   │   │   ├── admin/              # Admin panel endpoints
 │   │   │   └── scanner/            # Background job control (start/stop/status)
 │   │   ├── components/             # Shared React components
-│   │   │   ├── ConcertDetailSidebar.tsx
-│   │   │   ├── NotificationPanel.tsx
-│   │   │   ├── Sidebar.tsx
-│   │   │   └── TopBar.tsx
+│   │   │   ├── AppShell.tsx        # The bars around every page (not /login)
+│   │   │   ├── nav.ts              # Navigation items, admin tools apart: add a page here
+│   │   │   ├── TopBar.tsx          # Main nav from 1024 px, notifications, account
+│   │   │   ├── BottomBar.tsx       # Main nav below 1024 px, "More" menu
+│   │   │   ├── ConcertDrawer.tsx
+│   │   │   └── NotificationPanel.tsx
 │   │   ├── [page routes]/          # Feature pages
 │   │   │   ├── page.tsx            # Home/concerts list
 │   │   │   ├── scanner/            # Concert scanner UI
@@ -63,7 +65,7 @@ lastfm-parser/
 │   │   │   ├── friends/            # Friend management UI
 │   │   │   ├── notifications/      # Notification center
 │   │   │   ├── settings/           # User settings
-│   │   │   ├── admin/              # Admin panel
+│   │   │   ├── admin/              # Admin tools: users, global settings, audit log
 │   │   │   └── login/              # Authentication
 │   │   └── types/                  # TypeScript interfaces
 │   ├── scripts/                    # Python CLI tools
@@ -905,7 +907,9 @@ sys.exit(1 if failures else 0)
 1. Create `app/feature/page.tsx` (Server Component)
 2. Create `app/feature/FeatureClient.tsx` (Client Component if interactive)
 3. Use `app/page.tsx` pattern for authentication
-4. Fetch API within component or server functions
+4. A page as tall as the screen uses `min-h-page` / `h-page` (Tailwind: the height between the bars), not `100vh`
+5. Icons come from `lucide-react`, not emoji; big headings use `font-head` (`h1` has it already)
+6. Fetch API within component or server functions
 
 ### Add Python Script Feature
 1. Create in `scripts/feature.py`

@@ -20,7 +20,7 @@ interface Country {
 
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
-export default function AdminSettingsTab() {
+export default function GlobalSettings() {
   const router = useRouter();
   const [settings, setSettings] = useState<Setting[]>([]);
   const [countries, setCountries] = useState<Country[]>([]);
@@ -270,6 +270,7 @@ export default function AdminSettingsTab() {
         return (
           <input
             type="number"
+            id={setting.key}
             value={setting.value}
             onChange={(e) => handleSettingChange(setting.key, e.target.value)}
             className={commonClasses}
@@ -295,6 +296,7 @@ export default function AdminSettingsTab() {
         return (
           <input
             type="text"
+            id={setting.key}
             value={setting.value}
             onChange={(e) => handleSettingChange(setting.key, e.target.value)}
             className={commonClasses}
@@ -333,7 +335,7 @@ export default function AdminSettingsTab() {
 
       {/* Global Settings Section */}
       <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-        <h2 className="text-2xl font-semibold text-gray-900 mb-4">Global Settings</h2>
+        <h2 className="text-2xl font-semibold text-gray-900 mb-4">API keys and defaults</h2>
         <p className="text-sm text-gray-600 mb-6">
           Configure system-wide settings that apply to all users
         </p>
@@ -344,7 +346,7 @@ export default function AdminSettingsTab() {
           ) : (
             settings.map((setting) => (
               <div key={setting.key} className="border-b border-gray-200 pb-6 last:border-b-0 last:pb-0">
-                <label className="block mb-2">
+                <label htmlFor={setting.key} className="block mb-2">
                   <span className="text-sm font-semibold text-gray-700">
                     {setting.key.replace(/_/g, ' ')}
                   </span>
@@ -383,17 +385,18 @@ export default function AdminSettingsTab() {
 
         {/* Add Country Section */}
         <div className="mb-6 pb-6 border-b border-gray-200">
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label htmlFor="new-country" className="block text-sm font-medium text-gray-700 mb-2">
             Add New Country
           </label>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <input
+              id="new-country"
               type="text"
               value={newCountryInput}
               onChange={(e) => setNewCountryInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleAddCountry()}
               placeholder="Country name or ISO code (e.g., Spain or ES)"
-              className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              className="min-w-0 flex-1 basis-48 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
             />
             <button
               onClick={handleAddCountry}
@@ -411,6 +414,7 @@ export default function AdminSettingsTab() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search countries"
             placeholder="Search by name or code..."
             className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
           />
@@ -426,7 +430,7 @@ export default function AdminSettingsTab() {
             sortedCountries.map((country) => (
               <div
                 key={country.id}
-                className={`flex items-center justify-between p-3 rounded-md border ${
+                className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-md border ${
                   country.active
                     ? 'bg-green-50 border-green-200'
                     : 'bg-gray-50 border-gray-200'
@@ -438,7 +442,7 @@ export default function AdminSettingsTab() {
                     <div className="text-xs text-gray-500 uppercase">{country.code}</div>
                   </div>
                   {country.active && (
-                    <span className="px-2 py-1 text-xs font-medium bg-green-600 text-white rounded">
+                    <span className="px-2 py-1 text-xs font-medium bg-green-700 text-white rounded">
                       Active Globally
                     </span>
                   )}
@@ -451,7 +455,7 @@ export default function AdminSettingsTab() {
                     className={`px-3 py-1 text-sm rounded-md transition-colors ${
                       country.active
                         ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                        : 'bg-green-600 text-white hover:bg-green-700'
+                        : 'bg-green-700 text-white hover:bg-green-800'
                     } disabled:opacity-50 disabled:cursor-not-allowed`}
                   >
                     {updatingCountryId === country.id

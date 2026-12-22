@@ -78,7 +78,7 @@ interface StatusButtonsProps {
 }
 
 const SHAPE = {
-  row: 'rounded-lg border text-[11px] leading-none',
+  row: 'rounded-lg border text-[11px] leading-none tracking-tight',
   button: 'min-h-11 px-4 gap-2 rounded-lg border text-sm font-semibold',
   small: 'min-h-9 px-2.5 gap-1.5 rounded-lg border text-xs font-semibold',
 };

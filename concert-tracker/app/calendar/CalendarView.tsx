@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { ArrowLeft, ArrowRight, MapPin } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOfWeek, endOfWeek, addMonths, subMonths, isToday, isBefore, startOfDay } from 'date-fns';
 import { concertDay, concertDayKey, isUpcoming } from '@/lib/concertDates';
 import { isSaved, STATUS_LABEL, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
@@ -123,12 +124,13 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
       {/* Left Sidebar - Filters */}
       <div className="w-64 flex-shrink-0">
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 h-full overflow-y-auto">
-          <h3 className="text-lg font-bold mb-4">Filters</h3>
+          <h2 className="text-lg font-bold mb-4">Filters</h2>
           
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium mb-2">Artist</label>
+              <label htmlFor="filter-artist" className="block text-sm font-medium mb-2">Artist</label>
               <select
+                id="filter-artist"
                 value={selectedArtist || ''}
                 onChange={(e) => setSelectedArtist(e.target.value ? parseInt(e.target.value) : null)}
                 className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
@@ -141,8 +143,9 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-2">Country</label>
+              <label htmlFor="filter-country" className="block text-sm font-medium mb-2">Country</label>
               <select
+                id="filter-country"
                 value={selectedCountry || ''}
                 onChange={(e) => setSelectedCountry(e.target.value || null)}
                 className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
@@ -155,8 +158,9 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-2">City</label>
+              <label htmlFor="filter-city" className="block text-sm font-medium mb-2">City</label>
               <select
+                id="filter-city"
                 value={selectedCity || ''}
                 onChange={(e) => setSelectedCity(e.target.value || null)}
                 className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700"
@@ -203,9 +207,10 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
           <div className="flex items-center justify-between mb-4 flex-shrink-0">
             <button
               onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
-              className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >
-              ← Previous
+              <ArrowLeft aria-hidden="true" className="h-4 w-4 flex-none" />
+              Previous
             </button>
             
             <h2 className="text-lg font-bold">
@@ -214,9 +219,10 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
             
             <button
               onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
-              className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >
-              Next →
+              Next
+              <ArrowRight aria-hidden="true" className="h-4 w-4 flex-none" />
             </button>
           </div>
 
@@ -247,14 +253,13 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                 className={`
                   h-full p-1.5 border rounded text-left transition-all text-xs
                   ${isCurrentDay ? 'border-blue-500 ring-1 ring-blue-300' : 'border-gray-200 dark:border-gray-700'}
-                  ${!isCurrentMonth ? 'opacity-40' : ''}
                   ${isPast ? 'bg-gray-50 dark:bg-gray-900' : ''}
                   ${dayConcerts.length > 0 && !isPast ? 'bg-green-50 dark:bg-green-900/20 hover:bg-green-100 dark:hover:bg-green-900/30' : 'hover:bg-gray-50 dark:hover:bg-gray-700'}
                   ${isSelected ? 'ring-2 ring-purple-500' : ''}
                   ${dayStatus === 'GOING' ? 'border-red-600 dark:border-red-400' : dayStatus === 'INTERESTED' ? 'border-amber-500' : ''}
                 `}
               >
-                <div className={`text-xs font-semibold mb-0.5 ${isCurrentDay ? 'text-blue-600 dark:text-blue-400' : ''}`}>
+                <div className={`text-xs mb-0.5 ${isCurrentDay ? 'font-semibold text-blue-600 dark:text-blue-400' : isCurrentMonth ? 'font-semibold' : 'text-gray-500 dark:text-gray-400'}`}>
                   {format(day, 'd')}
                 </div>
                 
@@ -292,9 +297,9 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-5 overflow-y-auto">
           {selectedDay && selectedDayConcerts.length > 0 ? (
             <>
-              <h3 className="text-lg font-bold mb-3 sticky -top-5 bg-white dark:bg-gray-800 pt-5 pb-2 z-10">
+              <h2 className="text-lg font-bold mb-3 sticky -top-5 bg-white dark:bg-gray-800 pt-5 pb-2 z-10">
                 Concerts on {format(selectedDay, 'MMMM d, yyyy')}
-              </h3>
+              </h2>
               <div className="space-y-2">
                 {selectedDayConcerts.map((concert) => (
                   <div
@@ -307,9 +312,10 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                         <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
                           {concert.artist.name}
                         </div>
-                        <h4 className="font-bold mb-1">{concert.eventName}</h4>
+                        <h3 className="font-bold mb-1">{concert.eventName}</h3>
                         <p className="text-sm text-gray-600 dark:text-gray-400">
-                          📍 {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
+                          <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
+                          {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
                         </p>
                       </Link>
                       <a
@@ -328,9 +334,9 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
           ) : (
             <>
               <div className="flex items-center justify-between sticky -top-5 bg-white dark:bg-gray-800 pt-5 pb-3 mb-3 z-10">
-                <h3 className="text-lg font-bold">
+                <h2 className="text-lg font-bold">
                   Upcoming Concerts ({upcomingConcerts.length})
-                </h3>
+                </h2>
                 {pastConcerts.length > 0 && (
                   <button
                     onClick={() => setShowPastEvents(!showPastEvents)}
@@ -354,17 +360,18 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                       >
                         <div className="text-center min-w-12">
                           <div className="text-xl font-bold">{format(startDate, 'd')}</div>
-                          <div className="text-xs text-gray-600 dark:text-gray-400">{format(startDate, 'MMM')}</div>
+                          <div className="text-xs text-gray-600 dark:text-gray-300">{format(startDate, 'MMM')}</div>
                         </div>
                         
                         <Link href={`/concerts/${concert.id}`} className="flex-1 hover:opacity-80">
                           <StatusBadge status={concert.status} className="mb-1" />
-                          <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
+                          <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
                             {concert.artist.name}
                           </div>
-                          <h4 className="font-bold">{concert.eventName}</h4>
-                          <p className="text-sm text-gray-600 dark:text-gray-400">
-                            📍 {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
+                          <h3 className="font-bold">{concert.eventName}</h3>
+                          <p className="text-sm text-gray-600 dark:text-gray-300">
+                            <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
+                          {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
                           </p>
                         </Link>
                         
@@ -385,9 +392,9 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
               {/* Past Concerts */}
               {showPastEvents && pastConcerts.length > 0 && (
                 <>
-                  <h3 className="text-lg font-bold mt-4 mb-3 text-gray-500 dark:text-gray-400">
+                  <h2 className="text-lg font-bold mt-4 mb-3 text-gray-500 dark:text-gray-400">
                     Past Concerts
-                  </h3>
+                  </h2>
                   <div className="space-y-2 opacity-75">
                     {pastConcerts.map((concert) => {
                       const startDate = concertDay(concert.dateStart);
@@ -399,17 +406,18 @@ export default function CalendarView({ initialConcerts, artists, countries, citi
                         >
                           <div className="text-center min-w-16">
                             <div className="text-2xl font-bold">{format(startDate, 'd')}</div>
-                            <div className="text-sm text-gray-600 dark:text-gray-400">{format(startDate, 'MMM')}</div>
+                            <div className="text-sm text-gray-600 dark:text-gray-300">{format(startDate, 'MMM')}</div>
                           </div>
                           
                           <Link href={`/concerts/${concert.id}`} className="flex-1 hover:opacity-80">
                             <StatusBadge status={concert.status} className="mb-1" />
-                            <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
+                            <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
                               {concert.artist.name}
                             </div>
-                            <h4 className="font-bold">{concert.eventName}</h4>
-                            <p className="text-sm text-gray-600 dark:text-gray-400">
-                              📍 {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
+                            <h3 className="font-bold">{concert.eventName}</h3>
+                            <p className="text-sm text-gray-600 dark:text-gray-300">
+                              <MapPin aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-gray-500 dark:text-gray-400" />
+                          {concert.venue}, {concert.cityMapping?.originalCity || 'Unknown'}, {concert.countryObj?.name}
                             </p>
                           </Link>
                           

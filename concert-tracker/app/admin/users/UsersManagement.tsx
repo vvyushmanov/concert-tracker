@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
+import { Globe, MicVocal, Music, Plus } from 'lucide-react';
 
 interface User {
   id: number;
@@ -183,7 +184,12 @@ export default function UsersManagement() {
           onClick={() => setShowCreateForm(!showCreateForm)}
           className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
         >
-          {showCreateForm ? 'Cancel' : '+ Create New User'}
+          {showCreateForm ? 'Cancel' : (
+            <span className="inline-flex items-center gap-2">
+              <Plus aria-hidden="true" className="h-4 w-4 flex-none" />
+              Create New User
+            </span>
+          )}
         </button>
       </div>
 
@@ -235,7 +241,7 @@ export default function UsersManagement() {
             <button
               type="submit"
               disabled={creating}
-              className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50"
+              className="px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 disabled:opacity-50"
             >
               {creating ? 'Creating...' : 'Create User'}
             </button>
@@ -256,7 +262,7 @@ export default function UsersManagement() {
       )}
 
       {/* Users Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden">
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-x-auto">
         <table className="w-full">
           <thead className="bg-gray-50 dark:bg-gray-700">
             <tr>
@@ -282,7 +288,7 @@ export default function UsersManagement() {
               <tr key={user.id}>
                 <td className="px-6 py-4 whitespace-nowrap">
                   <div className="font-medium">{user.username}</div>
-                  <div className="text-sm text-gray-500">ID: {user.id}</div>
+                  <div className="text-sm text-gray-500 dark:text-gray-400">ID: {user.id}</div>
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap">
                   <span
@@ -296,11 +302,20 @@ export default function UsersManagement() {
                   </span>
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm">
-                  <div>🎵 {user._count.artists} artists</div>
-                  <div>🎪 {user._count.concerts} concerts</div>
-                  <div>🌍 {user._count.activeCountries} countries</div>
+                  <div className="flex items-center gap-1.5">
+                    <MicVocal aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                    {user._count.artists} artists
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Music aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                    {user._count.concerts} concerts
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Globe aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                    {user._count.activeCountries} countries
+                  </div>
                 </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
                   {format(new Date(user.createdAt * 1000), 'MMM dd, yyyy')}
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm space-y-1">
@@ -315,7 +330,7 @@ export default function UsersManagement() {
                       />
                       <button
                         onClick={() => handleResetPassword(user.id)}
-                        className="px-2 py-1 bg-green-600 text-white rounded text-xs"
+                        className="px-2 py-1 bg-green-700 text-white rounded text-xs"
                       >
                         Save
                       </button>
@@ -361,7 +376,7 @@ export default function UsersManagement() {
       </div>
 
       {users.length === 0 && (
-        <div className="text-center py-8 text-gray-500">
+        <div className="text-center py-8 text-gray-500 dark:text-gray-400">
           No users found. Create your first user above.
         </div>
       )}

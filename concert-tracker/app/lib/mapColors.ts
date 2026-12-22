@@ -63,11 +63,6 @@ export function getUserColorMap(
 }
 
 /**
- * Get the emoji for shared concerts (when multiple users are interested)
- */
-export const SHARED_CONCERT_EMOJI = '🔥';
-
-/**
  * Check if a concert is shared between multiple users
  * @param userInteractions - Array of user interactions for a concert
  * @returns True if more than one user is interested

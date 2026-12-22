@@ -9,6 +9,12 @@ import { getUserColor } from '@/app/lib/mapColors';
 import { statusSvg } from '@/app/components/ConcertStatus';
 import { isSaved, peopleByStatus, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
 
+// Leaflet takes markers as HTML text, so their icons are drawn here (lucide's Music and Flame).
+const NOTE = 'M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19M15 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 19a3 3 0 1 0 6 0a3 3 0 1 0-6 0';
+const FLAME = 'M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4';
+const svgIcon = (d: string, color: string, size: number) =>
+  `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="${d}"/></svg>`;
+
 /** Text into the popup's HTML string. */
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -348,10 +354,9 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: 16px;
           position: relative;
         ">
-          ${isShared ? '🔥' : '🎸'}
+          ${svgIcon(isShared ? FLAME : NOTE, '#fff', 16)}
           ${ownBadge}
           ${friendBadge}
         </div>
@@ -367,6 +372,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       // Create marker with concert data attached
       const marker = L.marker([lat, lng], { 
         icon: customIcon,
+        title: concert.eventName, // the marker's name: it has no text of its own
         concertData: concert,
       } as any);
 
@@ -395,13 +401,13 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
             <strong>${escapeHtml(artistNames)}</strong>
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
-            📍 ${escapeHtml(`${concert.cityMapping?.originalCity || 'Unknown'}, ${concert.country.name}`)}
+            ${escapeHtml(`${concert.cityMapping?.originalCity || 'Unknown'}, ${concert.country.name}`)}
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 4px;">
-            📅 ${concertDay(concert.dateStart).toLocaleDateString()}
+            ${concertDay(concert.dateStart).toLocaleDateString()}
           </div>
           <div style="font-size: 12px; color: #666; margin-bottom: 8px;">
-            🎪 ${escapeHtml(concert.venue)}
+            ${escapeHtml(concert.venue)}
           </div>
           ${userList}
           <a 
@@ -417,7 +423,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
               font-size: 12px;
             "
           >
-            View Details →
+            View details
           </a>
         </div>
       `;

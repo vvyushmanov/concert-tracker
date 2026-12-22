@@ -6,6 +6,7 @@
 //   UX_PASSWORD   password (required; no default, so no credential lives in the repo)
 //                 (on a tools/test-db.sh database: test-admin)
 //   UX_OUT        output folder (default ux/out/<UTC timestamp>)
+//   UX_COLOR      light (default) or dark
 //
 // The scripts only read: they never click star / privacy / notes / settings.
 // The login session stays in memory: nothing reusable is written to UX_OUT.
@@ -57,6 +58,7 @@ export async function newContext(browser, state, vpName, extra = {}) {
     deviceScaleFactor: isMobile ? 2 : 1,
     isMobile,
     hasTouch: isMobile,
+    colorScheme: process.env.UX_COLOR === 'dark' ? 'dark' : 'light',
     ...extra,
   });
 }
