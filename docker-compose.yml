@@ -67,6 +67,8 @@ services:
       - LASTFM_API_KEY=${LASTFM_API_KEY:-}
       - FANART_API_KEY=${FANART_API_KEY:-}
       - WEBSHARE_PROXY_URL=${WEBSHARE_PROXY_URL:-}
+      # First admin's password; empty: the seed generates one and logs it once
+      - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD:-}
       # NextAuth: production refuses to start without a secret, and rejects any
       # Host it doesn't trust (we're reached via LAN/Tailscale, not one fixed URL)
       - AUTH_SECRET=${AUTH_SECRET}
