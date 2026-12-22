@@ -1,9 +1,10 @@
 """
-When two listings are one show, and which of them to believe (#33, #89).
+When two listings are one show, and which of them to believe (#33, #89, #135).
 
 The source posts a show again under a new number: once the venue is known, when the show
 moves, or because somebody else adds it too. The old listing usually stays up beside the
-new one, so its disappearance can't be waited for. The writer asks this about a listing it
+new one, so its disappearance can't be waited for. And a band posts its own evening at a
+festival, or two bands of one bill post it each. The writer asks this about a listing it
 sees for the first time, merge_duplicates.py and data_sanity_report.py about stored concerts.
 """
 import json
@@ -38,6 +39,14 @@ def number_of(source_id: Optional[str]) -> Optional[int]:
     return int(source_id.split(':')[1]) if source_id else None
 
 
+def lineup_of(performers: Optional[str]) -> tuple[str, ...]:
+    """The folded names in a stored JSON list, headliner first."""
+    try:
+        return tuple(fold(str(p)) for p in json.loads(performers or '[]'))
+    except ValueError:
+        return ()
+
+
 @dataclass(frozen=True)
 class Show:
     """What a listing, or a stored concert, says about its show."""
@@ -54,13 +63,9 @@ class Show:
     def of(cls, start: int, end: int, city_id: int, venue: Optional[str], performers: Optional[str],
            source_id: Optional[str], listings: Iterable[str] = (), listed_at: Optional[int] = None) -> 'Show':
         """From stored values: performers is the JSON text, source ids are 'cm:<number>'."""
-        try:
-            lineup = tuple(fold(str(p)) for p in json.loads(performers or '[]'))
-        except ValueError:
-            lineup = ()
         number = number_of(source_id)
         numbers = frozenset(n for n in (number, *map(number_of, listings)) if n is not None)
-        return cls(start, end, city_id, venue or '', lineup, number, numbers, listed_at)
+        return cls(start, end, city_id, venue or '', lineup_of(performers), number, numbers, listed_at)
 
 
 def same_place(a: Show, b: Show) -> bool:
@@ -79,10 +84,36 @@ def same_place(a: Show, b: Show) -> bool:
     return longer_listed >= GONE_SECONDS and max(old.numbers) < min(new.numbers)
 
 
+def part_of(part: Show, whole: Show) -> bool:
+    """Two headliners, the same days, one city: does everybody of `part` play at `whole`? (#135)
+
+    `whole` names the bill, so it must be right about the venue too: one that is unknown, or
+    was announced before, next to a venue only `part` knows, stays another show. As one
+    concert they would lose either the place or the rest of the bill.
+    """
+    if not part.lineup or not set(part.lineup) <= set(whole.lineup):
+        return False
+    if fold(part.venue) == fold(whole.venue) or (no_venue(part.venue) and no_venue(whole.venue)):
+        return True
+    if len(set(part.lineup)) == 1 and whole.start != whole.end:
+        return False  # a weekend has room for two shows of one band, or for two festivals with it
+    if no_venue(part.venue) or no_venue(whole.venue):
+        return no_venue(part.venue)
+    if part.number is None or whole.number is None:
+        return False
+    if part.listed_at and whole.listed_at and whole.listed_at - part.listed_at <= -GONE_SECONDS:
+        return False  # as in same_place(): the later one was taken down again
+    # Of `whole` only the listing with the bill counts (another one may name only the other
+    # bands), of `part` all the others: the bill's may have been one of its own before
+    return whole.number - max(part.numbers - {whole.number}) >= POSTED_LATER
+
+
 def same_show(a: Show, b: Show) -> bool:
-    """Same days, same city, same headliner, and venues that don't say otherwise."""
-    return (bool(a.lineup and b.lineup) and a.lineup[0] == b.lineup[0]
-            and (a.start, a.end, a.city_id) == (b.start, b.end, b.city_id) and same_place(a, b))
+    """Same days, same city, and the same headliner at venues that don't say otherwise; or,
+    under two headliners, one of them is a part of the other."""
+    if not (a.lineup and b.lineup) or (a.start, a.end, a.city_id) != (b.start, b.end, b.city_id):
+        return False
+    return same_place(a, b) if a.lineup[0] == b.lineup[0] else part_of(a, b) or part_of(b, a)
 
 
 def find_show(listing: Show, stored: list[Show]) -> Optional[int]:
@@ -105,13 +136,15 @@ def knows_better(new: Show, stored: Show) -> bool:
     """Of two listings of one show: should the concert say what `new` says?
 
     The one that knows the venue does. At one venue, the one that names everybody the other
-    names, and more; what says the same changes nothing. Else the later one.
+    names, and more; what says the same changes nothing. Else the later one, also when they
+    name the same people under another headliner.
     """
     if no_venue(new.venue) != no_venue(stored.venue):
         return no_venue(stored.venue)
     if no_venue(new.venue) or fold(new.venue) == fold(stored.venue):
-        if set(new.lineup) <= set(stored.lineup):
-            return False
         if set(new.lineup) > set(stored.lineup):
             return True
+        if set(new.lineup) < set(stored.lineup) or (set(new.lineup) == set(stored.lineup)
+                                                    and new.lineup[0] == stored.lineup[0]):
+            return False
     return new.number is not None and stored.number is not None and new.number > stored.number

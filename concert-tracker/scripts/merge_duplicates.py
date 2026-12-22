@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-Merge stored concerts that are one show under several listing numbers (#89).
+Merge stored concerts that are one show under several listing numbers (#89, #135).
 
     python merge_duplicates.py           # what it would merge; changes nothing
     python merge_duplicates.py --apply   # merge them, all or nothing
 
 Which concerts are one show, and whose data stays, is decided as the writer decides it for
 a new listing (database/same_show.py): the writer attaches those, so this is for the ones
-stored before, or when data_sanity_report.py lists likely duplicates in one city.
+stored before, for two stored concerts a later listing shows to be one (a festival that now
+names the band whose own evening is stored too), or when data_sanity_report.py lists likely
+duplicates in one city.
 
 The oldest concert is kept with its id. It gets the listings of the others, so the next
 crawl brings none of them back, and every user's mark, notes and privacy: the stronger
@@ -29,7 +31,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from database.models import (ArtistConcert, CityMapping, Concert, ConcertAlias, ConcertSource, UserConcert,
                              get_session)
-from database.same_show import Show, find_show, fold, knows_better
+from database.same_show import Show, find_show, fold, knows_better, lineup_of
 from database.transaction import run_in_transaction
 from database.writer import can_be_merged, source_id_from_url
 from utils import get_logger, setup_logging
@@ -53,11 +55,20 @@ class Merge:
             return f'{c.id} "{c.eventName}" at {c.venue or "?"} ({source_id_from_url(c.eventUrl)})'
         day = time.strftime('%Y-%m-%d', time.gmtime(self.keep.dateStart))
         return (f'{day} {self.keep.city_mapping.originalCity}: {one(self.keep)} + {" + ".join(map(one, self.others))}'
-                f' → {self.keep.id} at {self.content.venue or "?"}')
+                f' → {self.keep.id} "{self.content.eventName}" at {self.content.venue or "?"}')
+
+
+def joined(a: Merge, b: Merge) -> Merge:
+    """Two of them are one show."""
+    old, new = sorted((a, b), key=lambda m: m.keep.id)
+    best = new if knows_better(new.show, old.show) else old
+    return Merge(old.keep, sorted([*old.others, new.keep, *new.others], key=lambda c: c.id), best.content,
+                 replace(best.show, numbers=old.show.numbers | new.show.numbers,
+                         listed_at=max(old.show.listed_at or 0, new.show.listed_at or 0)))
 
 
 def find_merges(session) -> list[Merge]:
-    """Every group of concerts that are one show, in the order the writer would have met them."""
+    """Every group of concerts that are one show."""
     listings, listed_at = defaultdict(list), {}
     for concert_id, source_id, at in session.query(ConcertSource.concertId, ConcertSource.sourceId, ConcertSource.listedAt):
         listings[concert_id].append(source_id)
@@ -73,16 +84,11 @@ def find_merges(session) -> list[Merge]:
     for concerts in by_day.values():
         shows: list[Merge] = []
         for c, show in concerts:
-            found = find_show(show, [m.show for m in shows])
-            if found is None:
-                shows.append(Merge(c, [], c, show))
-                continue
-            known = shows[found]
-            known.others.append(c)
-            numbers, last = known.show.numbers | show.numbers, max(known.show.listed_at or 0, show.listed_at or 0)
-            if knows_better(show, known.show):
-                known.content, known.show = c, show
-            known.show = replace(known.show, numbers=numbers, listed_at=last)
+            m = Merge(c, [], c, show)
+            # Again after each match: two bands' own evenings are one show once the festival with both is there
+            while (found := find_show(m.show, [s.show for s in shows])) is not None:
+                m = joined(shows.pop(found), m)
+            shows.append(m)
         merges += [m for m in shows if m.others]
     return sorted(merges, key=lambda m: (m.keep.dateStart, m.keep.id))
 
@@ -165,7 +171,7 @@ def merge(session, m: Merge) -> str:
         new['imageUrl'] = m.content.imageUrl
     if not m.content.postalCode and fold(m.content.venue) == fold(keep.venue):
         del new['postalCode']
-    if m.content.organizer:
+    if m.content.organizer or m.show.lineup[0] != lineup_of(keep.performers)[0]:
         new |= {'organizer': m.content.organizer, 'organizerUrl': m.content.organizerUrl}
     if any(c.delistedAt is None for c in (keep, *others)):
         new['delistedAt'] = None

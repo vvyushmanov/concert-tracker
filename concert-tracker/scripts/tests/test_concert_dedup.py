@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
 Concert dedup by source listing number (#33): renames, reposts, stale primaries; one
-show posted again with its venue, or at another one (#89).
+show posted again with its venue, or at another one (#89), or under another headliner (#135).
 
 Needs a test database (tools/test-db.sh). Calls ConcertDatabaseWriter.upsert_concert
 directly with listing URLs of the form .../concert_-_<slug>-<number>.html.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_concert_dedup.py
 """
+import itertools
 import json
 import sys
 import time
@@ -209,8 +210,10 @@ def run(t):
         t.s.expire_all()
         cid = t.concerts()[0].id
         linked = {a.artist.name for a in t.s.query(ArtistConcert).filter_by(concertId=cid).all()}
-        check(len(t.concerts()) == 1, 'one concert')
         check(linked == {xa}, f'links stay {{X}} (got {sorted(linked)})')
+        cs = t.concerts()
+        check([json.loads(c.performers) for c in cs] == [[xa], [xb]] and len(t.sources()) == 2,
+              'nobody of the concert plays there now: it is a concert of its own (#135)')
         t.cleanup()
 
         t.cleanup()
@@ -373,6 +376,133 @@ def run(t):
         is_one(url('b', 'B'), hall, 2, 'one concert at the venue')
         links = {a.artist.name: a.isPrimary for a in t.s.query(ArtistConcert).filter_by(concertId=t.concerts()[0].id)}
         check(links == {head: True, sup: False}, f'both artists still linked: {links}')
+        t.cleanup()
+
+        band, fest, third = P + 'Band', P + 'Fest head', P + 'Third'
+
+        def state():
+            """Everything a crawl could change: per concert what it says, its artists and its listings."""
+            return [(c.id, c.eventName, c.eventUrl, c.venue, c.performers, c.organizer,
+                     sorted((a.artist.name, a.isPrimary) for a in c.artists), sorted(s.sourceId for s in c.sources))
+                    for c in t.concerts()]
+
+        def settles(listings, expected, what):
+            """In every order: the expected concerts after one crawl, and each later one changes nothing.
+
+            expected: per concert the listing it says everything of, and how many listings it has.
+            """
+            for order in itertools.permutations(listings):
+                crawls(*order, times=1)
+                first = state()
+                got = sorted((c.eventUrl, c.eventName, c.venue, json.loads(c.performers), c.organizer,
+                              sorted(a.artist.name for a in c.artists), [a.artist.name for a in c.artists if a.isPrimary],
+                              len(c.sources)) for c in t.concerts())
+                want = sorted((d['event_url'], d['event_name'], d['venue'], d['performers'], d.get('organizer'),
+                               sorted(d['performers']), d['performers'][:1], n) for d, n in expected)
+                keys = ' '.join(k for d in order for k, n in N.items() if n in d['event_url'])
+                check(got == want, f'{what}, {keys}' + ('' if got == want else f': {got}'))
+                seen = []
+                for again in (order, order[::-1], order):
+                    crawls(*again, times=1)
+                    seen.append(state() == first)
+                check(all(seen), f'    and stays so, crawl after crawl {"" if all(seen) else seen}')
+                t.cleanup()
+
+        def listing(key, name, performers, venue=hall, **kw):
+            return t.data(url(name, key), event_name=P + name, performers=performers, venue=venue, **kw)
+
+        weekend = {'date_start': '2027-05-20', 'date_end': '2027-05-22'}
+        print("22. one show under different headliners: the fuller bill keeps the name and the headliner")
+        festival = [fest, third, band]
+        own = listing('A', 'own', [band], organizer='The band')
+        for what, few, all_ in (
+                ("a band's own evening at a festival", own, listing('B', 'fest', festival)),
+                ('the festival was posted first', listing('B', 'own', [band]), listing('A', 'fest', festival)),
+                ('the same over a weekend', listing('A', 'own', [band], **weekend), listing('B', 'fest', festival, **weekend)),
+                ('eleven of twenty-two', listing('A', 'few', [band, third]), listing('B', 'all', [fest, band, third, sup])),
+                ('the same two in another order: the later one', listing('A', 'ab', [band, fest]), listing('B', 'ba', [fest, band])),
+                ("the band doesn't know the venue yet", listing('A', 'own', [band], 'TBD'), listing('B', 'fest', festival)),
+                ('nobody knows the venue', listing('A', 'own', [band], 'TBD'), listing('B', 'fest', festival, 'TBC')),
+                ('the bill was posted weeks later, elsewhere', listing('A', 'own', [band], club), listing('X', 'fest', festival))):
+            settles([few, all_], [(all_, 2)], what)
+
+        print("23. two shows with a band in common")
+        spirit = listing('A', 'spirit', [head, band, sup], **weekend)
+        for what, a, b in (
+                ('two festivals', spirit, listing('X', 'rewind', [fest, third, band], club, **weekend)),
+                ('one of them has announced only that band', listing('A', 'spirit', [band], **weekend),
+                 listing('X', 'rewind', festival, club, **weekend)),
+                ('... and has no venue yet', listing('A', 'spirit', [band], 'TBD', **weekend), listing('X', 'rewind', festival, **weekend)),
+                ('at one venue', listing('A', 'early', [head, band]), listing('B', 'late', [fest, band])),
+                ("the band's own show elsewhere, posted together", listing('A', 'own', [band], club), listing('B', 'fest', festival)),
+                ("the band's own show elsewhere, posted after the festival", listing('A', 'fest', festival), listing('X', 'own', [band], club)),
+                ("the festival doesn't know its venue, the band does", listing('A', 'own', [band]), listing('B', 'fest', festival, 'TBD')),
+                ('another day', listing('A', 'own', [band]), listing('B', 'fest', festival, **weekend))):
+            settles([a, b], [(a, 1), (b, 1)], what)
+
+        print("24. three listings, in every order")
+        eleven, unsure = listing('A', 'eleven', [band, third]), listing('B', 'unsure', [band, third], 'TBD')
+        everybody = listing('C', 'everybody', [fest, band, third, sup])
+        settles([eleven, unsure, everybody], [(everybody, 3)], 'a short bill, the same without a venue, the full one')
+
+        def seen_last_week(key):
+            t.s.query(ConcertSource).filter_by(sourceId=f'cm:{N[key]}').update({'lastSeenAt': old})
+            t.s.commit()
+
+        own, full = listing('A', 'own', [band], organizer='The band'), listing('B', 'fest', festival)
+
+        print("25. the festival's listing is gone, and comes back")
+        for own_venue in (hall, club):
+            own_, full_ = {**own, 'venue': own_venue}, {**full, 'event_url': url('fest', 'X')}
+            crawls(own_, full_)
+            kept = t.concerts()[0].id
+            crawls(own_)
+            is_one(full_['event_url'], hall, 2, 'nothing changes for a week')
+            seen_last_week('X')
+            crawls(own_)
+            is_one(own_['event_url'], own_venue, 2, "then it is the band's own evening")
+            crawls(own_, full_)
+            is_one(full_['event_url'], hall, 2, 'and the festival again once it is back')
+            check(t.concerts()[0].id == kept, 'the same concert all along')
+            t.cleanup()
+
+        print("26. the festival takes its venue back")
+        crawls(own, full)
+        crawls(own, {**full, 'venue': 'TBD'})
+        is_one(full['event_url'], 'TBD', 2, "the band's listing names one: still the festival, with everybody")
+        t.cleanup()
+
+        print("27. the festival had announced only that band")
+        crawls(own, {**full, 'performers': [band]})
+        is_one(own['event_url'], hall, 2, "the band's own listing says the same: it stays")
+        crawls(own, full, times=1)
+        is_one(full['event_url'], hall, 2, 'then the bill grows: the concert is the festival')
+        steady = state()
+        crawls(own, full)
+        check(state() == steady, 'and stays so')
+        t.cleanup()
+
+        print("28. the band leaves the festival's bill, its own listing stays")
+        crawls(own, full)
+        kept = t.concerts()[0].id
+        without = {**full, 'performers': [fest, third]}
+        crawls(own, without, times=1)
+        crawls(own, without)
+        steady = state()
+        check([(c.id == kept, c.eventUrl, {a.artist.name for a in c.artists}, len(c.sources)) for c in t.concerts()]
+              == [(True, full['event_url'], {fest, third}, 1), (False, own['event_url'], {band}, 1)],
+              f"two concerts: the band's followers still find it: {steady}")
+        crawls(own, without)
+        check(state() == steady, 'and stays so')
+        t.writer.observed_at = int(time.time()) - 3600
+        crawls({**own, 'performers': [third]}, times=1)
+        t.writer.observed_at = None
+        check(state() == steady, 'a replay of an older page moves nothing')
+        t.cleanup()
+        t.writer.write_concerts([own, full, {**full, 'performers': [fest, third]}])
+        filtered = {**own, 'performers': [], 'matched_artists': [band]}
+        t.writer.write_concerts([filtered])
+        check(len(t.concerts()) == 1, 'a record that names no bill is moved nowhere')
     finally:
         t.cleanup()
 

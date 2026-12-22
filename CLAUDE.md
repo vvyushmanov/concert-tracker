@@ -212,8 +212,12 @@ ConcertSource (one listing on the source site)
     listing keeps its number, a reposted show adds a second listing (#33).
     What is one show (#89, database/same_show.py): same days, city and headliner, and
     the same venue, an unknown one (TBD), or another one posted weeks later: it moved.
-    Two venues posted together are two shows. The concert says what the listing in its
-    eventUrl says: the one that knows the venue, else the later one
+    Two venues posted together are two shows. Under two headliners (#135) it is one show
+    when everybody of one lineup plays in the other and that one is right about the venue
+    too: a band's own evening at a festival, one bill in two orders. Lineups that only
+    overlap are two. The concert says what the listing in its eventUrl says: the one that
+    knows the venue, else the fuller lineup, else the later one. A second listing whose
+    headliner is no longer on the concert's bill is looked up again, as if new
 
 Concert.delistedAt (#92): vanished from the source, probably cancelled or moved
 ├── IngestBatch.listings + firstDay (what a page held) say how far each crawl of a
@@ -699,7 +703,8 @@ python data_sanity_report.py --examples 20  # findings to list per check
 
 # === merge_duplicates.py ===
 # The likely duplicates in one city, merged: listings, marks and notes move to the oldest concert.
-# The ingest merges new listings by the same rule, so this is for what is stored already.
+# The ingest attaches new listings by the same rule, but never merges two stored concerts:
+# this does, also when only a later listing shows that they are one.
 python merge_duplicates.py                  # what it would merge; changes nothing
 python merge_duplicates.py --apply          # merge, all or nothing. Back the database up first
 
