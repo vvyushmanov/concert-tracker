@@ -18,7 +18,7 @@ export default function TopBar({ pathname, user, isAdmin, unread, requests, onUn
   const adminHere = ADMIN_NAV.some(({ href }) => isActive(href, pathname));
 
   return (
-    <header className="fixed inset-x-0 top-0 z-40 h-12 bg-shell text-shell-ink">
+    <header className="shell fixed inset-x-0 top-0 z-40 h-12 bg-shell text-shell-ink">
       <div className="mx-auto flex h-full max-w-[1240px] items-center gap-2 px-4 sm:px-8">
         <Link href="/" className="mr-3 xl:mr-5 flex flex-none items-center gap-2 font-head text-[21px] font-bold leading-none">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-shell-brand" />

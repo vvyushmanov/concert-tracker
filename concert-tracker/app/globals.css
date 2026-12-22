@@ -39,6 +39,11 @@
 }
 
 @layer base {
+  /* What gets the focus or is jumped to never ends up under a bar. */
+  html {
+    scroll-padding-block: var(--bar-top) var(--bar-bottom);
+  }
+
   body {
     @apply font-sans;
     color: var(--foreground);
@@ -48,19 +53,17 @@
   h1 {
     @apply font-head;
   }
+
+  /* The text's own colour: visible on the dark bars and on the panels they open. */
+  .shell :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
 }
 
 @layer utilities {
-  .text-balance {
-    text-wrap: balance;
-  }
-  
   .animate-slide-up {
     animation: slideUp 0.3s ease-out;
-  }
-  
-  .animate-fade-in {
-    animation: fadeIn 0.2s ease-out;
   }
 }
 
@@ -71,15 +74,6 @@
   }
   to {
     transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
     opacity: 1;
   }
 }

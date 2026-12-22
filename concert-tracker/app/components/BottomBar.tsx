@@ -29,7 +29,7 @@ export default function BottomBar({ pathname, user, isAdmin, requests, onLogout 
 
   return (
     <>
-      <nav aria-label="Main" className="lg:hidden fixed inset-x-0 bottom-0 z-40 bg-shell pb-[env(safe-area-inset-bottom)]">
+      <nav aria-label="Main" className="shell lg:hidden fixed inset-x-0 bottom-0 z-40 bg-shell pb-[env(safe-area-inset-bottom)]">
         <ul className="mx-auto flex h-14 max-w-xl">
           {tabs.map(({ href, label, icon: Icon }) => {
             const active = isActive(href, pathname);
@@ -65,7 +65,7 @@ export default function BottomBar({ pathname, user, isAdmin, requests, onLogout 
         aria-label="Menu"
         // A click on the backdrop lands on the dialog itself: its content fills it.
         onClick={(e) => e.target === e.currentTarget && close()}
-        className="fixed inset-x-0 bottom-0 top-auto m-0 mx-auto w-full max-w-xl max-h-[85dvh] overflow-y-auto rounded-t-2xl bg-white dark:bg-gray-900 p-0 text-gray-900 dark:text-gray-100 backdrop:bg-black/50"
+        className="shell fixed inset-x-0 bottom-0 top-auto m-0 mx-auto w-full max-w-xl max-h-[85dvh] overflow-y-auto rounded-t-2xl bg-white dark:bg-gray-900 p-0 text-gray-900 dark:text-gray-100 backdrop:bg-black/50"
       >
         <div className="px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <div className="flex items-center gap-3 pb-2">
