@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Check, Plus } from 'lucide-react';
 
 export default function FollowButton({
   artistId,
@@ -45,7 +46,16 @@ export default function FollowButton({
           : 'bg-blue-600 text-white hover:bg-blue-700'
       }`}
     >
-      {busy ? '…' : following ? '✓ Following' : '+ Follow'}
+      {busy ? '…' : (
+        <span className="inline-flex items-center gap-1.5">
+          {following ? (
+            <Check aria-hidden="true" className="h-4 w-4 flex-none" />
+          ) : (
+            <Plus aria-hidden="true" className="h-4 w-4 flex-none" />
+          )}
+          {following ? 'Following' : 'Follow'}
+        </span>
+      )}
     </button>
   );
 }

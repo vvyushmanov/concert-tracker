@@ -14,7 +14,7 @@ export default async function Home() {
   // Require authentication
   if (!session) {
     return (
-      <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900">
+      <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
         <div className="max-w-7xl mx-auto">
           <div className="text-center py-16">
             <h1 className="text-3xl font-bold mb-4">Please Log In</h1>
@@ -47,7 +47,7 @@ export default async function Home() {
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+    <div className="min-h-page bg-gray-50 dark:bg-gray-900">
       <div className="max-w-[1240px] mx-auto px-4 sm:px-8 pb-8">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pt-4 sm:pt-6 pb-2.5 sm:pb-3.5">
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Concerts</h1>

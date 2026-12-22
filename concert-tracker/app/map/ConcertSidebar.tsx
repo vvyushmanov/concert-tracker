@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { Flame, Music } from 'lucide-react';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
-import { getUserColor, isConcertShared, SHARED_CONCERT_EMOJI } from '@/app/lib/mapColors';
+import { getUserColor, isConcertShared } from '@/app/lib/mapColors';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { saveConcertStatus } from '@/lib/saveStatus';
@@ -213,7 +214,7 @@ export default function ConcertSidebar({
       <div className="flex-1 overflow-y-auto">
         {filteredConcerts.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center p-6">
-            <div className="text-4xl mb-3">🎸</div>
+            <Music aria-hidden="true" className="mb-3 h-10 w-10 text-gray-500 dark:text-gray-400" />
             <p className="text-gray-600 dark:text-gray-400">
               {searchQuery ? 'No concerts match your search' : 'No concerts to display'}
             </p>
@@ -242,9 +243,9 @@ export default function ConcertSidebar({
                       {formatDate(concert.dateStart)}
                     </div>
                     {isShared && (
-                      <div className="text-sm" title="Shared concert">
-                        {SHARED_CONCERT_EMOJI}
-                      </div>
+                      <span title="Shared concert">
+                        <Flame role="img" aria-label="Shared concert" className="h-4 w-4 text-orange-700 dark:text-orange-400" />
+                      </span>
                     )}
                   </div>
 

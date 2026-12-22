@@ -221,7 +221,7 @@ export default function TimelineSlider({
               year: 'numeric' 
             })}
           </span>
-          {' → '}
+          {' – '}
           <span className="font-medium">
             {concertDay(endDate).toLocaleDateString('en-US', { 
               month: 'short', 
@@ -248,7 +248,7 @@ export default function TimelineSlider({
         >
           {isDragging === 'start' && concertDay(displayStartDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
           {isDragging === 'end' && concertDay(displayEndDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-          {isDragging === 'range' && `${concertDay(displayStartDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} → ${concertDay(displayEndDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}
+          {isDragging === 'range' && `${concertDay(displayStartDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${concertDay(displayEndDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}
         </div>,
         document.body
       )}
