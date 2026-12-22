@@ -134,6 +134,21 @@ test('favorite artists: chosen from the filters, then a filter on all three page
   await shows(page, 'Map', 39);
 });
 
+test('a festival with many favorites names three of them on the calendar and the map', async ({ page, isMobile, user }) => {
+  const names = ['Glass Cathedral', 'Northlane Ghosts', 'Saint Voltage', 'Hollow Kin'];
+  const { count } = await prisma.userArtist.updateMany({ where: { userId: user.id, artist: { name: { in: names } } }, data: { favorite: true } });
+  expect(count).toBe(4);
+  const plays = await prisma.userArtist.findMany({ where: { userId: user.id, favorite: true }, orderBy: { playcount: 'desc' }, select: { artist: { select: { name: true } } } });
+  const three = `${plays.slice(0, 3).map((p) => p.artist.name).join(' · ')} +1`;
+
+  await page.goto('/calendar?q=rust+valley');
+  await shows(page, 'Calendar', 1);
+  await expect(page.getByRole('link').filter({ hasText: 'Rust Valley Open Air' }).filter({ hasText: three })).toBeVisible();
+  await go(page, 'Map');
+  if (isMobile) await page.getByRole('button', { name: /^List/ }).click();
+  await expect(page.getByText(three, { exact: true }).filter({ visible: true })).toBeVisible();
+});
+
 test('the search is the same on all three pages', async ({ page, isMobile }) => {
   await page.goto('/calendar');
   // Typed letter by letter, as people do.

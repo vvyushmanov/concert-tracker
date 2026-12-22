@@ -74,8 +74,8 @@ export function rowArtists(c: RowConcert, query = ''): string[] {
 
 /** Who a short line names: the user's favorites on the bill (#15), as many as a row has room for; otherwise the headliner. */
 export function leadName(c: Pick<RowConcert, 'artists'>): string {
-  const favorites = (c.artists ?? []).filter((a) => a.artist.favorite).map((a) => a.artist.name);
-  return favorites.length > 0 ? artistsLabel(favorites) : primaryArtist(c)?.name ?? 'Unknown Artist';
+  const favorites = (c.artists ?? []).map((a) => a.artist).filter((a) => a.favorite).sort((a, b) => (b.playcount ?? 0) - (a.playcount ?? 0));
+  return favorites.length > 0 ? artistsLabel(favorites.map((a) => a.name)) : primaryArtist(c)?.name ?? 'Unknown Artist';
 }
 
 /** "A · B · C +2". */
