@@ -22,6 +22,12 @@ const nextConfig = {
         pathname: '/fanart/**',
       },
       {
+        // Cover Art Archive files (Artist.imageSource 'coverart')
+        protocol: 'https',
+        hostname: 'archive.org',
+        pathname: '/download/mbid-*/**',
+      },
+      {
         protocol: 'https',
         hostname: 'lastfm.freetls.fastly.net',
         pathname: '/i/u/**',

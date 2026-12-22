@@ -1,96 +1,43 @@
-# Artist Image Fetching
+# Artist images
 
-## Overview
+`scripts/fetch_metadata.py` (after every crawl, after a new follow, or from the admin
+panel) looks for an image for each artist with an MBID and none stored. The code is
+`scripts/services/artist_images.py`.
 
-Artist images are fetched in two stages to keep the concert parser fast:
+## Sources, best first
 
-1. **Concert Parsing**: Stores MusicBrainz IDs (mbid) from Last.fm
-2. **Background Fetching**: Separate script fetches high-quality images from fanart.tv
+| `Artist.imageSource` | Source | What it gives | Key |
+|---|---|---|---|
+| `fanart` | [fanart.tv](https://fanart.tv) | a photo, else a background, logo or album cover | `FANART_API_KEY` ([free](https://fanart.tv/get-an-api-key/)) |
+| `coverart` | [Cover Art Archive](https://coverartarchive.org), releases from MusicBrainz | the front cover of the artist's newest studio album (else an EP, a single…) | none |
 
-## Setup
+Every source is asked by MBID, never by name: a namesake's picture can't be attached.
 
-1. Get a free fanart.tv API key: https://fanart.tv/get-an-api-key/
-2. Add it to your `.env` file:
-   ```
-   FANART_API_KEY=your_key_here
-   ```
+A `coverart` image is a fallback. fanart.tv is asked again once `Artist.imageCheckedAt` is
+30 days old, and its image replaces the cover. `imageCheckedAt` is set only when every
+better source answered "nothing"; a source that failed or was paused leaves it empty, so
+the next run asks again (`services/provider_result.py`). Each provider has its own rate
+limit and cooldown (`ProviderCooldown`: `fanart`, `musicbrainz`, `coverartarchive`).
 
-## Usage
+`--force` asks again for every artist, but never replaces an image with one from a worse
+source.
 
-### Fetch images for all artists without images:
-```bash
-python fetch_artist_images.py --db-path data/concerts.db
-```
+## Display
 
-### Test with limited artists:
-```bash
-python fetch_artist_images.py --db-path data/concerts.db --limit 10
-```
+The database stores the address, never the picture. The site shows it through Next's
+image optimizer, which keeps resized copies in a bounded disk cache for 30 days. A new
+source's host must be added to `images.remotePatterns` in `next.config.js`.
 
-### Re-fetch all images (force mode):
-```bash
-python fetch_artist_images.py --db-path data/concerts.db --force
-```
+Covers are linked at `archive.org/download/…`, not at `coverartarchive.org`: that address
+only redirects there, and was slower than the optimizer's 7 s limit when measured.
 
-### Adjust rate limiting:
-```bash
-python fetch_artist_images.py --db-path data/concerts.db --delay 1.0
-```
+## Sources considered (#69)
 
-## How It Works
+Measured in December 2026 on 200 random artists without an image, 145 of them with an MBID:
 
-1. **Last.fm provides MusicBrainz IDs**: When fetching top artists, Last.fm returns `mbid` for each artist
-2. **Parser stores mbids**: The concert parser stores these IDs in the database
-3. **Background script fetches images**: Run `fetch_artist_images.py` to fetch high-quality artist thumbnails from fanart.tv
-4. **Images are cached**: Once fetched, images are stored in the database and won't be re-fetched unless you use `--force`
-
-## Database Schema
-
-```sql
-Artist {
-  id: INTEGER PRIMARY KEY
-  name: TEXT UNIQUE
-  playcount: INTEGER
-  recent: BOOLEAN
-  mbid: TEXT          -- MusicBrainz ID from Last.fm
-  imageUrl: TEXT      -- Image URL from fanart.tv
-}
-```
-
-## Workflow
-
-```
-┌─────────────────┐
-│ Run Parser      │
-│ (stores mbids)  │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Run Image       │
-│ Fetcher Script  │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Images appear   │
-│ in web app      │
-└─────────────────┘
-```
-
-## Tips
-
-- Run the image fetcher **after** parsing concerts
-- Use `--limit` for testing
-- The script saves progress after each artist, so you can interrupt and resume
-- Images are fetched from fanart.tv's `artistthumb` endpoint
-- Not all artists have images on fanart.tv (especially smaller/newer bands)
-
-## Automation
-
-You can run the image fetcher as a cron job:
-
-```bash
-# Fetch images daily at 3 AM
-0 3 * * * cd /path/to/lastfm-parser && venv/bin/python fetch_artist_images.py --db-path data/concerts.db
-```
+| Source | Found | Verdict |
+|---|---|---|
+| Cover Art Archive, by MBID | 106 of 145 | used. No key and no published limit; covers stay their owners' copyright, "use at your own risk" |
+| TheAudioDB, by MBID | 17 of 145 | 1 more than the covers alone; its terms offer the free key for development projects |
+| Wikidata P18 / Commons, by MBID | 6 of 145 | 1 more; most files need the author and licence shown next to the picture |
+| Deezer, a single artist of exactly that name | 136 of 200 | its terms reserve the API for approved developers and forbid local copies; a name is not an identity |
