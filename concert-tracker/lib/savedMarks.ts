@@ -24,7 +24,18 @@ const firstShown = new WeakMap<object, number>();
 const listeners = new Set<(state: ConcertUserState) => void>();
 let version = 0;
 
-export function rememberSaved(state: ConcertUserState, now = performance.now()): void {
+/**
+ * `changed`: the fields this save was about. When another save ended while it
+ * was running, the rest of its answer may be older than what is known here.
+ */
+export function rememberSaved(answer: ConcertUserState, changed: ('status' | 'notes' | 'isPrivate')[], now = performance.now()): void {
+  const known = saved.get(answer.id);
+  const state = { ...answer };
+  if (known && known.savedAt > answer.readAt) {
+    if (!changed.includes('status')) state.status = known.status;
+    if (!changed.includes('notes')) state.notes = known.notes;
+    if (!changed.includes('isPrivate')) state.isPrivate = known.isPrivate;
+  }
   saved.set(state.id, { ...state, savedAt: now });
   version++;
   listeners.forEach((listener) => listener(state));

@@ -19,7 +19,7 @@ const list = (): { id: number; status: ConcertStatus; notes: string | null; isPr
   { id: 2, status: 'INTERESTED', notes: 'old', isPrivate: false },
 ];
 const save = (id: number, status: ConcertStatus, now: number, notes: string | null = null) =>
-  rememberSaved({ id, status, notes, isPrivate: false, readAt: now }, now);
+  rememberSaved({ id, status, notes, isPrivate: false, readAt: now }, ['status', 'notes'], now);
 const statuses = (l: { status: ConcertStatus }[]) => l.map((c) => c.status);
 
 const first = list();
@@ -45,5 +45,14 @@ save(7, 'GOING', 50 * MINUTE);
 stop();
 save(8, 'GOING', 50 * MINUTE);
 eq(heard, [7], 'a list on screen hears of each save until it leaves');
+
+// A note save starts, the mark is saved meanwhile, the note's answer (read before the mark) comes last.
+const third = list();
+withSavedMarks(third, 60 * MINUTE);
+save(1, 'GOING', 61 * MINUTE + 500);
+rememberSaved({ id: 1, status: 'NONE', notes: 'hotel', isPrivate: false, readAt: 61 * MINUTE }, ['notes'], 61 * MINUTE + 900);
+eq(withSavedMarks(third, 62 * MINUTE)[0], { id: 1, status: 'GOING', notes: 'hotel', isPrivate: false }, 'a note saved at the same time keeps the newer mark');
+rememberSaved({ id: 1, status: 'NONE', notes: 'hotel', isPrivate: true, readAt: 63 * MINUTE }, ['isPrivate'], 63 * MINUTE + 100);
+eq(withSavedMarks(third, 64 * MINUTE)[0].status, 'NONE', 'a later answer is right about everything: the mark was removed elsewhere');
 
 if (failed) process.exit(1);
