@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""
+recheck_mbids.py (#78) against the real database, MusicBrainz canned. No network.
+
+  - each verdict: confirmed, merged, replace, namesake, ambiguous, no_match;
+  - a dry run writes only its report; the suspicious artists come first;
+  - it goes on where it stopped: after a limit, an outage, a half-written line;
+  - an outage ends it with exit 2 and a cooldown, --wait sits the cooldown out;
+  - --apply does what the report says, asks MusicBrainz nothing, clears the image
+    only of a replaced artist, and leaves a row alone that changed meanwhile.
+
+Needs DATABASE_URL (MariaDB). Touches only its own artists (prefix
+__test_recheck_) and the ProviderCooldown rows, which it removes.
+
+    ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_recheck_mbids.py
+"""
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from fake_http import FakeHTTP, reply  # noqa: E402
+from utils import setup_logging  # noqa: E402
+
+setup_logging(verbose=False)
+
+from sqlalchemy import text  # noqa: E402
+
+import recheck_mbids  # noqa: E402
+from database.models import Artist, get_session  # noqa: E402
+
+PREFIX = '__test_recheck_'
+failures = []
+session = get_session()
+tmp = tempfile.TemporaryDirectory()
+
+
+def check(cond, msg):
+    print(f"  {'✅' if cond else '❌'} {msg}")
+    if not cond:
+        failures.append(msg)
+
+
+def uuid(n):
+    return f'eeeeeeee-0000-4000-8000-{n:012d}'
+
+
+# name -> (stored MBID, mbidSource)
+SEED = {
+    'Same': (uuid(1), None),
+    'Lastfm': (uuid(2), 'lastfm'),
+    'Wrong': (uuid(3), None),        # the stored MBID is "Wrong Tribute"
+    'Moved': (uuid(4), None),        # merged into 40
+    'Gone': (uuid(5), None),         # deleted on MusicBrainz
+    'Twin': (uuid(6), None),         # another "Twin" scores higher
+    'Many': (uuid(7), None),         # two others of this name at the top score
+    'Nobody': (uuid(8), None),
+    'New': (uuid(9), 'musicbrainz'),  # checked under the current rules already
+}
+
+
+def mb_artist(n, name, score=100, **extra):
+    return {'id': uuid(n), 'name': PREFIX + name, 'score': score, **extra}
+
+
+STORED = {uuid(1): mb_artist(1, 'Same'), uuid(2): mb_artist(2, 'Lastfm'),
+          uuid(3): mb_artist(3, 'Wrong Tribute', country='DE'), uuid(6): mb_artist(6, 'Twin'),
+          uuid(7): mb_artist(7, 'Many Others'), uuid(8): mb_artist(8, 'Someone')}
+SEARCH = {'Same': [mb_artist(1, 'Same')], 'Lastfm': [mb_artist(2, 'Lastfm')],
+          'Wrong': [mb_artist(3, 'Wrong Tribute'), mb_artist(30, 'Wrong', 98, type='Group')],
+          'Moved': [mb_artist(40, 'Moved')], 'Gone': [mb_artist(50, 'Gone')],
+          'Twin': [mb_artist(60, 'Twin'), mb_artist(6, 'Twin', 95)],
+          'Many': [mb_artist(70, 'Many'), mb_artist(71, 'Many')], 'Nobody': [mb_artist(8, 'Someone')]}
+EXPECTED = {'Same': 'confirmed', 'Lastfm': 'confirmed', 'Wrong': 'replace', 'Moved': 'merged', 'Gone': 'replace',
+            'Twin': 'namesake', 'Many': 'ambiguous', 'Nobody': 'no_match'}
+
+
+def cleanup():
+    session.rollback()
+    session.query(Artist).filter(Artist.name.like(PREFIX.replace('_', r'\_') + '%')).delete(synchronize_session=False)
+    session.execute(text('DELETE FROM ProviderCooldown'))
+    session.commit()
+
+
+def seed():
+    cleanup()
+    now = int(time.time()) - 100
+    for name, (mbid, source) in SEED.items():
+        session.add(Artist(name=PREFIX + name, mbid=mbid, mbidSource=source, imageUrl=f'https://img/{name}.jpg',
+                           imageSource='coverart', imageCheckedAt=5, createdAt=now, updatedAt=now))
+    session.commit()
+
+
+def rows():
+    session.commit()
+    session.expire_all()
+    found = session.query(Artist).filter(Artist.name.like(PREFIX.replace('_', r'\_') + '%'))
+    return {a.name[len(PREFIX):]: (a.mbid, a.mbidSource, a.imageUrl, a.imageSource, a.imageCheckedAt) for a in found}
+
+
+def search(params):
+    """MusicBrainz's /artist search: by MBIDs, or by name."""
+    query = params['query']
+    if query.startswith('arid:'):
+        ids = re.findall(r'[0-9a-f-]{36}', query)
+        return reply(200, {'artists': [STORED[i] for i in ids if i in STORED]})
+    name = re.match(r'artist:"(.*)"', query).group(1)
+    return reply(200, {'artists': SEARCH.get(name.removeprefix(PREFIX), [])})
+
+
+def run(path, *flags, answer=search):
+    with FakeHTTP() as http:
+        http.on('musicbrainz.org', answer)
+        http.on(f'musicbrainz.org/ws/2/artist/{uuid(4)}', reply(200, {'id': uuid(40), 'name': PREFIX + 'Moved'}))
+        http.on(f'musicbrainz.org/ws/2/artist/{uuid(5)}', reply(404, {'error': 'Not Found'}))
+        # Only this test's artists: the database may hold others (CI runs the tests in one).
+        with mock.patch.object(recheck_mbids, 'UNCHECKED',
+                               recheck_mbids.UNCHECKED & Artist.name.like(PREFIX.replace('_', r'\_') + '%')):
+            code = recheck_mbids.main(['--report', path, '--no-color-log', *flags])
+    return code, http
+
+
+def report(path):
+    with open(path, encoding='utf-8') as f:
+        return [json.loads(line) for line in f]
+
+
+def verdicts(path):
+    return {r['name'][len(PREFIX):]: r['verdict'] for r in report(path)}
+
+
+def path(name):
+    return os.path.join(tmp.name, name)
+
+
+print('Dry run')
+seed()
+before = rows()
+full = path('full.jsonl')
+code, http = run(full)
+check(code == 0 and verdicts(full) == EXPECTED, f'every verdict (exit {code}, got {verdicts(full)})')
+check(rows() == before, 'the database is as it was')
+order = [r['name'][len(PREFIX):] for r in report(full)]
+check(set(order[:5]) == {'Wrong', 'Moved', 'Gone', 'Many', 'Nobody'}, f'another name behind the MBID: first (got {order})')
+line = next(r for r in report(full) if r['name'] == PREFIX + 'Wrong')
+check(line['new_mbid'] == uuid(30) and line['stored_artist'] == PREFIX + 'Wrong Tribute (DE)'
+      and line['new_artist'] == PREFIX + 'Wrong (Group)', f'the line says who is who (got {line})')
+code, http = run(full)
+check(code == 0 and not http.calls and len(report(full)) == len(EXPECTED), 'run again: all checked, nobody asked')
+
+print('Going on where it stopped')
+part = path('part.jsonl')
+code, _ = run(part, '--limit', '3')
+check(code == 0 and len(report(part)) == 3, '--limit 3: three lines')
+with open(part, 'a') as f:
+    f.write('{"id": 12, "name": "half')
+code, _ = run(part)
+check(code == 0 and verdicts(part) == EXPECTED and len(report(part)) == len(EXPECTED),
+      'a half-written last line is dropped, the rest checked once')
+with open(part, 'rb+') as f:
+    f.truncate(os.path.getsize(part) - 1)
+code, _ = run(part)
+check(len(report(part)) == len(EXPECTED), 'a last line without a newline (an editor) is kept')
+session.execute(text('UPDATE Artist SET mbid = :m WHERE name = :n'), {'m': uuid(2), 'n': PREFIX + 'Same'})
+session.commit()
+code, _ = run(part)
+check(len(report(part)) == len(EXPECTED) + 1, 'an artist whose MBID changed since is checked again')
+
+print('MusicBrainz down')
+seed()
+down = path('down.jsonl')
+state = {'n': 0}
+
+
+def flaky(params):
+    """Answers the first name search, then 503."""
+    if params.get('query', '').startswith('artist:'):
+        state['n'] += 1
+        if state['n'] > 1:
+            return reply(503)
+    return search(params)
+
+
+code, _ = run(down, answer=flaky)
+check(code == 2 and len(report(down)) == 1, f'exit 2, what was checked is kept (exit {code}, {len(report(down))} lines)')
+session.commit()
+check(session.execute(text("SELECT COUNT(*) FROM ProviderCooldown WHERE provider = 'musicbrainz'")).scalar() == 1,
+      'a MusicBrainz cooldown is stored')
+session.commit()
+code, http = run(down)
+check(code == 2 and not http.calls, 'in the cooldown: nobody asked, exit 2')
+session.execute(text('DELETE FROM ProviderCooldown'))
+session.commit()
+code, _ = run(down)
+check(code == 0 and verdicts(down) == EXPECTED, 'after it: the rest is checked')
+
+print('Apply')
+
+
+def fresh_report(name):
+    """New rows (new ids) and the report on them."""
+    seed()
+    run(path(name))
+    return path(name)
+
+
+full = fresh_report('apply.jsonl')
+before = rows()
+code, http = run(full, '--apply')
+now = rows()
+check(code == 0 and not http.calls, 'asks MusicBrainz nothing')
+check(now['Same'] == (uuid(1), 'musicbrainz', 'https://img/Same.jpg', 'coverart', 5), 'confirmed: only the source is set')
+check(now['Wrong'] == (uuid(30), 'musicbrainz', None, None, None), f'replaced: new MBID, no image, no stamp (got {now["Wrong"]})')
+check(now['Gone'][:3] == (uuid(50), 'musicbrainz', None), 'a deleted MBID: replaced too')
+check(now['Moved'] == (uuid(40), 'musicbrainz', 'https://img/Moved.jpg', 'coverart', 5), 'merged: new MBID, the image stays')
+check(all(now[k] == before[k] for k in ('Twin', 'Many', 'Nobody', 'New')), 'namesake, ambiguous, no match: untouched')
+code, _ = run(full, '--apply')
+check(code == 0 and rows() == now, 'applied twice: no change')
+
+full = fresh_report('changed.jsonl')
+session.execute(text('UPDATE Artist SET mbid = :m WHERE name = :n'), {'m': uuid(31), 'n': PREFIX + 'Wrong'})
+session.execute(text("UPDATE Artist SET mbidSource = 'musicbrainz' WHERE name = :n"), {'n': PREFIX + 'Gone'})
+session.commit()
+with open(full, encoding='utf-8') as f:
+    kept = [line for line in f if PREFIX + 'Moved' not in line]
+with open(full, 'w', encoding='utf-8') as f:
+    f.writelines(kept)
+run(full, '--apply')
+now = rows()
+check(now['Wrong'][0] == uuid(31) and now['Wrong'][2], 'the MBID changed since the check: left alone')
+check(now['Gone'][0] == uuid(5), 'the source changed since the check: left alone')
+check(now['Moved'][0] == uuid(4), 'a line deleted from the report is not applied')
+check(now['Same'][1] == 'musicbrainz', 'the other lines are')
+check(run(path('missing.jsonl'), '--apply')[0] == 1, 'no report: exit 1')
+with open(path('bad.jsonl'), 'w') as f:
+    f.write('{"id": 1, "name": "x", "mbid": "nope", "verdict": "replace"}\n{}\n')
+check(run(path('bad.jsonl'), '--apply')[0] == 1, 'a broken report: exit 1, nothing applied')
+
+cleanup()
+session.close()
+tmp.cleanup()
+print()
+if failures:
+    print(f'❌ {len(failures)} check(s) failed:')
+    for f in failures:
+        print(f'   - {f}')
+    sys.exit(1)
+print('✅ all MBID re-check checks passed')

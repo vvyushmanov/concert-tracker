@@ -90,20 +90,41 @@ class MusicBrainzService:
         """Look an artist up by name.
 
         FOUND (value = the MusicBrainz artist dict) only for a candidate whose
-        name or one of its aliases equals ``artist_name`` once case, diacritics
-        and spacing are ignored, with a score of at least MIN_SCORE; the
+        name or one of its aliases equals ``artist_name`` once case, diacritics,
+        spacing and typographic punctuation are ignored, with a score of at least MIN_SCORE; the
         highest-scored such candidate wins. NOT_FOUND when MusicBrainz answered
         and nothing qualifies (its top-scored unrelated artist is not taken).
         RETRYABLE/CONFIG_ERROR when it did not answer: nothing may be stored.
         """
-        def read(data: Dict) -> LookupResult:
-            if not isinstance(data.get("artists"), list):
-                raise ValueError("no 'artists' list")
-            candidates = [validate_candidate(a) for a in data["artists"]]
-            best, why = pick_match(artist_name, candidates, self.MIN_SCORE)
-            return found(best) if best is not None else not_found(why)
+        result = self.search_artists(artist_name)
+        if not result.found:
+            return result
+        best, why = pick_match(artist_name, result.value, self.MIN_SCORE)
+        return found(best) if best is not None else not_found(why)
 
-        return self._lookup("artist", {"query": f'artist:"{artist_name}"'}, f"'{artist_name}'", read)
+    def search_artists(self, artist_name: str) -> LookupResult:
+        """MusicBrainz's search hits for a name, unfiltered. FOUND: value = a list
+        of artist dicts (may be empty)."""
+        return self._lookup("artist", {"query": f'artist:"{artist_name}"'}, f"'{artist_name}'",
+                            _read_artists)
+
+    MBIDS_PER_REQUEST = 50
+
+    def artists_by_mbid(self, mbids: List[str]) -> LookupResult:
+        """Up to MBIDS_PER_REQUEST artists in one request. FOUND: value = {MBID:
+        artist dict}. An MBID that is not in it was merged into another artist or
+        deleted: ``get_artist`` tells which."""
+        if len(mbids) > self.MBIDS_PER_REQUEST:
+            raise ValueError(f'{len(mbids)} MBIDs in one request')
+        result = self._lookup("artist", {"query": f"arid:({' OR '.join(mbids)})", "limit": 100},
+                              f"{len(mbids)} artists by MBID", _read_artists)
+        return found({a['id']: a for a in result.value}) if result.found else result
+
+    def get_artist(self, mbid: str) -> LookupResult:
+        """One artist by MBID. An MBID that was merged into another artist gives
+        that artist: its ``id`` then differs. NOT_FOUND: MusicBrainz has no such MBID."""
+        return self._lookup(f"artist/{mbid}", {"inc": "aliases"}, mbid,
+                            lambda data: found(validate_candidate({**data, 'score': 100})))
 
     COVER_PAGE = 100       # releases per page, MusicBrainz's maximum
     COVER_CANDIDATES = 3   # releases to try, should the archive lack the best one's cover
@@ -177,9 +198,21 @@ def cover_rank(release: Dict) -> tuple:
             str(release.get('date') or ''), release['id'])
 
 
+def _read_artists(data: Dict) -> LookupResult:
+    if not isinstance(data.get("artists"), list):
+        raise ValueError("no 'artists' list")
+    return found([validate_candidate(a) for a in data["artists"]])
+
+
+# MusicBrainz writes typographic punctuation (Maple’s, Jay‐Z), the listings plain.
+_PLAIN_PUNCTUATION = str.maketrans({**dict.fromkeys('‘’‛′´`', "'"), **dict.fromkeys('“”„″', '"'),
+                                    **dict.fromkeys('‐‑‒–—―−', '-')})
+
+
 def normalize_name(name: str) -> str:
-    """Case, diacritics and spacing folded: 'Mötley  Crüe' -> 'motley crue'."""
-    decomposed = unicodedata.normalize('NFKD', name or '')
+    """Case, diacritics, spacing and typographic punctuation folded:
+    'Mötley  Crüe' -> 'motley crue', 'Maple’s' -> "maple's"."""
+    decomposed = unicodedata.normalize('NFKD', (name or '').translate(_PLAIN_PUNCTUATION))
     stripped = ''.join(c for c in decomposed if not unicodedata.combining(c))
     return ' '.join(stripped.casefold().split())
 
@@ -205,20 +238,20 @@ def validate_candidate(a) -> Dict:
     return a
 
 
+def is_named(artist: Dict, name: str) -> bool:
+    """True if the artist's name or one of its aliases is ``name``."""
+    wanted = normalize_name(name)
+    names = [artist['name']] + [al.get('name') or '' for al in artist.get('aliases') or []]
+    return bool(wanted) and any(normalize_name(n) == wanted for n in names)
+
+
 def pick_match(artist_name: str, candidates: List[Dict], min_score: int):
     """(candidate, '') for the one candidate named ``artist_name`` (or with it as an
     alias) at the top score, else (None, why). Two such candidates at the same
     top score are ambiguous: no MBID beats a wrong one."""
-    wanted = normalize_name(artist_name)
-    if not wanted:
+    if not normalize_name(artist_name):
         return None, 'empty name'
-    ok = []
-    for a in candidates:
-        if a['score'] < min_score:
-            continue
-        names = [a['name']] + [al.get('name') or '' for al in a.get('aliases') or []]
-        if any(normalize_name(n) == wanted for n in names):
-            ok.append(a)
+    ok = [a for a in candidates if a['score'] >= min_score and is_named(a, artist_name)]
     if not ok:
         return None, f'{len(candidates)} candidate(s), none named so with score >= {min_score}'
     top = max(a['score'] for a in ok)
