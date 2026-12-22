@@ -28,6 +28,7 @@ const els = {
   maxPages: $('maxPages'),
   runsPerDay: $('runsPerDay'),
   autoStart: $('autoStartOnLaunch'),
+  followUserCountries: $('followUserCountries'),
   ccInput: $('cc-input'),
   ccList: $('cc-list'),
   ccAddBtn: $('cc-add-btn'),
@@ -170,6 +171,7 @@ async function loadConfig() {
   els.maxPages.value = c.maxPages != null ? c.maxPages : 3;
   els.runsPerDay.value = String(c.runsPerDay != null ? c.runsPerDay : 2);
   els.autoStart.checked = !!c.autoStartOnLaunch;
+  els.followUserCountries.checked = !!c.followUserCountries;
 
   // Roster = the full list; active = membership in cfg.countries.
   const activeCodes = new Set((c.countries || []).map((s) => String(s).toLowerCase()));
@@ -189,7 +191,8 @@ function gatherConfig() {
     loginPassword: els.loginPassword.value,
     loginMode: els.loginMode.value,
     loginSuccessMarker: els.loginSuccessMarker.value.trim(),
-    // Active codes drive the crawl; the roster remembers de-selected ones too.
+    followUserCountries: els.followUserCountries.checked,
+    // Active codes are the agent's own list to crawl; the roster remembers de-selected ones too.
     countries: roster.filter((e) => e.active).map((e) => e.code),
     countryRoster: roster.map((e) => ({ code: e.code, name: e.name })),
     maxPages: els.maxPages.value.trim() === '' ? 3 : Math.max(0, parseInt(els.maxPages.value, 10) || 0), // 0 = all
@@ -203,7 +206,8 @@ els.save.addEventListener('click', async () => {
   try {
     await window.agent.saveConfig(gatherConfig());
     const n = roster.filter((e) => e.active).length;
-    toast(`Settings saved · ${n} ${n === 1 ? 'country' : 'countries'} active`);
+    toast(els.followUserCountries.checked ? 'Settings saved'
+      : `Settings saved · ${n} ${n === 1 ? 'country' : 'countries'} active`);
   } catch (e) {
     toast('Save failed: ' + e.message, true);
   } finally {

@@ -295,6 +295,9 @@ class MetadataProcessor:
         logger.info(f"PHASE 2: Fetching images ({self.image_finder.names})")
         logger.info("=" * 60 + "\n")
 
+        # Picking the artists has read them all, and a source may start with a pause to sit
+        # out: no transaction stays open meanwhile (#130). refresh_artist_image() ends the next ones.
+        self.session.commit()
         for n, artist in enumerate(self.artists_with_mbid):
             if self.image_finder.all_blocked():
                 self.image_finder.skip(len(self.artists_with_mbid) - n)

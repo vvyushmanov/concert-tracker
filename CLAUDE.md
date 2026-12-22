@@ -8,7 +8,7 @@ A full-stack concert tracking application that discovers upcoming concerts based
 
 ```bash
 # Correct way to run Python scripts:
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/parse_concerts.py --args
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/fetch_metadata.py --user-id 1
 
 # Correct way to run tests:
 ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py
@@ -23,9 +23,9 @@ A full-stack concert tracking application that discovers upcoming concerts based
 **Purpose**: Monitor upcoming metal/rock concerts for artists you listen to across specified countries.
 
 **Key Features**:
-- **Flexible artist sources**: Last.fm integration (optional), UserArtist table, or both
-- **Multiple filtering modes**: Filter by your artists, or fetch all concerts (--no-filter)
-- Web scraping of concerts-metal.com for event data
+- **Flexible artist sources**: followed by hand, synced from Last.fm (optional), or both
+- A desktop agent (`agent/`, Electron) crawls concerts-metal.com and delivers its pages to the app
+- Every concert is stored once for everybody; each user sees those of their artists and countries
 - Interactive concert map with friend features
 - User authentication and multi-user support
 - Concert metadata enrichment (MBID via MusicBrainz/Last.fm, images, playcounts)
@@ -46,7 +46,9 @@ lastfm-parser/
 │   │   │   ├── map/                # Map data endpoints
 │   │   │   ├── stats/              # User statistics
 │   │   │   ├── admin/              # Admin panel endpoints
-│   │   │   └── scanner/            # Background job control (start/stop/status)
+│   │   │   ├── artists/, user-artists/ # Search, follow, Last.fm sync
+│   │   │   ├── metadata/           # A user's playcounts: refresh, status
+│   │   │   └── ingest/             # The agent's pages: queue, worker, retry, metrics
 │   │   ├── components/             # Shared React components
 │   │   │   ├── AppShell.tsx        # The bars around every page (not /login)
 │   │   │   ├── nav.ts              # Navigation items, admin tools apart: add a page here
@@ -57,7 +59,6 @@ lastfm-parser/
 │   │   │   └── NotificationPanel.tsx
 │   │   ├── [page routes]/          # Feature pages
 │   │   │   ├── page.tsx            # Home/concerts list
-│   │   │   ├── scanner/            # Concert scanner UI
 │   │   │   ├── map/                # Interactive map
 │   │   │   ├── concerts/[id]/      # Concert detail page
 │   │   │   ├── artists/            # Artist browse pages
@@ -66,15 +67,17 @@ lastfm-parser/
 │   │   │   ├── friends/            # Friend management UI
 │   │   │   ├── notifications/      # Notification center
 │   │   │   ├── settings/           # User settings
-│   │   │   ├── admin/              # Admin tools: users, global settings, audit log
+│   │   │   ├── admin/              # Admin tools: users, deliveries, global settings, audit log
 │   │   │   └── login/              # Authentication
 │   │   └── types/                  # TypeScript interfaces
 │   ├── scripts/                    # Python CLI tools
-│   │   ├── parse_concerts.py       # Main concert parser (CLI)
-│   │   ├── fetch_metadata.py       # Metadata enrichment (CLI)
+│   │   ├── ingest_json.py          # Stores one delivered page (the ingest worker runs it)
+│   │   ├── fetch_metadata.py       # MBIDs, images, playcounts
+│   │   ├── sync_user_artists.py    # A user's Last.fm library → UserArtist
+│   │   ├── backfill_city_coords.py # Coordinates of new cities
+│   │   ├── search_place.py         # Home city search in the settings
 │   │   ├── data_sanity_report.py   # Records that look wrong; read-only, runs after each crawl
 │   │   ├── merge_duplicates.py     # Stored concerts that are one show; dry run without --apply
-│   │   ├── add_country.py          # Add countries to DB
 │   │   ├── config/                 # Configuration management
 │   │   │   ├── manager.py          # DB-first config (singleton)
 │   │   │   └── user.py             # User-specific config
@@ -83,10 +86,6 @@ lastfm-parser/
 │   │   │   ├── writer.py           # Concert data insertion
 │   │   │   ├── config.py           # DB engine setup
 │   │   │   └── normalizers/        # Data normalization
-│   │   ├── parsers/                # HTML parsing
-│   │   │   ├── country_parser.py   # concerts-metal.com parser
-│   │   │   ├── concert_parser.py   # Concert data extraction
-│   │   │   └── html_extractor.py   # DOM utilities
 │   │   ├── services/               # External API integrations
 │   │   │   ├── lastfm_service.py   # Last.fm API client
 │   │   │   ├── metadata_service.py # Artist metadata fetcher
@@ -94,14 +93,13 @@ lastfm-parser/
 │   │   │   ├── artist_images.py    # Image sources in order, storing the image
 │   │   │   ├── fanart_service.py   # Artist images (first choice)
 │   │   │   ├── cover_art_service.py # Release covers (fallback image)
-│   │   │   ├── proxy.py            # Proxy rotation
-│   │   │   └── http_client.py      # Rate-limited HTTP
+│   │   │   ├── provider_guard.py   # Pauses a provider that keeps failing (ProviderCooldown)
+│   │   │   └── http_client.py      # HTTP with retries
 │   │   ├── utils/                  # Shared utilities
 │   │   │   ├── credentials.py      # Centralized credential loading
-│   │   │   ├── validation.py       # Validation utilities
+│   │   │   ├── validation.py       # ValidationResult, MBID format
 │   │   │   ├── user_agent.py       # The one User-Agent for outside APIs
-│   │   │   ├── logging_config.py   # Structured logging setup
-│   │   │   └── rate_limiter.py     # Rate limiting with graceful shutdown
+│   │   │   └── logging_config.py   # Structured logging setup
 │   │   ├── tests/                  # Integration tests
 │   │   ├── requirements.txt        # Python dependencies
 │   │   └── startup.sh              # Docker initialization (generate client, migrate, seed, start)
@@ -109,6 +107,8 @@ lastfm-parser/
 │   │   ├── schema.prisma           # Prisma schema (single source of truth, MariaDB via `mysql` provider)
 │   │   └── migrations/             # Database migrations
 │   ├── lib/                        # Shared utilities
+│   │   ├── addCountry.ts           # Adds a country, and puts it on a user's list
+│   │   ├── ingestHealth.ts         # What the Deliveries page shows
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
@@ -118,7 +118,8 @@ lastfm-parser/
 │   ├── Dockerfile.dev              # Development container
 │   ├── package.json                # Node dependencies
 │   └── tsconfig.json               # TypeScript config
-├── docker-compose.yml              # Production compose
+├── agent/                          # The Electron agent that crawls concerts-metal.com
+├── docker-compose.yml              # The production image on one machine, without a cluster
 ├── docker-compose.dev.yml          # Development compose
 ├── .env.example                    # Configuration template
 ├── docs/                           # Architecture documentation
@@ -144,14 +145,14 @@ lastfm-parser/
 
 ### Python Scripts
 - **SQLAlchemy 2.0**: ORM for Python
-- **BeautifulSoup4**: HTML parsing
 - **Requests**: HTTP client
 - **python-dotenv**: Environment configuration
 - **PyMySQL**: MySQL/MariaDB connector (pure Python)
 - **musicbrainzngs**: MusicBrainz API client (MBID lookups)
 
 ### DevOps
-- **Docker & Docker Compose**: Containerization
+- **k3s + Flux**: production and staging, from the fleet repo
+- **Docker & Docker Compose**: images, local development
 - **Alpine Linux**: Lightweight base images
 - **Prisma Migrations**: Database versioning
 
@@ -314,31 +315,27 @@ UserActiveCountry
 ### Concert Discovery & Storage
 
 ```
-1. SCRAPING PHASE
-   parse_concerts.py
-   ├── CountryConcertParser
-   │   ├── Fetches concerts-metal.com (with proxy rotation)
-   │   ├── Parses HTML with BeautifulSoup
-   │   └── Extracts: event name, date, venue, performers
-   │
-   ├── Artist Source Management (ArtistSourceManager)
-   │   ├── Fetches artists from UserArtist table (always)
-   │   ├── Optionally fetches from Last.fm API (if configured)
-   │   ├── Returns union of both sources
-   │   ├── Validation: ensures at least one source available (or --no-filter)
-   │   └── Filter modes:
-   │       - Filter mode: Only concerts with matched artists
-   │       - No-filter mode (--no-filter): All concerts, all performers
-   │
-   └── ConcertDatabaseWriter
-       ├── Normalizes cities (original → normalized mapping)
-       ├── Links artists via ArtistConcert junction
-       ├── Creates/updates Concert, Artist, UserConcert records
-       ├── Handles missing playcounts gracefully (defaults to 0)
-       ├── Auto-triggers metadata fetch after parsing completion
-       └── Outputs: database (SQLite or MySQL)
+1. DELIVERY
+   agent/ (Electron, its own container)
+   ├── Crawls concerts-metal.com country by country, page by page
+   └── POST /api/ingest, one batch per page (Bearer INGEST_TOKEN)
 
-2. METADATA ENRICHMENT PHASE
+2. INGEST
+   app/api/ingest/
+   ├── route.ts stores the batch in IngestBatch and answers 202
+   ├── worker.ts, inside the web process, takes one batch at a time
+   │   └── ingest_json.py → ConcertDatabaseWriter (no user: concerts are everybody's)
+   │       ├── Normalizes cities (original → normalized mapping)
+   │       ├── Links artists via ArtistConcert junction
+   │       └── Creates/updates Concert, Artist, ConcertSource
+   ├── a record that can't be stored stays in the batch and is retried; what never
+   │   works ends as PARTIAL (some records) or ERROR (the whole page)
+   ├── after a queue with new concerts: backfill_city_coords.py and fetch_metadata.py
+   ├── 15 minutes after the last batch: data_sanity_report.py
+   └── /admin/ingest shows the queue, the last page and each country's last crawl
+       (lib/ingestHealth.ts); "Retry all" there puts PARTIAL and ERROR back
+
+3. METADATA ENRICHMENT
    fetch_metadata.py
    ├── Phase 0: MBID Auto-Repair (ALWAYS RUNS)
    │   ├── Finds artists without MBID
@@ -361,7 +358,7 @@ UserActiveCountry
        ├── Fanart.tv (OPTIONAL), then a Cover Art Archive front cover
        └── Updates Artist.imageUrl + imageSource
 
-3. PRESENTATION PHASE
+4. PRESENTATION
    Frontend (Next.js)
    ├── API routes fetch from Prisma
    ├── Components render concerts with enriched data
@@ -371,27 +368,19 @@ UserActiveCountry
 ### User-Specific Data Flow
 
 ```
-Scanner Initiation (User clicks "Scan")
-└── POST /api/scanner/start
-    ├── Validates session + user
-    ├── Spawns Python subprocess: parse_concerts.py --user-id {userId}
-    ├── Maintains in-memory state (isScanning, process reference)
-    └── Streams output via WebSocket (/api/scanner/ws)
+Last.fm library (optional)
+├── POST /api/artists/sync → sync_user_artists.py --user-id {userId}
+│   └── The artists above the user's MIN_PLAYCOUNT → UserArtist
+└── POST /api/metadata/refresh → fetch_metadata.py --user-id {userId} --refresh-playcounts
+    └── GET /api/metadata/status says whether it still runs
 
-Scan Execution (Background)
-└── parse_concerts.py --user-id {userId}
-    ├── ArtistSourceManager fetches artists from:
-    │   ├── UserArtist table (per-user saved artists)
-    │   └── Last.fm API (optional, if configured)
-    ├── Filters concerts by union of sources (or all if --no-filter)
-    ├── Creates UserConcert entries (status NONE by default)
-    ├── Stores user-specific stats in UserArtist
-    └── Triggers metadata enrichment (MusicBrainz → Last.fm)
+Following by hand
+└── POST /api/user-artists
 
 User Views Concerts
 └── GET / (or /api/concerts)
-    ├── Fetches UserConcert records for current user
-    ├── Includes Concert + Artist data (via ArtistConcert)
+    ├── Fetches the concerts of the user's artists in their active countries (lib/concerts.ts)
+    ├── Includes the user's mark and notes (UserConcert)
     ├── Loads UserArtist playcount stats
     └── Renders in concert grid/map
 
@@ -424,7 +413,7 @@ Notifications
     ├── PATCH /api/friends/{id} (accept/decline)
     ├── Creates Notification record
     ├── Capped at 100 per user
-    └── WebSocket broadcasts to connected clients
+    └── The bell asks for new ones every 30 seconds (AppShell.tsx)
 ```
 
 ## API Endpoints
@@ -452,12 +441,11 @@ Notifications
 - `GET /api/settings/audit` - Audit log (admin)
 - `GET /api/settings/global` - Global settings (admin)
 
-### Scanner Control
-- `POST /api/scanner/start` - Start concert scan
-- `GET /api/scanner/status` - Current scan status
-- `POST /api/scanner/stop` - Stop active scan
-- `GET /api/scanner/logs` - Scan output logs
-- `WS /api/scanner/ws` - WebSocket for real-time updates
+### Ingest
+- `POST /api/ingest` - One page of a crawl, from the agent (Bearer `INGEST_TOKEN`)
+- `GET /api/ingest/status` - The queue's counts and recent batches (Bearer `INGEST_TOKEN`)
+- `POST /api/ingest/retry` - Put failed batches back in the queue
+- `GET /api/ingest/metrics` - Prometheus metrics (Bearer `METRICS_TOKEN`)
 
 ### Statistics
 - `GET /api/stats` - User statistics
@@ -472,41 +460,32 @@ Notifications
 - `prisma/schema.prisma` is the single source of truth (no more dual MySQL/SQLite templates or `switch_db.sh`)
 - `startup.sh`: `prisma generate` → wait for DB → `prisma migrate deploy` → seed → start
 - `DATABASE_URL` (`mysql://…`) is read from env by both Prisma and the Python `get_engine()` — never add Prisma-only query params (e.g. `connection_limit`): pymysql rejects them
-- Prod (`docker-compose.yml`): the web container runs `migrate deploy` + seed on every start (no separate migrate service); `./deploy.sh` builds, starts, and prunes all build cache
+- Prod: the image runs `migrate deploy` + seed before the server starts (on k3s in the pod's init container)
 - Python tests can still pass `--db-path` for a throwaway SQLite scratch DB
 
 ### 2. Configuration Management (Python)
 ```
 Priority: Database Setting table > .env > Hardcoded defaults
 
-ConfigManager (Singleton)
-├── Caches settings (60s TTL)
-├── Thread-safe
-├── Auto-migrates ENV → DB on first run
-└── Used for global settings
-
-Available Settings (DEFAULTS):
-├── LASTFM_API_KEY (string) - Last.fm API key for metadata
-├── LASTFM_USER (string) - Last.fm username for playcounts
-├── COUNTRY_CODES (json) - Active country codes ["tr","fr","de"]
-├── MIN_PLAYCOUNT (int) - Minimum playcount threshold (default: 40)
-├── FANART_API_KEY (string) - Fanart.tv API key for images
-└── WEBSHARE_PROXY_URL (string) - Webshare.io proxy download URL
+ConfigManager (Singleton, config/manager.py): get(key), cached for 60 s
+├── LASTFM_API_KEY - Last.fm API key for metadata
+└── FANART_API_KEY - Fanart.tv API key for images
+The flight keys (TRAVELPAYOUTS_TOKEN, IGNAV_API_KEY) are read by the web app.
+A new global key also goes into KEYS of app/api/settings/global/route.ts, or the
+settings page neither shows nor saves it.
 
 Credential Loading (utils/credentials.py)
-├── load_credentials(user_id=None, db_path, require_lastfm, require_countries)
+├── load_credentials(user_id=None, db_path, require_lastfm)
 ├── Returns: (UserCredentials, ValidationResult)
-├── Supports both user-specific and global modes
-│   ├── With user_id: Per-user credentials (for user-specific filtering)
-│   └── Without user_id: Global credentials (for all concerts/artists, admin tasks)
-├── Configuration Hierarchy:
-│   ├── LASTFM_USER: ALWAYS user-specific (never global)
-│   ├── MIN_PLAYCOUNT: ONLY user-specific
-│   ├── LASTFM_API_KEY: Can be user-specific (overrides global if set)
-│   └── FANART_API_KEY: ALWAYS global (shared resource)
-├── Validates credentials with helpful error messages
-├── Use validation.log(logger) to auto-log at appropriate level
-└── Used by: parse_concerts.py, fetch_metadata.py, services/metadata.py
+├── With user_id: that user's; without: the global ones (metadata of all artists)
+└── docs/CONFIGURATION_HIERARCHY.md: which setting is whose
+    ├── LASTFM_USER, MIN_PLAYCOUNT: ALWAYS user-specific
+    ├── LASTFM_API_KEY: the user's own if set, otherwise the global one
+    └── FANART_API_KEY: ALWAYS global (shared resource)
+
+Countries are not a setting: UserActiveCountry has each user's, and the agent's
+own settings say which ones it crawls. COUNTRY_CODES (env) is read once, by the
+seed of an empty database.
 ```
 
 ### 3. City Normalization
@@ -520,15 +499,15 @@ Concerts-metal.com provides: "Istanbul", "İstanbul", "ISTANBUL"
     └── Enables finding all concerts in a city despite spelling variations
 ```
 
-### 4. Scanner State Management (Node.js)
+### 4. The Ingest Queue (Node.js)
 ```
-In-memory Map<userId, ScannerState>
-├── isScanning: boolean
-├── isStopping: boolean (graceful shutdown flag)
-├── process: ChildProcess | null
-├── listeners: LogListener[] (WebSocket connections)
-├── lastStats: { before, after, new } or null
-└── Graceful shutdown: sends SIGTERM to Python subprocess
+IngestBatch, one row per delivered page: PENDING → PROCESSING → DONE | PARTIAL | ERROR
+├── app/api/ingest/worker.ts runs inside the web process, one batch at a time
+├── the rows survive a restart: a PROCESSING row older than 10 minutes is taken again
+├── a failure is retried up to 4 times; then PARTIAL keeps only the records that
+│   weren't written, ERROR the whole page, both with the reason
+├── INGEST_WORKER_ENABLED=false turns the worker off (staging, UI tests)
+└── writes are idempotent: the same page twice changes nothing
 ```
 
 ### 5. Authentication (NextAuth)
@@ -574,35 +553,7 @@ logger.error("Database connection failed", exc_info=True)
 logger.debug("Detailed debug info")
 ```
 
-### 8. Graceful Shutdown with Interruptible Waits
-```
-GracefulShutdown context manager enables clean termination:
-
-from parsers.country_parser import GracefulShutdown
-
-with GracefulShutdown() as shutdown:
-    for page in pages:
-        if shutdown.interrupted:
-            logger.info("Shutdown requested - saving progress...")
-            break
-        # Process page...
-
-RateLimiter supports interruptible waits:
-from utils import RateLimiter
-
-rate_limiter = RateLimiter(
-    base_delay=1.0,
-    randomness=0.5,
-    shutdown_flag=shutdown  # Enables interruptible waits
-)
-completed = rate_limiter.wait()  # Returns False if interrupted
-
-Also available:
-from utils import interruptible_sleep
-completed = interruptible_sleep(duration=10, shutdown_flag=shutdown)
-```
-
-### 9. Validation Result Logging
+### 8. Validation Result Logging
 ```
 ValidationResult.log() auto-selects appropriate log level:
 
@@ -620,64 +571,19 @@ Log levels:
 └── INFO: Successful validations
 ```
 
-### 10. HTTPClient with Retry Logic
+### 9. HTTPClient (services/http_client.py)
 ```
-Enhanced HTTP client with structured logging and error handling:
+http = HTTPClient(timeout=15)
+response = http.get(url, max_retries=3)      # None if it failed
 
-from services.http_client import HTTPClient
-
-http_client = HTTPClient(
-    timeout=15,
-    use_system_ca=True,      # Use system certs (fixes Cloudflare issues)
-    proxy_manager=proxy_mgr, # Optional proxy rotation
-    pool_connections=1,
-    pool_maxsize=1
-)
-response = http_client.get(url, max_retries=3)
-
-Features:
-├── Configurable retries with exponential backoff (1s, 2s, 3s)
-├── Detailed error logging (HTTP status, timeouts, connection errors)
-├── User-Agent rotation from 5 browser profiles
-├── System CA bundle support
-├── Session management with connection pooling
-└── Proxy integration with success/failure tracking
+├── retries after 1 s, 2 s, ... or what Retry-After says, if that is short enough to wait
+├── a 4xx other than 408/425/429 is not retried
+├── last_failure says why it failed (services/provider_result.py), so a caller
+│   tells an outage from "nothing there"
+└── one User-Agent for every request (utils/user_agent.py, #91)
 ```
 
-### 11. ProxyManager for Request Rotation
-```
-Manages proxy rotation to avoid IP bans during scraping:
-
-from services import ProxyManager
-
-# Load from Webshare.io (recommended)
-proxy_manager = ProxyManager(
-    webshare_url=webshare_url,
-    validate_on_load=True,
-    validation_workers=50
-)
-
-# Or load from file
-proxy_manager = ProxyManager(
-    proxy_file='proxies.txt',
-    validate_on_load=True
-)
-
-Features:
-├── Parallel proxy validation with ThreadPoolExecutor
-├── Failure tracking with cooldown (300s after 3 failures)
-├── Round-robin selection via get_next_proxy()
-├── Automatic reactivation after cooldown
-└── Statistics: print_stats()
-
-Constants:
-├── MAX_FAILURES = 3
-├── FAILURE_COOLDOWN = 300 seconds
-├── VALIDATION_TIMEOUT = 5 seconds
-└── VALIDATION_WORKERS = 50
-```
-
-### 12. Writing to the Database from Python (database/transaction.py)
+### 10. Writing to the Database from Python (database/transaction.py)
 ```
 The ingest, a Last.fm sync and a manual follow write at the same time, and each looks for
 a row before it inserts it. MariaDB refuses the slower one (1062, 1020, 1213), and nothing
@@ -694,7 +600,7 @@ catch an IntegrityError: that is the caller's. Nothing waits for a network insid
 transaction: writer.write_concerts() calls normalizer.look_up() before it.
 ```
 
-### 13. What a Crawled Record May Overwrite (database/writer.py)
+### 11. What a Crawled Record May Overwrite (database/writer.py)
 ```
 ├── a field the source left out (null or blank) keeps the stored value; `ticket_links: []`
 │   is an answer (no offers) and clears it
@@ -729,34 +635,27 @@ docker compose -f docker-compose.dev.yml up
 ```
 
 ### First-Time Setup
-1. Database initializes via `startup.sh` → migrations
-2. Create first user via signup (if enabled) or directly in DB
-3. Run scanner to fetch concerts
-4. Scanner fetches your Last.fm top artists
-5. Concerts filtered by those artists stored in database
+1. Database initializes via `startup.sh` → migrations → seed (user `admin`, README "First sign-in")
+2. Create further users on the Users page (`/admin/users`)
+3. Follow artists by hand, or enter a Last.fm user in the settings and sync
+4. Start the agent (`agent/README.md`) with this app's URL and `INGEST_TOKEN`; `/admin/ingest` shows its pages arrive
 
 ### Python Script Usage
+The web process starts these itself; run one by hand to debug it.
+
 ```bash
 # Inside container or with venv
 cd concert-tracker/scripts
 
-# === parse_concerts.py ===
-# Basic usage with proxies
-python parse_concerts.py --user-id 1 --use-proxies webshare
+# === ingest_json.py ===
+# Stores one page of concerts, as the ingest worker does. The last line is INGEST_RESULT {...}.
+python ingest_json.py --input-json page.json
 
-# All available options:
-python parse_concerts.py \
-  --user-id 1 \              # User ID for per-user data (UserArtist, UserConcert)
-  --use-proxies webshare \   # Proxy mode: webshare (from env) or custom (proxies.txt)
-  --max-pages 10 \           # Limit pages per country (default: no limit)
-  --delay 3.0 \              # Delay between requests (default: 3.0s)
-  --save-frequency auto \    # Save progress: page, country, or auto (every 5 pages)
-  --debug \                  # Enable verbose logging
-  --dry-run \                # Parse but don't save (test proxies/parsing)
-  --no-filter \              # Fetch all concerts without artist filtering
-  --no-page-detection \      # Disable automatic page count detection
-  --no-proxy-validation \    # Skip proxy validation (faster startup)
-  --proxy-workers 50         # Parallel workers for proxy validation
+# === sync_user_artists.py ===
+python sync_user_artists.py --user-id 1     # that user's Last.fm library → UserArtist
+
+# === backfill_city_coords.py ===
+python backfill_city_coords.py              # asks Nominatim for cities without coordinates
 
 # === fetch_metadata.py ===
 # Basic usage
@@ -783,53 +682,46 @@ python data_sanity_report.py --examples 20  # findings to list per check
 python merge_duplicates.py                  # what it would merge; changes nothing
 python merge_duplicates.py --apply          # merge, all or nothing. Back the database up first
 
-# === add_country.py ===
-python add_country.py tr                    # Add by ISO code
-python add_country.py "Turkey"              # Add by name
-python add_country.py "Germany" true        # Set active status
-python add_country.py is false --user-id 1  # Put it on a user's list; the flag only counts if it is new
-
 ```
-
-**Parser Constants:**
-- `DEFAULT_DELAY = 3.0` - Base delay between requests
-- `COUNTRY_DELAY_MULTIPLIER = 3` - Longer delay between countries
-- `PAGES_PER_SAVE = 5` - Auto-save frequency
 
 ### Schema changes
 ```bash
 # Edit prisma/schema.prisma, then inside the web container:
-docker compose -f docker-compose.dev.yml exec web npx prisma migrate dev --name <desc>
+docker compose -f docker-compose.dev.yml exec web npx prisma migrate dev --create-only --name <desc>
+# put `SET SESSION lock_wait_timeout = 60;` first in its migration.sql (#130), then apply it:
+docker compose -f docker-compose.dev.yml exec web npx prisma migrate dev
 # (the running dev server holds the old client in memory — restart web to load the new one)
 docker compose -f docker-compose.dev.yml restart web
 ```
 
 ## Build & Production
 
-### Production Build
-```bash
-docker compose -f docker-compose.yml up -d
-```
+Production and staging run on k3s, rolled out by Flux from the fleet repo: README "Staging and releases".
+CI builds the image (`concert-tracker/Dockerfile`). A new pod's init container applies the migrations
+while the old pod still serves, so **a migration must not break the release before it**: a column is
+dropped only in the release after the one that stopped using it, because the old Prisma client selects
+every column it knows.
 
-**Key differences from dev**:
+`docker-compose.yml` runs the same image on one machine, without a cluster: `./deploy.sh`.
+
+**Differences from dev**:
 - Single `Dockerfile` (optimized)
 - No hot reload or debug tools
-- Health checks for both services
 - MariaDB in a named volume (`db-data`); per-container `mem_limit` + rotated logs
 - Environment variables from `.env`
 
 ### Database Persistence
-- **Prod**: named volume `db-data`
+- **Prod**: a persistent volume of the cluster (compose: the named volume `db-data`)
 - **Dev**: `./data/mariadb/` (`./data/db/` is the pre-MariaDB MySQL 8.0 datadir, kept untouched)
 - **Backups**: `mariadb-dump` (see README "Database")
 
 ### Environment Variables
 See `.env.example` for all options:
 - Database credentials (`MYSQL_*` names, used for MariaDB too)
-- Last.fm API key & username
+- Last.fm API key (optional)
 - Fanart.tv API key (optional)
-- Proxy configuration (optional)
-- Country codes & playcount filter
+- Flight sources (optional)
+- `INGEST_TOKEN`: what the agent signs its pages with
 
 ## Important Architecture Decisions
 
@@ -839,43 +731,32 @@ See `.env.example` for all options:
 - (SQLite/`DB_TYPE`/`switch_db.sh` were removed — they were dev friction; Python keeps an optional `--db-path` for isolated tests)
 
 ### 2. Per-User Concert Tracking
-- Each user has independent scanner session
 - Concerts shared globally, interest/notes per-user
 - UserConcert junction table enables flexible filtering
 - UserArtist stores per-user playcount stats
 
-### 3. Graceful Shutdown
-- Scanner sends SIGTERM to Python subprocess
-- `isStopping` flag prevents race conditions
-- Python subprocess uses `GracefulShutdown` context manager
-- Interruptible rate limiting via `RateLimiter` with shutdown flag
-- Allows cleanup of database transactions
-- Prevents data corruption on concurrent scans
+### 3. The Agent Crawls, the App Stores
+- concerts-metal.com's bot check stops a plain HTTP client, so the crawl runs in a real browser (`agent/`)
+- The agent only reads pages and delivers them; every rule about what is stored is in `scripts/database/writer.py`
+- The queue is a table (`IngestBatch`) and its worker runs in the web process: no extra service
 
-### 4. WebSocket for Real-Time Feedback
-- Scanner logs streamed to browser immediately
-- State changes (isScanning, lastStats) broadcast
-- Multiple concurrent connections per user
-- Listeners cleaned up on disconnect
-
-### 5. City Normalization Strategy
+### 4. City Normalization Strategy
 - Solves diacritics problem (Düsseldorf vs Dusseldorf)
 - Preserves original venue names
 - Single normalized entry per country
 - Multiple mappings point to same normalized city
 
-### 6. Configuration DB-First
+### 5. Configuration DB-First
 - Settings stored in Setting table (per-app)
 - UserSetting for per-user overrides
 - ENV fallback for missing keys
 - ConfigManager singleton caches (60s)
 
-### 7. Last.fm Optional Architecture
+### 6. Last.fm Optional Architecture
 - **Last.fm is optional** - system works with UserArtist table alone
 - **MusicBrainz priority** - MBIDs fetched from MusicBrainz first, Last.fm fallback
-- **Artist source union** - UserArtist ∪ Last.fm artists (when both available)
-- **Graceful degradation** - clear error messages when no sources configured
-- **No-filter mode** - fetch all concerts without any artist filtering
+- **Artist sources** - followed by hand or synced from Last.fm, both end up in `UserArtist`
+- **Graceful degradation** - without a key the Last.fm steps are skipped, with a clear message
 
 ## Testing
 
@@ -885,7 +766,7 @@ Located in: `concert-tracker/scripts/tests/`
 - `run_tests.py` - runs every `test_*.py` in random order; CI runs exactly this, so a new test needs no list. It fails a test that leaves the database other than it found it.
 - `testenv.py` - the first import of every test (`import testenv`). It refuses a database whose name doesn't end in `_test`, blocks the network, ignores `.env`, and never lets a missing table be created. Its `Fixtures` makes users, cities, artists and follows, and puts the database back afterwards.
 - `fake_http.py` - canned provider replies. An unexpected request fails the test.
-- `smoke/` - scripts that call MusicBrainz, Last.fm, FlareSolverr and concerts-metal.com for real. Run one by hand; nothing else does.
+- `smoke/` - scripts that call MusicBrainz, Last.fm and the other providers for real. Run one by hand; nothing else does.
 
 **Test database:** `eval "$(tools/test-db.sh up)"` starts a throwaway MariaDB for this checkout (CI's version, grants, migrations and seed, on a free port) and exports `DATABASE_URL`; `tools/test-db.sh down` removes it. Each worktree gets its own. The TypeScript database tests have the same `_test` rule (`concert-tracker/tests/require-test-db.ts`, their first import). A new `concert-tracker/tests/*.test.ts` goes into `test:unit` or `test:db` (`package.json`): `test-lists.test.ts` fails CI for one in neither.
 
@@ -898,7 +779,7 @@ eval "$(tools/test-db.sh up)"
 ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py scenario -v
 
 # One file
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_scenario_b_userartist_only.py
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_scenario_e_metadata_no_lastfm.py
 ```
 
 ### Writing a Python test
@@ -931,7 +812,7 @@ sys.exit(1 if failures else 0)
 ```
 
 - Name rows after the test (`__test_mytest_...`) and create what you need. The database has only the seed: `admin`, three countries.
-- Print each check with ✅ or ❌ and exit 1 on any failure; `test_scenario_b_userartist_only.py` is a short example.
+- Print each check with ✅ or ❌ and exit 1 on any failure; `test_lineup_links.py` is a short example.
 
 ### UI tests (Playwright)
 Located in: `concert-tracker/ui-tests/`. They go through the app in a real browser, as a user would, on a computer's and a phone's screen: sign-in, the list and its filters, marks, tours, flights, settings, friends, notifications. `pages.spec.ts` opens every page and checks that nothing scrolls sideways and nothing is unreadable (axe).
@@ -949,7 +830,7 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 - Wait for what the user sees (`expect(…).toBeVisible()`), never for time. A test that fails once in a while is a bug, in the test or in the app: `--repeat-each 20` shows which. The first such one was a real bug in the app.
 
 ### Manual Testing
-1. Scanner: Fetch concerts via UI
+1. Deliveries (`/admin/ingest`): the agent's pages arrive, nothing failed
 2. Map: Add friends, filter by interests
 3. Settings: Toggle countries & privacy
 4. Admin: Create users, view audit logs
@@ -982,8 +863,8 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 
 ### Schema Changes
 1. Edit `prisma/schema.prisma`
-2. Run: `npx prisma migrate dev --name description`
-3. Review generated migration
+2. Run: `npx prisma migrate dev --create-only --name description`
+3. Review generated migration and make `SET SESSION lock_wait_timeout = 60;` its first statement: without it, it can block every reader for a day (#130; `tests/migrations.test.ts` checks). Then apply it: `npx prisma migrate dev`
 4. The same change in `scripts/database/models.py`, or a line in `NOT_IN_MODELS` of `scripts/tests/test_models_match_schema.py` for a column only the web app uses. CI fails otherwise.
 5. Test with `docker compose -f docker-compose.dev.yml restart web`
 
@@ -996,13 +877,15 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 ## Documentation Files
 
 Key docs in `/docs/`:
-- `LASTFM_OPTIONAL_REFACTORING_PLAN.md` - Last.fm optional refactoring plan (10 phases)
-- `LASTFM_OPTIONAL_STATUS.md` - Implementation status & progress tracking
+- `CONFIGURATION_HIERARCHY.md` - Which setting is global, which is a user's
+- `FLIGHTS.md` - Flight times and prices
+- `ARTIST_IMAGES.md` - Where artist images come from
 - `BACKEND_CHANGES_SUMMARY.md` - Artist-Concert M2M implementation
 - `CITY_RESTRUCTURING_SUMMARY.md` - City normalization design
-- `FRIENDS_FEATURE_PLAN.md` - Social features architecture
 - `ARTIST_CONCERT_MANY_TO_MANY_GUIDE.md` - M2M detailed guide
-- `DEPLOYMENT_DATABASE.md` - Production setup
+- `DEPLOYMENT_DATABASE.md` - Database grants and collation
+
+The other files there are notes from when a feature was built; the code has moved on since.
 
 ## Git Workflow
 
@@ -1011,18 +894,6 @@ Main branch: `main`
 - Test before pushing
 - Deploy: a merge to `main` goes to staging; a GitHub release `vX.Y.Z` promotes that commit's image to production (`.github/workflows/release.yml`, README "Staging and releases"). Check a change on staging before releasing it.
 - **A branch merged into `main` is deleted, always.** GitHub does it on origin: the repo has "Automatically delete head branches" on, so merging a PR removes its branch. Locally, after a merge: `git fetch --prune` and `git branch -d <branch>`, and remove the worktree it was checked out in. `-d` (not `-D`) refuses to delete unmerged work. Never keep a merged branch around "just in case": main has all of it.
-
-Recent commits show:
-- Structured logging migration across all Python scripts
-- Graceful shutdown with interruptible waits
-- Database retry logic for concurrent operations
-- HTTPClient improvements with better error handling
-- Last.fm optional refactoring (Phases 1-7 complete)
-- ArtistSourceManager for flexible artist filtering
-- MusicBrainz priority for MBID lookups
-- Comprehensive test suite (8 test files, 5 scenarios)
-- Concert card improvements
-- Friends feature
 
 Roadmap and backlog: GitHub Issues + the "Concert Tracker Roadmap" Project, not markdown files.
 
@@ -1071,36 +942,5 @@ A different model family, so it catches what Claude misses. Give it the code or 
 
 ---
 
-## Last.fm Optional Feature
-
-**Status**: ✅ Complete (Phases 1-7 of 10)
-
-The system now supports flexible artist sources:
-
-1. **UserArtist table only** - Works without Last.fm configuration
-2. **Last.fm API only** - Traditional behavior (requires API key)
-3. **Both sources** - Union of UserArtist + Last.fm artists
-4. **No filter mode** - Fetch all concerts without filtering (`--no-filter`)
-
-**Key Components:**
-- `ArtistSourceManager` - Unified artist source management
-- `MusicBrainzService` - Primary MBID source (rate-limited)
-- `ArtistMetadataService` - Optional Last.fm integration
-- Database writer - Handles missing playcount data gracefully
-
-**Error Handling:**
-- Clear validation messages when no artist sources available
-- Helpful suggestions with 3 solutions
-- Graceful degradation when services unavailable
-
-**Testing:**
-- 8 test files covering all scenarios
-- Integration tests with full database flow
-- All tests passing ✅
-
-See [docs/LASTFM_OPTIONAL_STATUS.md](docs/LASTFM_OPTIONAL_STATUS.md) for detailed progress.
-
----
-
-**Last Updated**: November 2025
+**Last Updated**: December 2026
 **Technology Version**: Next.js 15.5, Prisma 5.22, MariaDB 11.8, Node 24, Python 3.12
