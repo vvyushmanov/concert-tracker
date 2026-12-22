@@ -23,6 +23,14 @@ test('a wrong password is refused with a message', async ({ page, user, allowErr
   await expect(page).toHaveURL('/login');
 });
 
+test('the scraper agent is not sent to the sign-in page', async ({ request }) => {
+  // It has a token, not a session. The rest of the contract: tests/ingest-route.test.ts
+  const post = (headers = {}) => request.post('/api/ingest', { headers, data: { not: 'a page' }, maxRedirects: 0 });
+  expect((await post()).status()).toBe(401);
+  expect((await post({ authorization: 'Bearer ui-tests-only' })).status()).toBe(400);
+  expect((await request.get('/api/ingest/status', { maxRedirects: 0 })).status()).toBe(401);
+});
+
 test.describe('signed in', () => {
   test.use({ signedIn: true });
 

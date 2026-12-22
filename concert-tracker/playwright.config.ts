@@ -51,6 +51,7 @@ export default defineConfig({
       AUTH_URL: baseURL,
       NEXTAUTH_URL: baseURL,
       AUTH_TRUST_HOST: 'true',
+      INGEST_TOKEN: 'ui-tests-only',
       INGEST_WORKER_ENABLED: 'false',
       FLIGHTS_JOB_ENABLED: 'false',
     },

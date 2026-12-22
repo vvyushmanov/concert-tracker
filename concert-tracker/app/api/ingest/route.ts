@@ -79,7 +79,7 @@ export async function POST(request: Request) {
   //    is a no-op) — we report its current status rather than re-running it.
   try {
     const createdAt = Math.floor(Date.now() / 1000);
-    const row = await prisma.ingestBatch.upsert({
+    const enqueue = () => prisma.ingestBatch.upsert({
       where: { batchId },
       create: {
         batchId,
@@ -92,6 +92,12 @@ export async function POST(request: Request) {
       },
       update: {}, // already enqueued — do not duplicate or reset it
       select: { batchId: true, status: true, received: true },
+    });
+    // On MariaDB an upsert is a SELECT, then an INSERT: of two posts of one batchId at the same
+    // moment, the later INSERT finds the id taken (P2002). The row is there then.
+    const row = await enqueue().catch((e) => {
+      if ((e as { code?: unknown })?.code === 'P2002') return enqueue();
+      throw e;
     });
 
     const dup = row.status !== 'PENDING' ? ` (duplicate — already ${row.status})` : '';

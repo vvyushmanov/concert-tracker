@@ -4,6 +4,7 @@
 # sessions never share one.
 #
 #   eval "$(tools/test-db.sh up)"     start (or reuse) it and export DATABASE_URL
+#                                     (and PYTHON_BIN, the project's venv, if it is there)
 #   eval "$(tools/test-db.sh up ui)"  the same server, but the UI tests' own database: they
 #                                     fill it with made-up concerts (tools/ui-tests.sh does this)
 #   tools/test-db.sh down             remove it, with both databases
@@ -60,3 +61,7 @@ export ADMIN_INITIAL_PASSWORD="${ADMIN_INITIAL_PASSWORD:-test-admin}"  # throwaw
   env -u LASTFM_API_KEY -u FANART_API_KEY -u WEBSHARE_PROXY_URL -u TRAVELPAYOUTS_TOKEN -u IGNAV_API_KEY -u COUNTRY_CODES npx tsx prisma/seed.ts
 ) >&2
 echo "export DATABASE_URL='$DATABASE_URL'"
+# A TypeScript test may start a Python script (tests/ingest-route.test.ts): with the project's
+# venv, which only the main checkout has. CI has the packages in its own python3.
+main="$(dirname "$(git -C "$top" rev-parse --path-format=absolute --git-common-dir)")"
+if [[ -z "${PYTHON_BIN:-}" && -x "$main/venv/bin/python" ]]; then echo "export PYTHON_BIN='$main/venv/bin/python'"; fi

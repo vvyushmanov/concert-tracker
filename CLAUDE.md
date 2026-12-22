@@ -857,7 +857,7 @@ Located in: `concert-tracker/scripts/tests/`
 - `fake_http.py` - canned provider replies. An unexpected request fails the test.
 - `smoke/` - scripts that call MusicBrainz, Last.fm, FlareSolverr and concerts-metal.com for real. Run one by hand; nothing else does.
 
-**Test database:** `eval "$(tools/test-db.sh up)"` starts a throwaway MariaDB for this checkout (CI's version, grants, migrations and seed, on a free port) and exports `DATABASE_URL`; `tools/test-db.sh down` removes it. Each worktree gets its own. The TypeScript database tests have the same `_test` rule (`concert-tracker/tests/require-test-db.ts`, their first import).
+**Test database:** `eval "$(tools/test-db.sh up)"` starts a throwaway MariaDB for this checkout (CI's version, grants, migrations and seed, on a free port) and exports `DATABASE_URL`; `tools/test-db.sh down` removes it. Each worktree gets its own. The TypeScript database tests have the same `_test` rule (`concert-tracker/tests/require-test-db.ts`, their first import). A new `concert-tracker/tests/*.test.ts` goes into `test:unit` or `test:db` (`package.json`): `test-lists.test.ts` fails CI for one in neither.
 
 **Running Tests:**
 ```bash

@@ -29,7 +29,9 @@ import { checkDelisted } from '@/lib/delisted';
 import { planBatchUpdate } from './outcome';
 import { createLineForwarder, forwardJob, jobTag, logJobExit, EXIT_PARTIAL } from '@/lib/jobLog';
 
-const SCRIPTS_DIR = '/app/scripts';
+// The image's paths; the tests run the scripts of their checkout (as lib/placeSearch.ts does)
+const SCRIPTS_DIR = process.env.SCRIPTS_DIR ?? '/app/scripts';
+const PYTHON = process.env.PYTHON_BIN ?? 'python3';
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
 const STALE_MS = 10 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed
 const SAFETY_INTERVAL_MS = 60 * 1000; // periodic kick: catches retries + batches enqueued while the worker was idle
@@ -69,7 +71,7 @@ function runIngest(inputPath: string, tag: string, observedAt: number): Promise<
     // batch never overwrites what a later scrape of the same listing wrote.
     const argv = ['-u', `${SCRIPTS_DIR}/ingest_json.py`, '--input-json', inputPath, '--observed-at', String(observedAt)];
     if (process.env.INGEST_VERBOSE === '1') argv.push('--debug');
-    const proc = spawn('python3', argv, { cwd: SCRIPTS_DIR });
+    const proc = spawn(PYTHON, argv, { cwd: SCRIPTS_DIR });
     let stdout = '';
     let stderrTail = '';
 
@@ -109,7 +111,7 @@ function spawnStreamed(
 ): void {
   const tag = jobTag(job);
   try {
-    const proc = spawn('python3', ['-u', `${SCRIPTS_DIR}/${script}`], { cwd: SCRIPTS_DIR });
+    const proc = spawn(PYTHON, ['-u', `${SCRIPTS_DIR}/${script}`], { cwd: SCRIPTS_DIR });
     forwardJob(proc, tag);
     proc.on('error', (e) => console.error(`${tag} spawn error:`, e));
     proc.on('close', (code) => {
@@ -291,7 +293,7 @@ function scheduleSanityReport(): void {
 }
 
 /** Drain the queue to empty, then (debounced) trigger metadata. Idempotent: a second call no-ops while draining. */
-async function drainLoop(): Promise<void> {
+export async function drainLoop(): Promise<void> {
   if (state.draining) return;
   state.draining = true;
   try {
