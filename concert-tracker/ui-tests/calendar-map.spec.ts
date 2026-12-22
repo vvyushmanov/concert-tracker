@@ -1,0 +1,178 @@
+/** The calendar and the map on every screen, and the concerts the map has no place for. */
+import type { Locator, Page } from '@playwright/test';
+import { concertId, expect, noSeriousProblems, test } from './fixtures';
+
+/** Both sides of 1024 px, where the filters move into a sheet: a phone and a tablet, a small and a usual computer. */
+const SCREENS = {
+  phone: [{ width: 390, height: 844 }, { width: 820, height: 1180 }],
+  desktop: [{ width: 1024, height: 768 }, { width: 1440, height: 900 }],
+};
+const screens = (isMobile: boolean) => SCREENS[isMobile ? 'phone' : 'desktop'];
+const box = async (l: Locator) => (await l.boundingBox())!;
+const heightOf = (page: Page, bar: string) => page.evaluate((v) => {
+  const probe = document.createElement('div');
+  probe.style.cssText = `position:fixed;height:var(${v})`;
+  document.body.append(probe);
+  const { height } = probe.getBoundingClientRect();
+  probe.remove();
+  return height;
+}, bar);
+
+const DAY = 86400_000;
+const inDays = (n: number) => new Date(Math.floor(Date.now() / DAY) * DAY + n * DAY);
+const say = (d: Date, options: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-US', { timeZone: 'UTC', ...options });
+
+/** The grid's cell of a concert's day, on whichever month it is. */
+async function calendarDay(page: Page, date: Date) {
+  const month = page.getByRole('heading', { level: 2, name: /^[A-Z][a-z]+ \d{4}$/ });
+  // A phone shows "Dec 2026"
+  const wanted = [say(date, { month: 'long', year: 'numeric' }), say(date, { month: 'short', year: 'numeric' })];
+  if (!wanted.includes(await month.innerText())) await page.getByRole('button', { name: 'Next month' }).click();
+  await expect.poll(async () => wanted.includes(await month.innerText())).toBe(true);
+  return page.getByRole('button', { name: new RegExp(`^${date.getUTCDate()} ${say(date, { month: 'long' })}: `) });
+}
+
+test('the calendar shows the whole month, with the concerts next to it or below', async ({ page, isMobile }) => {
+  for (const screen of screens(isMobile)) {
+    await page.setViewportSize(screen);
+    await page.goto('/calendar');
+    const days = page.getByRole('button', { name: /^\d+ [A-Z][a-z]+(:|$)/ });
+    const boxes = await Promise.all((await days.all()).map(box));
+    expect(boxes.length % 7).toBe(0);
+    for (const [i, b] of boxes.entries()) {
+      expect(b.width, 'wide enough for a finger').toBeGreaterThan(40);
+      expect(b.x + b.width, 'on the screen').toBeLessThanOrEqual(screen.width);
+      if (i % 7) expect(b.x, 'beside the day before it').toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width);
+      if (i >= 7) expect(b.y, 'under the week before it').toBeGreaterThanOrEqual(boxes[i - 7].y + boxes[i - 7].height);
+    }
+    const last = boxes[boxes.length - 1];
+    const list = await box(page.getByRole('heading', { name: /^Upcoming Concerts/ }));
+    if (isMobile) {
+      expect(boxes[6].x + boxes[6].width - boxes[0].x, 'the full width').toBeGreaterThan(screen.width * 0.8);
+      expect(list.y, 'the list is under the month').toBeGreaterThan(last.y + last.height);
+    }
+    await days.last().scrollIntoViewIfNeeded();
+    await expect(days.last()).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test('a day of the calendar lists its concerts', async ({ page }) => {
+  const date = inDays(3);
+  await page.goto('/calendar');
+  const day = await calendarDay(page, date);
+  await expect(day).toHaveAccessibleName(/: 1 concert, Pale Harbour$/);
+  await day.click();
+  await expect(day).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: `Concerts on ${say(date, { month: 'long', day: 'numeric', year: 'numeric' })}` })).toBeInViewport();
+  await page.getByRole('link', { name: /Pale Harbour/ }).click();
+  await expect(page).toHaveURL(`/concerts/${await concertId('Pale Harbour', 'München')}`);
+});
+
+test("the calendar's filters", async ({ page, isMobile }) => {
+  await page.goto('/calendar');
+  const all = page.getByRole('heading', { name: 'Upcoming Concerts (39)' });
+  await expect(all).toBeVisible();
+  const country = page.getByLabel('Country');
+  const open = page.getByRole('button', { name: /^Filters/ });
+  if (isMobile) {
+    await expect(country).toBeHidden();
+    await open.click();
+    await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+    await noSeriousProblems(page);
+  }
+  await country.selectOption('Turkey');
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Show 3 concerts' }).click();
+    await expect(country).toBeHidden();
+    await expect(open).toHaveText('Filters(1)');
+    await expect(open).toBeFocused();
+  }
+  await expect(page.getByRole('heading', { name: 'Upcoming Concerts (3)' })).toBeVisible();
+  if (isMobile) await open.click();
+  await page.getByRole('button', { name: isMobile ? 'Reset' : 'Clear Filters' }).click();
+  if (isMobile) await page.keyboard.press('Escape');
+  await expect(country).toBeVisible({ visible: !isMobile });
+  await expect(all).toBeVisible();
+});
+
+test('the map has the space between the bars, with its filters and list over it', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'on a computer they are beside the map');
+  for (const screen of screens(isMobile)) {
+    await page.setViewportSize(screen);
+    await page.goto('/map');
+    const map = page.locator('.leaflet-container');
+    await expect(map).toBeVisible();
+    const top = await heightOf(page, '--bar-top');
+    const bottom = await heightOf(page, '--bar-bottom');
+    expect(await box(map)).toEqual({ x: 0, y: top, width: screen.width, height: screen.height - top - bottom });
+
+    for (const [button, name, inside] of [
+      [/^Filters/, 'Filters', page.getByRole('button', { name: 'Next Month' })],
+      [/^List/, 'Concerts', page.getByRole('textbox', { name: 'Search concerts' })],
+    ] as const) {
+      const opener = page.getByRole('button', { name: button });
+      const sheet = page.getByRole('dialog', { name });
+      await expect(inside).toBeHidden();
+      await opener.click();
+      await expect(sheet).toBeVisible();
+      await expect(inside).toBeVisible();
+      await noSeriousProblems(page);
+      await sheet.getByRole('button', { name: `Close ${name.toLowerCase()}` }).click();
+      await expect(sheet).toBeHidden();
+      await expect(opener).toBeFocused();
+      await opener.click();
+      await page.keyboard.press('Escape');
+      await expect(sheet).toBeHidden();
+    }
+  }
+});
+
+test("the map's filters, and the way back when they leave nothing", async ({ page, isMobile }) => {
+  await page.goto('/map');
+  const found = page.getByText(/^\d+ concerts found/);
+  await expect(found).toHaveText('39 concerts found');
+  const open = page.getByRole('button', { name: /^Filters/ });
+  if (isMobile) await open.click();
+  // The first saved concert is in eight days.
+  await page.getByRole('button', { name: 'Next Week' }).click();
+  await page.getByLabel('Saved concerts only').check();
+  if (isMobile) await page.getByRole('button', { name: 'Show 0 concerts' }).click();
+  await expect(page.getByText('No concerts found')).toBeVisible();
+  if (isMobile) {
+    await expect(open).toHaveText('Filters(2)');
+    await open.click();
+  }
+  await page.getByRole('button', { name: isMobile ? 'Reset' : 'Clear All Filters' }).click();
+  await expect(found).toHaveText('39 concerts found');
+  await expect(page.getByLabel('Saved concerts only')).not.toBeChecked();
+  await expect(page.getByText('No concerts found')).toBeHidden();
+});
+
+test("a concert in a city without coordinates is in the list, not at 0°, 0°", async ({ page, isMobile }) => {
+  const answer = page.waitForResponse((r) => r.url().includes('/api/map/concerts'));
+  await page.goto('/map');
+  const { concerts } = await (await answer).json();
+  const graz = concerts.filter((c: { city: string }) => c.city === 'Graz');
+  expect(graz.map((c: { coordinates: unknown }) => c.coordinates)).toEqual([null]);
+
+  // Every other concert is on the map: alone, or in the number on a group.
+  await expect
+    .poll(async () => {
+      const groups = await page.locator('.custom-cluster-icon').allInnerTexts();
+      return groups.reduce((sum, n) => sum + parseInt(n, 10), 0) + (await page.locator('.custom-concert-marker').count());
+    })
+    .toBe(concerts.length - 1);
+
+  const heading = page.getByRole('heading', { name: 'Not on the map (1)' });
+  await expect(heading).not.toBeInViewport();
+  const search = page.getByRole('textbox', { name: 'Search concerts' });
+  if (!isMobile) await search.fill('nothing is called this');
+  await page.getByRole('button', { name: '1 concert is not on the map' }).click();
+  await expect(heading).toBeInViewport();
+  await expect(heading).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Not on the map (1)' })).toContainText('Graz, Austria');
+
+  await search.fill('graz');
+  await expect(page.getByText('0 concerts in this area')).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Black Orchard/ })).toHaveCount(1);
+});

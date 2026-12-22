@@ -53,6 +53,7 @@ lastfm-parser/
 │   │   │   ├── TopBar.tsx          # Main nav from 1024 px, notifications, account
 │   │   │   ├── BottomBar.tsx       # Main nav below 1024 px, "More" menu
 │   │   │   ├── ConcertDrawer.tsx
+│   │   │   ├── Sheet.tsx           # Filters or a list: a bottom sheet on narrow screens
 │   │   │   └── NotificationPanel.tsx
 │   │   ├── [page routes]/          # Feature pages
 │   │   │   ├── page.tsx            # Home/concerts list

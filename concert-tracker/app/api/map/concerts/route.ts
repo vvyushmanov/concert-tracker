@@ -119,9 +119,9 @@ export async function GET(request: Request) {
     // 4) Shape output + apply privacy filtering.
     const processedConcerts = Array.from(merged.values())
       .map(({ concert, own, interactions }) => {
-        const coords = concert.cityMapping
-          ? { lat: concert.cityMapping.latitude || '0', lng: concert.cityMapping.longitude || '0' }
-          : null;
+        // A city nobody has found on the map yet has no place on it.
+        const { latitude, longitude } = concert.cityMapping ?? {};
+        const coordinates = latitude != null && longitude != null ? { lat: Number(latitude), lng: Number(longitude) } : null;
 
         const visibleInteractions = Array.from(interactions.values()).filter((intr) => {
           if (intr.userId === userId) return true; // self always visible
@@ -159,7 +159,7 @@ export async function GET(request: Request) {
             artist: ac.artist,
           })),
           imageUrl: concert.imageUrl,
-          coordinates: coords ? { lat: parseFloat(coords.lat || '0'), lng: parseFloat(coords.lng || '0') } : null,
+          coordinates,
           userInteractions: visibleInteractions.map((ui) => ({
             userId: ui.userId,
             username: ui.username,
