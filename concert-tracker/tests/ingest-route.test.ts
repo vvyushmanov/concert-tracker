@@ -9,6 +9,7 @@
 import './require-test-db';
 import { join } from 'path';
 import { prisma } from '@/lib/prisma';
+import { ingestHealth } from '@/lib/ingestHealth';
 
 const TOKEN = 'test-ingest-route-token';
 process.env.INGEST_TOKEN = TOKEN;
@@ -121,6 +122,22 @@ async function main() {
     'its concert is in the database, with the artist and the city');
   const after = await status();
   check(after.body.inFlight === 0 && after.body.counts.DONE - queued.body.counts.DONE === queued.body.inFlight, 'the status shows the queue empty and the batches done');
+  await prisma.ingestBatch.update({ where: { batchId: PAGE }, data: { listings: 1 } }); // as for a page of the source site
+  const shown = await ingestHealth();
+  check(shown.last?.name === 'Germany, page 1' && shown.last.status === 'DONE' && shown.last.concerts === 1 && shown.last.added === 1,
+    `the admin page says what was written last (${JSON.stringify(shown.last)})`);
+  check(shown.countries.some((c) => c.code === 'de' && !c.late && c.pages === 1 && c.concerts === 1), 'and that Germany was just delivered');
+  await prisma.ingestBatch.update({ where: { batchId: PAGE }, data: { listings: 25 } });
+  const retried = (await ingestHealth()).last;
+  check(retried?.concerts === 25 && retried.added === null, 'after a retry of one of its 25 concerts it does not say that 1 was new');
+  await prisma.ingestBatch.update({ where: { batchId: PAGE }, data: { listings: null, received: 0 } });
+  const unnumbered = await ingestHealth();
+  check(unnumbered.last?.concerts === null && unnumbered.countries.find((c) => c.code === 'de')?.concerts === 1,
+    'a page without a stored number shows none, and counts for its country with what the run was given');
+  await prisma.ingestBatch.update({ where: { batchId: PAGE }, data: { batchId: `${PAGE}-late` } });
+  const delayed = await ingestHealth();
+  check(delayed.last?.name === 'Germany, page 1' && delayed.countries.some((c) => c.code === 'de' && !c.late && c.pages === 1), 'a page delivered late is still that page of Germany');
+  await prisma.ingestBatch.update({ where: { batchId: `${PAGE}-late` }, data: { batchId: PAGE } });
   const late = await post({ batchId: PAGE, concerts: [concert(URL_A)] });
   check(late.status === 202 && late.body.status === 'DONE' && (await batch(PAGE))?.status === 'DONE', 'sent once more: reported done, not processed again');
 }

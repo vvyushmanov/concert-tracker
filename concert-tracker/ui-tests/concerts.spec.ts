@@ -1,4 +1,4 @@
-import { concertId, expect, opener, panel, row, test } from './fixtures';
+import { concertId, expect, mark, noSeriousProblems, opener, panel, pressMark, prisma, row, test, textUnderMarks } from './fixtures';
 
 const LENSES = ['soon', 'near', 'saved', 'new'];
 
@@ -120,6 +120,49 @@ test('"Mark all as seen" empties the New view', async ({ page }) => {
   await expect(fresh.locator('b')).toHaveText('0');
   await page.reload();
   await expect(fresh.locator('b')).toHaveText('0');
+});
+
+test('a marked concert stays when none of its artists is followed, and says so', async ({ page, user }) => {
+  await prisma.userArtist.deleteMany({ where: { userId: user.id, artist: { name: 'Saint Voltage' } } });
+  await page.goto('/');
+  const marked = row(page, 'Saint Voltage', 'Paris');
+  await expect(marked.getByText('None of your artists')).toBeVisible();
+  await expect(row(page, 'Saint Voltage', 'Berlin'), 'the same tour, not marked').toHaveCount(0);
+  await expect(page.getByText('None of your artists'), 'only that one').toHaveCount(1);
+  expect(await textUnderMarks(page)).toEqual([]);
+  await noSeriousProblems(page);
+
+  await opener(marked).click();
+  const note = panel(page).getByRole('note');
+  await expect(note).toContainText('stays saved because you marked it');
+  await pressMark(page, mark(panel(page), 'Interested'));
+  await expect(note, 'the mark taken off in the panel').toHaveCount(0);
+  await pressMark(page, mark(panel(page), 'Interested'));
+  await expect(note).toBeVisible();
+  await page.goto(`/concerts/${await concertId('Saint Voltage', 'Paris')}`);
+  await expect(page.getByRole('note')).toContainText('No artist you follow is in the line-up');
+
+  await page.goto('/');
+  await pressMark(page, mark(marked, 'Interested'));
+  await expect(marked.getByText('None of your artists')).toHaveCount(0);
+  await page.reload();
+  await expect(row(page, 'Glass Cathedral', 'Athens')).toBeVisible();
+  await expect(marked, 'without the mark nothing keeps it').toHaveCount(0);
+});
+
+test('a user who follows nobody sees what they marked, on every list', async ({ page, user }) => {
+  await prisma.userArtist.deleteMany({ where: { userId: user.id } });
+  await page.goto('/');
+  await expect(page.getByRole('article')).toHaveCount(5);
+  await expect(page.getByText('None of your artists')).toHaveCount(5);
+  await page.goto('/calendar');
+  await expect(page.getByRole('heading', { name: 'Upcoming Concerts (5)' })).toBeVisible();
+  await page.goto('/map');
+  await expect(page.getByText('5 concerts found')).toBeAttached();
+
+  await prisma.userConcert.deleteMany({ where: { userId: user.id } });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'No matching concerts yet' })).toBeVisible();
 });
 
 test('a concert the source dropped says so', async ({ page }) => {

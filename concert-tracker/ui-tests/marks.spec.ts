@@ -159,5 +159,5 @@ async function markEverything(user: Account) {
   const stamps = { createdAt: 1, updatedAt: 1 };
   await prisma.userConcert.deleteMany({ where: { userId: user.id } });
   const concerts = await prisma.concert.findMany({ select: { id: true } });
-  await prisma.userConcert.createMany({ data: concerts.map((c) => ({ userId: user.id, concertId: c.id, status: 'GOING' as const, interested: true, ...stamps })) });
+  await prisma.userConcert.createMany({ data: concerts.map((c) => ({ userId: user.id, concertId: c.id, status: 'GOING' as const, ...stamps })) });
 }

@@ -4,9 +4,7 @@ Ingest a JSON array of scraped concerts into the GLOBAL concert tables.
 
 This is the backend entry point for the M2 desktop scraper agent: the agent
 scrapes concerts-metal.com in a real browser, POSTs the JSON to /api/ingest,
-and the route hands that JSON to this script. It is deliberately separate from
-parse_concerts.py (which hard-requires active countries, owns proxy/Last.fm
-plumbing, and auto-spawns metadata) — this script only writes what it's given.
+and the route hands that JSON to this script, which only writes what it's given.
 
 It uses ConcertDatabaseWriter(user_id=None): the GLOBAL population path, so it
 creates only Concert / Artist / ArtistConcert rows and NEVER materializes

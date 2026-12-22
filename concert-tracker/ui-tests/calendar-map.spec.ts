@@ -171,6 +171,54 @@ test("the map's filters, and the way back when they leave nothing", async ({ pag
   await expect(page.getByText('No concerts found')).toBeHidden();
 });
 
+test('the map shows the period chosen last, also when the answer for the one before it comes later', async ({ page, isMobile }) => {
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  // The map opens with a year. That answer waits until the next one is on the screen.
+  await page.route('**/api/map/concerts?*', async (route) => {
+    const response = await route.fetch();
+    await held;
+    // The page may have stopped waiting for it.
+    await route.fulfill({ response }).catch(() => {});
+  }, { times: 1 });
+  const first = page.waitForRequest('**/api/map/concerts?*');
+  await page.goto('/map');
+  const year = await first;
+  const over = Promise.race([page.waitForEvent('requestfinished', (r) => r === year), page.waitForEvent('requestfailed', (r) => r === year)]);
+  if (isMobile) await page.getByRole('button', { name: /^Filters/ }).click();
+  await page.getByRole('button', { name: 'Next Week' }).click();
+  const found = page.getByText(/^\d+ concerts found/);
+  await expect(found).toHaveText('2 concerts found');
+  answer();
+  await over;
+  // Time to show it, if the page took it.
+  await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(done), 200)));
+  await expect(found).toHaveText('2 concerts found');
+  if (isMobile) await expect(page.getByRole('button', { name: 'Show 2 concerts' })).toBeVisible();
+});
+
+test('the months under the timeline can be read', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the timeline is only on a computer');
+  for (const screen of screens(false)) {
+    await page.setViewportSize(screen);
+    await page.goto('/map');
+    await expect(page.getByText('39 concerts found')).toBeAttached();
+    const map = await box(page.locator('.leaflet-container'));
+    for (const period of ['Next Year', 'Next Week']) {
+      await page.getByRole('button', { name: period }).click();
+      const months = page.getByText(/^[A-Z][a-z]{2} \d{4}$/);
+      await expect(months.first()).toBeVisible();
+      const labels = await Promise.all((await months.all()).map(box));
+      expect(labels.length, `${period} at ${screen.width} px`).toBeGreaterThan(1);
+      for (const [i, label] of labels.entries()) {
+        expect(label.x, 'not cut off').toBeGreaterThanOrEqual(map.x);
+        expect(label.x + label.width, 'not cut off').toBeLessThanOrEqual(map.x + map.width);
+        if (i) expect(label.x, 'clear of the one before it').toBeGreaterThan(labels[i - 1].x + labels[i - 1].width + 4);
+      }
+    }
+  }
+});
+
 test("a concert in a city without coordinates is in the list, not at 0°, 0°", async ({ page, isMobile }) => {
   const answer = page.waitForResponse((r) => r.url().includes('/api/map/concerts'));
   await page.goto('/map');

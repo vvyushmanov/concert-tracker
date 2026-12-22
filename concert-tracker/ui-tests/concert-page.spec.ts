@@ -56,6 +56,19 @@ test('a concert page shows all of the concert, on every screen', async ({ page, 
   }
 });
 
+test('"Your Artists" is there with an artist you follow under it, or not at all', async ({ page, user }) => {
+  const id = await concertId('Pale Harbour', 'München');
+  const heading = page.getByText('Your Artists', { exact: true });
+  await page.goto(`/concerts/${id}`);
+  await expect(heading).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Pale Harbour', exact: true })).toBeVisible();
+
+  await prisma.userArtist.deleteMany({ where: { userId: user.id } });
+  await page.reload();
+  await expect(page.getByText('Performers', { exact: true })).toBeVisible();
+  await expect(heading).toBeHidden();
+});
+
 test('the links to a concert open its page, and it leads back to the concerts', async ({ page }) => {
   const artist = await prisma.artist.findUniqueOrThrow({ where: { name: 'Pale Harbour' } });
   const id = await concertId('Pale Harbour', 'München');
