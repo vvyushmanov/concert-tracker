@@ -38,23 +38,17 @@ export async function getNewsRules(userId: number): Promise<NewsRules> {
   return parseNewsRules(parseJson(row?.value)) ?? DEFAULT_NEWS_RULES;
 }
 
-/** A message at all, wherever. */
-const wants = (rules: NewsRules) => rules.bell || rules.telegram;
-
 export async function setNewsRules(userId: number, wanted: NewsRules): Promise<void> {
   const now = nowSec();
-  const [before, chat] = await Promise.all([getNewsRules(userId), prisma.telegramChat.findUnique({ where: { userId } })]);
-  const rules = { ...wanted, telegram: wanted.telegram && !!chat?.chatId };
-  const value = JSON.stringify(rules);
-  await retryWrite(() => prisma.$transaction([
+  const chat = await prisma.telegramChat.findUnique({ where: { userId } });
+  const value = JSON.stringify({ ...wanted, telegram: wanted.telegram && !!chat?.chatId });
+  await retryWrite(() =>
     prisma.userSetting.upsert({
       where: { userId_key: { userId, key: KEY } },
       update: { value, valueType: 'json', updatedAt: now },
       create: { userId, key: KEY, value, valueType: 'json', createdAt: now, updatedAt: now },
-    }),
-    // On again: what came in between was not asked for.
-    ...(wants(rules) && !wants(before) ? [prisma.user.update({ where: { id: userId }, data: { notifiedUntil: now } })] : []),
-  ]));
+    })
+  );
 }
 
 /** The user's list and their conditions as they count today. */
@@ -151,9 +145,10 @@ export function digestMessage(concerts: DigestConcert[]): string {
 async function announceTo(user: { id: number; notifiedUntil: number | null; createdAt: number }, now: number): Promise<number> {
   const until = now - COMMIT_LAG_SECONDS;
   const since = user.notifiedUntil ?? user.createdAt;
+  if (since >= until) return 0;
+  // With both channels off the line moves on all the same: what this crawl brought is not made up for later.
   const rules = await getNewsRules(user.id);
-  if (since >= until || !wants(rules)) return 0;
-  const concerts = await digestFor(user.id, since, until);
+  const concerts = rules.bell || rules.telegram ? await digestFor(user.id, since, until) : [];
   const told = await retryWrite(() =>
     prisma.$transaction(async (tx) => {
       // Together, and only from the line this began at: another pod may have told them meanwhile.

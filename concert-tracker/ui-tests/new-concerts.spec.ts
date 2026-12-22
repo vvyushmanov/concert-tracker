@@ -39,7 +39,7 @@ test('the conditions are saved as they are chosen, and say how much is left', as
   await near.getByRole('checkbox', { name: 'Not further from Lisbon, Portugal than' }).check();
   await near.getByRole('combobox').selectOption({ label: '3,000 km' });
   await expect.poll(async () => (await fit(page)).fits, 'and the close ones').toBeGreaterThan(turkey);
-  await expect.poll(() => stored(user)).toEqual({ bell: true, others: 'some', countries: ['tr'], km: 3000 });
+  await expect.poll(() => stored(user)).toEqual({ bell: true, telegram: false, others: 'some', countries: ['tr'], km: 3000 });
 
   await page.reload();
   await expect(countries.getByRole('checkbox', { name: 'Turkey' })).toBeChecked();
@@ -110,6 +110,22 @@ test('the message opens exactly its concerts, apart from the filters and the vis
   await expect(row(page, 'Saint Voltage', 'Lyon')).toHaveCount(0);
 });
 
+test('past concerts are no part of a message', async ({ page, user, isMobile }) => {
+  const ids = [await concertId('Saint Voltage', 'Lyon'), await concertId('Hollow Kin', 'Tbilisi')];
+  const { id } = await prisma.notification.create({ data: { userId: user.id, type: 'NEW_CONCERTS', message: '2 new concerts.', concertIds: JSON.stringify(ids), createdAt: now() } });
+  const show = page.getByRole('group', { name: 'Show' });
+  const openFilters = async () => {
+    if (isMobile) await page.getByRole('button', { name: /^Filters/ }).click();
+  };
+  await page.goto(`/?news=${id}`);
+  await openFilters();
+  await expect(show.getByRole('button', { name: 'Fri–Sun only' })).toBeVisible();
+  await expect(show.getByRole('button', { name: 'Past concerts' })).toHaveCount(0);
+  await page.goto('/');
+  await openFilters();
+  await expect(show.getByRole('button', { name: 'Past concerts' })).toBeVisible();
+});
+
 test('a message whose concerts have left the list says so', async ({ page, user }) => {
   const left = await concertId('Saint Voltage', 'Lyon');
   const stays = await concertId('Hollow Kin', 'Tbilisi');
@@ -121,12 +137,19 @@ test('a message whose concerts have left the list says so', async ({ page, user 
   await expect(page.getByText(/^1 of the 2 new concerts from your notification of .* is still on your list$/)).toBeVisible();
   await expect(page.getByRole('article')).toHaveCount(1);
 
+  const gone = await make([left, await concertId('Saint Voltage', 'Toulouse')]);
+  await page.goto(`/?news=${gone.id}`);
+  await expect(page.getByText(/^0 of the 2 new concerts from your notification of .* are still on your list$/)).toBeVisible();
+  await expect(page.getByRole('article')).toHaveCount(0);
+  await expect(page.getByText('No upcoming concerts match')).toHaveCount(0);
+
   // Somebody else's message is no message: the usual page.
   const mira = await prisma.user.findUniqueOrThrow({ where: { username: 'mira' } });
   const theirs = await prisma.notification.create({
     data: { userId: mira.id, type: 'NEW_CONCERTS', message: 'Two.', concertIds: JSON.stringify([left, stays]), createdAt: now() },
   });
-  await page.goto(`/?news=${theirs.id}`);
+  await page.goto(`/?news=${theirs.id}&cc=tr`);
   await expect(page.locator('[data-lens=new]')).toBeVisible();
+  await expect(page).toHaveURL('/?cc=tr');
   await expect(page.getByText(/from your notification/)).toHaveCount(0);
 });
