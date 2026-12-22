@@ -35,15 +35,15 @@ class Artist(TimestampMixin, Base):
     __tablename__ = 'Artist'
     
     id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(String, unique=True, nullable=False, index=True)
-    mbid = Column(String, nullable=True)  # MusicBrainz ID
+    name = Column(String(255), unique=True, nullable=False, index=True)
+    mbid = Column(String(255), nullable=True)  # MusicBrainz ID
     # Where the MBID came from: 'musicbrainz' | 'lastfm'; null = set before #64.
     # 'rejected': it was a stranger's and was dropped (recheck_mbids.py).
     mbidSource = Column(String(20), nullable=True)
     # Unix ts of the last MBID lookup that found nothing; null = never checked.
     # Throttles re-querying MusicBrainz for artists it has no entry for.
     mbidCheckedAt = Column(Integer, nullable=True)
-    imageUrl = Column(String, nullable=True)  # Artist image (services/artist_images.py)
+    imageUrl = Column(String(500), nullable=True)  # Artist image (services/artist_images.py)
     # Where the image came from: 'fanart' | 'coverart'. Any but the first is a
     # fallback, replaced once a better source has an image.
     imageSource = Column(String(20), nullable=True)
@@ -53,8 +53,8 @@ class Artist(TimestampMixin, Base):
     imageCheckedAt = Column(Integer, nullable=True)
 
     # Relationship
-    concerts = relationship('ArtistConcert', back_populates='artist', cascade='all, delete-orphan')
-    user_stats = relationship('UserArtist', back_populates='artist', cascade='all, delete-orphan')
+    concerts = relationship('ArtistConcert', back_populates='artist', cascade='all, delete-orphan', passive_deletes=True)
+    user_stats = relationship('UserArtist', back_populates='artist', passive_deletes='all')
     
     def __repr__(self):
         return f"<Artist(id={self.id}, name='{self.name}', mbid={self.mbid})>"
@@ -65,12 +65,12 @@ class Country(TimestampMixin, Base):
     __tablename__ = 'Country'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(String, unique=True, nullable=False, index=True)  # Full name: "Turkey", "France"
-    code = Column(String, unique=True, nullable=False, index=True)  # ISO code: "tr", "fr"
+    name = Column(String(100), unique=True, nullable=False, index=True)  # Full name: "Turkey", "France"
+    code = Column(String(10), unique=True, nullable=False, index=True)  # ISO code: "tr", "fr"
     active = Column(Boolean, nullable=False, default=True, index=True)  # Global admin setting - inactive countries can still be active per-user
 
-    normalized_cities = relationship('CityNormalized', back_populates='country', cascade='all, delete-orphan')
-    user_active_countries = relationship('UserActiveCountry', back_populates='country', cascade='all, delete-orphan')
+    normalized_cities = relationship('CityNormalized', back_populates='country', passive_deletes='all')
+    user_active_countries = relationship('UserActiveCountry', back_populates='country', passive_deletes='all')
 
     def __repr__(self):
         return f"<Country(id={self.id}, name='{self.name}', code='{self.code}', active={self.active})>"
@@ -81,12 +81,14 @@ class CityNormalized(TimestampMixin, Base):
     __tablename__ = 'CityNormalized'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    normalizedCity = Column(String, nullable=False, index=True)
+    normalizedCity = Column(String(255), nullable=False, index=True)
     countryId = Column(Integer, ForeignKey('Country.id'), nullable=False, index=True)
 
     # Relationships
     country = relationship('Country', back_populates='normalized_cities')
-    city_mappings = relationship('CityMapping', back_populates='city_normalized', cascade='all, delete-orphan')
+    city_mappings = relationship('CityMapping', back_populates='city_normalized', passive_deletes='all')
+
+    __table_args__ = (UniqueConstraint('normalizedCity', 'countryId'),)
     
     def __repr__(self):
         return f"<CityNormalized(id={self.id}, normalizedCity='{self.normalizedCity}', countryId={self.countryId})>"
@@ -103,7 +105,7 @@ class CityMapping(TimestampMixin, Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     # Binary collation in MySQL to preserve diacritics (Düsseldorf ≠ Dusseldorf)
-    originalCity = Column(String, nullable=False)
+    originalCity = Column(String(255), nullable=False)
     countryId = Column(Integer, ForeignKey('Country.id'), nullable=False, index=True)
     cityNormalizedId = Column(Integer, ForeignKey('CityNormalized.id'), nullable=False, index=True)  # FK to CityNormalized
     latitude = Column(Float, nullable=True)
@@ -112,11 +114,13 @@ class CityMapping(TimestampMixin, Base):
     # match" only — never a rate-limit miss, which stays retryable). Throttles
     # re-geocoding cities Nominatim can't resolve (mirror of mbid/imageCheckedAt).
     coordsCheckedAt = Column(Integer, nullable=True)
-    source = Column(String, nullable=False)  # 'manual', 'geocoded', 'text_normalized'
+    source = Column(String(50), nullable=False)  # 'manual', 'geocoded', 'text_normalized'
 
     # Relationships
     city_normalized = relationship('CityNormalized', back_populates='city_mappings')
-    concerts = relationship('Concert', back_populates='city_mapping', cascade='all, delete-orphan')
+    concerts = relationship('Concert', back_populates='city_mapping', passive_deletes='all')
+
+    __table_args__ = (UniqueConstraint('originalCity', 'countryId'),)
     
     def __repr__(self):
         normalized = self.city_normalized.normalizedCity if self.city_normalized else 'None'
@@ -128,26 +132,26 @@ class Concert(TimestampMixin, Base):
     __tablename__ = 'Concert'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    eventName = Column(String, nullable=False)
-    eventUrl = Column(String, nullable=False, unique=True, index=True)  # Unique constraint for upserts
+    eventName = Column(String(500), nullable=False)
+    eventUrl = Column(String(500), nullable=False, unique=True, index=True)  # Unique constraint for upserts
     dateStart = Column(Integer, nullable=False, index=True)  # Unix timestamp
     dateEnd = Column(Integer, nullable=False)  # Unix timestamp
-    venue = Column(String, nullable=False)
+    venue = Column(String(500), nullable=False)
     cityMappingId = Column(Integer, ForeignKey('CityMapping.id'), nullable=False, index=True)  # FK to CityMapping
     countryId = Column(Integer, ForeignKey('Country.id'), nullable=False, index=True)
-    postalCode = Column(String, nullable=True)
+    postalCode = Column(String(20), nullable=True)
     performers = Column(Text, nullable=False)  # JSON array stored as text
-    imageUrl = Column(String, nullable=True)
-    organizer = Column(String, nullable=True)
-    organizerUrl = Column(String, nullable=True)
+    imageUrl = Column(String(500), nullable=True)
+    organizer = Column(String(255), nullable=True)
+    organizerUrl = Column(String(500), nullable=True)
     ticketLinks = Column(Text, nullable=False, default='[]')  # JSON array stored as text
     delistedAt = Column(Integer, nullable=True)  # Gone from the source since (#92); set by the web app
 
     # Relationships
     city_mapping = relationship('CityMapping', back_populates='concerts')
-    artists = relationship('ArtistConcert', back_populates='concert', cascade='all, delete-orphan')
-    user_interactions = relationship('UserConcert', back_populates='concert', cascade='all, delete-orphan')
-    sources = relationship('ConcertSource', back_populates='concert', cascade='all, delete-orphan')
+    artists = relationship('ArtistConcert', back_populates='concert', cascade='all, delete-orphan', passive_deletes=True)
+    user_interactions = relationship('UserConcert', back_populates='concert', passive_deletes='all')
+    sources = relationship('ConcertSource', back_populates='concert', cascade='all, delete-orphan', passive_deletes=True)
     
     def __repr__(self):
         return f"<Concert(id={self.id}, name='{self.eventName}', date={self.dateStart})>"
@@ -216,13 +220,13 @@ class User(TimestampMixin, Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     username = Column(String(100), unique=True, nullable=False, index=True)
     hashedPassword = Column(String(255), nullable=False)
-    role = Column(String(10), nullable=False, default='USER', index=True)
+    role = Column(Enum('USER', 'ADMIN', name='Role'), nullable=False, default='USER', index=True)
 
-    settings = relationship('UserSetting', back_populates='user', cascade='all, delete-orphan')
-    concerts = relationship('UserConcert', back_populates='user', cascade='all, delete-orphan')
-    artists = relationship('UserArtist', back_populates='user', cascade='all, delete-orphan')
-    activeCountries = relationship('UserActiveCountry', back_populates='user', cascade='all, delete-orphan')
-    auditLogs = relationship('SettingAuditLog', back_populates='user', cascade='all, delete-orphan')
+    settings = relationship('UserSetting', back_populates='user', cascade='all, delete-orphan', passive_deletes=True)
+    concerts = relationship('UserConcert', back_populates='user', cascade='all, delete-orphan', passive_deletes=True)
+    artists = relationship('UserArtist', back_populates='user', cascade='all, delete-orphan', passive_deletes=True)
+    activeCountries = relationship('UserActiveCountry', back_populates='user', cascade='all, delete-orphan', passive_deletes=True)
+    auditLogs = relationship('SettingAuditLog', back_populates='user', cascade='all, delete-orphan', passive_deletes=True)
 
 
 class UserSetting(TimestampMixin, Base):
@@ -230,7 +234,7 @@ class UserSetting(TimestampMixin, Base):
     __tablename__ = 'UserSetting'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    userId = Column(Integer, ForeignKey('User.id'), nullable=False, index=True)
+    userId = Column(Integer, ForeignKey('User.id', ondelete='CASCADE'), nullable=False, index=True)
     key = Column(String(100), nullable=False)
     value = Column(Text, nullable=False)
     valueType = Column(String(20), nullable=False)
@@ -247,7 +251,7 @@ class UserConcert(TimestampMixin, Base):
     __tablename__ = 'UserConcert'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    userId = Column(Integer, ForeignKey('User.id'), nullable=False)
+    userId = Column(Integer, ForeignKey('User.id', ondelete='CASCADE'), nullable=False)
     concertId = Column(Integer, ForeignKey('Concert.id'), nullable=False)
     # Prisma enum ConcertStatus. The old `interested` column is still in the table
     # (DEFAULT false) for the previous image; nothing here reads or writes it.
@@ -271,7 +275,7 @@ class UserArtist(TimestampMixin, Base):
     __tablename__ = 'UserArtist'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    userId = Column(Integer, ForeignKey('User.id'), nullable=False)
+    userId = Column(Integer, ForeignKey('User.id', ondelete='CASCADE'), nullable=False)
     artistId = Column(Integer, ForeignKey('Artist.id'), nullable=False)
     playcount = Column(Integer, nullable=False, default=0)
     playcount12month = Column(Integer, nullable=False, default=0)
@@ -292,7 +296,7 @@ class UserActiveCountry(TimestampMixin, Base):
     __tablename__ = 'UserActiveCountry'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    userId = Column(Integer, ForeignKey('User.id'), nullable=False)
+    userId = Column(Integer, ForeignKey('User.id', ondelete='CASCADE'), nullable=False)
     countryId = Column(Integer, ForeignKey('Country.id'), nullable=False)
 
     user = relationship('User', back_populates='activeCountries')
@@ -310,7 +314,7 @@ class SettingAuditLog(TimestampMixin, Base):
     __tablename__ = 'SettingAuditLog'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    userId = Column(Integer, ForeignKey('User.id'), nullable=False, index=True)
+    userId = Column(Integer, ForeignKey('User.id', ondelete='CASCADE'), nullable=False, index=True)
     key = Column(String(100), nullable=False, index=True)
     oldValue = Column(Text, nullable=True)
     newValue = Column(Text, nullable=False)
@@ -323,8 +327,8 @@ class ArtistConcert(TimestampMixin, Base):
     __tablename__ = 'ArtistConcert'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    artistId = Column(Integer, ForeignKey('Artist.id'), nullable=False)
-    concertId = Column(Integer, ForeignKey('Concert.id'), nullable=False)
+    artistId = Column(Integer, ForeignKey('Artist.id', ondelete='CASCADE'), nullable=False)
+    concertId = Column(Integer, ForeignKey('Concert.id', ondelete='CASCADE'), nullable=False)
     isPrimary = Column(Boolean, nullable=False, default=False)  # True for headliner/main artist
 
     artist = relationship('Artist', back_populates='concerts')
@@ -342,14 +346,24 @@ class ArtistConcert(TimestampMixin, Base):
 
 
 
+def create_tables(engine, tables=None) -> None:
+    """Create what is missing in a scratch SQLite file (--db-path), and nothing in MariaDB.
+
+    There only the migrations create tables. `prisma migrate deploy` refuses a database
+    that already has some, and these models can't say everything the migrations do.
+    """
+    if engine.dialect.name == 'sqlite':
+        Base.metadata.create_all(engine, tables=tables)
+
+
 def create_database(db_path: str = None):
-    """Create database and tables if they don't exist
-    
+    """Connect, and create the tables of a scratch SQLite database
+
     Args:
         db_path: Path to SQLite database file (for SQLite) or None to use DB_TYPE-based configuration
     """
     engine = get_engine(db_path, echo=False)
-    Base.metadata.create_all(engine)
+    create_tables(engine)
     return engine
 
 

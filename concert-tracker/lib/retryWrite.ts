@@ -4,7 +4,11 @@
  * their visit changes at about the same moment (#116). Nothing was written then, and
  * the same write a moment later works.
  *
- * `write`: one Prisma call or one `$transaction`, so that it starts afresh every time.
+ * The same goes for a row that someone else inserts between the look-up and the insert
+ * (P2002): an upsert does both, too. The second time it is found (#68).
+ *
+ * `write`: one Prisma call, a look-up and its insert, or one `$transaction`, so that it
+ * starts afresh every time. database/transaction.py does this for the Python scripts.
  */
 export async function retryWrite<T>(write: () => Promise<T>, attempts = 4): Promise<T> {
   for (let attempt = 1; ; attempt++) {
@@ -19,4 +23,5 @@ export async function retryWrite<T>(write: () => Promise<T>, attempts = 4): Prom
 
 /** P2034: Prisma's own name for a write conflict or a deadlock. It has none for 1020. */
 const isConflict = (e: unknown) =>
-  e instanceof Error && ((e as { code?: unknown }).code === 'P2034' || /\bcode: 1020\b/.test(e.message));
+  e instanceof Error &&
+  (['P2002', 'P2034'].includes(String((e as { code?: unknown }).code)) || /\bcode: 1020\b/.test(e.message));

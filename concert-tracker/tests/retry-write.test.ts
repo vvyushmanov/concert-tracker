@@ -35,6 +35,18 @@ async function main() {
     runs = 0;
     check((await retryWrite(save)).status === 'GOING' && runs === 2, 'done again, it is saved');
 
+    // Someone else inserts the row between the look-up and the insert (#68).
+    const key = { userId: user.id, concertId: concert.id };
+    const row = { ...key, status: 'GOING' as const, interested: true, createdAt: now, updatedAt: now };
+    await prisma.userConcert.deleteMany({ where: key });
+    runs = 0;
+    const found = await retryWrite(async () => {
+      const there = await prisma.userConcert.findUnique({ where: { userId_concertId: key } });
+      if (++runs === 1) await prisma.userConcert.create({ data: row });
+      return there ?? prisma.userConcert.create({ data: row });
+    });
+    check(found.concertId === concert.id && runs === 2, 'a row someone else just added is found the second time');
+
     runs = 0;
     const other = await retryWrite(async () => { runs++; throw new Error('no'); }).then(() => '', (e: Error) => e.message);
     check(other === 'no' && runs === 1, 'another error is not tried again');
