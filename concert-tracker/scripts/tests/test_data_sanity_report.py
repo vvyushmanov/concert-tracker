@@ -101,6 +101,7 @@ add(start=SOON + DAY)                                 # the same band the next d
 add(start=TODAY, artist=support)                      # today
 add(start=TODAY - DAY, created=NOW, artist=support)   # last night's show, still listed by the source
 add(start=SOON - 5 * DAY, end=SOON - 3 * DAY)         # a festival
+add(start=TODAY - 40 * DAY, created=NOW - 8 * DAY)    # stored late, but over a week ago: reported long since
 check(problems() == {}, 'nothing is wrong with them')
 code, log = run()
 check(code == 0 and 'WARNING' not in log and 'Nothing looks wrong' in log, f'exit 0, no warning (exit {code})')
@@ -110,7 +111,7 @@ finds(FAR, add(start=TODAY + 800 * DAY), msg='more than two years ahead')
 finds(OVER, add(start=TODAY - 40 * DAY, end=TODAY - 40 * DAY), msg='stored 40 days after it was over')
 finds(NO_ARTIST, add(artist=None), msg='no linked artist')
 for links in ('oops', '{"url": "x"}', '[{"vendor": "Fnac"}]', '[{"url": {"href": "x"}}]', '["[object Object]"]',
-              '["javascript:void(0)"]', '["http://"]', '["https://nowhere"]', '["see our site"]', '["http://[x"]'):
+              '["javascript:void(0)"]', '["http://"]', '["https://"]', '["https:///tickets/1"]', '["https://nowhere"]', '["see our site"]', '["http://[x"]'):
     finds(LINKS, add(links=links, start=SOON + 5 * DAY), msg=f'ticket links {links}')
 
 print('cities without coordinates')

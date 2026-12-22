@@ -15,8 +15,9 @@ It looks for:
   - dates over before the concert was stored, or more than two years ahead;
   - ticket links that aren't web addresses.
 
-Concerts that are over are left out, except for the "over before it was stored"
-check: nobody sees them any more and nobody would fix them. A listing without a
+Concerts that are over are left out: nobody sees them any more and nobody would
+fix them. Only "over before it was stored" looks at them, and only at those stored
+in the last week, so a finding goes away by itself. A listing without a
 lineup is never stored (#81), so it isn't a finding either.
 
 Exit codes: 0 nothing found, 5 (EXIT_FINDINGS) something is, 1 the report itself failed.
@@ -45,6 +46,7 @@ EXIT_FINDINGS = 5
 
 DAY = 86400
 FAR_AHEAD = 2 * 365 * DAY
+NEWLY_STORED = 7 * DAY
 NO_VENUE = {'', 'tbd', 'tba', 'tbc'}  # not a place, so not a reason to call two concerts one
 # A city the coordinate backfill hasn't looked up yet isn't a finding for this
 # long: that job runs after the crawl too, and waits out a failing geocoder.
@@ -124,11 +126,11 @@ def no_artist(db, concerts):
     return [str(c) for c in concerts if c.id not in linked]
 
 
-def over_before_stored(concerts):
+def over_before_stored(concerts, now):
     # dateEnd is midnight UTC of the last day. The source still lists last night's
     # shows, so only more than a whole day late is wrong.
     return [f'{c}, stored {time.strftime("%Y-%m-%d", time.gmtime(c.created))}'
-            for c in concerts if c.created >= c.end + 2 * DAY]
+            for c in concerts if c.created >= c.end + 2 * DAY and c.created > now - NEWLY_STORED]
 
 
 def far_ahead(concerts, now):
@@ -148,7 +150,9 @@ def ticket_link_problem(raw, event_url):
         if not isinstance(href, str) or not href.strip():
             return f'no URL in {json.dumps(link)[:80]}'
         try:
-            url = urlsplit(urljoin(event_url, href.strip()))
+            url = urlsplit(href.strip())
+            if not url.scheme:  # with one, urljoin would lend a missing host from the event page
+                url = urlsplit(urljoin(event_url, href.strip()))
         except ValueError:
             url = None
         if (url is None or url.scheme not in ('http', 'https') or '.' not in (url.hostname or '')
@@ -172,7 +176,7 @@ def find_problems(db, now):
         'likely duplicates (same day and headliner, same city or venue)': likely_duplicates(upcoming),
         'cities without coordinates': no_coordinates(upcoming, now),
         'concerts without an artist': no_artist(db, upcoming),
-        'concerts over before they were stored': over_before_stored(concerts),
+        'concerts over before they were stored': over_before_stored(concerts, now),
         'concerts more than two years ahead': far_ahead(upcoming, now),
         'concerts with a broken ticket link': bad_ticket_links(upcoming),
     }
