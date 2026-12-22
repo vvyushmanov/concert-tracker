@@ -145,6 +145,7 @@ test('a festival with many favorites names three of them on the calendar and the
   await shows(page, 'Calendar', 1);
   await expect(page.getByRole('link').filter({ hasText: 'Rust Valley Open Air' }).filter({ hasText: three })).toBeVisible();
   await go(page, 'Map');
+  await shows(page, 'Map', 1);
   if (isMobile) await page.getByRole('button', { name: /^List/ }).click();
   await expect(page.getByText(three, { exact: true }).filter({ visible: true })).toBeVisible();
 });
