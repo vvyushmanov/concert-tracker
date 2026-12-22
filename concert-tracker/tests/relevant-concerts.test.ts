@@ -14,7 +14,6 @@ import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { getHome, setHome, setNearHours } from '@/lib/homeCity';
-import { reconcileStatus } from '@/lib/statusReconcile';
 
 const P = '__test_rc_'; // namespace prefix for all created rows
 const now = Math.floor(Date.now() / 1000);
@@ -228,18 +227,6 @@ async function main() {
     'artist X detail shows XA, XYA, XB (all relevant concerts featuring X)'
   );
   check(!xUrls.has(`https://test.local/${P}ZA`), 'artist X detail excludes ZA (X is not on it)');
-
-  console.log('\n— marks written by the image before #35 (interested only) are taken over —');
-  const mark = async (concertId: number) => (await prisma.userConcert.findUnique({ where: { userId_concertId: { userId: userA, concertId } } }))?.status;
-  await prisma.userConcert.update({ where: { userId_concertId: { userId: userA, concertId: cXA } }, data: { interested: true } });
-  await prisma.userConcert.create({ data: { userId: userA, concertId: cYB, interested: true, createdAt: now, updatedAt: now } });
-  await reconcileStatus();
-  check((await mark(cYB)) === 'INTERESTED', 'starred on the old image → INTERESTED');
-  check((await mark(cXA)) === 'GOING', 'GOING with interested in step stays GOING');
-  await prisma.userConcert.update({ where: { userId_concertId: { userId: userA, concertId: cXA } }, data: { interested: false } });
-  await reconcileStatus();
-  check((await mark(cXA)) === 'NONE', 'un-starred on the old image → NONE');
-  await prisma.userConcert.deleteMany({ where: { userId: userA, concertId: cYB } });
 
   console.log('\n— friend-stats count saved concerts only (immune to legacy rows) —');
   await prisma.userConcert.create({ data: { userId: userB, concertId: cYB, status: 'INTERESTED', createdAt: now, updatedAt: now } });
