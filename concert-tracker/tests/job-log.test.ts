@@ -1,4 +1,10 @@
-/** Forwarding a Python job's output to the server log (lib/jobLog.ts). No database. */
+/**
+ * Forwarding a Python job's output to the server log (lib/jobLog.ts), and what the ingest
+ * worker does after each way a pass can end. No database, no Python.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { stripAnsi, redact, lineLevel, createLineForwarder, endedWell, logJobExit, jobTag } from '../lib/jobLog';
 
 let passed = 0;
@@ -66,5 +72,66 @@ check(endedWell(0) && endedWell(10, { 10: 'more remain' }), 'exit 0 and a script
 check([1, 2, 3, 10, null].every((code) => !endedWell(code)), 'failed, partial, busy, unknown, killed: worth another try');
 check(/^\[job=metadata id=[0-9a-f]{6}\]$/.test(jobTag('metadata')), 'a job without an id gets one');
 
-console.log(`\n${passed} passed, ${failed} failed`);
-if (failed) process.exit(1);
+const HALF_HOUR = 30 * 60 * 1000;
+
+/** The worker's two passes, with shell scripts in place of the Python ones. */
+async function passes() {
+  const dir = mkdtempSync(join(tmpdir(), 'job-log-test-'));
+  const queue = join(dir, 'codes');
+  // Each run takes the next line as its exit code; "kill" is a run that was killed
+  const script = `read -r code < codes; sed -i 1d codes; [ "$code" != kill ] || kill -9 $$; exit "$code"\n`;
+  for (const name of ['fetch_metadata.py', 'backfill_city_coords.py']) writeFileSync(join(dir, name), script);
+  process.env.PYTHON_BIN = '/bin/sh'; // read by the worker when it is imported
+  process.env.SCRIPTS_DIR = dir;
+  const { spawnMetadataRefresh, spawnCoordBackfill } = await import('../app/api/ingest/worker');
+
+  const real = { setTimeout: globalThis.setTimeout, log: console.log, warn: console.warn, error: console.error };
+  const retries: { run: () => void; ms: number }[] = [];
+  let ended = 0;
+  const count = (line: unknown) => { if (/^\[job=\S+ id=\w+\] (finished|failed|skipped)/.test(String(line))) ended++; };
+
+  /** Start a pass whose runs end with these codes → the retries it asked for. */
+  const ends = async (start: () => void, ...codes: (number | 'kill')[]) => {
+    writeFileSync(queue, codes.map((c) => `${c}\n`).join(''));
+    ended = 0;
+    retries.length = 0;
+    Object.assign(console, { log: count, warn: count, error: count });
+    globalThis.setTimeout = ((run: () => void, ms: number) =>
+      (ms < 60_000 ? real.setTimeout(run, ms) : (retries.push({ run, ms }), { unref() {} }))) as typeof setTimeout;
+    try {
+      start();
+      for (let i = 0; i < 1000 && ended < codes.length; i++) await new Promise((r) => real.setTimeout(r, 10));
+    } finally {
+      globalThis.setTimeout = real.setTimeout;
+      Object.assign(console, { log: real.log, warn: real.warn, error: real.error });
+    }
+    if (ended !== codes.length || readFileSync(queue, 'utf8') !== '') check(false, `${codes.length} run(s) expected, ${ended} ended`);
+    return [...retries];
+  };
+
+  try {
+    for (const [name, start] of [['metadata', spawnMetadataRefresh], ['coordinates', spawnCoordBackfill]] as const) {
+      for (const [how, code] of [['a write failed', 1], ['a provider failed', 2], ['another run held the lock', 3], ['it was killed', 'kill']] as const) {
+        const [retry, ...more] = await ends(start, code);
+        check(retry?.ms === HALF_HOUR && more.length === 0, `${name}, ${how}: one more run in half an hour`);
+        check((await ends(retry?.run ?? start, 0)).length === 0, '  that one does its work: no other');
+      }
+      let next: () => void = start;
+      let tries = 0;
+      for (; tries < 10; tries++) {
+        const [retry] = await ends(next, 1);
+        if (!retry) break;
+        next = retry.run;
+      }
+      check(tries === 4, `${name} that fails every time: 4 more runs, then it waits for the next ingest (got ${tries})`);
+    }
+    check((await ends(spawnCoordBackfill, 10, 10, 0)).length === 0, 'coordinates with more left: the next run starts at once, none in half an hour');
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
+
+passes().then(() => {
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}, (e) => { console.error(e); process.exit(1); });

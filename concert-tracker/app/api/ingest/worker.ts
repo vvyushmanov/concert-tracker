@@ -154,7 +154,7 @@ function retryUnlessDone(job: string, code: number | null, run: () => void, okCo
 }
 
 /** Global metadata enrichment (MBID repair + images, via MusicBrainz/Fanart). */
-function spawnMetadataRefresh(): void {
+export function spawnMetadataRefresh(): void {
   console.log('[ingest-worker] queue drained — running fetch_metadata.py (MBID repair + images)');
   spawnStreamed('fetch_metadata.py', 'metadata', (code) => retryUnlessDone('metadata', code, spawnMetadataRefresh));
 }
@@ -167,7 +167,7 @@ function spawnMetadataRefresh(): void {
  * the whole backlog over bounded, resumable chunks. When Nominatim or a write fails
  * it never says "more remain", and retryUnlessDone runs it later.
  */
-function spawnCoordBackfill(): void {
+export function spawnCoordBackfill(): void {
   const okCodes = { [BACKFILL_MORE_REMAIN]: 'more rows remain, next pass starts' };
   console.log('[ingest-worker] queue settled — running coordinate backfill');
   spawnStreamed('backfill_city_coords.py', 'coord-backfill', (code) => {
