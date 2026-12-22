@@ -2,16 +2,17 @@
 
 /**
  * The state of Concerts, Calendar and Map in the URL: the filters they share
- * (#13) and, on the list, the open concert (#43). The URL is the single source,
- * so a link shares the view, reload keeps it, and Back undoes the last concert
- * opened.
+ * (#13), on the list the open concert (#43) and on the calendar the open month
+ * (#155). The URL is the single source, so a link shares the view, reload keeps
+ * it, and Back undoes the last concert opened.
  *
  * It writes with window.history: Next.js (14.1+) keeps useSearchParams() in
  * step with it and, unlike router.push, doesn't ask the server for the page
  * again (the page is dynamic: that would reload every concert).
  *
  * - Filters replace the current entry: typing in the search box doesn't add
- *   a history entry per letter.
+ *   a history entry per letter. So does the month: Back leaves the calendar,
+ *   however many months were looked through.
  * - Opening a concert from the list pushes an entry, so Back closes the
  *   drawer. Moving to another concert inside the drawer replaces it.
  * - Closing goes back when this page pushed the entry; otherwise (a shared
@@ -21,6 +22,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { monthKey, parseMonthKey } from '@/lib/concertDates';
 import { filtersToParams, parseFilters, type ConcertFilters } from '@/lib/concertFilters';
 
 export type FilterChange = Partial<ConcertFilters> | ((now: ConcertFilters) => Partial<ConcertFilters>);
@@ -81,6 +83,9 @@ export function useConcertUrl() {
     return Number.isInteger(n) && n > 0 ? n : null;
   }, [searchParams]);
 
+  /** The calendar's month as its first day; null (the current one) without a month in the URL, or with a wrong one. */
+  const month = useMemo(() => parseMonthKey(searchParams.get('month')), [searchParams]);
+
   /*
    * The page takes taps a moment before Next.js starts to listen to window.history (an
    * effect of its router, so after ours). A change made in between is in the URL and
@@ -106,6 +111,15 @@ export function useConcertUrl() {
     write(filtersToParams({ ...now, ...(typeof change === 'function' ? change(now) : change) }, params), 'replace');
   }, []);
 
+  /** Open another month, given the one in the URL now (see setFilters). Null is the current one: it has no key. */
+  const setMonth = useCallback((change: (now: Date | null) => Date | null) => {
+    const p = currentParams();
+    const next = change(parseMonthKey(p.get('month')));
+    if (next) p.set('month', monthKey(next));
+    else p.delete('month');
+    write(p, 'replace');
+  }, []);
+
   /** Open a concert: from the list (a new history entry) or inside the drawer (in place). */
   const openConcert = useCallback((id: number) => {
     const p = currentParams();
@@ -128,5 +142,5 @@ export function useConcertUrl() {
     write(p, 'replace', {});
   }, []);
 
-  return { filters, concertId, setFilters, openConcert, closeConcert };
+  return { filters, concertId, month, setFilters, setMonth, openConcert, closeConcert };
 }

@@ -97,7 +97,8 @@ test('the filters hold in a month that is over', async ({ page, isMobile, user }
   await expect(page.getByText('No concerts match.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await expect(concert).toBeVisible();
-  await expect(page).toHaveURL('/calendar');
+  // Only the month is left.
+  await expect(page).toHaveURL(`/calendar?month=${new Date(dateStart * 1000).toISOString().slice(0, 7)}`);
 });
 
 test('a past month that takes long says so, and one that fails can be tried again', async ({ page, allowErrors }) => {
