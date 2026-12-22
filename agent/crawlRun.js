@@ -79,16 +79,18 @@ function createCrawlRunner({ dir, push, log, metrics, isQuitting = () => false, 
    */
   async function findResumable(cfg, countriesNow) {
     if (running) return null; // the checkpoint is the running crawl's
-    const { cp, reason } = checkpoint.read(dir);
-    if (!cp) {
+    const { cp: before, reason } = checkpoint.read(dir);
+    if (!before) {
       if (reason === 'unreadable') {
         log('crawl checkpoint unreadable — dropped it');
         checkpoint.clear(dir);
       }
       return null;
     }
-    const countries = await countriesNow(cp.countries);
-    if (running || isQuitting()) return null; // a crawl started while the web app was asked
+    const countries = await countriesNow(before.countries);
+    // While the web app was asked, a crawl can have started, or "Stop" can have ended this one for good.
+    const { cp } = checkpoint.read(dir);
+    if (running || isQuitting() || !cp || cp.runId !== before.runId) return null;
     const plan = checkpoint.planResume(cp, { countries, maxPages: scraper.pageLimit(cfg.maxPages) }, now());
     for (const c of plan.changes) log(`settings changed since the crawl started — ${c}`);
     if (!plan.resume) {

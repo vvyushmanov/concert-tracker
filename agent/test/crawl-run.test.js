@@ -409,6 +409,24 @@ async function countries() {
     same((await during).result.crawlOutcome, 'complete', '…and it finishes');
   }
   {
+    // Each answer comes only after something else has happened.
+    const lateAnswer = async (countries, meanwhile) => {
+      checkpoint.write(dir, checkpoint.create({ runId: 'old', countries: ['fr'], maxPages: 10, now: T }));
+      const a = agent(dir);
+      let answer;
+      const late = a.runner.findResumable({ maxPages: 10 }, () => new Promise((r) => { answer = r; }));
+      meanwhile(a);
+      answer(countries);
+      const resume = await late;
+      return [resume && resume.countries, a.saved()];
+    };
+    same(await lateAnswer(['fr'], () => {}), [['fr'], 'fr1'], 'a late answer: the crawl goes on');
+    same(await lateAnswer(['fr'], (a) => { a.quitting = true; }), [null, 'fr1'], '…not if the app quits meanwhile');
+    same(await lateAnswer([], (a) => { a.quitting = true; }), [null, 'fr1'], '…and the checkpoint stays for the next start, whatever the answer');
+    same(await lateAnswer(['fr'], (a) => a.runner.stop()), [null, null], '…nor if it was stopped meanwhile');
+    checkpoint.clear(dir);
+  }
+  {
     const a = agent(dir);
     let answer;
     const wait = () => new Promise((r) => { answer = r; });
