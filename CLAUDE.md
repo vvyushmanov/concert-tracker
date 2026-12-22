@@ -99,6 +99,7 @@ lastfm-parser/
 │   │   │   ├── credentials.py      # Centralized credential loading
 │   │   │   ├── validation.py       # ValidationResult, MBID format
 │   │   │   ├── user_agent.py       # The one User-Agent for outside APIs
+│   │   │   ├── job_lock.py         # One run of a job at a time (flock)
 │   │   │   └── logging_config.py   # Structured logging setup
 │   │   ├── tests/                  # Integration tests
 │   │   ├── requirements.txt        # Python dependencies
@@ -232,8 +233,9 @@ ProviderCooldown (#64)
 └── written by ProviderGuard after repeated failures; every job skips the
     provider until nextAttemptAt. A provider lookup is FOUND / NOT_FOUND /
     RETRYABLE / CONFIG_ERROR (services/provider_result.py): only NOT_FOUND
-    may be cached (mbidCheckedAt, imageCheckedAt, coordsCheckedAt); a failure
-    stores nothing and the job exits 2 (EXIT_PARTIAL)
+    may be cached (mbidCheckedAt, imageCheckedAt, coordsCheckedAt), at once and
+    each in its own transaction: a run that is killed loses nothing (#65). A failure
+    stores nothing and the job exits 2 (EXIT_PARTIAL), or 1 if a write failed
 
 FlightOffer (#39, docs/FLIGHTS.md)
 ├── concertId + origin (departure airport) + kind (month: Aviasales | live: Ignav) (PK)

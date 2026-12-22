@@ -35,12 +35,12 @@ logger = get_logger(__name__)
 class MbidRepairReport:
     """What an MBID repair pass found.
 
-    ``mb_not_found``: ids MusicBrainz answered that it has no such artist for — the
-    only artists that may be stamped mbidCheckedAt (a MusicBrainz-only negative
-    cache). ``failed_ids``: artists whose lookup failed or was skipped
-    (provider down, in cooldown, Last.fm library incomplete) or whose MBID could
-    not be stored: retried by a later run. A set, as MusicBrainz and Last.fm may
-    both fail for one artist. ``store_errors``: the MBIDs that could not be stored.
+    ``mb_not_found``: ids of the artists stamped mbidCheckedAt (a MusicBrainz-only
+    negative cache): MusicBrainz answered that it has no such artist.
+    ``failed_ids``: artists whose lookup failed or was skipped (provider down, in
+    cooldown, Last.fm library incomplete) or whose answer could not be stored:
+    retried by a later run. A set, as MusicBrainz and Last.fm may both fail for
+    one artist. ``store_errors``: the answers that could not be stored.
     """
     repaired: int = 0
     mb_not_found: List[int] = field(default_factory=list)
@@ -148,11 +148,31 @@ class ArtistMetadataService:
         report.repaired += stored
         return stored
 
+    @staticmethod
+    def _store_no_mbid(session: Session, artist_id: int, name: str, report: MbidRepairReport) -> None:
+        """Stamp an artist MusicBrainz doesn't have, in a transaction of its own: a run
+        that is stopped later doesn't ask about it again (#65).
+
+        An UPDATE only, no read before it: an artist that changed since doesn't make
+        MariaDB refuse it (error 1020).
+        """
+        try:
+            stamped = stamp_no_mbid(session, artist_id, int(datetime.now(timezone.utc).timestamp()))
+            session.commit()
+        except SQLAlchemyError as e:
+            session.rollback()
+            report.store_errors += 1
+            report.failed_ids.add(artist_id)
+            logger.warning(f"Could not store that MusicBrainz has no {name}, a later run asks again: {e}")
+            return
+        if stamped:
+            report.mb_not_found.append(artist_id)
+
     def lookup_mbids_on_musicbrainz(self, artists: List[Artist], guard: ProviderGuard,
                                     report: MbidRepairReport, session: Session) -> None:
         """MusicBrainz lookups for artists without an MBID, into ``report``.
 
-        Commits each MBID it sets, and once before asking: MariaDB refuses an
+        Commits each answer it stores, and once before asking: MariaDB refuses an
         UPDATE of a row that changed after the transaction's snapshot (error
         1020), and this loop runs for minutes at 1 request/second. So it holds
         plain values: reading an artist would begin a transaction again.
@@ -176,9 +196,9 @@ class ArtistMetadataService:
                 if self._store_mbid(session, artist, artist_id, name, mbid, SOURCE_MUSICBRAINZ, report):
                     logger.info(f"Found MBID for {name} via MusicBrainz: {mbid}")
             elif result.not_found:
-                report.mb_not_found.append(artist_id)
                 # The artist isn't looked up again for a month: say why
                 logger.info(f"MusicBrainz has no {name}: {result.detail}")
+                self._store_no_mbid(session, artist_id, name, report)
             else:
                 report.failed_ids.add(artist_id)
                 logger.warning(f"MusicBrainz lookup failed for {name}: {result.detail}")

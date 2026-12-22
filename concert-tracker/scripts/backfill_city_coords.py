@@ -14,8 +14,8 @@ Properties:
     it goes, and can be re-run to pick up cities that didn't resolve last time.
   • Non-fatal — a city that can't be geocoded keeps null coordinates and is retried
     next pass (the map just can't pin it yet); one bad city never blocks the rest.
-  • Self-exclusive — a lock file (with stale-lock recovery) prevents two passes
-    geocoding at once, so the worker can safely spawn it after every drain.
+  • Self-exclusive — a lock (utils/job_lock.py) prevents two passes geocoding at
+    once, so the worker can safely spawn it after every drain.
   • Coordinates only — no Overpass clustering here (that's the flakiest, most
     rate-limited call); this pass is pure Nominatim to keep it fast and polite.
 
@@ -44,14 +44,16 @@ from database.models import CityMapping, CityNormalized, Country
 from database.normalizers.city import CityNormalizer
 from services.provider_guard import ProviderGuard
 from utils import get_logger, setup_logging
+from utils.job_lock import release_lock, take_lock
 
 logger = get_logger(__name__)
 load_dotenv()
 
 LOCK_PATH = os.path.join(tempfile.gettempdir(), 'concert-tracker-coord-backfill.lock')
-LOCK_STALE_SECONDS = 1800  # a lock older than this is presumed orphaned (crash) and reclaimed
-EXIT_MORE_REMAIN = 10  # exit code telling the caller "I hit --limit; run me again to drain the rest"
+EXIT_FAILED = 1        # the pass failed, or some of its writes did (a later pass looks those cities up again)
 EXIT_PARTIAL = 2       # Nominatim failed for some cities (not stamped; a later pass retries them)
+EXIT_BUSY = 3          # another pass holds the lock (nothing done)
+EXIT_MORE_REMAIN = 10  # "I hit --limit; run me again to drain the rest"
 
 # How long to wait before re-geocoding a city Nominatim returned NO match for.
 # Without this, every backfill pass re-queries the same unresolvable cities forever
@@ -70,8 +72,8 @@ def pending_coords_filter(now: int):
     )
 
 
-def store(session, mapping_id: int, normalized_id: int, what: str, **values) -> bool:
-    """Write what came of one mapping's lookup; True if it was written.
+def store(session, mapping_id: int, normalized_id: int, what: str, **values) -> Optional[bool]:
+    """Write what came of one mapping's lookup. True if it was written, None if that failed.
 
     Only if it is still the city that was looked up, without coordinates: another job
     may have changed either meanwhile. A transaction of its own, with nothing read in
@@ -89,45 +91,10 @@ def store(session, mapping_id: int, normalized_id: int, what: str, **values) -> 
     except Exception as e:
         session.rollback()
         logger.error(f"Could not save {what}; it is looked up again on the next pass: {e}")
-        return False
+        return None
     if not written:
         logger.info(f"Mapping {mapping_id} was changed by another job meanwhile: {what} not saved")
     return written
-
-
-def acquire_lock() -> Optional[int]:
-    """Atomically create the lock file. Returns its fd, or None if a live pass holds it."""
-    for _ in range(2):
-        try:
-            fd = os.open(LOCK_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, f"{os.getpid()} {int(time.time())}\n".encode())
-            return fd
-        except FileExistsError:
-            try:
-                age = time.time() - os.path.getmtime(LOCK_PATH)
-            except OSError:
-                return None
-            if age > LOCK_STALE_SECONDS:
-                logger.warning(f"Removing stale backfill lock ({age:.0f}s old)")
-                try:
-                    os.unlink(LOCK_PATH)
-                except OSError:
-                    return None
-                continue  # retry the open once
-            return None
-    return None
-
-
-def release_lock(fd: Optional[int]) -> None:
-    if fd is not None:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
-    try:
-        os.unlink(LOCK_PATH)
-    except OSError:
-        pass
 
 
 def main(argv=None) -> int:
@@ -141,10 +108,10 @@ def main(argv=None) -> int:
 
     setup_logging(verbose=args.debug)
 
-    lock_fd = acquire_lock()
+    lock_fd = take_lock(LOCK_PATH)
     if lock_fd is None:
         logger.info("Another coordinate backfill is already running — exiting.")
-        return 0
+        return EXIT_BUSY
 
     session = None
     try:
@@ -179,6 +146,7 @@ def main(argv=None) -> int:
         filled = 0
         missed = 0
         examined = 0
+        failed_writes = 0
         guard = ProviderGuard('nominatim', session, label='Nominatim')
         for mapping_id, original_city, normalized_id, normalized_city, country_name in pending:
             if guard.blocked():
@@ -195,17 +163,19 @@ def main(argv=None) -> int:
                 # Structurally un-geocodable (no city/country to query). Stamp so we
                 # don't re-examine it every pass; the recheck window still lets it
                 # retry later in case the normalized relation gets repaired.
-                store(session, mapping_id, normalized_id, f"that mapping {mapping_id} was checked",
-                      coordsCheckedAt=int(time.time()))
+                failed_writes += store(session, mapping_id, normalized_id, f"that mapping {mapping_id} was checked",
+                                       coordsCheckedAt=int(time.time())) is None
                 continue
 
             result = normalizer.geocode_result(normalized_city, country_name)
             guard.record(result)
             if result.found:
                 metadata = result.value
-                if store(session, mapping_id, normalized_id, f"the coordinates of '{normalized_city}, {country_name}'",
-                         latitude=metadata['lat'], longitude=metadata['lon'], source='geocoded',
-                         updatedAt=int(time.time())):
+                written = store(session, mapping_id, normalized_id, f"the coordinates of '{normalized_city}, {country_name}'",
+                                latitude=metadata['lat'], longitude=metadata['lon'], source='geocoded',
+                                updatedAt=int(time.time()))
+                failed_writes += written is None
+                if written:
                     filled += 1
                     logger.info(f"✓ {normalized_city}, {country_name} → ({metadata['lat']:.4f}, {metadata['lon']:.4f})")
                 else:
@@ -214,8 +184,8 @@ def main(argv=None) -> int:
                 missed += 1
                 # A real "no match": stamp so we don't re-geocode this city every
                 # pass; retried only after COORDS_RECHECK_SECONDS.
-                store(session, mapping_id, normalized_id, f"that mapping {mapping_id} was checked",
-                      coordsCheckedAt=int(time.time()))
+                failed_writes += store(session, mapping_id, normalized_id, f"that mapping {mapping_id} was checked",
+                                       coordsCheckedAt=int(time.time())) is None
             else:
                 missed += 1  # failed lookup: not stamped, immediately retryable
 
@@ -224,9 +194,12 @@ def main(argv=None) -> int:
             f"of {examined} examined."
         )
 
-        # A failed lookup (or a skipped one) is EXIT_PARTIAL, never "more remain":
-        # the caller must not hot-loop against a provider that is failing.
+        # A failed write or lookup (or a skipped one) is never "more remain": the
+        # caller must not hot-loop against a database or a provider that is failing.
         guard.log_summary()
+        if failed_writes:
+            logger.error(f"{failed_writes} answer(s) could not be saved")
+            return EXIT_FAILED
         if guard.had_problems:
             return EXIT_PARTIAL
         # Best-effort "fill ALL": if we stopped only because we hit --limit and rows
@@ -240,7 +213,7 @@ def main(argv=None) -> int:
         return 0
     except Exception as e:
         logger.error(f"Coordinate backfill failed: {e}", exc_info=True)
-        return 1
+        return EXIT_FAILED
     finally:
         if session is not None:
             try:
