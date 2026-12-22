@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: no `gh pr create` until Codex has reviewed what the PR proposes.
+"""PreToolUse hook: no `gh pr create` until an independent review covers what the PR proposes.
 
 Claude Code sends the Bash command as JSON on stdin. Exit 0 lets it run. Exit 2 blocks it,
 and stderr goes back to Claude as the reason.
@@ -10,7 +10,8 @@ For every `gh pr create` in the command (chained, piped, inside $(...), bash -c,
 The head and base commits are read from origin itself (git ls-remote), not from local
 remote-tracking refs, which can be stale. The PR is allowed only if
   <git-common-dir>/codex-reviews/<head sha>_<merge-base sha>.md
-exists. tools/codex-review.sh writes that file after a successful review.
+exists. tools/codex-review.sh writes that file after a successful review, by Codex or, when
+Codex is unavailable, by Claude Opus in a clean context.
 
 Anything the gate can't pin down (unparseable quoting, a branch name or a flag built by
 the shell, a fork head, --repo/GH_REPO, origin unreachable) is blocked, not waved through.
@@ -567,9 +568,10 @@ def check(pr: PrCreate) -> None:
     base_flag = "" if base == default else f" --base {base}"
     where = "" if local_sha else f" in a checkout of {head}"
     raise Block(
-        f"Codex hasn't reviewed {head} at {head_sha[:7]} against {base} (merge base {mb[:7]}).\n"
+        f"No independent review of {head} at {head_sha[:7]} against {base} (merge base {mb[:7]}).\n"
         f"Run `{REVIEW_SCRIPT}{base_flag}`{where} (in the background: it takes minutes), "
-        "fix each finding or say why not, push, and add a 'Codex review' section to the PR body. "
+        "fix each finding or say why not, push, and add a 'Codex review' section to the PR body "
+        "('Opus review' if the script fell back to Opus). "
         "Then create the PR again."
     )
 
