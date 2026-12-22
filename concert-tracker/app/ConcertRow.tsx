@@ -15,8 +15,9 @@ import {
 } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import type { News } from '@/lib/news';
+import type { FlightBrief } from '@/lib/flights/view';
 import { formatFlight, formatKm } from '@/lib/distance';
-import { distanceColor, FlightTime } from './components/DistanceFromHome';
+import { distanceColor, FlightTime, looksNear, TicketPrice } from './components/DistanceFromHome';
 import { StatusButtons } from './components/ConcertStatus';
 import { DelistedBadge } from './components/Delisted';
 import styles from './ConcertRow.module.css';
@@ -32,6 +33,7 @@ export interface ConcertRowData extends RowConcert {
   status: ConcertStatus;
   distanceKm: number | null;
   near: boolean;
+  flight?: FlightBrief | null;
   news?: News | null;
   cityMapping: { originalCity: string };
   countryObj?: { name: string; code: string } | null;
@@ -92,13 +94,10 @@ export default function ConcertRow({
   // Over: there is no trip left to warn about.
   const delistedId = concert.delistedAt != null && !past ? `delisted-${concert.id}` : undefined;
   const km = showDistance ? concert.distanceKm : null;
-  const color = distanceColor(markNear && concert.near);
-  const length = km === null ? <span>distance unknown</span> : <span className={color}>{formatKm(km)}</span>;
-  const flight = km !== null && formatFlight(km) && (
-    <span className={color}>
-      <FlightTime km={km} />
-    </span>
-  );
+  const near = markNear && looksNear(concert);
+  const length = km === null ? <span>distance unknown</span> : <span className={distanceColor(near)}>{formatKm(km)}</span>;
+  const flight = km !== null && formatFlight(km) && <FlightTime km={km} flight={concert.flight} />;
+  const ticket = price && <TicketPrice price={formatPrice(price)} />;
   // "Extra", not "new" date: that would read as "moved".
   const newBadge = showNews && concert.news && (
     <span className="mr-1.5 text-[11px] leading-4 font-bold uppercase tracking-wide text-blue-800 dark:text-blue-300 bg-blue-100 dark:bg-blue-950 rounded px-1 py-px">
@@ -195,11 +194,7 @@ export default function ConcertRow({
               {countryCode}
             </abbr>
           )}
-          {price && !showDistance && (
-            <span className={`${styles.priceInline} flex-none text-gray-600 dark:text-gray-400`}>
-              · <span className="sr-only">from </span>{formatPrice(price)}
-            </span>
-          )}
+          {ticket && <span className={`${styles.priceInline} flex-none text-gray-600 dark:text-gray-400`}>{ticket}</span>}
         </p>
         <p className={`${styles.venue} text-gray-600 dark:text-gray-400 truncate`}>{concert.venue}</p>
         {showDistance && (
@@ -207,28 +202,24 @@ export default function ConcertRow({
             {/* Two parts: without room for both, only the second shows (.metaInline). */}
             <span>
               {length}
-              {(flight || price) && ' ·'}
+              {flight && ' ·'}
             </span>
-            {(flight || price) && (
-              <span className="truncate">
-                {flight}
-                {flight && price && ' · '}
-                {price && <><span className="sr-only">from </span>{formatPrice(price)}</>}
-              </span>
-            )}
+            {flight && <span className="truncate">{flight}</span>}
           </p>
         )}
       </div>
 
       <div className={`${styles.price} text-sm text-gray-600 dark:text-gray-400`}>
-        {showDistance && (
+        <p>
+          {showDistance && length}
+          {showDistance && ticket && ' · '}
+          {ticket}
+        </p>
+        {flight && (
           <p>
-            {length}
-            {flight && ' · '}
-            {flight}
+            <FlightTime km={km} flight={concert.flight} linked />
           </p>
         )}
-        {price && <p>from {formatPrice(price)}</p>}
       </div>
 
       <StatusButtons

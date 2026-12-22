@@ -54,6 +54,6 @@ export ADMIN_INITIAL_PASSWORD="${ADMIN_INITIAL_PASSWORD:-test-admin}"  # throwaw
   npx prisma generate
   npx prisma migrate deploy
   # Without the shell's keys, which the seed would copy into the database
-  env -u LASTFM_API_KEY -u FANART_API_KEY -u WEBSHARE_PROXY_URL -u COUNTRY_CODES npx tsx prisma/seed.ts
+  env -u LASTFM_API_KEY -u FANART_API_KEY -u WEBSHARE_PROXY_URL -u TRAVELPAYOUTS_TOKEN -u IGNAV_API_KEY -u COUNTRY_CODES npx tsx prisma/seed.ts
 ) >&2
 echo "export DATABASE_URL='$DATABASE_URL'"

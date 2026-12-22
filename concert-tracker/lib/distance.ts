@@ -11,11 +11,24 @@ export interface Place {
   lon: number;
 }
 
+/** An airport the user departs from (#39). */
+export interface Departure {
+  /** IATA code: "LIS". */
+  code: string;
+  /** "Lisbon", or the airport's own name where a city has several. */
+  city: string;
+  name: string;
+  country: string;
+}
+
 /** What the page needs to know about the user's home. */
 export interface HomeInfo {
   home: Place | null;
-  /** "Closer to home" is a flight of at most this many hours. */
+  /** "Closer to home" is a non-stop flight of at most this many hours, by distance. */
   nearHours: number;
+  /** Where the user departs from: their own list, or a suggestion from the home city. */
+  departures: Departure[];
+  departuresSuggested: boolean;
 }
 
 export const DEFAULT_NEAR_HOURS = 4;
@@ -26,7 +39,7 @@ export const NEAR_HOURS_OPTIONS = [2, 3, 4, 5, 6, 8, 10] as const;
 const FLIGHT_FIXED_HOURS = 0.75;
 const CRUISE_KM_PER_HOUR = 700;
 /** Closer than this, nobody flies: only the km are shown. */
-const NO_FLIGHT_KM = 150;
+export const NO_FLIGHT_KM = 150;
 /** Closer than this it is the home city itself (city coordinates are of its centre). */
 const HOME_KM = 10;
 
@@ -68,6 +81,9 @@ export function isNear(km: number | null | undefined, nearHours: number): boolea
 export function formatKm(km: number): string {
   return km < HOME_KM ? 'Home city' : `${Math.round(km).toLocaleString('en-US')} km`;
 }
+
+/** "about 2,300 km", without the "about". */
+export const formatKmForHours = (hours: number): string => `${(Math.round(kmForHours(hours) / 100) * 100).toLocaleString('en-US')} km`;
 
 /** The estimated flight, "4.6 h"; null where nobody would fly. */
 export function formatFlight(km: number): string | null {

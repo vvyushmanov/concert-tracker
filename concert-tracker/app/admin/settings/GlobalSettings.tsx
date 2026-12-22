@@ -18,6 +18,33 @@ interface Country {
   updatedAt: number;
 }
 
+/** GET /api/admin/flights. */
+interface FlightsStatus {
+  enabled: boolean;
+  paid: { today: number; month: number; perDay: number; perMonth: number };
+  pauses: { source: string; until: number; reason: string }[];
+}
+const FLIGHT_SOURCE: Record<string, string> = { TRAVELPAYOUTS_TOKEN: 'aviasales', IGNAV_API_KEY: 'ignav' };
+
+function FlightSourceStatus({ source, status }: { source: string; status: FlightsStatus }) {
+  const pause = status.pauses.find((p) => p.source === source);
+  return (
+    <div className="mt-2 text-sm text-gray-600">
+      {source === 'ignav' && (
+        <p>
+          Requests used: {status.paid.today} of {status.paid.perDay} today, {status.paid.month} of {status.paid.perMonth} in 30 days
+        </p>
+      )}
+      {!status.enabled && <p>Flight searches are off on this server (FLIGHTS_JOB_ENABLED)</p>}
+      {pause && (
+        <p className="font-medium text-amber-800">
+          Not answering ({pause.reason}): asked again after {new Date(pause.until * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, or as soon as you save another key
+        </p>
+      )}
+    </div>
+  );
+}
+
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
 export default function GlobalSettings() {
@@ -25,6 +52,7 @@ export default function GlobalSettings() {
   const [settings, setSettings] = useState<Setting[]>([]);
   const [countries, setCountries] = useState<Country[]>([]);
   const [filteredCountries, setFilteredCountries] = useState<Country[]>([]);
+  const [flights, setFlights] = useState<FlightsStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<StatusMessage>(null);
@@ -108,6 +136,9 @@ export default function GlobalSettings() {
       if (!settingsResponse.ok) throw new Error('Failed to fetch settings');
       const settingsData = await settingsResponse.json();
       setSettings(settingsData);
+
+      const flightsResponse = await fetch('/api/admin/flights');
+      if (flightsResponse.ok) setFlights(await flightsResponse.json());
 
       // Fetch countries
       const countriesResponse = await fetch('/api/settings/countries');
@@ -353,12 +384,15 @@ export default function GlobalSettings() {
                   <span className="block text-xs text-gray-500 mt-1">
                     {setting.key === 'FANART_API_KEY' && 'API key for fetching artist images from Fanart.tv'}
                     {setting.key === 'WEBSHARE_PROXY_URL' && 'Webshare.io proxy download URL for web scraping'}
+                    {setting.key === 'TRAVELPAYOUTS_TOKEN' && 'Travelpayouts API token: flight times and prices from Aviasales, for all upcoming concerts (free)'}
+                    {setting.key === 'IGNAV_API_KEY' && 'Ignav API key: live flight prices for saved concerts (1,000 free requests, then paid)'}
                     {setting.key === 'LASTFM_API_KEY' && 'Global Last.fm API key - used as fallback when users don\'t have their own API key configured'}
                     {setting.key === 'MIN_PLAYCOUNT' && 'Default minimum playcount threshold for filtering artists'}
                     {setting.key === 'COUNTRY_CODES' && 'Fallback country codes (JSON array) - used when no active countries are configured'}
                   </span>
                 </label>
                 {renderInput(setting)}
+                {flights && setting.value && FLIGHT_SOURCE[setting.key] && <FlightSourceStatus source={FLIGHT_SOURCE[setting.key]} status={flights} />}
               </div>
             ))
           )}

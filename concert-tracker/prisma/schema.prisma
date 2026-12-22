@@ -158,6 +158,7 @@ model Concert {
   userInteractions UserConcert[]
   sources          ConcertSource[]  // The source listings this concert is (#33)
   aliases          ConcertAlias[]   // Ids of duplicates merged into it (#33)
+  flights          FlightOffer[]    // Per departure airport (#39)
 
   @@index([countryId])
   @@index([dateStart])
@@ -342,10 +343,45 @@ model ConcertSource {
 // breaker trips on repeated provider failures (429, 5xx, timeouts); every job
 // reads it before calling the provider, so the pause holds across processes.
 model ProviderCooldown {
-  provider      String @id @db.VarChar(32) // 'musicbrainz' | 'fanart' | 'coverartarchive' | 'nominatim'
+  provider      String @id @db.VarChar(32) // 'musicbrainz' | 'fanart' | 'coverartarchive' | 'nominatim' | 'aviasales' | 'ignav'
   nextAttemptAt Int                        // Unix ts
   reason        String @db.VarChar(255)
   updatedAt     Int
+}
+
+// How often a paid provider was asked on a day: what the caps are checked
+// against. Counted before each request, so a failed or repeated one counts too (#39).
+model ProviderUsage {
+  provider String @db.VarChar(32) // 'ignav'
+  day      Int                    // midnight UTC
+  requests Int    @default(0)
+
+  @@id([provider, day])
+}
+
+// The best flight to a concert from one departure airport (#39, lib/flights/job.ts,
+// docs/FLIGHTS.md). `price` NULL: the source was asked and knows no flight.
+model FlightOffer {
+  concertId   Int
+  origin      String  @db.Char(3)    // IATA code
+  kind        String  @db.VarChar(8) // 'month': seen lately by others, any days of the month | 'live': on sale for the concert's days
+  tripKey     String  @db.VarChar(64) // the concert's city and days when asked: a moved concert is asked again
+  nextAt      Int                    // Unix ts: not asked again before; set before asking, so a failure waits too
+  checkedAt   Int?                   // Unix ts of the last answer; NULL: none yet
+  destination String? @db.Char(3)
+  price       Int?                   // euros, round trip for one
+  outMinutes  Int?                   // airport to airport, waits included
+  backMinutes Int?
+  outStops    Int?
+  backStops   Int?
+  outDay      Int?                   // local calendar day of departure, midnight UTC like Concert.dateStart
+  backDay     Int?
+  fits        Boolean @default(false) // there for the whole concert, a few days longer at most
+  airline     String? @db.VarChar(64)
+  pricedAt    Int?                   // Unix ts: when somebody saw this price
+  concert     Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
+
+  @@id([concertId, origin, kind])
 }
 
 // The id of a concert row merged into another as a duplicate: old links

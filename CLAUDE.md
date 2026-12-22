@@ -106,6 +106,7 @@ lastfm-parser/
 │   │   ├── schema.prisma           # Prisma schema (single source of truth, MariaDB via `mysql` provider)
 │   │   └── migrations/             # Database migrations
 │   ├── lib/                        # Shared utilities
+│   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── auth.ts                     # NextAuth configuration
 │   ├── middleware.ts               # Request authentication
@@ -152,7 +153,7 @@ lastfm-parser/
 
 ## Database Schema
 
-### Core Models (17 tables)
+### Core Models
 
 ```
 User
@@ -211,12 +212,17 @@ ConcertAlias
 └── old links (/?concert=<oldId>, /concerts/<oldId>) resolve to the survivor
 
 ProviderCooldown (#64)
-├── provider (PK: musicbrainz | fanart | coverartarchive | nominatim), nextAttemptAt, reason
+├── provider (PK: musicbrainz | fanart | coverartarchive | nominatim | aviasales | ignav), nextAttemptAt, reason
 └── written by ProviderGuard after repeated failures; every job skips the
     provider until nextAttemptAt. A provider lookup is FOUND / NOT_FOUND /
     RETRYABLE / CONFIG_ERROR (services/provider_result.py): only NOT_FOUND
     may be cached (mbidCheckedAt, imageCheckedAt, coordsCheckedAt); a failure
     stores nothing and the job exits 2 (EXIT_PARTIAL)
+
+FlightOffer (#39, docs/FLIGHTS.md)
+├── concertId + origin (departure airport) + kind (month: Aviasales | live: Ignav) (PK)
+├── nextAt: set before asking, so nothing is asked twice; price NULL = asked, no flight
+└── ProviderUsage (provider, day, requests): what the paid source's limits are checked against
 
 UserConcert
 ├── userId (FK)

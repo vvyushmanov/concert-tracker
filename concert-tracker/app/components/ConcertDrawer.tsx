@@ -18,9 +18,10 @@ import { formatFlight, formatKm } from '@/lib/distance';
 import type { ConcertUserState } from '@/lib/savedMarks';
 import { saveConcert, type ConcertChange } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
+import type { FlightBrief, FlightInfo } from '@/lib/flights/view';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
 import { DelistedNotice } from './Delisted';
-import DistanceFromHome, { distanceColor, FlightTime } from './DistanceFromHome';
+import DistanceFromHome, { distanceColor, FlightDetails, FlightTime, hasFlightDetails, looksNear } from './DistanceFromHome';
 
 interface Concert {
   id: number;
@@ -44,6 +45,7 @@ interface Concert {
   distanceKm: number | null;
   near: boolean;
   homeCity: string | null;
+  flights: FlightInfo | null;
   artists: {
     id: number;
     artistId: number;
@@ -62,6 +64,7 @@ export interface TourDate {
   status: ConcertStatus;
   distanceKm: number | null;
   near: boolean;
+  flight: FlightBrief | null;
 }
 
 interface ConcertDrawerProps {
@@ -122,6 +125,7 @@ const ICONS = {
   close: 'M6 6l12 12M18 6 6 18',
   ext: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+  plane: 'M20 15.5v-1.6l-7.5-4.7V4a1 1 0 0 0-2 0v5.2L3 13.9v1.6l7.500-2.300v5l-2 1.500V21l3-.9 3 .9v-1.300l-2-1.500v-5z',
   pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
 };
 
@@ -364,6 +368,17 @@ export default function ConcertDrawer({
                       <DistanceFromHome concert={concert} className="block text-sm" />
                     </dd>
                   </div>
+                  {hasFlightDetails(concert.flights) && (
+                    <div className="grid grid-cols-[22px_1fr] gap-2.5">
+                      <dt className="text-gray-500 dark:text-gray-400 pt-px">
+                        <Icon d={ICONS.plane} />
+                        <span className="sr-only">Flight</span>
+                      </dt>
+                      <dd className="m-0">
+                        <FlightDetails flights={concert.flights} concert={concert} />
+                      </dd>
+                    </div>
+                  )}
                 </dl>
 
                 <StatusButtons
@@ -452,8 +467,12 @@ export default function ConcertDrawer({
                               )}
                             </span>
                             {t.distanceKm !== null && (
-                              <span className={`text-sm ${distanceColor(t.near)} ${t.near ? '' : 'font-normal'}`}>
-                                {formatFlight(t.distanceKm) ? <FlightTime km={t.distanceKm} /> : formatKm(t.distanceKm)}
+                              <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
+                                {formatFlight(t.distanceKm) ? (
+                                  <FlightTime km={t.distanceKm} flight={t.flight} />
+                                ) : (
+                                  <span className={distanceColor(looksNear(t))}>{formatKm(t.distanceKm)}</span>
+                                )}
                               </span>
                             )}
                           </button>

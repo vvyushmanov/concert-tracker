@@ -71,6 +71,9 @@ services:
       - FANART_API_KEY=${FANART_API_KEY}
       - COUNTRY_CODES=${COUNTRY_CODES:-}
       - WEBSHARE_PROXY_URL=${WEBSHARE_PROXY_URL:-}
+      - TRAVELPAYOUTS_TOKEN=${TRAVELPAYOUTS_TOKEN:-}
+      - IGNAV_API_KEY=${IGNAV_API_KEY:-}
+      - FLIGHTS_JOB_ENABLED=${FLIGHTS_JOB_ENABLED:-true}
       # First admin's password; empty: the seed generates one and logs it once
       - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD:-}
       # As in prod: secret from env, any Host trusted (LAN/Tailscale testing)

@@ -102,8 +102,8 @@
   align-self: end;
 }
 
-/* Distance and price: one line on a narrow card, two in a column of their own
-   from the medium layout on. */
+/* Distance and flight: one line on a narrow card, with the ticket price on the
+   city's line; from the medium layout on a column of their own, two lines. */
 .metaLine,
 .metaColumn {
   grid-area: meta;
@@ -114,7 +114,7 @@
 }
 
 /* As in the rows (ConcertRow.module.css, .metaInline): without room for all of
-   it, the flight time and the price stay and the km go. */
+   it, the flight stays and the km go. */
 .metaLine {
   display: flex;
   flex-wrap: wrap;
@@ -127,12 +127,16 @@
   font-size: 0.75rem;
 }
 
-/* One line for the closest date: the flight time decides, the weekday waits in the list. */
+/* The date that stands for the tour: the flight decides, the weekday waits in the list. */
 @container (max-width: 599px) {
   .closest .km,
   .closest .weekday,
+  .closest .dot,
   .toggleText {
     display: none;
+  }
+  .closest .distance {
+    display: block;
   }
 }
 
@@ -162,7 +166,8 @@
   .place {
     align-self: center;
   }
-  .metaLine {
+  .metaLine,
+  .ticketInline {
     display: none;
   }
   .metaColumn {
@@ -174,7 +179,7 @@
 /* The closest date of every card and the distance of every row end on one line. */
 @container (min-width: 860px) {
   .card {
-    grid-template-columns: 5rem minmax(0, 1fr) 16rem 8.5rem;
+    grid-template-columns: 5rem minmax(0, 1fr) 18.5rem 8.5rem;
     grid-template-rows: auto;
     grid-template-areas:
       'poster head closest toggle'

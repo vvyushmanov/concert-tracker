@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { checkFlightsNow } from '@/lib/flights/job';
 
 export async function GET() {
   const session = await auth();
@@ -16,6 +17,8 @@ export async function GET() {
     { key: 'LASTFM_API_KEY', value: '', valueType: 'string' },
     { key: 'FANART_API_KEY', value: '', valueType: 'string' },
     { key: 'WEBSHARE_PROXY_URL', value: '', valueType: 'string' },
+    { key: 'TRAVELPAYOUTS_TOKEN', value: '', valueType: 'string' },
+    { key: 'IGNAV_API_KEY', value: '', valueType: 'string' },
   ];
 
   // Merge with actual settings
@@ -39,6 +42,7 @@ export async function PATCH(request: Request) {
   const updates = await request.json();
   const userId = parseInt(session.user.id);
   const now = Math.floor(Date.now() / 1000);
+  const changed = new Set<string>();
 
   for (const { key, value, valueType } of updates) {
     // Get old value for audit log
@@ -55,6 +59,8 @@ export async function PATCH(request: Request) {
         create: { key, value: newValue, valueType, createdAt: now, updatedAt: now }
       });
 
+      changed.add(key);
+
       // Create audit log entry only for actual changes
       await prisma.settingAuditLog.create({
         data: {
@@ -67,6 +73,10 @@ export async function PATCH(request: Request) {
       });
     }
   }
+
+  // A new key ends the pause its predecessor earned.
+  if (changed.has('TRAVELPAYOUTS_TOKEN')) await checkFlightsNow('aviasales');
+  if (changed.has('IGNAV_API_KEY')) await checkFlightsNow('ignav');
 
   return Response.json({ success: true });
 }

@@ -1,0 +1,45 @@
+/**
+ * The days of a trip to a concert (#39). A concert's days are midnight UTC
+ * (lib/concertDates.ts), a flight's are local calendar days: here both are
+ * "2027-01-24". Pure functions.
+ */
+import { lastDay } from '@/lib/concertDates';
+import type { Offer } from './offers';
+
+const DAY = 86400;
+
+export interface ConcertDays {
+  dateStart: number;
+  dateEnd: number;
+}
+
+export const dayOf = (unix: number, plusDays = 0): string => new Date((unix + plusDays * DAY) * 1000).toISOString().slice(0, 10);
+/** Midnight UTC of a calendar day, as the database keeps days. */
+export const unixOf = (day: string): number => Date.parse(`${day}T00:00:00Z`) / 1000;
+
+/** Fly in the day before, leave the day after. */
+export const tripDays = (c: ConcertDays) => ({ out: dayOf(c.dateStart, -1), back: dayOf(lastDay(c), 1) });
+
+/**
+ * The other days worth a look: in up to three days before, out up to three days
+ * after. The source takes one length of stay and a range of departure days, so
+ * one and two nights more than tripDays() are two searches, with five trips.
+ * `earliest`: the first day one can still leave.
+ */
+export function otherDays(c: ConcertDays, earliest: number): { nights: number; firstOut: string; lastOut: string }[] {
+  const nights = Math.round((lastDay(c) - c.dateStart) / DAY) + 2;
+  return [1, 2].map((more) => ({ nights: nights + more, firstOut: dayOf(Math.max(c.dateStart - (1 + more) * DAY, earliest)), lastOut: dayOf(c.dateStart, -1) }));
+}
+
+/** On the ground by early afternoon of the first day, and not leaving right after the last show. */
+const LANDS_BY = 'T15:00';
+const LEAVES_FROM = 'T05:00';
+
+/** At most this many days before the first day and after the last one. */
+const SPARE_DAYS = 3;
+
+/** Is this a trip to the whole concert? A 25-hour one that leaves the day before may be too late. */
+export function fitsConcert(o: Pick<Offer, 'outDay' | 'backDay' | 'landsAt' | 'leavesAt'>, c: ConcertDays): boolean {
+  if (o.outDay < dayOf(c.dateStart, -SPARE_DAYS) || o.backDay > dayOf(lastDay(c), SPARE_DAYS)) return false;
+  return (o.landsAt ?? `${o.outDay}T23:59`) <= dayOf(c.dateStart) + LANDS_BY && (o.leavesAt ?? o.backDay) >= dayOf(lastDay(c), 1) + LEAVES_FROM;
+}

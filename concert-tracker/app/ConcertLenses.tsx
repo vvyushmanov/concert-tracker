@@ -6,6 +6,7 @@
  * search and the other filters as they are.
  */
 
+import { formatKmForHours } from '@/lib/distance';
 import Link from 'next/link';
 import type { Lens } from '@/lib/concertFilters';
 
@@ -25,7 +26,7 @@ export function lensText(lens: Lens, { homeCity, nearHours, since, allSeen }: Le
     case 'soon':
       return 'next 30 days';
     case 'near':
-      return `up to ${nearHours} h by plane from ${homeCity}`;
+      return `within ${formatKmForHours(nearHours)} of ${homeCity}`;
     case 'saved':
       return 'interested or going';
     case 'new':

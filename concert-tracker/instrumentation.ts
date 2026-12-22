@@ -12,5 +12,7 @@ export async function register() {
     startWorker();
     const { scheduleStatusReconcile } = await import('@/lib/statusReconcile');
     scheduleStatusReconcile();
+    const { scheduleFlights } = await import('@/lib/flights/job');
+    scheduleFlights();
   }
 }

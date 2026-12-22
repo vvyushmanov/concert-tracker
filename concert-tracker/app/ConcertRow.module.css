@@ -113,11 +113,12 @@
   display: inline;
 }
 
-/* With a home city (#38): the distance and the price share a line under the
-   place, or the price column when there is one. */
+/* With a home city (#38): the distance and the flight share a line under the
+   place, the ticket price is on the city's line. The price column has both,
+   the flight on a line of its own. */
 .metaInline {
   /* One line high, the last line shown. Without room for all of it, the flight
-     time and the price wrap below the km and push them out of sight. The text
+     wraps below the km and pushes them out of sight. The text
      never runs under the status buttons. */
   display: flex;
   flex-wrap: wrap;
@@ -146,13 +147,13 @@
     display: none;
   }
   .withDistance {
-    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 8.5rem 8rem;
+    grid-template-columns: 3.5rem 3rem minmax(0, 1.4fr) minmax(0, 1fr) 9rem 8rem;
   }
 }
 
 @container (min-width: 1200px) {
   .withDistance {
-    grid-template-columns: 3.5rem 3rem minmax(0, 28rem) minmax(0, 1fr) 8.5rem 8rem;
+    grid-template-columns: 3.5rem 3rem minmax(0, 28rem) minmax(0, 1fr) 9rem 8rem;
   }
 }
 

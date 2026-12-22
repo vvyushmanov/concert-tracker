@@ -3,6 +3,8 @@ import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { shortPlace } from '@/lib/distance';
 import { getNews } from '@/lib/news';
+import { flightsFor } from '@/lib/flights/read';
+import { briefFlight } from '@/lib/flights/view';
 import { tourKey } from '@/lib/tours';
 import { getVisit } from '@/lib/visits';
 import ConcertGrid from './ConcertGrid';
@@ -41,8 +43,11 @@ export default async function Home() {
   // The visit first: a concert added while the list loads stays new next time.
   const visit = await getVisit(userId, Math.floor(Date.now() / 1000));
   const { concerts: relevant, followedArtistIds, home } = await getRelevantConcerts(userId);
-  const news = await getNews(userId, relevant, visit.seenUntil);
-  const concertsWithUserData = relevant.map((c) => ({ ...c, news: news.get(c.id) ?? null }));
+  const [news, flights] = await Promise.all([getNews(userId, relevant, visit.seenUntil), flightsFor(home.departures, relevant)]);
+  const concertsWithUserData = relevant.map((c) => {
+    const flight = flights.get(c.id)?.flight;
+    return { ...c, news: news.get(c.id) ?? null, flight: flight ? briefFlight(flight, home.nearHours) : null };
+  });
   const today = serverToday();
 
   // Counts by the server's day: the list itself trims to the viewer's day.

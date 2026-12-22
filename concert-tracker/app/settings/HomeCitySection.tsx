@@ -6,9 +6,10 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import DepartureAirports from './DepartureAirports';
 import {
   DEFAULT_NEAR_HOURS,
-  kmForHours,
+  formatKmForHours,
   NEAR_HOURS_OPTIONS,
   type HomeInfo,
   type Place,
@@ -25,7 +26,7 @@ const buttonClass =
   'min-h-[44px] px-4 rounded-md border border-gray-300 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60 disabled:cursor-not-allowed';
 
 /** "4 h (about 2,300 km)" */
-const hoursLabel = (h: number) => `${h} h (about ${(Math.round(kmForHours(h) / 100) * 100).toLocaleString('en-US')} km)`;
+const hoursLabel = (h: number) => `${h} h (about ${formatKmForHours(h)})`;
 
 export default function HomeCitySection() {
   const [info, setInfo] = useState<HomeInfo | null>(null);
@@ -87,7 +88,7 @@ export default function HomeCitySection() {
     }
   };
 
-  const save = async (change: { home?: Place | null; nearHours?: number }, done: string) => {
+  const save = async (change: { home?: Place | null; nearHours?: number; departures?: string[] | null }, done: string) => {
     setSaving(true);
     setMessage(null);
     try {
@@ -120,7 +121,7 @@ export default function HomeCitySection() {
       <h2 id="home-city-title" className="text-lg font-semibold">
         Home city
       </h2>
-      <p className="mt-1 text-sm text-gray-600">Concerts show how far they are from here, and about how long the flight is. Only you see it.</p>
+      <p className="mt-1 text-sm text-gray-600">Concerts show how far they are from here, how long the flight takes and what it costs. Only you see it.</p>
 
       {loadFailed && <p className="mt-4 text-sm text-red-700">Couldn&apos;t load your home city. Reload the page.</p>}
 
@@ -204,10 +205,14 @@ export default function HomeCitySection() {
         </ul>
       )}
 
+      {home && info && !editing && (
+        <DepartureAirports departures={info.departures} suggested={info.departuresSuggested} disabled={saving} onChange={(codes, done) => save({ departures: codes }, done)} />
+      )}
+
       {home && info && (
         <div className="mt-5 border-t border-gray-200 pt-5">
           <label htmlFor="near-hours" className="block text-sm font-semibold text-gray-700">
-            &ldquo;Closer to home&rdquo; means a flight of up to
+            &ldquo;Closer to home&rdquo; means a non-stop flight of up to
           </label>
           <select
             id="near-hours"
@@ -222,7 +227,7 @@ export default function HomeCitySection() {
               </option>
             ))}
           </select>
-          <p className="mt-1.5 text-xs text-gray-600">Saved as soon as you choose.</p>
+          <p className="mt-1.5 text-xs text-gray-600">Worked out from the distance, whether or not there is such a flight. Saved as soon as you choose.</p>
         </div>
       )}
     </section>

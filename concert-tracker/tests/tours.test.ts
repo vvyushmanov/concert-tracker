@@ -4,7 +4,8 @@
  *
  *   npx tsx tests/tours.test.ts
  */
-import { closestDate, groupTours, listedDates, sortTours, tourArtists, TOUR_SORTS, type Tour, type TourDateConcert } from '@/lib/tours';
+import type { FlightBrief } from '@/lib/flights/view';
+import { closestDate, groupTours, leadDate, listedDates, sortTours, tourArtists, TOUR_SORTS, type Tour, type TourDateConcert } from '@/lib/tours';
 
 let passed = 0;
 let failed = 0;
@@ -62,6 +63,24 @@ eq(ids(listedDates([a1, a2, a3])), ids([a1, a2]), 'one the source dropped does n
 eq(ids(listedDates([a3])), [a3.id], 'unless it is the only one');
 eq(closestDate([fest1]), null, 'no distance known');
 eq(closestDate([]), null, 'no dates');
+
+console.log('leadDate');
+{
+  const flight = (price: number, fits = true) => ({ price, fits, toKm: 10, outMinutes: 200, backMinutes: 200 }) as FlightBrief;
+  const at = (distanceKm: number | null, f?: FlightBrief) => ({ ...date(1, [A], { distanceKm }), flight: f ?? null });
+  const near = at(900, flight(300));
+  const far = at(2300, flight(95));
+  const home = at(5);
+  const lead = (dates: (typeof near)[], byDistance = false) => {
+    const { date: d, is } = leadDate(dates, byDistance);
+    return [d.id, is];
+  };
+  eq(lead([near, far]), [far.id, 'flight'], 'the best flight, not the closest date');
+  eq(lead([near, far], true), [near.id, 'closest'], 'sorted by distance: the closest');
+  eq(lead([far, home]), [home.id, 'closest'], 'a date at home beats any flight');
+  eq(lead([at(900), at(2300, flight(95, false))])[1], 'closest', 'a flight for other days only is not one');
+  eq(lead([at(null)])[1], 'next', 'nothing known: the next date');
+}
 
 console.log('\ntourArtists');
 eq(tourArtists([a1, a2]), ['Ashen Meridian', 'Vow of Salt'], 'a support of one date is on the card, the most played first');

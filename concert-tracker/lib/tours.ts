@@ -1,4 +1,6 @@
 /** Which concerts make one tour. Pure functions, no React. */
+import { NO_FLIGHT_KM } from '@/lib/distance';
+import { bestFlight, type FlightBrief } from '@/lib/flights/view';
 import { normalizeText } from './concertList';
 import { isFestival, primaryArtist, rowArtists, type RowConcert } from './concertRow';
 
@@ -65,6 +67,18 @@ export function listedDates<T extends TourDateConcert>(dates: T[]): T[] {
 /** The date closest to home among `dates`; null when no distance is known. */
 export function closestDate<T extends TourDateConcert>(dates: T[]): T | null {
   return dates.reduce<T | null>((best, c) => (c.distanceKm !== null && (best === null || c.distanceKm < best.distanceKm!) ? c : best), null);
+}
+
+/**
+ * The date that stands for a tour. The closest one may be the hardest to get
+ * to: with real flights it is the one with the best flight. Not when the tour
+ * comes within a drive from home, or the tours are sorted by distance.
+ */
+export function leadDate<T extends TourDateConcert & { flight?: FlightBrief | null }>(dates: T[], byDistance: boolean): { date: T; is: 'flight' | 'closest' | 'next' } {
+  const closest = closestDate(dates);
+  const drive = closest !== null && closest.distanceKm! < NO_FLIGHT_KM;
+  const best = byDistance || drive ? null : bestFlight(dates);
+  return best ? { date: best, is: 'flight' } : closest ? { date: closest, is: 'closest' } : { date: dates[0], is: 'next' };
 }
 
 /** A sorted copy, by the dates that match; ties go by the first of them. */
