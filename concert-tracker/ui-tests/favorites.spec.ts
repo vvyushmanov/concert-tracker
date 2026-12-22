@@ -3,6 +3,8 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, prisma, test } from './fixtures';
 
 const heart = (page: Page, name: string) => page.getByRole('button', { name: `Favorite: ${name}`, exact: true });
+/** The names on the cards. */
+const cards = (page: Page) => page.getByRole('link').getByRole('heading', { level: 2 });
 const which = (page: Page, name: string) => page.getByRole('group', { name: 'Which artists' }).getByRole('button', { name: new RegExp(`^${name}`) });
 
 /** Presses a button and waits until the server has answered. */
@@ -24,14 +26,14 @@ test('a heart on a card marks the artist, and stays where it was pressed', async
 
   await which(page, 'Favorites').click();
   await expect(which(page, 'Favorites')).toHaveText('Favorites (2)');
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Vow of Salt', 'Pale Harbour']);
+  await expect(cards(page)).toHaveText(['Vow of Salt', 'Pale Harbour']);
   // Without the mark it stays in this view, for a second thought.
   expect(await save(page, heart(page, 'Vow of Salt'))).toBe(200);
   await expect(which(page, 'Favorites')).toHaveText('Favorites (1)');
   await expect(heart(page, 'Vow of Salt')).toHaveAttribute('aria-pressed', 'false');
   await which(page, 'All followed').click();
   await which(page, 'Favorites').click();
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Pale Harbour']);
+  await expect(cards(page)).toHaveText(['Pale Harbour']);
   await page.reload();
   await expect(heart(page, 'Pale Harbour')).toHaveAttribute('aria-pressed', 'true');
 });

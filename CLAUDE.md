@@ -250,6 +250,7 @@ UserArtist
 ├── artistId (FK)
 ├── playcount (user's Last.fm playcount)
 ├── playcount12month (12-month playcount)
+├── favorite (Boolean, the user's own mark, #15: a filter on Concerts, Calendar and Map; a Last.fm sync never touches it)
 └── tracks user's artist listening stats
 
 Country
@@ -432,6 +433,11 @@ Notifications
 - `POST /api/friends` - Create friend request
 - `GET /api/friends/requests` - List pending requests
 - `PATCH /api/friends/{id}` - Accept/decline request
+
+### Followed Artists
+- `POST /api/user-artists` - Follow an artist, by id or by name
+- `PATCH /api/user-artists` - Mark followed artists as favorites, or take the mark off (`{ artistIds, favorite }`)
+- `DELETE /api/user-artists?artistId=` - Unfollow; the mark goes with it
 
 ### Settings & Configuration
 - `GET /api/settings/user` - User settings
