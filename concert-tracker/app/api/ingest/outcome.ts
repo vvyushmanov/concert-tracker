@@ -2,11 +2,14 @@
  * What becomes of an ingest batch after ingest_json.py has run on it.
  *
  * ingest_json.py writes what it can and reports every record it did not write,
- * with the record's index in the input and why (`rejected`). A record is never
- * dropped: the batch keeps exactly the records that weren't written, with the
- * reasons, and either goes back to the queue (a write failed; a retry may work)
- * or stops as PARTIAL (only invalid records left, or out of attempts) until
- * someone fixes the cause and requeues it (POST /api/ingest/retry).
+ * with the record's index in the input and why (`rejected`). A rejected record is
+ * never dropped: the batch keeps exactly the rejected records, with the reasons,
+ * and either goes back to the queue (a write failed; a retry may work) or stops as
+ * PARTIAL (only invalid records left, or out of attempts) until someone fixes the
+ * cause and requeues it (POST /api/ingest/retry).
+ *
+ * `skipped` is only a count: listings the source has no lineup for yet. They are
+ * not rejections and are not kept; the next crawl sends them again (#81).
  *
  * Pure (no Prisma, no I/O) so the rules are unit-tested.
  */
@@ -31,6 +34,9 @@ export interface BatchUpdate {
   startedAt: null;
   finishedAt: number | null;
 }
+
+/** The writer's reason for a record without performers (NO_LINEUP in database/writer.py). */
+export const NO_LINEUP = 'no performers';
 
 /** Rejections stored in `result` are capped; the payload keeps every record. */
 export const MAX_STORED_REJECTIONS = 20;
@@ -114,8 +120,15 @@ export function planBatchUpdate(args: {
   }
 
   // Keep exactly the records that weren't written. The next run indexes into
-  // this smaller array, so its rejections line up with it.
-  const kept = rejected.map((r) => records[r.index]);
+  // this smaller array, so its rejections line up with it. "No lineup" is only a
+  // rejection when most of the page had none; the smaller array can't show that
+  // any more, so the record says it itself (the writer reads _lineups_missing).
+  const kept = rejected.map((r) => {
+    const record: unknown = records[r.index];
+    return r.reason === NO_LINEUP && record && typeof record === 'object' && !Array.isArray(record)
+      ? { ...record, _lineups_missing: true }
+      : record;
+  });
   const nextAttempts = attempts + 1;
   const retry = rejected.some((r) => r.kind === 'failed') && nextAttempts < maxAttempts;
   return {
