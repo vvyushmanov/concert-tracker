@@ -40,17 +40,12 @@ export async function getNewsRules(userId: number): Promise<NewsRules> {
 
 export async function setNewsRules(userId: number, rules: NewsRules): Promise<void> {
   const now = nowSec();
-  const before = await getNewsRules(userId);
   const value = JSON.stringify(rules);
-  await prisma.$transaction([
-    prisma.userSetting.upsert({
-      where: { userId_key: { userId, key: KEY } },
-      update: { value, valueType: 'json', updatedAt: now },
-      create: { userId, key: KEY, value, valueType: 'json', createdAt: now, updatedAt: now },
-    }),
-    // On again: what came in between was not asked for.
-    ...(rules.bell && !before.bell ? [prisma.user.update({ where: { id: userId }, data: { notifiedUntil: now } })] : []),
-  ]);
+  await prisma.userSetting.upsert({
+    where: { userId_key: { userId, key: KEY } },
+    update: { value, valueType: 'json', updatedAt: now },
+    create: { userId, key: KEY, value, valueType: 'json', createdAt: now, updatedAt: now },
+  });
 }
 
 /** The user's list and their conditions as they count today. */
@@ -147,8 +142,10 @@ export function digestMessage(concerts: DigestConcert[]): string {
 async function announceTo(user: { id: number; notifiedUntil: number | null; createdAt: number }, now: number): Promise<number> {
   const until = now - COMMIT_LAG_SECONDS;
   const since = user.notifiedUntil ?? user.createdAt;
-  if (since >= until || !(await getNewsRules(user.id)).bell) return 0;
-  const concerts = await digestFor(user.id, since, until);
+  if (since >= until) return 0;
+  // With the bell off the line moves on all the same: what this crawl brought is not made up for later.
+  const { bell } = await getNewsRules(user.id);
+  const concerts = bell ? await digestFor(user.id, since, until) : [];
   const told = await retryWrite(() =>
     prisma.$transaction(async (tx) => {
       // Together, and only from the line this began at: another pod may have told them meanwhile.

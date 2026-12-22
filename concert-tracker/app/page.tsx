@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { getCountryNames } from '@/lib/storedCountryNames';
@@ -39,16 +40,23 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
 
   const userId = parseInt(session.user.id);
 
+  // The concerts of a notification. One that is gone, or somebody else's: the usual page, under its own address.
+  const params = await searchParams;
+  const newsId = Number(params.news);
+  const digest = Number.isInteger(newsId) && newsId > 0 ? await getDigest(userId, newsId) : null;
+  if (params.news !== undefined && !digest) {
+    const rest = new URLSearchParams(Object.entries(params).flatMap(([key, v]) => (key === 'news' ? [] : [v ?? []].flat().map((one) => [key, one]))));
+    redirect(rest.size ? `/?${rest}` : '/');
+  }
+
   // Personalized read: global concerts filtered by the user's followed artists
   // and active countries (see lib/concerts.ts). Reflects preference changes
   // instantly — no re-scan required.
   // The visit first: a concert added while the list loads stays new next time.
   const visit = await getVisit(userId, Math.floor(Date.now() / 1000));
   const { concerts: relevant, followedArtistIds, hasFavorites, home } = await getRelevantConcerts(userId);
-  const newsId = Number((await searchParams).news);
-  const [news, digest, flights, countryNames] = await Promise.all([
+  const [news, flights, countryNames] = await Promise.all([
     getNews(userId, relevant, visit.seenUntil),
-    Number.isInteger(newsId) && newsId > 0 ? getDigest(userId, newsId) : null,
     flightsFor(home.departures, relevant),
     getCountryNames(),
   ]);

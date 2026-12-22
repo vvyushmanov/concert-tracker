@@ -155,6 +155,11 @@ async function main() {
   const later = await concert([one], near, now + 7200);
   await crawlEnds(now + 10_800);
   eq(await told(off), [[later]], 'what comes from then on is told');
+  const during = await concert([one], near, now + 14_400);
+  await setNewsRules(off, { ...DEFAULT_NEWS_RULES, bell: false });
+  await setNewsRules(off, DEFAULT_NEWS_RULES);
+  await crawlEnds(now + 18_000);
+  eq((await told(off))[0], [during], 'off and on again within a crawl loses nothing of it');
 
   console.log('the list behind a message');
   const first = await prisma.notification.findFirstOrThrow({ where: { userId: all, concertIds: { not: null } } });
