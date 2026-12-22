@@ -1,6 +1,6 @@
 /** Telegram in the settings (#9). The bot's server is tests/fake-telegram.ts. */
 import type { Page } from '@playwright/test';
-import { expect, prisma, test } from './fixtures';
+import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 
 /** A person writes to the bot, as Telegram's app does after a tap on Start. */
 const say = (chat: object, text: string) => fetch(`${process.env.TELEGRAM_API_URL}/say`, { method: 'POST', body: JSON.stringify({ chat, text }) });
@@ -13,11 +13,16 @@ test('Telegram is connected from the settings, switched and disconnected', async
   await page.getByRole('button', { name: 'Connect Telegram' }).click();
   const open = page.getByRole('link', { name: 'Open Telegram' });
   await expect(open).toHaveAttribute('href', /^https:\/\/t\.me\/concerts_test_bot\?start=[\w-]{32}$/);
+  await noSeriousProblems(page);
+  expect(await sideways(page)).toBe(0);
   await say({ id: user.id, username: `tg${user.id}` }, `/start ${new URL((await open.getAttribute('href'))!).searchParams.get('start')}`);
 
   await expect(switchOf(page)).toBeChecked();
   await expect(page.getByText(`Connected: @tg${user.id}`)).toBeVisible();
   await expect.poll(async () => (await inbox(user.id)).map((m) => m.text), 'the bot greets once').toEqual([expect.stringMatching(/^Connected\./)]);
+
+  await noSeriousProblems(page);
+  expect(await sideways(page)).toBe(0);
 
   // The conditions hold for either channel, and go when both are off.
   const conditions = page.getByRole('heading', { name: 'What I hear about' });

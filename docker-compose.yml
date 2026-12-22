@@ -69,6 +69,8 @@ services:
       - TRAVELPAYOUTS_TOKEN=${TRAVELPAYOUTS_TOKEN:-}
       - IGNAV_API_KEY=${IGNAV_API_KEY:-}
       - FLIGHTS_JOB_ENABLED=${FLIGHTS_JOB_ENABLED:-true}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - PUBLIC_URL=${PUBLIC_URL:-}
       # First admin's password; empty: the seed generates one and logs it once
       - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD:-}
       # NextAuth: production refuses to start without a secret, and rejects any
