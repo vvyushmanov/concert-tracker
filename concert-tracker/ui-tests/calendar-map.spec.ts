@@ -201,7 +201,7 @@ test("a concert in a city without coordinates is in the list, not at 0°, 0°", 
 });
 
 test("a marker's popup leads to the concert, also on a phone held sideways", async ({ page, isMobile }) => {
-  for (const screen of isMobile ? [...screens(true), { width: 844, height: 390 }] : screens(false)) {
+  for (const screen of isMobile ? [...screens(true), { width: 740, height: 340 }] : screens(false)) {
     await page.setViewportSize(screen);
     await page.goto('/map');
     await expect(page.getByText('39 concerts found')).toBeAttached();
@@ -212,13 +212,16 @@ test("a marker's popup leads to the concert, also on a phone held sideways", asy
     if (isMobile) await page.keyboard.press('Escape');
     await expect(page.getByText(/^2 concerts found/)).toBeAttached();
     await expect(page.locator('.custom-concert-marker')).toHaveCount(2);
-    await page.getByRole('button', { name: 'Glass Cathedral - European Tour' }).click();
+    const marker = page.getByRole('button', { name: 'Glass Cathedral - European Tour' });
+    await marker.click();
     const link = page.getByRole('link', { name: 'View details' });
+    await expect(link).toBeVisible();
+    // The map moves to show all of the popup. A marker that leaves it takes its popup with it.
+    await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
+    await expect(marker).toBeInViewport();
     await expect(link).toBeInViewport({ ratio: 1 });
     if (isMobile) await expect(page.getByRole('button', { name: /^List/ })).toHaveText('List(1)');
     else await expect(page.getByText('1 concert at selected location')).toBeVisible();
-    // The map has come to rest, and the popup is still there.
-    await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
     await link.click();
     await expect(page).toHaveURL(`/concerts/${await concertId('Glass Cathedral', 'İstanbul')}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Glass Cathedral - European Tour' })).toBeVisible();
