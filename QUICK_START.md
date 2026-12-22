@@ -22,8 +22,10 @@ Edit `.env`. **Change these:**
 ```env
 MYSQL_ROOT_PASSWORD=your_password
 MYSQL_PASSWORD=your_password
-AUTH_SECRET=a_long_random_secret      # openssl rand -base64 32
-INGEST_TOKEN=a_long_random_token      # openssl rand -hex 32, the agent needs the same one
+# openssl rand -base64 32
+AUTH_SECRET=a_long_random_secret
+# openssl rand -hex 32; the agent needs the same one
+INGEST_TOKEN=a_long_random_token
 ```
 
 `.env.example` explains every other option. Docker compose makes `DATABASE_URL` from the

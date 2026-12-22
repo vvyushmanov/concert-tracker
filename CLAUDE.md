@@ -367,7 +367,7 @@ Last.fm library (optional)
 ├── POST /api/artists/sync → sync_user_artists.py --user-id {userId}
 │   └── The artists above the user's MIN_PLAYCOUNT → UserArtist
 └── POST /api/metadata/refresh → fetch_metadata.py --user-id {userId} --refresh-playcounts
-    └── GET /api/metadata/status says whether it runs and how it ended
+    └── GET /api/metadata/status says whether it still runs
 
 Following by hand
 └── POST /api/user-artists
