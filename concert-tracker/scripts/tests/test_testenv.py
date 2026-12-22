@@ -131,19 +131,34 @@ print('fixtures')
 engine = get_engine()
 
 
-def counts():
+def contents():
+    """Every row of the tables these fixtures write, read while no other test runs."""
     with engine.connect() as db:
-        return [db.execute(text(f'SELECT COUNT(*) FROM `{t}`')).scalar()
-                for t in ('User', 'Country', 'CityNormalized', 'CityMapping', 'Artist', 'UserArtist')]
+        testenv.take_lock(db)
+        rows = {t: db.execute(text(f'SELECT * FROM `{t}` ORDER BY id')).all()
+                for t in ('User', 'Country', 'CityNormalized', 'CityMapping', 'Artist', 'UserArtist')}
+        testenv.release_lock(db)
+    return rows
 
 
-before = counts()
+before = contents()
+check(any(u.username == 'admin' for u in before['User']) and any(c.code == 'fr' for c in before['Country']),
+      'the seed is there to be damaged')
 done = run('fx = testenv.Fixtures("inner")\nfx.city("Innerville", "Iceland")\n'
            'fx.follow(fx.user(), fx.artist("__test_inner_band"))\nprint("made")\nraise RuntimeError("boom")')
 check(done.returncode == 1 and done.stdout == 'made\n' and 'boom' in done.stderr, 'a test that crashes in the middle')
-check(counts() == before and before[0] > 0, 'leaves nothing behind, and the seeded rows alone')
+check(contents() == before, 'leaves nothing behind, and the seeded rows alone')
+done = run('import os, signal\nfx = testenv.Fixtures("inner")\nfx.user()\nos.kill(os.getpid(), signal.SIGTERM)')
+check(done.returncode == 143 and contents() == before, 'nor does one that is stopped (SIGTERM)')
+done = run('from sqlalchemy import text\nfx = testenv.Fixtures("inner")\n'
+           'fx.session.execute(text("UPDATE User SET role = \'USER\' WHERE username = \'admin\'"))\n'
+           'n = fx.session.execute(text("DELETE FROM Country WHERE code = \'fr\'")).rowcount\n'
+           'fx.session.commit()\nprint(n)')
+check(done.stdout == '1\n' and contents() == before, 'rows it changed or deleted are back')
+done = run('fx = testenv.Fixtures("inner")\nfx.user()\nfx.user()')
+check(done.returncode == 1 and 'there already' in done.stderr and contents() == before, 'the same fixture twice: says so')
 fx = testenv.Fixtures('env')
-done = run('testenv.Fixtures.LOCK_WAIT = 1\ntestenv.Fixtures("second")')
+done = run('testenv.LOCK_WAIT = 1\ntestenv.Fixtures("second")')
 check(done.returncode == 1 and 'Another test' in done.stderr, 'one test at a time: a second one waits, then gives up')
 
 print('a missing table')

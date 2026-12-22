@@ -29,19 +29,28 @@ TIMEOUT = 300  # seconds, per test
 def table_checksums(engine):
     """{table: checksum of its rows}: two equal results mean equal contents."""
     with engine.connect() as db:
+        testenv.take_lock(db)  # a test of another run cleans up before it lets go of this
         tables = inspect(db).get_table_names()
         rows = db.execute(text('CHECKSUM TABLE ' + ', '.join(f'`{t}`' for t in tables))).all()
+        testenv.release_lock(db)
     return {name.split('.', 1)[1]: checksum for name, checksum in rows}
 
 
 def run(path):
     """(problem or None, output) of one test file."""
+    test = subprocess.Popen([sys.executable, path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, errors='replace')
     try:
-        done = subprocess.run([sys.executable, path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, errors='replace', timeout=TIMEOUT)
-    except subprocess.TimeoutExpired as e:
-        return f'no result in {TIMEOUT} s', (e.stdout or b'').decode(errors='replace')
-    return (f'exit {done.returncode}' if done.returncode else None), done.stdout
+        output, _ = test.communicate(timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        test.terminate()  # it still cleans up
+        try:
+            output, _ = test.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            test.kill()
+            output, _ = test.communicate()
+        return f'no result in {TIMEOUT} s', output
+    return (f'exit {test.returncode}' if test.returncode else None), output
 
 
 def main():

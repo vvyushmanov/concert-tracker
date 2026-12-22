@@ -823,7 +823,7 @@ See `.env.example` for all options:
 Located in: `concert-tracker/scripts/tests/`
 
 - `run_tests.py` - runs every `test_*.py` in random order; CI runs exactly this, so a new test needs no list. It fails a test that leaves the database other than it found it.
-- `testenv.py` - the first import of every test (`import testenv`). It refuses a database whose name doesn't end in `_test`, blocks the network, ignores `.env`, and never lets a missing table be created. Its `Fixtures` makes users, cities, artists and follows, and deletes every row the test added.
+- `testenv.py` - the first import of every test (`import testenv`). It refuses a database whose name doesn't end in `_test`, blocks the network, ignores `.env`, and never lets a missing table be created. Its `Fixtures` makes users, cities, artists and follows, and puts the database back afterwards.
 - `fake_http.py` - canned provider replies. An unexpected request fails the test.
 - `smoke/` - scripts that call MusicBrainz, Last.fm, FlareSolverr and concerts-metal.com for real. Run one by hand; nothing else does.
 
@@ -852,7 +852,7 @@ from fake_http import FakeHTTP, reply
 from database.models import Concert
 from database.writer import ConcertDatabaseWriter
 
-fx = testenv.Fixtures('mytest')          # rows added from here on are deleted at exit
+fx = testenv.Fixtures('mytest')          # at exit the database is put back to this moment
 fx.city('Testville', 'Germany')          # known to the writer, so it asks no geocoder
 user = fx.user()
 

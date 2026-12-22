@@ -23,9 +23,9 @@ Importing it:
   - makes create_all() fail on a missing table instead of creating it: that is a
     missing migration.
 
-Fixtures deletes, when the process ends, every row that wasn't in the database
-when it was made, so a test needs no cleanup of its own. One test at a time uses
-the database: a second one waits.
+Fixtures puts the database back, when the process ends, to what it was when it
+was made: rows added since are deleted, changed ones restored. So a test needs no
+cleanup of its own. One test at a time uses the database: a second one waits.
 
 Live-provider scripts are in smoke/ and call testenv.allow_network().
 """
@@ -34,6 +34,7 @@ import ipaddress
 import os
 import runpy
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -47,7 +48,7 @@ sys.path[:0] = [p for p in (SCRIPTS, TESTS) if p not in sys.path]
 import dotenv  # noqa: E402
 from sqlalchemy import MetaData, inspect, select, text, tuple_  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
-from sqlalchemy.exc import ArgumentError  # noqa: E402
+from sqlalchemy.exc import ArgumentError, IntegrityError  # noqa: E402
 
 START_ONE = 'Start one: eval "$(tools/test-db.sh up)"'
 
@@ -173,12 +174,25 @@ def run_script(name, *args, timeout=300):
                           cwd=SCRIPTS, capture_output=True, text=True, timeout=timeout)
 
 
+# -- one test at a time --------------------------------------------------------
+
+LOCK_WAIT = 300  # seconds
+
+
+def take_lock(db):
+    """Have the test database to ourselves until this connection closes or calls release_lock()."""
+    if not db.execute(text("SELECT GET_LOCK('concert-tracker-tests', :s)"), {'s': LOCK_WAIT}).scalar():
+        sys.exit(f'Another test has been using this database for {LOCK_WAIT} s.')
+
+
+def release_lock(db):
+    db.execute(text("SELECT RELEASE_LOCK('concert-tracker-tests')"))
+
+
 # -- fixtures ------------------------------------------------------------------
 
 class Fixtures:
     """Rows for one test, all gone when it ends: see the top of this file."""
-
-    LOCK_WAIT = 300
 
     def __init__(self, name):
         from database.config import get_engine
@@ -192,17 +206,17 @@ class Fixtures:
         connected_to = self._lock.execute(text('SELECT DATABASE()')).scalar()
         if not (connected_to or '').endswith('_test'):
             sys.exit(f'REFUSED: connected to {connected_to!r}, which is not named *_test. {START_ONE}')
-        if not self._lock.execute(text("SELECT GET_LOCK('concert-tracker-tests', :s)"), {'s': self.LOCK_WAIT}).scalar():
-            sys.exit(f'Another test has been using this database for {self.LOCK_WAIT} s.')
+        take_lock(self._lock)
         self._tables = MetaData()
         self._tables.reflect(self.engine)
-        self._before = self._keys()
+        self._before = self._rows()
         self.session = sessionmaker(bind=self.engine)()
         atexit.register(self.close)
 
-    def _keys(self):
+    def _rows(self):
+        """{table: {primary key: row}}, everything in the database."""
         with self.engine.connect() as db:
-            return {t: {tuple(row) for row in db.execute(select(*t.primary_key.columns))}
+            return {t: {tuple(getattr(row, c.name) for c in t.primary_key): row for row in db.execute(select(t))}
                     for t in self._tables.sorted_tables}
 
     def fresh(self):
@@ -214,7 +228,11 @@ class Fixtures:
     def _add(self, row):
         row.createdAt = row.updatedAt = int(time.time())
         self.session.add(row)
-        self.session.commit()
+        try:
+            self.session.commit()
+        except IntegrityError as e:
+            sys.exit(f'{e.orig}\nThis fixture is there already: the test makes it twice, or a killed run left it '
+                     'behind (then: tools/test-db.sh down, and up again).')
         return row
 
     def user(self, name='user', **fields):
@@ -245,21 +263,27 @@ class Fixtures:
                                     playcount12month=playcount12month, recent=recent))
 
     def close(self):
-        """Delete every row that is new since the start. Runs by itself at exit."""
+        """Put the database back to what it was at the start. Runs by itself at exit."""
         from sqlalchemy.orm import close_all_sessions
 
         atexit.unregister(self.close)
         close_all_sessions()  # an open transaction of the test would hold row locks
-        now = self._keys()
+        now = self._rows()
         with self.engine.begin() as db:
-            for table in reversed(self._tables.sorted_tables):
-                new = list(now[table] - self._before[table])
-                if new:
-                    db.execute(table.delete().where(tuple_(*table.primary_key.columns).in_(new)))
+            db.execute(text('SET FOREIGN_KEY_CHECKS = 0'))  # they hold again once every table is back
+            for table, before in self._before.items():
+                key = tuple_(*table.primary_key)
+                stale = [k for k, row in now[table].items() if before.get(k) != row]
+                if stale:
+                    db.execute(table.delete().where(key.in_(stale)))
+                lost = [row._asdict() for k, row in before.items() if now[table].get(k) != row]
+                if lost:
+                    db.execute(table.insert(), lost)
         self._lock.close()
         self.engine.dispose()
 
 
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that the exit handlers run
 _check_database()
 _block_network()  # first: its exit handler ends the process, so it has to run last
 _isolate_settings()
