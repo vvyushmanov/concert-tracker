@@ -259,7 +259,8 @@ def fetch_artist_metadata(
 
     Returns:
         0 on success, 1 on error, EXIT_PARTIAL (2) if a provider failed for
-        some artists (nothing was stored for them; a later run retries)
+        some artists or an MBID could not be stored (nothing was stored for
+        them; a later run retries)
 
     Example:
         >>> from services.metadata_service import fetch_artist_metadata
@@ -347,13 +348,13 @@ def fetch_artist_metadata(
         # =====================================================================
         mb_guard = ProviderGuard('musicbrainz', session, label='MusicBrainz')
         finder = metadata_service.image_finder(session, mb_guard)
-        lastfm_failed = False
+        mbids_incomplete = False
         artists_missing_mbid = [a for a in all_artists if not a.mbid]
 
         if artists_missing_mbid:
             logger.info(f"Repairing MBIDs for {len(artists_missing_mbid)} artists...")
             report = metadata_service.bulk_repair_mbids(session, artists_missing_mbid, guard=mb_guard)
-            lastfm_failed = report.lastfm_failed
+            mbids_incomplete = report.lastfm_failed or report.store_errors > 0
 
             try:
                 session.commit()
@@ -407,7 +408,7 @@ def fetch_artist_metadata(
         guards = list(dict.fromkeys([mb_guard, *finder.guards]))
         for guard in guards:
             guard.log_summary()
-        if any(g.had_problems for g in guards) or lastfm_failed:
+        if any(g.had_problems for g in guards) or mbids_incomplete:
             return EXIT_PARTIAL
         return 0
 
