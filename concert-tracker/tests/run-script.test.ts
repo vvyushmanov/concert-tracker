@@ -121,6 +121,9 @@ async function main() {
   check(r.result.code === null && r.result.ended.startsWith('could not start: '), `the caller hears why (${r.result.ended})`);
 }
 
+// What must not happen here is a wait without an end
+setTimeout(() => { console.error('  ❌ still waiting after a minute'); process.exit(1); }, 60_000).unref();
+
 main()
   .catch((e) => { failed++; console.error(e); })
   .finally(() => {

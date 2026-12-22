@@ -92,6 +92,9 @@ async function main() {
   check(recent.status === 'PROCESSING' && orphan.status === 'DONE', `is taken back after five minutes, not before (${recent.status}, ${orphan.status})`);
 }
 
+// What must not happen here is a wait without an end
+setTimeout(() => { console.error('  ❌ still waiting after a minute'); process.exit(1); }, 60_000).unref();
+
 main()
   .catch((e) => { failed++; console.error(e); })
   .finally(async () => {
