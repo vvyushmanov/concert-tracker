@@ -14,6 +14,7 @@ import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import type { News } from '@/lib/news';
+import type { FlightBrief } from '@/lib/flights/view';
 import { onSaved, withSavedMarks, type ConcertUserState } from '@/lib/savedMarks';
 import { saveConcertStatus } from '@/lib/saveStatus';
 import { groupTours, sortTours, tourKey } from '@/lib/tours';
@@ -63,6 +64,8 @@ type Concert = {
   near: boolean;
   /** New since the user's previous visit (#40). */
   news?: News | null;
+  /** The best flight there (#39); upcoming concerts only. */
+  flight?: FlightBrief | null;
   artistId: number;
   artist: {
     id: number;
@@ -89,7 +92,7 @@ type ConcertGridProps = {
   serverToday: number;
   /** The user's home city, "Lisbon"; null when none is set: no distances then. */
   homeCity: string | null;
-  /** "Closer to home" is a flight of up to this many hours. */
+  /** "Closer to home" is a non-stop flight of up to about this many hours. */
   nearHours: number;
   visit: Visit;
 };
@@ -316,6 +319,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
         status: c.status,
         distanceKm: c.distanceKm,
         near: c.near,
+        flight: c.flight ?? null,
       }));
   }, [allUpcoming, selected]);
 

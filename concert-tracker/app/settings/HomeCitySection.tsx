@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import DepartureAirports from './DepartureAirports';
 import {
   DEFAULT_NEAR_HOURS,
   kmForHours,
@@ -87,7 +88,7 @@ export default function HomeCitySection() {
     }
   };
 
-  const save = async (change: { home?: Place | null; nearHours?: number }, done: string) => {
+  const save = async (change: { home?: Place | null; nearHours?: number; departures?: string[] | null }, done: string) => {
     setSaving(true);
     setMessage(null);
     try {
@@ -204,10 +205,14 @@ export default function HomeCitySection() {
         </ul>
       )}
 
+      {home && info && !editing && (
+        <DepartureAirports departures={info.departures} suggested={info.departuresSuggested} disabled={saving} onChange={(codes, done) => save({ departures: codes }, done)} />
+      )}
+
       {home && info && (
         <div className="mt-5 border-t border-gray-200 pt-5">
           <label htmlFor="near-hours" className="block text-sm font-semibold text-gray-700">
-            &ldquo;Closer to home&rdquo; means a flight of up to
+            &ldquo;Closer to home&rdquo; means a non-stop flight of up to
           </label>
           <select
             id="near-hours"
@@ -222,7 +227,7 @@ export default function HomeCitySection() {
               </option>
             ))}
           </select>
-          <p className="mt-1.5 text-xs text-gray-600">Saved as soon as you choose.</p>
+          <p className="mt-1.5 text-xs text-gray-600">Worked out from the distance, whether or not there is such a flight. Saved as soon as you choose.</p>
         </div>
       )}
     </section>

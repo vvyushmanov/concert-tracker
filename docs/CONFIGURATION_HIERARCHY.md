@@ -25,6 +25,8 @@ These settings are **ALWAYS global** and shared across all users:
 | Setting | Scope | Description |
 |---------|-------|-------------|
 | `FANART_API_KEY` | **Global-only** | Fanart.tv API key is a shared resource for all users. |
+| `TRAVELPAYOUTS_TOKEN` | **Global-only** | Flight times and prices from Aviasales ([FLIGHTS.md](FLIGHTS.md)). |
+| `IGNAV_API_KEY` | **Global-only** | Live flight prices for saved concerts ([FLIGHTS.md](FLIGHTS.md)). |
 | `LASTFM_API_KEY` | Global (fallback) | Global Last.fm API key used as fallback if user doesn't have their own. |
 
 ### Hybrid Settings

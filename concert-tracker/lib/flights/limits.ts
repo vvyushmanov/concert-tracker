@@ -1,0 +1,78 @@
+/**
+ * When a flight source may be asked (#39): pauses after failures, kept in
+ * ProviderCooldown as the Python jobs do (scripts/services/provider_guard.py),
+ * and how much of the paid one is used. Server only.
+ */
+import { prisma } from '@/lib/prisma';
+import { utcDayStart } from '@/lib/concertDates';
+import type { Answer, Source } from './sources';
+
+/** Ignav gives 1,000 requests once. A normal month takes 30 to 60. */
+export const PAID_PER_DAY = 40;
+export const PAID_PER_MONTH = 300;
+
+const MINUTE = 60;
+const TRIP_AFTER = 3;
+const FAILURE_PAUSE = 15 * MINUTE;
+const LONGEST_PAUSE = 24 * 60 * MINUTE;
+/** Wrong key: an hour. No requests left (402): a day. A changed key ends either at once. */
+const REFUSED_PAUSE = (status: number) => (status === 402 ? LONGEST_PAUSE : 60 * MINUTE);
+
+const now = () => Math.floor(Date.now() / 1000);
+
+/** One source during one run: stops asking after a refusal, a long wait, or three failures in a row. */
+export class Guard {
+  until = 0;
+  private failures = 0;
+
+  private constructor(readonly source: Source) {}
+
+  static async load(source: Source): Promise<Guard> {
+    const guard = new Guard(source);
+    guard.until = (await prisma.providerCooldown.findUnique({ where: { provider: source } }))?.nextAttemptAt ?? 0;
+    return guard;
+  }
+
+  get paused(): boolean {
+    return this.until > now();
+  }
+
+  async record(answer: Answer<unknown>): Promise<void> {
+    if (answer.kind === 'ok') {
+      this.failures = 0;
+      return;
+    }
+    if (answer.kind === 'refused') return this.pause(REFUSED_PAUSE(answer.status), answer.detail);
+    this.failures++;
+    if (answer.afterSeconds || this.failures >= TRIP_AFTER) {
+      await this.pause(Math.min(Math.max(answer.afterSeconds ?? FAILURE_PAUSE, MINUTE), LONGEST_PAUSE), answer.detail);
+    }
+  }
+
+  private async pause(seconds: number, reason: string): Promise<void> {
+    const until = now() + seconds;
+    // Requests already on the way when the first one failed: one pause, one line in the log.
+    if (this.paused && this.until >= until - MINUTE) return;
+    this.until = until;
+    const data = { nextAttemptAt: until, reason: reason.slice(0, 255), updatedAt: now() };
+    await prisma.providerCooldown.upsert({ where: { provider: this.source }, update: data, create: { provider: this.source, ...data } });
+    console.warn(`[job=flights] ${this.source}: ${reason}; paused until ${new Date(until * 1000).toISOString()}`);
+  }
+}
+
+/** After a new key: ask again at once. */
+export async function endPause(source: Source): Promise<void> {
+  await prisma.providerCooldown.deleteMany({ where: { provider: source } });
+}
+
+export async function paidRequests(): Promise<{ today: number; month: number }> {
+  const today = utcDayStart(now());
+  const rows = await prisma.providerUsage.findMany({ where: { provider: 'ignav', day: { gt: today - 30 * 86_400 } } });
+  return { today: rows.find((r) => r.day === today)?.requests ?? 0, month: rows.reduce((sum, r) => sum + r.requests, 0) };
+}
+
+/** Counted before the request is sent: one that fails or is never answered may still be billed. */
+export async function countPaidRequest(): Promise<void> {
+  const key = { provider: 'ignav', day: utcDayStart(now()) };
+  await prisma.providerUsage.upsert({ where: { provider_day: key }, update: { requests: { increment: 1 } }, create: { ...key, requests: 1 } });
+}

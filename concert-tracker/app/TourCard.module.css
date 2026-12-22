@@ -162,7 +162,8 @@
   .place {
     align-self: center;
   }
-  .metaLine {
+  .metaLine,
+  .ticketInline {
     display: none;
   }
   .metaColumn {

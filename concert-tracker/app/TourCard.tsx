@@ -10,7 +10,7 @@ import Image from 'next/image';
 import { format } from 'date-fns';
 import { StatusButtons, StatusIcon } from './components/ConcertStatus';
 import { DelistedBadge } from './components/Delisted';
-import { distanceColor, FlightTime } from './components/DistanceFromHome';
+import { distanceColor, FlightPrice, FlightTime, TicketPrice } from './components/DistanceFromHome';
 import type { ConcertRowData } from './ConcertRow';
 import rowStyles from './ConcertRow.module.css';
 import styles from './TourCard.module.css';
@@ -44,48 +44,58 @@ interface TourCardProps {
 function Distance({ concert, mark }: { concert: ConcertRowData; mark: boolean }) {
   const km = concert.distanceKm;
   if (km === null) return <span>distance unknown</span>;
+  const near = mark && concert.near;
   return (
-    <span className={distanceColor(mark && concert.near)}>
-      <span className={formatFlight(km) ? styles.km : ''}>
+    <span>
+      <span className={`${distanceColor(near)} ${formatFlight(km) ? styles.km : ''}`}>
         {formatKm(km)}
         {formatFlight(km) && ' · '}
       </span>
-      <FlightTime km={km} />
+      <FlightTime km={km} flight={concert.flight} near={near} />
     </span>
   );
 }
 
-/** The distance and the price of a date: on one line, or one over the other (TourCard.module.css). */
+const ticketOf = (concert: ConcertRowData, icon: boolean) => {
+  const price = lowestPrice(concert.ticketLinks, concert.eventUrl);
+  return price && <TicketPrice price={formatPrice(price)} icon={icon} />;
+};
+
+/** The distance and the prices of a date: on one line, or one over the other (TourCard.module.css). */
 function DateMeta({ concert, mark, showDistance }: { concert: ConcertRowData; mark: boolean; showDistance: boolean }) {
-  const lowest = lowestPrice(concert.ticketLinks, concert.eventUrl);
-  const price = lowest && formatPrice(lowest);
   const km = showDistance ? concert.distanceKm : null;
-  const color = distanceColor(mark && concert.near);
-  const flight = km !== null && formatFlight(km) && (
-    <span className={color}>
-      <FlightTime km={km} />
-    </span>
-  );
+  const near = mark && concert.near;
+  const real = km !== null ? concert.flight : null;
+  const ticket = ticketOf(concert, !!real);
+  const flight = km !== null && formatFlight(km) && <FlightTime km={km} flight={real} near={near} />;
   return (
     <>
       <p className={`${styles.metaLine} ${muted} whitespace-nowrap`}>
         {showDistance && (
           <span>
-            {km === null ? 'distance unknown' : <span className={color}>{formatKm(km)}</span>}
-            {(flight || price) && ' ·'}
+            {km === null ? 'distance unknown' : <span className={distanceColor(near)}>{formatKm(km)}</span>}
+            {(flight || ticket) && ' ·'}
           </span>
         )}
-        {(flight || price) && (
+        {(flight || ticket) && (
           <span className="truncate">
             {flight}
-            {flight && price && ' · '}
-            {price && <><span className="sr-only">from </span>{price}</>}
+            {/* The ticket price is on the city's line then. */}
+            {real ? <> <FlightPrice flight={real} /></> : flight && ticket && ' · '}
+            {!real && ticket}
           </span>
         )}
       </p>
       <p className={`${styles.metaColumn} text-[13px] leading-snug ${muted} whitespace-nowrap`}>
         {showDistance && <Distance concert={concert} mark={mark} />}
-        {price && <span className="block">from {price}</span>}
+        {(real || ticket) && (
+          <span className="block">
+            {real && <FlightPrice flight={real} icon />}
+            {real && ticket && ' · '}
+            {!real && ticket && 'from '}
+            {ticket}
+          </span>
+        )}
       </p>
     </>
   );
@@ -203,6 +213,7 @@ export default function TourCard({ tour, query, expanded, onToggle, selectedId, 
               <span className={styles.dot}> · </span>
               <span className={styles.distance}>
                 <Distance concert={closest} mark />
+                {closest.flight && <> <FlightPrice flight={closest.flight} /></>}
               </span>
             </>
           )}
@@ -278,6 +289,9 @@ export default function TourCard({ tour, query, expanded, onToggle, selectedId, 
                     <span className={`flex ${muted}`}>
                       <Country country={c.countryObj} />
                     </span>
+                    {showDistance && c.distanceKm !== null && c.flight && (
+                      <span className={`${styles.ticketInline} flex-none text-[13px] ${muted}`}>{ticketOf(c, true)}</span>
+                    )}
                     {!single && !newTour && showNews && c.news && <span className={newTag}>New</span>}
                   </p>
                   <p className={`text-[13px] ${muted} truncate`}>

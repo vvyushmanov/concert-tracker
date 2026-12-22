@@ -6,6 +6,8 @@ import { resolveConcertId } from '@/lib/concertAlias';
 import { CONCERT_STATUSES, isConcertStatus, isSaved } from '@/lib/concertStatus';
 import { distanceFromHome, isNear, shortPlace } from '@/lib/distance';
 import { getHome } from '@/lib/homeCity';
+import { kickFlights } from '@/lib/flights/job';
+import { flightsFor } from '@/lib/flights/read';
 
 /**
  * Load one concert with the user's state (UserConcert) and the user's artist
@@ -41,8 +43,9 @@ async function loadConcert(concertId: number, userId: number | null) {
     statsMap = new Map(stats.map((ua) => [ua.artistId, ua]));
   }
 
-  const { home, nearHours } = userId ? await getHome(userId) : { home: null, nearHours: 0 };
+  const { home, nearHours, departures } = userId ? await getHome(userId) : { home: null, nearHours: 0, departures: [] };
   const distanceKm = distanceFromHome(home, concert.cityMapping);
+  const flights = (await flightsFor(departures, [concert])).get(concert.id);
 
   const userInteraction = (concert as any).userInteractions?.[0];
   return {
@@ -55,6 +58,7 @@ async function loadConcert(concertId: number, userId: number | null) {
     distanceKm,
     near: isNear(distanceKm, nearHours),
     homeCity: home ? shortPlace(home) : null,
+    flights: flights ?? null,
     userInteractions: undefined, // Remove from response
     artists: concert.artists.map((ac) => ({
       id: ac.id,
@@ -166,6 +170,9 @@ export async function PATCH(
         updatedAt: now,
       },
     });
+
+    // A saved concert gets a live flight price.
+    if (status !== undefined && isSaved(status)) kickFlights();
 
     const concert = await loadConcert(concertId, userId);
     if (!concert) {

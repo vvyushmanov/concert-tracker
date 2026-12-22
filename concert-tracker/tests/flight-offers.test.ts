@@ -1,0 +1,126 @@
+/**
+ * Unit tests for flights (#39): what the two sources answer, which offer a concert
+ * shows, and which airports it is reached through. No database, no network.
+ *
+ *   npx tsx tests/flight-offers.test.ts
+ */
+import { airport, arrivalAirports, searchAirports, suggestDepartures } from '@/lib/flights/airports';
+import { fitsConcert, otherDays, tripDays, unixOf } from '@/lib/flights/tripDays';
+import { maxAge } from '@/lib/flights/rules';
+import { flightDays, flightPrice, flightTime, flightWays, searchUrl, type Flight } from '@/lib/flights/view';
+import { bestOffer, bestPerDays, fromAviasales, fromIgnav, offerCost, type Offer } from '@/lib/flights/offers';
+
+let failed = 0;
+function eq<T>(actual: T, expected: T, msg: string) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (!ok) failed++;
+  console[ok ? 'log' : 'error'](`  ${ok ? '✅' : `❌ expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}:`} ${msg}`);
+}
+
+// -- Aviasales ----------------------------------------------------------------
+const direct = {
+  origin: 'LIS', destination: 'BER', origin_airport: 'LIS', destination_airport: 'BER', airline: 'U2', flight_number: '5108', price: 141,
+  departure_at: '2027-01-14T06:10:00+00:00', return_at: '2027-01-19T12:35:00+01:00', transfers: 0, return_transfers: 0,
+  duration: 445, duration_to: 225, duration_back: 220,
+  link: '/search/LIS1401BER19011?t=U217993986001799412100000225LISBER17998357001799848900000220BERLIS_0a1b_141&search_date=21122026',
+};
+const viaNight = {
+  ...direct, airline: 'PC', price: 122, transfers: 1, return_transfers: 1, duration: 1970, duration_to: 345, duration_back: 340,
+  link: '/search/LIS1401BER19011?t=PC17993986001799483500001415LISSAWBER17998357001799869000000555BERSAWLIS_0a1b_122&search_date=21122026',
+};
+eq(
+  fromAviasales(direct),
+  { from: 'LIS', to: 'BER', price: 141, outMinutes: 225, backMinutes: 220, outStops: 0, backStops: 0, outDay: '2027-01-14', backDay: '2027-01-19', airline: 'easyJet', landsAt: '2027-01-14T10:55', leavesAt: '2027-01-19T12:35', pricedAt: unixOf('2026-12-21') },
+  'Aviasales: a non-stop round trip'
+);
+const night = fromAviasales(viaNight)!;
+eq([night.outMinutes, night.backMinutes], [1415, 555], 'Aviasales: the waits count, not only the time in the air');
+eq(fromAviasales({ ...viaNight, link: '/search/LIS1401BER19011' }), null, 'Aviasales: with stops and no ticket in the link the length is unknown');
+eq(fromAviasales({ ...direct, link: undefined })?.outMinutes, 225, 'Aviasales: non-stop needs no ticket');
+eq(fromAviasales({ ...direct, return_at: undefined }), null, 'Aviasales: one way is not a round trip');
+eq([fromAviasales(null), fromAviasales('x'), fromAviasales({}), fromAviasales({ ...direct, price: '141' })], [null, null, null, null], 'Aviasales: nonsense is no offer');
+
+// -- Ignav --------------------------------------------------------------------
+const leg = (departure_airport: string, arrival_airport: string, departure_time_local: string, arrival_time_local = departure_time_local) => ({
+  departure_airport, arrival_airport, departure_time_local, arrival_time_local,
+});
+const live = {
+  price: { amount: 327.4, currency: 'EUR', status: 'verified' },
+  outbound: { carrier: 'TAP', duration_minutes: 1030, segments: [leg('LIS', 'WAW', '2027-03-31T04:10:00'), leg('WAW', 'LUX', '2027-03-31T17:15:00', '2027-03-31T19:20:00')] },
+  inbound: { carrier: 'TAP', duration_minutes: 165, segments: [leg('LUX', 'LIS', '2027-04-02T10:25:00')] },
+};
+eq(
+  fromIgnav(live),
+  { from: 'LIS', to: 'LUX', price: 327, outMinutes: 1030, backMinutes: 165, outStops: 1, backStops: 0, outDay: '2027-03-31', backDay: '2027-04-02', airline: 'TAP', pricedAt: null, landsAt: '2027-03-31T19:20', leavesAt: '2027-04-02T10:25' },
+  'Ignav: a trip with one stop on the way there'
+);
+eq(fromIgnav({ ...live, inbound: { ...live.inbound, carrier: 'LOT' } })?.airline, null, 'Ignav: two airlines, none is named');
+eq(
+  [fromIgnav({ ...live, price: { ...live.price, currency: 'USD' } }), fromIgnav({ ...live, price: null }), fromIgnav({ ...live, inbound: undefined }), fromIgnav(null)],
+  [null, null, null, null],
+  'Ignav: another currency, no price, no way back or nonsense is no offer'
+);
+
+// -- the choice ---------------------------------------------------------------
+const offer = (o: Partial<Offer>): Offer => ({ ...fromAviasales(direct)!, ...o });
+const at = (km: Record<string, number>) => (code: string) => km[code] ?? 0;
+const quick = offer({ price: 141, outMinutes: 250, backMinutes: 230 });
+const long = offer({ price: 120, outMinutes: 1500, backMinutes: 700 });
+eq(bestOffer([long, quick], at({}))?.price, 141, 'a direct flight beats a 25-hour trip that is €21 cheaper');
+eq(bestOffer([offer({ price: 900, outMinutes: 300, backMinutes: 300 }), offer({ price: 250, outMinutes: 600, backMinutes: 600 })], at({}))?.price, 250, 'but not at any price');
+eq(bestOffer([offer({ to: 'HHN', price: 100 }), offer({ to: 'LUX', price: 130 })], at({ HHN: 180, LUX: 50 }))?.to, 'LUX', 'an airport next door is worth €30 more than one three hours away');
+eq(bestOffer([long], at({}))?.price, 120, 'the only trip there is counts, however long');
+eq(bestOffer([], at({})), null, 'no offers, no choice');
+eq(bestOffer([offer({ price: 100, outDay: '2027-01-02' }), offer({ price: 180 })], at({}), (o) => (o.outDay === '2027-01-14' ? 0 : 100))?.price, 180, 'other days have to be much cheaper');
+eq(bestPerDays([long, quick, offer({ price: 90, outDay: '2027-01-15' })]).map((o) => o.price), [141, 90], 'one offer for each pair of days');
+eq(Math.round(offerCost({ price: 100, outMinutes: 120, backMinutes: 120 }, 80)), 190, 'the cost: €15 for each of 4 h in the air and 2 h on the ground');
+
+// -- the days -----------------------------------------------------------------
+const show = { dateStart: unixOf('2027-03-01'), dateEnd: unixOf('2027-03-01') };
+const festival = { dateStart: unixOf('2027-07-02'), dateEnd: unixOf('2027-07-04') };
+eq(tripDays(show), { out: '2027-02-28', back: '2027-03-02' }, 'in the day before, out the day after, across a month');
+eq(tripDays(festival), { out: '2027-07-01', back: '2027-07-05' }, 'a festival: after its last day');
+eq(tripDays({ ...show, dateEnd: 0 }).back, '2027-03-02', 'no last day: the first one');
+eq(otherDays(show), [{ nights: 3, firstOut: '2027-02-27', lastOut: '2027-02-28' }, { nights: 4, firstOut: '2027-02-26', lastOut: '2027-02-28' }], 'the days around: three each way');
+eq(otherDays(festival).map((d) => d.nights), [5, 6], 'the days around a festival');
+const trip = (landsAt: string, leavesAt: string, outDay = '2027-02-28') => fitsConcert(offer({ outDay, backDay: leavesAt.slice(0, 10), landsAt, leavesAt }), show);
+eq(
+  [trip('2027-02-28T23:50', '2027-03-02T10:00'), trip('2027-03-01T11:00', '2027-03-02T05:00'), trip('2027-03-01T19:00', '2027-03-02T10:00'), trip('2027-02-28T12:00', '2027-03-02T00:45')],
+  [true, true, false, false],
+  'landing in the morning is fine; after the doors, or leaving an hour after the show, is not'
+);
+eq(
+  [trip('2027-02-26T10:00', '2027-03-04T10:00', '2027-02-26'), trip('2027-02-25T10:00', '2027-03-02T10:00', '2027-02-25'), trip('2027-02-28T10:00', '2027-03-05T10:00')],
+  [true, false, false],
+  'three days more on either side, not four'
+);
+
+// -- as shown -----------------------------------------------------------------
+const flight = (f: Partial<Flight> = {}): Flight => ({
+  from: 'LIS', fromCity: 'Lisbon', to: 'BER', toCity: 'Berlin', toKm: 18, price: 141, outMinutes: 225, backMinutes: 252, outStops: 0, backStops: 0,
+  outDay: unixOf('2027-01-14'), backDay: unixOf('2027-01-19'), live: true, fits: true, airline: 'easyJet', pricedAt: unixOf('2026-12-21'), ...f,
+});
+eq([flightTime(flight()), flightTime(flight({ outMinutes: 1030 })), flightTime(flight({ outMinutes: 594 })), flightTime(flight({ outMinutes: 595 }))], ['4.2 h', '17 h', '9.9 h', '10 h'], 'the longer way, whole hours from ten on');
+eq([flightPrice(flight()), flightPrice(flight({ live: false })), flightPrice(flight({ price: 1240 }))], ['€141', '~€141', '€1,240'], '"~" for a price of other days');
+eq(
+  [flightWays(flight()), flightWays(flight({ outStops: 1, backStops: 1 })), flightWays(flight({ outStops: 2, outMinutes: 1030 }))],
+  ['3.8 h there, 4.2 h back, non-stop', '3.8 h there, 4.2 h back, 1 stop each way', '17 h there (2 stops), 4.2 h back (non-stop)'],
+  'each way'
+);
+eq([flightDays(flight()), flightDays(flight({ outDay: unixOf('2027-01-30'), backDay: unixOf('2027-02-02') }))], ['Thu 14 – Tue 19 Jan', 'Sat 30 Jan – Tue 2 Feb'], 'the days, across a month');
+eq(searchUrl('LIS', 'BER', unixOf('2027-01-14'), unixOf('2027-02-02')), 'https://www.aviasales.com/search/LIS1401BER02021', 'the search for the same trip');
+eq([maxAge('month', 5), maxAge('live', 10), maxAge('live', 60), maxAge('live', 200)].map((s) => s / 86400), [10, 10, 14, 37], 'how long an offer is shown');
+
+// -- airports -----------------------------------------------------------------
+const codes = (l: { code: string }[]) => l.map((a) => a.code);
+eq(airport('LIS')?.city, 'Lisbon', 'an airport by code');
+eq(airport('XXX'), undefined, 'an unknown code');
+eq(codes(suggestDepartures({ name: 'Lisbon, Portugal', lat: 38.72, lon: -9.14 })), ['LIS', 'FAO'], 'from Lisbon: its airport and the next one of the country');
+eq(codes(suggestDepartures({ name: 'Luxembourg', lat: 49.61, lon: 6.13 })), ['LUX', 'HHN'], 'from Luxembourg: also the one behind the border');
+eq(codes(suggestDepartures({ name: 'Nowhere', lat: -50, lon: -140 })), [], 'from the middle of an ocean: none');
+eq(arrivalAirports({ lat: 48.85, lon: 2.35 }).map((a) => a.code).includes('BVA'), true, 'to Paris: Beauvais too, 70 km away');
+eq(codes(searchAirports('zürich'))[0], 'ZRH', 'a search ignores accents');
+eq(codes(searchAirports('Lis'))[0], 'LIS', 'a code comes first');
+eq(searchAirports('a'), [], 'one letter is no search');
+
+if (failed) process.exit(1);

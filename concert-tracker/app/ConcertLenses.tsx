@@ -25,7 +25,7 @@ export function lensText(lens: Lens, { homeCity, nearHours, since, allSeen }: Le
     case 'soon':
       return 'next 30 days';
     case 'near':
-      return `up to ${nearHours} h by plane from ${homeCity}`;
+      return `within ${nearHours} h non-stop of ${homeCity}`;
     case 'saved':
       return 'interested or going';
     case 'new':

@@ -13,7 +13,8 @@ import { saveConcert } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
-import DistanceFromHome from '@/app/components/DistanceFromHome';
+import DistanceFromHome, { FlightDetails, hasFlightDetails } from '@/app/components/DistanceFromHome';
+import type { FlightInfo } from '@/lib/flights/view';
 
 interface Concert {
   id: number;
@@ -54,6 +55,7 @@ interface Concert {
   distanceKm: number | null;
   near: boolean;
   homeCity: string | null;
+  flights: FlightInfo | null;
   artists: {
     id: number;
     artistId: number;
@@ -328,6 +330,16 @@ export default function ConcertDetailPage() {
                     <DistanceFromHome concert={concert} className="block text-sm" />
                   </div>
                 </div>
+
+                {/* Flight */}
+                {hasFlightDetails(concert.flights) && (
+                  <div>
+                    <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Flight</div>
+                    <div className="text-gray-900 dark:text-gray-100">
+                      <FlightDetails flights={concert.flights} concert={concert} />
+                    </div>
+                  </div>
+                )}
 
                 {/* Organizer */}
                 {concert.organizer && (

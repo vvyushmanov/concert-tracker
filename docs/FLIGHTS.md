@@ -1,0 +1,80 @@
+# Flights to concerts
+
+With a home city in the settings, concerts show how long a flight takes and what it
+costs (#39). Without an API key the app only estimates the time from the distance.
+
+| | Shows | For | Source |
+|---|---|---|---|
+| estimate | `✈ 4.6 h` | every concert | the distance (`lib/distance.ts`) |
+| month | `✈ 4.2 h ~€141` | every upcoming concert | [Aviasales](https://travelpayouts.github.io/slate/), what other people found lately |
+| live | `✈ 4.2 h €146` | saved concerts | [Ignav](https://ignav.com), what is on sale for the concert's days |
+
+The time is airport to airport with the waits, of the longer way. The price is a round trip
+for one, without a checked bag. "~" means the price is not for the concert's days, or not
+checked by us. "Closer to home" still goes by the distance.
+
+## Set up
+
+Both keys go into the admin settings (or `.env`, copied into an empty database once):
+
+- `TRAVELPAYOUTS_TOKEN`: register at [travelpayouts.com](https://www.travelpayouts.com), join
+  the Aviasales program, take the API token from the profile. Free.
+- `IGNAV_API_KEY`: 1,000 free requests once, then pay as you go. Without a card on the
+  account nothing is charged: the searches just stop.
+
+Each works without the other. Without the Aviasales token, though, a paid search goes out from
+every departure airport, not only from those that have a route.
+
+`FLIGHTS_JOB_ENABLED=false` turns the searches off whatever keys are stored. A copy of the
+production database has production's keys: set it there, or both spend the same allowance.
+
+Each user departs from up to four airports, suggested from the home city and editable in
+the settings. The airports (`lib/flights/airports.json`) come from
+[OurAirports](https://ourairports.com/data/) (public domain); `tools/airports.py` rebuilds
+the file.
+
+## What is asked, and when
+
+`lib/flights/job.ts` runs in the web process: a minute after start-up, every six hours, and
+a few seconds after a concert is saved or an airport or key changes.
+
+**Month.** For each concert and departure airport, the round trips of the concert's month to
+the airports around its city (up to 220 km), every three days. Concerts in the same month
+share the requests. An offer whose days suit the concert wins over one for other days unless
+that one is €100 better.
+
+**Live.** For each saved concert, from the airports where the month's data has a route:
+
+1. the day before to the day after the concert, to the airport the month's data chose;
+2. if the route has non-stop flights, but none on those days: the days around it (up to three
+   more), first the cheapest day, then the flights of that day.
+
+That takes one to four requests, repeated every 3, 7 or 30 days for a concert within 21, 60
+or more days. At most 40 a day and 300 in 30 days (`lib/flights/limits.ts`).
+
+**Which offer.** The cheapest one is often a 25-hour trip. Offers are compared by price plus
+€15 for every hour on the way, the ride from the airport included (80 km/h). A live offer has
+to land by 15:00 on the first day and leave after 05:00 on the morning after the last.
+
+## When a source fails
+
+`FlightOffer` has one row per concert, departure airport and kind. `nextAt` moves ahead before
+the request goes out, so a failure, a crash or a second process never repeats it at once: a
+failed month search waits six hours, a paid one a day. The old offer stays until a week after
+its refresh was due. Paid requests are counted before they are sent (`ProviderUsage`).
+
+Pauses are in `ProviderCooldown` (`aviasales`, `ignav`), as for the metadata jobs: what
+`Retry-After` says, 15 minutes after three failures in a row, an hour for a refused key, a
+day when no requests are left (402). Saving another key ends the pause. The admin settings
+show the pause and the requests used; the log has one line per run (`[job=flights]`).
+
+## What leaves the server
+
+Airports, dates and the currency. No user, city or concert.
+
+## Trial (December 2026)
+
+On 25 to 30 real concerts from two airports: Aviasales had a trip for nearly every one, but for
+days that suited the concert only in 8 of 30. Ignav found trips for exact days in half of the
+searches; with the days around the concert it often found a non-stop flight at a third of the
+price. That is why the free source covers all concerts and the paid one only saved ones.
