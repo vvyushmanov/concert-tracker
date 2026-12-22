@@ -101,6 +101,41 @@ test('Start was pressed in time, but the phone had put the page away', async ({ 
   await expect(page.getByRole('heading', { name: 'What I hear about' })).toBeVisible();
 });
 
+test('asking for the conditions again takes nothing back and hides nothing', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 503/);
+  const now = Math.floor(Date.now() / 1000);
+  await prisma.telegramChat.create({ data: { userId: user.id, chatId: String(user.id), name: '@annlee', createdAt: now, updatedAt: now } });
+  // With a chat the page asks twice. The second answer is held back, and was given before the choices below.
+  let asked = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let answer: 'late' | 'none' = 'late';
+  await page.route('**/api/settings/news', async (route) => {
+    if (route.request().method() !== 'GET' || ++asked < 2) return route.continue();
+    if (answer === 'none') return route.fulfill({ status: 503, json: {} });
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await settings(page);
+  await expect.poll(() => asked).toBe(2);
+  const none = page.getByRole('radio', { name: 'None' });
+  await none.check();
+  await switchOf(page).check();
+  const answered = page.waitForResponse((r) => r.url().endsWith('/api/settings/news') && r.request().method() === 'PATCH');
+  release();
+  await answered;
+  await expect.poll(() => rules(user)).toMatchObject({ others: 'none', telegram: true });
+  await expect(none).toBeChecked();
+  await expect(switchOf(page)).toBeChecked();
+
+  asked = 0;
+  answer = 'none';
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: "Couldn't load your choices." })).toBeVisible();
+  await expect(none).toBeChecked();
+});
+
 test('a link nobody opened in time asks for a new one', async ({ page, user }) => {
   await settings(page);
   await page.getByRole('button', { name: 'Connect Telegram' }).click();

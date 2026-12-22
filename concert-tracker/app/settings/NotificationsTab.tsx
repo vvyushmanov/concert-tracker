@@ -30,52 +30,42 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
   /** As chosen on screen; the server follows. */
   const [rules, setRules] = useState<NewsRules | null>(null);
   const [failed, setFailed] = useState<'load' | 'save' | null>(null);
-  /** Chosen and not sent yet. Only that is sent: another page may have changed the rest. */
+  /** Chosen and not sent yet. Only that is sent: another page may have changed the rest. `{}`: only ask. */
   const wanted = useRef<Partial<NewsRules> | null>(null);
-  const saving = useRef(false);
-  const changes = useRef(0);
+  const known = useRef<NewsSettings | null>(null);
+  const queue = useRef<Promise<void> | null>(null);
 
-  const load = useCallback(() => {
-    const before = changes.current;
-    return fetch('/api/settings/news')
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((s: NewsSettings) => {
-        if (changes.current !== before) return; // older than what was chosen meanwhile, and saving that answers too
-        setInfo(s);
-        setRules(s.rules);
-      })
-      .catch(() => setFailed('load'));
-  }, []);
-  useEffect(() => void load(), [load]);
-
-  const change = async (part: Partial<NewsRules>) => {
-    if (!info || !rules) return;
-    changes.current++;
-    wanted.current = { ...wanted.current, ...part };
-    setRules((now) => now && { ...now, ...part });
-    setFailed(null);
-    if (saving.current) return;
-    saving.current = true;
-    let saved = info;
-    try {
-      // One after the other, so that the last choice wins.
+  // Asking and saving in one queue: the last choice wins, and no answer is older than what is on screen.
+  // Done when the queue is empty.
+  const change = useCallback((part: Partial<NewsRules>): Promise<void> => {
+    const work = async () => {
       while (wanted.current) {
         const sent: Partial<NewsRules> = wanted.current;
         wanted.current = null;
-        const r = await fetch('/api/settings/news', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sent) });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        saved = await r.json();
+        const asks = Object.keys(sent).length === 0;
+        try {
+          const r = await fetch('/api/settings/news', asks ? undefined : { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sent) });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          known.current = await r.json();
+        } catch {
+          setFailed((before) => before ?? (asks ? 'load' : 'save'));
+          if (!asks) wanted.current ??= {}; // what does the server have now?
+        }
       }
-    } catch {
-      wanted.current = null;
-      setFailed('save');
-    }
-    setInfo(saved);
-    setRules(saved.rules);
-    saving.current = false;
-  };
+      setInfo(known.current);
+      setRules(known.current?.rules ?? null);
+      queue.current = null;
+    };
+    wanted.current = { ...wanted.current, ...part };
+    setRules((now) => now && { ...now, ...part });
+    setFailed(null);
+    return (queue.current ??= work());
+  }, []);
+  const load = useCallback(() => change({}), [change]);
+  useEffect(() => void load(), [load]);
 
-  if (failed === 'load') return <p role="alert" className="text-red-700 dark:text-red-400">Couldn&apos;t load your choices. Reload the page.</p>;
+  const loadFailed = <p role="alert" className="text-red-700 dark:text-red-400">Couldn&apos;t load your choices. Reload the page.</p>;
+  if (failed && !info) return loadFailed;
   if (!info || !rules) return <p className="text-gray-600 dark:text-gray-400">Loading…</p>;
 
   const toggleCountry = (code: string, on: boolean) => {
@@ -191,6 +181,7 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
           </div>
         </section>
       )}
+      {failed === 'load' && loadFailed}
       {failed === 'save' && <p role="alert" className="text-red-700 dark:text-red-400">Couldn&apos;t save. Try again.</p>}
     </div>
   );
