@@ -525,7 +525,7 @@ function check(cond, msg) {
       const deep = {};
       for (let p = 1; p <= 130; p++) deep[`/next_de_p${p}.html`] = 25;
       const run = async (script, maxPages) => {
-        const r = { done: [], logs: [], failures: 0, perCc: {} };
+        const r = { done: [], logs: [], failures: 0, perCc: {} }; // perCc: last page pushed
         await crawl(fakeWin(script), { countries: ['de', 'tr'], maxPages }, {
           loadRetryDelaysMs: [1],
           onProgress: (m) => r.logs.push(m),
@@ -542,6 +542,8 @@ function check(cond, msg) {
       check(capped.perCc.de === 100 && capped.logs.some((m) => m.includes('de: stopped at the page limit (100)')), 'a limit that cuts a country off is logged');
       const refused = await run({ ...deep, '/next_de_p101.html': 'http503', '/next_tr_p1.html': 3 }, 0);
       check(refused.perCc.de === 100 && refused.failures === 0 && refused.done.join() === 'de:error,tr:ok', 'a page past 100 that never loads ends that country only');
+      const outage = await run({ ...deep, '/next_de_p1.html': [25, 'net'], '/next_de_p101.html': 'net', '/next_tr_p1.html': 3 }, 0);
+      check(outage.perCc.de === 100 && outage.failures === 1 && outage.done.length === 0, 'an outage past page 100 (p1 fails too) stops the crawl for a later retry');
       const early = await run({ ...deep, '/next_de_p50.html': 'http503', '/next_tr_p1.html': 3 }, 0);
       check(early.failures === 1 && early.done.length === 0, 'a page before that still stops the crawl for a later retry');
 

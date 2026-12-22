@@ -317,7 +317,8 @@ function samePage(a, b) {
  *   down for minutes, every next page would fail the same way, and ending each
  *   country there would throw away the rest of the run. The caller keeps the
  *   checkpoint and continues from that page later. The exception is a page past
- *   PROVEN_PAGES: it ends its country with an error and the crawl goes on.
+ *   PROVEN_PAGES while the country's p1 does load: the site refuses that page, so
+ *   it ends its country with an error and the crawl goes on.
  *   cfg.maxPages 0 = until the country has no more pages.
  */
 async function crawl(win, cfg, hooks = {}) {
@@ -344,7 +345,11 @@ async function crawl(win, cfg, hooks = {}) {
       const url = buildPageUrl(cc, page);
       if (hooks.onProgress) hooks.onProgress(`→ ${cc} p${page} …`);
       const res = await getPage(win, url, hooks);
-      if (res.loadFailed && page > PROVEN_PAGES) {
+      // Past PROVEN_PAGES: is it this page, or the site / the network? p1 tells.
+      const refused = res.loadFailed && page > PROVEN_PAGES
+        && !(await getPage(win, buildPageUrl(cc, 1), hooks)).loadFailed;
+      if (aborted()) break; // stopped during the check: the checkpoint stays here
+      if (refused) {
         error = `p${page} ${res.error}`;
         if (hooks.onProgress) hooks.onProgress(`  ⚠ ${cc} ${error} — later ${cc} listings are missing, going on with the next country`);
         break;

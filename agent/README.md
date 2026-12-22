@@ -245,6 +245,8 @@ A page with concerts on it is used whatever the transport said.
 2. If it still doesn't load, **the whole crawl stops there**, and not just the country. If the site
    or the network is down for minutes, every next page fails the same way, and ending each country
    on it would throw away the rest of the run.
+   One exception: a page past 100 that fails while the country's p1 loads. The site refuses that page,
+   so only this country ends (with an error in the log) and the crawl goes on with the next one.
 3. The checkpoint already points at that page (it only moves past pages the backend accepted), so it
    is kept. The agent continues from that page after **10, then 20, then 40 min** (≈70 min of
    outage covered). The error panel and the log say when; the dashboard's *Next scheduled* shows the
