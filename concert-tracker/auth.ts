@@ -1,7 +1,21 @@
-import NextAuth from 'next-auth';
+import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
-import bcrypt from 'bcryptjs';
+import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
+import { checkSignIn, DEVICE_COOKIE, DEVICE_COOKIE_AGE, deviceCookie } from '@/lib/signIn';
+import { SignInLimit, waitCode } from '@/lib/signInLimit';
+
+// One for the whole process, however many bundles this file ends up in.
+const shared = globalThis as unknown as { signInLimit?: SignInLimit };
+const signInLimit = (shared.signInLimit ??= new SignInLimit());
+
+/** The sign-in page shows the wait (LoginForm). */
+class TooManyAttempts extends CredentialsSignin {
+  constructor(wait: number) {
+    super();
+    this.code = waitCode(wait);
+  }
+}
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
@@ -10,28 +24,33 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         username: { label: 'Username', type: 'text' },
         password: { label: 'Password', type: 'password' }
       },
-      async authorize(credentials) {
-        if (!credentials?.username || !credentials?.password) {
+      async authorize(credentials, request) {
+        const { username, password } = credentials ?? {};
+        if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
           return null;
         }
-        
-        const user = await prisma.user.findUnique({ 
-          where: { username: credentials.username as string } 
-        });
-        
-        if (!user) {
-          return null;
-        }
-        
-        const valid = await bcrypt.compare(
-          credentials.password as string, 
-          user.hashedPassword
+
+        const jar = await cookies();
+        const { user, wait } = await checkSignIn(
+          {
+            username,
+            password,
+            // The last one is what the nearest proxy saw; without a proxy Next.js fills it in.
+            address: request.headers.get('x-forwarded-for')?.split(',').pop()?.trim() || null,
+            deviceCookie: jar.get(DEVICE_COOKIE)?.value,
+          },
+          { limit: signInLimit, findUser: (name) => prisma.user.findUnique({ where: { username: name } }) }
         );
-        
-        if (!valid) {
-          return null;
-        }
-        
+        if (wait) throw new TooManyAttempts(wait);
+        if (!user) return null;
+
+        jar.set(DEVICE_COOKIE, await deviceCookie(user.username), {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: new URL(request.url).protocol === 'https:',
+          path: '/api/auth',
+          maxAge: DEVICE_COOKIE_AGE,
+        });
         return {
           id: user.id.toString(),
           name: user.username,
@@ -69,9 +88,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   },
   logger: {
     error(code, ...message) {
-      // Suppress CredentialsSignin errors in development (expected for invalid login attempts)
-      if (code.name === 'CredentialsSignin') {
-        console.log('Failed login attempt');
+      // Expected for invalid login attempts: no stack trace
+      if (code instanceof CredentialsSignin) {
+        console.log(code instanceof TooManyAttempts ? 'Login attempt refused: too many failed ones' : 'Failed login attempt');
       } else {
         console.error(code, ...message);
       }
