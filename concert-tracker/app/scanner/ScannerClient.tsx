@@ -242,7 +242,7 @@ export default function ScannerClient() {
             </label>
           )}
           {!serverStatus.isScanning && !serverStatus.isStopping && (
-            <div className="ml-auto text-green-700 text-sm">
+            <div className="ml-auto text-green-500 text-sm">
               ℹ️ You can only run 1 scan at a time
             </div>
           )}
@@ -254,7 +254,7 @@ export default function ScannerClient() {
             === SYSTEM LOG ===
           </div>
           {logs.length === 0 && !serverStatus.isScanning && (
-            <div className="text-green-700 animate-pulse">
+            <div className="text-green-500">
               {'>'} Awaiting instructions...
             </div>
           )}

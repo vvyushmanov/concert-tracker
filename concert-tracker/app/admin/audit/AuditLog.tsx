@@ -73,8 +73,8 @@ export default function AuditLog() {
   };
 
   const formatValue = (value: string | null) => {
-    if (value === null) return <span className="text-gray-400 italic">empty</span>;
-    if (value === '') return <span className="text-gray-400 italic">empty</span>;
+    if (value === null) return <span className="text-gray-500 italic">empty</span>;
+    if (value === '') return <span className="text-gray-500 italic">empty</span>;
     return value;
   };
 
@@ -163,7 +163,10 @@ export default function AuditLog() {
                     className="hover:bg-gray-50 cursor-pointer transition-colors"
                   >
                     <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
-                      {formatDate(log.createdAt)}
+                      {/* A button, so the keyboard can open the entry too; the click reaches the row. */}
+                      <button type="button" className="text-left">
+                        {formatDate(log.createdAt)}
+                      </button>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
                       {log.user.username}
@@ -246,7 +249,7 @@ export default function AuditLog() {
                     Old Value
                   </label>
                   <div className="text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-700 p-3 rounded whitespace-pre-wrap break-words font-mono text-sm">
-                    {selectedLog.oldValue || <span className="text-gray-400 italic">empty</span>}
+                    {selectedLog.oldValue || <span className="text-gray-500 italic">empty</span>}
                   </div>
                 </div>
 
