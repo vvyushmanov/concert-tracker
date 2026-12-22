@@ -49,6 +49,15 @@ test('after five wrong passwords the page says how long to wait', async ({ page,
   }
 });
 
+test('an address waits after 20 failures, whatever the names', async ({ request, user, isMobile }) => {
+  test.skip(isMobile, 'nothing on the screen: once is enough');
+  const { csrfToken } = await (await request.get('/api/auth/csrf')).json();
+  const signIn = async (username: string, password: string) =>
+    (await request.post('/api/auth/callback/credentials', { form: { csrfToken, username, password } })).url();
+  for (let i = 0; i < 20; i++) expect(await signIn(`nobody-${i}-${user.username}`, 'not it')).toContain('code=credentials');
+  expect(await signIn(user.username, user.password)).toContain('code=wait-1');
+});
+
 test('the scraper agent is not sent to the sign-in page', async ({ request }) => {
   // It has a token, not a session. The rest of the contract: tests/ingest-route.test.ts
   const post = (headers = {}) => request.post('/api/ingest', { headers, data: { not: 'a page' }, maxRedirects: 0 });

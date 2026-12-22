@@ -5,7 +5,7 @@
  *   npx tsx tests/sign-in-limit.test.ts
  */
 import bcrypt from 'bcryptjs';
-import { checkSignIn, deviceCookie } from '@/lib/signIn';
+import { checkSignIn, clientAddress, deviceCookie } from '@/lib/signIn';
 import { foldUsername, SignInLimit, signInKeys, waitCode, waitMessage } from '@/lib/signInLimit';
 
 process.env.AUTH_SECRET = 'sign-in-limit-test';
@@ -61,8 +61,8 @@ function theWaits() {
   eq(Array.from({ length: 6 }, fail), [0, 0, 0, 0, 0, 1], 'an hour without one and they are forgotten');
 
   limit = newLimit();
-  for (let i = 0; i < 10_050; i++) limit.begin(signInKeys(`made-up ${i}`, null, null));
-  eq(limit.size, 10_000, 'made-up names stop filling the memory');
+  for (let i = 0; i < 100_050; i++) limit.begin(signInKeys(`made-up ${i}`, null, null));
+  eq(limit.size, 100_000, 'made-up names stop filling the memory');
   wait(60);
   limit.begin(keys);
   eq(limit.size, 1, 'and are gone after an hour');
@@ -80,6 +80,11 @@ function theAddress() {
   from('192.0.2.1', 'ann').succeeded();
   eq(from('192.0.2.1', 'ann').wait, 0, 'a success after the wait starts no new one');
   eq(from('192.0.2.1', 'eve').wait / MINUTE, 2, "and doesn't clear the others' failures");
+
+  const headers = new Headers({ 'x-forwarded-for': '203.0.113.9, 192.0.2.1' });
+  eq(clientAddress(headers), null, 'the header is not trusted unless told so');
+  process.env.SIGN_IN_LIMIT_BY_ADDRESS = 'true';
+  eq([clientAddress(headers), clientAddress(new Headers())], ['192.0.2.1', null], 'behind a proxy: what the proxy saw, not what the client says');
 }
 
 async function thePassword() {
@@ -94,7 +99,11 @@ async function thePassword() {
   const ann = { username: 'Ann', hashedPassword: await bcrypt.hash('right', 10) };
   // As the database compares: neither case, accents, spaces at the end nor control characters matter.
   const plain = (s: string) => s.normalize('NFKD').replace(/[\p{M}\p{C}]/gu, '').toLowerCase().trimEnd();
-  const findUser = async (name: string) => (plain(name) === 'ann' ? ann : null);
+  let databaseUp = true;
+  const findUser = async (name: string) => {
+    if (!databaseUp) throw new Error('no database');
+    return plain(name) === 'ann' ? ann : null;
+  };
   let limit = newLimit();
   const attempt = async (username: string, password: string, more: { address?: string; deviceCookie?: string } = {}) => {
     const { user, wait } = await checkSignIn({ username, password, address: null, ...more }, { limit, findUser });
@@ -125,6 +134,15 @@ async function thePassword() {
 
   wait(1);
   eq([await attempt('ann', 'right'), await attempt('ann', 'guess'), await attempt('ann', 'right')], ['Ann', 'wrong', 'Ann'], 'after the wait she signs in, and the count starts anew');
+
+  limit = newLimit();
+  for (let i = 0; i < 4; i++) await attempt('ann', 'guess', { address: '192.0.2.1' });
+  databaseUp = false;
+  const errors = new Set<string>();
+  for (let i = 0; i < 20; i++) await attempt('ann', 'right', { address: '192.0.2.1' }).catch((e: Error) => errors.add(e.message));
+  databaseUp = true;
+  eq([...errors], ['no database'], 'without a database the error comes through');
+  eq([await attempt('ann', 'guess', { address: '192.0.2.1' }), await attempt('ann', 'guess', { address: '192.0.2.1' })], ['wrong', 'wait-1'], "and is nobody's failure; the four before it still count");
 
   limit = newLimit();
   compared = [];

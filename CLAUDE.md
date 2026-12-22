@@ -534,9 +534,10 @@ Credentials Provider
 ├── JWT tokens in session
 ├── Role-based access (USER | ADMIN)
 ├── Failed attempts are limited (#146, lib/signInLimit.ts, in memory): 5 in a row under a
-│   username, then a wait of 1, 2, 4, 8, at most 15 minutes; 20 from one address. A device the
-│   user has signed in on (cookie `known-device`) has a count of its own, so others can't keep
-│   them out. An unknown username gets the same answers after the same work (lib/signIn.ts)
+│   username, then a wait of 1, 2, 4, 8, at most 15 minutes. The same after 20 from one address,
+│   if SIGN_IN_LIMIT_BY_ADDRESS=true (only behind a proxy that writes X-Forwarded-For itself).
+│   A device the user has signed in on (cookie `known-device`) has a count of its own, so others
+│   can't keep them out. An unknown username gets the same answers after the same work (lib/signIn.ts)
 └── Middleware: requires auth for all routes except /login, /api/auth
 ```
 

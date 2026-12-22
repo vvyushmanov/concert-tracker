@@ -2,7 +2,7 @@ import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
-import { checkSignIn, DEVICE_COOKIE, DEVICE_COOKIE_AGE, deviceCookie } from '@/lib/signIn';
+import { checkSignIn, clientAddress, DEVICE_COOKIE, DEVICE_COOKIE_AGE, deviceCookie } from '@/lib/signIn';
 import { SignInLimit, waitCode } from '@/lib/signInLimit';
 
 // One for the whole process, however many bundles this file ends up in.
@@ -35,8 +35,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           {
             username,
             password,
-            // The last one is what the nearest proxy saw; without a proxy Next.js fills it in.
-            address: request.headers.get('x-forwarded-for')?.split(',').pop()?.trim() || null,
+            address: clientAddress(request.headers),
             deviceCookie: jar.get(DEVICE_COOKIE)?.value,
           },
           { limit: signInLimit, findUser: (name) => prisma.user.findUnique({ where: { username: name } }) }

@@ -9,6 +9,7 @@ const NOBODY = '$2a$10$ZtNboZsuuhrak3HPXAM0CunuN2S1NhRxVJMMj/P82JFPkG5e.6z5O';
 export interface Attempt {
   username: string;
   password: string;
+  /** See clientAddress. */
   address: string | null;
   /** The cookie of a device somebody has signed in on. */
   deviceCookie?: string;
@@ -26,14 +27,30 @@ export async function checkSignIn<U extends { username: string; hashedPassword: 
   const attempt = limit.begin(signInKeys(name, address, await knownDevice(deviceCookie, name)));
   if (attempt.wait) return { user: null, wait: attempt.wait };
 
-  const found = await findUser(username);
-  // The database may take more spellings for one name than foldUsername does; each would have a
-  // count of its own.
-  const user = found && foldUsername(found.username) === name ? found : null;
-  const valid = await bcrypt.compare(password, user?.hashedPassword ?? NOBODY);
-  if (!user || !valid) return { user: null, wait: 0 };
-  attempt.succeeded();
-  return { user, wait: 0 };
+  try {
+    const found = await findUser(username);
+    // The database may take more spellings for one name than foldUsername does; each would have a
+    // count of its own.
+    const user = found && foldUsername(found.username) === name ? found : null;
+    const valid = await bcrypt.compare(password, user?.hashedPassword ?? NOBODY);
+    if (!user || !valid) return { user: null, wait: 0 };
+    attempt.succeeded();
+    return { user, wait: 0 };
+  } catch (error) {
+    attempt.cancel(); // no database: nobody's wrong password
+    throw error;
+  }
+}
+
+/**
+ * The client's address, where it can be trusted: SIGN_IN_LIMIT_BY_ADDRESS=true says that every
+ * request comes through a proxy that writes X-Forwarded-For itself. Without one the header is the
+ * client's word, or everybody has the same address: a stranger could make others wait.
+ */
+export function clientAddress(headers: Headers): string | null {
+  if (process.env.SIGN_IN_LIMIT_BY_ADDRESS !== 'true') return null;
+  // The last one is what the nearest proxy saw.
+  return headers.get('x-forwarded-for')?.split(',').pop()?.trim() || null;
 }
 
 export const DEVICE_COOKIE = 'known-device';

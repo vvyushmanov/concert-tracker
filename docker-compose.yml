@@ -76,6 +76,8 @@ services:
       # Host it doesn't trust (we're reached via LAN/Tailscale, not one fixed URL)
       - AUTH_SECRET=${AUTH_SECRET}
       - AUTH_TRUST_HOST=true
+      # true only behind a proxy that writes X-Forwarded-For itself (.env.example)
+      - SIGN_IN_LIMIT_BY_ADDRESS=${SIGN_IN_LIMIT_BY_ADDRESS:-false}
       # Bearer token for POST /api/ingest (desktop scraper agent)
       - INGEST_TOKEN=${INGEST_TOKEN}
       - METRICS_TOKEN=${METRICS_TOKEN:-}

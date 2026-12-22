@@ -54,6 +54,8 @@ export default defineConfig({
       INGEST_TOKEN: 'ui-tests-only',
       INGEST_WORKER_ENABLED: 'false',
       FLIGHTS_JOB_ENABLED: 'false',
+      // As behind a proxy: the tests send the address (ui-tests/fixtures.ts).
+      SIGN_IN_LIMIT_BY_ADDRESS: 'true',
     },
   },
 });
