@@ -27,6 +27,7 @@ import { prisma } from '@/lib/prisma';
 import { workerEnabled } from '@/lib/ingestSwitch';
 import { checkDelisted } from '@/lib/delisted';
 import { announceNewConcerts } from '@/lib/newsDigest';
+import { sendDue } from '@/lib/telegramOutbox';
 import { planBatchUpdate } from './outcome';
 import { createLineForwarder, endedWell, forwardJob, jobTag, logJobExit } from '@/lib/jobLog';
 
@@ -47,6 +48,7 @@ interface WorkerState {
   metaTimer: NodeJS.Timeout | null;
   interval: NodeJS.Timeout | null;
   sanityTimer?: NodeJS.Timeout | null;
+  telegramTimer?: NodeJS.Timeout | null;
   // A pass that didn't do its work (endedWell) is run again later, a bounded number
   // of times in a row (by job name).
   retries?: Record<string, { timer: NodeJS.Timeout | null; count: number }>;
@@ -293,11 +295,21 @@ function scheduleCrawlEnd(restarted = false): void {
   if (state.sanityTimer) clearTimeout(state.sanityTimer);
   state.sanityTimer = setTimeout(() => {
     state.sanityTimer = null;
-    void announceNewConcerts();
+    void announceNewConcerts().then(sendInTelegram);
     if (restarted) return;
     spawnStreamed('data_sanity_report.py', 'data-sanity', undefined, { [SANITY_FINDINGS]: 'some records look wrong, listed above' });
   }, SANITY_QUIET_MS);
   state.sanityTimer.unref?.();
+}
+
+/** Send what is due in Telegram, and come back when the next try is. */
+async function sendInTelegram(): Promise<void> {
+  if (state.telegramTimer) clearTimeout(state.telegramTimer);
+  state.telegramTimer = null;
+  const next = await sendDue();
+  if (next === null || state.telegramTimer) return;
+  state.telegramTimer = setTimeout(() => void sendInTelegram(), Math.max(60, next - nowSec()) * 1000);
+  state.telegramTimer.unref?.();
 }
 
 /** Drain the queue to empty, then (debounced) trigger metadata. Idempotent: a second call no-ops while draining. */
@@ -346,6 +358,7 @@ export function startWorker(): void {
   state.interval = setInterval(() => kickWorker(), SAFETY_INTERVAL_MS);
   if (typeof state.interval.unref === 'function') state.interval.unref();
   scheduleCrawlEnd(true);
+  void sendInTelegram(); // what the last process didn't get to
   kickWorker();
   console.log('[ingest-worker] started (safety interval armed)');
 }

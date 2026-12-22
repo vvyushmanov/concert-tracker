@@ -16,11 +16,11 @@ export async function GET(request: Request) {
   
   // Get unread count
   const unreadCount = await prisma.notification.count({
-    where: { userId, read: false }
+    where: { userId, read: false, inApp: true }
   });
   
   const notifications = await prisma.notification.findMany({
-    where: { userId },
+    where: { userId, inApp: true },
     include: {
       fromUser: { select: { id: true, username: true } }
     },
@@ -55,7 +55,7 @@ export async function PATCH(request: Request) {
   if (markAllRead) {
     // Mark all as read
     await prisma.notification.updateMany({
-      where: { userId, read: false },
+      where: { userId, read: false, inApp: true }, // one for Telegram only may still come here, unread
       data: { read: true }
     });
     return NextResponse.json({ message: 'All notifications marked as read' });

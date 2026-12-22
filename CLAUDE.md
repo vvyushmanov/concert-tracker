@@ -113,6 +113,7 @@ lastfm-parser/
 │   │   ├── news.ts                 # Which concerts are new to a user
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
 │   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
+│   │   ├── telegram*.ts            # The same message in Telegram (docs/TELEGRAM.md): client, connecting, text, sending
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
@@ -171,7 +172,7 @@ User
 ├── hashedPassword
 ├── role (USER | ADMIN)
 ├── lastLoadAt, seenUntil (the visit behind the "New" view, #40), notifiedUntil (the last message about new concerts, #9)
-└── relationships: concerts, artists, settings, friends, notifications
+└── relationships: concerts, artists, settings, friends, notifications, telegramChat
 
 Artist
 ├── id (PK)
@@ -293,6 +294,8 @@ Notification
 ├── type (FRIEND_REQUEST | FRIEND_ACCEPTED | CONCERT_GONE | CONCERT_BACK | NEW_CONCERTS)
 ├── fromUserId (FK - who triggered it)
 ├── concertId (FK), or concertIds (JSON array: a NEW_CONCERTS message about several, #9)
+├── inApp (false: for Telegram only, the bell doesn't show it)
+├── telegramAt (to be sent in Telegram, not before this; NULL: nothing to send), telegramTries
 ├── message (Text)
 ├── read (Boolean)
 └── auto-trims to 100 per user
@@ -422,7 +425,9 @@ New Concerts (#9)
     ├── of that, what fits NEWS_RULES: favorites always, the others all / by country and
     │   distance from home / none. The Concerts page itself stays as wide as it is
     ├── one Notification for all of it; nothing fits: none. notifiedUntil moves on either way
-    └── a tap opens /?news=<notification id>: exactly those concerts
+    ├── a tap opens /?news=<notification id>: exactly those concerts
+    └── lib/telegramOutbox.ts sendDue() sends it in Telegram to those who connected a chat
+        (docs/TELEGRAM.md); a failure is tried again, and in the end it is under the bell
 
 Notifications
 └── Friendship state changes
@@ -461,7 +466,8 @@ Notifications
 - `PATCH /api/settings/user` - Update user settings
 - `GET /api/settings/countries` - Available countries
 - `POST /api/settings/user-countries` - Set active countries
-- `GET /api/settings/news`, `PUT /api/settings/news` - Which new concerts the user is told about
+- `GET /api/settings/news`, `PATCH /api/settings/news` - Which new concerts the user is told about
+- `GET /api/settings/telegram`, `POST`, `DELETE` - Whether a chat is connected (and look for its code), a link to connect one, forget it
 - `GET /api/settings/audit` - Audit log (admin)
 - `GET /api/settings/global` - Global settings (admin)
 
@@ -750,6 +756,7 @@ See `.env.example` for all options:
 - Last.fm API key (optional)
 - Fanart.tv API key (optional)
 - Flight sources (optional)
+- `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL` (optional)
 - `INGEST_TOKEN`: what the agent signs its pages with
 
 ## Important Architecture Decisions
@@ -908,6 +915,7 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 Key docs in `/docs/`:
 - `CONFIGURATION_HIERARCHY.md` - Which setting is global, which is a user's
 - `FLIGHTS.md` - Flight times and prices
+- `TELEGRAM.md` - Messages in Telegram: setting up the bot, how a chat is connected
 - `ARTIST_IMAGES.md` - Where artist images come from
 - `BACKEND_CHANGES_SUMMARY.md` - Artist-Concert M2M implementation
 - `CITY_RESTRUCTURING_SUMMARY.md` - City normalization design
