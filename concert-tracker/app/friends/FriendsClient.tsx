@@ -219,7 +219,7 @@ export default function FriendsClient() {
         {/* Tabs */}
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md">
           <div className="border-b border-gray-200 dark:border-gray-700">
-            <nav className="flex space-x-8 px-6" aria-label="Tabs">
+            <nav className="flex gap-5 sm:gap-8 px-4 sm:px-6" aria-label="Tabs">
               <button
                 onClick={() => setActiveTab('friends')}
                 className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
@@ -271,13 +271,13 @@ export default function FriendsClient() {
                       friends.map((friend) => (
                         <div
                           key={friend.id}
-                          className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg"
+                          className="flex flex-wrap items-center justify-between gap-3 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg"
                         >
                           <div className="flex-1">
                             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                               {friend.username}
                             </h3>
-                            <div className="flex gap-6 mt-2 text-sm text-gray-600 dark:text-gray-400">
+                            <div className="flex flex-wrap gap-x-6 gap-y-1 mt-2 text-sm text-gray-600 dark:text-gray-400">
                               <span className="inline-flex items-center gap-1.5">
                                 <Ticket aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                                 {friend.stats.totalConcerts} concerts
@@ -332,7 +332,7 @@ export default function FriendsClient() {
                       incomingRequests.map((request) => (
                         <div
                           key={request.id}
-                          className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg"
+                          className="flex flex-wrap items-center justify-between gap-3 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg"
                         >
                           <div>
                             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
@@ -373,7 +373,7 @@ export default function FriendsClient() {
                       outgoingRequests.map((request) => (
                         <div
                           key={request.id}
-                          className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg"
+                          className="flex flex-wrap items-center justify-between gap-3 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg"
                         >
                           <div>
                             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">

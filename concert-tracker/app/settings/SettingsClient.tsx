@@ -143,7 +143,8 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
   }
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-4xl">
+    <div className="min-h-page bg-gray-50 dark:bg-gray-900">
+    <div className="mx-auto max-w-4xl px-4 py-8">
       <div className="mb-6">
         <h1 className="text-4xl font-bold mb-2">Settings</h1>
         <p className="text-gray-600 dark:text-gray-400">{TABS.find((tab) => tab.id === activeTab)?.about}</p>
@@ -226,6 +227,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
           </div>
         </>
       )}
+    </div>
     </div>
   );
 }

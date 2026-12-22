@@ -95,13 +95,6 @@ export default function AuditLog() {
       )}
 
       <div className="bg-white rounded-lg shadow-md p-6">
-        <div className="mb-6">
-          <h2 className="text-2xl font-semibold text-gray-900 mb-2">Audit Log</h2>
-          <p className="text-sm text-gray-600">
-            Track all changes to global settings. Shows who changed what and when.
-          </p>
-        </div>
-
         {/* Filters */}
         <div className="mb-6 flex gap-4">
           <div className="flex-1">
