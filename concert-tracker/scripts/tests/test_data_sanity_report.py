@@ -95,7 +95,8 @@ def run(*argv):
 
 print('ordinary records')
 add(links=json.dumps([{'vendor': 'Fnac', 'url': 'lkt_82107.html', 'price': '59.1 EUR'},
-                      'https://tickets.example/?a=1&b=2']))
+                      'https://tickets.example/?a=1&b=2', 'https://tickets.example/?ids[]=1&to=[[x]]',
+                      'https://tickets.example/my tickets']))
 add(artist=support)                                   # the same day and city, another headliner
 add(start=SOON + DAY)                                 # the same band the next day
 add(start=TODAY, artist=support)                      # today
@@ -111,7 +112,8 @@ finds(FAR, add(start=TODAY + 800 * DAY), msg='more than two years ahead')
 finds(OVER, add(start=TODAY - 40 * DAY, end=TODAY - 40 * DAY), msg='stored 40 days after it was over')
 finds(NO_ARTIST, add(artist=None), msg='no linked artist')
 for links in ('oops', '{"url": "x"}', '[{"vendor": "Fnac"}]', '[{"url": {"href": "x"}}]', '["[object Object]"]',
-              '["javascript:void(0)"]', '["http://"]', '["https://"]', '["https:///tickets/1"]', '["https://nowhere"]', '["see our site"]', '["http://[x"]'):
+              '["javascript:void(0)"]', '["http://"]', '["https://"]', '["https:///tickets/1"]', '["https://nowhere"]',
+              '["https://no where.example/x"]', '["see our site"]', '["http://[x"]'):
     finds(LINKS, add(links=links, start=SOON + 5 * DAY), msg=f'ticket links {links}')
 
 print('cities without coordinates')

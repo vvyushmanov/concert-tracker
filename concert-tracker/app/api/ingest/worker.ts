@@ -292,6 +292,7 @@ async function drainLoop(): Promise<void> {
       const batch = await claimNext(deferred);
       if (!batch) break;
       await processBatch(batch, deferred);
+      scheduleSanityReport(); // each batch puts it off again, however long the pass
       processed += 1;
     }
     if (processed > 0) {
@@ -299,7 +300,6 @@ async function drainLoop(): Promise<void> {
       await prisma.ingestBatch.deleteMany({
         where: { status: 'DONE', finishedAt: { lt: nowSec() - DONE_RETENTION_S } },
       });
-      scheduleSanityReport();
     }
     scheduleMetadata();
   } catch (e) {

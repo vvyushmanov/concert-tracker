@@ -149,14 +149,16 @@ def ticket_link_problem(raw, event_url):
         href = link.get('url') if isinstance(link, dict) else link
         if not isinstance(href, str) or not href.strip():
             return f'no URL in {json.dumps(link)[:80]}'
+        href = href.strip()
         try:
-            url = urlsplit(href.strip())
-            if not url.scheme:  # with one, urljoin would lend a missing host from the event page
-                url = urlsplit(urljoin(event_url, href.strip()))
+            url = urlsplit(href)
+            checked = url.hostname or ''  # a browser takes spaces and brackets after the host
+            if not url.scheme:  # only then: urljoin would lend a missing host from the event page
+                checked, url = href, urlsplit(urljoin(event_url, href))
         except ValueError:
             url = None
         if (url is None or url.scheme not in ('http', 'https') or '.' not in (url.hostname or '')
-                or any(ch.isspace() or ch in '<>"[]{}' for ch in href.strip())):
+                or any(ch.isspace() or ch in '<>"[]{}' for ch in checked)):
             return f'{href[:80]!r}'
     return None
 
