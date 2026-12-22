@@ -150,7 +150,11 @@ const FLIGHTS: Record<string, Offer[]> = {
   'Glass Cathedral @ İstanbul': [{ kind: 'live', to: 'IST', price: 231, way: [265, 305, 0], days: [1, 1], fits: true, airline: 'Example Air' }],
   // Seen by others for the concert's days.
   'Ashen Meridian @ Berlin': [{ kind: 'month', to: 'BER', price: 141, way: [220, 235, 0], days: [1, 2], fits: true }],
-  'Ashen Meridian @ Hamburg': [{ kind: 'month', to: 'HAM', price: 152, way: [215, 230, 0], days: [1, 2], fits: true }],
+  // On sale is only a dear one with a change; others found a better one a few days longer.
+  'Ashen Meridian @ Hamburg': [
+    { kind: 'live', to: 'HAM', price: 289, way: [520, 560, 1], days: [1, 1], fits: true, airline: 'Example Air' },
+    { kind: 'month', to: 'HAM', price: 152, way: [215, 230, 0], days: [2, 3], fits: true },
+  ],
   'The Quiet Machinery @ Paris': [{ kind: 'month', to: 'ORY', price: 74, way: [150, 155, 0], days: [1, 1], fits: true }],
   // Long and dear: the longest line a row can get.
   'Ashen Meridian @ Warszawa': [{ kind: 'month', to: 'WAW', price: 1240, way: [1030, 795, 2], days: [1, 2], fits: true }],
