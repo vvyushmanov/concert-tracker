@@ -1062,7 +1062,7 @@ Rules:
 - **One writer per file.** A subagent that edits gets files nobody else touches at the same time. Read its diff before committing: a subagent's report says what it meant to do, the diff says what it did.
 - **Independent work runs in parallel:** several subagents in one message.
 - **Up a model only when the cheaper one failed** at that exact task (wrong answer, not just slow). Don't send Opus to search.
-- Codex (below) is the second opinion and the PR gate; subagents are not reviewers of the main session's own work.
+- Codex (below) is the second opinion and the PR gate; subagents are not reviewers of the main session's own work, except where Codex's fallback says so.
 
 ## Second Opinions and Log Triage
 
@@ -1071,7 +1071,8 @@ Two helpers besides Claude Code itself. Each has its own trigger and its own bud
 ### Codex: independent review (`codex` CLI, ChatGPT Pro plan, no API credits)
 A different model family, so it catches what Claude misses. Give it the code or the plan, **not my conclusions**: a reviewer given the answer tends to agree with it.
 - **Before every PR (enforced).** The `.claude/hooks/codex-pr-gate.py` hook blocks `gh pr create` until `tools/codex-review.sh` has reviewed exactly what the PR proposes: the head branch's commit on origin against the PR's base, both read from origin at that moment. So review, push, then create the PR. The review runs in a clean temporary worktree, so uncommitted changes don't count. When the gate can't tell what a command would do (computed branch names, `--repo`, odd quoting), it blocks: write a plain `gh pr create --base … --head … --body-file …`. The review takes minutes: run it in the background. Fix each finding or say why not, and add a short "Codex review" section to the PR body (found / fixed / declined + why). After the fixes, run it again: it reviews only the new commits.
-- **At most 3 review rounds per PR.** Codex keeps finding ever more exotic cases, and each round costs plan limits. Round 1 is a full review. After round 2, fix only what breaks real use (a wrong result for commands people or Claude actually run, data loss, security, money) and decline the rest in the PR body with a reason. After round 3, `tools/codex-review.sh` stops calling Codex and writes a marker that lists the later commits as not reviewed by Codex: name them in the PR body. `--force` adds a round only when the user asks.
+- **At most 3 review rounds per PR.** Codex keeps finding ever more exotic cases, and each round costs plan limits. Round 1 is a full review. After round 2, fix only what breaks real use (a wrong result for commands people or Claude actually run, data loss, security, money) and decline the rest in the PR body with a reason. After round 3, `tools/codex-review.sh` calls no reviewer and writes a marker that lists the later commits as not reviewed: name them in the PR body. `--force` adds a round only when the user asks.
+- **Codex unavailable** (plan limit, no login, an outage): `tools/codex-review.sh` falls back by itself to Claude Opus 5.6 at xhigh effort, in a clean read-only context (`claude -p`, on the Claude plan). Same gate, same rounds, same rules for findings. The review names its reviewer and the reason: call the PR body section "Opus review" then. Nothing to switch back: every run tries Codex first. The other Codex jobs below (plan review, design critique) go to a fresh `general-purpose` subagent on Opus while Codex is out: give it the plan or the screenshots, not my conclusions.
 - **Model per round** (`tools/codex-review.sh`). Round 1, the full review, runs on `gpt-6.3-astra` at high effort: it finds the most, so it gets the most thought. Follow-up rounds review a few fix commits on `gpt-6.2-sol` at medium effort. `CODEX_REVIEW_MODEL` / `CODEX_REVIEW_EFFORT` override both; the marker records what ran. Without these flags Codex defaults to `gpt-6.3-astra` with no reasoning effort.
 - **Before implementing a non-trivial plan.** Schema or migration changes, a new subsystem, anything that touches the cluster or Flux. Use `/codex:adversarial-review <what to challenge>`, or `codex exec -s read-only "<plan + file paths>. What is wrong or missing?"`.
 - **Stuck.** After two failed approaches to the same bug, hand it to `/codex:rescue` (in a separate worktree if it should edit).
@@ -1082,7 +1083,7 @@ A different model family, so it catches what Claude misses. Give it the code or 
 - **A log over ~2000 lines or ~200 KB is never read raw into the session.** Compress it first, for free: `log-triage --show-compressed <file>` (local only; repeats grouped, line refs kept). If the result is small (under ~20 KB), read that instead.
 - If it is still big, do the API pass: `log-triage <file>` or `kubectl logs … | log-triage -q "<question>"`. It runs on Haiku 5.5 by default, `--dry-run` prints the cost, and `--max-cost` (default $0.50) is a hard ceiling on what one run can spend. Then open only the cited lines (`sed -n '1200,1260p' file`).
 - The key lives only in `~/.claude/secrets/anthropic-triage.key`. **Never set `ANTHROPIC_API_KEY`** in the shell profile or in Claude Code settings: Claude Code would switch itself to API billing.
-- Nothing else spends API credits. There is no Claude review in CI; Codex reviews locally.
+- Nothing else spends API credits. There is no Claude review in CI; reviews run locally, on the Codex or Claude plan.
 
 ---
 

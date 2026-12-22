@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for tools/codex-review.sh, with a fake `codex` on PATH (no network, no login).
+# Tests for tools/codex-review.sh, with a fake `codex` and `claude` on PATH (no network,
+# no login).
 #
 # Run: bash tools/tests/test_codex_review.sh
 set -uo pipefail
@@ -30,12 +31,30 @@ echo "$*" >>"$FAKE_CODEX_LOG"
 echo "model=$model effort=$effort" >>"$FAKE_CODEX_MODEL"
 echo "head=$(git rev-parse HEAD) dirty=$(git status --porcelain | wc -l | tr -d ' ') top=$(git rev-parse --show-toplevel)" >>"$FAKE_CODEX_SEEN"
 echo "progress noise" >&2
-echo "FAKE REVIEW: 1 finding"
+[[ -n "${FAKE_CODEX_ERROR:-}" ]] && echo "ERROR: $FAKE_CODEX_ERROR" >&2
+[[ -n "${FAKE_CODEX_SILENT:-}" ]] || echo "FAKE REVIEW: 1 finding"
 exit "${FAKE_CODEX_EXIT:-0}"
 EOF
-chmod +x "$TMP/bin/codex"
+
+# Fake claude: records its arguments, its prompt, the checkout and the variables that must
+# not reach it. $FAKE_CLAUDE picks the answer: ok (default), halfway, error, garbage.
+cat >"$TMP/bin/claude" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == "--version" ]] && { echo "claude fake"; exit 0; }
+echo "$*" >>"$FAKE_CLAUDE_LOG"
+cat >"$FAKE_CLAUDE_PROMPT"
+echo "head=$(git rev-parse HEAD) dirty=$(git status --porcelain | wc -l | tr -d ' ') key=${ANTHROPIC_API_KEY:-} session=${CLAUDECODE:-}" >>"$FAKE_CLAUDE_SEEN"
+case "${FAKE_CLAUDE:-ok}" in
+  ok)      echo '{"is_error": false, "result": "- [P1] Fake finding: a.py:1\n\nREVIEW COMPLETE: 1 finding(s)"}' ;;
+  halfway) echo '{"is_error": false, "result": "Let me look at the callers first."}' ;;
+  error)   echo '{"is_error": true, "subtype": "success", "result": "usage limit reached"}'; exit 1 ;;
+  garbage) echo 'not json' ;;
+esac
+EOF
+chmod +x "$TMP/bin/codex" "$TMP/bin/claude"
+export FAKE_CLAUDE_LOG="$TMP/claude.log" FAKE_CLAUDE_SEEN="$TMP/claude-seen.log" FAKE_CLAUDE_PROMPT="$TMP/claude-prompt.txt"
 export PATH="$TMP/bin:$PATH" FAKE_CODEX_LOG="$TMP/codex.log" FAKE_CODEX_SEEN="$TMP/seen.log" FAKE_CODEX_MODEL="$TMP/model.log"
-unset CODEX_REVIEW_MODEL CODEX_REVIEW_EFFORT
+unset CODEX_REVIEW_MODEL CODEX_REVIEW_EFFORT CODEX_REVIEW_REVIEWER CODEX_REVIEW_MAX_ROUNDS
 
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
@@ -52,6 +71,7 @@ ok()  { pass=$((pass + 1)); echo "  ok   $1"; }
 bad() { fail=$((fail + 1)); echo "  FAIL $1"; }
 run() { (cd "$REPO" && "$REVIEW" "$@") >"$TMP/out" 2>"$TMP/err"; echo $?; }
 calls() { grep -c '^review' "$FAKE_CODEX_LOG" 2>/dev/null || echo 0; }
+claude_calls() { if [[ -f "$FAKE_CLAUDE_LOG" ]]; then wc -l <"$FAKE_CLAUDE_LOG" | tr -d ' '; else echo 0; fi; }
 
 echo "codex-review:"
 head1="$(git -C "$REPO" rev-parse HEAD)"
@@ -62,6 +82,7 @@ grep -q "^review --base $MB" "$FAKE_CODEX_LOG" && ok "first review diffs against
 grep -q 'FAKE REVIEW' "$REVIEWS/${head1}_${MB}.md" && ok "marker holds the review text" || bad "marker content"
 [[ "$(tail -n1 "$FAKE_CODEX_MODEL")" == "model=gpt-6.3-astra effort=high" ]] && ok "a full review uses the strong model at high effort" || bad "full model: $(tail -n1 "$FAKE_CODEX_MODEL")"
 grep -q '^- model: gpt-6.3-astra (effort high)' "$REVIEWS/${head1}_${MB}.md" && ok "the marker records model and effort" || bad "marker model: $(head -9 "$REVIEWS/${head1}_${MB}.md")"
+grep -q '^- reviewer: codex$' "$REVIEWS/${head1}_${MB}.md" && [[ "$(claude_calls)" == 0 ]] && ok "Codex works: it is the reviewer, Claude isn't called" || bad "reviewer: $(head -9 "$REVIEWS/${head1}_${MB}.md")"
 grep -q 'FAKE REVIEW' "$TMP/out" && ok "review is printed" || bad "stdout: $(cat "$TMP/out")"
 seen="$(tail -n1 "$FAKE_CODEX_SEEN")"
 [[ "$seen" == "head=$head1 dirty=0 "* ]] && ok "codex sees exactly the committed HEAD, no local changes" || bad "seen: $seen"
@@ -133,9 +154,44 @@ grep -q '^- round: 3' "$REVIEWS/${head4}_${MB}.md" && ok "markers record the rou
 
 gc four
 head3="$(git -C "$REPO" rev-parse HEAD)"
-rc="$(CODEX_REVIEW_MAX_ROUNDS=9 FAKE_CODEX_EXIT=1 run --base main)"
-[[ "$rc" != 0 && ! -f "$REVIEWS/${head3}_${MB}.md" ]] && ok "failed review leaves no marker" || bad "failure path (rc=$rc)"
+marker3="$REVIEWS/${head3}_${MB}.md"
+export CODEX_REVIEW_MAX_ROUNDS=9
+rc="$(CODEX_REVIEW_REVIEWER=codex FAKE_CODEX_EXIT=1 run --base main)"
+[[ "$rc" != 0 && ! -f "$marker3" && "$(claude_calls)" == 0 ]] && ok "REVIEWER=codex: a failed review leaves no marker and doesn't fall back" || bad "failure path (rc=$rc)"
 [[ "$(git -C "$REPO" worktree list | wc -l)" == 1 ]] && ok "temporary worktree is removed after a failure too" || bad "worktrees left after failure"
+
+# Codex unavailable: Claude Opus reviews instead. A review that didn't finish is no review.
+for answer in halfway error garbage; do
+  rc="$(FAKE_CODEX_EXIT=1 FAKE_CLAUDE=$answer run --base main)"
+  [[ "$rc" != 0 && ! -f "$marker3" ]] && ok "both reviewers fail ($answer): no marker" || bad "fallback $answer (rc=$rc)"
+done
+rc="$(ANTHROPIC_API_KEY=sk-test CLAUDECODE=1 FAKE_CODEX_EXIT=1 FAKE_CODEX_ERROR="You've hit your usage limit." run --base main)"
+[[ "$rc" == 0 && -f "$marker3" ]] && grep -q 'Fake finding' "$marker3" && ok "Codex at its limit: Opus reviews and the marker is written" || bad "fallback (rc=$rc; $(cat "$TMP/err"))"
+grep -q "^- reviewer: opus (codex failed (exit 1): ERROR: You've hit your usage limit.)" "$marker3" && grep -q '^- model: claude-opus-5-6 (effort xhigh)' "$marker3" \
+  && ok "the marker says who reviewed and why" || bad "fallback marker: $(head -12 "$marker3")"
+[[ "$(tail -n1 "$FAKE_CLAUDE_LOG")" == *"--model claude-opus-5-6 --effort xhigh"*"--safe-mode --restricted"* ]] && ok "Opus runs at xhigh with no customizations" || bad "claude args: $(tail -n1 "$FAKE_CLAUDE_LOG")"
+[[ "$(tail -n1 "$FAKE_CLAUDE_SEEN")" == "head=$head3 dirty=0 key= session=" ]] && ok "Opus sees the committed HEAD, no API key and no parent session" || bad "claude saw: $(tail -n1 "$FAKE_CLAUDE_SEEN")"
+grep -q "git diff $head4 $head3" "$FAKE_CLAUDE_PROMPT" && ok "the prompt names the range since the last round" || bad "prompt: $(head -5 "$FAKE_CLAUDE_PROMPT")"
+
+# An Opus round counts like a Codex one: the next review starts after it.
+gc six
+head6="$(git -C "$REPO" rev-parse HEAD)"
+rc="$(run --base main)"
+[[ "$rc" == 0 && "$(grep '^review' "$FAKE_CODEX_LOG" | tail -n1)" == "review --base $head3"* ]] && ok "Codex picks up after an Opus round" || bad "after opus (rc=$rc)"
+rm "$REVIEWS/${head6}_${MB}.md"
+rc="$(FAKE_CODEX_SILENT=1 run --base main)"
+[[ "$rc" == 0 ]] && grep -q '^- reviewer: opus' "$REVIEWS/${head6}_${MB}.md" && ok "an empty Codex answer is a failure, not a clean review" || bad "silent codex (rc=$rc)"
+rm "$REVIEWS/${head6}_${MB}.md"
+n="$(calls)"; rc="$(CODEX_REVIEW_REVIEWER=opus run --base main)"
+[[ "$rc" == 0 && "$(calls)" == "$n" ]] && ok "REVIEWER=opus skips Codex" || bad "reviewer=opus (rc=$rc)"
+rm "$REVIEWS/${head6}_${MB}.md"
+mkdir "$TMP/nocodex" && for t in git bash env python3 grep sed tail head cut cat mktemp rm mkdir mv date dirname tr wc; do ln -s "$(command -v "$t")" "$TMP/nocodex/$t"; done
+ln -s "$TMP/bin/claude" "$TMP/nocodex/claude"
+rc="$(PATH="$TMP/nocodex" run --base main)"
+[[ "$rc" == 0 ]] && grep -q '^- reviewer: opus (codex CLI not found)' "$REVIEWS/${head6}_${MB}.md" && ok "no codex CLI: Opus reviews" || bad "no codex (rc=$rc; $(cat "$TMP/err"))"
+rc="$(CODEX_REVIEW_REVIEWER=gpt run --base main)"
+[[ "$rc" == 2 ]] && ok "an unknown reviewer is refused" || bad "unknown reviewer (rc=$rc)"
+unset CODEX_REVIEW_MAX_ROUNDS
 
 git -C "$REPO" switch -q main
 rc="$(run --base main)"
