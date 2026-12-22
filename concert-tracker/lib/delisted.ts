@@ -6,9 +6,12 @@
  * crawl since then looked (IngestBatch, lib/crawlCoverage.ts). So running it twice,
  * or in the middle of a crawl, changes nothing.
  */
+import { format } from 'date-fns';
+import { NotificationType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { serverToday } from '@/lib/concertDates';
+import { concertDay, serverToday } from '@/lib/concertDates';
 import { coverageOf, isMissing, parsePageBatchId, type Coverage } from '@/lib/crawlCoverage';
+import { trimNotifications } from '@/lib/notifications';
 
 const DAY = 24 * 3600;
 /** How far back crawls count. The worker deletes finished batches after as long. */
@@ -56,16 +59,46 @@ async function upcomingConcerts(code: string, now: number) {
     where: { countryObj: { code }, dateStart: { gte: serverToday(now) }, sources: { some: {} } },
     select: {
       id: true, eventName: true, dateStart: true, delistedAt: true, performers: true,
-      cityMapping: { select: { cityNormalizedId: true } },
+      cityMapping: { select: { cityNormalizedId: true, originalCity: true } },
       sources: { select: { lastSeenAt: true, listedAt: true } },
     },
   });
   return rows.map(({ sources, performers, cityMapping, ...c }) => ({
     ...c,
     lastSeenAt: Math.max(...sources.map((s) => Math.max(s.lastSeenAt, s.listedAt ?? 0))),
+    city: cityMapping.originalCity,
     place: `${c.dateStart} ${cityMapping.cityNormalizedId}`,
     performers: new Set((JSON.parse(performers) as string[]).map((p) => p.trim().toLowerCase())),
   }));
+}
+
+type Upcoming = Awaited<ReturnType<typeof upcomingConcerts>>[number];
+
+/** Set or clear the mark, and tell everyone who saved one of the concerts. */
+async function setDelisted(concerts: Upcoming[], delistedAt: number | null, now: number): Promise<void> {
+  if (concerts.length === 0) return;
+  const byId = new Map(concerts.map((c) => [c.id, c]));
+  const saved = await prisma.userConcert.findMany({
+    where: { concertId: { in: [...byId.keys()] }, status: { not: 'NONE' } },
+    select: { userId: true, concertId: true },
+  });
+  const message = (c: Upcoming) => {
+    const what = `${c.eventName}, ${c.city}, ${format(concertDay(c.dateStart), 'd MMM yyyy')}`;
+    return delistedAt === null
+      ? `Listed again: ${what}. Check the venue and time, they may have changed.`
+      : `No longer listed: ${what}. It may be cancelled or moved: check with the venue or ticket shop before you book or travel.`;
+  };
+  // Together: a mark nobody was told about would never be announced later
+  await prisma.$transaction([
+    prisma.concert.updateMany({ where: { id: { in: [...byId.keys()] } }, data: { delistedAt } }),
+    prisma.notification.createMany({
+      data: saved.map(({ userId, concertId }) => ({
+        userId, concertId, createdAt: now, message: message(byId.get(concertId)!),
+        type: delistedAt === null ? NotificationType.CONCERT_BACK : NotificationType.CONCERT_GONE,
+      })),
+    }),
+  ]);
+  for (const userId of new Set(saved.map((s) => s.userId))) await trimNotifications(userId);
 }
 
 /** Mark upcoming concerts the last crawls didn't find; clear those that are listed again. */
@@ -73,7 +106,6 @@ export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)
   const reports: DelistedReport[] = [];
   for (const [country, crawls] of [...await crawlsByCountry(now)].sort(([a], [b]) => a.localeCompare(b))) {
     const concerts = await upcomingConcerts(country, now);
-    type Upcoming = (typeof concerts)[number];
     const byPlace = new Map<string, Upcoming[]>();
     for (const c of concerts) byPlace.set(c.place, [...(byPlace.get(c.place) ?? []), c]);
     // The source posts a show again under a new number, and ingest recognises that only
@@ -99,10 +131,8 @@ export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)
     const held = recent.length > Math.max(MAX_NEW_AT_ONCE, concerts.length / 10) ? recent.length : 0;
     if (held) gone = gone.filter((c) => !recent.includes(c));
 
-    const mark = (list: Upcoming[], delistedAt: number | null) => list.length > 0
-      && prisma.concert.updateMany({ where: { id: { in: list.map((c) => c.id) } }, data: { delistedAt } });
-    await mark(gone, now);
-    await mark(back, null);
+    await setDelisted(gone, now, now);
+    await setDelisted(back, null, now);
     reports.push({
       country, upcoming: concerts.length, held, relisted, gone: gone.map(label), back: back.map(label),
       until: crawls.reduce((a, b) => (b.startedAt > a.startedAt ? b : a)).until,

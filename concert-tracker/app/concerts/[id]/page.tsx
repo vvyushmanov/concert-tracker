@@ -6,11 +6,13 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowLeft, ExternalLink, Lock, Ticket, Users } from 'lucide-react';
 import { format } from 'date-fns';
-import { concertDay, isSingleDay } from '@/lib/concertDates';
+import { concertDay, isSingleDay, isUpcoming, serverToday } from '@/lib/concertDates';
+import { useViewerToday } from '@/lib/useViewerToday';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { saveConcertStatus } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { StatusButtons } from '@/app/components/ConcertStatus';
+import { DelistedNotice } from '@/app/components/Delisted';
 
 interface Concert {
   id: number;
@@ -44,6 +46,7 @@ interface Concert {
   organizer: string | null;
   organizerUrl: string | null;
   ticketLinks: TicketLink[];
+  delistedAt: number | null;
   status: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
@@ -66,6 +69,7 @@ export default function ConcertDetailPage() {
   const router = useRouter();
   const [concert, setConcert] = useState<Concert | null>(null);
   const [loading, setLoading] = useState(true);
+  const today = useViewerToday(serverToday());
   const [error, setError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editNotes, setEditNotes] = useState('');
@@ -267,6 +271,8 @@ export default function ConcertDetailPage() {
                 )}
               </div>
             </div>
+
+            {concert.delistedAt !== null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} className="mb-4" />}
 
             {/* Two-column grid for event details */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-4 mb-6">

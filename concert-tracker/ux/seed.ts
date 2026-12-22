@@ -127,6 +127,9 @@ const MARKS: Record<string, { admin?: Mark; mira?: Mark; jonas?: Mark; private?:
 };
 type Mark = 'INTERESTED' | 'GOING';
 
+/** Vanished from the source (#92): saved, not saved, with a tour name, and past. */
+const GONE = ['Hollow Kin @ Tbilisi', 'Saint Voltage @ Lyon', 'Glass Cathedral @ Sofia', 'Northlane Ghosts @ Praha'];
+
 /**
  * A made-up poster as an inline SVG: next/image leaves `data:` URLs alone, so
  * nothing is fetched or resized. Concert.imageUrl holds 500 characters.
@@ -151,6 +154,7 @@ async function user(username: string, password: string, role: 'ADMIN' | 'USER') 
 
 async function main() {
   // Children first; users stay (the login must keep working).
+  await prisma.notification.deleteMany();
   await prisma.userConcert.deleteMany();
   await prisma.artistConcert.deleteMany();
   await prisma.concert.deleteMany();
@@ -215,6 +219,7 @@ async function main() {
       const dateStart = today + offset * DAY;
       const isFresh = Array.isArray(t.fresh) ? t.fresh.includes(city) : !!t.fresh;
       const eventUrl = `https://example.com/concert_-_${i}-${100000 + n}.html`;
+      const gone = GONE.includes(`${t.acts[0]} @ ${city}`);
       const tickets = price
         ? [
             { url: `https://tickets.example.com/${n}`, vendor: 'Ticketladen', price: `${price} EUR` },
@@ -227,6 +232,7 @@ async function main() {
           cityMappingId: cityId.get(city)!, countryId: countryId.get(cc)!, imageUrl,
           performers: JSON.stringify(t.acts), ticketLinks: JSON.stringify(tickets),
           organizer: 'Example Concerts', createdAt: now - (isFresh ? 1 : 30) * DAY, updatedAt: now - DAY,
+          delistedAt: gone ? now - DAY : null,
           artists: { create: t.acts.map((a, k) => ({ artistId: artistId.get(a)!, isPrimary: k === 0, ...stamps })) },
         },
       });
@@ -238,6 +244,11 @@ async function main() {
         await prisma.userConcert.create({
           data: { userId: id, concertId: concert.id, status: mark, interested: true, isPrivate: marks.private === name, notes: name === 'admin' && mark === 'GOING' ? 'Flight booked, staying at the old town.' : null, ...stamps },
         });
+        if (gone) {
+          await prisma.notification.create({
+            data: { userId: id, concertId: concert.id, type: 'CONCERT_GONE', createdAt: now - DAY, message: `No longer listed: ${t.name}, ${city}. It may be cancelled or moved: check with the venue or ticket shop before you book or travel.` },
+          });
+        }
       }
     }
   }

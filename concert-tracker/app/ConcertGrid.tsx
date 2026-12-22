@@ -26,6 +26,7 @@ type Concert = {
   /** JSON arrays as text, as stored. */
   performers: string;
   ticketLinks: string;
+  delistedAt: number | null;
   cityMapping: {
     id: number;
     originalCity: string;
@@ -254,6 +255,7 @@ export default function ConcertGrid({ initialConcerts, serverToday }: ConcertGri
         dateStart: c.dateStart,
         city: c.cityMapping.originalCity,
         country: c.countryObj?.name ?? '',
+        delistedAt: c.delistedAt,
         status: c.status,
       }));
   }, [allUpcoming, selected]);

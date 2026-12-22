@@ -15,6 +15,7 @@ import {
 } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { StatusButtons } from './components/ConcertStatus';
+import { DelistedBadge } from './components/Delisted';
 import styles from './ConcertRow.module.css';
 
 export interface ConcertRowData extends RowConcert {
@@ -23,6 +24,8 @@ export interface ConcertRowData extends RowConcert {
   imageUrl: string | null;
   venue: string;
   dateEnd: number;
+  /** Set once the source stopped listing it (lib/delisted.ts). */
+  delistedAt: number | null;
   status: ConcertStatus;
   cityMapping: { originalCity: string };
   countryObj?: { name: string; code: string } | null;
@@ -71,6 +74,8 @@ export default function ConcertRow({
     ? format(start, 'EEEE d MMMM yyyy')
     : `${format(start, 'EEEE d MMMM')} – ${format(end, 'EEEE d MMMM yyyy')}`;
   const shortDate = format(start, 'd MMM');
+  // Over: there is no trip left to warn about.
+  const delistedId = concert.delistedAt !== null && !past ? `delisted-${concert.id}` : undefined;
   // Under a month header (h3) the row title is an h4; otherwise an h3.
   const Title = underMonth ? 'h4' : 'h3';
 
@@ -117,12 +122,19 @@ export default function ConcertRow({
           <button
             type="button"
             data-concert-open={concert.id}
+            aria-describedby={delistedId}
             onClick={(e) => onOpen(concert.id, e.currentTarget)}
             className={`${styles.open} block w-full truncate text-left`}
           >
             {who}
           </button>
         </Title>
+        {delistedId && (
+          // A line of its own: beside the event it would leave a phone no room for the name.
+          <p className="flex my-0.5">
+            <DelistedBadge id={delistedId} />
+          </p>
+        )}
         {what ? (
           <p className="text-sm text-gray-600 dark:text-gray-400 truncate">
             {festival && (
