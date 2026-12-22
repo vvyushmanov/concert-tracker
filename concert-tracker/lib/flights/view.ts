@@ -13,6 +13,8 @@ export interface FlightBrief {
   live: boolean;
   /** Its days are right for the concert, a few days longer at most. */
   fits: boolean;
+  /** From the arrival airport to the concert's city. */
+  toKm: number;
   /** Longer than the user's "Closer to home". */
   slow: boolean;
   /** The same trip on Aviasales. */
@@ -24,8 +26,6 @@ export interface Flight extends Omit<FlightBrief, 'slow' | 'search'> {
   fromCity: string;
   to: string;
   toCity: string;
-  /** From the arrival airport to the concert's city. */
-  toKm: number;
   outStops: number;
   backStops: number;
   /** Departure days, midnight UTC like a concert's. */
@@ -50,7 +50,7 @@ const longerWay = (f: Times) => Math.max(f.outMinutes, f.backMinutes);
 export const isSlow = (f: Times, nearHours: number): boolean => Number((longerWay(f) / 60).toFixed(1)) > nearHours;
 
 export const briefFlight = (f: Flight, nearHours: number): FlightBrief => ({
-  price: f.price, outMinutes: f.outMinutes, backMinutes: f.backMinutes, live: f.live, fits: f.fits, slow: isSlow(f, nearHours),
+  price: f.price, outMinutes: f.outMinutes, backMinutes: f.backMinutes, live: f.live, fits: f.fits, toKm: f.toKm, slow: isSlow(f, nearHours),
   search: searchUrl(f.from, f.to, f.outDay, f.backDay),
 });
 
@@ -63,7 +63,17 @@ export const euros = (n: number) => `€${n.toLocaleString('en-US')}`;
 export const flightPrice = (f: Pick<Flight, 'price' | 'live' | 'fits'>): string => `${f.live ? '' : f.fits ? '~' : 'from '}${euros(f.price)}`;
 
 /** An hour on the way counts as this many euros, when flights are compared. */
-export const EURO_PER_HOUR = 15;
+const EURO_PER_HOUR = 15;
+/** From the airport to the concert's city, by train or bus. */
+const GROUND_KM_PER_HOUR = 80;
+
+/**
+ * What an offer costs with the time it takes. The cheapest one is often a
+ * 25-hour trip for €20 less, or lands three hours away.
+ */
+export function offerCost(o: Pick<Flight, 'price' | 'outMinutes' | 'backMinutes'>, airportKm: number): number {
+  return o.price + EURO_PER_HOUR * ((o.outMinutes + o.backMinutes) / 60 + (2 * airportKm) / GROUND_KM_PER_HOUR);
+}
 
 /** The concert with the best flight for its own days, by price and time; null when no flight is known. */
 export function bestFlight<T extends { flight?: FlightBrief | null }>(concerts: T[]): T | null {
@@ -71,7 +81,7 @@ export function bestFlight<T extends { flight?: FlightBrief | null }>(concerts: 
   let bestCost = Infinity;
   for (const c of concerts) {
     if (!c.flight?.fits) continue;
-    const cost = c.flight.price + (EURO_PER_HOUR * (c.flight.outMinutes + c.flight.backMinutes)) / 60;
+    const cost = offerCost(c.flight, c.flight.toKm);
     if (cost < bestCost) [best, bestCost] = [c, cost];
   }
   return best;

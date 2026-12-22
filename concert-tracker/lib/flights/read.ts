@@ -3,9 +3,9 @@ import { prisma } from '@/lib/prisma';
 import { serverToday } from '@/lib/concertDates';
 import { distanceKm, NO_FLIGHT_KM, type Departure } from '@/lib/distance';
 import { airport } from './airports';
-import { offerCost, OTHER_DAYS_EURO } from './offers';
+import { OTHER_DAYS_EURO } from './offers';
 import { maxAge, tripKey, type Kind } from './rules';
-import type { Flight, FlightInfo } from './view';
+import { offerCost, type Flight, type FlightInfo } from './view';
 
 interface ConcertPlace {
   id: number;

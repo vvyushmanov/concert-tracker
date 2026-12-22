@@ -10,8 +10,9 @@ costs (#39). Without an API key the app only estimates the time from the distanc
 | live | `✈ 4.2 h · €146` | saved concerts | [Ignav](https://ignav.com), what is on sale for the concert's days |
 
 The time is airport to airport with the waits, of the longer way. The price is a round trip
-for one, without a checked bag. A tour shows the date with the best flight. "Closer to home"
-still goes by the distance, but a concert whose real flight takes longer than that isn't green.
+for one, without a checked bag. A tour shows the date with the best flight, or the closest
+one when that is within a drive from home. "Closer to home" still goes by the distance, but
+a concert whose real flight takes longer than that isn't green.
 
 A price opens the same trip on Aviasales: in the wide list and tours, in the panel and on the
 concert's page. In the narrow rows of a phone it is plain text, too small to hit apart from the row.

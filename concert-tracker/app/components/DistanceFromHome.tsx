@@ -159,6 +159,7 @@ export function FlightDetails({ flights, concert }: { flights: FlightInfo; conce
         {f.fits ? `${flightDays(f)} · ${seen}` : `P${seen.slice(1)}`}
         {!f.live && ', may have changed'}
       </small>
+      {f.fits && noneCheckedAt !== null && <small className={small}>On {date(noneCheckedAt)} none were on sale for the concert&apos;s days</small>}
       <a
         href={searchUrl(f.from, f.to, out, back)}
         target="_blank"

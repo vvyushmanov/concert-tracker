@@ -179,7 +179,7 @@
 /* The closest date of every card and the distance of every row end on one line. */
 @container (min-width: 860px) {
   .card {
-    grid-template-columns: 5rem minmax(0, 1fr) 16rem 8.5rem;
+    grid-template-columns: 5rem minmax(0, 1fr) 18.5rem 8.5rem;
     grid-template-rows: auto;
     grid-template-areas:
       'poster head closest toggle'

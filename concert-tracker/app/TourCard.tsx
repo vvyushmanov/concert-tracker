@@ -18,8 +18,7 @@ import { concertDay, concertDayKey, isSingleDay } from '@/lib/concertDates';
 import { artistsLabel, eventLine, formatPrice, isFestival, lowestPrice, ROW_MAX_ARTISTS, rowArtists } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, type ConcertStatus, type SavedStatus } from '@/lib/concertStatus';
 import { formatFlight, formatKm } from '@/lib/distance';
-import { bestFlight } from '@/lib/flights/view';
-import { closestDate, listedDates, tourArtists, type Tour } from '@/lib/tours';
+import { leadDate, listedDates, tourArtists, type Tour } from '@/lib/tours';
 
 const MAX_SAVED = 2;
 const muted = 'text-gray-600 dark:text-gray-400';
@@ -122,10 +121,7 @@ export default function TourCard({ tour, query, expanded, onToggle, selectedId, 
   const festival = isFestival(first);
   const what = festival ? first.eventName : eventLine(first, names.slice(0, ROW_MAX_ARTISTS + 1));
   const listed = listedDates(matching);
-  // The closest date may be the hardest to get to: with real flights, the best of them stands for the tour.
-  const best = showDistance && !byDistance ? bestFlight(listed) : null;
-  const closest = best ?? (showDistance ? closestDate(listed) : null);
-  const next = closest ?? listed[0];
+  const { date: next, is } = showDistance ? leadDate(listed, byDistance) : { date: listed[0], is: 'next' as const };
   // Every country, the closest first: "+2" would hide the one that matters.
   const far = (c: ConcertRowData) => (showDistance ? (c.distanceKm ?? Infinity) : 0);
   const countries = new Map(
@@ -198,17 +194,17 @@ export default function TourCard({ tour, query, expanded, onToggle, selectedId, 
 
       {!single && (
         <p className={`${styles.closest} text-sm max-md:mt-1 ${muted}`}>
-          {best ? 'Best flight' : closest ? 'Closest' : 'Next'}{' '}
+          {{ flight: 'Best flight', closest: 'Closest', next: 'Next' }[is]}{' '}
           <b className="font-semibold text-gray-900 dark:text-gray-100">
             {next.cityMapping.originalCity} {next.countryObj?.code?.toUpperCase()}
           </b>{' '}
           · <span className={styles.weekday}>{format(concertDay(next.dateStart), 'EEE')} </span>
           {format(concertDay(next.dateStart), 'd MMM')}
-          {closest && (
+          {is !== 'next' && (
             <>
               <span className={styles.dot}> · </span>
               <span className={styles.distance}>
-                <Distance concert={closest} />
+                <Distance concert={next} />
               </span>
             </>
           )}

@@ -2,7 +2,7 @@
  * Flight offers (#39): what both sources answer, in one shape, and which offer
  * a concert shows. Pure functions.
  */
-import { EURO_PER_HOUR } from './view';
+import { offerCost } from './view';
 
 /** A round trip as offered by a source. */
 export interface Offer {
@@ -131,17 +131,6 @@ export function fromIgnav(v: unknown): Offer | null {
     landsAt: time(outLegs[outLegs.length - 1].arrival_time_local),
     leavesAt: time(backLegs[0].departure_time_local),
   };
-}
-
-/** From the airport to the concert's city, by train or bus. */
-const GROUND_KM_PER_HOUR = 80;
-
-/**
- * What an offer costs with the time it takes. The cheapest one is often a
- * 25-hour trip for €20 less, or lands three hours away.
- */
-export function offerCost(o: Pick<Offer, 'price' | 'outMinutes' | 'backMinutes'>, airportKm: number): number {
-  return o.price + EURO_PER_HOUR * ((o.outMinutes + o.backMinutes) / 60 + (2 * airportKm) / GROUND_KM_PER_HOUR);
 }
 
 /** An offer for other days of the month is only a hint: it counts as this many euros dearer. */

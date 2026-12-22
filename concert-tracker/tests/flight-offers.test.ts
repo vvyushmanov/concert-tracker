@@ -7,8 +7,8 @@
 import { airport, arrivalAirports, searchAirports, suggestDepartures } from '@/lib/flights/airports';
 import { fitsConcert, otherDays, tripDays, unixOf } from '@/lib/flights/tripDays';
 import { liveEvery, maxAge } from '@/lib/flights/rules';
-import { bestFlight, briefFlight, flightDays, flightPrice, flightTime, flightWays, isSlow, searchDays, searchUrl, type Flight } from '@/lib/flights/view';
-import { bestOffer, bestPerDays, fromAviasales, fromIgnav, offerCost, type Offer } from '@/lib/flights/offers';
+import { bestFlight, briefFlight, flightDays, flightPrice, flightTime, flightWays, isSlow, offerCost, searchDays, searchUrl, type Flight } from '@/lib/flights/view';
+import { bestOffer, bestPerDays, fromAviasales, fromIgnav, type Offer } from '@/lib/flights/offers';
 
 let failed = 0;
 function eq<T>(actual: T, expected: T, msg: string) {
@@ -115,6 +115,7 @@ eq(
   'the best flight of a tour: not one for other days, nor a 17-hour trip that is €50 cheaper'
 );
 eq(bestFlight([listed(1, null), listed(2, { fits: false })]), null, 'no flight for any date');
+eq(bestFlight([listed(1, { price: 60, toKm: 200 }), listed(2, { price: 100, toKm: 5 })])?.id, 2, 'an airport 200 km from the city costs more than €40');
 eq(briefFlight(flight(), 4).search, 'https://www.aviasales.com/search/LIS1401BER19011', 'a price opens the trip it is for');
 eq([searchDays(unixOf('2027-04-22'), unixOf('2027-04-24')), searchDays(unixOf('2026-12-29'), unixOf('2027-01-01'))], ['22 – 24 Apr', '29 Dec – 1 Jan'], 'the days of a search');
 eq(

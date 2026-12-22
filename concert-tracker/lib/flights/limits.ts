@@ -18,12 +18,15 @@ const LONGEST_PAUSE = 24 * 60 * MINUTE;
 /** Wrong key: an hour. No requests left (402): a day. A changed key ends either at once. */
 const REFUSED_PAUSE = (status: number) => (status === 402 ? LONGEST_PAUSE : 60 * MINUTE);
 
+/** How the stored reason of such a pause begins. */
+const REFUSED = 'refused: ';
+
 const now = () => Math.floor(Date.now() / 1000);
 
 /** One source during one run: stops asking after a refusal, a long wait, or three failures in a row. */
 export class Guard {
   until = 0;
-  /** The source said no to the key in this run. */
+  /** The source said no to the key, and nothing has gone through since. */
   refused = false;
   private failures = 0;
 
@@ -31,7 +34,9 @@ export class Guard {
 
   static async load(source: Source): Promise<Guard> {
     const guard = new Guard(source);
-    guard.until = (await prisma.providerCooldown.findUnique({ where: { provider: source } }))?.nextAttemptAt ?? 0;
+    const row = await prisma.providerCooldown.findUnique({ where: { provider: source } });
+    guard.until = row?.nextAttemptAt ?? 0;
+    guard.refused = row?.reason?.startsWith(REFUSED) ?? false;
     return guard;
   }
 
@@ -42,11 +47,13 @@ export class Guard {
   async record(answer: Answer<unknown>): Promise<void> {
     if (answer.kind === 'ok') {
       this.failures = 0;
+      if (this.refused) await endPause(this.source);
+      this.refused = false;
       return;
     }
     if (answer.kind === 'refused') {
       this.refused = true;
-      return this.pause(REFUSED_PAUSE(answer.status), answer.detail);
+      return this.pause(REFUSED_PAUSE(answer.status), `${REFUSED}${answer.detail}`);
     }
     this.failures++;
     if (answer.afterSeconds || this.failures >= TRIP_AFTER) {

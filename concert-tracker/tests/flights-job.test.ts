@@ -238,6 +238,13 @@ async function main() {
   await from('LIS', 'OPO');
   got = await run((a) => (a.source === 'aviasales' ? [401, { error: 'Unauthorized' }] : [200, { itineraries: [onSale(a.from, a.to, 155, OUT, BACK)] }]));
   eq([of(got, 'round-trip').map((a) => a.from).sort(), (await show(['LIS']))?.flight?.price], [['LIS', 'OPO'], 155], 'a refused key of the other source: the paid one works as if it had none');
+  await prisma.flightOffer.deleteMany({});
+  got = await run((a) => [200, { itineraries: [onSale(a.from, a.to, 155, OUT, BACK)] }]);
+  eq([of(got, 'aviasales').length, of(got, 'round-trip').length], [0, 2], 'also during the pause that follows');
+  await prisma.providerCooldown.updateMany({ where: { provider: 'aviasales' }, data: { nextAttemptAt: 0 } });
+  await allDue();
+  await run(direct);
+  eq(await prisma.providerCooldown.findUnique({ where: { provider: 'aviasales' } }), null, 'until the key works again');
   await from('LIS');
 
   console.log('Two processes at once');
