@@ -24,6 +24,7 @@ from database.models import (
 )
 from database.writer import ConcertDatabaseWriter
 from database.normalizers.city import CityNormalizer
+from database.transaction import run_in_transaction
 from services.artist_source_manager import ArtistSourceManager
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import event
@@ -74,7 +75,7 @@ class TestPhase3DatabaseFixes:
         """Test 1: Race condition fix in city mapping with retry logic
 
         Simulates concurrent city creation to verify the retry mechanism works.
-        Tests the _get_or_create_city_normalized method directly.
+        Tests _get_or_create_city_normalized the way the writer calls it, in run_in_transaction().
         """
         logger.info("\n" + "=" * 80)
         logger.info("TEST 1: Race Condition Fix in City Mapping")
@@ -93,16 +94,10 @@ class TestPhase3DatabaseFixes:
                 thread_session = self.Session()
                 normalizer = CityNormalizer(thread_session, verbose=False)
 
-                # Directly call the method with retry logic
-                city_normalized = normalizer._get_or_create_city_normalized(
-                    test_city_normalized,
-                    country_id
+                normalized_id = run_in_transaction(
+                    thread_session,
+                    lambda: normalizer._get_or_create_city_normalized(test_city_normalized, country_id).id
                 )
-
-                # Commit to actually persist and trigger constraint violations
-                thread_session.commit()
-
-                normalized_id = city_normalized.id if city_normalized else None
                 thread_session.close()
 
                 return {

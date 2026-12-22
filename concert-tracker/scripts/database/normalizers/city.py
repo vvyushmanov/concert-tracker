@@ -9,16 +9,17 @@ This module coordinates:
 - Geocoding (via Nominatim API)
 - Smart clustering (via Overpass API)
 - Database persistence
+
+The caller owns the transaction: nothing here commits or rolls back. A caller that
+geocodes calls look_up() first, before the transaction that stores the city.
 """
 
 import re
 import time
 from typing import Callable, List, Optional, Tuple, Dict, TYPE_CHECKING
-from datetime import datetime, timezone
 from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError
 from database.models import CityMapping, CityNormalized
-from database.normalizers.country import get_or_create_country
+from database.normalizers.country import UnknownCountryError, find_country, get_or_create_country
 from services.city_text_normalizer import CityTextNormalizer
 from services.http_client import HTTPClient
 from services.provider_result import (
@@ -77,9 +78,8 @@ def _place_option(place: Dict) -> Dict:
             'county': address.get('county')}
 
 
-# One Nominatim breaker per process and database: get_or_create_city_mapping()
-# makes a new CityNormalizer for every unmapped city, and a guard per instance
-# would never see three failures in a row.
+# One Nominatim breaker per process and database: a guard per CityNormalizer would
+# not see three failures in a row across several of them.
 _INLINE_GUARDS: Dict[object, 'ProviderGuard'] = {}
 
 
@@ -125,7 +125,7 @@ class CityNormalizer:
             db_session: SQLAlchemy session for database operations
             proxy_manager: Optional ProxyManager for proxy rotation
             verbose: Enable verbose logging for debugging
-            geocode: When False, normalize() never calls the external geocoding /
+            geocode: When False, a new city never calls the external geocoding /
                 clustering APIs — it stores a text-normalized mapping (no coords)
                 only. Used by the async per-page ingest path so the write side
                 makes ZERO rate-limited external calls (each per-page run is its own
@@ -142,7 +142,7 @@ class CityNormalizer:
         # coordinate backfill) detect a block and stop early instead of hammering.
         self._last_was_rate_limited = False
         self._nominatim_guard = None  # created on the first inline geocode
-        self._geocode_cache = {}  # In-memory cache for current session
+        self._geocode_cache = {}  # "city|country" -> (name, lat, lon), or None: the lookup failed
         self.verbose = verbose
 
         # Initialize text normalizer service
@@ -155,99 +155,77 @@ class CityNormalizer:
             use_flaresolverr=False  # Never use FlareSolverr for geocoding APIs
         )
         
-    def normalize(self, city: str, country: str) -> str:
-        """Normalize a city name using hybrid approach
-        
-        Args:
-            city: Original city name (with diacritics, as-is from source)
-            country: Country name
-            
-        Returns:
-            Normalized city name
+    def look_up(self, city: str, country: str) -> None:
+        """Ask the geocoder about a city that isn't stored yet; writes nothing.
+
+        For before the transaction that calls get_or_create_mapping(): the answer is
+        remembered, so no row stays locked while Nominatim and Overpass take their time.
         """
-        if not city:
-            return city
-        
-        logger.debug(f"Starting normalization for: '{city}', {country}")
+        if not (self.geocode_enabled and city and country):
+            return
+        try:
+            if self._find_mapping(city, country) is None:
+                self._resolve(city, country)
+        except UnknownCountryError:
+            pass  # get_or_create_mapping() says so
 
-        # Step 1: Check if we already have a mapping for this EXACT original city (preserving diacritics)
-        existing_mapping = self._check_manual_mapping(city, country)
-        if existing_mapping:
-            normalized_city = existing_mapping.city_normalized.normalizedCity if existing_mapping.city_normalized else None
-            logger.debug(f"Found {existing_mapping.source} mapping: '{city}' -> '{normalized_city}'")
-            return normalized_city
-        
-        logger.debug("No existing mapping found for original city")
+    def preview(self, city: str, country: str) -> str:
+        """The normalized name the city has, or would get; writes nothing."""
+        mapping = self._find_mapping(city, country)
+        return mapping.city_normalized.normalizedCity if mapping else self._resolve(city, country)[0]
 
-        # Step 2: Apply text normalization (for API requests and normalizedCity field)
-        normalized = self._text_normalizer.normalize(city)
-        logger.debug(f"Text normalized: '{city}' -> '{normalized}'")
+    def get_or_create_mapping(self, city: str, country: str) -> Optional[CityMapping]:
+        """The mapping of a city as the source spells it, stored if it is new.
 
-        # Step 3: Try geocoding and clustering — UNLESS geocoding is disabled (async
-        # ingest path), in which case we go straight to the offline text-normalized
-        # mapping and let the backfill pass attach coordinates later.
+        Order: the stored mapping (a manual one is one of them), the geocoder with
+        clustering to a bigger city nearby, and last the text-normalized name without
+        coordinates. The last one saves the concert of a town no geocoder finds, or that
+        came in while the geocoder was down; backfill_city_coords.py adds what it can.
+
+        Returns None without a city or country; raises UnknownCountryError.
+        """
+        if not city or not country:
+            return None
+        return self._find_mapping(city, country) or self._store_mapping(city, country, *self._resolve(city, country))
+
+    def _resolve(self, city: str, country: str) -> Tuple[str, Optional[float], Optional[float], str]:
+        """(normalized name, latitude, longitude, source) of a city without a mapping."""
+        text = self._text_normalizer.normalize(city)
         if self.geocode_enabled:
-            logger.debug("Attempting geocoding and clustering...")
-            geocoded_result = self._geocode_and_cluster(city, country, normalized)
-            if geocoded_result:
-                logger.debug(f"Geocoding result: '{normalized}' -> '{geocoded_result}'")
-                return geocoded_result
-        else:
-            logger.debug(f"Geocoding disabled — storing offline text-normalized mapping for '{city}'")
+            # Keyed by the ORIGINAL name: "Düsseldorf" and "Dusseldorf" are two cities here
+            key = f"{city}|{country}"
+            if key not in self._geocode_cache:
+                self._geocode_cache[key] = self._geocode_and_cluster(country, text)
+            place = self._geocode_cache[key]
+            if place:
+                logger.debug(f"Geocoding result: '{city}' -> '{place[0]}'")
+                return (*place, 'geocoded')
+        logger.debug(f"No coordinates for '{city}': the text-normalized name '{text}'")
+        return text, None, None, 'text_normalized'
 
-        # Step 4: Geocoding failed (tiny/misspelled town, or a rate-limited API).
-        # Persist a BEST-EFFORT text-normalized mapping with no coordinates so the
-        # concert is still SAVED instead of dropped. Without this, the caller
-        # (get_or_create_city_mapping) re-queries, finds nothing, and the writer
-        # raises ValueError → the whole concert is lost just because one obscure
-        # place name didn't geocode. Coordinates can be backfilled later; until
-        # then the only consequence is the map can't pin this concert yet.
-        logger.debug(f"No geocoding result — storing best-effort text-normalized mapping: '{normalized}'")
-        self._store_mapping(city, country, normalized, None, None, 'text_normalized')
-        return normalized
-    
-    def _check_manual_mapping(self, city: str, country: str) -> Optional[CityMapping]:
-        """Check if city mapping exists in database
-        
-        Args:
-            city: City name to look up
-            country: Country name
-            
-        Returns:
-            CityMapping object if found, None otherwise
-        """
-        # Get country object first
-        country_obj = get_or_create_country(self.db, country, verbose=False)
+    def _find_mapping(self, city: str, country: str) -> Optional[CityMapping]:
+        """The stored mapping of exactly this spelling (diacritics count), or None."""
+        country_obj = find_country(self.db, country)
         if not country_obj:
             return None
-        
         return self.db.query(CityMapping).filter(
             CityMapping.originalCity == city,
             CityMapping.countryId == country_obj.id
         ).first()
-    
+
     # Text normalization delegated to CityTextNormalizer service
     # See services/city_text_normalizer.py
     
-    def _geocode_and_cluster(self, original_city: str, country: str, normalized_text: str) -> Optional[str]:
+    def _geocode_and_cluster(self, country: str, normalized_text: str) -> Optional[Tuple[str, float, float]]:
         """Geocode city and check for nearby cities to cluster
-        
+
         Args:
-            original_city: Original city name (with diacritics preserved)
             country: Country name
             normalized_text: Text-normalized city name (for API requests)
-            
+
         Returns:
-            Clustered city name if found, None otherwise
+            (city or cluster name, latitude, longitude), None if it wasn't geocoded
         """
-        # Check in-memory cache first using ORIGINAL city name to preserve diacritics
-        # This ensures "Düsseldorf" and "Dusseldorf" are treated as different cache entries
-        cache_key = f"{original_city}|{country}"
-        if cache_key in self._geocode_cache:
-            cached = self._geocode_cache[cache_key]
-            # Mapping already stored when cache was created, just return result
-            return cached['normalized']
-        
         # Get coordinates and metadata for the city
         metadata = self._geocode_city(normalized_text, country)
         if not metadata:
@@ -271,25 +249,18 @@ class CityNormalizer:
             exact_match = self._find_exact_location_match(lat, lon, country)
             if exact_match:
                 logger.debug(f"Found existing city at same location: '{exact_match}'")
-                self._store_mapping(original_city, country, exact_match, lat, lon, 'geocoded')
-                self._geocode_cache[cache_key] = {'normalized': exact_match, 'lat': lat, 'lon': lon}
-                return exact_match
+                return exact_match, lat, lon
 
             # No exact match, use normalized text
             logger.debug(f"No existing city at this location, using: '{normalized_text}'")
-            self._store_mapping(original_city, country, normalized_text, lat, lon, 'geocoded')
-            self._geocode_cache[cache_key] = {'normalized': normalized_text, 'lat': lat, 'lon': lon}
-            return normalized_text
+            return normalized_text, lat, lon
         
         # SMART CLUSTERING FALLBACK CHAIN (Option C):
         # 1. Check if there's a nearby city in database (prioritize existing knowledge)
         cluster_center = self._find_cluster_center(lat, lon, country, metadata)
         if cluster_center:
             logger.debug(f"Found cluster center in database: '{cluster_center}'")
-            self._store_mapping(original_city, country, cluster_center, lat, lon, 'geocoded')
-            # Cache the result
-            self._geocode_cache[cache_key] = {'normalized': cluster_center, 'lat': lat, 'lon': lon}
-            return cluster_center
+            return cluster_center, lat, lon
 
         # 2. Use Overpass API to find largest nearby city
         largest_nearby = self._find_largest_nearby_city_overpass(lat, lon, country)
@@ -301,21 +272,12 @@ class CityNormalizer:
             # This prevents falling through to municipality fallback
             if largest_nearby['distance'] <= 1.0:
                 logger.debug(f"Overpass confirmed same city: '{nearby_normalized}'")
-                self._store_mapping(original_city, country, nearby_normalized,
-                                  largest_nearby['lat'], largest_nearby['lon'], 'geocoded')
-                self._geocode_cache[cache_key] = {'normalized': nearby_normalized,
-                                                 'lat': largest_nearby['lat'], 'lon': largest_nearby['lon']}
-                return nearby_normalized
+                return nearby_normalized, largest_nearby['lat'], largest_nearby['lon']
 
             # Only cluster to a different city if distance > 1 km
             if nearby_normalized != normalized_text:
                 logger.debug(f"Using Overpass result: '{normalized_text}' → '{nearby_normalized}'")
-                self._store_mapping(original_city, country, nearby_normalized,
-                                  largest_nearby['lat'], largest_nearby['lon'], 'geocoded')
-                # Cache the result
-                self._geocode_cache[cache_key] = {'normalized': nearby_normalized,
-                                                 'lat': largest_nearby['lat'], 'lon': largest_nearby['lon']}
-                return nearby_normalized
+                return nearby_normalized, largest_nearby['lat'], largest_nearby['lon']
 
         # 3. Use municipality field as fallback if available and different from current city
         if municipality:
@@ -323,17 +285,11 @@ class CityNormalizer:
             municipality_normalized = self._text_normalizer.normalize(municipality)
             if municipality_normalized != normalized_text:
                 logger.debug(f"Using municipality (no nearby cities found): '{normalized_text}' → '{municipality_normalized}'")
-                self._store_mapping(original_city, country, municipality_normalized, lat, lon, 'geocoded')
-                # Cache the result
-                self._geocode_cache[cache_key] = {'normalized': municipality_normalized, 'lat': lat, 'lon': lon}
-                return municipality_normalized
+                return municipality_normalized, lat, lon
 
         # 4. No clustering needed - this is a standalone city
         logger.debug(f"No nearby city found within {self.CLUSTER_RADIUS_KM} km, '{normalized_text}' is standalone")
-        self._store_mapping(original_city, country, normalized_text, lat, lon, 'geocoded')
-        # Cache the result
-        self._geocode_cache[cache_key] = {'normalized': normalized_text, 'lat': lat, 'lon': lon}
-        return normalized_text
+        return normalized_text, lat, lon
     
     def _geocode_city(self, city: str, country: str) -> Optional[Dict]:
         """Coordinates and metadata for a city, or None (see geocode_result()).
@@ -469,7 +425,7 @@ class CityNormalizer:
             Name of existing city if found, None otherwise
         """
         # Get country object first
-        country_obj = get_or_create_country(self.db, country, verbose=False)
+        country_obj = find_country(self.db, country)
         if not country_obj:
             return None
         
@@ -512,7 +468,7 @@ class CityNormalizer:
         """
         # Find all cities in the same country that have coordinates
         # Get country object first
-        country_obj = get_or_create_country(self.db, country, verbose=False)
+        country_obj = find_country(self.db, country)
         if not country_obj:
             return None
         
@@ -723,122 +679,41 @@ class CityNormalizer:
     # See utils/geo_distance.py
     
     def _get_or_create_city_normalized(self, normalized_city: str, country_id: int) -> CityNormalized:
-        """Get or create CityNormalized with retry logic for race conditions.
-
-        Args:
-            normalized_city: Normalized city name
-            country_id: Country ID
-
-        Returns:
-            CityNormalized object
-
-        Raises:
-            RuntimeError: If unable to create or retrieve after max retries
-        """
-        max_retries = 3
-        now = int(datetime.now(timezone.utc).timestamp())
-
-        for attempt in range(max_retries):
-            # Try to get existing
-            city_normalized = self.db.query(CityNormalized).filter(
-                CityNormalized.normalizedCity == normalized_city,
-                CityNormalized.countryId == country_id
-            ).first()
-
-            if city_normalized:
-                return city_normalized
-
-            # Try to create new
-            city_normalized = CityNormalized(
-                normalizedCity=normalized_city,
-                countryId=country_id,
-                createdAt=now,
-                updatedAt=now
-            )
-
-            try:
-                self.db.add(city_normalized)
-                self.db.flush()
-                return city_normalized
-            except IntegrityError:
-                self.db.rollback()
-                logger.debug(f"Concurrent creation of normalized city '{normalized_city}', attempt {attempt + 1}/{max_retries}")
-
-                if attempt < max_retries - 1:
-                    # Small delay before retry to reduce contention
-                    time.sleep(0.01 * (attempt + 1))  # 10ms, 20ms, 30ms
-                else:
-                    # Final attempt - just query
-                    city_normalized = self.db.query(CityNormalized).filter(
-                        CityNormalized.normalizedCity == normalized_city,
-                        CityNormalized.countryId == country_id
-                    ).first()
-
-                    if not city_normalized:
-                        raise RuntimeError(
-                            f"Failed to create or retrieve normalized city '{normalized_city}' "
-                            f"after {max_retries} attempts"
-                        )
-
-                    return city_normalized
-
-        # Should not reach here, but just in case
-        raise RuntimeError(f"Failed to get or create normalized city '{normalized_city}'")
+        """The CityNormalized row of a name, added if it is new. A concurrent insert of
+        the same one is the caller's to retry (database/transaction.py)."""
+        city_normalized = self.db.query(CityNormalized).filter(
+            CityNormalized.normalizedCity == normalized_city,
+            CityNormalized.countryId == country_id
+        ).first()
+        if city_normalized is None:
+            city_normalized = CityNormalized(normalizedCity=normalized_city, countryId=country_id)
+            self.db.add(city_normalized)
+            self.db.flush()
+        return city_normalized
 
     def _store_mapping(self, original_city: str, country: str, normalized_city: str,
-                      latitude: Optional[float], longitude: Optional[float], source: str):
-        """Store city mapping in database
+                       latitude: Optional[float], longitude: Optional[float], source: str) -> CityMapping:
+        """Add the mapping of a city that has none, with its country and normalized city.
 
-        Args:
-            original_city: Original city name
-            country: Country name
-            normalized_city: Normalized city name
-            latitude: Latitude (optional)
-            longitude: Longitude (optional)
-            source: Source of normalization ('manual', 'geocoded', 'text_normalized')
+        source: 'manual', 'geocoded' or 'text_normalized'
         """
-        # Check if mapping already exists
-        existing = self._check_manual_mapping(original_city, country)
-        if existing:
-            return  # Don't overwrite existing mappings
-
-        # Get or create country
-        country_obj = get_or_create_country(self.db, country, verbose=self.verbose)
-        country_id = country_obj.id if country_obj else None
-
-        now = int(datetime.now(timezone.utc).timestamp())
-
-        # Step 1: Get or create CityNormalized record with retry logic
-        city_normalized = self._get_or_create_city_normalized(normalized_city, country_id)
-        
-        # Step 2: Create CityMapping linked to CityNormalized
+        country_id = get_or_create_country(self.db, country, verbose=self.verbose).id
         mapping = CityMapping(
             originalCity=original_city,
             countryId=country_id,
-            cityNormalizedId=city_normalized.id,
+            cityNormalizedId=self._get_or_create_city_normalized(normalized_city, country_id).id,
             latitude=latitude,
             longitude=longitude,
-            source=source,
-            createdAt=now,
-            updatedAt=now
+            source=source
         )
-        
-        try:
-            self.db.add(mapping)
-            self.db.commit()
-        except IntegrityError as e:
-            # Duplicate entry - another process/thread already inserted this mapping
-            # This is expected in concurrent scenarios, just rollback silently
-            self.db.rollback()
-            logger.debug(f"Mapping for {original_city}, {country} already exists (concurrent insert)")
-        except Exception as e:
-            self.db.rollback()
-            logger.error(f"Error storing mapping for {original_city}: {e}")
-    
+        self.db.add(mapping)
+        self.db.flush()
+        return mapping
+
     def add_manual_mapping(self, original_city: str, country: str, normalized_city: str,
                           latitude: Optional[float] = None, longitude: Optional[float] = None):
-        """Add a manual city mapping
-        
+        """Add a manual city mapping; a city that has a mapping keeps it
+
         Args:
             original_city: Original city name
             country: Country name
@@ -846,53 +721,5 @@ class CityNormalizer:
             latitude: Latitude (optional)
             longitude: Longitude (optional)
         """
-        self._store_mapping(original_city, country, normalized_city, latitude, longitude, 'manual')
-
-
-def get_or_create_city_mapping(session: Session, original_city: str, country: str,
-                               proxy_manager: Optional['ProxyManager'] = None, verbose: bool = False,
-                               geocode: bool = True) -> Optional[CityMapping]:
-    """Get or create a city mapping for the given city and country.
-
-    This is the main entry point for getting city mappings. It will:
-    1. Check if mapping exists in database
-    2. If not, normalize the city name and create a new mapping
-    3. Link to CityNormalized table
-
-    Args:
-        session: SQLAlchemy session
-        original_city: Original city name (with diacritics preserved)
-        country: Country name
-        proxy_manager: Optional ProxyManager for proxy rotation
-        verbose: Enable verbose logging
-        geocode: When False, skip external geocoding and store a text-normalized
-            mapping only (coords filled later by the backfill). See CityNormalizer.
-
-    Returns:
-        CityMapping object or None if country not found
-    """
-    # Get country object
-    country_obj = get_or_create_country(session, country, verbose=verbose)
-    if not country_obj:
-        return None
-
-    # Check if mapping already exists
-    existing = session.query(CityMapping).filter(
-        CityMapping.originalCity == original_city,
-        CityMapping.countryId == country_obj.id
-    ).first()
-
-    if existing:
-        return existing
-
-    # Create new mapping using normalizer
-    normalizer = CityNormalizer(session, proxy_manager=proxy_manager, verbose=verbose, geocode=geocode)
-    normalized_city = normalizer.normalize(original_city, country)
-
-    # Query again in case normalizer created it
-    mapping = session.query(CityMapping).filter(
-        CityMapping.originalCity == original_city,
-        CityMapping.countryId == country_obj.id
-    ).first()
-
-    return mapping
+        if self._find_mapping(original_city, country) is None:
+            self._store_mapping(original_city, country, normalized_city, latitude, longitude, 'manual')

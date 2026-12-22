@@ -356,7 +356,7 @@ class CountryConcertParser:
             # Or use normalizer to show what it would be normalized to (for dry-run/preview)
             elif normalizer and concert.get('city') and concert.get('country'):
                 try:
-                    normalized = normalizer.normalize(concert['city'], concert['country'])
+                    normalized = normalizer.preview(concert['city'], concert['country'])
                 except ValueError:  # e.g. UnknownCountryError: the writer reports it per record
                     normalized = concert['city']
                 if normalized != concert['city']:

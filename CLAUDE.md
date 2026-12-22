@@ -670,18 +670,31 @@ Constants:
 └── VALIDATION_WORKERS = 50
 ```
 
-### 12. Database Retry Logic for Concurrent Operations
+### 12. Writing to the Database from Python (database/transaction.py)
 ```
-CityNormalizer handles race conditions during concurrent city creation:
+The ingest, a Last.fm sync and a manual follow write at the same time, and each looks for
+a row before it inserts it. MariaDB refuses the slower one (1062, 1020, 1213), and nothing
+repairs that inside the same transaction: its snapshot is too old to see the other's row.
 
-Retry mechanism (transparent to callers):
-├── Attempts up to 3 times to create CityNormalized record
-├── Incremental backoff: 10ms, 20ms, 30ms between attempts
-├── Catches IntegrityError from duplicate unique constraint
-├── Falls back to querying existing record on final attempt
-└── Prevents PendingRollbackError from corrupting session
+run_in_transaction(session, work)       # writer.in_transaction(work): the counters too
+├── one piece of work, one transaction: a record with its city, artists and links;
+│   50 artists of a sync; a country with its place on a user's list
+├── a conflict → rollback and the whole work again, up to 4 times
+└── work() may run more than once: it changes nothing outside the database
 
-This is handled automatically - just call normalize() normally.
+Helpers (normalizers, get_or_create_*) add and flush. They never commit, roll back or
+catch an IntegrityError: that is the caller's. Nothing waits for a network inside a
+transaction: writer.write_concerts() calls normalizer.look_up() before it.
+```
+
+### 13. What a Crawled Record May Overwrite (database/writer.py)
+```
+├── a field the source left out (null or blank) keeps the stored value; `ticket_links: []`
+│   is an answer (no offers) and clears it
+├── unless what it belongs to changed: no old venue in a new city, no old postal code at a
+│   new venue, no old last day after a new date, no old link of a new organizer
+└── no date_start, or one that isn't YYYY-MM-DD: the record is rejected as `invalid`
+    (quarantine, #60). It used to become "today".
 ```
 
 ## Development Workflow
@@ -761,6 +774,7 @@ python data_sanity_report.py --examples 20  # findings to list per check
 python add_country.py tr                    # Add by ISO code
 python add_country.py "Turkey"              # Add by name
 python add_country.py "Germany" true        # Set active status
+python add_country.py is false --user-id 1  # Put it on a user's list; the flag only counts if it is new
 
 ```
 
