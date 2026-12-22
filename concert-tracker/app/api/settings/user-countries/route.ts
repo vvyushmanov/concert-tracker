@@ -60,24 +60,10 @@ export async function POST(request: Request) {
       return Response.json({ error: 'Country name or code is required' }, { status: 400 });
     }
     
-    // Use Python script to add country
-    const result = await addCountryViaPython(input.trim(), false); // Start as inactive globally
-    
-    if (result.success && result.country) {
-      // Automatically activate for this user
-      const now = Math.floor(Date.now() / 1000);
-      await prisma.userActiveCountry.upsert({
-        where: {
-          userId_countryId: { userId, countryId: result.country.id }
-        },
-        create: {
-          userId,
-          countryId: result.country.id,
-          createdAt: now
-        },
-        update: {} // Already exists, no change needed
-      });
+    // Adds the country if it is new and puts it on this user's list, in one transaction
+    const result = await addCountryViaPython(input.trim(), userId);
 
+    if (result.success && result.country) {
       return Response.json({
         success: true,
         country: { ...result.country, userActive: true },
@@ -203,7 +189,7 @@ export async function DELETE(request: Request) {
 /**
  * Helper function to add country using Python add_country.py
  */
-async function addCountryViaPython(input: string, active: boolean): Promise<{
+async function addCountryViaPython(input: string, userId: number): Promise<{
   success: boolean;
   country?: any;
   message?: string;
@@ -213,10 +199,11 @@ async function addCountryViaPython(input: string, active: boolean): Promise<{
     const process = spawn('python', [
       '/app/scripts/add_country.py',
       input,
-      active ? 'true' : 'false',
-      // A user adding a country to their own list must not change its global
-      // active flag: `active` applies only if this call creates the country.
-      '--create-only'
+      // Globally off if this creates it. An existing country keeps its flag: a user
+      // adding it to their own list changes nothing for the others.
+      'false',
+      '--create-only',
+      '--user-id', String(userId)
     ]);
     
     let output = '';

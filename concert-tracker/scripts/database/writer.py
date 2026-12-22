@@ -7,15 +7,16 @@ import json
 import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
-from typing import List, Dict, Set, Optional, Any, TYPE_CHECKING
+from typing import Callable, List, Dict, Set, Optional, Any, TypeVar, TYPE_CHECKING
 from sqlalchemy import or_
-from sqlalchemy.exc import IntegrityError
 from utils import get_logger
 
 if TYPE_CHECKING:
     from services.proxy import ProxyManager
 
 logger = get_logger(__name__)
+
+T = TypeVar('T')
 
 MAX_EVENT_URL_LENGTH = 500  # Concert.eventUrl is VARCHAR(500)
 MAX_REASON_LENGTH = 200     # reason, URL and name of a rejection are stored with the batch
@@ -24,9 +25,10 @@ MIN_PAGE_FOR_LINEUP_CHECK = 10  # a full page has 25 listings; see lineups_missi
 
 from database.models import (Artist, Concert, ArtistConcert, ConcertSource, CityMapping,
                              UserArtist, UserConcert, get_session)
-from database.normalizers.city import CityNormalizer, get_or_create_city_mapping
+from database.normalizers.city import CityNormalizer
 from database.artist_mbid import clean_mbid, set_artist_mbid, SOURCE_LASTFM
 from database.normalizers.country import UnknownCountryError
+from database.transaction import run_in_transaction
 
 
 _SOURCE_HOST = 'concerts-metal.com'
@@ -59,6 +61,11 @@ def source_id_from_url(url: Optional[str]) -> Optional[str]:
 SHOW_FIELDS = ('dateStart', 'dateEnd', 'venue', 'cityMappingId', 'performers')
 # Too long to be useful in a log line: say only that they changed.
 _LONG_FIELDS = ('imageUrl', 'organizerUrl', 'ticketLinks')
+
+
+def given(value: Optional[str]) -> Optional[str]:
+    """A text field of a record, or None when the source didn't say."""
+    return value if value and value.strip() else None
 
 
 def describe_change(field: str, old: Any, new: Any) -> str:
@@ -107,10 +114,6 @@ class ConcertDatabaseWriter:
         self.session = get_session(db_path)
         self.normalizer = CityNormalizer(self.session, proxy_manager=proxy_manager, verbose=debug, geocode=geocode)
         
-        # Automatically add common manual mappings if enabled
-        if auto_add_mappings:
-            self._add_common_manual_mappings()
-        
         self.stats = {
             'artists_created': 0,
             'artists_updated': 0,
@@ -140,7 +143,11 @@ class ConcertDatabaseWriter:
         self.rejected: List[Dict[str, Any]] = []
         # Unix time the records were scraped at; None = now (see upsert_concert).
         self.observed_at: Optional[int] = None
-    
+
+        # Automatically add common manual mappings if enabled
+        if auto_add_mappings:
+            self._add_common_manual_mappings()
+
     def _add_common_manual_mappings(self) -> None:
         """Add common manual city mappings for known metropolitan areas"""
         mappings = [
@@ -167,12 +174,27 @@ class ConcertDatabaseWriter:
             ('Wiesbaden', 'Germany', 'Frankfurt'),
         ]
         
-        for original, country, normalized in mappings:
+        for mapping in mappings:
+            original, _, normalized = mapping
             try:
-                self.normalizer.add_manual_mapping(original, country, normalized)
+                self.in_transaction(lambda: self.normalizer.add_manual_mapping(*mapping))
             except Exception as e:
                 logger.debug(f"Skipping manual mapping '{original}' -> '{normalized}': {e}")
     
+    def in_transaction(self, work: Callable[[], T]) -> T:
+        """run_in_transaction() with counters: only the attempt that was committed counts."""
+        before = dict(self.stats)
+
+        def attempt() -> T:
+            self.stats.update(before)
+            return work()
+
+        try:
+            return run_in_transaction(self.session, attempt)
+        except Exception:
+            self.stats.update(before)
+            raise
+
     def close(self) -> None:
         """Close database session"""
         self.session.close()
@@ -211,9 +233,12 @@ class ConcertDatabaseWriter:
 
         return artist
     
-    def get_or_create_user_artist(self, artist: Artist, playcount: int = 0, playcount12month: int = 0, recent: bool = False) -> UserArtist:
+    def get_or_create_user_artist(self, artist: Artist, playcount: Optional[int] = None,
+                                  playcount12month: Optional[int] = None, recent: Optional[bool] = None) -> UserArtist:
         """Get existing UserArtist or create new one (user-specific artist metrics)
-        
+
+        A metric that is None isn't known: the stored one stays, a new row gets 0.
+
         Args:
             artist: Artist object
             playcount: Last.fm overall playcount for this user
@@ -234,15 +259,10 @@ class ConcertDatabaseWriter:
         if user_artist:
             # Update metrics if changed
             updated = False
-            if playcount != 0 and user_artist.playcount != playcount:
-                user_artist.playcount = playcount
-                updated = True
-            if user_artist.playcount12month is not None and user_artist.playcount12month != playcount12month:
-                user_artist.playcount12month = playcount12month
-                updated = True
-            if user_artist.recent != recent:
-                user_artist.recent = recent
-                updated = True
+            for field, value in (('playcount', playcount), ('playcount12month', playcount12month), ('recent', recent)):
+                if value is not None and getattr(user_artist, field) != value:
+                    setattr(user_artist, field, value)
+                    updated = True
             if updated:
                 user_artist.updatedAt = int(datetime.now(timezone.utc).timestamp())
                 self.stats['user_artists_updated'] += 1
@@ -251,9 +271,9 @@ class ConcertDatabaseWriter:
             user_artist = UserArtist(
                 userId=self.user_id,
                 artistId=artist.id,
-                playcount=playcount,
-                playcount12month=playcount12month,
-                recent=recent
+                playcount=playcount or 0,
+                playcount12month=playcount12month or 0,
+                recent=bool(recent)
             )
             self.session.add(user_artist)
             self.stats['user_artists_created'] += 1
@@ -347,9 +367,10 @@ class ConcertDatabaseWriter:
 
             # Create/update UserArtist with user-specific stats for ALL matched artists
             if self.user_id:
-                playcount = artist_playcounts.get(artist_name, 0)
-                playcount12month = artist_playcounts_12month.get(artist_name, 0)
-                is_recent = artist_name in recent_artists
+                playcount = artist_playcounts.get(artist_name)
+                playcount12month = artist_playcounts_12month.get(artist_name)
+                # Only Last.fm says who is recent: nobody at all means it wasn't asked
+                is_recent = artist_name in recent_artists if recent_artists else None
 
                 self.get_or_create_user_artist(
                     artist=artist,
@@ -423,30 +444,30 @@ class ConcertDatabaseWriter:
         process at UTC+4 then stores the day before (20:00 UTC).
         The web app reads it the same way (concert-tracker/lib/concertDates.ts).
 
-        Args:
-            date_str: Date string in format YYYY-MM-DD, or None
-
-        Returns:
-            Midnight UTC of that day. For a missing or invalid date: midnight
-            UTC of today, with a warning.
+        Raises ValueError for anything else: a made-up day would overwrite a real one (#68).
         """
+        if not date_str:
+            raise ValueError("no date")
         try:
-            if date_str is None:
-                raise ValueError("no date")
-            dt = datetime.strptime(date_str, '%Y-%m-%d').replace(tzinfo=timezone.utc)
-            return int(dt.timestamp())
-        except (ValueError, TypeError):
-            logger.warning(f"Invalid concert date {date_str!r}; using today")
-            today = datetime.now(timezone.utc).date()
-            return int(datetime(today.year, today.month, today.day, tzinfo=timezone.utc).timestamp())
+            day = int(datetime.strptime(date_str, '%Y-%m-%d').replace(tzinfo=timezone.utc).timestamp())
+        except ValueError:
+            raise ValueError(f"{date_str[:40]!r} is not a day (YYYY-MM-DD)") from None
+        if not 0 <= day < 2 ** 31:  # the column is a signed INT
+            raise ValueError(f"{date_str!r} can't be stored")
+        return day
 
     @classmethod
     def parse_date_range(cls, concert_data: Dict[str, Any]) -> tuple:
-        """(dateStart, dateEnd) as concert days; a missing or earlier end is the start day."""
+        """(dateStart, dateEnd) as concert days. The end is None when the record has none, or
+        none that can be read: the start alone says enough to keep the record."""
         start = cls.parse_date(concert_data.get('date_start'))
-        end_str = concert_data.get('date_end')
-        end = cls.parse_date(end_str) if end_str else start
-        return start, max(start, end)
+        end = None
+        if given(concert_data.get('date_end')):
+            try:
+                end = max(start, cls.parse_date(concert_data['date_end']))
+            except ValueError as e:
+                logger.warning(f"Ignored the last day of {concert_data.get('event_url')}: {e}")
+        return start, end
 
     def upsert_concert(
         self,
@@ -480,17 +501,12 @@ class ConcertDatabaseWriter:
         self._outcome = None
         self._unlinked = []
 
-        # Prepare data
         date_start, date_end = self.parse_date_range(concert_data)
-        performers_json = json.dumps(concert_data.get('performers', []))
-        ticket_links_json = json.dumps(concert_data.get('ticket_links', []))
 
         # Get or create city mapping (this handles normalization internally)
         original_city = concert_data.get('city', '')
         country_name = concert_data.get('country', '')
-        city_mapping = get_or_create_city_mapping(self.session, original_city, country_name,
-                                                   proxy_manager=self.proxy_manager, verbose=self.debug,
-                                                   geocode=self.geocode)
+        city_mapping = self.normalizer.get_or_create_mapping(original_city, country_name)
 
         if city_mapping:
             city_mapping_id = city_mapping.id
@@ -500,19 +516,21 @@ class ConcertDatabaseWriter:
             # We cannot insert a concert without a valid cityMappingId (NOT NULL constraint)
             raise ValueError(f"Failed to create city mapping for '{original_city}' in '{country_name}'")
 
+        # None: the record doesn't say. An empty ticket list does: the page has no offers.
+        ticket_links = concert_data.get('ticket_links')
         new_values = {
-            'eventName': concert_data.get('event_name') or '',  # the agent sends null for a missing one
+            'eventName': given(concert_data.get('event_name')),
             'dateStart': date_start,
             'dateEnd': date_end,
-            'venue': concert_data.get('venue') or '',
+            'venue': given(concert_data.get('venue')),
             'cityMappingId': city_mapping_id,
             'countryId': country_id,
-            'postalCode': concert_data.get('postal_code'),
-            'performers': performers_json,
-            'imageUrl': concert_data.get('image_url'),
-            'organizer': concert_data.get('organizer'),
-            'organizerUrl': concert_data.get('organizer_url'),
-            'ticketLinks': ticket_links_json,
+            'postalCode': given(concert_data.get('postal_code')),
+            'performers': json.dumps(concert_data['performers']) if concert_data.get('performers') else None,
+            'imageUrl': given(concert_data.get('image_url')),
+            'organizer': given(concert_data.get('organizer')),
+            'organizerUrl': given(concert_data.get('organizer_url')),
+            'ticketLinks': json.dumps(ticket_links) if ticket_links is not None else None,
         }
 
         # a. by the listing number
@@ -528,10 +546,11 @@ class ConcertDatabaseWriter:
             source.lastSeenAt = now
             source.eventUrl = event_url
             if self._is_primary_listing(concert, sid, now):
-                self._apply_changes(concert, new_values, event_url, concert_data)
+                self._apply_changes(concert, self._keep_known(concert, new_values, city_mapping), event_url)
             else:
                 self.last_owns_content = False
-                differs = self._disagreements(concert, new_values, city_mapping)
+                differs = self._disagreements(concert, self._keep_known(concert, new_values, city_mapping),
+                                              city_mapping)
                 if differs:
                     logger.info(f"Second listing {sid} of concert {concert.id} '{concert.eventName}' "
                                 f"disagrees, kept as it was: {'; '.join(differs)}")
@@ -540,17 +559,23 @@ class ConcertDatabaseWriter:
         # b. by exact URL (rows from before ConcertSource)
         concert = self.session.query(Concert).filter_by(eventUrl=event_url).first()
         if concert is not None:
-            self._apply_changes(concert, new_values, event_url, concert_data)
+            self._apply_changes(concert, self._keep_known(concert, new_values, city_mapping), event_url)
             if sid:
                 self.session.add(ConcertSource(sourceId=sid, concertId=concert.id,
                                                eventUrl=event_url, lastSeenAt=now))
                 self.session.flush()
             return concert
 
+        # Nothing stored to keep: what the record doesn't say is empty
+        for field, empty in (('eventName', ''), ('dateEnd', date_start), ('venue', ''),
+                             ('performers', '[]'), ('ticketLinks', '[]')):
+            if new_values[field] is None:
+                new_values[field] = empty
+
         # c. a repost of a show we already have under another number
         if sid and self._is_solid(concert_data):
-            repost = self._find_repost(date_start, date_end, city_mapping.cityNormalizedId,
-                                       new_values['venue'], performers_json)
+            repost = self._find_repost(date_start, new_values['dateEnd'], city_mapping.cityNormalizedId,
+                                       new_values['venue'], new_values['performers'])
             if repost is not None:
                 self.session.add(ConcertSource(sourceId=sid, concertId=repost.id,
                                                eventUrl=event_url, lastSeenAt=now))
@@ -586,6 +611,33 @@ class ConcertDatabaseWriter:
         primary = self.session.get(ConcertSource, primary_sid) if primary_sid else None
         return primary is None or primary.lastSeenAt < now - PRIMARY_STALE_SECONDS
 
+    def _in_city(self, concert: Concert, city_mapping: CityMapping) -> bool:
+        """Is the concert stored in this city, however either is spelled?"""
+        stored = self.session.get(CityMapping, concert.cityMappingId)
+        return stored is not None and stored.cityNormalizedId == city_mapping.cityNormalizedId
+
+    def _keep_known(self, concert: Concert, new_values: Dict[str, Any], city_mapping: CityMapping) -> Dict[str, Any]:
+        """The record's values, with the stored one wherever the record doesn't say (None) (#68).
+
+        Unless what it belongs to has changed: the old hall isn't in the new city, nor the
+        old postal code at the new hall, and the old last day doesn't end the new date.
+        """
+        out = {field: getattr(concert, field) if value is None else value for field, value in new_values.items()}
+        moved = not self._in_city(concert, city_mapping)
+        if new_values['venue'] is None and moved:
+            out['venue'] = ''
+        if new_values['postalCode'] is None and (moved or not self._same_venue(concert.venue, out['venue'])):
+            out['postalCode'] = None
+        if new_values['organizerUrl'] is None and out['organizer'] != concert.organizer:
+            out['organizerUrl'] = None
+        if new_values['dateEnd'] is None and out['dateStart'] != concert.dateStart:
+            out['dateEnd'] = out['dateStart']
+        return out
+
+    @staticmethod
+    def _same_venue(a: Optional[str], b: Optional[str]) -> bool:
+        return (a or '').lower().strip() == (b or '').lower().strip()
+
     @staticmethod
     def _changes(concert: Concert, new_values: Dict[str, Any]) -> List[tuple]:
         """(field, stored value, new value) for every field that differs."""
@@ -602,12 +654,12 @@ class ConcertDatabaseWriter:
         for field, old, new in self._changes(concert, new_values):
             if field not in SHOW_FIELDS:
                 continue
-            if field == 'venue' and (old or '').lower().strip() == (new or '').lower().strip():
+            if field == 'venue' and self._same_venue(old, new):
                 continue
             if field == 'cityMappingId':
-                stored = self.session.get(CityMapping, old)
-                if stored and stored.cityNormalizedId == city_mapping.cityNormalizedId:
+                if self._in_city(concert, city_mapping):
                     continue
+                stored = self.session.get(CityMapping, old)
                 out.append(f"city {stored.originalCity if stored else old!r} → {city_mapping.originalCity}")
                 continue
             out.append(describe_change(field, old, new))
@@ -627,8 +679,7 @@ class ConcertDatabaseWriter:
         self._outcome = None
         self._unlinked = []
 
-    def _apply_changes(self, concert: Concert, new_values: Dict[str, Any], event_url: str,
-                       concert_data: Dict[str, Any]) -> None:
+    def _apply_changes(self, concert: Concert, new_values: Dict[str, Any], event_url: str) -> None:
         """Write changed fields (and a changed eventUrl) onto an existing concert."""
         changed_fields = []
         counters = ['concerts_updated']
@@ -656,12 +707,8 @@ class ConcertDatabaseWriter:
 
     @staticmethod
     def _is_solid(concert_data: Dict[str, Any]) -> bool:
-        """Enough real data to call two listings the same show: a parsed date,
-        a venue that is not TBD, and at least one performer."""
-        try:
-            datetime.strptime(concert_data.get('date_start') or '', '%Y-%m-%d')
-        except ValueError:
-            return False
+        """Enough real data to call two listings the same show: a venue that is not
+        TBD, and at least one performer."""
         venue = (concert_data.get('venue') or '').strip().lower()
         if not venue or venue == 'tbd':
             return False
@@ -682,17 +729,16 @@ class ConcertDatabaseWriter:
             .order_by(Concert.id)
             .all()
         )
-        want = venue.lower().strip()
         for c in candidates:
             # Only numbered source listings: a row from another host must never get a
             # source attached and then be overwritten.
             if source_id_from_url(c.eventUrl) is None:
                 continue
-            # parse_date() stores the ingest day for a bad date, so a row whose start is
-            # the UTC midnight of its own createdAt day may hold a fallback date, not a real one.
+            # Before #68 a record with a bad date got the ingest day: a row whose start is the
+            # UTC midnight of its own createdAt day may hold that, not a real date.
             if c.dateStart == (c.createdAt // 86400) * 86400:
                 continue
-            if (c.venue or '').lower().strip() == want and c.performers == performers_json:
+            if self._same_venue(c.venue, venue) and c.performers == performers_json:
                 return c
         return None
 
@@ -700,8 +746,7 @@ class ConcertDatabaseWriter:
     def record_problem(concert_data: Any) -> Optional[str]:
         """Why a scraped record can't be written as it is, or None if it can.
 
-        Shape only: a missing field the writer can live with (no venue, no date)
-        is not a problem here.
+        A missing field the writer can live with (no venue, no last day) is not a problem.
         """
         if not isinstance(concert_data, dict):
             return f"record is {type(concert_data).__name__}, not an object"
@@ -727,6 +772,10 @@ class ConcertDatabaseWriter:
         for key in ('city', 'country'):  # a concert needs a city mapping (NOT NULL)
             if not (concert_data.get(key) or '').strip():
                 return f"no {key}"
+        try:
+            ConcertDatabaseWriter.parse_date(concert_data.get('date_start'))
+        except ValueError as e:
+            return f"date_start: {e}"
         return None
 
     @staticmethod
@@ -767,11 +816,75 @@ class ConcertDatabaseWriter:
         sids = {source_id_from_url(c.get('event_url')) for c in concerts
                 if isinstance(c, dict) and isinstance(c.get('event_url'), str)} - {None}
         if sids:
-            self.session.query(ConcertSource).filter(
+            self.in_transaction(lambda: self.session.query(ConcertSource).filter(
                 ConcertSource.sourceId.in_(sids),
                 or_(ConcertSource.listedAt.is_(None), ConcertSource.listedAt < now),
-            ).update({'listedAt': now}, synchronize_session=False)
-            self.session.commit()
+            ).update({'listedAt': now}, synchronize_session=False))
+
+    def _write_record(
+        self,
+        concert_data: Dict[str, Any],
+        artist_playcounts: Dict[str, int],
+        artist_playcounts_12month: Dict[str, int],
+        recent_artists: Set[str],
+        artist_mbids: Dict[str, str]
+    ) -> Concert:
+        """One valid record with everything it brings: city, concert, artists and links.
+
+        The work of one transaction (run_in_transaction): it may run more than once.
+        """
+        # Get matched artists (primary artist for this concert)
+        # In filter mode: matched_artists is set by parser
+        # In no-filter mode: matched_artists may be missing, use all performers
+        matched_artists = concert_data.get('matched_artists', [])
+        all_performers = concert_data.get('performers', [])
+
+        # If no matched_artists (no-filter mode), use all performers: the full lineup
+        if not matched_artists:
+            matched_artists = all_performers
+
+        # (A record without performers was skipped or rejected above.)
+
+        # Upsert concert
+        # Note: Artist creation is handled in link_artists_to_concert() below
+        concert = self.upsert_concert(concert_data)
+        
+        if concert:
+            # Create ArtistConcert links for all matched artists
+            # Also creates/updates UserArtist records for all matched artists.
+            # Only the listing that owns the content does this: a repost or a
+            # non-primary listing must not add its own lineup to the concert.
+            if self.last_owns_content:
+                self.link_artists_to_concert(
+                    concert, 
+                    matched_artists, 
+                    artist_mbids,
+                    artist_playcounts,
+                    artist_playcounts_12month,
+                    recent_artists,
+                    full_lineup=not concert_data.get('matched_artists')
+                )
+            else:
+                # Same show under another listing: link only matched artists that
+                # are in the surviving lineup, never as primary. Names compared the
+                # way the parser matches them (lower, stripped): a matched name
+                # carries Last.fm's spelling, the lineup the source's.
+                try:
+                    lineup = {str(p).lower().strip()
+                              for p in json.loads(concert.performers or '[]')}
+                except ValueError:
+                    lineup = set()
+                in_lineup = [a for a in matched_artists if a.lower().strip() in lineup]
+                self.link_artists_to_concert(
+                    concert, in_lineup, artist_mbids, artist_playcounts,
+                    artist_playcounts_12month, recent_artists, allow_primary=False
+                )
+            
+            # If user_id is set, create UserConcert link
+            if self.user_id:
+                self.create_user_concert_link(concert)
+
+        return concert
 
     def write_concerts(
         self,
@@ -831,58 +944,9 @@ class ConcertDatabaseWriter:
                 self._reject(index, concert_data, problem, 'invalid')
                 continue
             try:
-                # Get matched artists (primary artist for this concert)
-                # In filter mode: matched_artists is set by parser
-                # In no-filter mode: matched_artists may be missing, use all performers
-                matched_artists = concert_data.get('matched_artists', [])
-                all_performers = concert_data.get('performers', [])
-
-                # If no matched_artists (no-filter mode), use all performers: the full lineup
-                if not matched_artists:
-                    matched_artists = all_performers
-
-                # (A record without performers was skipped or rejected above.)
-
-                # Upsert concert
-                # Note: Artist creation is handled in link_artists_to_concert() below
-                concert = self.upsert_concert(concert_data)
-                
-                if concert:
-                    # Create ArtistConcert links for all matched artists
-                    # Also creates/updates UserArtist records for all matched artists.
-                    # Only the listing that owns the content does this: a repost or a
-                    # non-primary listing must not add its own lineup to the concert.
-                    if self.last_owns_content:
-                        self.link_artists_to_concert(
-                            concert, 
-                            matched_artists, 
-                            artist_mbids,
-                            artist_playcounts,
-                            artist_playcounts_12month,
-                            recent_artists,
-                            full_lineup=not concert_data.get('matched_artists')
-                        )
-                    else:
-                        # Same show under another listing: link only matched artists that
-                        # are in the surviving lineup, never as primary. Names compared the
-                        # way the parser matches them (lower, stripped): a matched name
-                        # carries Last.fm's spelling, the lineup the source's.
-                        try:
-                            lineup = {str(p).lower().strip()
-                                      for p in json.loads(concert.performers or '[]')}
-                        except ValueError:
-                            lineup = set()
-                        in_lineup = [a for a in matched_artists if a.lower().strip() in lineup]
-                        self.link_artists_to_concert(
-                            concert, in_lineup, artist_mbids, artist_playcounts,
-                            artist_playcounts_12month, recent_artists, allow_primary=False
-                        )
-                    
-                    # If user_id is set, create UserConcert link
-                    if self.user_id:
-                        self.create_user_concert_link(concert)
-
-                self.session.commit()
+                self.normalizer.look_up(concert_data['city'], concert_data['country'])
+                concert = self.in_transaction(lambda: self._write_record(
+                    concert_data, artist_playcounts, artist_playcounts_12month, recent_artists, artist_mbids))
                 self._report_outcome(concert)
 
             except Exception as e:
@@ -893,8 +957,6 @@ class ConcertDatabaseWriter:
                 # With the traceback, except for a country nobody knows: that is the data.
                 logger.error(f"Error writing concert {concert_data.get('event_name', 'Unknown')}: {reason}",
                              exc_info=not isinstance(cause, UnknownCountryError))
-                # Critical: Rollback the session to clear the dirty state
-                # This prevents PendingRollbackError on subsequent operations
                 self.session.rollback()
                 self.stats['errors'] += 1
                 # A country no ISO entry or alias knows won't resolve on a retry:
@@ -903,14 +965,8 @@ class ConcertDatabaseWriter:
                              'invalid' if isinstance(cause, UnknownCountryError) else 'failed')
                 continue
 
-        # Commit all changes
-        try:
-            self.session.commit()
-        except IntegrityError as e:
-            logger.error(f"Database integrity error: {e}")
-            self.session.rollback()
-            self.stats['errors'] += 1
-    
+        self.session.commit()  # nothing to write: it ends the read _report_outcome() began
+
     def print_stats(self) -> None:
         """Print statistics about database operations"""
         logger.info("=" * 80)

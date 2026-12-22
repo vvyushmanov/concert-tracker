@@ -447,7 +447,7 @@ check(not g.blocked() and http.sleeps == [20], f'a short Retry-After is waited o
 print('Nominatim inline (scan) path honours the breaker')
 with FakeHTTP() as http:
     http.on('nominatim.openstreetmap.org', reply(503))
-    # A new normalizer per city, as get_or_create_city_mapping() does.
+    # Several normalizers in one process, as several writers have.
     norms = [CityNormalizer(None) for _ in range(4)]
     got = [n._geocode_city(c, 'Georgia') for n, c in zip(norms, ('a', 'b', 'c', 'd'))]
 check(got == [None] * 4 and norms[-1]._last_was_rate_limited, 'all fail, flagged as transient')

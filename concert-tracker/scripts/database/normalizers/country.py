@@ -131,14 +131,14 @@ def resolve_country_info(country_name: str) -> Tuple[str, str]:
     return result
 
 
-def get_or_create_country(session: Session, country_name: str, verbose: bool = False) -> Country:
+def find_country(session: Session, country_name: str) -> Optional[Country]:
     """
-    Get the Country row for a name, creating it from the bundled ISO data.
+    The stored Country of a name, alias or ISO code; None if it isn't stored yet.
 
     Order: existing row by exact name -> ISO resolution -> existing row with the
-    resolved code (same country under another spelling) -> create.
+    resolved code (same country under another spelling).
 
-    Returns None for an empty name; raises UnknownCountryError for an unknown one.
+    Returns None for an empty name too; raises UnknownCountryError for an unknown one.
     """
     if not country_name:
         return None
@@ -147,13 +147,24 @@ def get_or_create_country(session: Session, country_name: str, verbose: bool = F
     if country:
         return country
 
-    resolved_name, country_code = resolve_country_info(country_name)
-
+    _, country_code = resolve_country_info(country_name)
     country = session.query(Country).filter_by(code=country_code).first()
     if country:
         logger.debug(f"'{country_name}' is {country.name} ({country.code})")
+    return country
+
+
+def get_or_create_country(session: Session, country_name: str, verbose: bool = False) -> Country:
+    """
+    find_country(), or a new row from the bundled ISO data (flushed; the caller commits).
+
+    Returns None for an empty name; raises UnknownCountryError for an unknown one.
+    """
+    country = find_country(session, country_name)
+    if country or not country_name:
         return country
 
+    resolved_name, country_code = resolve_country_info(country_name)
     now = int(datetime.now(timezone.utc).timestamp())
     country = Country(name=resolved_name, code=country_code, createdAt=now, updatedAt=now)
     session.add(country)

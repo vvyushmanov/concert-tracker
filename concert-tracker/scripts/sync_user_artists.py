@@ -39,6 +39,7 @@ logger = get_logger(__name__)
 
 EXIT_PARTIAL = 2
 EXIT_NOT_CONFIGURED = 4
+BATCH = 50  # artists per transaction: short, so that it rarely meets the ingest's
 
 
 class LastfmUnavailable(Exception):
@@ -70,6 +71,9 @@ def upsert_lastfm_artists(
 
     Returns:
         Number of artists synced (created or updated).
+
+    Committed in batches; one that meets another writer is done again (#68). An error
+    in a later batch leaves the earlier ones: the next sync goes over all of them anyway.
     """
     if not writer.user_id:
         raise ValueError("writer must be constructed with a user_id")
@@ -81,11 +85,10 @@ def upsert_lastfm_artists(
         if data.get("playcount", 0) >= min_playcount and not is_musicbrainz_id(key)
     }
 
-    synced = 0
-    for _, data in filtered.items():
-        name = data.get("name")
-        if not name:
-            continue
+    artists = [data for data in filtered.values() if data.get("name")]
+
+    def write(data: dict) -> None:
+        name = data["name"]
         playcount = data.get("playcount", 0)
         # The 12-month count by the same resolver as the metadata refresh (MBID,
         # then name): an alias with the same MBID still counts.
@@ -98,10 +101,10 @@ def upsert_lastfm_artists(
         writer.get_or_create_user_artist(
             artist, playcount=playcount, playcount12month=pc12, recent=recent
         )
-        synced += 1
 
-    writer.session.commit()
-    return synced
+    for i in range(0, len(artists), BATCH):
+        writer.in_transaction(lambda: [write(data) for data in artists[i:i + BATCH]])
+    return len(artists)
 
 
 def sync_user_artists(
