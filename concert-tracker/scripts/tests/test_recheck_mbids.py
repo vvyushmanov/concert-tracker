@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-recheck_mbids.py (#78) against the real database, MusicBrainz canned. No network.
+recheck_mbids.py (#78) against a test database, MusicBrainz canned. No network.
 
   - each verdict: confirmed, merged, replace, mismatch, namesake, ambiguous, no_match;
   - a dry run writes only its report; the suspicious artists come first;
@@ -9,8 +9,7 @@ recheck_mbids.py (#78) against the real database, MusicBrainz canned. No network
   - --apply does what the report says, asks MusicBrainz nothing, clears the image
     only of a replaced artist, and leaves a row alone that changed meanwhile.
 
-Needs DATABASE_URL (MariaDB). Touches only its own artists (prefix
-__test_recheck_) and the ProviderCooldown rows, which it removes.
+Needs a test database (tools/test-db.sh).
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_recheck_mbids.py
 """
@@ -22,8 +21,7 @@ import tempfile
 import time
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv
 
 from fake_http import FakeHTTP, reply  # noqa: E402
 from utils import setup_logging  # noqa: E402
@@ -34,13 +32,14 @@ from sqlalchemy import text  # noqa: E402
 
 import recheck_mbids  # noqa: E402
 from database.artist_mbid import SOURCE_LASTFM, set_artist_mbid  # noqa: E402
-from database.models import Artist, get_session  # noqa: E402
+from database.models import Artist  # noqa: E402
 from services.metadata_service import ArtistMetadataService, MbidRepairReport  # noqa: E402
 from services.provider_guard import ProviderGuard  # noqa: E402
 
 PREFIX = '__test_recheck_'
 failures = []
-session = get_session()
+fx = testenv.Fixtures('recheck')
+session = fx.session
 tmp = tempfile.TemporaryDirectory()
 
 
@@ -298,8 +297,6 @@ with open(path('bad.jsonl'), 'w') as f:
     f.write('{"id": 1, "name": "x", "mbid": "nope", "verdict": "replace"}\n{}\n')
 check(run(path('bad.jsonl'), '--apply')[0] == 1, 'a broken report: exit 1, nothing applied')
 
-cleanup()
-session.close()
 tmp.cleanup()
 print()
 if failures:
