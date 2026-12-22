@@ -18,7 +18,8 @@ It looks for:
 Concerts that are over are left out: nobody sees them any more and nobody would
 fix them. Only "over before it was stored" looks at them, and only at those stored
 in the last week, so a finding goes away by itself. A listing without a
-lineup is never stored (#81), so it isn't a finding either.
+lineup is never stored (#81), so it isn't a finding either. Nor is a concert that
+vanished from the source: the app marks it (#92), and the first line counts them.
 
 Exit codes: 0 nothing found, 5 (EXIT_FINDINGS) something is, 1 the report itself failed.
 """
@@ -64,6 +65,7 @@ class Row:
     venue: str
     created: int
     ticket_links: str
+    delisted: bool
     city: str
     city_id: int
     has_coords: bool
@@ -81,7 +83,8 @@ class Row:
 def load_concerts(db):
     rows = db.execute(
         select(Concert.id, Concert.eventName, Concert.eventUrl, Concert.dateStart, Concert.dateEnd, Concert.venue,
-               Concert.createdAt, Concert.ticketLinks, CityMapping.originalCity, CityMapping.cityNormalizedId,
+               Concert.createdAt, Concert.ticketLinks, Concert.delistedAt.is_not(None),
+               CityMapping.originalCity, CityMapping.cityNormalizedId,
                and_(CityMapping.latitude.is_not(None), CityMapping.longitude.is_not(None)),
                CityMapping.coordsCheckedAt.is_not(None), CityMapping.createdAt, Concert.countryId,
                Artist.id, Artist.name)
@@ -172,7 +175,8 @@ def find_problems(db, now):
     """{check: [one line per finding]}, every check present."""
     concerts = load_concerts(db)
     upcoming = [c for c in concerts if c.end + DAY > now]
-    logger.info(f'Checking {len(concerts)} concerts, {len(upcoming)} of them not over yet')
+    logger.info(f'Checking {len(concerts)} concerts, {len(upcoming)} of them not over yet, '
+                f'{sum(c.delisted for c in upcoming)} of those no longer listed by the source')
     return {
         'country codes that are not ISO 3166-1 alpha-2': bad_country_codes(db),
         'likely duplicates (same day and headliner, same city or venue)': likely_duplicates(upcoming),

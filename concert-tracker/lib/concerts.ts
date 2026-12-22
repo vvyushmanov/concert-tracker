@@ -106,6 +106,7 @@ export interface RelevantConcert {
   organizer: string | null;
   organizerUrl: string | null;
   ticketLinks: string;
+  delistedAt: number | null;
   createdAt: number;
   updatedAt: number;
   cityMapping: any;

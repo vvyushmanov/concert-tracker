@@ -10,13 +10,14 @@
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { format } from 'date-fns';
-import { concertDay, DAY_SECONDS, isSingleDay } from '@/lib/concertDates';
+import { concertDay, DAY_SECONDS, isSingleDay, isUpcoming } from '@/lib/concertDates';
 import { normalizeText } from '@/lib/concertList';
 import { artistsLabel, eventLine, formatPrice, isFestival, parsePrice, rowArtists } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
 import { formatFlight, formatKm } from '@/lib/distance';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
+import { DelistedNotice } from './Delisted';
 import DistanceFromHome, { distanceColor, FlightTime } from './DistanceFromHome';
 
 interface Concert {
@@ -34,6 +35,7 @@ interface Concert {
   organizer: string | null;
   organizerUrl: string | null;
   ticketLinks: TicketLink[];
+  delistedAt: number | null;
   status: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
@@ -64,6 +66,7 @@ export interface TourDate {
   dateStart: number;
   city: string;
   country: string;
+  delistedAt: number | null;
   status: ConcertStatus;
   distanceKm: number | null;
   near: boolean;
@@ -353,6 +356,8 @@ export default function ConcertDrawer({
                   {what && <p className="mt-1 text-[15px] text-gray-700 dark:text-gray-300">{what}</p>}
                 </div>
 
+                {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} />}
+
                 <dl className="grid gap-2.5 m-0">
                   <div className="grid grid-cols-[22px_1fr] gap-2.5">
                     <dt className="text-gray-500 dark:text-gray-400 pt-px">
@@ -459,6 +464,9 @@ export default function ConcertDrawer({
                                   <StatusIcon status={t.status} filled className="w-4 h-4" />
                                   {STATUS_LABEL[t.status]}
                                 </span>
+                              )}
+                              {t.delistedAt != null && (
+                                <span className="block text-sm font-normal text-amber-800 dark:text-amber-300">No longer listed</span>
                               )}
                             </span>
                             {t.distanceKm !== null && (

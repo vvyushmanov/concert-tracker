@@ -1,25 +1,10 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { trimNotifications } from '@/lib/notifications';
 import { dayWindowWhere } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
 import { FriendshipStatus, NotificationType } from '@prisma/client';
-
-// Helper: Keep only last 100 notifications per user
-async function cleanupNotifications(userId: number) {
-  const notifications = await prisma.notification.findMany({
-    where: { userId },
-    orderBy: { createdAt: 'desc' },
-    select: { id: true }
-  });
-  
-  if (notifications.length > 100) {
-    const toDelete = notifications.slice(100).map(n => n.id);
-    await prisma.notification.deleteMany({
-      where: { id: { in: toDelete } }
-    });
-  }
-}
 
 // GET /api/friends - List all accepted friends with stats
 export async function GET() {
@@ -184,8 +169,8 @@ export async function POST(request: Request) {
         });
         
         // Clean up old notifications (keep last 100 per user)
-        await cleanupNotifications(userId);
-        await cleanupNotifications(targetUser.id);
+        await trimNotifications(userId);
+        await trimNotifications(targetUser.id);
         
         return NextResponse.json({ 
           message: 'Friend request auto-accepted',
@@ -220,7 +205,7 @@ export async function POST(request: Request) {
   });
   
   // Clean up old notifications
-  await cleanupNotifications(targetUser.id);
+  await trimNotifications(targetUser.id);
   
   return NextResponse.json({ message: 'Friend request sent' });
 }
