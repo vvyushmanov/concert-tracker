@@ -21,8 +21,6 @@ Usage:
 """
 
 import argparse
-import fcntl
-import stat
 import os
 import tempfile
 import time
@@ -36,10 +34,10 @@ from database.config import get_engine
 from services import ArtistMetadataService
 from services.artist_images import (
     RECHECK_SECONDS as IMAGE_RECHECK_SECONDS, refresh_artist_image)
-from services.metadata_service import stamp_no_mbid
 from services.provider_guard import ProviderGuard
 from utils import get_logger, setup_logging
 from utils.credentials import load_credentials
+from utils.job_lock import release_lock, take_lock
 
 logger = get_logger(__name__)
 
@@ -49,21 +47,21 @@ load_dotenv()
 # Single-flight lock: the ingest worker spawns this after every drain-with-new, and
 # a full MBID+image pass over thousands of artists can run well over an hour at
 # MusicBrainz's ~1 req/s. Without a lock, a second scan mid-run would spawn an
-# overlapping process and double the API load on the same artist set. The stale
-# threshold is deliberately long so a legitimately slow run is never reclaimed.
+# overlapping process and double the API load on the same artist set.
 LOCK_PATH = os.path.join(tempfile.gettempdir(), 'concert-tracker-metadata.lock')
+
+# Exit codes: 0 done, EXIT_FAILED the run or some of its writes failed, EXIT_PARTIAL
+# lookups failed or a provider was in cooldown / misconfigured, EXIT_BUSY another pass
+# holds the lock (nothing done). In every case what was found is written and nothing is
+# stored for the rest: a later run asks about them again.
+EXIT_FAILED = 1
+EXIT_PARTIAL = 2
+EXIT_BUSY = 3
 
 # How long to wait before re-querying MusicBrainz for an artist it previously had
 # no entry for. Without this, every crawl re-runs the FULL no-MBID backlog through
 # MusicBrainz (~1 req/s) — thousands of obscure acts it will never have. They're
 # retried after this window in case MusicBrainz has since added them.
-# Exit codes: 0 done, 1 failed, EXIT_PARTIAL some artists failed or a provider
-# was down / in cooldown / misconfigured (what was found is written, nothing was
-# stored for the rest — a later run retries them), EXIT_BUSY another pass holds
-# the lock (nothing done).
-EXIT_PARTIAL = 2
-EXIT_BUSY = 3
-
 MBID_RECHECK_SECONDS = 30 * 24 * 60 * 60  # 30 days
 
 
@@ -77,36 +75,8 @@ def needs_mbid_lookup(artist, now: int) -> bool:
 
 
 def acquire_lock() -> Optional[int]:
-    """Take the single-flight lock. Returns its fd, or None if a live run holds it.
-
-    An OS advisory lock (flock): the kernel drops it when the holder exits or is
-    killed, so a dead run never blocks the next one and two contenders can never
-    both win (the old create-a-file lock had to guess staleness).
-    """
-    # O_NOFOLLOW + regular-file check: a symlink planted at the path can't make
-    # us truncate another file.
-    fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o644)
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
-        os.close(fd)
-        raise RuntimeError(f"{LOCK_PATH} is not a regular file")
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        os.close(fd)
-        return None
-    os.ftruncate(fd, 0)
-    os.write(fd, f"{os.getpid()} {int(time.time())}\n".encode())
-    return fd
-
-
-def release_lock(fd: Optional[int]) -> None:
-    # Closing the fd releases the flock. The file stays: unlinking it would let a
-    # waiter lock an inode a newcomer no longer sees.
-    if fd is not None:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
+    """Take the single-flight lock. Returns its fd, or None if a live run holds it."""
+    return take_lock(LOCK_PATH)
 
 
 class MetadataProcessor:
@@ -217,25 +187,21 @@ class MetadataProcessor:
         try:
             self.metadata_service.lookup_mbids_on_musicbrainz(
                 candidates, self.mb_guard, report, self.session)
-            # UPDATEs only, no read before them in the transaction: an artist that
-            # changed since doesn't make MariaDB refuse them (error 1020).
-            stamped = sum(1 for i in report.mb_not_found if stamp_no_mbid(self.session, i, now))
-            if stamped:
-                self._commit('MBIDs')
             self.metadata_service.fill_mbids_from_lastfm(without_mbid, report, self.session)
-            self.stats['errors'] += report.store_errors
             self.lastfm_failed = self.lastfm_failed or report.lastfm_failed
+            stamped = len(report.mb_not_found)
             tail = (f"; {stamped} not on MusicBrainz (not asked again for {recheck_days}d)"
                     if stamped else "")
             if report.failed:
                 tail += f"; {report.failed} unresolved because a lookup failed (retried next run)"
             logger.info(f"\n✓ Found {report.repaired} MBIDs{tail}\n")
-            self.stats['mbid_not_found'] = stamped
         except Exception as e:
             logger.error(f"Error during MBID repair: {e}")
             self.session.rollback()
             self.stats['errors'] += 1
 
+        self.stats['errors'] += report.store_errors
+        self.stats['mbid_not_found'] = len(report.mb_not_found)
         self.stats['mbid_fetched'] = report.repaired
         return report.repaired
 
@@ -401,9 +367,8 @@ class MetadataProcessor:
     def exit_code(self) -> int:
         if self.stats['errors']:
             logger.error(f"{self.stats['errors']} artist update(s) failed and were rolled back")
-        if self.stats['errors'] or self.provider_problems:
-            return EXIT_PARTIAL
-        return 0
+            return EXIT_FAILED
+        return EXIT_PARTIAL if self.provider_problems else 0
 
 
 def main(argv: Optional[List[str]] = None):

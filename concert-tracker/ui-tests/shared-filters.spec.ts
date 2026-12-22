@@ -227,19 +227,30 @@ test('signing out forgets the filters', async ({ page, user, isMobile }) => {
 });
 
 test('past concerts are shown on the calendar and on the list', async ({ page }) => {
-  // The browser is four days ahead: the first concert, in three days, is over there.
-  await page.clock.setFixedTime(Date.now() + 4 * DAY * 1000);
+  // The browser is some days ahead, on the day after a concert, and in the same month.
+  const all = await prisma.concert.findMany({ orderBy: { dateStart: 'asc' }, include: { cityMapping: true } });
+  const month = (t: number) => new Date(t * 1000).toISOString().slice(0, 7);
+  const last = all.find((c) => c.dateStart * 1000 > Date.now() && month(c.dateStart) === month(c.dateStart + DAY))!;
+  const today = last.dateStart + DAY;
+  const ended = all.filter((c) => c.dateEnd < today);
+  const past = ended.filter((c) => month(c.dateStart) === month(today)).length;
+  await page.clock.setFixedTime((today + DAY / 2) * 1000);
+
   await page.goto('/calendar');
-  const over = page.getByRole('heading', { name: 'Pale Harbour - Unplugged Evening' });
-  await shows(page, 'Calendar', 38);
+  const over = page.getByRole('region', { name: 'Past Concerts' }).getByRole('link').filter({ hasText: last.eventName }).filter({ hasText: last.cityMapping.originalCity });
+  await shows(page, 'Calendar', all.length - ended.length);
   await expect(over).toHaveCount(0);
-  await page.getByRole('button', { name: 'Show Past (1)' }).click();
+  await page.getByRole('button', { name: `Show Past (${past})` }).click();
   await expect(page).toHaveURL('/calendar?past=1');
   await expect(over).toBeVisible();
+  // Under all the upcoming ones, so the button leads there.
+  await expect(page.getByRole('heading', { name: 'Past Concerts', exact: true })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Past Concerts', exact: true })).toBeFocused();
+  await noSeriousProblems(page);
   await go(page, 'Concerts');
-  await expect(page.getByRole('region', { name: 'Past concerts' }).getByText('Pale Harbour').first()).toBeVisible();
+  await expect(row(page, last.eventName.split(' - ')[0], last.cityMapping.originalCity)).toBeVisible();
   await go(page, 'Calendar');
-  await page.getByRole('button', { name: 'Hide Past (1)' }).click();
+  await page.getByRole('button', { name: `Hide Past (${past})` }).click();
   await expect(page).toHaveURL('/calendar');
   await expect(over).toHaveCount(0);
 });

@@ -133,7 +133,7 @@ with mock.patch.object(metadata_service, 'set_artist_mbid', changed_after_the_re
 check(artist(ids['Next']).mbid == uuid(12), 'the next artist gets its MBID')
 check(artist(ids['Changed']).mbid is None and artist(ids['Changed']).mbidCheckedAt is None,
       'this one is left as it was, to be asked about again')
-check(code == fetch_metadata.EXIT_PARTIAL, f'and it says so: exit 2 (got {code})')
+check(code == fetch_metadata.EXIT_FAILED, f'and it says so: exit 1 (got {code})')
 
 print('Last.fm: artists and follows change while the library is fetched')
 uid, ids = followed('lf', ('One', 'Two'))

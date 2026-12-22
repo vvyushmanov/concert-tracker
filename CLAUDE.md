@@ -99,6 +99,7 @@ lastfm-parser/
 │   │   │   ├── credentials.py      # Centralized credential loading
 │   │   │   ├── validation.py       # ValidationResult, MBID format
 │   │   │   ├── user_agent.py       # The one User-Agent for outside APIs
+│   │   │   ├── job_lock.py         # One run of a job at a time (flock)
 │   │   │   └── logging_config.py   # Structured logging setup
 │   │   ├── tests/                  # Integration tests
 │   │   ├── requirements.txt        # Python dependencies
@@ -233,8 +234,9 @@ ProviderCooldown (#64)
 └── written by ProviderGuard after repeated failures; every job skips the
     provider until nextAttemptAt. A provider lookup is FOUND / NOT_FOUND /
     RETRYABLE / CONFIG_ERROR (services/provider_result.py): only NOT_FOUND
-    may be cached (mbidCheckedAt, imageCheckedAt, coordsCheckedAt); a failure
-    stores nothing and the job exits 2 (EXIT_PARTIAL)
+    may be cached (mbidCheckedAt, imageCheckedAt, coordsCheckedAt), at once and
+    each in its own transaction: a run that is killed loses nothing (#65). A failure
+    stores nothing and the job exits 2 (EXIT_PARTIAL), or 1 if a write failed
 
 FlightOffer (#39, docs/FLIGHTS.md)
 ├── concertId + origin (departure airport) + kind (month: Aviasales | live: Ignav) (PK)
@@ -440,6 +442,7 @@ Notifications
 
 ### Concert Management
 - `GET /api/concerts` - List concerts with filters (country, city, pagination)
+- `GET /api/concerts/past?before=` - The user's past concerts, a page at a time (the list); with `from=` too, all of those days (a month of the calendar, #140)
 - `GET /api/concerts/{id}` - Concert detail
 - `PATCH /api/concerts/{id}` - Update user interest/notes
 
@@ -544,6 +547,11 @@ Credentials Provider
 ├── bcryptjs hashing
 ├── JWT tokens in session
 ├── Role-based access (USER | ADMIN)
+├── Failed attempts are limited (#146, lib/signInLimit.ts, in memory): 5 in a row under a
+│   username, then a wait of 1, 2, 4, 8, at most 15 minutes. The same after 20 from one address,
+│   if SIGN_IN_LIMIT_BY_ADDRESS=true (only behind a proxy that writes X-Forwarded-For itself).
+│   The browser a user was the last to sign in on (cookie `known-device`) has a count of its own,
+│   so others can't keep them out there. An unknown username gets the same answers after the same work (lib/signIn.ts)
 └── Middleware: requires auth for all routes except /login, /api/auth
 ```
 

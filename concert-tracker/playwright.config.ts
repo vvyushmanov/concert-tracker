@@ -63,6 +63,8 @@ export default defineConfig({
       FLIGHTS_JOB_ENABLED: 'false',
       TELEGRAM_BOT_TOKEN: '1:fake',
       TELEGRAM_API_URL: process.env.TELEGRAM_API_URL,
+      // As behind a proxy: the tests send the address (ui-tests/fixtures.ts).
+      SIGN_IN_LIMIT_BY_ADDRESS: 'true',
     },
   }],
 });
