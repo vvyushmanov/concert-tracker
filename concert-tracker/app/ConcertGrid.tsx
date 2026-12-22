@@ -5,16 +5,17 @@ import ConcertDrawer, { type ConcertUserState, type TourDate } from './component
 import ConcertFilterBar from './ConcertFilterBar';
 import ConcertLenses from './ConcertLenses';
 import ConcertRow from './ConcertRow';
+import TourCard from './TourCard';
 import rowStyles from './ConcertRow.module.css';
 import { useConcertUrl } from './useConcertUrl';
 import { isUpcoming } from '@/lib/concertDates';
-import { activeLens, clearedFilters, countryOptions, lensCounts, matchesFilters, sortOf, toggleLens, withoutHome, type ListSort } from '@/lib/concertFilters';
+import { activeLens, clearedFilters, countryOptions, lensCounts, matchesFilters, sortOf, toggleLens, tourSortOf, withoutHome, type ListSort } from '@/lib/concertFilters';
 import { followedArtistOptions, sortConcerts } from '@/lib/concertList';
 import { groupByMonth } from '@/lib/concertRow';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import type { News } from '@/lib/news';
 import { saveConcertStatus } from '@/lib/saveStatus';
-import { tourKey } from '@/lib/tours';
+import { groupTours, sortTours, tourKey } from '@/lib/tours';
 import { useViewerToday } from '@/lib/useViewerToday';
 import type { Visit } from '@/lib/visits';
 import { useNews } from './useNews';
@@ -191,6 +192,17 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
 
   const upcomingConcerts = useMemo(() => sortConcerts(applyFilters(allUpcoming), sortBy), [allUpcoming, applyFilters, sortBy]);
 
+  const byTour = filters.view === 'tours';
+  const tours = useMemo(
+    () => (byTour ? sortTours(groupTours(allUpcoming, (c) => matchesFilters(c, filters, today)), tourSortOf(filters)) : []),
+    [byTour, allUpcoming, filters, today]
+  );
+  const tourTotal = useMemo(() => (byTour ? groupTours(allUpcoming).length : 0), [byTour, allUpcoming]);
+  /** Tours whose dates the user opened (true) or closed (false). */
+  const [toggledTours, setToggledTours] = useState<ReadonlyMap<string, boolean>>(new Map());
+  /** The only tour left is the answer: its dates are open unless the user closed them. */
+  const isExpanded = (key: string) => toggledTours.get(key) ?? tours.length === 1;
+
   const visiblePast = useMemo(() => {
     const filtered = applyFilters(pastConcerts);
     // Newest first when sorted by date; any other sort as chosen.
@@ -284,11 +296,12 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
     [concerts, pastConcerts, selectedConcertId]
   );
 
-  // The tour's upcoming dates for the drawer: concerts with the same event name.
+  // The tour's upcoming dates for the drawer.
   const tourDates = useMemo((): TourDate[] => {
     if (!selected) return [];
+    const key = tourKey(selected);
     return allUpcoming
-      .filter((c) => c.eventName === selected.eventName)
+      .filter((c) => tourKey(c) === key)
       .sort((a, b) => a.dateStart - b.dateStart || a.id - b.id)
       .map((c) => ({
         id: c.id,
@@ -388,6 +401,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
         artistNames={artistNames}
         shown={upcomingConcerts.length}
         total={allUpcoming.length}
+        tours={byTour ? { shown: tours.length, total: tourTotal } : null}
         homeCity={homeCity}
         lensContext={lensContext}
         lensDetail={lensDetail}
@@ -421,6 +435,25 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ne
                 {newsOver ? 'Show all concerts' : 'Clear filters'}
               </button>
             </p>
+          ) : byTour ? (
+            <div className={`${rowStyles.list} pt-3`}>
+              <div className="grid gap-2.5 md:gap-3">
+                {tours.map((t) => (
+                  <TourCard
+                    key={t.key}
+                    tour={t}
+                    query={searchQuery}
+                    expanded={isExpanded(t.key)}
+                    onToggle={() => setToggledTours(new Map(toggledTours).set(t.key, !isExpanded(t.key)))}
+                    selectedId={selectedConcertId}
+                    showDistance={homeCity !== null}
+                    showNews={showNews}
+                    onOpen={openConcert}
+                    onSetStatus={setStatus}
+                  />
+                ))}
+              </div>
+            </div>
           ) : (
             <>
               {/* Without month headers the order needs a name: on a phone the sort is behind "Filters".

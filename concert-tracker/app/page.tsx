@@ -3,9 +3,11 @@ import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { shortPlace } from '@/lib/distance';
 import { getNews } from '@/lib/news';
+import { tourKey } from '@/lib/tours';
 import { getVisit } from '@/lib/visits';
 import ConcertGrid from './ConcertGrid';
 import SharedConcertDrawer from './SharedConcertDrawer';
+import ViewSwitch from './ViewSwitch';
 import VisitReport from './VisitReport';
 import { followedArtistOptions } from '@/lib/concertList';
 import { isUpcoming, serverToday } from '@/lib/concertDates';
@@ -47,8 +49,7 @@ export default async function Home() {
   const upcoming = concertsWithUserData.filter((c) => isUpcoming(c, today));
   const stats = {
     total: upcoming.length,
-    // A tour is the concerts that share an event name (as in the drawer).
-    tours: new Set(upcoming.map((c) => c.eventName)).size,
+    tours: new Set(upcoming.map(tourKey)).size,
     artists: followedArtistOptions(upcoming).length,
     countries: new Set(upcoming.map((c) => c.countryObj?.code).filter(Boolean)).size,
   };
@@ -57,15 +58,18 @@ export default async function Home() {
   return (
     <div className="min-h-page bg-gray-50 dark:bg-gray-900">
       <div className="max-w-[1240px] mx-auto px-4 sm:px-8 pb-8">
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pt-4 sm:pt-6 pb-2.5 sm:pb-3.5">
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Concerts</h1>
-          <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400">
-            {plural(stats.total, 'upcoming show', 'upcoming shows')}
-            <span className="max-sm:hidden">
-              {' '}· {plural(stats.tours, 'tour or festival', 'tours and festivals')} · {stats.artists} of your artists ·{' '}
-              {plural(stats.countries, 'country', 'countries')}
-            </span>
-          </p>
+        <div className="flex items-center gap-4 pt-3 sm:pt-6 pb-2.5 sm:pb-3.5">
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 mr-auto min-w-0">
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Concerts</h1>
+            {/* On a phone the switch takes its place. */}
+            <p className="max-sm:sr-only text-base text-gray-600 dark:text-gray-400">
+              {plural(stats.total, 'upcoming show', 'upcoming shows')} · {plural(stats.tours, 'tour or event', 'tours and events')}
+              <span className="max-lg:hidden">
+                {' '}· {stats.artists} of your artists · {plural(stats.countries, 'country', 'countries')}
+              </span>
+            </p>
+          </div>
+          {upcoming.length > 0 && <ViewSwitch />}
         </div>
 
         {followedArtistIds.length === 0 ? (

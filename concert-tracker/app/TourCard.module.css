@@ -1,0 +1,191 @@
+/*
+ * Tour cards (#44). As with the rows, the layout follows the width of the list
+ * (its container is in ConcertRow.module.css), not of the window.
+ *
+ *   narrow:  poster | head | toggle              each date:  day | place / meta | status
+ *            poster | closest
+ *   medium:  the same, larger                                day | place | meta | status
+ *   wide:    poster | head | closest | toggle
+ *
+ * The dates go under all of it. A single concert or a festival has its one date
+ * right under the head and no toggle.
+ */
+
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) 1.25rem;
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    'poster head toggle'
+    'poster closest closest'
+    'dates dates dates';
+  column-gap: 0.75rem;
+}
+
+.single {
+  grid-template-rows: auto;
+  grid-template-areas:
+    'poster head head'
+    'dates dates dates';
+}
+
+.poster {
+  grid-area: poster;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+}
+
+.head {
+  grid-area: head;
+}
+
+.closest {
+  grid-area: closest;
+}
+
+.toggle {
+  grid-area: toggle;
+  align-self: center;
+}
+
+/* The whole card is the button; the dates lie over it. */
+.toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 0.75rem;
+}
+
+.toggle:focus {
+  outline: none;
+}
+
+.card:has(.toggle:focus-visible) {
+  outline: 2px solid rgb(37 99 235);
+  outline-offset: 2px;
+}
+
+.dates {
+  grid-area: dates;
+  position: relative;
+  z-index: 1;
+}
+
+.date {
+  position: relative;
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr) 5.25rem;
+  grid-template-areas:
+    'day place status'
+    'day meta status';
+  column-gap: 0.625rem;
+  align-items: center;
+  padding: 0.25rem 0;
+}
+
+.day {
+  grid-area: day;
+}
+
+.place {
+  grid-area: place;
+  align-self: end;
+}
+
+/* Distance and price: one line on a narrow card, two in a column of their own
+   from the medium layout on. */
+.metaLine,
+.metaColumn {
+  grid-area: meta;
+}
+
+.metaColumn {
+  display: none;
+}
+
+/* As in the rows (ConcertRow.module.css, .metaInline): without room for all of
+   it, the flight time and the price stay and the km go. */
+.metaLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-end;
+  align-self: start;
+  column-gap: 0.25em;
+  height: 1lh;
+  overflow: hidden;
+  margin-right: -0.25rem;
+  font-size: 0.75rem;
+}
+
+/* One line for the closest date: the flight time decides, the weekday waits in the list. */
+@container (max-width: 599px) {
+  .closest .km,
+  .closest .weekday,
+  .toggleText {
+    display: none;
+  }
+}
+
+@container (min-width: 600px) {
+  .card {
+    grid-template-columns: 5rem minmax(0, 1fr) 8.5rem;
+    grid-template-areas:
+      'poster head toggle'
+      'poster closest toggle'
+      'dates dates dates';
+    column-gap: 1rem;
+  }
+  .single {
+    grid-template-areas:
+      'poster head head'
+      'poster dates dates';
+  }
+  .poster {
+    width: 5rem;
+    height: 5rem;
+  }
+  .date {
+    grid-template-columns: 5rem minmax(0, 1fr) 9rem 8.5rem;
+    grid-template-areas: 'day place meta status';
+    column-gap: 1rem;
+  }
+  .place {
+    align-self: center;
+  }
+  .metaLine {
+    display: none;
+  }
+  .metaColumn {
+    display: block;
+    text-align: right;
+  }
+}
+
+/* The closest date of every card and the distance of every row end on one line. */
+@container (min-width: 860px) {
+  .card {
+    grid-template-columns: 5rem minmax(0, 1fr) 16rem 8.5rem;
+    grid-template-rows: auto;
+    grid-template-areas:
+      'poster head closest toggle'
+      'dates dates dates dates';
+  }
+  .single {
+    grid-template-areas:
+      'poster head head head'
+      'poster dates dates dates';
+  }
+  .closest {
+    align-self: center;
+    text-align: right;
+  }
+  .closest .distance {
+    display: block;
+  }
+  .closest .dot {
+    display: none;
+  }
+}

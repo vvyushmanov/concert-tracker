@@ -11,6 +11,7 @@ import { DAY_SECONDS, isUpcoming, lastDay } from './concertDates';
 import { matchesSearch, type ListConcert, type SortKey } from './concertList';
 import { isSaved, type ConcertStatus } from './concertStatus';
 import type { News } from './news';
+import { TOUR_SORTS, type TourSort } from './tours';
 
 export const WHEN_OPTIONS = [0, 30, 90, 180] as const;
 export type WhenDays = (typeof WHEN_OPTIONS)[number];
@@ -46,6 +47,10 @@ export interface ConcertFilters {
   past: boolean;
   /** The sort the user chose; null is the default one, see sortOf(). */
   sort: ListSort | null;
+  /** The same concerts by date, or grouped into tours (#44). */
+  view: 'timeline' | 'tours';
+  /** The chosen order of the tours, apart from the timeline's; null is the default one, see tourSortOf(). */
+  tsort: TourSort | null;
 }
 
 export const DEFAULT_FILTERS: ConcertFilters = {
@@ -56,10 +61,12 @@ export const DEFAULT_FILTERS: ConcertFilters = {
   wknd: false,
   past: false,
   sort: null,
+  view: 'timeline',
+  tsort: null,
 };
 
 /** The URL keys this module owns. `saved` and `near` are only read: links from before the lenses. */
-export const FILTER_KEYS = ['lens', 'q', 'when', 'cc', 'wknd', 'saved', 'near', 'past', 'sort'] as const;
+export const FILTER_KEYS = ['lens', 'q', 'when', 'cc', 'wknd', 'saved', 'near', 'past', 'sort', 'view', 'tsort'] as const;
 
 interface ParamsLike {
   get(name: string): string | null;
@@ -69,6 +76,7 @@ interface ParamsLike {
 export function parseFilters(params: ParamsLike): ConcertFilters {
   const when = Number(params.get('when'));
   const sort = params.get('sort');
+  const tsort = params.get('tsort');
   const lens = params.get('lens') ?? (params.get('saved') === '1' ? 'saved' : params.get('near') === '1' ? 'near' : '');
   const cc = (params.get('cc') ?? '')
     .split(',')
@@ -82,6 +90,8 @@ export function parseFilters(params: ParamsLike): ConcertFilters {
     wknd: params.get('wknd') === '1',
     past: params.get('past') === '1',
     sort: (LIST_SORTS as readonly string[]).includes(sort ?? '') ? (sort as ListSort) : null,
+    view: params.get('view') === 'tours' ? 'tours' : 'timeline',
+    tsort: (TOUR_SORTS as readonly string[]).includes(tsort ?? '') ? (tsort as TourSort) : null,
   };
 }
 
@@ -100,6 +110,8 @@ export function filtersToParams(f: ConcertFilters, base?: string | URLSearchPara
   if (f.wknd) p.set('wknd', '1');
   if (f.past) p.set('past', '1');
   if (f.sort) p.set('sort', f.sort);
+  if (f.view === 'tours') p.set('view', f.view);
+  if (f.tsort) p.set('tsort', f.tsort);
   return p;
 }
 
@@ -121,6 +133,11 @@ export function sortOf(f: ConcertFilters): ListSort {
   return f.sort ?? defaultSort(f);
 }
 
+/** The order of the tours: the most listened first without a choice, the closest with "closer to home". */
+export function tourSortOf(f: ConcertFilters): TourSort {
+  return f.tsort ?? (f.lens === 'near' ? 'distance' : 'playcount');
+}
+
 export function activeLens(f: ConcertFilters): Lens | null {
   return f.lens ?? (f.when === 30 ? 'soon' : null);
 }
@@ -138,14 +155,19 @@ export function toggleLens(f: ConcertFilters, lens: Lens): ConcertFilters {
   return { ...next, lens };
 }
 
-/** Everything that narrows the list off; past concerts and a chosen sort stay. */
+/** Everything that narrows the list off; past concerts, the view and a chosen sort stay. */
 export function clearedFilters(f: ConcertFilters): ConcertFilters {
-  return { ...DEFAULT_FILTERS, past: f.past, sort: f.sort };
+  return { ...DEFAULT_FILTERS, past: f.past, sort: f.sort, view: f.view, tsort: f.tsort };
 }
 
 /** The filters for a user with no home city: a link's `lens=near` and `sort=distance` do nothing. */
 export function withoutHome(f: ConcertFilters): ConcertFilters {
-  return { ...f, lens: f.lens === 'near' ? null : f.lens, sort: f.sort === 'distance' ? null : f.sort };
+  return {
+    ...f,
+    lens: f.lens === 'near' ? null : f.lens,
+    sort: f.sort === 'distance' ? null : f.sort,
+    tsort: f.tsort === 'distance' ? null : f.tsort,
+  };
 }
 
 /** Does any of the concert's days (the first week of a long one) fall on Friday, Saturday or Sunday? */
