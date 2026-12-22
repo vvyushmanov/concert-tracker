@@ -189,7 +189,10 @@
         </div>
 
         <label for="maxPages">Pages / country</label>
-        <div><input type="number" id="maxPages" min="1" max="50" /></div>
+        <div>
+          <input type="number" id="maxPages" min="0" />
+          <div class="hint"><code>0</code> = every page a country has.</div>
+        </div>
 
         <label for="runsPerDay">Scheduled crawls</label>
         <div>

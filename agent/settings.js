@@ -192,7 +192,7 @@ function gatherConfig() {
     // Active codes drive the crawl; the roster remembers de-selected ones too.
     countries: roster.filter((e) => e.active).map((e) => e.code),
     countryRoster: roster.map((e) => ({ code: e.code, name: e.name })),
-    maxPages: Math.max(1, parseInt(els.maxPages.value, 10) || 3),
+    maxPages: els.maxPages.value.trim() === '' ? 3 : Math.max(0, parseInt(els.maxPages.value, 10) || 0), // 0 = all
     runsPerDay: parseInt(els.runsPerDay.value, 10) || 0,
     autoStartOnLaunch: els.autoStart.checked,
   };

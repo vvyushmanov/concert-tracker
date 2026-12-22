@@ -542,7 +542,7 @@ function findResumableCrawl() {
     }
     return null;
   }
-  const plan = checkpoint.planResume(cp, { countries: cfg.countries, maxPages: cfg.maxPages }, Date.now());
+  const plan = checkpoint.planResume(cp, { countries: cfg.countries, maxPages: scraper.pageLimit(cfg.maxPages) }, Date.now());
   for (const c of plan.changes) bus.emit('progress', `settings changed since the crawl started — ${c}`);
   if (!plan.resume) {
     bus.emit('progress', `not resuming: ${plan.reason}`);
@@ -589,7 +589,7 @@ async function runScrapeAndPushInner(opts = {}) {
   // (page batchIds are idempotent WITHIN a run, so a retried push never dupes).
   const runId = resume ? resume.runId : `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
   const countries = resume ? resume.countries : cfg.countries;
-  const maxPages = resume ? resume.maxPages : cfg.maxPages;
+  const maxPages = resume ? resume.maxPages : scraper.pageLimit(cfg.maxPages);
   // Counters carry over a resume, so the final summary covers the whole run.
   let queued = resume ? resume.counters.queued : 0;         // concerts the backend accepted
   let batches = resume ? resume.counters.batches : 0;       // pages successfully enqueued

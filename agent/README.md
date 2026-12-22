@@ -69,7 +69,7 @@ npm start
 | `CM_INGEST_URL`    | ingest endpoint URL | `http://localhost:3000/api/ingest` |
 | `CM_COUNTRIES`     | comma-separated country codes | `fr,ge,de,tr` |
 | `CM_COUNTRY`       | single country (shorthand) | — |
-| `CM_MAX_PAGES`     | pages per country | `3` |
+| `CM_MAX_PAGES`     | pages per country; `0` = all of them | `3` |
 | `CM_RUNS_PER_DAY`  | `1` (once) or `2` (twice) daily | `2` |
 | `CM_RUN_ONCE`      | crawl once, push, then quit (no scheduling) | — |
 | `CM_METRICS_PORT`  | Prometheus `/metrics` listener port; `0` or `off` disables | `9464` |

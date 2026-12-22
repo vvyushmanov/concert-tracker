@@ -519,6 +519,32 @@ function check(cond, msg) {
       check(all.length === 10, 'returns only what this run scraped');
       check(logs.some((m) => m.startsWith('crawl totals: {"de":5,"fr":18,"ge":2} → 25 concerts')), 'totals line covers the whole run, carried countries included');
 
+      console.log('— scraper: how far a country is crawled —');
+      const { pageLimit } = require('../scraper');
+      check(pageLimit(0) === 500 && pageLimit(100) === 100 && pageLimit(undefined) === 3, 'page limit: 0 = all (with a cap), a number as given, unset = 3');
+      const deep = {};
+      for (let p = 1; p <= 130; p++) deep[`/next_de_p${p}.html`] = 25;
+      const run = async (script, maxPages) => {
+        const r = { done: [], logs: [], failures: 0, perCc: {} };
+        await crawl(fakeWin(script), { countries: ['de', 'tr'], maxPages }, {
+          loadRetryDelaysMs: [1],
+          onProgress: (m) => r.logs.push(m),
+          onPage: (_e, meta) => { r.perCc[meta.cc] = meta.page; },
+          onCountryDone: (cc, meta) => { r.done.push(`${cc}:${meta.error ? 'error' : 'ok'}`); },
+          onLoadFailure: () => { r.failures += 1; },
+        });
+        return r;
+      };
+      const full = await run({ ...deep, '/next_tr_p1.html': 3 }, 0);
+      check(full.perCc.de === 130 && full.done.join() === 'de:ok,tr:ok', '0 crawls past page 100 to the first empty page');
+      check(!full.logs.some((m) => m.includes('page limit')), 'no limit warning when the listing ended by itself');
+      const capped = await run({ ...deep, '/next_tr_p1.html': 3 }, 100);
+      check(capped.perCc.de === 100 && capped.logs.some((m) => m.includes('de: stopped at the page limit (100)')), 'a limit that cuts a country off is logged');
+      const refused = await run({ ...deep, '/next_de_p101.html': 'http503', '/next_tr_p1.html': 3 }, 0);
+      check(refused.perCc.de === 100 && refused.failures === 0 && refused.done.join() === 'de:error,tr:ok', 'a page past 100 that never loads ends that country only');
+      const early = await run({ ...deep, '/next_de_p50.html': 'http503', '/next_tr_p1.html': 3 }, 0);
+      check(early.failures === 1 && early.done.length === 0, 'a page before that still stops the crawl for a later retry');
+
       let stop = false;
       const done2 = [];
       await crawl(win, { countries: ['fr', 'ge'], maxPages: 3 }, {
