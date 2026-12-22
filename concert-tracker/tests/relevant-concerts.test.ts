@@ -291,6 +291,8 @@ async function main() {
   await prisma.artistConcert.deleteMany({ where: { concertId: cXYA, artistId: artistY } });
   const left = await inList();
   check(left?.status === 'GOING' && onlyMarked(left), 'ArtistY drops out: the marked concert stays, and is told apart');
+  check(left?.markedAt === now, 'and says since when it is marked');
+  check((await listOf(userA)).find((c) => c.id === cXYA)?.markedAt === null, 'for a user without a mark it says nothing');
   check((await inList({ artistIds: [artistY] })) === undefined, 'asked for the concerts of ArtistY, it is not one');
   check((await inList({ countryName: P + 'CountryB' })) === undefined, 'nor is it in another country');
   check((await inList({ startDate: FUTURE + 5 * 86_400 })) === undefined, 'nor in a window of days after it');

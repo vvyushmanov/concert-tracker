@@ -28,7 +28,7 @@ export function OnlyMarkedNotice({ className = '' }: { className?: string }) {
       <MicOff aria-hidden="true" className="mt-px h-[18px] w-[18px] flex-none text-gray-600 dark:text-gray-400" />
       <div>
         <p className="font-semibold">None of your artists</p>
-        <p>No artist you follow is in the line-up. The concert stays on your list because you marked it.</p>
+        <p>No artist you follow is in the line-up. It stays saved because you marked it.</p>
       </div>
     </div>
   );

@@ -116,6 +116,8 @@ export interface RelevantConcert {
   countryObj: any;
   /** Pure user-state from UserConcert (defaults when no row exists). */
   status: ConcertStatus;
+  /** When the user last changed their mark or notes, if it is marked. */
+  markedAt: number | null;
   notes: string | null;
   isPrivate: boolean;
   /** Km from the user's home city (#38); null without a home or without city coordinates. */
@@ -259,6 +261,7 @@ export async function getRelevantConcerts(
     return {
       ...concert,
       status: uc?.status ?? 'NONE',
+      markedAt: uc && uc.status !== 'NONE' ? uc.updatedAt : null,
       notes: uc?.notes ?? null,
       isPrivate: uc?.isPrivate ?? false,
       distanceKm,

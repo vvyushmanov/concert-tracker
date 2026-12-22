@@ -344,7 +344,7 @@ export default function ConcertDrawer({
                 </div>
 
                 {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} />}
-                {onlyMarked(concert) && isUpcoming(concert, today) && <OnlyMarkedNotice />}
+                {onlyMarked({ ...concert, status }) && isUpcoming(concert, today) && <OnlyMarkedNotice />}
 
                 <dl className="grid gap-2.5 m-0">
                   <div className="grid grid-cols-[22px_1fr] gap-2.5">
