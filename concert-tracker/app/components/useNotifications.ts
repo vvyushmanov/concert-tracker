@@ -40,8 +40,9 @@ export function useNotifications({ all = false } = {}) {
       setError(null);
       try {
         const res = await request();
-        // Not there any more, for example deleted on another page: as wanted.
-        if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+        // 404: not there any more, for example deleted on another page, as wanted.
+        // Redirected: to the sign-in page, which answers 200, and nothing was changed.
+        if (res.redirected || (!res.ok && res.status !== 404)) throw new Error(`HTTP ${res.status}`);
         setNotifications(done);
         reloadBadges();
       } catch {

@@ -30,8 +30,9 @@ export async function DELETE(
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
   
-  await prisma.notification.delete({
-    where: { id: notificationId }
+  // Many: a second click may have deleted it by now, and that is fine.
+  await prisma.notification.deleteMany({
+    where: { id: notificationId, userId }
   });
   
   return NextResponse.json({ message: 'Notification deleted' });

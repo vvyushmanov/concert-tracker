@@ -1,4 +1,8 @@
+import type { Page } from '@playwright/test';
 import { concertId, expect, panel, prisma, test } from './fixtures';
+
+/** The number at Friends, in the bar that this screen has. */
+const requestsBadge = (page: Page) => page.getByRole('navigation').getByText(/^\d+\s*friend requests$/);
 
 test('a friend request is announced and accepted', async ({ page, user }) => {
   const now = Math.floor(Date.now() / 1000);
@@ -6,14 +10,37 @@ test('a friend request is announced and accepted', async ({ page, user }) => {
   const mira = await prisma.user.findUniqueOrThrow({ where: { username: 'mira' } });
   await prisma.friendship.create({ data: { userId: mira.id, friendId: user.id, status: 'PENDING', ...stamps } });
   await page.goto('/friends');
-  const badge = page.getByRole('navigation').getByText(/^1\s*friend requests$/);
-  await expect(badge.filter({ visible: true })).toHaveCount(1);
+  await expect(requestsBadge(page).filter({ visible: true })).toHaveCount(1);
   await page.getByRole('button', { name: 'Incoming (1)' }).click();
   await page.getByRole('button', { name: 'Accept' }).click();
   await expect(page.getByText('Friend request accepted!')).toBeVisible();
-  await expect(badge).toHaveCount(0);
+  await expect(requestsBadge(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Friends (1)' }).click();
   await expect(page.getByRole('heading', { name: 'mira' })).toBeVisible();
+});
+
+test('the bars follow a request that is declined, and one that meets its answer', async ({ page, user }) => {
+  const now = Math.floor(Date.now() / 1000);
+  const mira = await prisma.user.findUniqueOrThrow({ where: { username: 'mira' } });
+  const asks = () => prisma.friendship.create({ data: { userId: mira.id, friendId: user.id, status: 'PENDING', createdAt: now, updatedAt: now } });
+  await asks();
+  await page.goto('/friends');
+  await expect(requestsBadge(page).filter({ visible: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Incoming (1)' }).click();
+  await page.getByRole('button', { name: 'Decline' }).click();
+  await expect(page.getByText('Friend request declined')).toBeVisible();
+  await expect(requestsBadge(page)).toHaveCount(0);
+
+  // She asks, and the user asks her: friends at once, and the bell says so.
+  await prisma.friendship.deleteMany({ where: { userId: mira.id, friendId: user.id } });
+  await asks();
+  await page.reload();
+  await expect(requestsBadge(page).filter({ visible: true })).toHaveCount(1);
+  await page.getByRole('textbox').fill('mira');
+  await page.getByRole('button', { name: 'Send Request' }).click();
+  await expect(page.getByText('Friend request auto-accepted!')).toBeVisible();
+  await expect(requestsBadge(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible();
 });
 
 test('a friend request in the bell leads to the friends', async ({ page, user }) => {
@@ -68,6 +95,17 @@ test('the bell follows what is read and deleted on the page of notifications', a
   await expect(page.getByRole('button', { name: 'Unread (0)' })).toBeVisible();
   await expect(bell(0)).toBeVisible();
   await expect(alert).toHaveCount(0);
+});
+
+test('a notification is not shown as read once the session is over', async ({ page, user, context }) => {
+  await prisma.notification.create({ data: { userId: user.id, type: 'CONCERT_GONE', message: 'Message number 1.', createdAt: Math.floor(Date.now() / 1000) } });
+  await page.goto('/notifications');
+  await expect(page.getByRole('button', { name: 'Unread (1)' })).toBeVisible();
+  await page.waitForLoadState('networkidle'); // every answer renews the cookie
+  await context.clearCookies();
+  await page.getByRole('button', { name: 'Mark all as read' }).click();
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText("Couldn't save. Try again.");
+  await expect(page.getByRole('button', { name: 'Unread (1)' })).toBeVisible();
 });
 
 test('notifications that cannot be loaded are not called none', async ({ page, allowErrors }) => {

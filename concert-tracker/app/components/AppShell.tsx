@@ -23,27 +23,29 @@ export interface ShellProps {
   onLogout: () => void;
 }
 
+/** A count from the server. An answer that a later question has overtaken is dropped. */
+function useCount(url: string, read: (answer: any) => number) {
+  const [count, setCount] = useState(0);
+  const asked = useRef(0);
+  const reading = useRef(read);
+  const load = useCallback(async () => {
+    const mine = ++asked.current;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const now = reading.current(await res.json());
+      if (mine === asked.current) setCount(now);
+    } catch (error) {
+      console.error(`Failed to fetch ${url}:`, error);
+    }
+  }, [url]);
+  return [count, load] as const;
+}
+
 /** Counts for the badges, polled every 30 seconds while signed in. `reload`: at once, after a change. */
 function useCounts(signedIn: boolean) {
-  const [unread, setUnread] = useState(0);
-  const [requests, setRequests] = useState(0);
-
-  const loadUnread = useCallback(async () => {
-    try {
-      const res = await fetch('/api/notifications');
-      if (res.ok) setUnread((await res.json()).unreadCount);
-    } catch (error) {
-      console.error('Failed to fetch notifications:', error);
-    }
-  }, []);
-  const loadRequests = useCallback(async () => {
-    try {
-      const res = await fetch('/api/friends/requests');
-      if (res.ok) setRequests((await res.json()).incoming.length);
-    } catch (error) {
-      console.error('Failed to fetch friend requests:', error);
-    }
-  }, []);
+  const [unread, loadUnread] = useCount('/api/notifications', (answer) => answer.unreadCount);
+  const [requests, loadRequests] = useCount('/api/friends/requests', (answer) => answer.incoming.length);
 
   const reload = useCallback(() => {
     loadUnread();
