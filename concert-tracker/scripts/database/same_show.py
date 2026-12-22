@@ -79,21 +79,10 @@ def same_place(a: Show, b: Show) -> bool:
     return longer_listed >= GONE_SECONDS and max(old.numbers) < min(new.numbers)
 
 
-def _same_bill(a: Show, b: Show) -> bool:
-    return (bool(a.lineup and b.lineup) and a.lineup[0] == b.lineup[0]
-            and (a.start, a.end, a.city_id) == (b.start, b.end, b.city_id))
-
-
 def same_show(a: Show, b: Show) -> bool:
     """Same days, same city, same headliner, and venues that don't say otherwise."""
-    return _same_bill(a, b) and same_place(a, b)
-
-
-def moved_to(new: Show, stored: Show) -> bool:
-    """Does a listing of the stored show, posted weeks after the one the show follows, name another venue?"""
-    return (_same_bill(new, stored) and not no_venue(new.venue) and not no_venue(stored.venue)
-            and fold(new.venue) != fold(stored.venue)
-            and None not in (new.number, stored.number) and new.number - stored.number >= POSTED_LATER)
+    return (bool(a.lineup and b.lineup) and a.lineup[0] == b.lineup[0]
+            and (a.start, a.end, a.city_id) == (b.start, b.end, b.city_id) and same_place(a, b))
 
 
 def find_show(listing: Show, stored: list[Show]) -> Optional[int]:
