@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { followArtist, unfollowArtist } from '@/lib/userArtists';
+import { followArtist, setFavorite, unfollowArtist } from '@/lib/userArtists';
 import { enrichArtistMetadata } from '@/lib/metadataJobs';
 
 export const dynamic = 'force-dynamic';
@@ -32,6 +32,23 @@ export async function POST(request: Request) {
     enrichArtistMetadata(result.artist.id);
   }
   return NextResponse.json({ following: true, artist: result.artist, created: result.created });
+}
+
+/**
+ * PATCH /api/user-artists  — mark followed artists as favorites, or take the mark off.
+ * Body: { artistIds: number[], favorite: boolean }. `updated` says how many of them the user follows.
+ */
+export async function PATCH(request: Request) {
+  const session = await auth();
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const body = await request.json().catch(() => null);
+  const ids: unknown = body?.artistIds;
+  if (!Array.isArray(ids) || !ids.every((id) => Number.isInteger(id)) || typeof body.favorite !== 'boolean') {
+    return NextResponse.json({ error: 'artistIds (numbers) and favorite (true or false) are required' }, { status: 400 });
+  }
+  return NextResponse.json({ updated: await setFavorite(parseInt(session.user.id), ids, body.favorite) });
 }
 
 /**

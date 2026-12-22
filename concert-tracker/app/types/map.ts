@@ -31,6 +31,8 @@ export interface MapConcert {
       imageUrl: string | null;
       /** By the user; missing on a concert that is here because of a friend. */
       followed?: boolean;
+      /** One of the user's favorites. */
+      favorite?: boolean;
     };
   }[];
   imageUrl: string | null;

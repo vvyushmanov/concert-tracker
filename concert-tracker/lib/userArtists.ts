@@ -63,6 +63,18 @@ export async function unfollowArtist(userId: number, artistId: number): Promise<
   await prisma.userArtist.deleteMany({ where: { userId, artistId } });
 }
 
+/**
+ * Mark followed artists as favorites, or take the mark off (#15). Returns how many of them
+ * the user follows: the mark is on the follow and goes with it, the others are left alone.
+ */
+export async function setFavorite(userId: number, artistIds: number[], favorite: boolean): Promise<number> {
+  const updatedAt = Math.floor(Date.now() / 1000);
+  const { count } = await retryWrite(() =>
+    prisma.userArtist.updateMany({ where: { userId, artistId: { in: artistIds } }, data: { favorite, updatedAt } })
+  );
+  return count;
+}
+
 export interface ArtistSearchResult {
   id: number;
   name: string;

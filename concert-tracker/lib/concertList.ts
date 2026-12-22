@@ -8,6 +8,8 @@ export interface ListArtist {
   name: string;
   playcount?: number;
   followed?: boolean;
+  /** One of the user's favorites (#15). */
+  favorite?: boolean;
 }
 
 export interface ListConcert {

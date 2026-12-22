@@ -35,7 +35,7 @@ function parseJsonArray(raw: string | null | undefined): unknown[] {
   }
 }
 
-export function primaryArtist(c: RowConcert): ListArtist | null {
+export function primaryArtist(c: Pick<RowConcert, 'artists'>): ListArtist | null {
   const list = c.artists ?? [];
   return (list.find((a) => a.isPrimary) ?? list[0])?.artist ?? null;
 }
@@ -52,13 +52,15 @@ export function isFestival(c: RowConcert): boolean {
 }
 
 /**
- * The artists a row is titled with: the ones the user follows, most played
- * first. When the search matches performers, those come first, followed or
- * not: the user is looking for them.
+ * The artists a row is titled with: the ones the user follows, their favorites
+ * first (#15), then the most played. When the search matches performers, those
+ * come before them, followed or not: the user is looking for them.
  */
 export function rowArtists(c: RowConcert, query = ''): string[] {
   const all = (c.artists ?? []).map((a) => a.artist);
-  const followed = all.filter((a) => a.followed).sort((a, b) => (b.playcount ?? 0) - (a.playcount ?? 0));
+  const followed = all
+    .filter((a) => a.followed)
+    .sort((a, b) => Number(b.favorite ?? false) - Number(a.favorite ?? false) || (b.playcount ?? 0) - (a.playcount ?? 0));
   const q = normalizeText(query.trim());
   const matched = q ? all.filter((a) => normalizeText(a.name).includes(q)) : [];
   const names = [...matched, ...followed].map((a) => a.name);
@@ -68,6 +70,12 @@ export function rowArtists(c: RowConcert, query = ''): string[] {
   // fall back to the headliner.
   const primary = primaryArtist(c);
   return primary ? [primary.name] : [];
+}
+
+/** Who a line with room for one name names: the user's favorites on the bill (#15), otherwise the headliner. */
+export function leadName(c: Pick<RowConcert, 'artists'>): string {
+  const favorites = (c.artists ?? []).filter((a) => a.artist.favorite).map((a) => a.artist.name);
+  return favorites.length > 0 ? favorites.join(' · ') : primaryArtist(c)?.name ?? 'Unknown Artist';
 }
 
 /** "A · B · C +2". */

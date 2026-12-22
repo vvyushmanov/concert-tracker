@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { chip, CountryChips, SearchBox } from './components/FilterControls';
+import { chip, CountryChips, FavoriteChip, SearchBox } from './components/FilterControls';
 import Sheet, { FilterSheetButtons } from './components/Sheet';
 import { lensText, type LensContext } from './ConcertLenses';
 import type { FilterChange } from './useConcertUrl';
@@ -76,6 +76,8 @@ interface ConcertFilterBarProps {
   total: number;
   /** In the Tours view: tours with a concert that passes, and all tours. */
   tours: { shown: number; total: number } | null;
+  /** The user has marked an artist as a favorite. */
+  hasFavorites: boolean;
   /** The user's home city; null hides what needs a distance. */
   homeCity: string | null;
   lensContext: LensContext;
@@ -87,7 +89,7 @@ interface ConcertFilterBarProps {
   notice?: string | null;
 }
 
-export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, tours, homeCity, lensContext, lensAction, lensDetail, notice }: ConcertFilterBarProps) {
+export default function ConcertFilterBar({ filters, onChange, countries, artistNames, shown, total, tours, hasFavorites, homeCity, lensContext, lensAction, lensDetail, notice }: ConcertFilterBarProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
@@ -118,6 +120,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
     const name = countries.find((c) => c.code === code)?.name ?? code.toUpperCase();
     active.push({ key: `cc:${code}`, label: name, remove: () => onChange(({ cc }) => ({ cc: cc.filter((c) => c !== code) })) });
   }
+  if (filters.fav) active.push({ key: 'fav', label: 'Favorite artists', remove: () => onChange({ fav: false }) });
   if (filters.wknd) active.push({ key: 'wknd', label: 'Fri–Sun', remove: () => onChange({ wknd: false }) });
 
   const narrowed = active.length > 0 || lens !== null;
@@ -176,6 +179,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
 
           <div role="group" aria-label="Show" className="flex flex-wrap items-center gap-1.5">
             <span className={groupLabel} aria-hidden="true">Show</span>
+            <FavoriteChip on={filters.fav} hasFavorites={hasFavorites} onChange={onChange} />
             <button type="button" aria-pressed={filters.wknd} onClick={() => onChange({ wknd: !filters.wknd })} className={chip(filters.wknd)}>
               Fri–Sun only
             </button>

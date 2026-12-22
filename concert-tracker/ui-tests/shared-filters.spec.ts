@@ -86,6 +86,43 @@ test('a filter chosen on one page holds on the others, until it is reset', async
   await expect(page).toHaveURL('/calendar');
 });
 
+test('favorite artists: chosen from the filters, then a filter on all three pages (#15)', async ({ page, isMobile }) => {
+  await page.goto('/');
+  await shows(page, 'Concerts', 39);
+  if (isMobile) await filtersButton(page).click();
+  // Without a favorite the filter would only empty the page: it leads to where they are chosen.
+  await page.getByRole('link', { name: 'Choose favorite artists' }).click();
+  await expect(page).toHaveURL('/artists?show=favorites');
+  await expect(page.getByText('No favorites yet.')).toBeVisible();
+  await page.getByRole('button', { name: /^With concerts/ }).click();
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  await page.getByRole('button', { name: 'Favorite: Vow of Salt' }).click();
+  expect((await saved).ok()).toBe(true);
+
+  // They support Ashen Meridian on tour, and play one festival: named all the same.
+  await go(page, 'Concerts');
+  const chip = page.getByRole('button', { name: 'Favorite artists', exact: true });
+  await inFilters(page, isMobile, () => chip.click());
+  await shows(page, 'Concerts', 12);
+  await expect(page).toHaveURL('/?fav=1');
+  await expect(page.getByRole('article').filter({ hasText: 'Wien' }).locator('[data-concert-open]')).toHaveText(/^Vow of Salt · Ashen Meridian/);
+
+  await go(page, 'Calendar');
+  await shows(page, 'Calendar', 12);
+  await expect(page.getByRole('link', { name: /Vow of Salt.*Hollow Sun Tour.*Wien/ })).toBeVisible();
+  await noSeriousProblems(page);
+
+  await go(page, 'Map');
+  expect(await foundOnMap(page, /Favorite artists/)).toBe(12);
+  if (isMobile) await page.getByRole('button', { name: /^List/ }).click();
+  await expect(page.getByRole('img', { name: 'Favorite:' }).first()).toBeVisible();
+  await noSeriousProblems(page);
+  if (isMobile) await page.keyboard.press('Escape');
+
+  await inFilters(page, isMobile, () => chip.click());
+  await shows(page, 'Map', 39);
+});
+
 test('the search is the same on all three pages', async ({ page, isMobile }) => {
   await page.goto('/calendar');
   // Typed letter by letter, as people do.

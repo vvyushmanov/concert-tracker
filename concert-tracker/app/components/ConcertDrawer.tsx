@@ -51,7 +51,7 @@ interface Concert {
     id: number;
     artistId: number;
     isPrimary: boolean;
-    artist: { id: number; name: string; playcount?: number; followed?: boolean };
+    artist: { id: number; name: string; playcount?: number; followed?: boolean; favorite?: boolean };
   }[];
 }
 

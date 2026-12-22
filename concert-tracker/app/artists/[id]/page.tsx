@@ -8,6 +8,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft, Globe, Headphones, Music, Volume2 } from 'lucide-react';
 import ArtistConcerts from './ArtistConcerts';
 import FollowButton from './FollowButton';
+import { ArtistFavorite } from '../FavoriteButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -99,11 +100,14 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
             <div className="min-w-0 flex-1 basis-60">
               <div className="flex flex-wrap items-start justify-between mb-4 gap-x-4 gap-y-2">
                 <h1 className="text-4xl font-bold">{artist.name}</h1>
-                <div className="flex items-center gap-3 flex-shrink-0">
+                <div className="flex flex-wrap items-center gap-3">
                   {userArtistStats?.recent && (
                     <span className="text-sm bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300 px-3 py-1 rounded-full">
                       Recently Played
                     </span>
+                  )}
+                  {userArtistStats && (
+                    <ArtistFavorite artist={{ id: artistId, name: artist.name, favorite: userArtistStats.favorite }} />
                   )}
                   <FollowButton artistId={artistId} initialFollowing={isFollowing} />
                 </div>

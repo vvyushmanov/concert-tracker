@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useMemo, type RefObject } from 'react';
-import { ChevronRight, Flame, Music, Search, X } from 'lucide-react';
+import { ChevronRight, Flame, Heart, Music, Search, X } from 'lucide-react';
 import { MapConcert, NOT_ON_MAP_ID } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
+import { leadName } from '@/lib/concertRow';
 import { getUserColor, isConcertShared } from '@/app/lib/mapColors';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import Sheet from '@/app/components/Sheet';
@@ -84,12 +85,6 @@ export default function ConcertSidebar({
     });
   };
 
-  // Get primary artist name
-  const getPrimaryArtist = (concert: MapConcert) => {
-    const primary = concert.artists.find(a => a.isPrimary);
-    return primary?.artist.name || concert.artists[0]?.artist.name || 'Unknown Artist';
-  };
-
   // Get user color for concert tile
   const getConcertColor = (concert: MapConcert) => {
     // If concert has current user, use their color
@@ -113,7 +108,6 @@ export default function ConcertSidebar({
   const card = (concert: MapConcert) => {
     const isShared = isConcertShared(concert.userInteractions);
     const color = getConcertColor(concert);
-    const primaryArtist = getPrimaryArtist(concert);
     const ownStatus = concert.userInteractions.find(ui => ui.userId === currentUserId)?.status ?? 'NONE';
     const friendMarks = concert.userInteractions.filter(ui => ui.userId !== currentUserId);
 
@@ -149,6 +143,14 @@ export default function ConcertSidebar({
           {concert.eventName}
         </a>
 
+        {/* The event name says the headliner at best */}
+        {concert.artists.some((a) => a.artist.favorite) && (
+          <p className="mb-1 flex items-start gap-1 text-xs font-medium text-red-700 dark:text-red-400">
+            <Heart role="img" aria-label="Favorite:" className="mt-0.5 h-3 w-3 flex-none fill-current" />
+            {leadName(concert)}
+          </p>
+        )}
+
         {/* Location */}
         <div className="flex items-center text-xs text-gray-600 dark:text-gray-400 mb-1">
           <svg className="w-3 h-3 mr-1 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -181,7 +183,7 @@ export default function ConcertSidebar({
           status={ownStatus}
           disabled={saving.includes(concert.id)}
           onChange={(next) => setStatus(concert.id, next)}
-          concert={`${primaryArtist}, ${concert.city}, ${formatDate(concert.dateStart)}`}
+          concert={`${leadName(concert)}, ${concert.city}, ${formatDate(concert.dateStart)}`}
           className="flex gap-1.5 mt-2"
         />
         {saveFailedFor === concert.id && (

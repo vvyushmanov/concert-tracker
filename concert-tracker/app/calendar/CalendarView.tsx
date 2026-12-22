@@ -6,6 +6,7 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOf
 import { concertDay, concertDayKey, isUpcoming } from '@/lib/concertDates';
 import { clearedOnCalendar, countryOptions, forCalendar, matchesFilters, pageFilterCount, withoutHome } from '@/lib/concertFilters';
 import { followedArtistOptions } from '@/lib/concertList';
+import { leadName } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
 import { useConcertUrl } from '@/app/useConcertUrl';
@@ -52,7 +53,7 @@ type Concert = {
   artists?: {
     artistId: number;
     isPrimary: boolean;
-    artist: { id: number; name: string; followed?: boolean };
+    artist: { id: number; name: string; followed?: boolean; favorite?: boolean };
   }[];
 };
 
@@ -60,6 +61,8 @@ type CalendarViewProps = {
   initialConcerts: Concert[];
   /** What "closer to home" means, null without a home city. */
   nearHome: string | null;
+  /** The user has marked an artist as a favorite (#15). */
+  hasFavorites: boolean;
   /** By lower-case code. */
   countryNames: Record<string, string>;
   /** Today as the server sees it; the browser switches to the viewer's own day. */
@@ -71,10 +74,10 @@ const dayDetails = (day: Date, concerts: Concert[]) =>
   concerts.length === 0
     ? format(day, 'MMMM')
     : `${format(day, 'MMMM')}: ${concerts.length} ${concerts.length === 1 ? 'concert' : 'concerts'}, ${concerts
-        .map((c) => (isSaved(c.status) ? `${c.artist.name} (${STATUS_LABEL[c.status].toLowerCase()})` : c.artist.name))
+        .map((c) => (isSaved(c.status) ? `${leadName(c)} (${STATUS_LABEL[c.status].toLowerCase()})` : leadName(c)))
         .join(', ')}`;
 
-export default function CalendarView({ initialConcerts, nearHome, countryNames, serverToday }: CalendarViewProps) {
+export default function CalendarView({ initialConcerts, nearHome, hasFavorites, countryNames, serverToday }: CalendarViewProps) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -147,6 +150,7 @@ export default function CalendarView({ initialConcerts, nearHome, countryNames, 
             countries={countries}
             artistNames={artistNames}
             nearHome={nearHome}
+            hasFavorites={hasFavorites}
           />
 
           <button
@@ -261,9 +265,9 @@ export default function CalendarView({ initialConcerts, nearHome, countryNames, 
                             ? 'bg-amber-100 dark:bg-amber-900 text-amber-900 dark:text-amber-100'
                             : 'bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200'
                         }`}
-                        title={`${isSaved(concert.status) ? `${STATUS_LABEL[concert.status]}: ` : ''}${concert.artist.name} - ${concert.eventName}`}
+                        title={`${isSaved(concert.status) ? `${STATUS_LABEL[concert.status]}: ` : ''}${leadName(concert)} - ${concert.eventName}`}
                       >
-                        {isSaved(concert.status) && <><StatusIcon status={concert.status} filled className="inline w-2.5 h-2.5 mr-0.5 -mt-0.5" /></>}{concert.artist.name}
+                        {isSaved(concert.status) && <><StatusIcon status={concert.status} filled className="inline w-2.5 h-2.5 mr-0.5 -mt-0.5" /></>}{leadName(concert)}
                       </div>
                     ))}
                     {dayConcerts.length > 1 && (
@@ -296,7 +300,7 @@ export default function CalendarView({ initialConcerts, nearHome, countryNames, 
                       <Link href={`/concerts/${concert.id}`} className="min-w-0 flex-1 hover:opacity-80">
                         <StatusBadge status={concert.status} className="mb-2" />
                         <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
-                          {concert.artist.name}
+                          {leadName(concert)}
                         </div>
                         <h3 className="font-bold mb-1">{concert.eventName}</h3>
                         <p className="text-sm text-gray-600 dark:text-gray-400">
@@ -359,7 +363,7 @@ export default function CalendarView({ initialConcerts, nearHome, countryNames, 
                         <Link href={`/concerts/${concert.id}`} className="min-w-0 flex-1 hover:opacity-80">
                           <StatusBadge status={concert.status} className="mb-1" />
                           <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
-                            {concert.artist.name}
+                            {leadName(concert)}
                           </div>
                           <h3 className="font-bold">{concert.eventName}</h3>
                           <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -406,7 +410,7 @@ export default function CalendarView({ initialConcerts, nearHome, countryNames, 
                           <Link href={`/concerts/${concert.id}`} className="min-w-0 flex-1 hover:opacity-80">
                             <StatusBadge status={concert.status} className="mb-1" />
                             <div className="text-sm font-semibold text-blue-600 dark:text-blue-300">
-                              {concert.artist.name}
+                              {leadName(concert)}
                             </div>
                             <h3 className="font-bold">{concert.eventName}</h3>
                             <p className="text-sm text-gray-600 dark:text-gray-300">

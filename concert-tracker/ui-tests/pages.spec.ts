@@ -14,7 +14,13 @@ const USER: Record<string, Record<string, Url>> = {
     'concert panel': async () => `/?concert=${await concertId('Ashen Meridian', 'Wien')}`,
   },
   '/concerts/[id]': { 'concert page': async () => `/concerts/${await concertId('Ashen Meridian', 'Wien')}` },
-  '/artists': { artists: () => '/artists' },
+  '/artists': {
+    artists: () => '/artists',
+    'favorite artists': async (user) => {
+      await prisma.userArtist.updateMany({ where: { userId: user.id, artist: { name: { in: ['Ashen Meridian', 'Vow of Salt'] } } }, data: { favorite: true } });
+      return '/artists?show=favorites';
+    },
+  },
   '/artists/[id]': { artist: async () => `/artists/${(await prisma.artist.findUniqueOrThrow({ where: { name: 'Glass Cathedral' } })).id}` },
   '/calendar': { calendar: () => '/calendar' },
   '/map': { map: () => '/map' },
