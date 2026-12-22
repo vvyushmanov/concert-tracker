@@ -4,9 +4,10 @@
  *
  * Covers scheduler.nextRunAt (cadence math), scraper.buildPageUrl (URL shape),
  * ingestClient pushBatch/postConcerts guard clauses, and the crawl checkpoint
- * (crawlCheckpoint.js + crawl()'s resume hooks, on a fake window). The full crawl +
- * Turnstile + per-page push cycle is the manual Electron checkpoint; the HTTP
- * path against the live route is covered separately (ingest-client-live).
+ * (crawlCheckpoint.js + crawl()'s resume hooks, on a fake window). Whole crawls with
+ * the outbox, and the schedule, are in crawl-run.test.js. The Turnstile is a manual
+ * Electron check; the HTTP path against the live route is covered separately
+ * (ingest-client-live).
  */
 const assert = require('assert');
 const vm = require('vm');
@@ -20,6 +21,7 @@ const {
 const { resolveCountry, countryName, allCountries, normalizeCountryState } = require('../countries');
 const sessionCookies = require('../sessionCookies');
 const agentMetrics = require('../metrics');
+const { fakeWin } = require('./fakeWindow');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -346,9 +348,9 @@ function check(cond, msg) {
     check(ckp.invalidReason(c0) === null, 'a new checkpoint is valid');
     check(c0.cc === 'fr' && c0.nextPage === 1, 'a new checkpoint starts at the first country, p1');
 
-    const c1 = ckp.pageAccepted(c0, { cc: 'fr', page: 1, total: 20, counters: { queued: 20, batches: 1, pushErrors: 0 }, now: T + 1000 });
-    const c2 = ckp.pageAccepted(c1, { cc: 'fr', page: 2, total: 40, counters: { queued: 40, batches: 2, pushErrors: 0 }, now: T + 2000 });
-    check(c2.cc === 'fr' && c2.nextPage === 3 && c2.totals.fr === 40 && c2.counters.batches === 2, 'after fr p2 is accepted: continue at fr p3, totals and counters kept');
+    const c1 = ckp.pageAccepted(c0, { cc: 'fr', page: 1, total: 20, count: 20, now: T + 1000 });
+    const c2 = ckp.pageAccepted(c1, { cc: 'fr', page: 2, total: 40, count: 20, now: T + 2000 });
+    check(c2.cc === 'fr' && c2.nextPage === 3 && c2.totals.fr === 40 && c2.counters.queued === 40 && c2.counters.batches === 2, 'after fr p2 is accepted: continue at fr p3, totals and counters kept');
     check(c0.nextPage === 1 && c1.nextPage === 2, 'steps return new objects, never mutate the old ones');
 
     const c3 = ckp.countryDone(c2, { cc: 'fr', total: 40, now: T + 3000 });
@@ -364,22 +366,16 @@ function check(cond, msg) {
     check(ckp.invalidReason({ ...c2, cc: 'it' }) !== null, 'current country outside the plan is invalid');
     check(ckp.invalidReason({ ...c2, totals: { fr: -1 } }) !== null, 'negative totals are invalid');
     check(ckp.invalidReason({ ...c2, counters: { queued: 1 } }) !== null, 'incomplete counters are invalid');
-    const ce = ckp.countryDone(c2, { cc: 'fr', total: 3, error: 'paused', now: T + 4000 });
-    check(ce.counters.countryErrors === 1 && ckp.countryDone(c2, { cc: 'fr', total: 3, now: T }).counters.countryErrors === 0, 'countryDone records a country that ended on an error');
-    const rr = ckp.planResume(ce, { countries: ['fr', 'ge', 'de'], maxPages: 3 }, T + 5000);
-    check(rr.resume && rr.resume.counters.countryErrors === 1, 'the country-error count survives into a resume');
-    const { countryErrors: _drop, ...oldCounters } = c2.counters;
-    const oldCp = { ...c2, counters: oldCounters };
-    check(ckp.invalidReason(oldCp) === null && ckp.countryDone(oldCp, { cc: 'fr', total: 1, now: T }).counters.countryErrors === 0, 'a checkpoint without the field still loads (as 0)');
+    check(ckp.invalidReason({ ...c2, pages: { fr: 0 } }) !== null, 'a bad page of a country is invalid');
     check(ckp.planResume('garbage', { countries: ['fr'], maxPages: 3 }, T).resume === null, 'planResume on garbage: no resume, no throw');
 
     console.log('— crawlCheckpoint: freshness —');
     const same = { countries: ['fr', 'ge', 'de'], maxPages: 10 };
     const r = ckp.planResume(c2, same, T + 2000 + 60 * 1000);
-    check(r.resume && r.resume.from.cc === 'fr' && r.resume.from.page === 3, 'fresh checkpoint: resume from fr p3');
-    check(r.resume.runId === 'run-1', 'resume keeps the runId (same batchIds → a re-pushed page is a no-op)');
-    check(r.resume.countries.join() === 'fr,ge,de' && r.resume.startPage === 3 && r.resume.priorTotals.fr === 40, 'resume plan: remaining countries, start page, carried totals');
-    check(r.resume.counters.queued === 40 && r.changes.length === 0, 'counters carried; no settings change reported');
+    check(r.resume && r.resume.countries[0] === 'fr' && r.resume.checkpoint.nextPage === 3, 'fresh checkpoint: resume from fr p3');
+    check(r.resume.checkpoint.runId === 'run-1', 'resume keeps the runId (same batchIds → a re-pushed page is a no-op)');
+    check(r.resume.countries.join() === 'fr,ge,de' && r.resume.checkpoint.pages.fr === 3 && r.resume.checkpoint.totals.fr === 40, 'resume plan: remaining countries, the page of each, carried totals');
+    check(r.resume.checkpoint.counters.queued === 40 && r.changes.length === 0, 'counters carried; no settings change reported');
     check(ckp.planResume(c2, same, c2.progressAt + ckp.MAX_AGE_MS - 1).resume !== null, 'just under 6 h since the last progress: still resumed');
     const old = ckp.planResume(c2, same, c2.progressAt + ckp.MAX_AGE_MS + 1);
     check(old.resume === null && /too old/.test(old.reason), 'over 6 h since the last progress: dropped as too old');
@@ -396,7 +392,7 @@ function check(cond, msg) {
       loop = p.resume.checkpoint; n += 1;
     }
     check(n === ckp.MAX_RESUMES_WITHOUT_PROGRESS, `resumed ${n}× without progress, then dropped`);
-    const progressed = ckp.pageAccepted(loop, { cc: 'fr', page: 3, total: 60, counters: {}, now: T + 6000 });
+    const progressed = ckp.pageAccepted(loop, { cc: 'fr', page: 3, total: 60, count: 20, now: T + 6000 });
     check(progressed.resumesWithoutProgress === 0 && ckp.planResume(progressed, same, T + 7000).resume !== null, 'an accepted page resets the crash-loop count');
 
     console.log('— crawlCheckpoint: retry after a page that never loaded —');
@@ -417,28 +413,58 @@ function check(cond, msg) {
         cp = p.resume.checkpoint; // the retry got no further and failed again
       }
       check(delays.join() === '10,20,40' && ckp.retryDelayMs(cp) === null, 'fail/retry cycle: 3 retries (70 min), then dropped');
-      const moved = ckp.pageAccepted(cp, { cc: 'fr', page: 3, total: 60, counters: {}, now: T });
+      const moved = ckp.pageAccepted(cp, { cc: 'fr', page: 3, total: 60, count: 20, now: T });
       check(ckp.retryDelayMs(moved) === 10 * m, 'a retry that got a page further starts the backoff over');
     }
 
     console.log('— crawlCheckpoint: settings changed between runs —');
-    const atGe = ckp.pageAccepted(c3, { cc: 'ge', page: 4, total: 70, counters: {}, now: T + 4000 }); // fr done, ge → p5
+    const atGe = ckp.pageAccepted(c3, { cc: 'ge', page: 4, total: 70, count: 20, now: T + 4000 }); // fr done, ge → p5
     const a = ckp.planResume(atGe, { countries: ['tr', 'ge', 'fr'], maxPages: 10 }, T + 5000);
-    check(a.resume.countries.join() === 'ge,tr' && a.resume.from.page === 5, 'added tr, dropped de: continue ge p5, then tr; finished fr not redone');
+    check(a.resume.countries.join() === 'ge,tr' && a.resume.checkpoint.pages.ge === 5, 'added tr, dropped de: continue ge p5, then tr; finished fr not redone');
     check(a.changes.some((c) => /skipped: de/.test(c)) && a.changes.some((c) => /added: tr/.test(c)), 'the change is reported (de skipped, tr added)');
-    check(a.resume.priorTotals.fr === 40 && a.resume.priorTotals.ge === 70, 'totals of fr (finished) and ge (current) carried');
+    check(a.resume.checkpoint.totals.fr === 40 && a.resume.checkpoint.totals.ge === 70, 'totals of fr (finished) and ge (current) carried');
     check(a.resume.checkpoint.countries.join() === 'fr,ge,tr' && a.resume.checkpoint.cc === 'ge', 'the rewritten checkpoint holds the new plan');
 
     const b = ckp.planResume(atGe, { countries: ['fr', 'de'], maxPages: 10 }, T + 5000);
-    check(b.resume.countries.join() === 'de' && b.resume.from.page === 1, 'current country unticked: skip it, go on with de p1');
+    check(b.resume.countries.join() === 'de' && b.resume.checkpoint.nextPage === 1, 'current country unticked: skip it, go on with de p1');
 
     const lower = ckp.planResume(atGe, { countries: ['fr', 'ge', 'de'], maxPages: 3 }, T + 5000);
     check(lower.resume.countries.join() === 'de' && lower.resume.checkpoint.done.join() === 'fr,ge', 'maxPages lowered below the current page: ge counts as finished, go on with de');
     const higher = ckp.planResume(atGe, { countries: ['fr', 'ge', 'de'], maxPages: 20 }, T + 5000);
-    check(higher.resume.maxPages === 20 && higher.resume.from.page === 5, 'maxPages raised: same page, deeper limit');
+    check(higher.resume.checkpoint.maxPages === 20 && higher.resume.checkpoint.nextPage === 5, 'maxPages raised: same page, deeper limit');
 
     const nothing = ckp.planResume(atGe, { countries: ['fr'], maxPages: 10 }, T + 5000);
     check(nothing.resume === null && /nothing left/.test(nothing.reason), 'only finished countries left ticked: nothing to resume');
+
+    console.log('— crawlCheckpoint: a country that ended on an error —');
+    {
+      // fr failed at p3 and was left there; ge was read to its end meanwhile.
+      const geDone = ckp.countryDone(ckp.pageAccepted(c2, { cc: 'ge', page: 1, total: 7, count: 7, now: T + 4000 }), { cc: 'ge', total: 7, now: T + 5000 });
+      check(geDone.done.join() === 'ge' && geDone.cc === 'fr' && geDone.nextPage === 3, 'it is not finished: the run goes back to its page after the others');
+      const back = ckp.planResume(geDone, same, T + 6000);
+      check(back.resume.countries.join() === 'fr,de' && back.resume.checkpoint.pages.fr === 3, 'a resume reads the rest of it, and not the finished one');
+      const { pages: _none, ...old } = c2; // written by the version before
+      check(ckp.invalidReason(old) === null && ckp.planResume(old, same, T + 3000).resume.checkpoint.pages.fr === 3, 'a checkpoint of the previous version still resumes at its page');
+    }
+
+    console.log('— crawlCheckpoint: pages that are not acknowledged yet —');
+    {
+      const saved = [];
+      const t = ckp.createTracker(c0, (cp) => saved.push(cp));
+      const at = () => { const cp = saved[saved.length - 1]; return cp.cc === null ? 'end' : `${cp.cc}${cp.nextPage}`; };
+      const page = (cc, n) => (cp) => ckp.pageAccepted(cp, { cc, page: n, total: n * 20, count: 20, now: T + n });
+      t.take(page('fr', 1), 'f1');
+      t.take(page('fr', 2), 'f2');
+      t.take((cp) => ckp.countryDone(cp, { cc: 'fr', total: 40, now: T }));
+      t.take(page('ge', 1), 'g1');
+      check(at() === 'fr1' && t.crawled.cc === 'ge' && t.crawled.nextPage === 2, 'the crawl runs ahead, the saved checkpoint stays before the undelivered page');
+      t.acknowledged('f2');
+      check(at() === 'fr1', 'a later page acknowledged first moves nothing');
+      t.acknowledged('f1');
+      check(at() === 'ge1' && saved[saved.length - 1].done.join() === 'fr', 'the gap closed: past both pages and the finished country');
+      t.acknowledged('g1');
+      check(at() === 'ge2' && saved[saved.length - 1].counters.queued === 60, 'everything delivered: both agree');
+    }
 
     console.log('— crawlCheckpoint: file —');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-ckp-'));
@@ -456,51 +482,6 @@ function check(cond, msg) {
   console.log('— scraper.crawl: resume from a page, checkpoint hooks —');
   {
     const { crawl } = require('../scraper');
-    // A fake BrowserWindow that emits what Electron emits. `script` maps a path
-    // to what its loads do: a number = loads fine with that many events; an
-    // array = one outcome per load, the last repeating. Outcomes besides numbers:
-    //   'net'     — the navigation fails (did-fail-load -106, Chromium's error page)
-    //   'http503' — the server answers 503 with no events on the page
-    //   'http404' — the server answers 404 with no events on the page
-    //   'timeout' — the load never stops (the 30 s safety timer has to end it)
-    //   'aborted' — ERR_ABORTED (-3), then the page loads empty with a 200
-    const { EventEmitter } = require('events');
-    function fakeWin(script) {
-      const wc = new EventEmitter();
-      let url = '';
-      let shown = { url: '', count: 0 };
-      const loads = {};
-      wc.isDestroyed = () => false;
-      wc.getURL = () => url; // like Electron: still the URL we asked for, even when the load failed
-      wc.executeJavaScript = async () => ({
-        url: shown.url, isChallenge: false, count: shown.count,
-        events: Array.from({ length: shown.count }, (_, i) => ({ event_url: `${url}#${i}` })),
-      });
-      const loadURL = async (u) => {
-        url = u;
-        const p = new URL(u).pathname;
-        const n = (loads[p] = (loads[p] || 0) + 1);
-        const seq = script[p];
-        const o = Array.isArray(seq) ? seq[Math.min(n, seq.length) - 1] : (seq || 0);
-        setImmediate(() => {
-          const ok = (status, count) => {
-            shown = { url: u, count };
-            wc.emit('did-navigate', {}, u, status, '');
-            wc.emit('did-stop-loading');
-          };
-          if (o === 'net') {
-            shown = { url: 'chrome-error://chromewebdata/', count: 0 };
-            wc.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', u, true);
-            wc.emit('did-stop-loading');
-          } else if (o === 'http503') ok(503, 0);
-          else if (o === 'http404') ok(404, 0);
-          else if (o === 'timeout') shown = { url: u, count: 0 };
-          else if (o === 'aborted') { wc.emit('did-fail-load', {}, -3, 'ERR_ABORTED', u, true); ok(200, 0); }
-          else ok(200, o);
-        });
-      };
-      return { isDestroyed: () => false, webContents: wc, loadURL, loads };
-    }
     // The crawl waits seconds between pages; run every timer at once instead.
     const realSetTimeout = global.setTimeout;
     global.setTimeout = (fn) => setImmediate(fn);
@@ -509,12 +490,12 @@ function check(cond, msg) {
       const pages = [];
       const done = [];
       const logs = [];
-      const all = await crawl(win, { countries: ['fr', 'ge'], maxPages: 3, startPage: 2, priorTotals: { de: 5, fr: 10 } }, {
+      const all = await crawl(win, { countries: ['fr', 'ge'], maxPages: 3, startPages: { fr: 2 }, priorTotals: { de: 5, fr: 10 } }, {
         onProgress: (m) => logs.push(m),
         onPage: (events, meta) => { pages.push(`${meta.cc}${meta.page}:${meta.total}`); },
         onCountryDone: (cc, meta) => { done.push(`${cc}:${meta.total}`); },
       });
-      check(pages.join() === 'fr2:14,fr3:18,ge1:2', 'starts the first country at startPage, others at p1; running totals include the carried ones');
+      check(pages.join() === 'fr2:14,fr3:18,ge1:2', 'each country starts at its page in startPages, others at p1; running totals include the carried ones');
       check(done.join() === 'fr:18,ge:2', 'onCountryDone per finished country (maxPages reached / empty page)');
       check(all.length === 10, 'returns only what this run scraped');
       check(logs.some((m) => m.startsWith('crawl totals: {"de":5,"fr":18,"ge":2} → 25 concerts')), 'totals line covers the whole run, carried countries included');
@@ -580,6 +561,12 @@ function check(cond, msg) {
       const r4 = await getPage(fakeWin({ '/next_fr_p2.html': 'aborted' }), u, fast);
       check(!r4.error && r4.count === 0, 'ERR_ABORTED (a replaced navigation) is not a failure');
 
+      const check3 = { '/next_fr_p1.html': 5, '/next_fr_p2.html': 'check', '/next_ge_p1.html': 3 };
+      const r6 = await getPage(fakeWin(check3), u, { ...fast, waitForContinue: async () => 'timeout' });
+      check(r6.loadFailed === true, 'a check nobody passed in time is a page that did not load, not an empty one');
+      const r7 = await getPage(fakeWin(check3), u, fast);
+      check(r7.loadFailed === true, '…also without anyone to ask (headless)');
+
       let abortNow = false;
       const r5 = await getPage(fakeWin({ '/next_fr_p2.html': 'net' }), u, {
         loadRetryDelaysMs: [10000], shouldAbort: () => abortNow,
@@ -631,6 +618,14 @@ function check(cond, msg) {
     m.crawlStarted();
     check(m.render().includes('agent_crawl_running 1'), 'crawl running: gauge 1');
     m.pagePushed(); m.pagePushed(); m.pagePushFailed();
+    m.outbox(3, 1699990000500); m.schedule(2, new Date(1700003600000));
+    txt = m.render();
+    check(txt.includes('agent_outbox_pages 3') && txt.includes('agent_outbox_oldest_timestamp_seconds 1699990000'), 'outbox: how many pages wait, and since when');
+    check(txt.includes('agent_schedule_failures 2') && txt.includes('agent_next_run_timestamp_seconds 1700003600'), 'schedule: failures in a row and the next run');
+    m.outbox(0, null); m.schedule(0, null);
+    txt = m.render();
+    check(txt.includes('agent_outbox_pages 0') && txt.includes('agent_schedule_failures 0')
+      && !txt.includes('agent_outbox_oldest_timestamp_seconds') && !txt.includes('agent_next_run_timestamp_seconds'), 'nothing waits, no schedule: no timestamps');
     m.crawlEnded('partial'); m.crawlEnded('complete'); m.crawlEnded('failed'); m.crawlEnded(null);
     txt = m.render();
     check(txt.includes('agent_crawl_running 0') && txt.includes('agent_crawl_runs_total{result="partial"} 1')

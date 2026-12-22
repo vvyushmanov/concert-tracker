@@ -18,10 +18,14 @@ Grew out of the PoC ([git history of `main.js`]); now split into modules.
 | `config.js`       | config persisted in `userData` (`agent-config.json`) + env overrides |
 | `scraper.js`      | `EXTRACTOR` (in-page microdata reader) + `crawl()` over countries/pages |
 | `ingestClient.js` | `postConcerts()` → `POST /api/ingest` with `Authorization: Bearer` |
-| `scheduler.js`    | `nextRunAt()` cadence math + daily-with-jitter loop, no-overlap guard |
+| `crawlRun.js`     | one crawl from its first page to the last one delivered: ties `scraper.js`, the outbox and the checkpoint together; no Electron, so the tests run whole crawls |
+| `outbox.js`       | pages the backend hasn't acknowledged yet (`userData/outbox/`), sent oldest first (see *Outbox*) |
+| `scheduler.js`    | which slot is next + daily-with-jitter loop, no-overlap guard; the last slot is kept in `userData/schedule.json` (see *Schedule*) |
 | `interference.js` | shared event bus (`challenge`/`progress`/`pushed`/`done`/`error`) |
 | `loginAutofill.js`| pure helpers for the sign-in flow: detect limit/login/profile URLs + build the page-probe and the fill/submit scripts |
 | `crawlCheckpoint.js` | how far the current crawl got (`userData/crawl-checkpoint.json`), so a restarted agent finishes it; pure planning functions + atomic file I/O (see *Resuming an interrupted crawl*) |
+| `atomicWrite.js`  | write a file so that a kill leaves the old or the new one, never half of one |
+| `metrics.js`      | Prometheus `/metrics` |
 | `sessionCookies.js` | saves the site's session cookies (PHPSESSID) to `userData` and restores them on start: Chromium never writes session cookies to disk |
 | `countries.js`    | pure country code↔name helpers (ICU-backed), shared by `config.js` and the Settings renderer: `resolveCountry`, `allCountries`, `normalizeCountryState` |
 | `dashboard.*` / `settings.*` | the control window (status + activity + run) and the separate tabbed Settings window (Connection / Sign-in / Crawl) |
@@ -151,6 +155,45 @@ A Chromium window opens on `https://en.concerts-metal.com/next_<cc>_p<page>.html
 - Console logs `[agent] …` progress and, on success, `[agent] ✅ ingested → {received, before, after, new, …}`.
 - A debug copy of the last crawl is written to `out/last-run.json`.
 
+## Outbox
+
+A page is written to `userData/outbox/` **before** the first attempt to push it, and deleted once the
+backend has acknowledged it. So a page that was read is lost neither to a backend that is down nor
+to an agent that dies. `ingestClient.js` tries each push 4 times within a few seconds; if that
+fails, the page waits and the crawl goes on.
+
+- **When it is sent again:** with the next page of the same crawl (at most once a minute, so a
+  backend that hangs doesn't slow the crawl down), at the end of the crawl, every 10 minutes between
+  crawls, on start, and at the beginning of the next run.
+- **Order:** strictly oldest first; nothing overtakes a page that waits. The backend dates a page by
+  its arrival, so an old page that came after a newer one would overwrite its facts.
+- **A late page** (more than an hour after it was read) goes under `<batchId>-late`. The backend
+  counts how far each crawl of a country looked, to notice concerts that vanished from the site
+  (`concert-tracker/lib/crawlCoverage.ts`), and takes a page's arrival for the time of the crawl. Its
+  rule for batch ids doesn't match this one: the concerts are stored, but the page is no evidence
+  that others are gone.
+- **A page the backend refuses for its content** (400, 413) stays queued and is tried again at the
+  next run, but doesn't hold up the others. Any other answer (401, 5xx, a login page) is about the
+  backend, and everything waits.
+- No limit on age or size: a whole crawl is a few MB.
+
+The dashboard shows how many pages wait and since when. Metrics: `agent_outbox_pages`,
+`agent_outbox_oldest_timestamp_seconds`; `agent_page_push_failures_total` counts the pages that
+weren't taken when they were read. A crawl counts as `complete` in `agent_crawl_runs_total` only if
+all its pages were delivered by its end.
+
+## Schedule
+
+`runsPerDay` slots a day, counted from `anchorHour`, each moved by up to `jitterMinutes` either way.
+
+- **The next run is always armed**, whatever the last one did. A scheduled run that fails shows in the
+  dashboard under *Next scheduled*, and in `agent_schedule_failures` (failures in a row; 0 once a run
+  works). `agent_next_run_timestamp_seconds` is the next run.
+- **A slot runs once.** The last one is kept in `userData/schedule.json`, written before the run
+  starts. A run 40 minutes early doesn't come again at its slot's own time, also after a restart; a
+  restart while a late run is being waited for doesn't lose it.
+- Saving Settings applies a new cadence at once.
+
 ## Resuming an interrupted crawl
 
 A rollout, a pod crash or OOM kill, a homeserver reboot, or a Quit used to throw away the crawl in
@@ -159,16 +202,19 @@ it got and, on the next start, **finishes that crawl from the page it stopped at
 for the schedule.
 
 **The checkpoint** is `userData/crawl-checkpoint.json` (the `/data` volume in the pod). It holds the
-run's `runId`, its countries and `maxPages`, the country and page to continue with, the finished
-countries, per-country totals, the push counters and timestamps. It is rewritten (temp file +
+run's `runId`, its countries and `maxPages`, the page each country has reached, the finished
+countries, per-country totals, the counters and timestamps. It is rewritten (temp file +
 `rename`, so a kill mid-write leaves the old or the new file, never half of one):
 
 - when the crawl starts (a kill on p1 resumes too);
 - after **every page the backend accepted** → "continue with the next page";
-- when a country is finished → "continue with the next country, p1".
+- when a country is finished → "continue with the next country". Finished means read to its end: a
+  country that ended on an error keeps its page.
 
 It has to be written as the crawl goes, not on exit: a SIGKILL or an OOM kill runs no exit code at
-all. A page whose push failed doesn't move the checkpoint.
+all. **It never moves past a page the backend hasn't taken.** While such a page waits in the outbox,
+the crawl goes on and the checkpoint stays; once the page is delivered, it catches up. A resumed crawl
+sends the pages in the outbox first and doesn't read them again.
 
 **On start**, after the site session is restored, the agent reads it (`planResume`) and, if it is
 usable, starts the crawl through `scheduler.runNow({ resume })`, the same no-overlap guard as a
@@ -189,13 +235,14 @@ page but before the checkpoint was written, the page is pushed again, and `/api/
 
 | what happened | next start |
 |---|---|
-| the crawl finished | nothing to resume |
+| the crawl read every country to its end (pages may still wait in the outbox) | nothing to resume |
 | **Stop this crawl** (a manual stop means "don't continue") | nothing to resume |
 | rollout / crash / OOM / reboot / Quit, also while paused on a check or a sign-in | **resumes** |
 | last progress more than **6 h** ago | dropped (`not resuming: … too old …`), next scheduled crawl starts at p1 |
 | resumed 3× in a row without getting a page further (a page that crashes the agent every time) | dropped, so the pod can't crash-loop on it |
 | unreadable / unknown format | dropped |
-| a page didn't load, even after retries (site or network down) | **kept**: the agent continues from that page after 10, 20, then 40 min, see below |
+| a page didn't load, even after retries (site or network down, or nobody passed the check within 15 min) | **kept**: the agent continues from that page after 10, 20, then 40 min, see below |
+| a country ended on another error (its page couldn't be read) | **kept**: the other countries are crawled, then the rest of this one after the same 10, 20, 40 min |
 
 Why 6 h: every interruption above is over in minutes (an hour or two at worst). The listings are
 sorted by date and shift as concerts pass, so over hours "p9" moves by a few rows (overlap is free:
@@ -233,7 +280,7 @@ load. `loadFailure()` (pure, unit-tested) decides, for a page with no concerts o
 | what happened | meaning |
 |---|---|
 | navigation failed, Chromium's `chrome-error:` page, HTTP 5xx / 429 / 408, or the load never finished | **didn't load**: retry |
-| a human check, even one served with a 503 | the check handling, as before |
+| a human check, even one served with a 503 | the check handling; if nobody passes it in time, the page **didn't load** |
 | 200 or 404 with no concerts | **end of the listing**: the country is done |
 
 A page with concerts on it is used whatever the transport said.
