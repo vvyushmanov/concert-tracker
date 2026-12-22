@@ -15,6 +15,8 @@ import { normalizeText } from '@/lib/concertList';
 import { artistsLabel, eventLine, formatPrice, isFestival, parsePrice, rowArtists } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
 import { formatFlight, formatKm } from '@/lib/distance';
+import type { ConcertUserState } from '@/lib/savedMarks';
+import { saveConcert, type ConcertChange } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
 import { DelistedNotice } from './Delisted';
@@ -50,16 +52,6 @@ interface Concert {
   }[];
 }
 
-/** The user's state on a concert, sent to the list after every load and save. */
-export interface ConcertUserState {
-  id: number;
-  status?: ConcertStatus;
-  notes: string | null;
-  isPrivate: boolean;
-  /** performance.now() when the request that read this state was sent. */
-  readAt: number;
-}
-
 /** Another date of the same tour, from the list. */
 export interface TourDate {
   id: number;
@@ -79,7 +71,7 @@ interface ConcertDrawerProps {
   onClose: () => void;
   /** Show another concert in the drawer (a date of the same tour). */
   onOpenConcert: (id: number) => void;
-  /** Called after a load or a successful save, so the list shows the change at once. */
+  /** Called after a load: the list may hold an older state. */
   onUpdated?: (state: ConcertUserState) => void;
   /** The list's mark for this concert: one set in the list shows here too. */
   status?: ConcertStatus;
@@ -239,26 +231,16 @@ export default function ConcertDrawer({
   }, [concertId, onClose]);
 
   /**
-   * PATCH the user's state; on success, tell the list and, if this concert is
-   * still on screen, update the drawer. Returns true when the drawer was updated.
+   * Save the user's state (the list hears of it from lib/savedMarks.ts) and, if this
+   * concert is still on screen, update the drawer. Returns true when it was updated.
    */
-  const patch = async (body: Partial<Pick<ConcertUserState, 'status' | 'notes' | 'isPrivate'>>) => {
+  const patch = async (change: ConcertChange) => {
     if (!concert) return false;
     const id = concert.id;
     setIsSaving(true);
     setSaveError(null);
-    const readAt = performance.now();
     try {
-      const response = await fetch(`/api/concerts/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const updated = await response.json();
-      // As in lib/saveStatus.ts: the image before #35 ignores the field.
-      if (body.status !== undefined && updated.status !== body.status) throw new Error('the server did not take the status');
-      onUpdated?.({ id: updated.id, status: updated.status, notes: updated.notes, isPrivate: updated.isPrivate, readAt });
+      const updated = await saveConcert(id, change);
       if (activeIdRef.current !== id) return false;
       setConcert(updated);
       return true;

@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { useViewerToday } from '@/lib/useViewerToday';
+import { useSavedMarks } from '@/app/useSavedMarks';
 import { StatusBadge } from '@/app/components/ConcertStatus';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -45,10 +46,11 @@ type ArtistConcertsProps = {
   serverToday: number;
 };
 
-export default function ArtistConcerts({ concerts, serverToday }: ArtistConcertsProps) {
+export default function ArtistConcerts({ concerts: initialConcerts, serverToday }: ArtistConcertsProps) {
   const [showPastEvents, setShowPastEvents] = useState(false);
   
   const today = useViewerToday(serverToday);
+  const concerts = useSavedMarks(initialConcerts);
   
   // Split concerts into upcoming and past
   const upcomingConcerts = concerts.filter(c => isUpcoming(c, today));

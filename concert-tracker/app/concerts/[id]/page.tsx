@@ -9,7 +9,7 @@ import { format } from 'date-fns';
 import { concertDay, isSingleDay, isUpcoming, serverToday } from '@/lib/concertDates';
 import { useViewerToday } from '@/lib/useViewerToday';
 import type { ConcertStatus } from '@/lib/concertStatus';
-import { saveConcertStatus } from '@/lib/saveStatus';
+import { saveConcert } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
@@ -116,7 +116,7 @@ export default function ConcertDetailPage() {
     setIsSaving(true);
     setStatusError(false);
     try {
-      setConcert(await saveConcertStatus(concert.id, next));
+      setConcert(await saveConcert(concert.id, { status: next }));
     } catch (err) {
       console.error('Failed to save the status:', err);
       setStatusError(true);
@@ -130,16 +130,7 @@ export default function ConcertDetailPage() {
     
     setIsSaving(true);
     try {
-      const response = await fetch(`/api/concerts/${concert.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isPrivate: !concert.isPrivate }),
-      });
-      
-      if (response.ok) {
-        const updated = await response.json();
-        setConcert(updated);
-      }
+      setConcert(await saveConcert(concert.id, { isPrivate: !concert.isPrivate }));
     } catch (err) {
       console.error('Failed to update privacy status:', err);
     } finally {
@@ -153,23 +144,13 @@ export default function ConcertDetailPage() {
     setIsSaving(true);
     setSaveError(null);
     try {
-      const response = await fetch(`/api/concerts/${concert.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes: editNotes.trim() || null }),
-      });
-      
-      if (response.ok) {
-        const updated = await response.json();
-        setConcert(updated);
-        setEditNotes(updated.notes || '');
-        setIsEditing(false);
-      } else {
-        setSaveError("Couldn't save the note. Try again.");
-      }
+      const updated = await saveConcert(concert.id, { notes: editNotes.trim() || null });
+      setConcert(updated);
+      setEditNotes(updated.notes || '');
+      setIsEditing(false);
     } catch (err) {
       console.error('Failed to save notes:', err);
-      setSaveError("Couldn't save the note. Check your connection and try again.");
+      setSaveError("Couldn't save the note. Try again.");
     } finally {
       setIsSaving(false);
     }
