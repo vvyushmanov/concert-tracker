@@ -106,6 +106,36 @@ async function pushBatch(concerts, opts) {
 }
 
 /**
+ * Which countries users have active in the web app: GET <ingestUrl>/countries, tried up to
+ * 3 times. Anything but a list of country codes is an error: a web app without the route
+ * answers 404, a proxy or a sign-in page 200 with HTML.
+ * @param {{url:string, token:string, timeoutMs?:number}} opts
+ * @returns {Promise<string[]>} lower-case codes; empty = nobody has any
+ */
+async function fetchUserCountries({ url, token, timeoutMs = 10000 }) {
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if (attempt > 1) await wait(500 * attempt);
+    let res;
+    let text;
+    try {
+      res = await fetch(`${url.replace(/\/+$/, '')}/countries`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs),
+      });
+      text = await res.text();
+    } catch (e) { lastErr = e; continue; }
+    if (res.status >= 500) { lastErr = new Error(`HTTP ${res.status}`); continue; }
+    if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+    let codes;
+    try { codes = JSON.parse(text).countries; } catch { /* not JSON, or not an object */ }
+    if (!Array.isArray(codes) || !codes.every((c) => typeof c === 'string')) throw new Error('the reply is not a list of countries');
+    // The site's pages are keyed by two-letter codes: another one can't be crawled.
+    return [...new Set(codes.map((c) => c.toLowerCase()))].filter((c) => /^[a-z]{2}$/.test(c));
+  }
+  throw lastErr;
+}
+
+/**
  * Back-compat: push a bare array of concerts as a single batch (the server
  * assigns a batchId). Kept for non-agent callers / smoke tests.
  */
@@ -114,4 +144,4 @@ function postConcerts(concerts, opts) {
 }
 
 module.exports = {
-  ackProblem, pushBatch, postConcerts };
+  ackProblem, pushBatch, postConcerts, fetchUserCountries };

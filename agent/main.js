@@ -32,6 +32,7 @@ const config = require('./config');
 const scraper = require('./scraper');
 const ingest = require('./ingestClient');
 const { createCrawlRunner } = require('./crawlRun');
+const { crawlCountries } = require('./crawlCountries');
 const { createScheduler, readLastSlot, writeLastSlot } = require('./scheduler');
 const bus = require('./interference');
 const sessionCookies = require('./sessionCookies');
@@ -508,10 +509,20 @@ function scheduleRetry({ reason, delayMs }) {
   retryTimer = setTimeout(() => {
     cancelRetry();
     if (scheduler.isRunning()) return; // a crawl started meanwhile
-    const resume = runner.findResumable(cfg);
-    if (resume) scheduler.runNow({ resume }).catch((e) => bus.emit('error', e));
+    runner.findResumable(cfg, countriesNow)
+      .then((resume) => resume && scheduler.runNow({ resume }))
+      .catch((e) => bus.emit('error', e));
   }, delayMs);
   sendToDash('agent:status-update', buildStatus());
+}
+
+/** What a crawl that starts now crawls: users' countries, else `fallback`, else the agent's own list. */
+function countriesNow(fallback) {
+  return crawlCountries(cfg, {
+    fallback,
+    fetchCountries: () => ingest.fetchUserCountries({ url: cfg.ingestUrl, token: cfg.ingestToken }),
+    log: (m) => bus.emit('progress', m),
+  });
 }
 
 // Between crawls, pages the backend didn't take are offered again this often.
@@ -539,16 +550,18 @@ async function runScrapeAndPushInner({ resume = null } = {}) {
   cancelRetry(); // this crawl is the retry, or a fresh one that makes it moot
   lastError = null;
   updateTray();
-  // Nothing ticked in Settings → nothing to crawl. Bail with a clear message
-  // instead of opening the scraper window for an empty loop.
-  if (!resume && (!cfg.countries || cfg.countries.length === 0)) {
+  // Asked for at every run, so a country a user has just enabled is in the next one.
+  const countries = resume ? resume.countries : await countriesNow();
+  // Nothing to crawl: bail with a clear message instead of opening the scraper
+  // window for an empty loop.
+  if (countries.length === 0) {
     bus.emit('progress', 'no active countries — tick at least one in Settings → Crawl');
     const empty = { received: 0, scraped: 0, batches: 0, waiting: runner.outbox.size, crawlOutcome: null };
     bus.emit('done', empty);
     return empty;
   }
   const win = ensureScrapeWindow();
-  const { result, concerts, retry } = await runner.run(win, cfg, {
+  const { result, concerts, retry } = await runner.run(win, { ...cfg, countries }, {
     resume,
     onChallenge: () => bus.emit('challenge'),
     // Pause the crawl and wait for the user to act in the scraper window.
@@ -719,8 +732,8 @@ app.whenReady().then(() => {
     (cfg.autoStartOnLaunch && process.env.CM_AUTOSTART !== '0');
   setTimeout(() => {
     siteSessionRestored
-      .then(() => {
-        const resume = runner.findResumable(cfg);
+      .then(() => runner.findResumable(cfg, countriesNow))
+      .then((resume) => {
         if (resume) return scheduler.runNow({ resume });
         if (launchCrawl) return scheduler.runNow();
         return deliverWaiting(); // a crawl does it by itself

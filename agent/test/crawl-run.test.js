@@ -3,11 +3,13 @@
  * schedule on a fake clock (scheduler.js) — no Electron required.
  *   node test/crawl-run.test.js
  *
- * What they are about (#66): every page read reaches the backend or stays queued, and
- * a failed run never stops the schedule.
+ * What they are about: every page read reaches the backend or stays queued, and a
+ * failed run never stops the schedule (#66); a run crawls the countries users have
+ * active (#11).
  */
 const assert = require('assert');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { mock } = require('node:test');
@@ -16,6 +18,8 @@ const { createOutbox } = require('../outbox');
 const { createScheduler, nextSlot, readLastSlot, writeLastSlot } = require('../scheduler');
 const checkpoint = require('../crawlCheckpoint');
 const { createMetrics } = require('../metrics');
+const { crawlCountries } = require('../crawlCountries');
+const { fetchUserCountries } = require('../ingestClient');
 const { fakeWin } = require('./fakeWindow');
 
 let passed = 0;
@@ -60,6 +64,8 @@ function agent(dir, { answer = () => {}, at = T, pageMs = 0 } = {}) {
     a.win = win;
     return a.runner.run(win, { countries, maxPages: 10, ...cfg }, { resume, loadRetryDelaysMs: [1] });
   };
+  /** What is left of an interrupted crawl, if `countries` is what a new one would crawl. */
+  a.resumable = (countries, maxPages = 10) => a.runner.findResumable({ maxPages }, async () => countries);
   a.waiting = () => a.runner.outbox.pages().map((e) => short(e.batchId));
   /** Where the checkpoint on disk is: "fr3", "end", or null without one. */
   a.saved = () => {
@@ -159,7 +165,7 @@ async function crawls() {
     same([r.result.crawlOutcome, r.retry, a.saved(), a.waiting()], ['partial', null, 'fr2', ['fr-p2', 'fr-p3']], 'the checkpoint is at the first undelivered page');
 
     const b = agent(dir, { at: T + 5 * MIN });
-    const resume = b.runner.findResumable({ countries: ['fr', 'ge'], maxPages: 10 });
+    const resume = await b.resumable(['fr', 'ge']);
     const again = await b.crawl({ ...FR3, '/next_fr_p4.html': 2, '/next_ge_p1.html': 2 }, ['fr', 'ge'], { resume });
     same(b.got, ['fr-p2', 'fr-p3', 'fr-p4', 'ge-p1'], 'the next start sends the queued pages, then goes on after them');
     same([b.win.loads['/next_fr_p2.html'], b.win.loads['/next_fr_p3.html']], [undefined, undefined], "…and doesn't read them again");
@@ -183,7 +189,7 @@ async function crawls() {
     same([r.result.crawlOutcome, r.retry && r.retry.delayMs], ['partial', 10 * MIN], 'the rest of it is tried again in 10 minutes');
     same(/fr p2 .*extractor broke/.test(r.retry.reason), true, 'the reason names the page and the error');
 
-    const again = await a.crawl(broken, ['fr', 'ge'], { resume: a.runner.findResumable({ countries: ['fr', 'ge'], maxPages: 10 }) });
+    const again = await a.crawl(broken, ['fr', 'ge'], { resume: await a.resumable(['fr', 'ge']) });
     same([a.got, a.win.loads['/next_ge_p1.html']], [['fr-p1', 'ge-p1', 'fr-p2', 'fr-p3'], undefined], 'the retry reads only what is missing');
     same([again.result.crawlOutcome, again.retry, a.saved()], ['complete', null, null], 'then the run is complete');
   }
@@ -191,12 +197,11 @@ async function crawls() {
     fresh();
     const a = agent(dir);
     const site = { ...FR3, '/next_fr_p2.html': 'http503' };
-    const cfg = { countries: ['fr'], maxPages: 10 };
     const delays = [];
     let r = await a.crawl(site, ['fr']);
     while (r.retry && r.retry.delayMs !== null) {
       delays.push(r.retry.delayMs / MIN);
-      r = await a.crawl(site, ['fr'], { resume: a.runner.findResumable(cfg) });
+      r = await a.crawl(site, ['fr'], { resume: await a.resumable(['fr']) });
     }
     same([delays, r.retry && r.retry.delayMs, a.saved()], [[10, 20, 40], null, null], 'a page that never loads: three retries, then given up');
   }
@@ -212,7 +217,7 @@ async function crawls() {
       while (r.retry && r.retry.delayMs !== null && delays.length < 9) {
         delays.push(r.retry.delayMs / MIN);
         if (delays.length === 2) a = agent(dir, { answer, at: a.time }); // a restart in between
-        const resume = a.runner.findResumable({ countries, maxPages });
+        const resume = await a.resumable(countries, maxPages);
         if (!resume) { delays.push('dropped'); break; }
         r = await a.crawl(site, countries, { resume });
       }
@@ -232,7 +237,7 @@ async function crawls() {
     let starts = 0;
     for (; starts < 9; starts++) {
       const a = agent(dir, { answer: () => { throw new Error('ECONNREFUSED'); } });
-      const resume = starts ? a.runner.findResumable({ countries: ['fr', 'ge'], maxPages: 3 }) : null;
+      const resume = starts ? await a.resumable(['fr', 'ge'], 3) : null;
       if (starts && !resume) break;
       const crash = new Promise((r) => { a.crashed = r; });
       const win = fakeWin({ ...FR3 });
@@ -250,7 +255,7 @@ async function crawls() {
     for (let n = 1; n <= 6; n++) {
       const a = agent(dir, { answer: () => { throw new Error('ECONNREFUSED'); } });
       a.metrics.pagePushFailed = () => { a.quitting = true; };
-      const resume = n > 1 ? a.runner.findResumable({ countries: ['fr'], maxPages: 10 }) : null;
+      const resume = n > 1 ? await a.resumable(['fr']) : null;
       if (n > 1 && !resume) break;
       await a.crawl(site, ['fr'], { resume });
       resumedAt.push(Object.keys(a.win.loads).join());
@@ -264,7 +269,7 @@ async function crawls() {
     const a = agent(dir, { answer: () => { throw new Error('ECONNREFUSED'); } });
     const site = { ...FR3, '/next_ge_p1.html': 'http503' };
     await a.crawl(site, ['fr', 'ge']);
-    const resume = a.runner.findResumable({ countries: ['ge'], maxPages: 10 });
+    const resume = await a.resumable(['ge']);
     const r = await a.crawl({ '/next_ge_p1.html': 2 }, ['ge'], { resume });
     same([r.result.received, r.result.batches, r.result.waiting], [0, 0, 4], 'a country dropped meanwhile: its waiting pages are not subtracted from the rest');
   }
@@ -352,6 +357,83 @@ async function crawls() {
     same(got, [[{ n: 1 }]], "a disk that can't be written: the page is held in memory and still sent");
   }
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+async function countries() {
+  console.log("— which countries a run crawls —");
+  const logs = [];
+  const ask = (own, answer, { follow = true, fallback } = {}) => {
+    logs.length = 0;
+    return crawlCountries({ countries: own, followUserCountries: follow }, {
+      fetchCountries: async () => { if (answer instanceof Error) throw answer; return answer; }, log: (m) => logs.push(m), fallback,
+    });
+  };
+  same(await ask(['fr', 'de'], ['bg', 'de', 'fr']), ['fr', 'de', 'bg'], "users' countries: those on the own list first, a new one after them");
+  same(await ask(['fr', 'de'], ['de']), ['de'], 'one no user has active is not crawled');
+  same(/so not crawled: fr/.test(logs.join()), true, '…and the log names it');
+  same(await ask(['fr', 'de'], []), ['fr', 'de'], 'no user has any: the own list');
+  same(await ask(['fr', 'de'], new Error('HTTP 404')), ['fr', 'de'], 'no answer: the own list');
+  same(/HTTP 404/.test(logs.join()), true, '…and the log says why');
+  same(await ask([], ['bg']), ['bg'], 'an empty own list does not matter');
+  same(await ask(['fr'], ['bg'], { follow: false }), ['fr'], 'switched off: always the own list');
+  same(await ask(['fr'], new Error('down'), { fallback: ['fr', 'bg'] }), ['fr', 'bg'], 'a crawl to be continued keeps its plan when nobody can say');
+
+  const dir = tempDir();
+  {
+    const a = agent(dir);
+    a.answer = () => { a.quitting = true; };
+    await a.crawl({ '/next_fr_p1.html': 5 }, ['fr', 'bg']);
+    const b = agent(dir);
+    let asked = null;
+    const resume = await b.runner.findResumable({ maxPages: 10 }, async (fallback) => { asked = fallback; return ['fr', 'de']; });
+    same([asked, resume.countries], [['fr', 'bg'], ['fr', 'de']], "an interrupted crawl goes on with today's countries: bg dropped, de added");
+    checkpoint.clear(dir);
+    asked = null;
+    same([await b.runner.findResumable({ maxPages: 10 }, async () => { asked = true; return []; }), asked], [null, null], 'nothing interrupted: the web app is not asked');
+  }
+  {
+    const a = agent(dir);
+    let answer;
+    const plan = a.runner.findResumable({ maxPages: 10 }, () => new Promise((r) => { answer = r; }));
+    same(await plan, null, 'no checkpoint yet');
+    checkpoint.write(dir, checkpoint.create({ runId: 'old', countries: ['fr'], maxPages: 10, now: T }));
+    const late = a.runner.findResumable({ maxPages: 10 }, () => new Promise((r) => { answer = r; }));
+    const crawl = a.crawl({ '/next_ge_p1.html': 2 }, ['ge']);
+    answer(['fr']);
+    same([await late, (await crawl).result.crawlOutcome], [null, 'complete'], 'a crawl that started while the web app was asked is left alone');
+    const during = a.crawl({ '/next_ge_p1.html': 2 }, ['ge']);
+    let asked = null;
+    same([await a.runner.findResumable({ maxPages: 10 }, async () => { asked = true; return ['fr']; }), asked], [null, null], '…and one already running: nothing is asked');
+    same((await during).result.crawlOutcome, 'complete', '…and it finishes');
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+async function asking() {
+  console.log('— asking the web app —');
+  const seen = [];
+  let replies = [];
+  const srv = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url} ${req.headers.authorization}`);
+    const [status, body, headers = {}] = replies.length > 1 ? replies.shift() : replies[0];
+    res.writeHead(status, { Connection: 'close', ...headers }); res.end(body);
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}/api/ingest`;
+  const get = async (...r) => {
+    seen.length = 0; replies = r;
+    try { return await fetchUserCountries({ url: base, token: 't' }); } catch (e) { return e.message; }
+  };
+  try {
+    same(await get([200, '{"countries":["FR","ge","fr","xk1",""]}']), ['fr', 'ge'], 'two-letter codes, lower case, each once');
+    same(seen, ['GET /api/ingest/countries Bearer t'], 'from the route next to the ingest one, with the same token');
+    same([await get([404, 'Not found']), seen.length], ['HTTP 404', 1], 'a web app without the route: an error, at once');
+    same([await get([503, ''], [200, '{"countries":["fr"]}']), seen.length], [['fr'], 2], 'a server error is tried again');
+    same([await get([502, '']), seen.length], ['HTTP 502', 3], 'three times at most');
+    const notAList = 'the reply is not a list of countries';
+    same([await get([200, '<html>sign in</html>']), await get([200, 'null']), await get([200, '{"countries":[1]}'])], [notAList, notAList, notAList], 'a sign-in page or another shape: an error');
+    same(await get([200, '{"countries":[]}']), [], 'nobody has any: an empty list, not an error');
+  } finally { srv.close(); }
 }
 
 async function schedules() {
@@ -460,7 +542,8 @@ async function schedules() {
   // The crawl waits seconds between pages; run every timer at once instead.
   const realSetTimeout = global.setTimeout;
   global.setTimeout = (fn) => setImmediate(fn);
-  try { await crawls(); } finally { global.setTimeout = realSetTimeout; }
+  try { await crawls(); await countries(); } finally { global.setTimeout = realSetTimeout; }
+  await asking();
   await schedules();
   console.log(`\nTotal: ${passed + failed}, Passed: ${passed}, Failed: ${failed}`);
   process.exit(failed === 0 ? 0 : 1);
