@@ -2,7 +2,7 @@
  * The concerts page's filters (#13): what they are, how they live in the URL,
  * and which concerts pass them. Pure functions, no React.
  *
- * The URL is the state: `/?q=paris&when=90&cc=fr,de&wknd=1&saved=1&past=1&sort=recent`.
+ * The URL is the state: `/?q=paris&when=90&cc=fr,de&wknd=1&saved=1&near=1&past=1&sort=recent`.
  * A default value is left out, so the plain page is `/`. Other keys (the open
  * concert, `concert=123`) are kept as they are.
  */
@@ -15,7 +15,7 @@ export const WHEN_OPTIONS = [0, 30, 90, 180] as const;
 export type WhenDays = (typeof WHEN_OPTIONS)[number];
 
 /** The sorts the page offers (lib/concertList has one more, by artist name). */
-export const LIST_SORTS = ['date', 'playcount', 'recent'] as const satisfies readonly SortKey[];
+export const LIST_SORTS = ['date', 'playcount', 'recent', 'distance'] as const satisfies readonly SortKey[];
 export type ListSort = (typeof LIST_SORTS)[number];
 
 export interface ConcertFilters {
@@ -29,6 +29,8 @@ export interface ConcertFilters {
   wknd: boolean;
   /** Only saved concerts: interested or going. */
   saved: boolean;
+  /** Only concerts closer to home (#38). Means nothing without a home city: see withoutHome(). */
+  near: boolean;
   /** Show past concerts under the upcoming ones. */
   past: boolean;
   sort: ListSort;
@@ -40,12 +42,13 @@ export const DEFAULT_FILTERS: ConcertFilters = {
   cc: [],
   wknd: false,
   saved: false,
+  near: false,
   past: false,
   sort: 'date',
 };
 
 /** The URL keys this module owns. */
-export const FILTER_KEYS = ['q', 'when', 'cc', 'wknd', 'saved', 'past', 'sort'] as const;
+export const FILTER_KEYS = ['q', 'when', 'cc', 'wknd', 'saved', 'near', 'past', 'sort'] as const;
 
 interface ParamsLike {
   get(name: string): string | null;
@@ -65,6 +68,7 @@ export function parseFilters(params: ParamsLike): ConcertFilters {
     cc: Array.from(new Set(cc)),
     wknd: params.get('wknd') === '1',
     saved: params.get('saved') === '1',
+    near: params.get('near') === '1',
     past: params.get('past') === '1',
     sort: (LIST_SORTS as readonly string[]).includes(sort ?? '') ? (sort as ListSort) : 'date',
   };
@@ -83,6 +87,7 @@ export function filtersToParams(f: ConcertFilters, base?: string | URLSearchPara
   if (f.cc.length) p.set('cc', f.cc.join(','));
   if (f.wknd) p.set('wknd', '1');
   if (f.saved) p.set('saved', '1');
+  if (f.near) p.set('near', '1');
   if (f.past) p.set('past', '1');
   if (f.sort !== 'date') p.set('sort', f.sort);
   return p;
@@ -90,7 +95,12 @@ export function filtersToParams(f: ConcertFilters, base?: string | URLSearchPara
 
 /** How many filters narrow the list (search and sort don't count; "past" adds, it doesn't narrow). */
 export function activeFilterCount(f: ConcertFilters): number {
-  return (f.when ? 1 : 0) + f.cc.length + (f.wknd ? 1 : 0) + (f.saved ? 1 : 0);
+  return (f.when ? 1 : 0) + f.cc.length + (f.wknd ? 1 : 0) + (f.saved ? 1 : 0) + (f.near ? 1 : 0);
+}
+
+/** The filters for a user with no home city: a link's `near` and `sort=distance` do nothing. */
+export function withoutHome(f: ConcertFilters): ConcertFilters {
+  return { ...f, near: false, sort: f.sort === 'distance' ? 'date' : f.sort };
 }
 
 /** Does any of the concert's days (the first week of a long one) fall on Friday, Saturday or Sunday? */
@@ -106,11 +116,12 @@ export function hasWeekendDay(c: { dateStart: number; dateEnd?: number | null })
 export interface FilterableConcert extends ListConcert {
   dateEnd?: number | null;
   status: ConcertStatus;
+  near?: boolean;
   countryObj?: { name?: string | null; code?: string | null } | null;
 }
 
 /** A filter left out of the check: to count what choosing it would give. */
-export type FilterFacet = 'when' | 'cc' | 'wknd' | 'saved';
+export type FilterFacet = 'when' | 'cc' | 'wknd' | 'saved' | 'near';
 
 /**
  * Does the concert pass the filters? `today` is midnight UTC of the viewer's
@@ -127,6 +138,7 @@ export function matchesFilters(
   if (skip !== 'cc' && f.cc.length && !f.cc.includes((c.countryObj?.code ?? '').toLowerCase())) return false;
   if (skip !== 'wknd' && f.wknd && !hasWeekendDay(c)) return false;
   if (skip !== 'saved' && f.saved && !isSaved(c.status)) return false;
+  if (skip !== 'near' && f.near && !c.near) return false;
   return true;
 }
 

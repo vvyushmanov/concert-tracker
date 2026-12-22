@@ -144,6 +144,11 @@ eq(sortConcerts(concerts, 'recent').map((c) => c.id), [11, 12, 10], 'recently ad
 eq(sortConcerts(concerts, 'artist').map((c) => c.id), [10, 11, 12], "artist name uses the user's artist");
 eq(sortConcerts(concerts, 'playcount').map((c) => c.id), [10, 11, 12], "popularity uses the user's artist");
 check(sortConcerts(concerts, 'date') !== concerts, 'sorting returns a copy');
+{
+  const km: Record<number, number | null> = { 10: 900, 11: null, 12: 0 };
+  const withKm = concerts.map((c) => ({ ...c, distanceKm: km[c.id] }));
+  eq(sortConcerts(withKm, 'distance').map((c) => c.id), [12, 10, 11], 'closest first, unknown distances last');
+}
 
 // ---- Concert rows (#41, #42) ----
 const D = Date.UTC(2027, 0, 12) / 1000;

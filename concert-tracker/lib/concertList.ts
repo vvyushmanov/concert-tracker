@@ -16,13 +16,15 @@ export interface ListConcert {
   venue: string;
   dateStart: number;
   createdAt?: number;
+  /** Km from the user's home city, null when unknown. */
+  distanceKm?: number | null;
   cityMapping?: { originalCity?: string | null } | null;
   countryObj?: { name?: string | null } | null;
   artist?: ListArtist | null;
   artists?: { artistId: number; isPrimary: boolean; artist: ListArtist }[];
 }
 
-export type SortKey = 'date' | 'artist' | 'playcount' | 'recent';
+export type SortKey = 'date' | 'artist' | 'playcount' | 'recent' | 'distance';
 
 /** Lower case, without diacritics: "Düsseldorf" → "dusseldorf". */
 export function normalizeText(s: string | null | undefined): string {
@@ -91,6 +93,9 @@ export function sortConcerts<T extends ListConcert>(concerts: T[], sortBy: SortK
         return (userArtistOn(b)?.playcount ?? 0) - (userArtistOn(a)?.playcount ?? 0) || byDate(a, b);
       case 'recent':
         return (b.createdAt ?? 0) - (a.createdAt ?? 0) || byDate(a, b);
+      case 'distance':
+        // Unknown distances last.
+        return (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity) || byDate(a, b);
       case 'date':
       default:
         return byDate(a, b);

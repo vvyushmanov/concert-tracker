@@ -13,6 +13,7 @@ import { saveConcertStatus } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
+import DistanceFromHome from '@/app/components/DistanceFromHome';
 
 interface Concert {
   id: number;
@@ -50,6 +51,9 @@ interface Concert {
   status: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
+  distanceKm: number | null;
+  near: boolean;
+  homeCity: string | null;
   artists: {
     id: number;
     artistId: number;
@@ -340,6 +344,7 @@ export default function ConcertDetailPage() {
                       {concert.cityMapping.originalCity}, {concert.countryObj?.name}
                       {concert.postalCode && ` ${concert.postalCode}`}
                     </span>
+                    <DistanceFromHome concert={concert} className="block text-sm" />
                   </div>
                 </div>
 

@@ -10,7 +10,11 @@ errors, empty and malformed replies, Last.fm's error envelope, broken paging.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_provider_outcomes.py
 """
+import os
 import sys
+import tempfile
+import time
+from unittest import mock
 
 import testenv  # noqa: F401  (first: no real database, no network)
 
@@ -26,6 +30,7 @@ from services.musicbrainz_service import MusicBrainzService  # noqa: E402
 from services.provider_guard import ProviderGuard  # noqa: E402
 from services.provider_result import (  # noqa: E402
     MAX_INLINE_WAIT, Outcome, call_with_retries, parse_retry_after, retryable)
+from utils.shared_clock import wait_turn  # noqa: E402
 
 failures = []
 
@@ -305,6 +310,84 @@ r, _ = nominatim(reply(200, [dict(place, lat='991')]))
 outcome_is(r, Outcome.RETRYABLE, 'coordinates out of range')
 
 
+def places(*replies, query='Paris', limit=5):
+    with FakeHTTP() as http:
+        http.on('nominatim.openstreetmap.org', *replies)
+        result = CityNormalizer(None).search_places(query, limit)
+    return result, http
+
+
+print('Nominatim place search (#38)')
+paris = {'lat': '48.8588897', 'lon': '2.3200410', 'name': 'Paris',
+         'address': {'state': 'Ile-de-France', 'country': 'France'}}
+paris_node = dict(paris, lat='48.8534951', lon='2.3483915')
+texas = {'lat': '33.6617962', 'lon': '-95.555513', 'name': 'Paris',
+         'address': {'state': 'Texas', 'country': 'United States'}}
+r, http = places(reply(200, [paris, paris_node, texas]))
+check(r.found and [p['name'] for p in r.value] == ['Paris, Ile-de-France, France', 'Paris, Texas, United States'],
+      f'places to choose from, the doubled one once (got {r.value})')
+check(r.value[0]['lat'] == 48.85889 and r.value[0]['lon'] == 2.32004, 'coordinates are numbers')
+check(http.calls[0][2]['q'] == 'Paris' and http.calls[0][2]['accept-language'] == 'en', 'asked in English')
+r, _ = places(reply(200, [{'lat': '38.71', 'lon': '-9.14', 'name': 'Lisbon', 'address': {'state': 'Lisbon', 'country': 'Portugal'}}]))
+check(r.value == [{'name': 'Lisbon, Portugal', 'lat': 38.71, 'lon': -9.14}], 'a state named like the city is left out')
+lisbon = {'lat': '38.7078', 'lon': '-9.1366', 'name': 'Lisbon', 'address': {'country': 'Portugal'}}
+r, _ = places(reply(200, [lisbon, dict(lisbon, lat='39.0', lon='-9.0')]))
+check(len(r.value) == 1, 'a city and its wider area under one name: once')
+state = {'lat': '43.16', 'lon': '-75.84', 'name': 'New York', 'addresstype': 'state',
+         'address': {'state': 'New York', 'country': 'United States'}}
+city = dict(state, lat='40.71', lon='-74.01', addresstype='city')
+r, _ = places(reply(200, [state, city]))
+check([p['lat'] for p in r.value] == [40.71], f'a state named like its city is not offered (got {r.value})')
+r, _ = places(reply(200, [state]))
+check([p['name'] for p in r.value] == ['New York, United States'], f'the only place by that name is offered (Tokyo is a province) (got {r.value})')
+quebec = {'lat': '52.5', 'lon': '-72.2', 'name': 'Quebec', 'addresstype': 'state', 'address': {'state': 'Quebec', 'country': 'Canada'}}
+quebec_city = {'lat': '46.8', 'lon': '-71.2', 'name': 'Quebec City', 'addresstype': 'city', 'address': {'state': 'Quebec', 'country': 'Canada'}}
+r, _ = places(reply(200, [quebec, quebec_city]))
+check([p['name'] for p in r.value] == ['Quebec City, Quebec, Canada'], f'nor a province whose city has a longer name (got {r.value})')
+elsewhere = dict(city, address={'state': 'Lincolnshire', 'country': 'United Kingdom'}, lat='53.08', lon='-0.14')
+r, _ = places(reply(200, [state, elsewhere]))
+check(len(r.value) == 2, f'a namesake in another country does not hide it (got {r.value})')
+twin = {'lat': '40.0', 'lon': '-75.0', 'name': 'Newtown', 'addresstype': 'town',
+        'address': {'county': 'Bucks County', 'state': 'Pennsylvania', 'country': 'United States'}}
+other = dict(twin, lat='41.9', lon='-78.0', address=dict(twin['address'], county='Potter County'))
+r, _ = places(reply(200, [twin, other]))
+check([p['name'] for p in r.value] == ['Newtown, Bucks County, Pennsylvania, United States',
+                                       'Newtown, Potter County, Pennsylvania, United States']
+      and 'county' not in r.value[0], f'two of a name in one state: the county too (got {r.value})')
+near = dict(other, lat='40.1', lon='-75.1')
+r, _ = places(reply(200, [twin, near]))
+check(len(r.value) == 2, f'neighbours of one name in two counties are both offered (got {r.value})')
+r, _ = places(reply(200, [twin, dict(near, address=twin['address'])]))
+check(len(r.value) == 1, f'the same place twice is offered once (got {r.value})')
+r, _ = places(reply(200, [paris, texas]), limit=1)
+check(len(r.value) == 1, 'at most `limit` places')
+r, _ = places(reply(200, []))
+outcome_is(r, Outcome.NOT_FOUND, 'nothing by that name')
+r, http = places(reply(503), reply(200, [paris]))
+outcome_is(r, Outcome.RETRYABLE, '503: one attempt, someone is waiting')
+check(http.count('nominatim') == 1, f'no retry (calls {http.count("nominatim")})')
+r, _ = places(reply(200, [{'lat': '1', 'lon': '2'}]))
+outcome_is(r, Outcome.RETRYABLE, 'a place without a name')
+
+print('shared request clock')
+with tempfile.TemporaryDirectory() as tmp, mock.patch('tempfile.gettempdir', lambda: tmp), FakeHTTP() as http:
+    wait_turn('test', 1.1)
+    first = list(http.sleeps)
+    wait_turn('test', 1.1)
+    check(first == [] and len(http.sleeps) == 1 and 1.0 < http.sleeps[0] <= 1.1,
+          f'the first call goes at once, the next waits its turn (got {http.sleeps})')
+    wait_turn('other', 1.1)
+    check(len(http.sleeps) == 1, 'another provider has its own clock')
+    with open(os.path.join(tmp, 'concert-tracker-test.clock'), 'w') as f:
+        f.write(str(time.time() + 9999))
+    wait_turn('test', 1.1)
+    check(http.sleeps[-1] == 1.1, 'a stamp from the future waits one interval, not hours')
+    with open(os.path.join(tmp, 'concert-tracker-test.clock'), 'w') as f:
+        f.write('junk')
+    wait_turn('test', 1.1)
+    check(len(http.sleeps) == 2, 'a damaged file starts over')
+
+
 # -- the per-run breaker and retry helpers -------------------------------------
 
 print('ProviderGuard (no database)')
@@ -321,6 +404,18 @@ from services.provider_result import found, config_error, not_found  # noqa: E40
 g.record(not_found())
 g.record(retryable('503'))
 check(not g.blocked(), 'an answer in between resets the count')
+with FakeHTTP() as http:
+    g = ProviderGuard('test')
+    g.record(retryable('429', status=429, retry_after=20), wait=False)
+    check(http.sleeps == [], 'wait=False: no pause for a short Retry-After')
+    left = (g.until or 0) - time.time()
+    check(g.blocked(wait=False) and 15 < left <= 20, f'but the provider is left alone for that long (got {left:.0f}s)')
+    check(not g.blocked() and len(http.sleeps) == 1 and 15 < http.sleeps[0] <= 20,
+          f'a job with more lookups waits that pause out and goes on (got {http.sleeps})')
+    http.sleeps.clear()
+    g = ProviderGuard('test')
+    g.record(retryable('429', status=429, retry_after=20))
+    check(http.sleeps == [20], 'by default the next lookup waits for it')
 g = ProviderGuard('test')
 g.record(retryable('429', status=429, retry_after=MAX_INLINE_WAIT + 600))
 check(g.blocked(), 'a long Retry-After blocks at once')

@@ -13,6 +13,7 @@
 import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { getHome, setHome, setNearHours } from '@/lib/homeCity';
 import { reconcileStatus } from '@/lib/statusReconcile';
 
 const P = '__test_rc_'; // namespace prefix for all created rows
@@ -126,6 +127,7 @@ async function cleanup() {
   await prisma.cityNormalized.deleteMany({ where: { id: { in: created.cityNormalized } } });
   await prisma.artist.deleteMany({ where: { id: { in: created.artists } } });
   await prisma.userConcert.deleteMany({ where: { userId: { in: created.users } } });
+  await prisma.userSetting.deleteMany({ where: { userId: { in: created.users } } });
   await prisma.user.deleteMany({ where: { id: { in: created.users } } });
   await prisma.country.deleteMany({ where: { id: { in: created.countries } } });
 }
@@ -246,6 +248,20 @@ async function main() {
   const allRows = await prisma.userConcert.count({ where: { userId: userB } });
   check(savedTotal === 1, `saved count = 1 (got ${savedTotal})`);
   check(allRows === 2, `total UserConcert rows = 2 (got ${allRows}) — the NONE row would have inflated the old stat`);
+
+  console.log('\n— distance from the home city (#38) —');
+  const only = async () => (await getRelevantConcerts(userA)).concerts.find((c) => c.id === cXA);
+  check((await only())?.distanceKm === null && (await only())?.near === false, 'no home city: no distance, not near');
+  await setHome(userA, { name: 'Lisbon, Portugal', lat: 38.7223, lon: -9.1393 });
+  check((await only())?.distanceKm === null, 'a city without coordinates: no distance');
+  await prisma.cityMapping.update({ where: { id: A.cityMappingId }, data: { latitude: 52.2297, longitude: 21.0122 } });
+  check((await only())?.distanceKm === 2759, `Lisbon to Warsaw: 2759 km (got ${(await only())?.distanceKm})`);
+  check((await only())?.near === false, '4.7 h is over the default 4 h');
+  await setNearHours(userA, 5);
+  check((await only())?.near === true, 'and within 5 h');
+  check((await getRelevantConcerts(userB)).home.home === null, "another user's home is not touched");
+  await setHome(userA, null);
+  check((await only())?.distanceKm === null && (await getHome(userA)).nearHours === 5, 'home removed: no distance, the threshold stays');
 
   console.log('\n— Empty followed set → sees nothing —');
   const userC = await makeUser('UserC');

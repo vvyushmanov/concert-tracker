@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
+import HomeCitySection from './HomeCitySection';
 
 interface Setting {
   key: string;
@@ -180,6 +181,8 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
         <PrivacyTab />
       ) : (
         <>
+          <HomeCitySection />
+
           {message && (
             <div
               className={`mb-6 p-4 rounded-md ${

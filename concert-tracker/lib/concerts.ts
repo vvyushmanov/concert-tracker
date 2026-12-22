@@ -1,6 +1,8 @@
 import { prisma } from '@/lib/prisma';
 import { earliestToday, utcDayStart } from '@/lib/concertDates';
 import type { ConcertStatus } from '@/lib/concertStatus';
+import { distanceFromHome, isNear, type HomeInfo } from '@/lib/distance';
+import { getHome } from '@/lib/homeCity';
 
 /**
  * Read-time personalization core (Milestone 1).
@@ -113,6 +115,10 @@ export interface RelevantConcert {
   status: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
+  /** Km from the user's home city (#38); null without a home or without city coordinates. */
+  distanceKm: number | null;
+  /** Within the user's "closer to home" threshold. */
+  near: boolean;
   /** Primary-artist convenience fields (backward compat with existing pages). */
   artistId: number | undefined;
   artist: RelevantArtist | null;
@@ -134,6 +140,8 @@ export interface RelevantConcertsResult {
   concerts: any[];
   /** The user's followed artist ids (UserArtist), for callers that need the set. */
   followedArtistIds: number[];
+  /** The user's home city and threshold, as used for the distances. */
+  home: HomeInfo;
 }
 
 /**
@@ -146,11 +154,11 @@ export async function getRelevantConcerts(
 ): Promise<RelevantConcertsResult> {
   const upcomingOnly = opts.upcomingOnly ?? true;
 
-  // 1. Followed artists (UserArtist) + per-artist stats map.
-  const userArtists = await prisma.userArtist.findMany({ where: { userId } });
+  // 1. Followed artists (UserArtist) + per-artist stats map, and the home city.
+  const [userArtists, home] = await Promise.all([prisma.userArtist.findMany({ where: { userId } }), getHome(userId)]);
   if (userArtists.length === 0) {
     // The user follows no artists yet → nothing is relevant.
-    return { concerts: [], followedArtistIds: [] };
+    return { concerts: [], followedArtistIds: [], home };
   }
   const followedArtistIds = userArtists.map((ua) => ua.artistId);
   const statsMap = new Map(userArtists.map((ua) => [ua.artistId, ua]));
@@ -161,7 +169,7 @@ export async function getRelevantConcerts(
     const requested = new Set(opts.artistIds);
     queryArtistIds = followedArtistIds.filter((id) => requested.has(id));
     if (queryArtistIds.length === 0) {
-      return { concerts: [], followedArtistIds };
+      return { concerts: [], followedArtistIds, home };
     }
   }
 
@@ -243,16 +251,19 @@ export async function getRelevantConcerts(
       };
     });
     const primary = artists.find((a: any) => a.isPrimary) || artists[0];
+    const distanceKm = distanceFromHome(home.home, concert.cityMapping);
     return {
       ...concert,
       status: uc?.status ?? 'NONE',
       notes: uc?.notes ?? null,
       isPrivate: uc?.isPrivate ?? false,
+      distanceKm,
+      near: isNear(distanceKm, home.nearHours),
       artistId: primary?.artistId,
       artist: primary?.artist ?? null,
       artists,
     };
   });
 
-  return { concerts: shaped, followedArtistIds };
+  return { concerts: shaped, followedArtistIds, home };
 }

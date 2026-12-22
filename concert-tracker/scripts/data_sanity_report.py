@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""
+Data sanity report: concert records that look wrong (#30). Reads only.
+
+The ingest worker runs it once a crawl is over; run it by hand the same way:
+
+    python data_sanity_report.py               # warnings, one line per bad record
+    python data_sanity_report.py --examples 0  # counts only
+
+It looks for:
+  - countries whose code isn't ISO 3166-1 alpha-2;
+  - likely duplicates: same day, same headliner, same city or same venue;
+  - concerts the map can't show: their city has no coordinates;
+  - concerts without any linked artist;
+  - dates over before the concert was stored, or more than two years ahead;
+  - ticket links that aren't web addresses.
+
+Concerts that are over are left out: nobody sees them any more and nobody would
+fix them. Only "over before it was stored" looks at them, and only at those stored
+in the last week, so a finding goes away by itself. A listing without a
+lineup is never stored (#81), so it isn't a finding either. Nor is a concert that
+vanished from the source: the app marks it (#92), and the first line counts them.
+
+Exit codes: 0 nothing found, 5 (EXIT_FINDINGS) something is, 1 the report itself failed.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from collections import defaultdict
+from dataclasses import dataclass
+from urllib.parse import urljoin, urlsplit
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from sqlalchemy import and_, select
+
+from database.config import get_engine
+from database.models import Artist, ArtistConcert, CityMapping, Concert, Country
+from database.normalizers.country import lookup_country_by_code
+from utils import get_logger, setup_logging
+
+logger = get_logger(__name__)
+
+EXIT_FINDINGS = 5
+
+DAY = 86400
+FAR_AHEAD = 2 * 365 * DAY
+NEWLY_STORED = 7 * DAY
+NO_VENUE = {'', 'tbd', 'tba', 'tbc'}  # not a place, so not a reason to call two concerts one
+# A city the coordinate backfill hasn't looked up yet isn't a finding for this
+# long: that job runs after the crawl too, and waits out a failing geocoder.
+BACKFILL_GRACE = DAY
+
+
+@dataclass
+class Row:
+    """One concert, with what the checks need of its city, country and headliner."""
+    id: int
+    name: str
+    url: str
+    start: int
+    end: int
+    venue: str
+    created: int
+    ticket_links: str
+    delisted: bool
+    city: str
+    city_id: int
+    has_coords: bool
+    coords_checked: bool
+    city_created: int
+    country_id: int
+    headliner_id: int | None
+    headliner: str | None
+
+    def __str__(self):
+        day = time.strftime('%Y-%m-%d', time.gmtime(self.start))
+        return f'#{self.id} {day} "{self.name}" at {self.venue or "?"}, {self.city} ({self.url})'
+
+
+def load_concerts(db):
+    rows = db.execute(
+        select(Concert.id, Concert.eventName, Concert.eventUrl, Concert.dateStart, Concert.dateEnd, Concert.venue,
+               Concert.createdAt, Concert.ticketLinks, Concert.delistedAt.is_not(None),
+               CityMapping.originalCity, CityMapping.cityNormalizedId,
+               and_(CityMapping.latitude.is_not(None), CityMapping.longitude.is_not(None)),
+               CityMapping.coordsCheckedAt.is_not(None), CityMapping.createdAt, Concert.countryId,
+               Artist.id, Artist.name)
+        .join(CityMapping, CityMapping.id == Concert.cityMappingId)
+        .outerjoin(ArtistConcert, and_(ArtistConcert.concertId == Concert.id, ArtistConcert.isPrimary.is_(True)))
+        .outerjoin(Artist, Artist.id == ArtistConcert.artistId)
+        .order_by(Concert.dateStart, Concert.id))
+    return list({r[0]: Row(*r) for r in rows}.values())  # one row per concert, even with two headliners
+
+
+# -- the checks: each returns one line per finding --------------------------------
+
+def bad_country_codes(db):
+    return [f'{name}: "{code}"' for name, code in db.execute(select(Country.name, Country.code).order_by(Country.name))
+            if len(code) != 2 or code != code.lower() or lookup_country_by_code(code) is None]
+
+
+def likely_duplicates(concerts):
+    groups = defaultdict(list)
+    for c in concerts:
+        if c.headliner_id is None:
+            continue
+        groups[c.start, c.headliner_id, 'city', c.city_id].append(c)
+        venue = c.venue.strip().casefold()
+        if venue not in NO_VENUE:
+            groups[c.start, c.headliner_id, 'venue', c.country_id, venue].append(c)
+    found = {tuple(c.id for c in g): g for g in groups.values() if len(g) > 1}
+    return [f'{g[0].headliner}: ' + ' | '.join(map(str, g)) for g in found.values()]
+
+
+def no_coordinates(concerts, now):
+    by_city = defaultdict(list)
+    for c in concerts:
+        if not c.has_coords and (c.coords_checked or now - c.city_created > BACKFILL_GRACE):
+            by_city[c.city, c.country_id, c.coords_checked].append(c)
+    return [f'{city}: {"the geocoder does not know it" if checked else "never looked up"}, '
+            f'{len(cs)} concert(s), e.g. {cs[0]}' for (city, _, checked), cs in by_city.items()]
+
+
+def no_artist(db, concerts):
+    linked = set(db.scalars(select(ArtistConcert.concertId).distinct()))
+    return [str(c) for c in concerts if c.id not in linked]
+
+
+def over_before_stored(concerts, now):
+    # dateEnd is midnight UTC of the last day. The source still lists last night's
+    # shows, so only more than a whole day late is wrong.
+    return [f'{c}, stored {time.strftime("%Y-%m-%d", time.gmtime(c.created))}'
+            for c in concerts if c.created >= c.end + 2 * DAY and c.created > now - NEWLY_STORED]
+
+
+def far_ahead(concerts, now):
+    return [str(c) for c in concerts if c.start > now + FAR_AHEAD]
+
+
+def ticket_link_problem(raw, event_url):
+    """What is wrong with a stored ticketLinks value, or None. Links may be relative to the event page."""
+    try:
+        links = json.loads(raw)
+    except ValueError:
+        return 'not JSON'
+    if not isinstance(links, list):
+        return 'not a list'
+    for link in links:
+        href = link.get('url') if isinstance(link, dict) else link
+        if not isinstance(href, str) or not href.strip():
+            return f'no URL in {json.dumps(link)[:80]}'
+        href = href.strip()
+        try:
+            url = urlsplit(href)
+            checked = url.hostname or ''  # a browser takes spaces and brackets after the host
+            if not url.scheme:  # only then: urljoin would lend a missing host from the event page
+                checked, url = href, urlsplit(urljoin(event_url, href))
+        except ValueError:
+            url = None
+        if (url is None or url.scheme not in ('http', 'https') or '.' not in (url.hostname or '')
+                or any(ch.isspace() or ch in '<>"[]{}' for ch in checked)):
+            return f'{href[:80]!r}'
+    return None
+
+
+def bad_ticket_links(concerts):
+    checked = ((c, ticket_link_problem(c.ticket_links, c.url)) for c in concerts)
+    return [f'{problem}: {c}' for c, problem in checked if problem]
+
+
+def find_problems(db, now):
+    """{check: [one line per finding]}, every check present."""
+    concerts = load_concerts(db)
+    upcoming = [c for c in concerts if c.end + DAY > now]
+    logger.info(f'Checking {len(concerts)} concerts, {len(upcoming)} of them not over yet, '
+                f'{sum(c.delisted for c in upcoming)} of those no longer listed by the source')
+    return {
+        'country codes that are not ISO 3166-1 alpha-2': bad_country_codes(db),
+        'likely duplicates (same day and headliner, same city or venue)': likely_duplicates(upcoming),
+        'cities without coordinates': no_coordinates(upcoming, now),
+        'concerts without an artist': no_artist(db, upcoming),
+        'concerts over before they were stored': over_before_stored(concerts, now),
+        'concerts more than two years ahead': far_ahead(upcoming, now),
+        'concerts with a broken ticket link': bad_ticket_links(upcoming),
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Report concert records that look wrong. Changes nothing.')
+    parser.add_argument('--examples', type=int, default=20, help='findings to list per check (default 20)')
+    parser.add_argument('--db-path', help='SQLite file instead of DATABASE_URL (scratch runs)')
+    args = parser.parse_args(argv)
+    setup_logging()
+
+    try:
+        with get_engine(args.db_path).connect() as db:
+            problems = find_problems(db, int(time.time()))
+    except Exception as e:
+        logger.error(f'Data sanity report failed: {e}', exc_info=True)
+        return 1
+
+    for check, findings in problems.items():
+        if not findings:
+            continue
+        logger.warning(f'{len(findings)} {check}')
+        for line in findings[:args.examples]:
+            logger.warning(f'  {line}')
+        if len(findings) > args.examples:
+            logger.warning(f'  ... and {len(findings) - args.examples} more')
+    if any(problems.values()):
+        return EXIT_FINDINGS
+    logger.info('Nothing looks wrong')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

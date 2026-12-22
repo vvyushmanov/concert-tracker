@@ -14,9 +14,11 @@ import { concertDay, DAY_SECONDS, isSingleDay, isUpcoming } from '@/lib/concertD
 import { normalizeText } from '@/lib/concertList';
 import { artistsLabel, eventLine, formatPrice, isFestival, parsePrice, rowArtists } from '@/lib/concertRow';
 import { isSaved, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
+import { formatFlight, formatKm } from '@/lib/distance';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
 import { DelistedNotice } from './Delisted';
+import DistanceFromHome, { distanceColor, FlightTime } from './DistanceFromHome';
 
 interface Concert {
   id: number;
@@ -37,6 +39,9 @@ interface Concert {
   status: ConcertStatus;
   notes: string | null;
   isPrivate: boolean;
+  distanceKm: number | null;
+  near: boolean;
+  homeCity: string | null;
   artists: {
     id: number;
     artistId: number;
@@ -63,6 +68,8 @@ export interface TourDate {
   country: string;
   delistedAt: number | null;
   status: ConcertStatus;
+  distanceKm: number | null;
+  near: boolean;
 }
 
 interface ConcertDrawerProps {
@@ -372,6 +379,7 @@ export default function ConcertDrawer({
                       {concert.venue}, {concert.cityMapping.originalCity}
                       {concert.countryObj?.name ? `, ${concert.countryObj.name}` : ''}
                       {concert.postalCode && <small className="block text-sm text-gray-600 dark:text-gray-400">{concert.postalCode}</small>}
+                      <DistanceFromHome concert={concert} className="block text-sm" />
                     </dd>
                   </div>
                 </dl>
@@ -444,7 +452,7 @@ export default function ConcertDrawer({
                             type="button"
                             onClick={() => !cur && onOpenConcert(t.id)}
                             aria-current={cur ? 'true' : undefined}
-                            className={`grid grid-cols-[86px_minmax(0,1fr)] gap-2.5 py-2 px-1.5 text-left border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                            className={`grid grid-cols-[86px_minmax(0,1fr)_auto] items-baseline gap-2.5 py-2 px-1.5 text-left border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${
                               cur ? 'font-bold' : ''
                             }`}
                           >
@@ -461,6 +469,11 @@ export default function ConcertDrawer({
                                 <span className="block text-sm font-normal text-amber-800 dark:text-amber-300">No longer listed</span>
                               )}
                             </span>
+                            {t.distanceKm !== null && (
+                              <span className={`text-sm ${distanceColor(t.near)} ${t.near ? '' : 'font-normal'}`}>
+                                {formatFlight(t.distanceKm) ? <FlightTime km={t.distanceKm} /> : formatKm(t.distanceKm)}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
