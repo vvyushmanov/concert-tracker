@@ -50,6 +50,13 @@
     background: var(--background);
   }
 
+  /* A phone on its side: nothing under the notch. The bars' background still reaches the edges. */
+  body,
+  .shell {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
   h1 {
     @apply font-head;
   }
