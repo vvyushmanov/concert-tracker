@@ -15,7 +15,6 @@ import testenv
 
 from database.models import Artist, Concert, UserArtist
 from database.writer import ConcertDatabaseWriter
-from services.artist_source_manager import ArtistSourceManager
 
 P = '__test_missing_'
 failures = []
@@ -122,10 +121,6 @@ def stats():
 
 write({**bare, 'venue': 'Known now'}, user_id=user.id)
 check(stats() == (500, 60, True), f'a scan of everything knows none and keeps them ({stats()})')
-_, recent, plays, plays12, mbids = ArtistSourceManager(fx.session, user_id=user.id).fetch_filtering_artists()
-write(bare, user_id=user.id, artist_playcounts=plays, artist_playcounts_12month=plays12, recent_artists=recent,
-      artist_mbids=mbids)
-check(stats() == (500, 60, True), f'so does a scan by followed artists, without Last.fm ({stats()})')
 write(bare, user_id=user.id, artist_playcounts={P + 'A': 510}, artist_playcounts_12month={P + 'A': 55},
       recent_artists={P + 'A'})
 check(stats() == (510, 55, True), f'one with Last.fm stores what it says ({stats()})')

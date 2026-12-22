@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """
-Scenario D: --no-filter. Every concert is stored with its whole lineup, whatever
-the user follows, and with no artist source at all.
-
-In this mode the parser sets no matched_artists, so the writer links every
-performer.
+Scenario D: no filter, as every delivery of the scraper agent. Each concert is stored
+with its whole lineup, whoever follows whom: a record without matched_artists links
+every performer.
 
 Needs a test database (tools/test-db.sh).
 
