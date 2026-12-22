@@ -341,6 +341,10 @@ r, _ = places(reply(200, [state, city]))
 check([p['lat'] for p in r.value] == [40.71], f'a state named like its city is not offered (got {r.value})')
 r, _ = places(reply(200, [state]))
 check([p['name'] for p in r.value] == ['New York, United States'], f'the only place by that name is offered (Tokyo is a province) (got {r.value})')
+quebec = {'lat': '52.5', 'lon': '-72.2', 'name': 'Quebec', 'addresstype': 'state', 'address': {'state': 'Quebec', 'country': 'Canada'}}
+quebec_city = {'lat': '46.8', 'lon': '-71.2', 'name': 'Quebec City', 'addresstype': 'city', 'address': {'state': 'Quebec', 'country': 'Canada'}}
+r, _ = places(reply(200, [quebec, quebec_city]))
+check([p['name'] for p in r.value] == ['Quebec City, Quebec, Canada'], f'nor a province whose city has a longer name (got {r.value})')
 elsewhere = dict(city, address={'state': 'Lincolnshire', 'country': 'United Kingdom'}, lat='53.08', lon='-0.14')
 r, _ = places(reply(200, [state, elsewhere]))
 check(len(r.value) == 2, f'a namesake in another country does not hide it (got {r.value})')
@@ -406,7 +410,10 @@ with FakeHTTP() as http:
     g.record(retryable('429', status=429, retry_after=20), wait=False)
     check(http.sleeps == [], 'wait=False: no pause for a short Retry-After')
     left = (g.until or 0) - time.time()
-    check(g.blocked() and 15 < left <= 20, f'but the provider is left alone for that long (got {left:.0f}s)')
+    check(g.blocked(wait=False) and 15 < left <= 20, f'but the provider is left alone for that long (got {left:.0f}s)')
+    check(not g.blocked() and len(http.sleeps) == 1 and 15 < http.sleeps[0] <= 20,
+          f'a job with more lookups waits that pause out and goes on (got {http.sleeps})')
+    http.sleeps.clear()
     g = ProviderGuard('test')
     g.record(retryable('429', status=429, retry_after=20))
     check(http.sleeps == [20], 'by default the next lookup waits for it')

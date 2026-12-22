@@ -420,11 +420,13 @@ class CityNormalizer:
             options = [(_place_option(p), p.get('addresstype') in ('country', 'state', 'region', 'province'))
                        for p in places]
             # "settlement" goes from a state down to a suburb. New York is both a
-            # state and a city: only the city is offered. Tokyo is a province only.
-            cities = {(o['name'].split(',')[0], o['name'].split(', ')[-1]) for o, area in options if not area}
+            # state and a city, Quebec has Quebec City: only the city is offered.
+            # A state stays when its country has no city among the matches: Tokyo
+            # is a province only.
+            with_city = {o['name'].split(', ')[-1] for o, area in options if not area}
             result: List[Dict] = []
             for item, area in options:
-                if area and (item['name'].split(',')[0], item['name'].split(', ')[-1]) in cities:
+                if area and item['name'].split(', ')[-1] in with_city:
                     continue
                 # Nominatim lists a city as a boundary and again as a point, or
                 # with its wider area: equal names nearby are no choice to offer,

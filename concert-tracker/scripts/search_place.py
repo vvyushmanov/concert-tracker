@@ -40,7 +40,7 @@ EXIT_PARTIAL = 2
 
 def search(session, query: str) -> dict:
     guard = ProviderGuard('nominatim', session, label='Nominatim')
-    if guard.blocked():
+    if guard.blocked(wait=False):
         return {'outcome': 'paused', 'places': [], 'until': guard.until}
     result = CityNormalizer(session).search_places(query)
     guard.record(result, wait=False)  # someone is waiting for this one answer

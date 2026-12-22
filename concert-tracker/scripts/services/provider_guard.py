@@ -56,16 +56,26 @@ class ProviderGuard:
 
     # -- state -------------------------------------------------------------------
 
-    def blocked(self) -> bool:
+    def blocked(self, wait: bool = True) -> bool:
+        """May the next lookup not be made?
+
+        A pause that is about to end is waited out: a run with many lookups must
+        not give up over a few seconds. wait=False: say so at once.
+        """
         if self.config_error is not None:
             return True
-        if self.until is not None:
-            if self.until > time.time():
-                return True
-            self.until = None  # expired during the run
-        if time.time() - self._read_at >= REREAD_EVERY:
+        if self.until is None and time.time() - self._read_at >= REREAD_EVERY:
             self._load_cooldown()
-        return self.until is not None
+        if self.until is None:
+            return False
+        left = self.until - time.time()
+        if left > 0 and (left > MAX_INLINE_WAIT or not wait):
+            return True
+        if left > 0:
+            logger.info(f"{self.label}: waiting {left:.0f}s for its pause to end")
+            time.sleep(left)
+        self.until = None  # expired during the run
+        return False
 
     @property
     def had_problems(self) -> bool:
