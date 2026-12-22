@@ -3,15 +3,20 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import CountriesTab from './CountriesTab';
-import AuditLogTab from './AuditLogTab';
 import PrivacyTab from './PrivacyTab';
-import AdminSettingsTab from './AdminSettingsTab';
 
 interface Setting {
   key: string;
   value: string;
   valueType: string;
 }
+
+type Tab = 'user' | 'countries' | 'privacy';
+const TABS: { id: Tab; label: string; about: string }[] = [
+  { id: 'user', label: 'My Settings', about: 'Configure your personal settings' },
+  { id: 'countries', label: 'Countries', about: 'Choose which countries’ concerts you want to see' },
+  { id: 'privacy', label: 'Privacy', about: 'Control who can see your concerts on the map' },
+];
 
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
@@ -21,7 +26,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<StatusMessage>(null);
-  const [activeTab, setActiveTab] = useState<'user' | 'global' | 'countries' | 'privacy' | 'audit'>('user');
+  const [activeTab, setActiveTab] = useState<Tab>('user');
 
   useEffect(() => {
     fetchSettings();
@@ -29,7 +34,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
 
   const fetchSettings = async () => {
     // Skip fetching for tabs that handle their own data fetching
-    if (activeTab === 'countries' || activeTab === 'privacy' || activeTab === 'audit' || activeTab === 'global') {
+    if (activeTab !== 'user') {
       setLoading(false);
       return;
     }
@@ -69,8 +74,7 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
     setMessage(null);
 
     try {
-      const endpoint = activeTab === 'global' ? '/api/settings/global' : '/api/settings/user';
-      const response = await fetch(endpoint, {
+      const response = await fetch('/api/settings/user', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings)
@@ -142,106 +146,34 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
     <div className="container mx-auto px-4 py-8 max-w-4xl">
       <div className="mb-6">
         <h1 className="text-3xl font-bold mb-2">Settings</h1>
-        <p className="text-gray-600">
-          {activeTab === 'global' 
-            ? 'Configure system-wide settings (admin only)' 
-            : activeTab === 'countries'
-            ? 'Choose which countries’ concerts you want to see'
-            : activeTab === 'privacy'
-            ? 'Control who can see your concerts on the map'
-            : activeTab === 'audit'
-            ? 'View all changes to global settings'
-            : 'Configure your personal settings'}
-        </p>
+        <p className="text-gray-600 dark:text-gray-400">{TABS.find((tab) => tab.id === activeTab)?.about}</p>
       </div>
 
       {/* Tab Navigation */}
-      <div className="mb-6 border-b border-gray-200">
-        <nav className="-mb-px flex space-x-8">
-          <button
-            onClick={() => setActiveTab('user')}
-            className={`py-4 px-1 border-b-2 font-medium text-sm ${
-              activeTab === 'user'
-                ? 'border-blue-500 text-blue-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-            }`}
-          >
-            My Settings
-          </button>
-          <button
-            onClick={() => setActiveTab('countries')}
-            className={`py-4 px-1 border-b-2 font-medium text-sm ${
-              activeTab === 'countries'
-                ? 'border-blue-500 text-blue-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-            }`}
-          >
-            Countries
-          </button>
-          <button
-            onClick={() => setActiveTab('privacy')}
-            className={`py-4 px-1 border-b-2 font-medium text-sm ${
-              activeTab === 'privacy'
-                ? 'border-blue-500 text-blue-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-            }`}
-          >
-            Privacy
-          </button>
-          {isAdmin && (
-            <>
-              <button
-                onClick={() => setActiveTab('global')}
-                className={`py-4 px-1 border-b-2 font-medium text-sm ${
-                  activeTab === 'global'
-                    ? 'border-blue-500 text-blue-600'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                }`}
-              >
-                Admin Settings
-              </button>
-              <button
-                onClick={() => setActiveTab('audit')}
-                className={`py-4 px-1 border-b-2 font-medium text-sm ${
-                  activeTab === 'audit'
-                    ? 'border-blue-500 text-blue-600'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                }`}
-              >
-                Audit Log
-              </button>
-            </>
-          )}
+      <div className="mb-6 border-b border-gray-200 dark:border-gray-700">
+        <nav aria-label="Settings" className="-mb-px flex gap-6 sm:gap-8">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              aria-current={activeTab === tab.id ? 'true' : undefined}
+              className={`py-4 px-1 border-b-2 font-medium text-sm ${
+                activeTab === tab.id
+                  ? 'border-blue-500 text-blue-600 dark:text-blue-400'
+                  : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 hover:border-gray-300'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </nav>
       </div>
-
-      {/* Admin Quick Actions */}
-      {isAdmin && (
-        <div className="mb-6 p-4 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded-lg">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="font-semibold text-purple-900 dark:text-purple-100">Admin Tools</h3>
-              <p className="text-sm text-purple-700 dark:text-purple-300">Manage users and system settings</p>
-            </div>
-            <button
-              onClick={() => router.push('/admin/users')}
-              className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
-            >
-              👥 User Management
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Render Tab Content */}
       {activeTab === 'countries' ? (
         <CountriesTab isAdmin={isAdmin} />
       ) : activeTab === 'privacy' ? (
         <PrivacyTab />
-      ) : activeTab === 'audit' ? (
-        <AuditLogTab />
-      ) : activeTab === 'global' ? (
-        <AdminSettingsTab />
       ) : (
         <>
           {message && (
@@ -267,8 +199,8 @@ export default function SettingsClient({ isAdmin, userId }: { isAdmin: boolean; 
                       {setting.key.replace(/_/g, ' ')}
                     </span>
                     <span className="block text-xs text-gray-500 mt-1">
-                      {activeTab === 'user' && setting.key === 'MIN_PLAYCOUNT' && 'Minimum playcount to include artists'}
-                      {activeTab === 'user' && setting.key === 'LASTFM_USER' && 'Your Last.fm username for tracking'}
+                      {setting.key === 'MIN_PLAYCOUNT' && 'Minimum playcount to include artists'}
+                      {setting.key === 'LASTFM_USER' && 'Your Last.fm username for tracking'}
                     </span>
                   </label>
                   {renderInput(setting)}

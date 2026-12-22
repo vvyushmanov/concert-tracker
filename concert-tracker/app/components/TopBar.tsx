@@ -1,177 +1,151 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { signOut, useSession } from 'next-auth/react';
-import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { Bell, ChevronDown, LogOut, Settings, ShieldCheck } from 'lucide-react';
+import Dropdown from './Dropdown';
 import NotificationPanel from './NotificationPanel';
+import { ADMIN_NAV, NAV, isActive } from './nav';
+import type { ShellProps } from './AppShell';
 
-interface TopBarProps {
-  onMobileMenuToggle?: () => void;
-  isSidebarExpanded?: boolean;
-}
+const BAR_BUTTON =
+  'flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm font-medium text-shell-mute hover:text-white hover:bg-shell-hover aria-expanded:text-white aria-expanded:bg-shell-active transition-colors';
+const PANEL =
+  'absolute right-0 top-full mt-2 w-56 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow-lg';
+const PANEL_ITEM = 'flex w-full items-center gap-3 px-4 py-2.5 text-sm text-left hover:bg-gray-100 dark:hover:bg-gray-700';
 
-export default function TopBar({ onMobileMenuToggle, isSidebarExpanded = false }: TopBarProps = {}) {
-  const router = useRouter();
-  const { data: session } = useSession();
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [showNotifications, setShowNotifications] = useState(false);
-  const [showUserMenu, setShowUserMenu] = useState(false);
-
-  // Poll for notifications every 30 seconds
-  useEffect(() => {
-    if (session?.user) {
-      const fetchNotifications = async () => {
-        try {
-          const res = await fetch('/api/notifications');
-          if (res.ok) {
-            const data = await res.json();
-            setUnreadCount(data.unreadCount);
-          }
-        } catch (error) {
-          console.error('Failed to fetch notifications:', error);
-        }
-      };
-
-      fetchNotifications();
-      const interval = setInterval(fetchNotifications, 30000);
-      return () => clearInterval(interval);
-    }
-  }, [session]);
-
-  const handleLogout = async () => {
-    // Relative client-side redirect: the server-built URL is the container's
-    // bind address (0.0.0.0:3000) when there's no proxy in front, not our host
-    await signOut({ redirect: false });
-    router.push('/login');
-    router.refresh();
-  };
-
-  const leftOffset = isSidebarExpanded ? 'lg:left-64' : 'lg:left-16';
+/** The app's top bar: the main navigation from 1024 px up; below that, BottomBar has it. */
+export default function TopBar({ pathname, user, isAdmin, unread, requests, onUnreadChange, onLogout }: ShellProps) {
+  const adminHere = ADMIN_NAV.some(({ href }) => isActive(href, pathname));
 
   return (
-    <header className={`fixed top-0 right-0 left-0 ${leftOffset} z-30 h-12 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm transition-all duration-300`}>
-      <div className="h-full px-4 flex items-center justify-between">
-        {/* Left side - Mobile menu button + App title */}
-        <div className="flex items-center space-x-3">
-          {/* Mobile menu button */}
-          <button
-            onClick={onMobileMenuToggle}
-            className="lg:hidden p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-            title="Open menu"
-          >
-            <svg
-              className="w-5 h-5 text-gray-600 dark:text-gray-300"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-          
-          <span className="text-lg">🎵</span>
-          <h1 className="text-base font-semibold text-gray-900 dark:text-white hidden sm:block">
-            Concert Tracker
-          </h1>
-        </div>
+    <header className="fixed inset-x-0 top-0 z-40 h-12 bg-shell text-shell-ink">
+      <div className="mx-auto flex h-full max-w-[1240px] items-center gap-2 px-4 sm:px-8">
+        <Link href="/" className="mr-3 xl:mr-5 flex flex-none items-center gap-2 font-head text-[21px] font-bold leading-none">
+          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-shell-brand" />
+          Concert Tracker
+        </Link>
 
-        {/* Right side - Notifications and User Menu */}
-        <div className="flex items-center space-x-3">
-          {/* Notification Bell */}
-          <div className="relative">
-            <button
-              onClick={() => setShowNotifications(!showNotifications)}
-              className="relative p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-              title="Notifications"
-            >
-              <svg
-                className="w-5 h-5 text-gray-600 dark:text-gray-300"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
+        <nav aria-label="Main" className="hidden lg:flex items-center gap-0.5">
+          {NAV.map(({ href, label, icon: Icon }) => {
+            const active = isActive(href, pathname);
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? 'page' : undefined}
+                className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors ${
+                  active ? 'bg-shell-active text-white' : 'text-shell-mute hover:bg-shell-hover hover:text-white'
+                }`}
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-                />
-              </svg>
-              {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-xs font-bold rounded-full w-4 h-4 flex items-center justify-center text-[10px]">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-            </button>
-            {showNotifications && (
-              <NotificationPanel
-                onClose={() => setShowNotifications(false)}
-                onUpdate={() => {
-                  fetch('/api/notifications')
-                    .then(res => res.json())
-                    .then(data => setUnreadCount(data.unreadCount))
-                    .catch(console.error);
-                }}
-              />
-            )}
-          </div>
+                <Icon aria-hidden="true" className="h-4 w-4 flex-none" />
+                {label}
+                {href === '/friends' && requests > 0 && <Badge count={requests} what="friend requests" />}
+              </Link>
+            );
+          })}
+        </nav>
 
-          {/* User Menu */}
-          {session?.user && (
-            <div className="relative">
-              <button
-                onClick={() => setShowUserMenu(!showUserMenu)}
-                className="flex items-center space-x-1.5 p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+        <div className="ml-auto flex items-center gap-1">
+          {isAdmin && (
+            <div className="hidden lg:block">
+              <Dropdown
+                buttonClassName={`${BAR_BUTTON} ${adminHere ? 'bg-shell-active text-white' : ''}`}
+                button={
+                  <>
+                    <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+                    Admin
+                    <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+                  </>
+                }
               >
-                <div className="w-7 h-7 rounded-full bg-blue-600 flex items-center justify-center text-xs font-bold text-white">
-                  {session.user.username?.[0]?.toUpperCase() || 'U'}
-                </div>
-                <svg
-                  className={`w-3.5 h-3.5 text-gray-600 dark:text-gray-300 transition-transform ${showUserMenu ? 'rotate-180' : ''}`}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
-
-              {/* Dropdown Menu */}
-              {showUserMenu && (
-                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-2">
-                  <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">
-                      {session.user.username}
-                    </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      {session.user.role}
-                    </p>
-                  </div>
-                  
-                  <button
-                    onClick={() => {
-                      router.push('/settings');
-                      setShowUserMenu(false);
-                    }}
-                    className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center space-x-2"
-                  >
-                    <span>⚙️</span>
-                    <span>Settings</span>
-                  </button>
-                  
-                  <button
-                    onClick={handleLogout}
-                    className="w-full text-left px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center space-x-2"
-                  >
-                    <span>🚪</span>
-                    <span>Logout</span>
-                  </button>
-                </div>
-              )}
+                {(close) => (
+                  <nav aria-label="Admin" className={PANEL}>
+                    {ADMIN_NAV.map(({ href, label, icon: Icon }) => (
+                      <Link
+                        key={href}
+                        href={href}
+                        onClick={close}
+                        aria-current={isActive(href, pathname) ? 'page' : undefined}
+                        className={`${PANEL_ITEM} aria-[current=page]:font-semibold`}
+                      >
+                        <Icon aria-hidden="true" className="h-4 w-4 text-gray-500 dark:text-gray-400" />
+                        {label}
+                      </Link>
+                    ))}
+                  </nav>
+                )}
+              </Dropdown>
             </div>
           )}
+
+          <Dropdown
+            label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+            buttonClassName={`${BAR_BUTTON} relative justify-center max-lg:h-11 max-lg:w-11`}
+            button={
+              <>
+                <Bell aria-hidden="true" className="h-5 w-5" />
+                {unread > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-0.5 top-0.5 max-lg:right-1 max-lg:top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-700 px-1 text-[10px] font-bold text-white"
+                  >
+                    {unread > 9 ? '9+' : unread}
+                  </span>
+                )}
+              </>
+            }
+          >
+            {(close) => <NotificationPanel onClose={close} onUpdate={onUnreadChange} />}
+          </Dropdown>
+
+          {user && <div className="hidden lg:block">
+            <Dropdown
+              label={`Account: ${user.username}`}
+              buttonClassName={BAR_BUTTON}
+              button={
+                <>
+                  <Avatar name={user.username} />
+                  <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+                </>
+              }
+            >
+              {(close) => (
+                <div className={PANEL}>
+                  <p className="truncate border-b border-gray-200 dark:border-gray-700 px-4 pb-2.5 pt-1.5 text-sm font-semibold">
+                    {user.username}
+                    <span className="block text-xs font-normal text-gray-600 dark:text-gray-400">{isAdmin ? 'Admin' : 'User'}</span>
+                  </p>
+                  <Link href="/settings" onClick={close} className={`${PANEL_ITEM} mt-1.5`}>
+                    <Settings aria-hidden="true" className="h-4 w-4 text-gray-500 dark:text-gray-400" />
+                    Settings
+                  </Link>
+                  <button type="button" onClick={onLogout} className={PANEL_ITEM}>
+                    <LogOut aria-hidden="true" className="h-4 w-4 text-gray-500 dark:text-gray-400" />
+                    Log out
+                  </button>
+                </div>
+              )}
+            </Dropdown>
+          </div>}
         </div>
       </div>
     </header>
+  );
+}
+
+export function Avatar({ name }: { name: string }) {
+  return (
+    <span aria-hidden="true" className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-blue-700 text-xs font-bold text-white">
+      {name[0]?.toUpperCase() ?? '?'}
+    </span>
+  );
+}
+
+export function Badge({ count, what }: { count: number; what: string }) {
+  return (
+    <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-700 px-1 text-[11px] font-bold leading-none text-white">
+      {count > 9 ? '9+' : count}
+      <span className="sr-only"> {what}</span>
+    </span>
   );
 }

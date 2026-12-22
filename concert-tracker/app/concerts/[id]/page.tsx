@@ -171,7 +171,7 @@ export default function ConcertDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
+      <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="text-xl">Loading...</div>
       </div>
     );
@@ -179,7 +179,7 @@ export default function ConcertDetailPage() {
 
   if (error || !concert) {
     return (
-      <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
+      <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="text-center">
           <h1 className="text-2xl font-bold mb-4">Concert Not Found</h1>
           <p className="text-gray-600 dark:text-gray-400 mb-4">{error}</p>
@@ -210,8 +210,8 @@ export default function ConcertDetailPage() {
         </Link>
       </div>
 
-      {/* Main content - account for navbar (3rem) and back button (~44px) */}
-      <div className="px-40 py-10" style={{ height: 'calc(100vh - 3rem - 44px)' }}>
+      {/* Main content: as tall as the space between the bars, minus the back button (~44px) */}
+      <div className="px-4 py-4 lg:px-40 lg:py-10 lg:h-[calc(theme(height.page)-44px)]">
         <div className="h-full bg-white dark:bg-gray-800 rounded-xl shadow-xl overflow-hidden">
           {/* Horizontal layout: image left (poster ratio ~0.8:1), content right */}
           <div className="flex flex-col lg:flex-row h-full p-6">

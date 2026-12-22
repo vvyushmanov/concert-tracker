@@ -191,7 +191,7 @@ export default function MapClient() {
   }, [filteredConcerts, concerts]);
 
   return (
-    <div className="flex flex-col bg-gray-50 dark:bg-gray-900" style={{ height: 'calc(100vh - 3rem)' }}>
+    <div className="flex flex-col bg-gray-50 dark:bg-gray-900 h-page">
       {/* Header */}
       <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
         <div className="flex items-center justify-between">
@@ -480,7 +480,8 @@ export default function MapClient() {
         </div>
 
         {/* Map Container with Sidebar */}
-        <div className="flex-1 flex relative">
+        {/* Leaflet stacks its layers up to z-index 1000: `isolate` keeps them under the app menus */}
+        <div className="flex-1 flex relative isolate">
           {error ? (
             <div className="absolute inset-0 flex items-center justify-center z-10">
               <div className="text-center">

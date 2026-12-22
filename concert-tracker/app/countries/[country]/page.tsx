@@ -35,7 +35,7 @@ export default async function CountryDetailPage({ params }: { params: Promise<{ 
   ).size;
 
   return (
-    <div className="min-h-screen p-8 bg-gray-50 dark:bg-gray-900">
+    <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900">
       <div className="max-w-7xl mx-auto">
         {/* Back button */}
         <Link 

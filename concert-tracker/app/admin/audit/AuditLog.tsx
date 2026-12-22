@@ -14,7 +14,7 @@ interface AuditLogEntry {
   };
 }
 
-export default function AuditLogTab() {
+export default function AuditLog() {
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

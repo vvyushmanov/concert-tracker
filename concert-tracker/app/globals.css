@@ -14,10 +14,41 @@
   }
 }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+/* The app shell: a dark bar on top, and below 1024 px a bottom bar too. */
+:root {
+  --shell: #141519;
+  --shell-ink: #ecece9;
+  --shell-mute: #b9bbc1;
+  --shell-hover: #1f2025;
+  --shell-active: #2a2b31;
+  --shell-brand: #ff5d55;
+  --bar-top: 3rem;
+  --bar-bottom: calc(3.5rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --bar-bottom: 0px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --shell: #08090b;
+  }
+}
+
+@layer base {
+  body {
+    @apply font-sans;
+    color: var(--foreground);
+    background: var(--background);
+  }
+
+  h1,
+  h2 {
+    @apply font-head;
+  }
 }
 
 @layer utilities {

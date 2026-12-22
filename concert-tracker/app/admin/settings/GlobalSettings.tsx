@@ -20,7 +20,7 @@ interface Country {
 
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
-export default function AdminSettingsTab() {
+export default function GlobalSettings() {
   const router = useRouter();
   const [settings, setSettings] = useState<Setting[]>([]);
   const [countries, setCountries] = useState<Country[]>([]);
@@ -333,7 +333,7 @@ export default function AdminSettingsTab() {
 
       {/* Global Settings Section */}
       <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-        <h2 className="text-2xl font-semibold text-gray-900 mb-4">Global Settings</h2>
+        <h2 className="text-2xl font-semibold text-gray-900 mb-4">API keys and defaults</h2>
         <p className="text-sm text-gray-600 mb-6">
           Configure system-wide settings that apply to all users
         </p>
