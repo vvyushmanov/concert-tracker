@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { retryWrite } from '@/lib/retryWrite';
 
 /**
  * Followed-artist management (M1.4). The `UserArtist` table is a user's followed
@@ -17,6 +18,9 @@ export type FollowResult =
  * Follow an artist by id, or by name (creating the global Artist if new).
  * `created` is true when a brand-new Artist row was created (the caller should
  * then enrich its metadata — MBID/image — since it has none yet).
+ *
+ * The ingest, a Last.fm sync or another user may add the same artist at the same
+ * moment: each step is done again then, and finds their row (#68).
  */
 export async function followArtist(
   userId: number,
@@ -29,12 +33,11 @@ export async function followArtist(
   if (!artistId && input.name) {
     const name = String(input.name).trim();
     if (!name) return { ok: false, status: 400, error: 'Artist name cannot be empty' };
-    let artist = await prisma.artist.findUnique({ where: { name } });
-    if (!artist) {
-      artist = await prisma.artist.create({ data: { name, createdAt: now, updatedAt: now } });
-      created = true;
-    }
-    artistId = artist.id;
+    ({ artistId, created } = await retryWrite(async () => {
+      const known = await prisma.artist.findUnique({ where: { name } });
+      const artist = known ?? (await prisma.artist.create({ data: { name, createdAt: now, updatedAt: now } }));
+      return { artistId: artist.id, created: !known };
+    }));
   }
 
   if (!artistId || isNaN(artistId)) {
@@ -44,11 +47,13 @@ export async function followArtist(
   const artist = await prisma.artist.findUnique({ where: { id: artistId } });
   if (!artist) return { ok: false, status: 404, error: 'Artist not found' };
 
-  await prisma.userArtist.upsert({
-    where: { userId_artistId: { userId, artistId } },
-    update: { updatedAt: now },
-    create: { userId, artistId, playcount: 0, playcount12month: 0, recent: false, createdAt: now, updatedAt: now },
-  });
+  await retryWrite(() =>
+    prisma.userArtist.upsert({
+      where: { userId_artistId: { userId, artistId: artist.id } },
+      update: { updatedAt: now },
+      create: { userId, artistId: artist.id, playcount: 0, playcount12month: 0, recent: false, createdAt: now, updatedAt: now },
+    })
+  );
 
   return { ok: true, artist: { id: artist.id, name: artist.name }, created };
 }

@@ -45,6 +45,23 @@ async function main() {
   check(r2.ok && r2.created === false, 'follow by artistId reports created=false');
   check((await prisma.userArtist.count({ where: { userId } })) === 2, 'now 2 followed');
 
+  console.log('— the same follow several times at once (#68) —');
+  // Without the retry most of these fail: they all look first, then insert.
+  for (let round = 0; round < 3; round++) {
+    const name = `${P}Rush ${round}`;
+    const other = await prisma.user.create({ data: { username: `${P}user ${round}`, hashedPassword: 'x', createdAt: now, updatedAt: now } });
+    created.users.push(other.id);
+    const all = await Promise.allSettled(
+      Array.from({ length: 8 }, (_, i) => followArtist(i % 2 ? userId : other.id, { name })));
+    const row = await prisma.artist.findUnique({ where: { name } });
+    if (row) created.artists.push(row.id);
+    const good = all.flatMap((r) => (r.status === 'fulfilled' && r.value.ok ? [r.value] : []));
+    check(good.length === 8, `round ${round}: all 8 succeed (got ${good.length})`);
+    check(good.filter((r) => r.created).length === 1, 'exactly one of them created the artist');
+    check(!!row && (await prisma.userArtist.count({ where: { artistId: row.id } })) === 2, 'each of the two users follows it once');
+  }
+  await prisma.userArtist.deleteMany({ where: { userId, artist: { name: { startsWith: `${P}Rush` } } } });
+
   const rNone = await followArtist(userId, {});
   check(!rNone.ok && rNone.status === 400, 'follow with neither id nor name → 400');
   const rMissing = await followArtist(userId, { artistId: 999999999 });
