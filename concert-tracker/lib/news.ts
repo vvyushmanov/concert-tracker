@@ -24,7 +24,7 @@ export interface NewsConcert extends TourConcert {
   delistedAt?: number | null;
   artists?: (NonNullable<TourConcert['artists']>[number] & {
     artistId: number;
-    /** When the artist joined the bill; the crawler adds links and never recreates them. */
+    /** When the artist joined the bill. One who left it and came back has joined again: it was off the list. */
     createdAt: number;
   })[];
 }

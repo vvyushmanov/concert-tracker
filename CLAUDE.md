@@ -190,7 +190,10 @@ ArtistConcert (Junction)
 ├── artistId (FK)
 ├── concertId (FK)
 ├── isPrimary (Boolean - marks headliner)
-└── unique constraint: (artistId, concertId)
+├── unique constraint: (artistId, concertId)
+└── follows the lineup (#57): a record with every performer removes the links of artists
+    who left it and makes its first performer the headliner; a filtered write
+    (matched_artists), a repost and a second listing only add
 
 ConcertSource (one listing on the source site)
 ├── sourceId (PK, "cm:<number>" from the URL's trailing -<number>.html)

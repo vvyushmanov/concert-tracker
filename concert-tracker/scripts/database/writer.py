@@ -123,6 +123,7 @@ class ConcertDatabaseWriter:
             'user_concerts_created': 0,
             'artist_concert_links_created': 0,
             'artist_concert_links_skipped': 0,
+            'artist_concert_links_removed': 0,
             'cities_normalized': 0,
             'concerts_stale_skipped': 0,
             'skipped_no_lineup': 0,
@@ -130,6 +131,8 @@ class ConcertDatabaseWriter:
         }
         # What upsert_concert did to the current record: (counters, log line), or None
         self._outcome: Optional[tuple] = None
+        # Artists that lost their link to the current record's concert: they left its lineup
+        self._unlinked: List[str] = []
         # One entry per input record that was not written (except listings with no
         # lineup yet, only counted in skipped_no_lineup): its position in the
         # input, URL and name if any, why, and whether it was refused as invalid
@@ -292,13 +295,16 @@ class ConcertDatabaseWriter:
         artist_playcounts: Optional[Dict[str, int]] = None,
         artist_playcounts_12month: Optional[Dict[str, int]] = None,
         recent_artists: Optional[Set[str]] = None,
-        allow_primary: bool = True
+        allow_primary: bool = True,
+        full_lineup: bool = False
     ) -> None:
         """Create ArtistConcert links for all matched artists
 
-        Creates Artist records if they don't exist. Marks the first artist in
-        matched_artists as primary if no primary exists yet. Subsequent scans
-        will not override the existing primary artist.
+        Creates Artist records if they don't exist. With full_lineup the links are
+        the lineup afterwards (#57): an artist that isn't in it loses its link, and
+        its first artist is the headliner. Without it matched_artists says nothing
+        about the others: links are only added, and the first artist becomes the
+        headliner only of a concert that has none.
 
         Also creates/updates UserArtist records for all matched artists with
         playcount statistics.
@@ -310,10 +316,10 @@ class ConcertDatabaseWriter:
             artist_playcounts: Optional overall playcount mappings
             artist_playcounts_12month: Optional 12-month playcount mappings
             recent_artists: Optional set of recently played artists
+            allow_primary: False for a listing that doesn't own the concert
+            full_lineup: matched_artists is everybody who plays, headliner first
 
         Behavior:
-            - First artist in matched_artists becomes primary if none exists
-            - Existing primary is never overridden (preserves first scan)
             - All artists linked via ArtistConcert junction table
             - UserArtist records updated with latest playcounts
             - Skips artists that are already linked to this concert
@@ -397,6 +403,15 @@ class ConcertDatabaseWriter:
             self.stats['artist_concert_links_created'] += 1
 
             logger.debug(f"Linked {artist.name} to concert {concert.id}{' as headliner' if is_primary else ''}")
+
+        if full_lineup:
+            headliner_id = artist_ids[0]
+            for link in self.session.query(ArtistConcert).filter_by(concertId=concert.id).all():
+                if link.artistId not in artist_ids:
+                    self._unlinked.append(link.artist.name)
+                    self.session.delete(link)
+                elif link.isPrimary != (link.artistId == headliner_id):
+                    link.isPrimary = not link.isPrimary
     
     @staticmethod
     def parse_date(date_str: Optional[str]) -> int:
@@ -444,10 +459,6 @@ class ConcertDatabaseWriter:
         already known show (same day, city, venue and performers under another
         number), else a new row.
 
-        NOTE: Primary artist (artistId field) is preserved on updates to maintain
-        consistency across scans. The primary artist is determined during the initial
-        concert creation and stored in ArtistConcert.isPrimary.
-
         Args:
             concert_data: Concert data from parser
 
@@ -467,6 +478,7 @@ class ConcertDatabaseWriter:
         # non-primary listing or a repost: the caller must not link its artists.
         self.last_owns_content = True
         self._outcome = None
+        self._unlinked = []
 
         # Prepare data
         date_start, date_end = self.parse_date_range(concert_data)
@@ -601,15 +613,19 @@ class ConcertDatabaseWriter:
             out.append(describe_change(field, old, new))
         return out
 
-    def _report_outcome(self) -> None:
-        """Count and log what upsert_concert did. Only once it is committed: a
+    def _report_outcome(self, concert: Concert) -> None:
+        """Count and log what became of the current record. Only once it is committed: a
         record that failed after that point was rolled back and changed nothing."""
         if self._outcome:
             counters, message = self._outcome
             for name in counters:
                 self.stats[name] += 1
             logger.info(message)
+        if self._unlinked:
+            self.stats['artist_concert_links_removed'] += len(self._unlinked)
+            logger.info(f"Concert {concert.id} '{concert.eventName}': left the lineup: {', '.join(self._unlinked)}")
         self._outcome = None
+        self._unlinked = []
 
     def _apply_changes(self, concert: Concert, new_values: Dict[str, Any], event_url: str,
                        concert_data: Dict[str, Any]) -> None:
@@ -821,7 +837,7 @@ class ConcertDatabaseWriter:
                 matched_artists = concert_data.get('matched_artists', [])
                 all_performers = concert_data.get('performers', [])
 
-                # If no matched_artists (no-filter mode), use all performers
+                # If no matched_artists (no-filter mode), use all performers: the full lineup
                 if not matched_artists:
                     matched_artists = all_performers
 
@@ -843,7 +859,8 @@ class ConcertDatabaseWriter:
                             artist_mbids,
                             artist_playcounts,
                             artist_playcounts_12month,
-                            recent_artists
+                            recent_artists,
+                            full_lineup=not concert_data.get('matched_artists')
                         )
                     else:
                         # Same show under another listing: link only matched artists that
@@ -866,7 +883,7 @@ class ConcertDatabaseWriter:
                         self.create_user_concert_link(concert)
 
                 self.session.commit()
-                self._report_outcome()
+                self._report_outcome(concert)
 
             except Exception as e:
                 # The DB driver's own message, not SQLAlchemy's wrapper with the SQL
@@ -907,6 +924,7 @@ class ConcertDatabaseWriter:
         logger.info(f"Concerts matched as reposts: {self.stats['concerts_matched_repost']}")
         logger.info(f"Artist-Concert links created: {self.stats['artist_concert_links_created']}")
         logger.info(f"Artist-Concert links skipped: {self.stats['artist_concert_links_skipped']}")
+        logger.info(f"Artist-Concert links removed (left the lineup): {self.stats['artist_concert_links_removed']}")
         if self.user_id:
             logger.info(f"User-Artist links created: {self.stats['user_artists_created']}")
             logger.info(f"User-Artist links updated: {self.stats['user_artists_updated']}")
