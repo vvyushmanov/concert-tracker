@@ -35,6 +35,25 @@ def conn_error():
     return requests.ConnectionError('connection refused')
 
 
+def lastfm_page(artists, page, total_pages, total=None, per_page=None):
+    """One user.gettopartists page. By default every page is full (perPage =
+    this page's size) and total matches: a consistent library."""
+    n = len(artists) if isinstance(artists, list) else 1
+    per_page = per_page or max(n, 1)
+    if total is None:
+        total = n if total_pages <= 1 else per_page * total_pages
+    return reply(200, {'topartists': {'artist': artists, '@attr': {
+        'page': str(page), 'totalPages': str(total_pages), 'total': str(total), 'perPage': str(per_page)}}})
+
+
+def lastfm_library(overall, month12):
+    """A reply for audioscrobbler.com: a user's top artists of all time and of the last 12
+    months, each a list of {'name', 'playcount', 'mbid'}."""
+    def answer(params):
+        return lastfm_page(month12 if params.get('period') == '12month' else overall, int(params['page']), 1)
+    return answer
+
+
 class UnroutedRequest(AssertionError):
     pass
 

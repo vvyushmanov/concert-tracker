@@ -11,9 +11,8 @@
 # too and DATABASE_URL is unset, so `eval ... && <tests>` never runs against another database.
 # Then, for example:
 #   (cd concert-tracker && npm run test:db)
-#   (cd concert-tracker/scripts && ~/lastfm-parser/venv/bin/python tests/test_artist_concert_links.py)
-# Run the Python tests in the order .github/workflows/ci.yml has them: some need the city
-# mapping that test_artist_concert_links leaves behind (#67).
+#   ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py
+# The tests refuse a database whose name doesn't end in _test.
 set -euo pipefail
 
 top="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

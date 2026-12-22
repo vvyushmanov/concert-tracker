@@ -64,9 +64,9 @@ jobs:
           python3 -m unittest tools/log-triage/test_log_triage.py
 
   # Integration tests against a real MariaDB, the same version as production.
-  # Only tests that need nothing but the database run here: anything that calls
-  # Last.fm, MusicBrainz, Nominatim or concerts-metal would make CI flaky and
-  # hammer shared APIs from GitHub's IP ranges.
+  # They need nothing but the database: the Python ones fail if they try to reach
+  # Last.fm, MusicBrainz, Nominatim or concerts-metal (scripts/tests/testenv.py).
+  # The database's name ends in _test: the tests refuse to run against any other.
   test:
     runs-on: ubuntu-latest
     services:
@@ -74,7 +74,7 @@ jobs:
         image: mariadb:11.8
         env:
           MARIADB_ROOT_PASSWORD: root
-          MARIADB_DATABASE: concerts
+          MARIADB_DATABASE: concerts_test
           MARIADB_USER: ci
           MARIADB_PASSWORD: ci
         ports: ["3306:3306"]
@@ -83,7 +83,7 @@ jobs:
           --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
-      DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/concerts
+      DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/concerts_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -104,26 +104,16 @@ jobs:
       - name: apply production DB grants (init-db.sh)
         run: >-
           docker exec -i
-          -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=concerts -e MYSQL_USER=ci
+          -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=concerts_test -e MYSQL_USER=ci
           "${{ job.services.db.id }}" bash < scripts/init-db.sh
       # Exactly what the container does on start: migrate, then seed
       - run: npx prisma migrate deploy
       - run: npx tsx prisma/seed.ts
       - name: TypeScript integration tests
         run: npm run test:db
-      - name: Python integration tests
-        working-directory: concert-tracker/scripts
-        env:
-          INGEST_GEOCODE: "0"
-        run: |
-          for t in test_artist_concert_links test_global_population_decoupled \
-                   test_ingest_json test_phase3_database_fixes test_concert_dates \
-                   test_concert_dedup test_country_resolution test_ingest_rejections test_logging_config \
-                   test_provider_outcomes test_provider_outage_db test_sync_user_artists; do
-            echo "::group::$t"
-            python "tests/$t.py"
-            echo "::endgroup::"
-          done
+      # Every scripts/tests/test_*.py: a new one needs no entry here
+      - name: Python tests
+        run: python scripts/tests/run_tests.py
 
   # Build the production image (target "runner") and, on main, push it.
   image:

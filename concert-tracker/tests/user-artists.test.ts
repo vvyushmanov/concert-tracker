@@ -1,7 +1,8 @@
 /**
  * Integration test for lib/userArtists (follow / unfollow / search).
- *   docker compose -f docker-compose.dev.yml exec -T web npx tsx tests/user-artists.test.ts
+ *   npx tsx tests/user-artists.test.ts
  */
+import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { followArtist, unfollowArtist, searchArtists } from '@/lib/userArtists';
 

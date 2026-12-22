@@ -1,8 +1,8 @@
 /**
  * Integration test for the read-time personalization helper (M1.1).
  *
- * Run inside the web container (has the musl Prisma engine + DATABASE_URL):
- *   docker compose -f docker-compose.dev.yml exec web npx tsx tests/relevant-concerts.test.ts
+ * Against a test database (tools/test-db.sh):
+ *   npx tsx tests/relevant-concerts.test.ts
  *
  * Seeds two users with DIFFERENT preferences over the SAME global concerts and
  * asserts each sees the correct, disjoint relevant set — the multi-user proof —
@@ -10,6 +10,7 @@
  * the UserConcert interest left-join. All test rows are namespaced and removed
  * in a finally block.
  */
+import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
 

@@ -44,7 +44,7 @@
 - ✅ Returns `Dict[str, Optional[str]]` mapping artist_name → mbid
 - ✅ Efficient batching with rate limiting
 
-**Tests:** `concert-tracker/scripts/tests/test_mb_service.py`
+**Tests:** `concert-tracker/scripts/tests/smoke/test_mb_service.py`
 
 ---
 
@@ -110,8 +110,8 @@ class ArtistSourceManager:
 **Tests Created:**
 - ✅ `concert-tracker/scripts/tests/test_artist_source_manager.py` - Unit tests (4 scenarios)
 - ✅ `concert-tracker/scripts/tests/test_artist_source_integration.py` - Integration tests (4 scenarios)
-- ✅ `concert-tracker/scripts/tests/test_12month_playcount.py` - 12-month data validation
-- ✅ `concert-tracker/scripts/tests/test_hyphen_artists.py` - Hyphenated name detection
+- ✅ `concert-tracker/scripts/tests/smoke/test_12month_playcount.py` - 12-month data validation
+- ✅ `concert-tracker/scripts/tests/smoke/test_hyphen_artists.py` - Hyphenated name detection
 
 **Test Results:**
 ```
@@ -243,8 +243,8 @@ if not manager.has_any_source():
 ### Initial Tests (Phase 3):
 1. ✅ `test_artist_source_manager.py` - Basic ArtistSourceManager unit tests
 2. ✅ `test_artist_source_integration.py` - Concert filtering integration tests
-3. ✅ `test_12month_playcount.py` - 12-month playcount accuracy validation
-4. ✅ `test_hyphen_artists.py` - Hyphenated artist name detection
+3. ✅ `smoke/test_12month_playcount.py` - 12-month playcount accuracy validation
+4. ✅ `smoke/test_hyphen_artists.py` - Hyphenated artist name detection
 
 ### New Phase 7 Tests (Complete Suite):
 5. ✅ `test_scenario_b_userartist_only.py` - UserArtist only (no Last.fm)
@@ -253,7 +253,7 @@ if not manager.has_any_source():
 8. ✅ `test_scenario_e_metadata_no_lastfm.py` - fetch_metadata.py without Last.fm
 
 ### Master Test Runner:
-- ✅ `run_phase7_tests.py` - Executes all Phase 7 tests with summary
+- ✅ `run_tests.py scenario` - Executes all Phase 7 tests with summary
 
 ### Test Coverage by Scenario:
 - ✅ **Scenario A:** Last.fm + UserArtist (integration tests)
@@ -301,10 +301,10 @@ if not manager.has_any_source():
 ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_scenario_b_userartist_only.py
 
 # Run all Phase 7 tests
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_phase7_tests.py
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py scenario
 
 # Verbose mode
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_phase7_tests.py --verbose
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py scenario --verbose
 ```
 
 ### Test Quality Metrics:
