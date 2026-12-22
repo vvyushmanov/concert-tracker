@@ -1,10 +1,10 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { Music } from 'lucide-react';
+import { Flame, Music } from 'lucide-react';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
-import { getUserColor, isConcertShared, SHARED_CONCERT_EMOJI } from '@/app/lib/mapColors';
+import { getUserColor, isConcertShared } from '@/app/lib/mapColors';
 import { StatusBadge, StatusButtons } from '@/app/components/ConcertStatus';
 import type { ConcertStatus } from '@/lib/concertStatus';
 
@@ -246,9 +246,9 @@ export default function ConcertSidebar({
                       {formatDate(concert.dateStart)}
                     </div>
                     {isShared && (
-                      <div className="text-sm" title="Shared concert">
-                        {SHARED_CONCERT_EMOJI}
-                      </div>
+                      <span title="Shared concert">
+                        <Flame role="img" aria-label="Shared concert" className="h-4 w-4 text-orange-700 dark:text-orange-400" />
+                      </span>
                     )}
                   </div>
 
