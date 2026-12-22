@@ -97,6 +97,39 @@ test('the bell follows what is read and deleted on the page of notifications', a
   await expect(alert).toHaveCount(0);
 });
 
+test('an answer that comes late does not put an old number back, nor a second delete an error', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 404/);
+  const now = Math.floor(Date.now() / 1000);
+  await prisma.notification.createMany({
+    data: [1, 2, 3].map((i) => ({ userId: user.id, type: 'CONCERT_GONE' as const, message: `Message number ${i}.`, createdAt: now - i })),
+  });
+  // The bell's first question: answered now, delivered later.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let first = true;
+  await page.route('**/api/notifications', async (route) => {
+    if (route.request().method() !== 'GET' || !first) return route.continue();
+    first = false;
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await page.goto('/notifications');
+  const remove = page.getByRole('button', { name: 'Delete notification' });
+  await expect(remove).toHaveCount(3);
+  await remove.first().click();
+  await expect(page.getByRole('button', { name: 'Notifications, 2 unread' })).toBeVisible();
+  const late = page.waitForResponse((r) => r.url().endsWith('/api/notifications') && r.request().method() === 'GET');
+  release();
+  await (await late).finished();
+
+  // Several at once, as after a double click on a slow connection.
+  const { id } = await prisma.notification.findFirstOrThrow({ where: { userId: user.id } });
+  const answers = await page.evaluate((url) => Promise.all(Array.from({ length: 8 }, () => fetch(url, { method: 'DELETE' }).then((r) => r.status === 404 || r.status))), `/api/notifications/${id}`);
+  expect(answers.filter((status) => status !== true && status !== 200)).toEqual([]);
+  await expect(page.getByRole('button', { name: 'Notifications, 2 unread' })).toBeVisible();
+});
+
 test('a notification is not shown as read once the session is over', async ({ page, user, context }) => {
   await prisma.notification.create({ data: { userId: user.id, type: 'CONCERT_GONE', message: 'Message number 1.', createdAt: Math.floor(Date.now() / 1000) } });
   await page.goto('/notifications');
