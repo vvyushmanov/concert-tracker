@@ -27,7 +27,7 @@ export interface DelistedReport {
   upcoming: number;
   /** The newest crawl looked at concerts before this (unix seconds; Infinity: all of them). */
   until: number;
-  /** The concerts marked now, and those that lost their mark. */
+  /** The concerts marked now, and those that lost their mark (`→ <id>`: listed under another number). */
   gone: string[];
   back: string[];
   /** Not found, but the same show is there under another number: `<concert> → <id>`. */
@@ -79,8 +79,14 @@ async function upcomingConcerts(code: string, now: number) {
 
 type Upcoming = Awaited<ReturnType<typeof upcomingConcerts>>[number];
 
-/** Set or clear the mark, and tell everyone who saved one of the concerts. */
-async function setDelisted(concerts: Upcoming[], delistedAt: number | null, now: number): Promise<void> {
+/**
+ * Set or clear the mark, and tell everyone who saved one of the concerts. `relistedAs`:
+ * the concert that is on instead, by the id of the one it replaces. The news is about
+ * that one: the old one still has the venue and the link of the listing that is gone.
+ */
+async function setDelisted(
+  concerts: Upcoming[], delistedAt: number | null, now: number, relistedAs = new Map<number, Upcoming>(),
+): Promise<void> {
   if (concerts.length === 0) return;
   const byId = new Map(concerts.map((c) => [c.id, c]));
   const saved = await prisma.userConcert.findMany({
@@ -97,10 +103,13 @@ async function setDelisted(concerts: Upcoming[], delistedAt: number | null, now:
   await prisma.$transaction([
     prisma.concert.updateMany({ where: { id: { in: [...byId.keys()] } }, data: { delistedAt } }),
     prisma.notification.createMany({
-      data: saved.map(({ userId, concertId }) => ({
-        userId, concertId, createdAt: now, message: message(byId.get(concertId)!),
-        type: delistedAt === null ? NotificationType.CONCERT_BACK : NotificationType.CONCERT_GONE,
-      })),
+      data: saved.map(({ userId, concertId }) => {
+        const c = relistedAs.get(concertId) ?? byId.get(concertId)!;
+        return {
+          userId, concertId: c.id, createdAt: now, message: message(c),
+          type: delistedAt === null ? NotificationType.CONCERT_BACK : NotificationType.CONCERT_GONE,
+        };
+      }),
     }),
   ]);
   for (const userId of new Set(saved.map((s) => s.userId))) await trimNotifications(userId);
@@ -123,9 +132,12 @@ export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)
     let gone: Upcoming[] = [];
     const back: Upcoming[] = [];
     const relisted: string[] = [];
+    const relistedAs = new Map<number, Upcoming>();
     for (const c of concerts) {
       if (c.delistedAt !== null) {
-        if (c.lastSeenAt > c.delistedAt || newerListing(c)) back.push(c);
+        const other = c.lastSeenAt > c.delistedAt ? undefined : newerListing(c);
+        if (other) relistedAs.set(c.id, other);
+        if (other || c.lastSeenAt > c.delistedAt) back.push(c);
       } else if (isMissing(crawls, c)) {
         const other = newerListing(c);
         if (other) relisted.push(`${label(c)} → ${other.id}`);
@@ -137,9 +149,10 @@ export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)
     if (held) gone = gone.filter((c) => !recent.includes(c));
 
     await setDelisted(gone, now, now);
-    await setDelisted(back, null, now);
+    await setDelisted(back, null, now, relistedAs);
     reports.push({
-      country, upcoming: concerts.length, held, relisted, gone: gone.map(label), back: back.map(label),
+      country, upcoming: concerts.length, held, relisted, gone: gone.map(label),
+      back: back.map((c) => label(c) + (relistedAs.has(c.id) ? ` → ${relistedAs.get(c.id)!.id}` : '')),
       until: crawls.reduce((a, b) => (b.startedAt > a.startedAt ? b : a)).until,
     });
   }

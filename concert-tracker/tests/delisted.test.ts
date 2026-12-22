@@ -143,8 +143,12 @@ async function main() {
   check(await marked() === 'c', 'the same artist, day and city: on; another artist there that day changes nothing');
   check(r?.relisted.length === 1 && r.relisted[0].endsWith(`→ ${twin}`), 'and it is reported');
   await prisma.concert.update({ where: { id: ids.c }, data: { performers: '["Z"]' } });
+  await prisma.userConcert.create({ data: { userId: userIds[1], concertId: ids.c, status: 'INTERESTED', ...stamp } });
   r = await run(97);
-  check(await marked() === '' && r?.back.length === 1, 'a marked one that is posted again loses the mark');
+  check(await marked() === '' && r?.back.length === 1 && r.back[0].endsWith(`→ ${away}`), 'a marked one that is posted again loses the mark');
+  news = (await told()).filter((n) => n.userId === userIds[1]);
+  check(news.length === 1 && news[0].type === 'CONCERT_BACK' && news[0].concertId === away && news[0].message.includes(`${P}elsewhere`),
+    'and who saved it is sent to the new listing, not the old one');
 
   console.log('— too many at once —');
   const many: number[] = [];
