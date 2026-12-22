@@ -217,15 +217,13 @@ class MetadataProcessor:
         try:
             self.metadata_service.lookup_mbids_on_musicbrainz(
                 candidates, self.mb_guard, report, self.session)
-            stamped = sum(1 for a in report.mb_not_found if stamp_no_mbid(self.session, a.id, now))
+            # UPDATEs only, no read before them in the transaction: an artist that
+            # changed since doesn't make MariaDB refuse them (error 1020).
+            stamped = sum(1 for i in report.mb_not_found if stamp_no_mbid(self.session, i, now))
             if stamped:
                 self._commit('MBIDs')
-            # A commit expires every loaded artist (a SELECT each on next read):
-            # only when something was written.
-            before = report.repaired
             self.metadata_service.fill_mbids_from_lastfm(without_mbid, report, self.session)
-            if report.repaired > before:
-                self._commit('Last.fm MBIDs')
+            self.stats['errors'] += report.store_errors
             self.lastfm_failed = self.lastfm_failed or report.lastfm_failed
             tail = (f"; {stamped} not on MusicBrainz (not asked again for {recheck_days}d)"
                     if stamped else "")
@@ -352,6 +350,9 @@ class MetadataProcessor:
         logger.info("=" * 60 + "\n")
 
         artists = all_artists[:limit] if limit else all_artists
+        # No transaction stays open while Last.fm is asked: MariaDB would refuse to
+        # update a follow that changed meanwhile (error 1020).
+        self.session.commit()
         library = self.metadata_service.get_library()
         if library is None or not library.complete:
             self.lastfm_failed = True
