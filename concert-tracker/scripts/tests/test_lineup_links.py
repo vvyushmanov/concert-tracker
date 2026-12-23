@@ -31,7 +31,7 @@ def check(cond, msg):
 fx = testenv.Fixtures('lineup')
 fx.city(P + 'City')
 user = fx.user()
-writer = ConcertDatabaseWriter(geocode=False)
+writer = ConcertDatabaseWriter()
 
 
 def record(n, performers, **kw):
@@ -78,7 +78,7 @@ check(links(3) == ({A, B}, [A]), f'both kept (got {links(3)})')
 
 print('4. a filtered write removes nothing')
 write(record(4, [A, B, C]))
-mine = ConcertDatabaseWriter(user_id=user.id, geocode=False)
+mine = ConcertDatabaseWriter(user_id=user.id)
 write(record(4, [A, C, D], matched_artists=[D]), by=mine)
 check(links(4) == ({A, B, C, D}, [A]), f'B stays until the next crawl (got {links(4)})')
 mine.close()

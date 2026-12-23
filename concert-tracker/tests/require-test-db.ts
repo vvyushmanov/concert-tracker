@@ -21,4 +21,14 @@ if (!database.endsWith('_test')) {
   process.exit(1);
 }
 
+/** Nor do they ask anybody outside: a test that forgot its stand-in fails, and doesn't write to a real provider. */
+const real = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const { hostname } = new URL(input instanceof Request ? input.url : input);
+  if (hostname === 'localhost' || hostname === '127.0.0.1') return real(input, init);
+  console.error(`REFUSED: a test asked ${hostname}`);
+  process.exitCode = 1;
+  return Promise.reject(new Error(`a test must not ask ${hostname}`));
+};
+
 export {};

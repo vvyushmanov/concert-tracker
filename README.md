@@ -146,7 +146,7 @@ data over, dump it once with a throwaway `mysql:8.0` container started on
 | Web | Next.js 15 (App Router), TypeScript, Tailwind, NextAuth v5 |
 | Data | Prisma and MariaDB 11.8 |
 | Map | Leaflet with marker clustering |
-| Ingest | A queue in the database; Python 3.12 stores the pages and asks MusicBrainz, fanart.tv, the Cover Art Archive, Nominatim and optionally Last.fm |
+| Ingest | A queue in the database; Python 3.12 stores the pages and asks MusicBrainz, fanart.tv, the Cover Art Archive and optionally Last.fm; the web app asks Nominatim |
 | Agent | Electron desktop scraper, pushing to `POST /api/ingest` |
 | API | Next.js route handlers under `app/api` |
 

@@ -25,6 +25,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { workerEnabled } from '@/lib/ingestSwitch';
+import { fillCityCoords } from '@/lib/cityCoords';
 import { checkDelisted } from '@/lib/delisted';
 import { announceNewConcerts } from '@/lib/newsDigest';
 import { sendDue } from '@/lib/telegramOutbox';
@@ -100,21 +101,20 @@ function startPass(
   void runJob(script, [], { job, startedBy: 'schedule', tag: jobTag(tag), okCodes }).then((run) => onEnd?.(run.code));
 }
 
-const BACKFILL_MORE_REMAIN = 10; // backfill exit code: hit --limit, more rows still need coords
 const RETRY_MS = 30 * 60 * 1000; // rerun a pass that didn't do its work this much later
 const MAX_RETRIES = 4; // ...at most this many times in a row; new concerts start it again anyway
 
 /**
- * After a pass exits, decide whether to run it again later. If a provider or a
- * write failed, another run held the lock, or it was killed, rows were left for
- * a later run: schedule one retry RETRY_MS out, at most MAX_RETRIES in a row. A
- * provider in cooldown makes the retry exit quickly, so a long outage costs a
- * few short runs, not a hot loop.
+ * After a pass ends, decide whether to run it again later. If a provider or a
+ * write failed, another run was at work, or it was stopped, it isn't `done`: rows
+ * were left for a later run. Schedule one retry RETRY_MS out, at most MAX_RETRIES
+ * in a row. A provider in cooldown makes the retry end quickly, so a long outage
+ * costs a few short runs, not a hot loop.
  */
-function retryUnlessDone(job: string, code: number | null, run: () => void, okCodes: Record<number, string> = {}): void {
+function retryUnlessDone(job: string, done: boolean, run: () => void): void {
   const retries = (state.retries ??= {});
   const r = (retries[job] ??= { timer: null, count: 0 });
-  if (endedWell(code, okCodes)) {
+  if (done) {
     r.count = 0;
     return;
   }
@@ -133,24 +133,16 @@ function retryUnlessDone(job: string, code: number | null, run: () => void, okCo
 /** Global metadata enrichment (MBID repair + images, via MusicBrainz/Fanart). */
 export function spawnMetadataRefresh(): void {
   console.log('[ingest-worker] queue drained — running fetch_metadata.py (MBID repair + images)');
-  startPass('fetch_metadata.py', 'metadata', 'metadata', (code) => retryUnlessDone('metadata', code, spawnMetadataRefresh));
+  startPass('fetch_metadata.py', 'metadata', 'metadata', (code) => retryUnlessDone('metadata', endedWell(code), spawnMetadataRefresh));
 }
 
 /**
- * Backfill coordinates for the city mappings the async ingest stored offline.
- * Ingest itself never geocodes (so it never hits a rate limit); this single,
- * self-excluding, ~1 req/s pass attaches coordinates afterward. The pass is
- * --limit-bounded, so if it exits BACKFILL_MORE_REMAIN we run it again to drain
- * the whole backlog over bounded, resumable chunks. When Nominatim or a write fails
- * it never says "more remain", and retryUnlessDone runs it later.
+ * Coordinates for the cities the ingest stored without any (lib/cityCoords.ts). The ingest
+ * itself never asks Nominatim, so a crawl never runs into its limit of one request a second.
  */
-export function spawnCoordBackfill(): void {
-  const okCodes = { [BACKFILL_MORE_REMAIN]: 'more rows remain, next pass starts' };
-  console.log('[ingest-worker] queue settled — running coordinate backfill');
-  startPass('backfill_city_coords.py', 'coords', 'coord-backfill', (code) => {
-    if (code === BACKFILL_MORE_REMAIN) spawnCoordBackfill();
-    retryUnlessDone('coord-backfill', code, spawnCoordBackfill, okCodes);
-  }, okCodes);
+export function startCityCoords(): void {
+  console.log('[ingest-worker] queue settled — looking up the coordinates of new cities');
+  void fillCityCoords().then((result) => retryUnlessDone('coords', result?.outcome === 'DONE', startCityCoords));
 }
 
 /** Reclaim PROCESSING rows orphaned by a crash/restart so they get retried. */
@@ -269,7 +261,7 @@ function scheduleAfterDrain(): void {
     }
     if (!state.newSinceMeta) return;
     state.newSinceMeta = false;
-    spawnCoordBackfill(); // attach coordinates the offline ingest deferred (Nominatim)
+    startCityCoords(); // Nominatim
     spawnMetadataRefresh(); // MBID repair + images (MusicBrainz/Fanart) — different APIs, safe to overlap
   }, METADATA_DEBOUNCE_MS);
 }

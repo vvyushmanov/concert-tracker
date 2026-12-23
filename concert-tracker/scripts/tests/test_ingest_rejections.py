@@ -6,7 +6,7 @@ invalid (a retry won't help) or failed (a retry may). The one exception is a
 listing with no lineup yet (#81): normal on the source, so it is only counted,
 unless most of a page has none.
 
-Needs a test database (tools/test-db.sh); no network (geocode off).
+Needs a test database (tools/test-db.sh); no network.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_ingest_rejections.py
 """
@@ -42,7 +42,7 @@ def main():
     fx = testenv.Fixtures('rej')
     city, country = P + 'City', 'Germany'
     fx.city(city, country)
-    writer = ConcertDatabaseWriter(geocode=False)
+    writer = ConcertDatabaseWriter()
     s = writer.session
     countries_before = s.query(Country).count()
 

@@ -3,6 +3,7 @@
  * waits for the next one. For /admin/ingest and the metrics.
  */
 import type { JobRun, Prisma } from '@prisma/client';
+import { withoutCoords } from '@/lib/cityCoords';
 import { EXIT_BUSY } from '@/lib/jobLog';
 import type { JobProgress } from '@/lib/jobProgress';
 import { JOBS, lastGoodRun, runsHere, type Job } from '@/lib/jobRuns';
@@ -37,7 +38,7 @@ const lastRun = (where: Prisma.JobRunWhereInput) =>
 /** One that found another at work did nothing, so it isn't the job's last. SQL's `<>` alone would leave out those without an exit code, too. */
 const notBusy: Prisma.JobRunWhereInput = { OR: [{ exitCode: null }, { exitCode: { not: EXIT_BUSY } }] };
 
-/** The same rows the scripts would take: needs_mbid_lookup() in fetch_metadata.py, pending_coords_filter() in backfill_city_coords.py. */
+/** The same rows the job would take: needs_mbid_lookup() in fetch_metadata.py. */
 async function waitingFor(job: Job, now: number): Promise<number | null> {
   const before = now - RECHECK_S;
   if (job === 'metadata') {
@@ -46,7 +47,7 @@ async function waitingFor(job: Job, now: number): Promise<number | null> {
     });
   }
   if (job === 'coords') {
-    return prisma.cityMapping.count({ where: { latitude: null, OR: [{ coordsCheckedAt: null }, { coordsCheckedAt: { lt: before } }] } });
+    return prisma.cityMapping.count({ where: withoutCoords(now) });
   }
   return null;
 }

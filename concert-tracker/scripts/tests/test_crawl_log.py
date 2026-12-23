@@ -74,7 +74,7 @@ def main():
     log.handlers, level = [handler], log.level
     log.setLevel(logging.INFO)
     testenv.Fixtures('log')
-    writer = ConcertDatabaseWriter(geocode=False)
+    writer = ConcertDatabaseWriter()
     s = writer.session
     handler.take()
     try:
