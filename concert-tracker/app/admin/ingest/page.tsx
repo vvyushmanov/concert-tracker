@@ -16,7 +16,7 @@ const STATUS = {
   PARTIAL: 'Partly written',
   ERROR: 'Failed',
 } as const;
-const card = 'bg-white rounded-lg shadow-md p-6 mb-6 text-gray-900';
+const card = 'bg-white rounded-lg shadow-md p-6 mb-6 text-gray-900 dark:bg-gray-800 dark:text-gray-100';
 const heading = 'text-2xl font-semibold mb-4';
 
 export default async function AdminIngestPage() {
@@ -45,19 +45,19 @@ export default async function AdminIngestPage() {
           <section aria-labelledby="queue" className={card}>
             <h2 id="queue" className={heading}>Queue</h2>
             {!workerOn && (
-              <p className="mb-4 font-medium text-amber-800">
+              <p className="mb-4 font-medium text-amber-800 dark:text-amber-200">
                 This server stores deliveries but doesn&apos;t write them (INGEST_WORKER_ENABLED)
               </p>
             )}
             <dl className="grid grid-cols-2 gap-4 sm:grid-cols-5">
               {(Object.keys(STATUS) as (keyof typeof STATUS)[]).map((status) => (
                 <div key={status}>
-                  <dt className="text-sm text-gray-600">{STATUS[status]}</dt>
+                  <dt className="text-sm text-gray-600 dark:text-gray-400">{STATUS[status]}</dt>
                   <dd className="text-2xl font-semibold tabular-nums">{counts[status]}</dd>
                 </div>
               ))}
             </dl>
-            <p className="mt-4 text-sm text-gray-600">
+            <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
               {last ? (
                 <>
                   Last page: {last.name}, {STATUS[last.status].toLowerCase()} <Ago unix={last.finishedAt} now={now} />
@@ -73,23 +73,23 @@ export default async function AdminIngestPage() {
           <section aria-labelledby="failures" className={card}>
             <h2 id="failures" className={heading}>Not written</h2>
             {failed === 0 ? (
-              <p className="text-gray-600">Nothing waits for a retry.</p>
+              <p className="text-gray-600 dark:text-gray-400">Nothing waits for a retry.</p>
             ) : (
               <>
-                <ul className="mb-4 divide-y divide-gray-200">
+                <ul className="mb-4 divide-y divide-gray-200 dark:divide-gray-700">
                   {failures.map((f) => (
                     <li key={f.batchId} className="py-3 first:pt-0">
                       <p className="font-medium">
                         {f.name}{' '}
-                        <span className="text-sm font-normal text-gray-600">
+                        <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
                           {STATUS[f.status].toLowerCase()}{f.finishedAt !== null && <> <Ago unix={f.finishedAt} now={now} /></>}
                         </span>
                       </p>
-                      <p className="mt-1 break-words text-sm text-red-700">{f.error}</p>
+                      <p className="mt-1 break-words text-sm text-red-700 dark:text-red-400">{f.error}</p>
                     </li>
                   ))}
                 </ul>
-                {failed > failures.length && <p className="mb-4 text-sm text-gray-600">And {failed - failures.length} more.</p>}
+                {failed > failures.length && <p className="mb-4 text-sm text-gray-600 dark:text-gray-400">And {failed - failures.length} more.</p>}
               </>
             )}
             <RetryFailed count={failed} />
@@ -98,25 +98,25 @@ export default async function AdminIngestPage() {
           <section aria-labelledby="duplicates" className={card}>
             <h2 id="duplicates" className={heading}>Stored more than once</h2>
             {duplicates.length === 0 ? (
-              <p className="text-gray-600">Nothing waits for a merge.</p>
+              <p className="text-gray-600 dark:text-gray-400">Nothing waits for a merge.</p>
             ) : (
               <>
-                <p className="mb-4 text-sm text-gray-600">
+                <p className="mb-4 text-sm text-gray-600 dark:text-gray-400">
                   Concerts that are one show. The oldest stays and gets the listings, marks and notes of the others. A merge can&apos;t be undone.
                 </p>
-                <ul className="mb-4 divide-y divide-gray-200">
+                <ul className="mb-4 divide-y divide-gray-200 dark:divide-gray-700">
                   {duplicates.map((d) => (
                     <li key={d.keep.id} className="py-3 first:pt-0">
                       <p className="break-words font-medium">
                         {d.content.eventName}{' '}
-                        <span className="text-sm font-normal text-gray-600">
+                        <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
                           {concertDayKey(d.keep.dateStart)}, {d.content.venue || 'no venue'}, {d.keep.cityMapping.originalCity}
                         </span>
                       </p>
-                      <ul className="mt-1 text-sm text-gray-600">
+                      <ul className="mt-1 text-sm text-gray-600 dark:text-gray-400">
                         {[d.keep, ...d.others].map((c) => (
                           <li key={c.id} className="break-words">
-                            <a href={c.eventUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">{c.eventName}</a>
+                            <a href={c.eventUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline dark:text-blue-400">{c.eventName}</a>
                             {' '}at {c.venue || 'no venue'} (#{c.id})
                           </li>
                         ))}
@@ -137,10 +137,10 @@ export default async function AdminIngestPage() {
           <section aria-labelledby="countries" className={card}>
             <h2 id="countries" className={heading}>Last crawl of each country</h2>
             {countries.length === 0 ? (
-              <p className="text-gray-600">No country is on anybody&apos;s list, and none was delivered.</p>
+              <p className="text-gray-600 dark:text-gray-400">No country is on anybody&apos;s list, and none was delivered.</p>
             ) : (
               <table className="w-full text-left text-sm">
-                <thead className="text-gray-600">
+                <thead className="text-gray-600 dark:text-gray-400">
                   <tr>
                     <th scope="col" className="py-2 pr-4 font-medium">Country</th>
                     <th scope="col" className="py-2 pr-4 font-medium">Last page</th>
@@ -148,11 +148,11 @@ export default async function AdminIngestPage() {
                     <th scope="col" className="py-2 text-right font-medium">Concerts</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200">
+                <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
                   {countries.map((c) => (
                     <tr key={c.code}>
                       <th scope="row" className="py-2 pr-4 font-medium">{c.name}</th>
-                      <td className={`py-2 pr-4 ${c.late ? 'font-medium text-amber-800' : ''}`}>
+                      <td className={`py-2 pr-4 ${c.late ? 'font-medium text-amber-800 dark:text-amber-200' : ''}`}>
                         {c.lastAt === null ? `none in ${KEPT_DAYS} days` : <><Ago unix={c.lastAt} now={now} />{c.late && ', late'}</>}
                       </td>
                       <td className="py-2 pr-4 text-right tabular-nums">{c.pages}</td>

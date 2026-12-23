@@ -29,7 +29,7 @@ const FLIGHT_SOURCE: Record<string, string> = { TRAVELPAYOUTS_TOKEN: 'aviasales'
 function FlightSourceStatus({ source, status }: { source: string; status: FlightsStatus }) {
   const pause = status.pauses.find((p) => p.source === source);
   return (
-    <div className="mt-2 text-sm text-gray-600">
+    <div className="mt-2 text-sm text-gray-600 dark:text-gray-400">
       {source === 'ignav' && (
         <p>
           Requests used: {status.paid.today} of {status.paid.perDay} today, {status.paid.month} of {status.paid.perMonth} in 30 days
@@ -37,7 +37,7 @@ function FlightSourceStatus({ source, status }: { source: string; status: Flight
       )}
       {!status.enabled && <p>Flight searches are off on this server (FLIGHTS_JOB_ENABLED)</p>}
       {pause && (
-        <p className="font-medium text-amber-800">
+        <p className="font-medium text-amber-800 dark:text-amber-200">
           Not answering ({pause.reason}): asked again after {new Date(pause.until * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, or as soon as you save another key
         </p>
       )}
@@ -223,7 +223,7 @@ export default function GlobalSettings() {
   };
 
   const renderInput = (setting: Setting) => {
-    const commonClasses = 'w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900';
+    const commonClasses = 'w-full px-3 py-2 border border-gray-300 bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder:text-gray-500 dark:placeholder:text-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100';
 
     switch (setting.valueType) {
       case 'int':
@@ -246,7 +246,7 @@ export default function GlobalSettings() {
               onChange={(e) => handleSettingChange(setting.key, e.target.checked ? 'true' : 'false')}
               className="w-5 h-5 text-blue-600 rounded focus:ring-2 focus:ring-blue-500"
             />
-            <span className="text-sm text-gray-700">
+            <span className="text-sm text-gray-700 dark:text-gray-300">
               {setting.value === 'true' ? 'Enabled' : 'Disabled'}
             </span>
           </label>
@@ -268,7 +268,7 @@ export default function GlobalSettings() {
   if (loading) {
     return (
       <div className="text-center py-8">
-        <div className="text-gray-600">Loading admin settings...</div>
+        <div className="text-gray-600 dark:text-gray-400">Loading admin settings...</div>
       </div>
     );
   }
@@ -281,8 +281,8 @@ export default function GlobalSettings() {
         <div
           className={`mb-6 p-4 rounded-md ${
             message.type === 'success'
-              ? 'bg-green-50 text-green-800 border border-green-200'
-              : 'bg-red-50 text-red-800 border border-red-200'
+              ? 'bg-green-50 text-green-800 border border-green-200 dark:bg-green-950 dark:text-green-200 dark:border-green-800'
+              : 'bg-red-50 text-red-800 border border-red-200 dark:bg-red-950 dark:text-red-200 dark:border-red-800'
           }`}
         >
           {message.text}
@@ -290,23 +290,23 @@ export default function GlobalSettings() {
       )}
 
       {/* Global Settings Section */}
-      <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-        <h2 className="text-2xl font-semibold text-gray-900 mb-4">API keys and defaults</h2>
-        <p className="text-sm text-gray-600 mb-6">
+      <div className="bg-white rounded-lg shadow-md p-6 mb-6 dark:bg-gray-800">
+        <h2 className="text-2xl font-semibold text-gray-900 mb-4 dark:text-gray-100">API keys and defaults</h2>
+        <p className="text-sm text-gray-600 mb-6 dark:text-gray-400">
           Configure system-wide settings that apply to all users
         </p>
 
         <div className="space-y-6">
           {settings.length === 0 ? (
-            <div className="text-center text-gray-600 py-4">No settings found</div>
+            <div className="text-center text-gray-600 py-4 dark:text-gray-400">No settings found</div>
           ) : (
             settings.map((setting) => (
-              <div key={setting.key} className="border-b border-gray-200 pb-6 last:border-b-0 last:pb-0">
+              <div key={setting.key} className="border-b border-gray-200 pb-6 last:border-b-0 last:pb-0 dark:border-gray-700">
                 <label htmlFor={setting.key} className="block mb-2">
-                  <span className="text-sm font-semibold text-gray-700">
+                  <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
                     {setting.key.replace(/_/g, ' ')}
                   </span>
-                  <span className="block text-xs text-gray-500 mt-1">
+                  <span className="block text-xs text-gray-500 mt-1 dark:text-gray-400">
                     {setting.key === 'FANART_API_KEY' && 'API key for fetching artist images from Fanart.tv'}
                     {setting.key === 'TRAVELPAYOUTS_TOKEN' && 'Travelpayouts API token: flight times and prices from Aviasales, for all upcoming concerts (free)'}
                     {setting.key === 'IGNAV_API_KEY' && 'Ignav API key: live flight prices for saved concerts (1,000 free requests, then paid)'}
@@ -329,7 +329,7 @@ export default function GlobalSettings() {
           <button
             onClick={handleSaveSettings}
             disabled={saving}
-            className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+            className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors dark:disabled:bg-gray-600"
           >
             {saving ? 'Saving...' : 'Save Global Settings'}
           </button>
@@ -337,15 +337,15 @@ export default function GlobalSettings() {
       </div>
 
       {/* Global Country Management Section */}
-      <div className="bg-white rounded-lg shadow-md p-6">
-        <h2 className="text-2xl font-semibold text-gray-900 mb-2">Countries</h2>
-        <p className="text-sm text-gray-600 mb-6">
+      <div className="bg-white rounded-lg shadow-md p-6 dark:bg-gray-800">
+        <h2 className="text-2xl font-semibold text-gray-900 mb-2 dark:text-gray-100">Countries</h2>
+        <p className="text-sm text-gray-600 mb-6 dark:text-gray-400">
           The countries people can put on their lists. Each user picks their own in their settings.
         </p>
 
         {/* Add Country Section */}
-        <div className="mb-6 pb-6 border-b border-gray-200">
-          <label htmlFor="new-country" className="block text-sm font-medium text-gray-700 mb-2">
+        <div className="mb-6 pb-6 border-b border-gray-200 dark:border-gray-700">
+          <label htmlFor="new-country" className="block text-sm font-medium text-gray-700 mb-2 dark:text-gray-300">
             Add New Country
           </label>
           <div className="flex flex-wrap gap-3">
@@ -356,12 +356,12 @@ export default function GlobalSettings() {
               onChange={(e) => setNewCountryInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleAddCountry()}
               placeholder="Country name or ISO code (e.g., Spain or ES)"
-              className="min-w-0 flex-1 basis-48 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              className="min-w-0 flex-1 basis-48 px-3 py-2 border border-gray-300 bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder:text-gray-500 dark:placeholder:text-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
             />
             <button
               onClick={handleAddCountry}
               disabled={addingCountry}
-              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors dark:disabled:bg-gray-600"
             >
               {addingCountry ? 'Adding...' : 'Add Country'}
             </button>
@@ -376,26 +376,26 @@ export default function GlobalSettings() {
             onChange={(e) => setSearchQuery(e.target.value)}
             aria-label="Search countries"
             placeholder="Search by name or code..."
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+            className="w-full px-3 py-2 border border-gray-300 bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder:text-gray-500 dark:placeholder:text-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
           />
         </div>
 
         {/* Countries List */}
         <div className="space-y-2">
           {sortedCountries.length === 0 ? (
-            <div className="text-center text-gray-600 py-8">
+            <div className="text-center text-gray-600 py-8 dark:text-gray-400">
               {searchQuery ? 'No countries match your search' : 'No countries found'}
             </div>
           ) : (
             sortedCountries.map((country) => (
               <div
                 key={country.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-md border bg-gray-50 border-gray-200"
+                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-md border bg-gray-50 border-gray-200 dark:bg-gray-900/40 dark:border-gray-700"
               >
                 <div className="flex items-center gap-3">
                   <div>
-                    <div className="text-sm font-medium text-gray-900">{country.name}</div>
-                    <div className="text-xs text-gray-500 uppercase">{country.code}</div>
+                    <div className="text-sm font-medium text-gray-900 dark:text-gray-100">{country.name}</div>
+                    <div className="text-xs text-gray-500 uppercase dark:text-gray-400">{country.code}</div>
                   </div>
                 </div>
 
@@ -403,7 +403,7 @@ export default function GlobalSettings() {
                   <button
                     onClick={() => setDeleteTarget(country)}
                     disabled={deletingCountryId === country.id}
-                    className="px-3 py-1 text-sm text-red-600 hover:text-red-800 disabled:text-gray-400"
+                    className="px-3 py-1 text-sm text-red-600 hover:text-red-800 disabled:text-gray-400 dark:text-red-400 dark:hover:text-red-300 dark:disabled:text-gray-500"
                   >
                     {deletingCountryId === country.id ? 'Deleting...' : 'Delete'}
                   </button>
@@ -413,12 +413,12 @@ export default function GlobalSettings() {
           )}
         </div>
 
-        <div className="mt-4 text-sm text-gray-500">
+        <div className="mt-4 text-sm text-gray-500 dark:text-gray-400">
           Showing {sortedCountries.length} of {countries.length} countries
           {searchQuery && ` matching "${searchQuery}"`}
         </div>
 
-        <p className="mt-2 text-sm text-gray-500">A country with concerts or cities can&apos;t be deleted.</p>
+        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">A country with concerts or cities can&apos;t be deleted.</p>
       </div>
 
       <MetadataRefresh />
@@ -426,9 +426,9 @@ export default function GlobalSettings() {
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40 px-4">
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Delete Country</h3>
-            <p className="text-sm text-gray-600 mb-6">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 dark:bg-gray-800">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4 dark:text-gray-100">Delete Country</h3>
+            <p className="text-sm text-gray-600 mb-6 dark:text-gray-400">
               Are you sure you want to delete <strong>{deleteTarget.name}</strong> ({deleteTarget.code.toUpperCase()})?
               This action cannot be undone and will only work if the country has no associated concerts or city mappings.
             </p>
@@ -436,14 +436,14 @@ export default function GlobalSettings() {
               <button
                 onClick={() => setDeleteTarget(null)}
                 disabled={deletingCountryId === deleteTarget.id}
-                className="px-4 py-2 text-sm border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
+                className="px-4 py-2 text-sm border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700/50"
               >
                 Cancel
               </button>
               <button
                 onClick={handleDeleteCountry}
                 disabled={deletingCountryId === deleteTarget.id}
-                className="px-4 py-2 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 disabled:bg-gray-400 disabled:cursor-not-allowed"
+                className="px-4 py-2 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 disabled:bg-gray-400 disabled:cursor-not-allowed dark:disabled:bg-gray-600"
               >
                 {deletingCountryId === deleteTarget.id ? 'Deleting...' : 'Delete'}
               </button>
@@ -455,16 +455,16 @@ export default function GlobalSettings() {
       {/* Error Modal */}
       {errorModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40 px-4">
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 dark:bg-gray-800">
             <div className="flex items-center mb-4">
-              <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
-                <svg className="w-6 h-6 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center dark:bg-red-900">
+                <svg className="w-6 h-6 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </div>
-              <h3 className="ml-3 text-lg font-semibold text-gray-900">{errorModal.title}</h3>
+              <h3 className="ml-3 text-lg font-semibold text-gray-900 dark:text-gray-100">{errorModal.title}</h3>
             </div>
-            <p className="text-sm text-gray-600 mb-6 ml-13">
+            <p className="text-sm text-gray-600 mb-6 ml-13 dark:text-gray-400">
               {errorModal.message}
             </p>
             <div className="flex justify-end">

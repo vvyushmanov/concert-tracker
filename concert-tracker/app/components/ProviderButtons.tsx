@@ -1,7 +1,7 @@
 /** "Continue with Google" and "Continue with Spotify" (#196): on the sign-in page as links, on an invitation as buttons of its form. */
 import type { ProviderId } from '@/lib/identities';
 
-// The logos as Google and Spotify want them: in their own colours, on white.
+// The logos as Google and Spotify want them: in their own colours, on white or on Google's dark.
 const LOGO: Record<ProviderId, React.ReactNode> = {
   google: (
     <svg aria-hidden="true" viewBox="0 0 48 48" className="h-5 w-5 flex-none">
@@ -20,7 +20,7 @@ const LOGO: Record<ProviderId, React.ReactNode> = {
 export const PROVIDER_NAME: Record<ProviderId, string> = { google: 'Google', spotify: 'Spotify' };
 export const providerConnect = (id: ProviderId) => `/api/${id}/connect`;
 
-const look = 'flex min-h-[44px] w-full items-center justify-center gap-3 rounded-md border border-[#747775] bg-[#ffffff] px-4 text-sm font-semibold text-[#1f1f1f] hover:bg-[#f2f2f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
+const look = 'flex min-h-[44px] w-full items-center justify-center gap-3 rounded-md border border-[#747775] bg-[#ffffff] px-4 text-sm font-semibold text-[#1f1f1f] hover:bg-[#f2f2f2] dark:border-[#8e918f] dark:bg-[#131314] dark:text-[#e3e3e3] dark:hover:bg-[#28292a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
 const label = (id: ProviderId) => <>{LOGO[id]}Continue with {PROVIDER_NAME[id]}</>;
 
 /** Not a Link: it leaves the site, and looking ahead at it would start signing in. `ask`: with another account than the last time, perhaps. */

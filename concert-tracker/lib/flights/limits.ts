@@ -5,6 +5,7 @@
  */
 import { prisma } from '@/lib/prisma';
 import { utcDayStart } from '@/lib/concertDates';
+import { retryWrite } from '@/lib/retryWrite';
 import type { Answer, Source } from './sources';
 
 /** Ignav gives 1,000 requests once. A normal month takes 30 to 60. */
@@ -76,14 +77,14 @@ export class Guard {
     this.until = until;
     this.reason = reason;
     const data = { nextAttemptAt: until, reason: reason.slice(0, 255), updatedAt: now() };
-    await prisma.providerCooldown.upsert({ where: { provider: this.source }, update: data, create: { provider: this.source, ...data } });
+    await retryWrite(() => prisma.providerCooldown.upsert({ where: { provider: this.source }, update: data, create: { provider: this.source, ...data } }));
     console.warn(`${this.source === 'setlistfm' ? '[setlists]' : '[job=flights]'} ${this.source}: ${reason}; paused until ${new Date(until * 1000).toISOString()}`);
   }
 }
 
 /** After a new key: ask again at once. */
 export async function endPause(source: Provider): Promise<void> {
-  await prisma.providerCooldown.deleteMany({ where: { provider: source } });
+  await retryWrite(() => prisma.providerCooldown.deleteMany({ where: { provider: source } }));
 }
 
 export async function paidRequests(): Promise<{ today: number; month: number }> {
@@ -95,5 +96,5 @@ export async function paidRequests(): Promise<{ today: number; month: number }> 
 /** Counted before the request is sent: one that fails or is never answered may still be billed. */
 export async function countPaidRequest(): Promise<void> {
   const key = { provider: 'ignav', day: utcDayStart(now()) };
-  await prisma.providerUsage.upsert({ where: { provider_day: key }, update: { requests: { increment: 1 } }, create: { ...key, requests: 1 } });
+  await retryWrite(() => prisma.providerUsage.upsert({ where: { provider_day: key }, update: { requests: { increment: 1 } }, create: { ...key, requests: 1 } }));
 }

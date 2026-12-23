@@ -106,7 +106,7 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
   };
 
   const renderInput = (setting: Setting) => {
-    const commonClasses = 'w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900';
+    const commonClasses = 'w-full px-3 py-2 border border-gray-300 bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder:text-gray-500 dark:placeholder:text-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100';
 
     switch (setting.valueType) {
       case 'int':
@@ -129,7 +129,7 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
               onChange={(e) => handleChange(setting.key, e.target.checked ? 'true' : 'false')}
               className="w-5 h-5 text-blue-600 rounded focus:ring-2 focus:ring-blue-500"
             />
-            <span className="text-sm text-gray-700">
+            <span className="text-sm text-gray-700 dark:text-gray-300">
               {setting.value === 'true' ? 'Enabled' : 'Disabled'}
             </span>
           </label>
@@ -205,25 +205,25 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
             <div
               className={`mb-6 p-4 rounded-md ${
                 message.type === 'success'
-                  ? 'bg-green-50 text-green-800 border border-green-200'
-                  : 'bg-red-50 text-red-800 border border-red-200'
+                  ? 'bg-green-50 text-green-800 border border-green-200 dark:bg-green-950 dark:text-green-200 dark:border-green-800'
+                  : 'bg-red-50 text-red-800 border border-red-200 dark:bg-red-950 dark:text-red-200 dark:border-red-800'
               }`}
             >
               {message.text}
             </div>
           )}
 
-          <div className="bg-white rounded-lg shadow-md p-6 space-y-6">
+          <div className="bg-white rounded-lg shadow-md p-6 space-y-6 dark:bg-gray-800">
             {settings.length === 0 ? (
-              <div className="text-center text-gray-600 py-4">No settings found</div>
+              <div className="text-center text-gray-600 py-4 dark:text-gray-400">No settings found</div>
             ) : (
               settings.map((setting) => (
-                <div key={setting.key} className="border-b border-gray-200 pb-6 last:border-b-0 last:pb-0">
+                <div key={setting.key} className="border-b border-gray-200 pb-6 last:border-b-0 last:pb-0 dark:border-gray-700">
                   <label htmlFor={setting.key} className="block mb-2">
-                    <span className="text-sm font-semibold text-gray-700">
+                    <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
                       {setting.key.replace(/_/g, ' ')}
                     </span>
-                    <span className="block text-xs text-gray-500 mt-1">
+                    <span className="block text-xs text-gray-500 mt-1 dark:text-gray-400">
                       {setting.key === 'MIN_PLAYCOUNT' && 'Minimum playcount to include artists'}
                       {setting.key === 'LASTFM_USER' && 'Your Last.fm username for tracking'}
                     </span>
@@ -244,7 +244,7 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
             <button
               onClick={handleSave}
               disabled={saving}
-              className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+              className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors dark:disabled:bg-gray-600"
             >
               {saving ? 'Saving...' : 'Save Settings'}
             </button>

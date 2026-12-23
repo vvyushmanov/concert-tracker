@@ -150,6 +150,8 @@ export async function noSeriousProblems(page: Page) {
   await page.addStyleTag({
     content: '*, *::before, *::after { transition: none !important } .leaflet-container img.leaflet-tile { mix-blend-mode: normal !important }',
   });
+  // While a page is drawn anew its title is gone for a moment: Next sends it after the rest.
+  await expect(page).toHaveTitle(/./);
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     const axe = new AxeBuilder({ page }).exclude('.leaflet-container');
@@ -161,6 +163,25 @@ export async function noSeriousProblems(page: Page) {
     const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), `${colorScheme} colours`).toEqual([]);
   }
+}
+
+/**
+ * Cards and panels that stay light in the dark colours, as `tag "its first words"`. axe doesn't mind
+ * them: dark text on a white card can be read, and dazzles at night (#203).
+ */
+export async function lightInTheDark(page: Page): Promise<string[]> {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  return page.evaluate(() => {
+    const found: string[] = [];
+    for (const el of document.body.querySelectorAll<HTMLElement>('*')) {
+      if (el.closest('.leaflet-container, iframe') || !el.checkVisibility({ visibilityProperty: true })) continue;
+      const { width, height } = el.getBoundingClientRect();
+      if (width < 150 || height < 30) continue; // a badge, a button
+      const [r, g, b, a = 1] = (getComputedStyle(el).backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
+      if (a > 0.5 && (r + g + b) / 3 > 160) found.push(`${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute('aria-label') || el.id).trim().slice(0, 40)}"`);
+    }
+    return found;
+  });
 }
 
 /** Text in a list row that runs under its mark buttons, as `artist or city: "text"`. */
