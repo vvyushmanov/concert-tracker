@@ -6,6 +6,7 @@
 import { EXIT_NOT_CONFIGURED, EXIT_PARTIAL, jobTag } from '@/lib/jobLog';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
 import { runScript } from '@/lib/runScript';
+import { recountPlays } from '@/lib/spotify/count';
 
 /** What to answer the user with: an HTTP status, and its body. */
 export type SyncAnswer =
@@ -35,6 +36,9 @@ async function sync(userId: number): Promise<SyncAnswer> {
   const run = await runScript('sync_user_artists.py', ['--user-id', String(userId), '--no-color-log'], {
     tag, answers: ['SYNC_RESULT ', 'SYNC_ERROR '],
   });
+  // However it ended, it may have written some of Last.fm's new numbers, and those may hold what
+  // Spotify had added to the old ones.
+  await recountPlays(userId).catch((e) => console.error(`${tag} Spotify's plays not counted:`, e));
 
   // Not configured, or Last.fm refused the request (unknown user, refused API
   // key, a Pro-only method: #77). Nothing was changed.

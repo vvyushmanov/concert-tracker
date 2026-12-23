@@ -5,6 +5,7 @@
  */
 import { prisma } from '@/lib/prisma';
 import { getNewsRules, messageConcerts } from '@/lib/newsDigest';
+import { publicUrl } from '@/lib/publicUrl';
 import { sendTelegram, telegramAvailable } from '@/lib/telegram';
 import { disconnect } from '@/lib/telegramChat';
 import { telegramText } from '@/lib/telegramText';
@@ -17,12 +18,6 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 
 /** A message that waited longer, say for a bot to be set up, is old news too. */
 const MAX_AGE = 24 * 60 * 60;
-
-/** The app's address as its users type it: a message has no page it could be relative to. */
-function publicUrl(): string | null {
-  const url = process.env.PUBLIC_URL?.trim().replace(/\/+$/, '');
-  return url && /^https?:\/\//.test(url) ? url : null;
-}
 
 type Row = { id: number; userId: number; concertId: number | null; telegramTries: number; createdAt: number };
 

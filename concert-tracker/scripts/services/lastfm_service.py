@@ -46,6 +46,7 @@ class LastfmLibrary:
     detail: str = ''
     outcome: Optional[Outcome] = None  # of the failure, when not ok
     overall_min: Optional[int] = None  # overall fetched only down to this playcount
+    asked_at: Optional[int] = None  # Unix ts before the first request: later plays aren't in it
 
     @property
     def ok(self) -> bool:
@@ -239,6 +240,7 @@ class LastFMService:
         writing playcounts of artists below it). Keys: lowercase name and MBID.
         """
         logger.info("Fetching the user's artists from Last.fm...")
+        asked_at = int(time.time())
         overall, fail_overall = self._fetch_period(user, None, min_playcount)
         if fail_overall is None:
             month12, fail_12 = self._fetch_period(user, '12month', None)
@@ -251,7 +253,7 @@ class LastFMService:
         if not failures:
             logger.info(f"Loaded {sum(1 for k, v in overall.items() if k == v['name'].lower())} overall "
                         f"and {sum(1 for k, v in month12.items() if k == v['name'].lower())} 12-month artists from Last.fm")
-            return LastfmLibrary('ok', overall, month12, overall_min=min_playcount)
+            return LastfmLibrary('ok', overall, month12, overall_min=min_playcount, asked_at=asked_at)
 
         detail = '; '.join(f'{label}: {f.detail}' for label, f in failures)
         outcome = (Outcome.CONFIG_ERROR if any(f.outcome is Outcome.CONFIG_ERROR for _, f in failures)
@@ -259,7 +261,7 @@ class LastFMService:
         status = 'partial' if (overall or month12) else 'failed'
         logger.error(f"Last.fm library fetch {status}: {detail}")
         return LastfmLibrary(status, overall, month12, detail=detail, outcome=outcome,
-                             overall_min=min_playcount)
+                             overall_min=min_playcount, asked_at=asked_at)
 
     # -- one artist ------------------------------------------------------------
 

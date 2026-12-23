@@ -1,0 +1,127 @@
+/**
+ * A stand-in for Spotify: what lib/spotify/api.ts calls, and no more. The database test starts
+ * it itself; the UI tests run it as a server next to the app (playwright.config.ts):
+ *
+ *   npx tsx tests/fake-spotify.ts 3121
+ *
+ * GET  /authorize               the page where a person agrees, or doesn't. They say who they are
+ * POST /account {name, plays?, refused?}  what that person listened to: [{artist, at, track?}]; not one of the app's people
+ */
+import { createServer, type Server } from 'node:http';
+
+export const FAKE_APP = { clientId: 'fake-client', clientSecret: 'fake-secret' };
+
+export interface FakePlay {
+  artist: string;
+  /** Unix seconds. */
+  at: number;
+  track?: string;
+  with?: string;
+}
+export interface FakeAnswer {
+  status: number;
+  body?: unknown;
+  retryAfter?: number;
+}
+
+class Account {
+  plays: FakePlay[] = [];
+  /** How the next requests are answered, one each; then it works again. */
+  answers: Record<'token' | 'me' | 'recent', FakeAnswer[]> = { token: [], me: [], recent: [] };
+  /** The one refresh token that works; null: the user has taken the permission back. */
+  refresh: string | null = null;
+  /** A new refresh token with every access token. */
+  rotates = false;
+  tokens = 0;
+  constructor(readonly name: string) {}
+}
+
+const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export class FakeSpotify {
+  accounts = new Map<string, Account>();
+  calls: string[] = [];
+  private server: Server;
+
+  constructor() {
+    this.server = createServer(async (req, res) => {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      const url = new URL(req.url ?? '/', 'http://x');
+      if (url.pathname === '/authorize') return void res.writeHead(200, { 'Content-Type': 'text/html' }).end(this.page(url));
+      const { status, body, retryAfter } = this.answer(url, raw, req.headers.authorization ?? '');
+      res.writeHead(status, { 'Content-Type': 'application/json', ...(retryAfter && { 'Retry-After': String(retryAfter) }) }).end(JSON.stringify(body ?? null));
+    });
+  }
+
+  listen(port = 0): Promise<string> {
+    return new Promise((resolve) => this.server.listen(port, 'localhost', () => resolve(`http://localhost:${(this.server.address() as { port: number }).port}`)));
+  }
+  close = () => this.server.close();
+
+  account(name: string): Account {
+    const known = this.accounts.get(name) ?? new Account(name);
+    this.accounts.set(name, known);
+    return known;
+  }
+
+  private page(url: URL): string {
+    const q = (name: string) => escape(url.searchParams.get(name) ?? '');
+    if (q('client_id') !== FAKE_APP.clientId) return 'INVALID_CLIENT: Invalid client';
+    const back = (fields: string, label: string) => `<form action="${q('redirect_uri')}"><input type="hidden" name="state" value="${q('state')}">${fields}<button>${label}</button></form>`;
+    return `<!doctype html><html lang="en"><title>Spotify</title><h1>Allow ${q('scope')}?</h1>
+      ${back('<label>Account <input name="code"></label>', 'Agree')}${back('<input type="hidden" name="error" value="access_denied">', 'Cancel')}</html>`;
+  }
+
+  private answer(url: URL, raw: string, authorization: string): FakeAnswer {
+    if (url.pathname === '/') return { status: 200, body: 'ready' };
+    if (url.pathname === '/account') {
+      const { name, plays, refused } = JSON.parse(raw);
+      this.account(name).plays = plays ?? [];
+      if (refused) this.account(name).answers.me.push({ status: 403, body: { error: { status: 403, message: 'User not registered' } } });
+      return { status: 200 };
+    }
+    if (url.pathname === '/api/token') return this.token(new URLSearchParams(raw), authorization);
+    const name = /^Bearer access:(.+):\d+$/.exec(authorization)?.[1];
+    const account = name === undefined ? undefined : this.accounts.get(name);
+    if (!account) return { status: 401, body: { error: { status: 401, message: 'Invalid access token' } } };
+    this.calls.push(`${url.pathname}${url.search}`);
+    if (url.pathname === '/v1/me') return account.answers.me.shift() ?? { status: 200, body: { id: `id-${name}`, display_name: name } };
+    if (url.pathname === '/v1/me/player/recently-played') {
+      const newest = [...account.plays].sort((a, b) => b.at - a.at).slice(0, Number(url.searchParams.get('limit') ?? 20));
+      return account.answers.recent.shift() ?? { status: 200, body: { items: newest.map(played), next: null, cursors: null } };
+    }
+    return { status: 404, body: { error: { status: 404, message: 'Service not found' } } };
+  }
+
+  private token(form: URLSearchParams, authorization: string): FakeAnswer {
+    this.calls.push(form.get('grant_type') ?? '?');
+    const no = (error: string) => ({ status: 400, body: { error, error_description: error } });
+    const [id, secret] = Buffer.from(authorization.replace('Basic ', ''), 'base64').toString().split(':');
+    // As the real one does: a client it doesn't know is told about the token.
+    if (id !== FAKE_APP.clientId) return no('invalid_grant');
+    if (secret !== FAKE_APP.clientSecret) return no('invalid_client');
+    const first = form.get('grant_type') === 'authorization_code';
+    const name = first ? form.get('code')! : /^refresh:(.+):\d+$/.exec(form.get('refresh_token') ?? '')?.[1];
+    if (!name) return no('invalid_grant');
+    const account = this.account(name);
+    const answer = account.answers.token.shift();
+    if (answer) return answer;
+    if (!first && account.refresh !== form.get('refresh_token')) return no('invalid_grant');
+    account.tokens++;
+    const fresh = first || account.rotates;
+    if (fresh) account.refresh = `refresh:${name}:${account.tokens}`;
+    return { status: 200, body: { access_token: `access:${name}:${account.tokens}`, token_type: 'Bearer', expires_in: 3600, scope: 'user-read-recently-played', ...(fresh && { refresh_token: account.refresh }) } };
+  }
+}
+
+const idOf = (name: string) => Buffer.from(name).toString('hex').padEnd(22, '0').slice(-22);
+const played = ({ artist, at, track = 'a song', with: guest }: FakePlay) => ({
+  played_at: new Date(at * 1000 + 123).toISOString(),
+  context: null,
+  track: { id: idOf(`${artist} ${track}`), name: track, artists: [artist, ...(guest ? [guest] : [])].map((name) => ({ id: idOf(name), name })) },
+});
+
+if (process.argv[1]?.endsWith('fake-spotify.ts')) {
+  void new FakeSpotify().listen(Number(process.argv[2])).then((at) => console.log(`fake Spotify at ${at}`));
+}

@@ -78,6 +78,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     const section = page.getByRole('region', { name: 'Background jobs' });
     const job = (name: string) => section.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
     await expect(job('Artist metadata')).toContainText('No run yet');
+    await expect(job('Plays from Spotify')).toBeVisible();
 
     await prisma.jobRun.createMany({
       data: [

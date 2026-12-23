@@ -2,10 +2,15 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { FAKE_APP } from '../tests/fake-spotify';
 
 export default async function globalSetup() {
   const prisma = new PrismaClient();
   await prisma.user.deleteMany({ where: { username: { startsWith: 'ui-' } } });
+  // Every connection the settings offer goes to the fake one (#165).
+  for (const [key, value] of [['SPOTIFY_CLIENT_ID', FAKE_APP.clientId], ['SPOTIFY_CLIENT_SECRET', FAKE_APP.clientSecret]]) {
+    await prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value, valueType: 'string', createdAt: 0, updatedAt: 0 } });
+  }
   await prisma.$disconnect();
   execFileSync('npx', ['tsx', 'ux/seed.ts'], { cwd: path.join(__dirname, '..'), stdio: 'inherit' });
 }

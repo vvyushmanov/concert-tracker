@@ -350,6 +350,8 @@ export default function GlobalSettings() {
                     {setting.key === 'FANART_API_KEY' && 'API key for fetching artist images from Fanart.tv'}
                     {setting.key === 'TRAVELPAYOUTS_TOKEN' && 'Travelpayouts API token: flight times and prices from Aviasales, for all upcoming concerts (free)'}
                     {setting.key === 'IGNAV_API_KEY' && 'Ignav API key: live flight prices for saved concerts (1,000 free requests, then paid)'}
+                    {setting.key === 'SPOTIFY_CLIENT_ID' && 'Client ID of your app at developer.spotify.com: users can connect Spotify then, and what they listen to is counted'}
+                    {setting.key === 'SPOTIFY_CLIENT_SECRET' && 'Client secret of the same app'}
                     {setting.key === 'LASTFM_API_KEY' && 'Global Last.fm API key - used as fallback when users don\'t have their own API key configured'}
                   </span>
                 </label>

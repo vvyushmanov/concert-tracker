@@ -3,6 +3,7 @@ import { earliestToday, utcDayStart } from '@/lib/concertDates';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { distanceFromHome, isNear, type HomeInfo } from '@/lib/distance';
 import { getHome } from '@/lib/homeCity';
+import { withPlays } from '@/lib/plays';
 
 /**
  * Read-time personalization core (Milestone 1).
@@ -166,7 +167,7 @@ export async function getRelevantConcerts(
   const [userArtists, home] = await Promise.all([prisma.userArtist.findMany({ where: { userId } }), getHome(userId)]);
   const followedArtistIds = userArtists.map((ua) => ua.artistId);
   const hasFavorites = userArtists.some((ua) => ua.favorite);
-  const statsMap = new Map(userArtists.map((ua) => [ua.artistId, ua]));
+  const statsMap = new Map(userArtists.map((ua) => [ua.artistId, withPlays(ua)]));
 
   // Optionally restrict to a requested subset (intersected with followed).
   let queryArtistIds = followedArtistIds;

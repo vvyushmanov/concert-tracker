@@ -27,6 +27,7 @@ enum NotificationType {
   CONCERT_GONE // a concert the user saved vanished from the source (#92)
   CONCERT_BACK // ...and is listed again
   NEW_CONCERTS // what a crawl found for the user, by their own conditions (#9)
+  SPOTIFY // the connection is over or about to end, or Spotify gives out nothing any more (#165)
 }
 
 // What a user decided about a concert (#35). "Saved" is INTERESTED or GOING.
@@ -200,6 +201,8 @@ model User {
   friendOf        Friendship[]      @relation("FriendFriendships")
   notifications   Notification[]    @relation("UserNotifications")
   telegramChat    TelegramChat?
+  spotifyAccount  SpotifyAccount?
+  spotifyPlays    SpotifyPlay[]
   notificationsSent Notification[]  @relation("NotificationsFrom")
 }
 
@@ -242,8 +245,13 @@ model UserArtist {
   id               Int     @id @default(autoincrement())
   userId           Int
   artistId         Int
+  /// Last.fm's numbers, and when they were read. The pages show them with what Spotify adds (lib/plays.ts).
   playcount        Int     @default(0)
   playcount12month Int     @default(0)
+  playcountAt      Int?
+  /// What Spotify's plays add to those two (#165, lib/spotify/count.ts). Below zero: Last.fm's 12 months are over.
+  extraPlays       Int     @default(0)
+  extraPlays12     Int     @default(0)
   recent           Boolean @default(false)
   /// One of the user's favorites (#15). Goes with the follow.
   favorite         Boolean @default(false)
@@ -343,6 +351,44 @@ model TelegramChat {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
+// A user's connection to Spotify (#165), docs/SPOTIFY.md. Gone when they disconnect; the plays may stay.
+model SpotifyAccount {
+  userId       Int     @id
+  name         String  @db.VarChar(255) // on their profile, so that the user sees which account it is
+  refreshToken String  @db.Text // sealed with this server's AUTH_SECRET (lib/secretBox.ts)
+  scopes       String  @db.VarChar(500)
+  connectedAt  Int // the refresh token lasts 180 days from here
+  collectPlays Boolean @default(true)
+  nextAt       Int // Unix ts: not asked again before; set before asking
+  checkedAt    Int? // the last answer with plays, even without a new one
+  state        String  @default("ok") @db.VarChar(8) // 'ok' | 'retry': no answer lately | 'refused': asked once a day | 'ended': only the user can go on
+  problem      String? @db.VarChar(255) // what Spotify said, unless 'ok'
+  gapFrom      Int? // plays between these two may be missing: more than Spotify remembers
+  gapTo        Int?
+  troubleSince Int? // the first try without an answer; null after one
+  told         String? @db.VarChar(8) // the state the user was told of; null again after an answer or a new connection
+  remindedAt   Int? // told that the 180 days are nearly over
+  createdAt    Int
+  updatedAt    Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// One play on Spotify, once: read twice, it is the same row.
+model SpotifyPlay {
+  userId     Int
+  playedAt   Int // Unix ts
+  trackId    String  @db.VarChar(22) // Spotify's; 'local': a file of the user's own
+  artistName String  @db.VarChar(255) // the track's first artist, as Last.fm counts; compared like Artist.name
+  artistId   String? @db.VarChar(22) // Spotify's
+  source     String  @db.VarChar(8) // 'api' | 'file': the user's own history file (#16)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, playedAt, trackId])
+  @@index([userId, artistName, playedAt])
+}
+
 // One listing on the source site, by its own number (`cm:233624` from
 // `…/concert_-_<slug>-233624.html`). The number survives renames (the slug
 // changes); a show the source posted twice has two listings, one concert.
@@ -372,7 +418,7 @@ model ProviderCooldown {
 // Kept for 30 days, and the last good run of each job for longer.
 model JobRun {
   id         Int        @id @default(autoincrement())
-  job        String     @db.VarChar(50)   // metadata, coords, delisted, data-sanity, flights
+  job        String     @db.VarChar(50)   // metadata, coords, delisted, data-sanity, flights, spotify
   scope      String?    @db.VarChar(50)   // "artist-123", "u1", "u1-playcounts"; null: everything that is due
   startedBy  String     @db.VarChar(20)   // schedule | user
   outcome    JobOutcome @default(RUNNING)

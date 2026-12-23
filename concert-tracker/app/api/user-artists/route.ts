@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { followArtist, setFavorite, unfollowArtist } from '@/lib/userArtists';
 import { enrichArtistMetadata } from '@/lib/metadataJobs';
+import { recountPlays } from '@/lib/spotify/count';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +28,8 @@ export async function POST(request: Request) {
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
+  // What the user listened to before they followed
+  await recountPlays(userId).catch((e) => console.error(`[job=spotify] user ${userId}: not counted:`, e));
   // Auto-enrich brand-new artists (MBID + image) so they don't sit metadata-less.
   if (result.created) {
     enrichArtistMetadata(result.artist.id);

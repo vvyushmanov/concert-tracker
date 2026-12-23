@@ -8,5 +8,6 @@ import { concertHref } from '@/lib/concertFilters';
 export function notificationHref(n: { id: number; type: string; concertId: number | null }, query: string): string {
   if (n.concertId != null) return concertHref(n.concertId, query);
   if (n.type === NotificationType.NEW_CONCERTS) return `/?news=${n.id}`;
+  if (n.type === NotificationType.SPOTIFY) return '/settings?tab=spotify';
   return '/friends';
 }

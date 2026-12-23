@@ -1,10 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
 import NotificationsTab from './NotificationsTab';
+import SpotifyTab from './SpotifyTab';
 import HomeCitySection from './HomeCitySection';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { filterPageHref } from '@/lib/concertFilters';
@@ -15,25 +16,28 @@ interface Setting {
   valueType: string;
 }
 
-type Tab = 'user' | 'countries' | 'notifications' | 'privacy';
+type Tab = 'user' | 'countries' | 'notifications' | 'spotify' | 'privacy';
 const TABS: { id: Tab; label: string; about: string }[] = [
   { id: 'user', label: 'My Settings', about: 'Configure your personal settings' },
   { id: 'countries', label: 'Countries', about: 'Choose which countries’ concerts you want to see' },
   { id: 'notifications', label: 'Notifications', about: 'Choose which new concerts you are told about' },
+  { id: 'spotify', label: 'Spotify', about: 'Count what you listen to' },
   { id: 'privacy', label: 'Privacy', about: 'Control who can see your concerts on the map' },
 ];
 
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
-/** `tab`: the one a link asks for (`/settings?tab=notifications`). */
-export default function SettingsClient({ isAdmin, tab }: { isAdmin: boolean; tab?: string }) {
+export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
   const router = useRouter();
   const filterQuery = useFilterQuery();
   const [settings, setSettings] = useState<Setting[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<StatusMessage>(null);
-  const [activeTab, setActiveTab] = useState<Tab>(TABS.find((t) => t.id === tab)?.id ?? 'user');
+  // The URL says which tab (`/settings?tab=notifications`): a link to one works on this page too.
+  const params = useSearchParams();
+  const activeTab = TABS.find((t) => t.id === params.get('tab'))?.id ?? 'user';
+  const setActiveTab = (tab: Tab) => window.history.replaceState(null, '', tab === 'user' ? '/settings' : `/settings?tab=${tab}`);
 
   useEffect(() => {
     fetchSettings();
@@ -162,7 +166,7 @@ export default function SettingsClient({ isAdmin, tab }: { isAdmin: boolean; tab
 
       {/* Tab Navigation */}
       <div className="mb-6 border-b border-gray-200 dark:border-gray-700">
-        <nav aria-label="Settings" className="-mb-px flex justify-between gap-2 overflow-x-auto sm:justify-start sm:gap-8">
+        <nav aria-label="Settings" className="-mb-px flex flex-wrap gap-x-4 sm:gap-x-8">
           {TABS.map((tab) => (
             <button
               key={tab.id}
@@ -187,6 +191,8 @@ export default function SettingsClient({ isAdmin, tab }: { isAdmin: boolean; tab
         <PrivacyTab />
       ) : activeTab === 'notifications' ? (
         <NotificationsTab onHomeCity={() => setActiveTab('user')} />
+      ) : activeTab === 'spotify' ? (
+        <SpotifyTab isAdmin={isAdmin} ended={params.get('spotify')} />
       ) : (
         <>
           <HomeCitySection />

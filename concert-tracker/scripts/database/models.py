@@ -280,6 +280,7 @@ class UserArtist(TimestampMixin, Base):
     artistId = Column(Integer, ForeignKey('Artist.id'), nullable=False)
     playcount = Column(Integer, nullable=False, default=0)
     playcount12month = Column(Integer, nullable=False, default=0)
+    playcountAt = Column(Integer, nullable=True)  # Unix ts: when Last.fm was asked for the two above
     recent = Column(Boolean, nullable=False, default=False)
     favorite = Column(Boolean, nullable=False, default=False)  # The user's own choice: only the web app sets it (#15)
 

@@ -10,6 +10,7 @@ import { getHome } from '@/lib/homeCity';
 import { kickFlights } from '@/lib/flights/job';
 import { flightsFor } from '@/lib/flights/read';
 import { isSlow } from '@/lib/flights/view';
+import { withPlays } from '@/lib/plays';
 
 /**
  * Load one concert with the user's state (UserConcert) and the user's artist
@@ -42,7 +43,7 @@ async function loadConcert(concertId: number, userId: number | null) {
     const stats = await prisma.userArtist.findMany({
       where: { userId, artistId: { in: concert.artists.map((ac) => ac.artistId) } },
     });
-    statsMap = new Map(stats.map((ua) => [ua.artistId, ua]));
+    statsMap = new Map(stats.map((ua) => [ua.artistId, withPlays(ua)]));
   }
 
   const { home, nearHours, departures } = userId ? await getHome(userId) : { home: null, nearHours: 0, departures: [] };

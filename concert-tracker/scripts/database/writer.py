@@ -243,7 +243,8 @@ class ConcertDatabaseWriter:
         return artist
     
     def get_or_create_user_artist(self, artist: Artist, playcount: Optional[int] = None,
-                                  playcount12month: Optional[int] = None, recent: Optional[bool] = None) -> UserArtist:
+                                  playcount12month: Optional[int] = None, recent: Optional[bool] = None,
+                                  playcount_at: Optional[int] = None) -> UserArtist:
         """Get existing UserArtist or create new one (user-specific artist metrics)
 
         A metric that is None isn't known: the stored one stays, a new row gets 0.
@@ -253,6 +254,7 @@ class ConcertDatabaseWriter:
             playcount: Last.fm overall playcount for this user
             playcount12month: Last.fm 12-month playcount for this user
             recent: Whether artist is recently listened to by this user
+            playcount_at: Unix ts when Last.fm was asked for the playcounts (default: now)
             
         Returns:
             UserArtist object
@@ -260,6 +262,7 @@ class ConcertDatabaseWriter:
         if not self.user_id:
             raise ValueError("user_id must be set to use per-user artist metrics")
         
+        now = int(datetime.now(timezone.utc).timestamp())
         user_artist = self.session.query(UserArtist).filter_by(
             userId=self.user_id,
             artistId=artist.id
@@ -273,8 +276,11 @@ class ConcertDatabaseWriter:
                     setattr(user_artist, field, value)
                     updated = True
             if updated:
-                user_artist.updatedAt = int(datetime.now(timezone.utc).timestamp())
+                user_artist.updatedAt = now
                 self.stats['user_artists_updated'] += 1
+            if playcount is not None:
+                # Also for the same number: Spotify's plays until now are in it (lib/spotify/count.ts)
+                user_artist.playcountAt = playcount_at or now
         else:
             # Create new UserArtist
             user_artist = UserArtist(
@@ -282,6 +288,7 @@ class ConcertDatabaseWriter:
                 artistId=artist.id,
                 playcount=playcount or 0,
                 playcount12month=playcount12month or 0,
+                playcountAt=None if playcount is None else playcount_at or now,
                 recent=bool(recent)
             )
             self.session.add(user_artist)

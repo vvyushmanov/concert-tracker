@@ -21,7 +21,7 @@ export async function retryWrite<T>(write: () => Promise<T>, attempts = 4): Prom
   }
 }
 
-/** P2034: Prisma's own name for a write conflict or a deadlock. It has none for 1020. */
+/** P2034: Prisma's own name for a write conflict or a deadlock. It has none for 1020, and for a raw query for neither. */
 const isConflict = (e: unknown) =>
   e instanceof Error &&
-  (['P2002', 'P2034'].includes(String((e as { code?: unknown }).code)) || /\bcode: 1020\b/.test(e.message));
+  (['P2002', 'P2034'].includes(String((e as { code?: unknown }).code)) || /\bcode: `?(1020|1213)\b/i.test(e.message));

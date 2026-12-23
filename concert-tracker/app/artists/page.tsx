@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
+import { withPlays } from '@/lib/plays';
 import ArtistsList from './ArtistsList';
 import ArtistManager from './ArtistManager';
 
@@ -68,11 +69,10 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
   // Full followed list with stats (incl. artists with no upcoming concerts) so
   // the grid can toggle between "with concerts" and "all followed".
   const upcomingStatsMap = new Map(artistsWithStats.map((a) => [a.id, a]));
-  const followedRows = await prisma.userArtist.findMany({
+  const followedRows = (await prisma.userArtist.findMany({
     where: { userId },
     include: { artist: { select: { id: true, name: true, imageUrl: true } } },
-    orderBy: { playcount: 'desc' },
-  });
+  })).map(withPlays).sort((a, b) => b.playcount - a.playcount);
   const allFollowed = followedRows.map((r) => {
     const up = upcomingStatsMap.get(r.artist.id);
     return {
