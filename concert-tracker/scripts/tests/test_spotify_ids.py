@@ -175,4 +175,21 @@ stored = set_artist_mbid(session, a, mbid(21), SOURCE_LASTFM)
 session.commit()
 check(not stored and rows()['other'].mbid is None, f'nor the one Last.fm has under that name (got {rows()["other"].mbid})')
 
+print('an MBID that was a stranger\'s does not come back (#78)')
+rejected = fx.artist('__test_spotifyids_Nick', mbidSource='rejected')
+fx.session.commit()
+session = fx.fresh()
+a = session.query(Artist).filter(Artist.id == rejected.id).one()
+stored = set_artist_mbid(session, a, mbid(40), SOURCE_LASTFM)
+session.commit()
+check(not stored and rows()['Nick'].mbid is None, f'Last.fm gives the same one again: refused (got {rows()["Nick"].mbid})')
+others = [{'id': mbid(40), 'name': 'Somebody', 'aliases': [{'name': a.name}], 'score': 100}]
+for namesake, want, msg in (([], (None, 'rejected'), 'an alias of somebody else is not enough'),
+                            ([{'id': mbid(41), 'name': a.name, 'score': 95}], (mbid(41), 'musicbrainz'), 'an artist of this very name on MusicBrainz is')):
+    with FakeHTTP() as http:
+        http.on('musicbrainz.org/ws/2/artist', reply(200, {'artists': others + namesake}))
+        ArtistMetadataService().lookup_mbids_on_musicbrainz([a], ProviderGuard('musicbrainz', session), MbidRepairReport(), session)
+    now = rows()['Nick']
+    check((now.mbid, now.mbidSource) == want, f'{msg} (got {now.mbid}, {now.mbidSource})')
+
 sys.exit(1 if failures else 0)
