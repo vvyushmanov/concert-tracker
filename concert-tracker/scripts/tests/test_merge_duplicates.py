@@ -15,7 +15,6 @@ import time
 
 import testenv
 
-import data_sanity_report
 import merge_duplicates
 from sqlalchemy import text
 from database.models import ArtistConcert, Concert, ConcertAlias, ConcertSource, UserConcert
@@ -294,13 +293,6 @@ db.query(UserConcert).filter_by(concertId=l2).delete()
 db.commit()
 done = testenv.run_script('merge_duplicates.py', '--apply')
 check(done.returncode == 0 and len(concerts(ok)) == len(concerts(long)) == 1, f'as a script: exit {done.returncode}')
-
-print('the sanity report agrees')
-with fx.engine.connect() as conn:
-    found = data_sanity_report.find_problems(conn, NOW)
-dupes = next(lines for name, lines in found.items() if name.startswith('likely duplicates'))
-check(dupes == [line for line in dupes if 'other.example' in line] and len(dupes) == 1,
-      f'only the one from another site is left, for a person to look at: {dupes}')
 
 print(f"\n{'FAILED: ' + str(len(failures)) if failures else 'All checks passed'}")
 sys.exit(1 if failures else 0)

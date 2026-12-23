@@ -8,7 +8,7 @@ Merge stored concerts that are one show under several listing numbers (#89, #135
 Which concerts are one show, and whose data stays, is decided as the writer decides it for
 a new listing (database/same_show.py): the writer attaches those, so this is for the ones
 stored before, for two stored concerts a later listing shows to be one (a festival that now
-names the band whose own evening is stored too), or when data_sanity_report.py lists likely
+names the band whose own evening is stored too), or when the data check (lib/dataSanity.ts) lists likely
 duplicates in one city.
 
 The oldest concert is kept with its id. It gets the listings of the others, so the next

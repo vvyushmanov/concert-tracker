@@ -313,12 +313,6 @@ with Session(get_engine()) as s:
   got = await metrics().finally(() => rename('JobRun_away', 'JobRun'));
   check(got.status === 200 && got.text.includes('concert_up 1\n') && !got.text.includes('concert_job_') && log.some((l) => l.includes('job metrics query failed')),
     'without them the others are still there');
-
-  console.log('— a real script —');
-  play('data_sanity_report.py', `cd '${scripts}' && exec '${python}' data_sanity_report.py\n`);
-  await quiet(() => runJob('data_sanity_report.py', [], { job: 'data-sanity', startedBy: 'schedule', tag: '[t]', okCodes: { 5: 'findings' } }));
-  row = await ended();
-  check(row?.outcome === 'DONE' && !!row.summary && row.error === null, `says what it did (${row?.summary})`);
 }
 
 main()
