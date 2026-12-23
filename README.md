@@ -78,8 +78,16 @@ fleet repo:
   on a commit of `main` that you checked on staging:
 
   ```bash
+  tools/release-checklist.py write v1.2.0 --commit <sha> --items <file>
+  # tick its boxes, then
   gh release create v1.2.0 --target <sha> --generate-notes
   ```
+
+  The first command makes the release's checklist, an issue. The file has the
+  headings `## Before the release` and `## After the release` with a box
+  (`- [ ] …`) for each thing to look at. `release.yml` stops while a box under
+  the first heading is open, or when the list is for another commit. Tick it,
+  then run the failed job again.
 
   `release.yml` adds the tag `v1.2.0` to the image CI already built and tested
   for that commit, after checking its signed provenance. Nothing is rebuilt, so

@@ -10,7 +10,9 @@
 # dependencies and produce something staging never ran; a new tag on the same
 # digest cannot. Production therefore runs byte for byte what staging ran.
 #
-# To release:  gh release create v1.2.0 --target <sha on main> --generate-notes
+# To release:  tools/release-checklist.py write v1.2.0 --commit <sha on main> --items <file>
+#              the user ticks its boxes, then
+#              gh release create v1.2.0 --target <the same sha> --generate-notes
 # Pre-releases are skipped: production only takes plain vX.Y.Z.
 # The release event runs this file as it is at the tagged commit, so the
 # commit must already contain it. To (re)promote an existing release tag with
@@ -44,6 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      issues: read           # the release's checklist
       packages: write        # add a tag in GHCR with the built-in GITHUB_TOKEN
       attestations: read     # check the image's build provenance before promoting it
     steps:
@@ -74,6 +77,13 @@ jobs:
             echo "::error::$TAG points at $SHA, which is not on main"; exit 1
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      # The user has looked at exactly this build. Failed here: tick what is open, then run the job again.
+      - name: the checklist is ticked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: tools/release-checklist.py check "$TAG" --commit "$SHA"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
