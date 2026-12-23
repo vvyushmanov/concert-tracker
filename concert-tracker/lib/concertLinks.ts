@@ -27,6 +27,6 @@ export const calendarHref = (dateStart: number): string => `/calendar?month=${mo
 export const listHref = (filters: Partial<ConcertFilters>): string => `/?${filtersToParams({ ...DEFAULT_FILTERS, ...filters })}`;
 
 const countryFilter = (c: ConcertPlaceFacts): Partial<ConcertFilters> => (c.countryObj ? { cc: [c.countryObj.code.toLowerCase()] } : {});
-/** The concerts in its city: the search, kept to the country ("Nice" is in "Venice" too). */
-export const inItsCity = (c: ConcertPlaceFacts): Partial<ConcertFilters> => ({ q: c.cityMapping.originalCity, ...countryFilter(c) });
+/** The concerts in its city, in its country: other ones have a Frankfurt, too. */
+export const inItsCity = (c: ConcertPlaceFacts): Partial<ConcertFilters> => ({ city: c.cityMapping.originalCity, ...countryFilter(c) });
 export const inItsCountry = countryFilter;

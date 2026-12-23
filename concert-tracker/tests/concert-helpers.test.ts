@@ -281,9 +281,9 @@ console.log('\nWhere the facts of a concert lead (#191)');
   eq(asked(venueMapUrl({ ...c, postalCode: null, countryObj: null })), 'Große Halle & Café, München', 'or what is known of it');
   for (const venue of ['', ' ', 'TBD', 'tbc', 'T.B.A.', 'Venue TBA', 'To be announced']) eq(venueMapUrl({ ...c, venue }), null, `"${venue}" is no place`);
   for (const venue of ['TBD Bar', 'LUX', 'P8']) check(venueMapUrl({ ...c, venue }) !== null, `"${venue}" is one`);
-  eq(listHref(inItsCity(c)), '/?q=M%C3%BCnchen&cc=de', 'the city: the search, in its country');
+  eq(listHref(inItsCity(c)), '/?city=M%C3%BCnchen&cc=de', 'the city, in its country');
   eq(listHref(inItsCountry(c)), '/?cc=de', 'the country');
-  eq(listHref(inItsCity({ ...c, countryObj: null })), '/?q=M%C3%BCnchen', 'a city without a country');
+  eq(listHref(inItsCity({ ...c, countryObj: null })), '/?city=M%C3%BCnchen', 'a city without a country');
   eq(calendarHref(Date.UTC(2026, 11, 31) / 1000), '/calendar?month=2026-12', 'the last day of a year is in its own month');
 }
 

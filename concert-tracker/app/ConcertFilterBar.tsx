@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { chip, CountryChips, FavoriteChip, SearchBox } from './components/FilterControls';
+import { chip, CityChip, CountryChips, FavoriteChip, SearchBox } from './components/FilterControls';
 import Sheet, { FilterSheetButtons } from './components/Sheet';
 import { lensText, type LensContext } from './ConcertLenses';
 import type { FilterChange } from './useConcertUrl';
@@ -116,6 +116,7 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
   // What the status line lists, each with its own remove button.
   const active: { key: string; label: string; remove: () => void }[] = [];
   if (filters.q.trim()) active.push({ key: 'q', label: `“${filters.q.trim()}”`, remove: () => onChange({ q: '' }) });
+  if (filters.city) active.push({ key: 'city', label: filters.city, remove: () => onChange({ city: '' }) });
   // "Coming up" is these 30 days: its card turns it off.
   if (filters.when && lens !== 'soon') active.push({ key: 'when', label: `next ${filters.when} days`, remove: () => onChange({ when: 0 }) });
   for (const code of filters.cc) {
@@ -172,9 +173,10 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
           {/* Wide screens: search and When on the first line, the rest on the second (as in the prototype). */}
           <div aria-hidden="true" className="hidden md:block basis-full h-0" />
 
-          {countries.length > 1 && (
+          {(countries.length > 1 || filters.city) && (
             <div role="group" aria-label="Countries" className="flex flex-wrap items-center gap-1.5">
               <span className={groupLabel} aria-hidden="true">Countries</span>
+              <CityChip city={filters.city} onChange={onChange} />
               <CountryChips chosen={filters.cc} countries={countries} onChange={onChange} />
             </div>
           )}

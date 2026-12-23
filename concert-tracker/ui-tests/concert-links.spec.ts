@@ -64,9 +64,9 @@ test('the city and the country show the concerts there, and Back returns to the 
   page.on('request', (r) => new URL(r.url()).searchParams.has('_rsc') && loads.push(r.url()));
 
   await link(page, 'Berlin').click();
-  await expect(page).toHaveURL('/?q=Berlin&cc=de');
+  await expect(page).toHaveURL('/?city=Berlin&cc=de');
   await expect(panel(page)).toBeHidden();
-  await expect(page.getByLabel('Search')).toHaveValue('Berlin');
+  await expect(page.getByRole('button', { name: 'Remove filter Berlin' })).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBe(0);
   const rows = page.getByRole('article');
   await expect(rows.first()).toBeInViewport();
@@ -77,7 +77,7 @@ test('the city and the country show the concerts there, and Back returns to the 
   await expect(page).toHaveURL(`/?when=180&sort=recent&concert=${id}`);
   await link(page, 'Germany').click();
   await expect(page).toHaveURL('/?cc=de');
-  await expect(page.getByLabel('Search')).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Remove filter Berlin' })).toBeHidden();
   for (const text of await rows.allInnerTexts()) expect(text).toContain('DE');
   await page.goBack();
   await expect(panel(page)).toBeVisible();
@@ -90,12 +90,45 @@ test('the city and the country show the concerts there, and Back returns to the 
 
 test('the same from the page of a concert', async ({ page }) => {
   const id = await concertId('The Quiet Machinery', 'Berlin');
-  for (const [name, url] of [['Berlin', '/?q=Berlin&cc=de'], ['Germany', '/?cc=de']]) {
+  for (const [name, url] of [['Berlin', '/?city=Berlin&cc=de'], ['Germany', '/?cc=de']]) {
     await page.goto(`/concerts/${id}`);
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page).toHaveURL(url);
     await expect(page.getByRole('article').first()).toContainText('DE');
   }
+});
+
+test('the city stays chosen on the calendar and the map until it is taken off', async ({ page, isMobile }) => {
+  for (const path of ['/', '/calendar', '/map']) {
+    await page.goto(`${path}?city=Berlin&cc=de`);
+    if (isMobile) await page.getByRole('button', { name: /^Filters/ }).first().click();
+    const chips = page.getByRole('group', { name: 'Countries' });
+    const berlin = chips.getByRole('button', { name: 'Berlin' });
+    await expect(berlin).toHaveAttribute('aria-pressed', 'true');
+    await berlin.click();
+    await expect(berlin).toHaveCount(0);
+    await expect(page).toHaveURL(`${path}?cc=de`);
+    await expect(chips.getByRole('button', { name: 'Germany' })).toHaveAttribute('aria-pressed', 'true');
+  }
+});
+
+test("from a notification's list, a country shows the whole list's concerts there", async ({ page, user }) => {
+  const told = await concertId('The Quiet Machinery', 'Berlin');
+  const { id } = await prisma.notification.create({
+    data: { userId: user.id, type: 'NEW_CONCERTS', message: '1 new concert.', concertIds: JSON.stringify([told]), createdAt: Math.floor(Date.now() / 1000) },
+  });
+  const rows = page.getByRole('article');
+  await page.goto(`/?news=${id}`);
+  await expect(rows).toHaveCount(1);
+  await rows.locator('[data-concert-open]').click();
+  await link(page, 'Germany').click();
+  await expect(page).toHaveURL('/?cc=de');
+  await expect(page.getByText(/^1 new concert from your notification of/)).toBeHidden();
+  await expect(row(page, 'Pale Harbour', 'München')).toBeVisible(); // not in the message
+  await page.goBack();
+  await expect(page).toHaveURL(`/?news=${id}&concert=${told}`);
+  await expect(panel(page)).toBeVisible();
+  await expect(rows).toHaveCount(1);
 });
 
 test('the line-up leads to the artists, with a player or without', async ({ page }) => {
