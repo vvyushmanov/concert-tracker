@@ -110,7 +110,7 @@ with meanwhile('INSERT INTO `CityMapping`', MAPPING, name=name, spelling=P + 'NE
 check(len(met) == 1 and not w.rejected and concert(3), f'mapping: the record is written ({w.rejected})')
 check(count(CityMapping, originalCity=P + 'NEWTOWN') == 1, 'mapping: one row')
 
-COUNTRY = "INSERT INTO Country (name, code, active, createdAt, updatedAt) VALUES ('Iceland', 'is', 0, :now, :now)"
+COUNTRY = "INSERT INTO Country (name, code, createdAt, updatedAt) VALUES ('Iceland', 'is', :now, :now)"
 with meanwhile('INSERT INTO `Country`', COUNTRY) as met:
     w = write(rec(4, 'A', country='Iceland'))
 check(len(met) == 1 and not w.rejected and concert(4), f'country: the record is written ({w.rejected})')

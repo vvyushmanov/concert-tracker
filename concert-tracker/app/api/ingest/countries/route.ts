@@ -13,9 +13,6 @@ export const dynamic = 'force-dynamic';
  * A user without active countries adds nothing here. For what they see, that still means no
  * country filter at all (lib/concerts.ts): every concert there is. It can't mean "crawl every
  * country there is", so they see what the others' choices bring in.
- *
- * Country.active doesn't count: it is the admin's default, and a user may pick a country that
- * is off there.
  */
 export async function GET(request: Request) {
   const auth = bearerOk(request);

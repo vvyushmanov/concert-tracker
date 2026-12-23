@@ -24,7 +24,7 @@ async function someone(name: string, of: { id: number }, concertId: number, frie
   const now = Math.floor(Date.now() / 1000);
   const stamps = { createdAt: now, updatedAt: now };
   const made = await prisma.user.create({
-    data: { username: `ui-${name}-${of.id}`, hashedPassword: '-', ...stamps, concerts: { create: { concertId, status: 'GOING', interested: true, ...stamps } } },
+    data: { username: `ui-${name}-${of.id}`, hashedPassword: '-', ...stamps, concerts: { create: { concertId, status: 'GOING', ...stamps } } },
   });
   if (friends) await prisma.friendship.create({ data: { userId: made.id, friendId: of.id, status: 'ACCEPTED', ...stamps } });
   return made;

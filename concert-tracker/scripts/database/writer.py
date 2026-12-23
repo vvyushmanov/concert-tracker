@@ -7,12 +7,9 @@ import json
 import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
-from typing import Callable, List, Dict, Set, Optional, Any, TypeVar, TYPE_CHECKING
+from typing import Callable, List, Dict, Set, Optional, Any, TypeVar
 from sqlalchemy import or_
 from utils import get_logger
-
-if TYPE_CHECKING:
-    from services.proxy import ProxyManager
 
 logger = get_logger(__name__)
 
@@ -106,14 +103,12 @@ class ConcertDatabaseWriter:
     """Writes concert data to database (SQLite or MySQL)"""
 
     def __init__(self, db_path: Optional[str] = None, user_id: Optional[int] = None,
-                 proxy_manager: Optional['ProxyManager'] = None, auto_add_mappings: bool = False,
-                 debug: bool = False, geocode: bool = True) -> None:
+                 auto_add_mappings: bool = False, debug: bool = False, geocode: bool = True) -> None:
         """Initialize database writer
 
         Args:
             db_path: Path to SQLite database file (for SQLite) or None to use DATABASE_URL env var (for MySQL)
             user_id: User ID for per-user data (UserArtist, UserConcert). If None, uses legacy global mode.
-            proxy_manager: Optional ProxyManager for proxy rotation in geocoding APIs
             auto_add_mappings: If True, automatically add common manual city mappings
             debug: If True, enable verbose logging in normalizer
             geocode: When False, city normalization makes NO external geocoding calls
@@ -125,9 +120,8 @@ class ConcertDatabaseWriter:
         self.user_id = user_id
         self.debug = debug
         self.geocode = geocode
-        self.proxy_manager = proxy_manager
         self.session = get_session(db_path)
-        self.normalizer = CityNormalizer(self.session, proxy_manager=proxy_manager, verbose=debug, geocode=geocode)
+        self.normalizer = CityNormalizer(self.session, verbose=debug, geocode=geocode)
         
         self.stats = {
             'artists_created': 0,

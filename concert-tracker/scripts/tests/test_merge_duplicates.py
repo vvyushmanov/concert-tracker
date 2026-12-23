@@ -69,8 +69,6 @@ def mark(user, concert_id, status='NONE', notes=None, private=False, at=NOW - DA
     db.add(UserConcert(userId=user.id, concertId=concert_id, status=status, notes=notes, isPrivate=private,
                        createdAt=at, updatedAt=at))
     db.commit()
-    db.execute(text("UPDATE UserConcert SET interested = (status <> 'NONE')"))  # as the web app writes it
-    db.commit()
 
 
 def run(*args):
@@ -276,8 +274,6 @@ check((r.status, r.notes, r.isPrivate, r.createdAt, r.updatedAt) == ('GOING', 'A
       f'marked twice: the stronger mark, both notes, private: {r.status}, {r.notes!r}, {r.isPrivate}')
 check((rows[ben.id].status, rows[ben.id].notes) == ('INTERESTED', 'From the new one'), 'marked on the merged one only: it moves')
 check((rows[cleo.id].status, rows[cleo.id].notes) == ('GOING', None), 'a mark is stronger than none')
-wrong = db.execute(text("SELECT COUNT(*) FROM UserConcert WHERE interested <> (status <> 'NONE')")).scalar()
-check(wrong == 0, 'the old column `interested` agrees with the mark: the web app would take the mark back')
 
 print('all or nothing')
 ok, long = day(), day()

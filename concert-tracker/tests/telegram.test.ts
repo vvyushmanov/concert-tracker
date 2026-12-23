@@ -51,7 +51,7 @@ async function main() {
   delete process.env.TELEGRAM_BOT_TOKEN;
 
   const at = (t: number) => ({ createdAt: t, updatedAt: t });
-  const country = await prisma.country.create({ data: { name: `${P}land`, code: 'qc', active: true, ...at(start) } });
+  const country = await prisma.country.create({ data: { name: `${P}land`, code: 'qc', ...at(start) } });
   const place = await prisma.cityNormalized.create({ data: { normalizedCity: `${P}town`, countryId: country.id, ...at(start) } });
   const city = await prisma.cityMapping.create({ data: { originalCity: `${P}town`, countryId: country.id, cityNormalizedId: place.id, source: 'manual', ...at(start) } });
   const artist = await prisma.artist.create({ data: { name: `${P}band`, ...at(start) } });
