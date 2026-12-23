@@ -387,12 +387,17 @@ async function main() {
   await collectPlays(ian, now + EVERY);
   eq(await rowsAfter(now + EVERY), ['DONE', 'PARTIAL'], 'refused outside a round: the next one says so');
   eq(await rowsAfter(now + EVERY), ['DONE', 'PARTIAL'], 'once');
+  await saveApp(null);
+  eq(await rowsAfter(now + EVERY), ['DONE', 'PARTIAL', 'DONE'], 'without an app nobody is refused');
+  await saveApp(FAKE_APP);
+  await prisma.jobRun.deleteMany({ where: { job: 'spotify' } });
+  eq(await rowsAfter(now + EVERY), ['PARTIAL'], 'with one they still are');
   await setCollecting(ian, false);
   await prisma.spotifyAccount.update({ where: { userId: ian }, data: { followsProblem: 'HTTP 503', followsNextAt: now + DAY } });
-  eq(await rowsAfter(now + EVERY), ['DONE', 'PARTIAL'], 'a comparison that waits for its next try is no trouble that is over');
+  eq(await rowsAfter(now + EVERY), ['PARTIAL'], 'a comparison that waits for its next try is no trouble that is over');
   await disconnect(ian, { plays: false });
-  eq(await rowsAfter(now + EVERY), ['DONE', 'PARTIAL', 'DONE'], 'gone: the trouble is over');
-  eq(await rowsAfter(now + EVERY), ['DONE', 'PARTIAL', 'DONE'], 'and nothing new leaves no row');
+  eq(await rowsAfter(now + EVERY), ['PARTIAL', 'DONE'], 'gone: the trouble is over');
+  eq(await rowsAfter(now + EVERY), ['PARTIAL', 'DONE'], 'and nothing new leaves no row');
 
   eq(said.filter((line) => /refresh:|access:|fake-secret/.test(line)), [], 'no token or secret in the log');
   eq(said.filter((line) => /^\[job=spotify\].* failed|not counted/.test(line)), [], 'nothing failed on the way');

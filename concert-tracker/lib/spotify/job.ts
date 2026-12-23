@@ -40,8 +40,9 @@ export async function runSpotify(now?: number): Promise<RunResult> {
   let asked = 0;
   let stored = 0;
   const accounts = await prisma.spotifyAccount.findMany({ select: { userId: true, collectPlays: true, state: true, problem: true } });
-  // Refused ones are asked once a day. Until then they are in trouble still, whatever the others got.
-  const waiting = new Map(accounts.filter((a) => a.collectPlays && (a.state === 'refused' || a.state === 'retry')).map((a) => [a.userId, a.problem]));
+  // Refused ones are asked once a day. Until then they are in trouble still, whatever the others got. Without an app nobody is.
+  const app = await spotifyApp();
+  const waiting = new Map(accounts.filter((a) => app && a.collectPlays && (a.state === 'refused' || a.state === 'retry')).map((a) => [a.userId, a.problem]));
   await each(accounts.map((a) => a.userId), async (userId) => {
     const got = await collectPlays(userId, now);
     if (!got) {
