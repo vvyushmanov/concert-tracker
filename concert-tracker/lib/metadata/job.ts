@@ -20,7 +20,8 @@ import { findSpotifyIds } from './spotifyIds';
 
 /** Look up what is missing for `artists`. `own`: where it says how far it is. */
 export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: string, signal?: AbortSignal, own?: Pick<OwnRun, 'progress'>): Promise<RunResult> {
-  if ((await prisma.artist.count({ where: artists })) === 0) return { outcome: 'DONE', summary: 'no such artists' };
+  const many = await prisma.artist.count({ where: artists });
+  if (many === 0) return { outcome: 'DONE', summary: 'no such artists' };
 
   const musicbrainz = await ProviderGuard.load(MUSICBRAINZ, 'MusicBrainz', tag);
   const run: Run = {
@@ -46,9 +47,14 @@ export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: strin
     stopped = true;
   }
 
+  // One of many lookups that failed can wait for the next day's run. In a run for one artist, whom
+  // somebody has just followed or looks at, it can't: that run hasn't done its work.
+  const guards = [...run.guards];
+  const matters = (guard: ProviderGuard) => guard.down || many === 1;
+  did.push(...guards.flatMap((guard) => (matters(guard) ? [] : guard.problem() ?? [])));
   const problems = [
     run.unsaved > 0 && `${run.unsaved} answer(s) could not be saved`,
-    ...[...run.guards].map((guard) => guard.problem()),
+    ...guards.map((guard) => matters(guard) && guard.problem()),
     stopped && `stopped at its deadline${own?.progress ? `, at ${positionOf(own.progress)}` : ''}`,
   ].filter(Boolean);
   return {

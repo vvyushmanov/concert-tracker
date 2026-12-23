@@ -111,7 +111,7 @@ async function setUp() {
 }
 
 async function main() {
-  const { betweenBatches, crawlEnded, drainLoop } = await import('@/app/api/ingest/worker');
+  const { betweenBatches, drainLoop } = await import('@/app/api/ingest/worker');
   const { findDuplicates, idsOf, LIMIT, waitingDuplicates } = await import('@/lib/duplicates');
   const { saveMark } = await import('@/lib/marks');
   await cleanup(); // of a run that was cut off
@@ -411,12 +411,9 @@ async function main() {
   const [n1, n2] = [await stored(day(), 9100302, 'TBD'), await stored(days * DAY + TODAY - DAY, 9100303, 'Hall')];
   await mark(anna, n1, 'GOING', 'a'.repeat(40_000));
   await mark(anna, n2, 'GOING', 'b'.repeat(40_000));
-  await prisma.jobRun.deleteMany({ where: { job: { in: ['duplicates', 'data-sanity'] } } });
-  await crawlEnded();
+  ({ result } = await run());
   same([(await concerts(crawled)).map((x) => x.id), await alias(e2)], [[e1], e1], 'a pair it has left behind is one concert');
-  const ended = async () => (await prisma.jobRun.findMany({ where: { job: { in: ['duplicates', 'data-sanity'] }, outcome: { not: 'RUNNING' } }, orderBy: { id: 'asc' } })).map((x) => [x.job, x.outcome, x.startedBy]);
-  for (let i = 0; i < 200 && (await ended()).length < 2; i++) await new Promise((done) => setTimeout(done, 10));
-  same(await ended(), [['duplicates', 'PARTIAL', 'schedule'], ['data-sanity', 'DONE', 'schedule']], 'another could not be merged: the data check comes all the same');
+  same(result?.outcome, 'PARTIAL', 'another could not be merged, and the run says so');
 
   console.log('— not beside a batch —');
   let inside = true;

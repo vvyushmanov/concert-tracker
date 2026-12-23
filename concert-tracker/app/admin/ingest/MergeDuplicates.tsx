@@ -40,7 +40,7 @@ export default function MergeDuplicates({ shows }: { shows: number[][] }) {
           {busy ? 'Merging…' : `Merge all (${shows.length})`}
         </button>
       )}
-      <p role="status" className={message?.ok ? 'text-sm text-green-800 dark:text-green-200' : 'text-sm text-red-700 dark:text-red-400'}>{message?.text}</p>
+      <p role="status" className={message?.ok ? 'text-sm text-green-800 dark:text-green-300' : 'text-sm text-red-700 dark:text-red-400'}>{message?.text}</p>
     </div>
   );
 }

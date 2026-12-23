@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { JobOutcome } from '@prisma/client';
-import { expect, noSeriousProblems, prisma, test } from './fixtures';
+import { expect, lightInTheDark, noSeriousProblems, prisma, test } from './fixtures';
 
 test.use({ role: 'ADMIN' });
 
@@ -70,7 +70,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
   const run = (job: string, outcome: JobOutcome, endedAgo: number, took: number, more = {}) => ({
     job, outcome, startedBy: 'schedule', startedAt: now - endedAgo - took, finishedAt: outcome === 'RUNNING' ? null : now - endedAgo, ...more,
   });
-  const jobs = ['metadata', 'data-sanity', 'delisted', 'flights'];
+  const jobs = ['metadata', 'data-sanity', 'delisted', 'flights', 'news'];
   const scope = `artist-${user.id}-ui`;
   const artist = await prisma.artist.create({ data: { name: `${user.username} waits`, createdAt: now, updatedAt: now } });
   /** Who the artist is, says MusicBrainz. null: it is still thinking. */
@@ -91,6 +91,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
         run('delisted', 'FAILED', 3 * HOUR, 75 * 60, { error: 'no such table' }),
         run('flights', 'INTERRUPTED', 5 * HOUR, HOUR),
         run('flights', 'RUNNING', 0, 600),
+        run('news', 'DONE', 2 * HOUR, 1, { summary: '2 message(s) for 5 user(s)' }),
         // A minute ahead: other tests start such runs too, and the page shows the latest
         run('metadata', 'FAILED', -120, 60, { scope, startedBy: 'user', error: `no artist ${scope}` }),
       ],
@@ -109,6 +110,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     await expect(limited).not.toContainText('good run');
     await expect(job('Data check')).toHaveText('Data checkDone about 3 hours ago, took 2 s2 likely duplicates');
     await expect(job('Vanished concerts')).toHaveText('Vanished concertsFailed about 3 hours ago, took 1 h 15 minno such tableNo good run yet');
+    await expect(job('Messages about new concerts')).toHaveText('Messages about new concertsDone about 2 hours ago, took 1 s2 message(s) for 5 user(s)');
     await expect(job('Flights')).toContainText('Interrupted, started about 6 hours ago');
     await expect(job('Flights')).toContainText('The server was restarted during a run that started 10 minutes ago'); // not one of this server
 
@@ -166,7 +168,8 @@ test('an admin merges the concerts that are one show, after a look at them', asy
     await expect(show).toContainText(`2038-01-01, Anvil Hall`);
     await expect(show.getByRole('link', { name: old.eventName })).toHaveAttribute('href', old.eventUrl);
     await expect(show.getByRole('listitem')).toHaveText([`${old.eventName} at TBD (#${old.id})`, `${later.eventName} at Anvil Hall (#${later.id})`]);
-    await noSeriousProblems(page);
+    await noSeriousProblems(page); // with a list: pages.spec.ts sees none
+    expect(await lightInTheDark(page)).toEqual([]);
 
     // Meanwhile a crawl brings another one: it isn't merged before somebody has seen it
     for (const [n, venue] of [[3, 'TBD'], [4, 'Cellar']] as const) newer.push((await concert(n, venue, ['Late Comer'])).id);
@@ -176,11 +179,11 @@ test('an admin merges the concerts that are one show, after a look at them', asy
     await expect(show).toHaveCount(1);
     await expect(show).toContainText('Late Comer');
     await expect(button).toHaveText('Merge all (1)');
-    await noSeriousProblems(page); // with what went wrong
+    await noSeriousProblems(page); // the answer in red
     await button.click();
     await expect(section.getByRole('status')).toHaveText('1 of 1 show(s) merged');
-    await noSeriousProblems(page);
     await expect(section).toContainText('Nothing waits for a merge.');
+    await noSeriousProblems(page); // and in green
 
     await page.goto(`/concerts/${later.id}`); // an old link
     await expect(page).toHaveURL(new RegExp(`/concerts/${old.id}$`));

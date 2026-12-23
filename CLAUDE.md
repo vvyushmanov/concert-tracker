@@ -110,6 +110,7 @@ lastfm-parser/
 │   │   ├── ingest/                 # Stores one delivered page, as ingest_json.py does (#71): page.ts, one concert.ts per record, city.ts, record.ts
 │   │   ├── ingestHealth.ts         # What the Deliveries page shows of the queue
 │   │   ├── jobRuns.ts              # A JobRun row for every background run: runJob() for a script, runTask() for code (a deadline, one run at a time)
+│   │   ├── jobSchedule.ts          # Which job is due, looked up once a minute in those rows and the pages: a new job's rule goes into RULES
 │   │   ├── jobHealth.ts            # What the Deliveries page and the metrics make of those rows
 │   │   ├── dataSanity.ts           # Records that look wrong; read-only, runs after each crawl
 │   │   ├── duplicates.ts           # Merges stored concerts that are one show, after each crawl; more than 10 wait for an admin
@@ -124,7 +125,7 @@ lastfm-parser/
 │   │   ├── deadline.ts             # The same for work inside the web process
 │   │   ├── providers/              # Asking an outside provider (#71): lookup.ts what a reply means, clock.ts whose turn it is, guard.ts its pause;
 │   │   │                           #   musicbrainz.ts, fanart.ts, coverArt.ts, spotifyPhotos.ts, nominatim.ts
-│   │   ├── metadataJobs.ts         # When the metadata job runs: after a crawl, a new follow, a button; one after another
+│   │   ├── metadataJobs.ts         # Runs the metadata job: for the schedule, a new follow, a button; one after another
 │   │   ├── metadata/               # What it does: job.ts the steps, mbids.ts, spotifyIds.ts, images.ts (docs/ARTIST_IMAGES.md)
 │   │   ├── cityCoords.ts           # Coordinates of new cities, after a crawl
 │   │   ├── placeSearch.ts          # The search for a home city in the settings
@@ -278,7 +279,7 @@ ProviderCooldown (#64)
     stores nothing and the run ends as PARTIAL, or FAILED if a write failed
 
 JobRun (#65, lib/jobRuns.ts)
-├── one row per run of a background job: job (metadata | coords | delisted | duplicates | data-sanity | flights | spotify),
+├── one row per run of a background job: job (metadata | coords | delisted | duplicates | news | data-sanity | flights | spotify),
 │   scope ("artist-12", "u1", "u1-playcounts"; NULL: everything that is due), startedBy (schedule | user)
 ├── outcome: RUNNING, then DONE | PARTIAL | FAILED, written only while it is still RUNNING; exitCode,
 │   summary and error, the last two in the script's own words (its JOB_RESULT line)
@@ -287,7 +288,11 @@ JobRun (#65, lib/jobRuns.ts)
 │   a rollout, says so of RUNNING rows older than that which aren't its own
 ├── how far a run is (#192) is only in the memory of the process that runs it (runsHere()); a run that was
 │   stopped has its last position in the summary
-└── kept for 30 days, the last good run of each job for longer. Nothing starts a job by these rows yet
+├── the schedule (lib/jobSchedule.ts) reads them once a minute, so a restart forgets nothing: due is a job with pages
+│   since its last good run, one that ended badly (after 30 min, 1, 2, 4, then 6 h; INTERRUPTED at once), and
+│   metadata and coords every day. Nothing is while a page waits, or in a process's first 5 minutes.
+│   flights and spotify still have timers of their own
+└── kept for 30 days, the last good run of each job for longer
 
 FlightOffer (#39, docs/FLIGHTS.md)
 ├── concertId + origin (departure airport) + kind (month: Aviasales | live: Ignav) (PK)
@@ -406,8 +411,9 @@ UserActiveCountry
    │       └── Creates/updates Concert, Artist, ConcertSource
    ├── a record that can't be stored stays in the batch and is retried; what never
    │   works ends as PARTIAL (some records) or ERROR (the whole page)
-   ├── after a queue with new concerts: the coordinates (lib/cityCoords.ts) and the metadata (below)
-   ├── 15 minutes after the last batch: stored concerts that are one show are merged (lib/duplicates.ts;
+   ├── a minute after the last batch (lib/jobSchedule.ts): vanished concerts (lib/delisted.ts), the coordinates
+   │   (lib/cityCoords.ts) and the metadata (below)
+   ├── 15 minutes after it: stored concerts that are one show are merged (lib/duplicates.ts;
    │   more than 10 at once wait for an admin, on /admin/ingest), then the message about new
    │   concerts (below) and the data check (lib/dataSanity.ts)
    └── /admin/ingest shows the queue, the last page and each country's last crawl
@@ -474,13 +480,13 @@ Concert Sharing
     └── Shows on interactive Leaflet map with markers
 
 New Concerts (#9)
-└── lib/newsDigest.ts announceNewConcerts(), at the end of a crawl and when the app starts
+└── lib/newsDigest.ts announceNewConcerts(), at the end of a crawl (a background job of its own, `news`)
     ├── what is new (lib/news.ts) since User.notifiedUntil, among the concerts of the user's list
     ├── of that, what fits NEWS_RULES: favorites always, the others all / by country and
     │   distance from home / none. The Concerts page itself stays as wide as it is
     ├── one Notification for all of it; nothing fits: none. notifiedUntil moves on either way
     ├── a tap opens /?news=<notification id>: exactly those concerts
-    └── lib/telegramOutbox.ts sendDue() sends it in Telegram to those who connected a chat
+    └── lib/telegramOutbox.ts sendDue(), once a minute, sends it in Telegram to those who connected a chat
         (docs/TELEGRAM.md); a failure is tried again, and in the end it is under the bell
 
 Notifications

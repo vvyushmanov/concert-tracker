@@ -279,6 +279,10 @@ async function spotify() {
   eq([(await row()).imageUrl, (await row()).imageCheckedAt], [PHOTO, ASK_AGAIN], 'the photo stays, and the next run asks');
   await seed({ spotifyId: ID });
   eq(await button({ spotify: NO_PHOTO, releases: releases() }), { outcome: 'none', problem: null }, 'nobody has one');
+  await seed({ spotifyCheckedAt: null });
+  const cover = await button({ releases: (u) => (u.pathname.startsWith('/ws/2/release') ? DOWN : { json: { relations: [] } }) });
+  check(cover?.outcome === 'unanswered' && !!cover.problem?.startsWith('MusicBrainz: 1 call(s) failed'), `MusicBrainz knows no link to Spotify, and then doesn't say which releases there are (${cover?.problem})`);
+  await seed({ spotifyId: ID });
   let answer = () => {};
   const slow = new Promise<Answer>((resolve) => { answer = () => resolve(photo(PHOTO)); });
   eq(await button({ spotify: () => slow }, 50), { outcome: 'searching', problem: null }, 'it takes long');

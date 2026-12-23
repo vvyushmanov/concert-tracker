@@ -7,7 +7,7 @@
 import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { DEFAULT_NEWS_RULES, type NewsRules } from '@/lib/newsRules';
-import { announceNewConcerts, changeNewsRules, getDigest, getNewsRules, getNewsSettings } from '@/lib/newsDigest';
+import { announceNewConcerts, changeNewsRules, getDigest, getNewsRules, getNewsSettings, tellEverybody } from '@/lib/newsDigest';
 
 const P = '__test_digest_';
 const DAY = 86_400;
@@ -108,12 +108,12 @@ async function main() {
 
   console.log('each concert once');
   await crawlEnds(t1 + 7200);
-  await Promise.all([crawlEnds(t1 + 7300), crawlEnds(t1 + 7300)]);
   eq((await told(all)).length, 1, 'nothing new: no message');
   const t2 = now - 8 * DAY;
   const single = await concert([two], near, t2);
-  await Promise.all([crawlEnds(t2 + 3600), crawlEnds(t2 + 3600), crawlEnds(t2 + 3600)]);
-  eq((await told(all)).slice(0, -1), [[single]], 'one message, however many ask at the same moment');
+  // Not announceNewConcerts(): it runs once at a time in a process, and this is about several pods
+  await Promise.all([1, 2, 3].map(() => tellEverybody(t2 + 3600, '[t]')));
+  eq((await told(all)).slice(0, -1), [[single]], 'one message, however many pods are at it at the same moment');
   eq(await message(all), `New concert: two, near, ${await day(single)}.`, 'about one concert: which one');
   eq((await told(onlyFav)).length, 1, 'not for those it does not fit');
   await changeNewsRules(onlyFav, DEFAULT_NEWS_RULES);

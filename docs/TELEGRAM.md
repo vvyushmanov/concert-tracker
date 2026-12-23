@@ -33,8 +33,7 @@ Disconnecting deletes the row.
 
 `announceNewConcerts()` writes one `Notification` for both channels. `inApp = false`: the user
 switched the bell off, and it isn't shown there. `telegramAt`: to be sent, not before this
-moment. The ingest worker sends what is due after each crawl, when the app starts, and when a
-retry is due.
+moment. Once a minute the app sends what is due (`lib/jobSchedule.ts`).
 
 | Telegram answers | What happens |
 |---|---|

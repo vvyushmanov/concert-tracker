@@ -1,6 +1,6 @@
 /**
  * A row for every run of a background job: when, how it ended and why (#65, `JobRun`). The admin
- * page and the metrics read them (lib/jobHealth.ts). Nothing here decides when a job runs.
+ * page and the metrics read them (lib/jobHealth.ts), and lib/jobSchedule.ts when a job is due.
  *
  * A row is RUNNING until its run ends. One whose process is gone has nobody to end it: another
  * process finds it and calls it INTERRUPTED (sweep).
@@ -14,7 +14,7 @@ import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { DEADLINE_S, runScript, span, type Script, type ScriptOptions, type ScriptRun } from '@/lib/runScript';
 
-export const JOBS = ['metadata', 'coords', 'delisted', 'duplicates', 'data-sanity', 'flights', 'spotify'] as const;
+export const JOBS = ['metadata', 'coords', 'delisted', 'duplicates', 'news', 'data-sanity', 'flights', 'spotify'] as const;
 export type Job = (typeof JOBS)[number];
 
 export interface RunOf {
@@ -40,7 +40,7 @@ const KEEP_S = 30 * 24 * 3600;
  * one to become ready, 1 for the old one to exit. So a process that is older than this is alone,
  * and a row that is older than this isn't the newcomer's.
  */
-const ALONE_AFTER_S = 5 * 60;
+export const ALONE_AFTER_S = 5 * 60;
 /** No run takes as long: the longest deadline is that of the metadata job, 3 h (lib/metadataJobs.ts). */
 const LONGEST_S = 4 * 3600;
 const SWEEP_EVERY_MS = 60_000;
