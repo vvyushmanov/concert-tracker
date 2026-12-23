@@ -42,15 +42,16 @@ function wayTo(city: City, km: number, home: Place, departures: Departure[], fli
   const land: Way | null = hours === Infinity ? null : { by: 'land', hours, hoursOut: hours, euros: rideEuros(from, city), basis: 'guess', from: null, to: null, airportKm: 0, fareDays: null, ahead: 0 };
   const near = arrivalAirports(city);
   const main = (list: NearAirport[]): NearAirport | undefined => list.find((a) => a.large) ?? list[0];
-  /** The one at home, of those the user leaves from. */
-  const own = departures.map((d) => airport(d.code)).filter((a) => a !== undefined).sort((a, b) => distanceKm(home, a) - distanceKm(home, b))[0]?.code;
+  const leaves = departures.flatMap((d) => airport(d.code) ?? []).map((a) => ({ code: a.code, km: distanceKm(home, a) })).sort((a, b) => a.km - b.km);
+  /** One of the airports at home. By sea only the nearest is: the next island's may be among those the user leaves from. */
+  const atHome = (code?: string) => leaves.some((a, i) => a.code === code && (i === 0 || (land !== null && a.km < NO_FLIGHT_KM)));
   // One goes to that airport by train anyway: then on to the city, not into the air
-  if (land && (km < NO_FLIGHT_KM || (own && main(near)?.code === own))) return land;
+  if (land && (km < NO_FLIGHT_KM || atHome(main(near)?.code))) return land;
   const ahead = Math.round((city.lon - home.lon) / 15);
-  if (flight && flight.to !== own) {
+  if (flight && !atHome(flight.to)) {
     return { by: 'air', hours: Math.max(flight.outMinutes, flight.backMinutes) / 60, hoursOut: flight.outMinutes / 60, euros: flight.price / 2, basis: 'fare', from: flight.from, to: flight.to, airportKm: flight.toKm, fareDays: { out: flight.outDay, back: flight.backDay }, ahead };
   }
-  const to = main(near.filter((a) => a.code !== own));
+  const to = main(near.filter((a) => !atHome(a.code)));
   return { by: 'air', hours: flightHours(km), hoursOut: flightHours(km), euros: guessEuros(km), basis: 'guess', from: departures.find((d) => d.code !== to?.code)?.code ?? null, to: to?.code ?? null, airportKm: to?.km ?? 0, fareDays: null, ahead };
 }
 

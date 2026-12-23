@@ -147,6 +147,10 @@ async function run() {
   eq(await flown(inland), ['land', null, null], 'nor one from another airport of the user’s back home, also at a price');
   const [madrid] = await city('Madrid', here, 40.4168, -3.7038);
   eq(await flown(await show('madrid', madrid, 64)), ['air', 'LIS', 'MAD'], 'but one to a far city whose airport the user leaves from, too');
+  await setHome(me, { name: 'Stockholm, Sweden', lat: 59.3293, lon: 18.0686 });
+  await setDepartures(me, [airport('ARN')!, airport('VST')!, airport('NYO')!]);
+  const [orebro] = await city('Orebro', await country('Sweden', 'se'), 59.2753, 15.2134);
+  eq(await flown(await show('orebro', orebro, 64)), ['land', null, null], 'served by another airport at home: no flight there either');
   await setHome(me, { name: 'Palma, Spain', lat: 39.5696, lon: 2.6502 });
   await setDepartures(me, [airport('PMI')!, airport('IBZ')!, airport('MAH')!]);
   const [ibiza] = await city('Ibiza', here, 38.9067, 1.4206);
@@ -171,6 +175,8 @@ async function run() {
   eq(teaser.problem ?? teaser.href, `/trips/plan?must=${main.id}`, 'the way to the plan');
   eq(teaser.problem ?? (teaser.busy.includes(main.dateStart) && teaser.euros > 0), true, 'its days and a price');
   eq((await getTripTeaser(me, (await show('tomorrow', wien, 1)).id, now)).problem, 'late', 'tomorrow is too late');
+  const [melbourne] = await city('Melbourne', here, -37.8136, 144.9631);
+  eq((await getTripTeaser(me, (await show('far', melbourne, 2)).id, now)).problem, 'late', 'and so is the day after on the other side of the world');
   const long = await show('long', wien, 100, mine, { days: 20 });
   eq(await getTripTeaser(me, long.id, now), { problem: 'unfit', why: 'The concert doesn’t fit into two weeks' }, 'a festival that is longer than any trip');
   await setTripLimits(me, { rideHours: 6, maxDays: 9, nightEuros: 70 });
