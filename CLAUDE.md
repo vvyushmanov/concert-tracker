@@ -55,6 +55,7 @@ lastfm-parser/
 │   │   │   └── ingest/             # The agent's pages: queue, worker, retry, metrics
 │   │   ├── components/             # Shared React components
 │   │   │   ├── AppShell.tsx        # The bars around every page (not /login)
+│   │   │   ├── ProviderButtons.tsx # "Continue with Google / Spotify"
 │   │   │   ├── nav.ts              # Navigation items, admin tools apart: add a page here
 │   │   │   ├── TopBar.tsx          # Main nav from 1024 px, notifications, account
 │   │   │   ├── BottomBar.tsx       # Main nav below 1024 px, "More" menu
@@ -73,6 +74,8 @@ lastfm-parser/
 │   │   │   ├── notifications/      # Notification center
 │   │   │   ├── settings/           # User settings
 │   │   │   ├── admin/              # Admin tools: users, deliveries, global settings, audit log
+│   │   │   ├── invite/[token]/     # Joining by an invitation (#196)
+│   │   │   ├── welcome/            # The setup of a new user's first visit (#198)
 │   │   │   └── login/              # Authentication
 │   │   └── types/                  # TypeScript interfaces
 │   ├── scripts/                    # Python CLI tools
@@ -127,6 +130,9 @@ lastfm-parser/
 │   │   │                           #   token.ts gives everybody access, sources.ts + artists.ts import artists, follows.ts keeps two lists in step,
 │   │   │                           #   historyFile.ts reads the history file in the browser, history.ts stores it
 │   │   │                           #   playlist.ts + concertSongs.ts: a concert's songs, also as a playlist
+│   │   ├── oauth/                  # To Google or Spotify and back (docs/SIGN_IN.md): flow.ts for both, ticket.ts opens the session
+│   │   ├── google/api.ts           # Who somebody is at Google
+│   │   ├── identities.ts           # Which account signs in as whom; invites.ts, account.ts, users.ts: joining, passwords, a new user
 │   │   ├── setlists/               # What bands have played lately, from setlist.fm (docs/SETLISTS.md)
 │   │   ├── plays.ts                # Play counts to show: Last.fm's plus Spotify's. Pages read them through here only
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
@@ -183,10 +189,17 @@ lastfm-parser/
 User
 ├── id (PK)
 ├── username (unique)
-├── hashedPassword
+├── hashedPassword ('' = none: they sign in with Google or Spotify, #196)
 ├── role (USER | ADMIN)
 ├── lastLoadAt, seenUntil (the visit behind the "New" view, #40), notifiedUntil (the last message about new concerts, #9)
-└── relationships: concerts, artists, settings, friends, notifications, telegramChat, spotifyAccount
+└── relationships: concerts, artists, settings, friends, notifications, telegramChat, spotifyAccount, identities, invites
+
+Identity (#196, docs/SIGN_IN.md)
+├── userId + provider (google | spotify; unique), provider + subject (its ID there; unique, capitals count), name (to show)
+└── signs in as this user. Never found by an email address; the last way in can't be disconnected (lib/identities.ts)
+
+Invite (#196)
+└── tokenHash (the link itself is stored nowhere), createdById, expiresAt (7 days); deleted when somebody joins
 
 Artist
 ├── id (PK)
@@ -356,7 +369,7 @@ Setting (Global config)
 UserSetting (Per-user config)
 ├── userId, key (unique pair)
 ├── value, valueType
-└── includes: MAP_PRIVACY_GLOBAL, HOME_CITY, NEWS_RULES (docs/CONFIGURATION_HIERARCHY.md)
+└── includes: MAP_PRIVACY_GLOBAL, HOME_CITY, NEWS_RULES, SETUP (docs/CONFIGURATION_HIERARCHY.md)
 
 UserActiveCountry
 ├── userId, countryId (unique pair)
@@ -509,7 +522,9 @@ Notifications
 - `GET /api/settings/telegram`, `POST`, `DELETE` - Whether a chat is connected (and look for its code), a link to connect one, forget it
 - `GET /api/settings/spotify`, `PATCH`, `DELETE` - The Spotify connection, the switches (`{ collectPlays, pullFollows, pushFollows }`), disconnect (`?data=1`: delete the plays too, `&follows=1`: and the follows from there)
 - `POST /api/spotify/history` - One part of the user's history file, read by their browser; `?end=1`: count them
-- `GET /api/spotify/connect`, `GET /api/spotify/callback` - To Spotify's page and back
+- `GET /api/spotify/connect`, `GET /api/spotify/callback`, `GET /api/google/connect`, `GET /api/google/callback` - To the provider's page and back: to connect it, to sign in (`?to=sign-in`), to join (`?invite=`)
+- `PATCH /api/settings/setup`, `DELETE` - Where a new user is in the setup of their first visit; it is over
+- `GET /api/settings/account`, `PATCH`, `DELETE` - How the user can sign in; a new password (`{ password, current }`), disconnect Google
 - `GET /api/settings/audit` - Audit log (admin)
 - `GET /api/settings/global` - Global settings (admin)
 
@@ -525,6 +540,7 @@ Notifications
 ### Admin
 - `GET /api/admin/users` - List all users
 - `PATCH /api/admin/users/{id}` - Manage user roles
+- `GET /api/admin/invites`, `POST`, `DELETE ?id=` - Invitation links (#196)
 
 ## Key Implementation Patterns
 
@@ -542,8 +558,8 @@ Priority: Database Setting table > .env > Hardcoded defaults
 ConfigManager (Singleton, config/manager.py): get(key), cached for 60 s
 └── LASTFM_API_KEY - Last.fm API key
 The web app reads the other keys from the Setting table itself: FANART_API_KEY, the flight keys
-(TRAVELPAYOUTS_TOKEN, IGNAV_API_KEY), Spotify's (SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET). The seed
-fills an empty one from the environment.
+(TRAVELPAYOUTS_TOKEN, IGNAV_API_KEY), Spotify's (SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET),
+Google's (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET). The seed fills an empty one from the environment.
 A new global key also goes into KEYS of app/api/settings/global/route.ts, or the
 settings page neither shows nor saves it.
 
@@ -600,7 +616,9 @@ Credentials Provider
 │   if SIGN_IN_LIMIT_BY_ADDRESS=true (only behind a proxy that writes X-Forwarded-For itself).
 │   The browser a user was the last to sign in on (cookie `known-device`) has a count of its own,
 │   so others can't keep them out there. An unknown username gets the same answers after the same work (lib/signIn.ts)
-└── Middleware: requires auth for all routes except /login, /api/auth
+├── Google and Spotify (#196, docs/SIGN_IN.md): lib/oauth/flow.ts, then the provider `identity` in auth.ts.
+│   An unknown account never makes a user: that takes an invitation
+└── Middleware: requires auth for all routes except /login, /invite/, /api/auth and the ways to Google and Spotify
 ```
 
 ### 6. Many-to-Many Artist-Concert
@@ -788,6 +806,7 @@ See `.env.example` for all options:
 - Fanart.tv API key (optional)
 - Flight sources (optional)
 - `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` (optional)
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (optional)
 - `SETLISTFM_API_KEY` (optional)
 - `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL` (optional)
 - `INGEST_TOKEN`: what the agent signs its pages with
@@ -952,6 +971,7 @@ Key docs in `/docs/`:
 - `CONFIGURATION_HIERARCHY.md` - Which setting is global, which is a user's
 - `FLIGHTS.md` - Flight times and prices
 - `TELEGRAM.md` - Messages in Telegram: setting up the bot, how a chat is connected
+- `SIGN_IN.md` - Signing in with Google and Spotify, invitations, setting up the Google app
 - `SPOTIFY.md` - Connecting Spotify, how plays are collected and counted
 - `SETLISTS.md` - What bands have played lately, from setlist.fm
 - `ARTIST_IMAGES.md` - Where artist images come from

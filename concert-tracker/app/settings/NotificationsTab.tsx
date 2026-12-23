@@ -25,7 +25,8 @@ const choice = 'flex min-h-[44px] cursor-pointer items-start gap-3 rounded-md px
 const box = 'mt-0.5 h-5 w-5 flex-none accent-blue-600';
 const link = 'font-medium text-blue-700 underline underline-offset-2';
 
-export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => void }) {
+/** `brief`: only where the message comes, for the setup of the first sign-in (#198). */
+export default function NotificationsTab({ onHomeCity, brief = false }: { onHomeCity?: () => void; brief?: boolean }) {
   const [info, setInfo] = useState<NewsSettings | null>(null);
   /** As chosen on screen; the server follows. */
   const [rules, setRules] = useState<NewsRules | null>(null);
@@ -93,7 +94,7 @@ export default function NotificationsTab({ onHomeCity }: { onHomeCity: () => voi
         <TelegramSwitch on={rules.telegram} onSwitch={(telegram) => change({ telegram })} onConnection={load} />
       </section>
 
-      {(rules.bell || rules.telegram) && (
+      {!brief && (rules.bell || rules.telegram) && (
         <section aria-labelledby="news-what" className="bg-white rounded-lg shadow-md p-6">
           <h2 id="news-what" className="text-lg font-semibold">What I hear about</h2>
 

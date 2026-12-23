@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
+import { LAST_WAY_IN } from '@/lib/identities';
 import { disconnect, getSpotifyState, setCollecting } from '@/lib/spotify/account';
 import { compareFollows, setFollows } from '@/lib/spotify/follows';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
@@ -42,6 +43,7 @@ export async function DELETE(request: Request) {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const userId = parseInt(session.user.id);
   const query = new URL(request.url).searchParams;
-  await disconnect(userId, { plays: query.get('data') === '1', follows: query.get('follows') === '1' });
+  const gone = await disconnect(userId, { plays: query.get('data') === '1', follows: query.get('follows') === '1' });
+  if (!gone) return NextResponse.json({ error: LAST_WAY_IN }, { status: 409 });
   return NextResponse.json(await getSpotifyState(userId));
 }

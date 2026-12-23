@@ -5,6 +5,7 @@ import { getRelevantConcerts } from '@/lib/concerts';
 import { getCountryNames } from '@/lib/storedCountryNames';
 import { shortPlace } from '@/lib/distance';
 import { getNews } from '@/lib/news';
+import { getSetup } from '@/lib/setup';
 import { getDigest } from '@/lib/newsDigest';
 import { flightsFor } from '@/lib/flights/read';
 import { briefFlight } from '@/lib/flights/view';
@@ -41,8 +42,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
 
   const userId = parseInt(session.user.id);
 
-  // The concerts of a notification. One that is gone, or somebody else's: the usual page, under its own address.
   const params = await searchParams;
+  // A new user (#198). A link to one concert still opens it.
+  if (Object.keys(params).length === 0 && (await getSetup(userId))) redirect('/welcome');
+
+  // The concerts of a notification. One that is gone, or somebody else's: the usual page, under its own address.
   const newsId = Number(params.news);
   const digest = Number.isInteger(newsId) && newsId > 0 ? await getDigest(userId, newsId) : null;
   if (params.news !== undefined && !digest) {

@@ -2,6 +2,8 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
+import { createInvite } from '../lib/invites';
+import { STEPS } from '../lib/setupSteps';
 import { concertId, expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 
 type Url = (user: Account) => string | Promise<string>;
@@ -35,6 +37,10 @@ const USER: Record<string, Record<string, Url>> = {
   '/countries': { countries: () => '/countries' },
   '/countries/[country]': { country: () => '/countries/Germany' },
   '/friends': { friends: () => '/friends' },
+  '/welcome': Object.fromEntries(STEPS.map((step) => [`setup: ${step}`, async (user: Account) => {
+    await prisma.userSetting.create({ data: { userId: user.id, key: 'SETUP', value: step, valueType: 'string', createdAt: 0, updatedAt: 0 } });
+    return '/welcome';
+  }])),
   '/notifications': {
     notifications: async (user) => {
       const types = ['NEW_CONCERTS', 'CONCERT_GONE', 'CONCERT_BACK', 'SPOTIFY'] as const;
@@ -51,6 +57,7 @@ const USER: Record<string, Record<string, Url>> = {
       await prisma.userSetting.create({ data: { userId: user.id, key: 'NEWS_RULES', value: JSON.stringify(rules), valueType: 'json', ...stamps } });
       return '/settings?tab=notifications';
     },
+    'account settings': () => '/settings?tab=account',
     'Spotify settings': () => '/settings?tab=spotify',
   },
 };
@@ -82,7 +89,13 @@ const ADMIN: Record<string, Record<string, Url>> = {
     },
   },
 };
-const SIGNED_OUT: Record<string, Record<string, Url>> = { '/login': { login: () => '/login' } };
+const SIGNED_OUT: Record<string, Record<string, Url>> = {
+  '/login': { login: () => '/login', 'login after an unknown account': () => '/login?problem=unknown&with=google' },
+  '/invite/[token]': {
+    invitation: async (user) => `/invite/${(await createInvite(user.id, Math.floor(Date.now() / 1000))).token}`,
+    'invitation that is over': () => '/invite/made-up',
+  },
+};
 
 test('every page of the app is in this file', () => {
   const app = path.join(__dirname, '../app');

@@ -194,7 +194,7 @@ model Setting {
 model User {
   id             Int       @id @default(autoincrement())
   username       String    @unique @db.VarChar(100)
-  hashedPassword String    @db.VarChar(255)
+  hashedPassword String    @db.VarChar(255) // '': none, they sign in with Google or Spotify (Identity)
   role           Role      @default(USER)
   /// Last load of the concerts page, and up to when its concerts are seen (#40, lib/visits.ts); null before the first visit.
   lastLoadAt     Int?
@@ -219,6 +219,36 @@ model User {
   spotifyRanges   SpotifyFileRange[]
   playlists       ConcertPlaylist[]
   notificationsSent Notification[]  @relation("NotificationsFrom")
+  identities      Identity[]
+  invites         Invite[]
+}
+
+// A Google or Spotify account that signs in as this user (#196), docs/SIGN_IN.md.
+model Identity {
+  id        Int    @id @default(autoincrement())
+  userId    Int
+  provider  String @db.VarChar(16) // 'google' | 'spotify'
+  subject   String @db.VarChar(255) // the account's ID there, which never changes. utf8mb4_bin: Spotify's differ by case
+  name      String @db.VarChar(255) // for the user to see which account it is: Google's email, the name on Spotify
+  createdAt Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, subject])
+  @@unique([userId, provider])
+}
+
+// A link with which one new person can join (#196). Gone once used or taken back.
+model Invite {
+  id          Int    @id @default(autoincrement())
+  tokenHash   String @unique @db.Char(64) // SHA-256: whoever reads the table has no link
+  createdById Int // the new user's first friend
+  createdAt   Int
+  expiresAt   Int
+
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([createdById])
 }
 
 model UserSetting {

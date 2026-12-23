@@ -76,14 +76,14 @@ function useEarlyClick() {
   }, []);
 }
 
-/** The bars around every page. The sign-in page has none: nothing there leads anywhere yet. */
+/** The bars around every page. The sign-in page, an invitation and the first setup have none: nothing there leads anywhere yet. */
 export default function AppShell({ children }: { children: React.ReactNode }) {
   useEarlyClick();
   const pathname = usePathname();
   const filters = useFilterQuery();
   const router = useRouter();
   const user = useSession().data?.user;
-  const bars = pathname !== '/login';
+  const bars = !['/login', '/welcome'].includes(pathname) && !pathname.startsWith('/invite/');
   const { unread, requests, reload } = useCounts(bars && !!user);
 
   const logout = async () => {
