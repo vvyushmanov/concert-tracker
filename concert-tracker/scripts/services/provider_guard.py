@@ -54,6 +54,7 @@ class ProviderGuard:
         self.skipped = 0         # lookups not made because the provider was blocked
         self.until: Optional[int] = None
         self.config_error: Optional[str] = None
+        self.last_failure: Optional[str] = None  # or why it is in cooldown
         self.store_errors = 0
         self._read_at = 0.0
         self._load_cooldown()
@@ -95,6 +96,8 @@ class ProviderGuard:
         wait=False is for a job with no next lookup: it doesn't sleep through a
         short Retry-After, it stores it for the next process to keep.
         """
+        if result.outcome in (Outcome.RETRYABLE, Outcome.CONFIG_ERROR):
+            self.last_failure = result.detail
         if result.outcome is Outcome.RETRYABLE:
             self.failures += 1
             if result.busy:
@@ -128,18 +131,25 @@ class ProviderGuard:
     def _answered(self) -> None:
         self.consecutive = self.refused = 0
 
-    def log_summary(self) -> None:
+    def problem(self) -> Optional[str]:
+        """What went wrong with it in this run, in one line. None: nothing."""
         if not self.had_problems:
-            return
+            return None
         parts = []
         if self.failures:
             parts.append(f"{self.failures} call(s) failed")
         if self.skipped:
             parts.append(f"{self.skipped} lookup(s) skipped")
-        why = (f"in cooldown until {_fmt(self.until)}" if self.until
-               else f"config error: {self.config_error}" if self.config_error else "")
-        logger.warning(f"{self.label}: {', '.join(parts)}{f' ({why})' if why else ''}; "
-                       f"nothing was stored for them, a later run retries")
+        if self.store_errors:
+            parts.append("its cooldown could not be read or stored")
+        why = (f"in cooldown until {_fmt(self.until)}: {self.last_failure}" if self.until
+               else f"config error: {self.config_error}" if self.config_error
+               else f"last: {self.last_failure}" if self.last_failure else "")
+        return f"{self.label}: {', '.join(parts)}{f' ({why})' if why else ''}"
+
+    def log_summary(self) -> None:
+        if self.had_problems:
+            logger.warning(f"{self.problem()}; nothing was stored for them, a later run retries")
 
     # -- the stored cooldown -----------------------------------------------------
 
@@ -157,6 +167,7 @@ class ProviderGuard:
             return
         if row and row[0] > int(time.time()) and (self.until is None or row[0] > self.until):
             self.until = int(row[0])
+            self.last_failure = row[1]
             logger.warning(f"{self.label} is in cooldown until {_fmt(self.until)} "
                            f"({row[1]}); its lookups wait for a later run")
 
@@ -167,7 +178,7 @@ class ProviderGuard:
         wait = min(MAX_COOLDOWN, max(at_least, math.ceil(result.retry_after or 0)))
         self.until = now + wait
         so_far = f"{self.refused if result.busy else self.consecutive} failure(s) in a row"
-        reason = redact(f"{so_far}, last: {result.detail}")[:255]
+        reason = self.last_failure = redact(f"{so_far}, last: {result.detail}")[:255]
         logger.warning(f"{self.label}: {reason}; pausing it until {_fmt(self.until)}")
         if self._session is None:
             return

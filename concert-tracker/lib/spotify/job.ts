@@ -1,7 +1,8 @@
 /**
  * When Spotify is asked (#165): in the web process, a minute after it starts and every half hour.
- * Without connected users this does nothing. Server only.
+ * Each round with somebody to ask for has its row in JobRun (lib/jobRuns.ts). Server only.
  */
+import { recordRun, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 import { collectPlays, EVERY, nextCollection, remindOfEnd } from './collect';
 import { recountPlays } from './count';
@@ -13,26 +14,53 @@ const SOON_MS = 1_000;
 interface JobState {
   timer: NodeJS.Timeout | null;
   running: boolean;
+  /** The next run is for a change somebody made. */
+  kicked?: boolean;
 }
 const state = ((globalThis as { __spotifyJob?: JobState }).__spotifyJob ??= { timer: null, running: false });
 
 /** One user after the other; one that fails doesn't stop the rest. */
-export async function runSpotify(now?: number): Promise<void> {
+export async function runSpotify(now?: number): Promise<RunResult> {
+  const troubles: string[] = [];
+  let failed = false;
   const each = async (userIds: number[], work: (userId: number) => Promise<void>) => {
-    for (const userId of userIds) await work(userId).catch((e) => console.error(`[job=spotify] user ${userId} failed:`, e));
+    for (const userId of userIds) {
+      await work(userId).catch((e) => {
+        failed = true;
+        troubles.push(`user ${userId}: ${e instanceof Error ? e.message : e}`);
+        console.error(`[job=spotify] user ${userId} failed:`, e);
+      });
+    }
   };
-  await each((await prisma.spotifyAccount.findMany({ select: { userId: true } })).map((a) => a.userId), (id) => collectPlays(id, now));
+  let asked = 0;
+  let stored = 0;
+  await each((await prisma.spotifyAccount.findMany({ select: { userId: true } })).map((a) => a.userId), async (userId) => {
+    const got = await collectPlays(userId, now);
+    if (!got) return;
+    asked++;
+    if ('trouble' in got) troubles.push(`user ${userId}: ${got.trouble}`);
+    else stored += got.stored;
+  });
   await remindOfEnd(now);
   // Everybody with plays, also without a connection: 12 months move on, and Last.fm may have been read.
   await each((await prisma.spotifyPlay.groupBy({ by: ['userId'] })).map((p) => p.userId), (id) => recountPlays(id, now));
+  return {
+    outcome: failed ? 'FAILED' : troubles.length > 0 ? 'PARTIAL' : 'DONE',
+    summary: asked > 0 ? `${asked} user(s) asked for, ${stored} new play(s)` : 'nobody was due',
+    error: troubles.join('. ') || null,
+  };
 }
 
 async function run(): Promise<void> {
   if (state.running) return;
   state.running = true;
+  const startedBy = state.kicked ? 'user' : 'schedule';
+  state.kicked = false;
   let next = EVERY * 1000;
   try {
-    await runSpotify();
+    // Without anybody to ask for it is no run worth a row; the plays of before are still counted.
+    if ((await nextCollection()) === null) await runSpotify();
+    else await recordRun({ job: 'spotify', startedBy }, () => runSpotify());
     // Somebody who connected between two rounds is due before the next one.
     const due = await nextCollection();
     if (due !== null) next = Math.min(next, Math.max(due * 1000 - Date.now(), AFTER_START_MS) + SOON_MS);
@@ -60,5 +88,6 @@ export function scheduleSpotify(): void {
  */
 export async function checkSpotifyNow(): Promise<void> {
   await prisma.spotifyAccount.updateMany({ data: { state: 'ok', problem: null, troubleSince: null, nextAt: 0 } });
+  state.kicked = true;
   if (state.timer && !state.running) schedule(SOON_MS);
 }

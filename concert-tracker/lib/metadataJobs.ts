@@ -1,17 +1,19 @@
 import { jobTag } from '@/lib/jobLog';
-import { runJob } from '@/lib/runScript';
+import { runJob } from '@/lib/jobRuns';
 import { recountPlays } from '@/lib/spotify/count';
 
 /**
- * Fire-and-forget metadata enrichment (MBID via MusicBrainz + image via Fanart.tv)
- * by running scripts/fetch_metadata.py in the background, its output forwarded
- * to the server log (lib/jobLog.ts). Used to auto-enrich newly added
+ * Metadata enrichment (MBID via MusicBrainz + image via Fanart.tv) for somebody who
+ * is not waiting for it: scripts/fetch_metadata.py in the background, its output in
+ * the server log and its outcome in a JobRun row. Used to auto-enrich newly added
  * artists so they don't sit in the DB without an MBID/image.
  *
  * Server-only (starts a process) — import from route handlers only.
  */
-function fireAndForget(args: string[], id: string, deadlineS?: number) {
-  void runJob('fetch_metadata.py', [...args, '--no-color-log'], { tag: jobTag('metadata', id), deadlineS });
+function fireAndForget(args: string[], scope: string, deadlineS?: number) {
+  void runJob('fetch_metadata.py', [...args, '--no-color-log'], {
+    job: 'metadata', scope, startedBy: 'user', tag: jobTag('metadata', scope), deadlineS,
+  });
 }
 
 /** One artist takes seconds. While it runs, no other metadata run can: a hung one must not hold them up for hours. */
@@ -30,7 +32,7 @@ export function enrichUserMetadata(userId: number) {
 /** Read a user's numbers from Last.fm again. Done when they are shown right; never rejects. */
 export async function refreshPlaycounts(userId: number): Promise<void> {
   const tag = jobTag('metadata-user', `u${userId}`);
-  await runJob('fetch_metadata.py', ['--user-id', String(userId), '--refresh-playcounts'], { tag });
+  await runJob('fetch_metadata.py', ['--user-id', String(userId), '--refresh-playcounts'], { job: 'metadata', scope: `u${userId}-playcounts`, startedBy: 'user', tag });
   // However it ended: Last.fm's new numbers may hold what Spotify had added to the old ones.
   await recountPlays(userId).catch((e) => console.error(`${tag} Spotify's plays not counted:`, e));
 }

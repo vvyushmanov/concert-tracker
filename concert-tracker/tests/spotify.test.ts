@@ -16,7 +16,6 @@ import { open, seal } from '@/lib/secretBox';
 import { APP_KEYS, connect, disconnect, getSpotifyState, LASTS, setCollecting, spotifyApp } from '@/lib/spotify/account';
 import { collectPlays, EVERY, nextCollection } from '@/lib/spotify/collect';
 import { recountPlays } from '@/lib/spotify/count';
-import { checkSpotifyNow, runSpotify } from '@/lib/spotify/job';
 import { FAKE_APP, FakeSpotify } from './fake-spotify';
 
 const P = '__test_spotify_';
@@ -24,6 +23,10 @@ const HOUR = 3_600;
 const DAY = 24 * HOUR;
 const now = Math.floor(Date.now() / 1000);
 const BACK = 'https://concerts.example/api/spotify/callback';
+
+/** Python scripts of this test's own. */
+const dir = mkdtempSync(path(tmpdir(), 'spotify-test-'));
+process.env.SCRIPTS_DIR = dir; // read when lib/runScript.ts is imported
 
 const said: string[] = [];
 const log = console.log;
@@ -51,6 +54,9 @@ async function cleanup() {
 const spotify = new FakeSpotify();
 
 async function main() {
+  const { checkSpotifyNow, runSpotify } = await import('@/lib/spotify/job');
+  const { syncArtists } = await import('@/lib/artistSync');
+  const { refreshPlaycounts } = await import('@/lib/metadataJobs');
   await cleanup();
   process.env.AUTH_SECRET = 'test-secret';
   process.env.SPOTIFY_ACCOUNTS_URL = process.env.SPOTIFY_API_URL = await spotify.listen();
@@ -96,7 +102,7 @@ async function main() {
   log('\nwithout an app');
   const nobody = await makeUser('nobody');
   eq(await getSpotifyState(nobody), { available: false, account: null, plays: null }, 'the settings know there is none');
-  await runSpotify(now);
+  eq((await runSpotify(now)).summary, 'nobody was due', 'a round without anybody');
   eq([spotify.calls.length, await nextCollection()], [0, null], 'nobody is asked');
   await saveApp({ ...FAKE_APP, clientSecret: '' });
   eq(await spotifyApp(), null, 'an ID without a secret is none');
@@ -147,17 +153,16 @@ async function main() {
 
   log('\nLast.fm is read again');
   // Scripts that wait for the numbers this test writes, and end as they are told
-  const dir = mkdtempSync(path(tmpdir(), 'spotify-test-'));
-  process.env.SCRIPTS_DIR = dir; // read when lib/runScript.ts is imported
   const script = "import os, sys, time\nwhile not os.path.exists('end'): time.sleep(0.02)\ntime.sleep(0.05)\nsys.exit(int(open('end').read()))\n";
   for (const name of ['sync_user_artists.py', 'fetch_metadata.py']) writeFileSync(path(dir, name), script);
-  const { syncArtists } = await import('@/lib/artistSync');
-  const { refreshPlaycounts } = await import('@/lib/metadataJobs');
   const ivy = await join('ivy', [{ artist: A, at: now - 3 * HOUR }, { artist: A, at: now - HOUR }], { [A]: { playcount: 10, playcountAt: may } });
   const lastfm = async (read: () => Promise<unknown>, playcount: number, playcountAt: number, exit: number) => {
     rmSync(path(dir, 'end'), { force: true });
-    const done = read();
+    let ended = false;
+    const done = read().finally(() => (ended = true));
     await prisma.userArtist.updateMany({ where: { userId: ivy }, data: { playcount, playcountAt } });
+    await new Promise((r) => setTimeout(r, 300));
+    if (ended) throw new Error('the script did not wait');
     writeFileSync(path(dir, 'end'), String(exit));
     await done;
     return (await shown(ivy, A))[0];
@@ -168,7 +173,6 @@ async function main() {
   eq(await lastfm(() => syncArtists(ivy), 12, now, 1), 12, 'one that breaks off, but has written this');
   await prisma.userArtist.updateMany({ where: { userId: ivy }, data: { extraPlays: 2 } });
   eq(await lastfm(() => refreshPlaycounts(ivy), 12, now, 0), 12, 'a refresh');
-  rmSync(dir, { recursive: true });
 
   log('\na hole');
   const cat = await join('cat', [{ artist: A, at: now - 10 * HOUR }]);
@@ -213,6 +217,11 @@ async function main() {
   eq(await told(dan), ["Spotify hasn't answered for a day: HTTP 500. The app goes on asking, but what you listen to meanwhile may not be counted."], 'a day of silence is told, once');
   await collectPlays(dan, (t += EVERY));
   eq([(await state(dan)).slice(0, 2), (await row(dan)).told], [['ok', null], null], 'and it is over with the next answer');
+
+  answers.token.push({ status: 502 });
+  const round = await runSpotify((t += EVERY));
+  eq([round.outcome, round.error], ['PARTIAL', `user ${dan}: HTTP 502`], 'the round says who got no answer');
+  eq((await runSpotify((t += EVERY))).outcome, 'DONE', 'and the next one is fine');
 
   log('\nrefused');
   answers.recent.push({ status: 403, body: { error: { status: 403, message: 'User not registered' } } }, { status: 500 }, { status: 410 });
@@ -338,6 +347,7 @@ main()
   })
   .finally(async () => {
     await cleanup();
+    rmSync(dir, { recursive: true });
     spotify.close();
     await prisma.$disconnect();
     log(`\n${passed} passed, ${failed} failed`);

@@ -26,6 +26,8 @@ const now = () => Math.floor(Date.now() / 1000);
 /** One source during one run: stops asking after a refusal, a long wait, or three failures in a row. */
 export class Guard {
   until = 0;
+  /** Why it is paused. */
+  reason = '';
   /** The source said no to the key, and nothing has gone through since. */
   refused = false;
   private failures = 0;
@@ -36,7 +38,8 @@ export class Guard {
     const guard = new Guard(source);
     const row = await prisma.providerCooldown.findUnique({ where: { provider: source } });
     guard.until = row?.nextAttemptAt ?? 0;
-    guard.refused = row?.reason?.startsWith(REFUSED) ?? false;
+    guard.reason = row?.reason ?? '';
+    guard.refused = guard.reason.startsWith(REFUSED);
     return guard;
   }
 
@@ -67,6 +70,7 @@ export class Guard {
     // Requests already on the way when the first one failed: one pause, one line in the log.
     if (this.paused && this.until >= until - MINUTE) return;
     this.until = until;
+    this.reason = reason;
     const data = { nextAttemptAt: until, reason: reason.slice(0, 255), updatedAt: now() };
     await prisma.providerCooldown.upsert({ where: { provider: this.source }, update: data, create: { provider: this.source, ...data } });
     console.warn(`[job=flights] ${this.source}: ${reason}; paused until ${new Date(until * 1000).toISOString()}`);

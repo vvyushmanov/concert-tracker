@@ -8,7 +8,7 @@
 import './require-test-db';
 import { PrismaClient } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { runFlights } from '@/lib/flights/job';
+import { flightKeys, kickFlights, runFlights, scheduleFlights } from '@/lib/flights/job';
 import { Guard, PAID_PER_DAY } from '@/lib/flights/limits';
 import { flightsFor } from '@/lib/flights/read';
 import { dayOf, unixOf } from '@/lib/flights/tripDays';
@@ -75,11 +75,13 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return new Response(JSON.stringify(body), { status, headers });
 }) as typeof fetch;
 
+/** What the last run says of itself (lib/jobRuns.ts). */
+let said: Awaited<ReturnType<typeof runFlights>>;
 /** One run of the job with these answers; what it asked. */
 async function run(answers: (a: Asked) => Reply): Promise<Asked[]> {
   asked = [];
   reply = answers;
-  await runFlights();
+  said = await runFlights(await flightKeys());
   return asked;
 }
 const of = (list: Asked[], source: Asked['source']) => list.filter((a) => a.source === source);
@@ -111,6 +113,7 @@ const show = async (codes: string[], at?: number, distanceKm = 2300) => {
 
 async function cleanup() {
   await forget();
+  await prisma.jobRun.deleteMany({});
   await prisma.setting.deleteMany({ where: { key: { in: KEYS } } });
   await prisma.user.deleteMany({ where: { id: userId } });
   await prisma.concert.deleteMany({ where: { id: concertId } });
@@ -151,7 +154,9 @@ async function main() {
   eq(got.length, of(got, 'aviasales').length, 'nothing paid for a concert that isn\'t saved');
   let flight = (await show(['LIS']))?.flight;
   eq([flight?.price, flight?.to, flight?.live, flight?.fits, flight?.airline], [141, 'BER', false, true, 'easyJet'], 'the offer for the concert\'s days wins over a cheaper one a week off');
+  eq([said.outcome, said.summary?.replace(/\d+ request/, 'n request'), said.error], ['DONE', 'aviasales: 1 trip(s) with an offer, 0 without, 0 not answered; n request(s)', null], 'and the run says so');
   eq(await run(nothing), [], 'not asked again until it is due');
+  eq([said.outcome, said.summary, said.error], ['DONE', 'nothing was due', null], 'a run without work is a good one');
   await allDue();
   got = await run((a) => (a.source === 'aviasales' && a.to === 'BER' ? [200, { data: [seen('LIS', 'BER', 60, ...otherDays)] }] : nothing(a)));
   flight = (await show(['LIS']))?.flight;
@@ -164,8 +169,12 @@ async function main() {
   eq(JSON.stringify((await rows()).map((r) => r.price)), before, 'keeps what is known');
   check((await prisma.providerCooldown.findUnique({ where: { provider: 'aviasales' } })) !== null, 'three in a row pause the source');
   check((await rows()).every((r) => r.nextAt > Date.now() / 1000), 'and the trip waits for its next turn');
+  check(said.outcome === 'PARTIAL' && !!said.error?.startsWith('aviasales is paused: HTTP 500') && said.pausedUntil !== null, `the run is not a good one (${said.error})`);
+  await run(nothing);
+  eq([said.outcome, said.error, said.pausedUntil !== null], ['DONE', null, true], 'a pause while nothing is due keeps nobody waiting');
   await allDue();
   eq(await run(nothing), [], 'a paused source is not asked');
+  check(said.outcome === 'PARTIAL' && !!said.error?.startsWith('aviasales is paused: HTTP 500'), 'and what was due is still to do');
   await forget();
   got = await run((a) => (a.to === 'BER' ? [429, {}, { 'retry-after': '120' }] : nothing(a)));
   const pause = (await prisma.providerCooldown.findUnique({ where: { provider: 'aviasales' } }))!.nextAttemptAt - Date.now() / 1000;
@@ -277,6 +286,10 @@ async function main() {
   got = await run(nothing);
   eq(got.filter((a) => a.source !== 'aviasales').map((a) => a.from), ['LIS'], 'no route at all: one search, from the first airport');
   eq((await run(nothing)).length, 0, 'and the second airport is not tried in the next run');
+  const unpaid = { nextAttemptAt: Math.floor(Date.now() / 1000) + 3600, reason: 'refused: HTTP 402', updatedAt: 0 };
+  await prisma.providerCooldown.upsert({ where: { provider: 'ignav' }, create: { provider: 'ignav', ...unpaid }, update: unpaid });
+  await run(nothing);
+  eq([said.outcome, said.error], ['DONE', null], 'nor does it wait for the paid source while that is paused');
   await from('LIS');
 
   console.log('Limits of the paid source');
@@ -284,6 +297,7 @@ async function main() {
   await prisma.providerUsage.create({ data: { provider: 'ignav', day: today, requests: PAID_PER_DAY - 1 } });
   got = await run(direct);
   eq(got.filter((a) => a.source !== 'aviasales').length, 0, 'the day\'s limit holds');
+  check(said.outcome === 'DONE' && !!said.summary?.includes('ignav: enough for now, ') && said.error === null, 'which is no failure');
   await forget();
   got = await run((a) => (a.source === 'aviasales' ? direct(a) : [500, {}]));
   eq([got.filter((a) => a.source !== 'aviasales').length, await paid()], [2, 2], 'a failed search is tried twice, and both count');
@@ -292,6 +306,7 @@ async function main() {
   await run((a) => (a.source === 'aviasales' ? direct(a) : [402, { error: { code: 'billing_required' } }]));
   const refused = await prisma.providerCooldown.findUnique({ where: { provider: 'ignav' } });
   check(refused !== null && refused.nextAttemptAt - Date.now() / 1000 > 23 * 3600 && refused.reason.includes('billing_required'), 'no requests left: a pause of a day');
+  check(said.outcome === 'PARTIAL' && /^ignav is paused: refused: .*billing_required/.test(said.error ?? ''), `and a run that says so (${said.error})`);
 
   await forget();
   await from('LIS', 'OPO');
@@ -314,9 +329,46 @@ async function main() {
   await forget();
   asked = [];
   reply = (a) => (a.source === 'round-trip' ? [200, { itineraries: [onSale('LIS', 'BER', 155, OUT, BACK)] }] : direct(a));
-  await Promise.all([runFlights(), runFlights()]);
-  await runFlights();
+  await Promise.all([runFlights(await flightKeys()), runFlights(await flightKeys())]);
+  await runFlights(await flightKeys());
   eq(of(asked, 'round-trip').length, 1, 'one paid search');
+
+  console.log('The row of a run (lib/jobRuns.ts)');
+  await forget();
+  await prisma.jobRun.deleteMany({});
+  const newRow = async () => {
+    for (let i = 0; i < 500; i++) {
+      const row = await prisma.jobRun.findFirst({ where: { job: 'flights', outcome: { not: 'RUNNING' } } });
+      if (row) return row;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return null;
+  };
+  // The job's own timers: at once, the first one after a start and the one after a change
+  const setTimer = globalThis.setTimeout;
+  const timers: (() => void)[] = [];
+  globalThis.setTimeout = ((f: () => void, ms: number) => (ms >= 5_000 ? (timers.push(f), { unref() {} }) : setTimer(f, ms))) as typeof setTimeout;
+  try {
+    reply = nothing;
+    scheduleFlights();
+    timers.pop()!();
+    const row = await newRow();
+    eq([row?.startedBy, row?.outcome, row?.summary?.startsWith('aviasales: 0 trip(s) with an offer, 1 without')], ['schedule', 'DONE', true], 'by the clock');
+    await prisma.jobRun.deleteMany({});
+    kickFlights();
+    timers.pop()!();
+    eq((await newRow())?.startedBy, 'user', 'after a change');
+    await prisma.jobRun.deleteMany({});
+    await setKeys([]);
+    const before = timers.length;
+    kickFlights();
+    timers.pop()!();
+    while (timers.length <= before) await new Promise((r) => setTimer(r, 10)); // it has planned the next one: it is over
+    eq(await prisma.jobRun.count(), 0, 'without a key there is no run');
+  } finally {
+    globalThis.setTimeout = setTimer;
+    await setKeys(KEYS);
+  }
 
   console.log('A migration while the job waits for an answer (#130)');
   await forget();

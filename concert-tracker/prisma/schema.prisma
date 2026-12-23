@@ -414,6 +414,31 @@ model ProviderCooldown {
   updatedAt     Int
 }
 
+// Every run of a background job, one row each, with what became of it (#65, lib/jobRuns.ts).
+// Kept for 30 days, and the last good run of each job for longer.
+model JobRun {
+  id         Int        @id @default(autoincrement())
+  job        String     @db.VarChar(50)   // metadata, coords, delisted, data-sanity, flights, spotify
+  scope      String?    @db.VarChar(50)   // "artist-123", "u1", "u1-playcounts"; null: everything that is due
+  startedBy  String     @db.VarChar(20)   // schedule | user
+  outcome    JobOutcome @default(RUNNING)
+  exitCode   Int?                         // of its script: 3 = another run was busy, 10 = more remains
+  startedAt  Int
+  finishedAt Int?                         // INTERRUPTED: when that was noticed
+  summary    String?    @db.VarChar(500)
+  error      String?    @db.VarChar(1000)
+
+  @@index([job, startedAt])
+}
+
+enum JobOutcome {
+  RUNNING
+  DONE        // also when single lookups failed: the next run asks again
+  PARTIAL     // a provider was paused or refused our key, or another run was busy
+  FAILED      // a write failed, it crashed, or it hit its deadline
+  INTERRUPTED // the app stopped while it ran
+}
+
 // How often a paid provider was asked on a day: what the caps are checked
 // against. Counted before each request, so a failed or repeated one counts too (#39).
 model ProviderUsage {

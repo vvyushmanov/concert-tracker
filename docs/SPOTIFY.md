@@ -46,7 +46,10 @@ may be lost. The settings say from when to when.
 | 403, 404, 410, or `invalid_client` | `refused`: the user is told, and it is asked once a day |
 | `invalid_grant` | `ended`: the user is told, and it isn't asked again until they connect |
 
-They are told once for each trouble, under the bell. A week before the 180 days are over they are
+Each round leaves a `JobRun` row, `PARTIAL` when somebody got no answer: the Deliveries page and
+the metrics show the last one (`job=spotify`).
+
+Users are told once for each trouble, under the bell. A week before the 180 days are over they are
 told too. Whatever happens, the plays and the numbers stay.
 
 A wrong client ID makes Spotify answer `invalid_grant` as well. So the token is kept, and when an

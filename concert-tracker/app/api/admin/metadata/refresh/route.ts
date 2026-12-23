@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { globalRefresh } from '../../../state';
 import { jobTag } from '@/lib/jobLog';
-import { runJob } from '@/lib/runScript';
+import { runJob } from '@/lib/jobRuns';
 
 /**
  * Admin-only GLOBAL metadata refresh: enriches ALL artists (MBID + images) with
@@ -20,7 +20,7 @@ export async function POST() {
 
   globalRefresh.running = true;
   globalRefresh.startTime = Date.now();
-  void runJob('fetch_metadata.py', ['--no-color-log'], { tag: jobTag('metadata-global') })
+  void runJob('fetch_metadata.py', ['--no-color-log'], { job: 'metadata', startedBy: 'user', tag: jobTag('metadata-global') })
     .finally(() => { globalRefresh.running = false; });
 
   return NextResponse.json({ success: true, message: 'Global metadata refresh started for all artists.' });

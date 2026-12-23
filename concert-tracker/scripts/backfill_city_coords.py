@@ -45,6 +45,7 @@ from database.normalizers.city import CityNormalizer
 from services.provider_guard import ProviderGuard
 from utils import get_logger, setup_logging
 from utils.job_lock import release_lock, take_lock
+from utils.job_result import describe, job_result, run_job
 
 logger = get_logger(__name__)
 load_dotenv()
@@ -111,6 +112,7 @@ def main(argv=None) -> int:
     lock_fd = take_lock(LOCK_PATH)
     if lock_fd is None:
         logger.info("Another coordinate backfill is already running — exiting.")
+        job_result(error='not done: another run was at work')
         return EXIT_BUSY
 
     session = None
@@ -136,6 +138,7 @@ def main(argv=None) -> int:
 
         if not pending:
             logger.info("No city mappings need coordinates — nothing to backfill.")
+            job_result('every city had been looked up')
             return 0
 
         logger.info(f"Backfilling coordinates for up to {len(pending)} city mapping(s)...")
@@ -197,10 +200,13 @@ def main(argv=None) -> int:
         # A failed write or lookup (or a skipped one) is never "more remain": the
         # caller must not hot-loop against a database or a provider that is failing.
         guard.log_summary()
+        did = f"{filled} of {len(pending)} cities got coordinates"
         if failed_writes:
             logger.error(f"{failed_writes} answer(s) could not be saved")
+            job_result(did, '. '.join(filter(None, [f"{failed_writes} answer(s) could not be saved", guard.problem()])))
             return EXIT_FAILED
         if guard.had_problems:
+            job_result(did, guard.problem())
             return EXIT_PARTIAL
         # Best-effort "fill ALL": if we stopped only because we hit --limit and rows
         # still need coordinates, signal the caller to run another pass so the
@@ -209,10 +215,13 @@ def main(argv=None) -> int:
             remaining = session.query(CityMapping).filter(pending_coords_filter(now)).count()
             if remaining > 0:
                 logger.info(f"{remaining} city mapping(s) still need coordinates — requesting another pass.")
+                job_result(f"{did}; {remaining} more are next")
                 return EXIT_MORE_REMAIN
+        job_result(did)
         return 0
     except Exception as e:
         logger.error(f"Coordinate backfill failed: {e}", exc_info=True)
+        job_result(error=describe(e))
         return EXIT_FAILED
     finally:
         if session is not None:
@@ -224,4 +233,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(run_job(main))

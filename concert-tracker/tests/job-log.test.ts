@@ -1,6 +1,7 @@
 /**
  * Forwarding a Python job's output to the server log (lib/jobLog.ts), and what the ingest
- * worker does after each way a pass can end. No database, no Python.
+ * worker does after each way a pass can end. No database, no Python: how a run's row is written
+ * is in job-runs.test.ts.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -82,6 +83,10 @@ async function passes() {
   for (const name of ['fetch_metadata.py', 'backfill_city_coords.py']) writeFileSync(join(dir, name), script);
   process.env.PYTHON_BIN = '/bin/sh'; // both are read when lib/runScript.ts is imported
   process.env.SCRIPTS_DIR = dir;
+  // lib/prisma.ts takes the one that is there
+  Object.assign(globalThis, { prisma: { jobRun: {
+    create: async () => ({ id: 1 }), updateMany: async () => ({ count: 1 }), findFirst: async () => null, deleteMany: async () => ({ count: 0 }),
+  } } });
   const { spawnMetadataRefresh, spawnCoordBackfill } = await import('../app/api/ingest/worker');
 
   const real = { setTimeout: globalThis.setTimeout, log: console.log, warn: console.warn, error: console.error };

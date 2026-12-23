@@ -86,8 +86,8 @@ fleet repo:
   **Release when no crawl is running, nor a job after it** (artists' images,
   coordinates, the data report, which comes 15 minutes after the crawl's last
   batch). A migration changes tables, and a table can't be changed while a
-  transaction that has read it is open. Each of these jobs logs its end in the
-  web pod: `job=metadata`, `job=coord-backfill`, `job=data-sanity`.
+  transaction that has read it is open. The Deliveries page says which of these
+  jobs is running and how each last ended ("Background jobs").
 
 ### When a table is in use during a migration
 
@@ -177,7 +177,7 @@ that drives a real Chromium window against a persistent profile, which keeps the
 clearance cookie between runs, so a challenge is solved once rather than every
 crawl. It reads listings out of the rendered DOM as microdata and pushes them to
 `POST /api/ingest` over bearer-authenticated HTTPS; the admin's Deliveries page
-shows what arrived. `agent/README.md` documents the two ways to break it, both of
+shows what arrived, and how the jobs that run after a crawl ended. `agent/README.md` documents the two ways to break it, both of
 which throw the profile away.
 
 ## Status

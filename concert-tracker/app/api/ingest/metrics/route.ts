@@ -1,13 +1,24 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { metricsBearerOk } from '../auth';
-import { renderIngestMetrics } from '@/lib/metricsText';
+import { jobHealth } from '@/lib/jobHealth';
+import { renderIngestMetrics, renderJobMetrics } from '@/lib/metricsText';
 import pkg from '../../../../package.json';
 
 export const dynamic = 'force-dynamic';
 
+/** Their own part: without it the ones about the queue, and with them the alert that the app is down, still work. */
+async function jobMetrics(now: number): Promise<string> {
+  try {
+    return renderJobMetrics(await jobHealth(now), now);
+  } catch (e) {
+    console.error('[ingest] job metrics query failed:', e);
+    return '';
+  }
+}
+
 /**
- * GET /api/ingest/metrics — Prometheus text metrics for the ingest queue.
+ * GET /api/ingest/metrics — Prometheus text metrics for the ingest queue and the background jobs.
  * Own read-only bearer (METRICS_TOKEN): unset → 503, wrong → 401. Counts and
  * timestamps only; no batch ids, URLs or error text.
  */
@@ -20,6 +31,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  const now = Math.floor(Date.now() / 1000);
   try {
     const [grouped, pending, processing, done, failed] = await Promise.all([
       prisma.ingestBatch.groupBy({ by: ['status'], _count: { _all: true } }),
@@ -37,10 +49,10 @@ export async function GET(request: Request) {
       oldestProcessingStartedAt: processing._min.startedAt,
       lastDoneAt: done._max.finishedAt,
       lastFailureAt: failed._max.finishedAt,
-      now: Math.floor(Date.now() / 1000),
+      now,
       version: pkg.version,
     });
-    return new NextResponse(body, {
+    return new NextResponse(body + await jobMetrics(now), {
       status: 200,
       headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store' },
     });

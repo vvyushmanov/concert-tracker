@@ -67,13 +67,16 @@ async function store(account: SpotifyAccount, { plays, full }: RecentPlays, now:
   }));
 }
 
-/** Ask for one user's plays, if it is time. */
-export async function collectPlays(userId: number, now: number = nowSec()): Promise<void> {
+/** What came of asking for one user: new plays, or why there was no answer. */
+export type Collected = { stored: number } | { trouble: string };
+
+/** Ask for one user's plays, if it is time. Null: it isn't, or there is nobody to ask for. */
+export async function collectPlays(userId: number, now: number = nowSec()): Promise<Collected | null> {
   const [app, account] = await Promise.all([spotifyApp(), prisma.spotifyAccount.findUnique({ where: { userId } })]);
-  if (!app || !account || !account.collectPlays || account.state === 'ended' || account.nextAt > now) return;
+  if (!app || !account || !account.collectPlays || account.state === 'ended' || account.nextAt > now) return null;
   // Mine, unless another process took it at this moment (two pods during a rollout).
   const { count } = await prisma.spotifyAccount.updateMany({ where: unchanged(account), data: { nextAt: now + EVERY } });
-  if (count === 0) return;
+  if (count === 0) return null;
   account.nextAt = now + EVERY;
 
   const who = `[job=spotify] user ${userId}`;
@@ -81,7 +84,7 @@ export async function collectPlays(userId: number, now: number = nowSec()): Prom
   if (answer.kind === 'ok') {
     const stored = await store(account, answer.value, now);
     if (stored) console.log(`${who}: ${stored} new play(s)`);
-    return;
+    return { stored: stored ?? 0 };
   }
   const { detail } = answer;
   // One timeout among the refusals doesn't make them new.
@@ -96,6 +99,7 @@ export async function collectPlays(userId: number, now: number = nowSec()): Prom
     : now - troubleSince >= SILENCE ? `Spotify hasn't answered for a day: ${detail}. The app goes on asking, but what you listen to meanwhile may not be counted.`
     : null;
   await change(account, { state, problem: detail.slice(0, 255), nextAt, troubleSince, ...(message && { told: state }) }, message, now);
+  return { trouble: detail };
 }
 
 /** Tell those whose connection is nearly over, once. */
