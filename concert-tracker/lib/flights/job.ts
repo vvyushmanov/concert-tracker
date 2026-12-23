@@ -20,6 +20,7 @@ import { getRelevantConcerts } from '@/lib/concerts';
 import { distanceKm, NO_FLIGHT_KM } from '@/lib/distance';
 import { recordRun, type RunResult } from '@/lib/jobRuns';
 import { isSaved } from '@/lib/concertStatus';
+import { retryWrite } from '@/lib/retryWrite';
 import { airport, arrivalAirports, type NearAirport } from './airports';
 import { countPaidRequest, endPause, Guard, PAID_PER_DAY, PAID_PER_MONTH, paidRequests } from './limits';
 import { bestOffer, bestPerDays, OTHER_DAYS_EURO, type Offer } from './offers';
@@ -84,19 +85,19 @@ async function rowsOf(trips: Trip[], kind: Kind) {
 }
 const isDue = (t: Trip, row: { nextAt: number; tripKey: string } | undefined) => !row || row.nextAt <= now() || row.tripKey !== t.key;
 
-/** Take this search: false when another process has. A moved concert's old offer goes at once. */
+/** Take this search: false when another process has. One that wants it at the same moment is a conflict for the database (#185). A moved concert's old offer goes at once. */
 async function claim(t: Trip, kind: Kind, known: boolean): Promise<boolean> {
   const { concertId, origin } = t;
   const next = { tripKey: t.key, nextAt: now() + RETRY[kind] };
-  if (!known) return (await prisma.flightOffer.createMany({ data: [{ concertId, origin, kind, ...next }], skipDuplicates: true })).count === 1;
-  const moved = await prisma.flightOffer.updateMany({ where: { concertId, origin, kind, tripKey: { not: t.key } }, data: { ...next, checkedAt: null, price: null } });
-  if (moved.count === 1) return true;
-  return (await prisma.flightOffer.updateMany({ where: { concertId, origin, kind, nextAt: { lte: now() } }, data: next })).count === 1;
+  const one = (write: () => Promise<{ count: number }>) => retryWrite(write).then(({ count }) => count === 1);
+  if (!known) return one(() => prisma.flightOffer.createMany({ data: [{ concertId, origin, kind, ...next }], skipDuplicates: true }));
+  return await one(() => prisma.flightOffer.updateMany({ where: { concertId, origin, kind, tripKey: { not: t.key } }, data: { ...next, checkedAt: null, price: null } }))
+    || one(() => prisma.flightOffer.updateMany({ where: { concertId, origin, kind, nextAt: { lte: now() } }, data: next }));
 }
 
 async function store(t: Trip, kind: Kind, offer: Offer | null, nextIn: number, searched: Searched = new Map()): Promise<void> {
   const at = now();
-  await prisma.flightOffer.updateMany({
+  await retryWrite(() => prisma.flightOffer.updateMany({
     where: { concertId: t.concertId, origin: t.origin, kind, tripKey: t.key },
     data: {
       checkedAt: at,
@@ -114,7 +115,7 @@ async function store(t: Trip, kind: Kind, offer: Offer | null, nextIn: number, s
       pricedAt: offer ? (offer.pricedAt ?? at) : null,
       searched: writeSearched(searched),
     },
-  });
+  }));
 }
 
 /** Run `work` on every item, a few at a time. */
