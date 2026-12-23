@@ -46,7 +46,7 @@ check(skew.includes('concert_ingest_oldest_pending_age_seconds 0\n'), 'clock ske
   const none: JobStatus = { job: 'flights', limited: false, last: null, lastGood: null, running: null, waiting: null };
   const text = renderJobMetrics([
     { ...none, job: 'metadata', last: run({ startedAt: 500, finishedAt: 700, outcome: 'PARTIAL' }), lastGood: run({}), waiting: 7 },
-    { ...none, job: 'metadata', limited: true, last: run({ outcome: 'FAILED' }), running: run({ startedAt: 970, finishedAt: null, outcome: 'RUNNING' }) },
+    { ...none, job: 'metadata', limited: true, last: run({ outcome: 'FAILED' }), running: { ...run({ startedAt: 970, finishedAt: null, outcome: 'RUNNING' }), here: true, progress: null } },
     { ...none, job: 'coords', last: run({ outcome: 'INTERRUPTED', finishedAt: 900 }), waiting: 0 },
     none,
   ], 1000);

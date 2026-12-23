@@ -4,11 +4,18 @@
  */
 import type { JobRun, Prisma } from '@prisma/client';
 import { EXIT_BUSY } from '@/lib/jobLog';
-import { JOBS, lastGoodRun, type Job } from '@/lib/jobRuns';
+import type { JobProgress } from '@/lib/jobProgress';
+import { JOBS, lastGoodRun, runsHere, type Job } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 
 /** An artist or a city its source doesn't know is asked about again after this: MBID_RECHECK_SECONDS and COORDS_RECHECK_SECONDS of the scripts. */
 const RECHECK_S = 30 * 24 * 3600;
+
+export interface Running extends JobRun {
+  /** This process runs it. Else a restart has ended it, or is about to, and sweep() says so in a few minutes. */
+  here: boolean;
+  progress: JobProgress | null;
+}
 
 export interface JobStatus {
   job: Job;
@@ -18,8 +25,8 @@ export interface JobStatus {
   last: JobRun | null;
   /** The newest that did its work; not told of limited ones, each of them is about something else. */
   lastGood: JobRun | null;
-  /** The oldest one at work now. */
-  running: JobRun | null;
+  /** The oldest one at work here. Without any: one that a restart has left behind. */
+  running: Running | null;
   /** What is due and not looked up yet. null: this job has no such count. */
   waiting: number | null;
 }
@@ -45,7 +52,11 @@ async function waitingFor(job: Job, now: number): Promise<number | null> {
 }
 
 export async function jobHealth(now = Math.floor(Date.now() / 1000)): Promise<JobStatus[]> {
-  const running = await prisma.jobRun.findMany({ where: { outcome: 'RUNNING' }, orderBy: [{ startedAt: 'asc' }, { id: 'asc' }] });
+  const rows = await prisma.jobRun.findMany({ where: { outcome: 'RUNNING' }, orderBy: [{ startedAt: 'asc' }, { id: 'asc' }] });
+  const running = rows.map((row): Running => {
+    const own = runsHere(row.job as Job).find((run) => run.id === row.id);
+    return { ...row, here: own !== undefined, progress: own?.progress ?? null };
+  }).sort((a, b) => Number(b.here) - Number(a.here));
   const [jobs, lastLimited] = await Promise.all([
     Promise.all(JOBS.map(async (job): Promise<JobStatus> => {
       const [last, lastGood, waiting] = await Promise.all([lastRun({ job, scope: null, ...notBusy }), lastGoodRun(job), waitingFor(job, now)]);
