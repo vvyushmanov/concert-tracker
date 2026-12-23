@@ -13,6 +13,8 @@ export interface Run extends Asker {
   artists: Prisma.ArtistWhereInput;
   /** One for all steps: covers count against the same limit and pause as the MBIDs. */
   musicbrainz: ProviderGuard;
+  /** Of every provider the run has asked, or was going to: what went wrong with them is in its result. */
+  guards: Set<ProviderGuard>;
   /** How far a step is. */
   progress(step: (typeof STEPS)[number], done: number, of: number, found: number): void;
   /** Answers the database didn't take. */

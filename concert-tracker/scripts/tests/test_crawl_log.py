@@ -16,7 +16,6 @@ import testenv
 
 from database.models import Concert
 from database.writer import ConcertDatabaseWriter, describe_change
-from services.musicbrainz_service import pick_match
 
 P = '__test_log_'
 HOST = 'https://en.concerts-metal.com'
@@ -63,11 +62,6 @@ def main():
     check(describe_change('performers', 'broken', '["A"]') == 'performers changed', 'a stored value that is not JSON')
     check(describe_change('imageUrl', None, 'https://x/y.jpg') == 'imageUrl added', 'no long URLs')
     check(describe_change('ticketLinks', '["a"]', '[]') == 'ticketLinks removed', 'an empty list is none')
-
-    print("MusicBrainz: why there was no match")
-    _, why = pick_match('Melinoe Band', [{'id': 'x', 'name': 'Melinoe', 'score': 97}], 90)
-    check("closest: 'Melinoe' (score 97)" in why, f'names the near miss ({why})')
-    check('closest' not in pick_match('Melinoe', [], 90)[1], 'nothing found, nothing named')
 
     log = logging.getLogger()
     handler = Lines()

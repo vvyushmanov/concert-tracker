@@ -1,36 +1,30 @@
 #!/usr/bin/env python3
 """
-Another job changes a row while a provider is being asked about it (#90). No network.
+Another job changes a row while Last.fm is being asked (#90). No network.
 
 MariaDB refuses to update a row that changed after the transaction's first read (error
-1020), and a provider may take seconds to answer. So the jobs end their transaction before
-they ask. The canned replies (tests/fake_http.py) make the change here, in a session of
-their own, and the test checks what fetch_metadata.py stored:
-
-  - the changed artist gets what was found, and the ones after it too;
-  - what the other job wrote stays;
-  - a change in the instant between the last read and the write costs that artist only.
+1020), and a provider may take seconds to answer. So a job ends its transaction before
+it asks. The canned replies (tests/fake_http.py) make the change here, in a session of
+their own, and the test checks what refresh_playcounts.py stored.
 
 Needs a test database (tools/test-db.sh).
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_concurrent_changes.py
 """
-import re
 import sys
 from unittest import mock
 
 import testenv
 
-from fake_http import FakeHTTP, lastfm_library, reply  # noqa: E402
+from fake_http import FakeHTTP, lastfm_library  # noqa: E402
 from utils import setup_logging  # noqa: E402
 
 setup_logging(verbose=False)
 
 from sqlalchemy import text  # noqa: E402
 
-import fetch_metadata  # noqa: E402
+import refresh_playcounts  # noqa: E402
 from database.models import Artist, UserArtist  # noqa: E402
-from services import metadata_service  # noqa: E402
 from utils.credentials import UserCredentials  # noqa: E402
 from utils.validation import ValidationResult, ValidationStatus  # noqa: E402
 
@@ -55,8 +49,6 @@ def other_job(sql, **params):
         db.execute(text(sql), params)
 
 
-# -- fetch_metadata.py ---------------------------------------------------------------
-
 def followed(label, names, **fields):
     """A user of this case's own, following a new artist per name."""
     user = fx.user(label)
@@ -66,73 +58,17 @@ def followed(label, names, **fields):
     return user.id, {n: a.id for n, a in artists.items()}
 
 
-def musicbrainz(label, known, meanwhile):
-    """MusicBrainz knows the artists in ``known``. Before it answers about one in
-    ``meanwhile``, that one's change is made."""
-    def answer(params):
-        name = re.match(r'artist:"(.*)"', params['query']).group(1).removeprefix(f'{P}{label}_')
-        if name in meanwhile:
-            meanwhile[name]()
-        hits = [{'id': known[name], 'name': f'{P}{label}_{name}', 'score': 100}] if name in known else []
-        return reply(200, {'artists': hits})
-    return answer
-
-
-def musicbrainz_replies(http, search):
-    http.on('musicbrainz.org', search)
-    http.on('musicbrainz.org/ws/2/release', reply(200, {'releases': [], 'release-count': 0}))
-
-
-def run_metadata(user_id, search, lastfm=None, *args):
-    creds = UserCredentials(user_id=user_id, username='x', lastfm_api_key='k' if lastfm else None,
-                            lastfm_user='someone' if lastfm else None, fanart_api_key=None, min_playcount=40,
-                            settings={})
-    with FakeHTTP() as http, mock.patch.object(fetch_metadata, 'load_credentials', return_value=(
+def refresh(user_id, lastfm):
+    creds = UserCredentials(user_id=user_id, username='x', lastfm_api_key='k', lastfm_user='someone', min_playcount=40, settings={})
+    with FakeHTTP() as http, mock.patch.object(refresh_playcounts, 'load_credentials', return_value=(
             creds, ValidationResult(ValidationStatus.VALID, 'test credentials'))):
-        musicbrainz_replies(http, search)
-        if lastfm:
-            http.on('audioscrobbler.com', lastfm)
-        return fetch_metadata.main(['--user-id', str(user_id), '--no-color-log', *args])
+        http.on('audioscrobbler.com', lastfm)
+        return refresh_playcounts.main(['--user-id', str(user_id), '--no-color-log'])
 
 
 def artist(artist_id):
     return fx.fresh().get(Artist, artist_id)
 
-
-def touch(artist_id):
-    return lambda: other_job('UPDATE Artist SET updatedAt = updatedAt + 1 WHERE id = :i', i=artist_id)
-
-
-print('MusicBrainz: artists change while it is asked')
-uid, ids = followed('mb', ('Changed', 'Next', 'Filled', 'Unknown', 'Last'))
-code = run_metadata(uid, musicbrainz('mb', {'Changed': uuid(1), 'Next': uuid(2), 'Filled': uuid(3), 'Last': uuid(5)}, {
-    'Changed': touch(ids['Changed']),
-    'Filled': lambda: other_job("UPDATE Artist SET mbid = :m, mbidSource = 'lastfm' WHERE id = :i", m=uuid(33), i=ids['Filled']),
-    'Unknown': touch(ids['Unknown']),
-}))
-check(artist(ids['Changed']).mbid == uuid(1), 'the changed artist gets its MBID')
-check(artist(ids['Next']).mbid == uuid(2) and artist(ids['Last']).mbid == uuid(5), 'so do the artists after it')
-check(artist(ids['Filled']).mbid == uuid(33), 'an MBID another job stored meanwhile stays')
-check(artist(ids['Unknown']).mbidCheckedAt is not None, 'an artist MusicBrainz does not have is stamped, changed or not')
-check(code == 0, f'exit 0 (got {code})')
-
-real = metadata_service.set_artist_mbid
-
-
-def changed_after_the_read(session, a, *args):
-    if a.mbid is None and a.name.endswith('_Changed'):  # this read begins the transaction
-        touch(a.id)()
-    return real(session, a, *args)
-
-
-print('MusicBrainz: an artist changes in the instant before the write')
-uid, ids = followed('job', ('Changed', 'Next'))
-with mock.patch.object(metadata_service, 'set_artist_mbid', changed_after_the_read):
-    code = run_metadata(uid, musicbrainz('job', {'Changed': uuid(11), 'Next': uuid(12)}, {}))
-check(artist(ids['Next']).mbid == uuid(12), 'the next artist gets its MBID')
-check(artist(ids['Changed']).mbid is None and artist(ids['Changed']).mbidCheckedAt is None,
-      'this one is left as it was, to be asked about again')
-check(code == fetch_metadata.EXIT_FAILED, f'and it says so: exit 1 (got {code})')
 
 print('Last.fm: artists and follows change while the library is fetched')
 uid, ids = followed('lf', ('One', 'Two'))
@@ -146,17 +82,41 @@ def lastfm_meanwhile(sql, **values):
     return answer
 
 
-code = run_metadata(uid, musicbrainz('lf', {}, {}),
-                    lastfm_meanwhile('UPDATE Artist SET updatedAt = updatedAt + 1 WHERE id IN (:a, :b)', a=ids['One'], b=ids['Two']))
-check((artist(ids['One']).mbid, artist(ids['Two']).mbid) == (uuid(21), uuid(22)), 'their MBIDs are stored')
+code = refresh(uid, lastfm_meanwhile('UPDATE Artist SET updatedAt = updatedAt + 1 WHERE id IN (:a, :b)', a=ids['One'], b=ids['Two']))
+check((artist(ids['One']).mbid, artist(ids['Two']).mbid) == (uuid(21), uuid(22)), 'the artists: their MBIDs are stored')
 check(code == 0, f'exit 0 (got {code})')
 
-uid, ids = followed('plays', ('One',), mbid=uuid(31), imageUrl='https://img/x.jpg', imageSource='fanart')
-library = lastfm_library([{'name': f'{P}plays_One', 'playcount': '70', 'mbid': ''}], [])
-code = run_metadata(uid, musicbrainz('plays', {}, {}),
-                    lastfm_meanwhile('UPDATE UserArtist SET updatedAt = updatedAt + 1 WHERE userId = :u', u=uid), '--refresh-playcounts')
-plays = fx.fresh().query(UserArtist).filter_by(userId=uid).one().playcount
-check(plays == 70 and code == 0, f'the playcounts are refreshed, exit 0 (got {plays}, {code})')
+
+def plays(user_id):
+    return [n for (n,) in fx.fresh().query(UserArtist.playcount).filter_by(userId=user_id).order_by(UserArtist.artistId)]
+
+
+uid, ids = followed('plays', ('One', 'Two'), mbid=None)
+library = lastfm_library([{'name': f'{P}plays_{n}', 'playcount': '70', 'mbid': ''} for n in ids], [])
+code = refresh(uid, lastfm_meanwhile('UPDATE UserArtist SET updatedAt = updatedAt + 1 WHERE userId = :u', u=uid))
+check(plays(uid) == [70, 70] and code == 0, f'the follows: the playcounts are refreshed, exit 0 (got {plays(uid)}, {code})')
+
+print('A follow changes, or goes, in the instant before the write')
+real = refresh_playcounts.LastFMService.lookup_artist_playcounts
+
+
+def meanwhile(sql, **values):
+    """Once: after the transaction has read, before it writes."""
+    todo = [lambda: other_job(sql, **values)]
+
+    def lookup(*args):
+        while todo:
+            todo.pop()()
+        return real(*args)
+    return mock.patch.object(refresh_playcounts.LastFMService, 'lookup_artist_playcounts', lookup)
+
+
+for what, sql, want in (('changed', 'UPDATE UserArtist SET updatedAt = updatedAt + 1, playcount = 5 WHERE userId = :u AND artistId = :a', [70, 70]),
+                        ('gone', 'DELETE FROM UserArtist WHERE userId = :u AND artistId = :a', [70])):
+    other_job('UPDATE UserArtist SET playcount = 1 WHERE userId = :u', u=uid)
+    with meanwhile(sql, u=uid, a=ids['One']):
+        code = refresh(uid, library)
+    check(plays(uid) == want and code == 0, f'{what}: the whole of it again, exit 0 (got {plays(uid)}, {code})')
 
 print()
 if failures:

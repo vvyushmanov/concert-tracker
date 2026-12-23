@@ -5,7 +5,7 @@
  * Only `not_found` may be stored as "looked up, there is none"; a failure leaves what is stored
  * as it was, and the job says that it isn't done.
  *
- * scripts/services/provider_result.py is the same for the jobs that are still in Python.
+ * scripts/services/provider_result.py is the same for Last.fm, whose jobs are still in Python.
  */
 import { clock } from './clock';
 
@@ -21,7 +21,9 @@ export type Lookup<T> = { kind: 'found'; value: T } | { kind: 'not_found'; detai
 
 export const found = <T>(value: T): Lookup<T> => ({ kind: 'found', value });
 export const notFound = (detail: string): Lookup<never> => ({ kind: 'not_found', detail });
-export const retryable = (detail: string, more: Pick<Failure, 'status' | 'retryAfter'> = {}): Failure => ({ kind: 'retryable', detail, ...more });
+// Only these two of `why`: it may be another Failure, with a kind and a detail of its own
+export const retryable = (detail: string, why: Pick<Failure, 'status' | 'retryAfter'> = {}): Failure =>
+  ({ kind: 'retryable', detail, status: why.status, retryAfter: why.retryAfter });
 export const failed = <T>(r: Lookup<T>): r is Failure => r.kind === 'retryable' || r.kind === 'config_error';
 
 /** A Retry-After longer than this is not waited out: the provider is paused, and a later run goes on. */

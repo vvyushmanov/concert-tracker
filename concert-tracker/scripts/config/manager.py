@@ -44,7 +44,6 @@ class ConfigManager:
     # should ONLY exist in UserSetting table, never in global Setting table.
     DEFAULTS = {
         'LASTFM_API_KEY': ('', 'string', 'Last.fm API key for fetching artist data'),
-        'FANART_API_KEY': ('', 'string', 'Fanart.tv API key for fetching artist images'),
     }
     
     def __new__(cls) -> 'ConfigManager':

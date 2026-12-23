@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """
-Provider outages against a database (#63, #64). No network.
+Last.fm fails, or answers, against a database (#63, #64). No network. The other providers:
+tests/metadata-*.test.ts.
 
-The jobs run end to end (fetch_metadata.py, sync_user_artists.py) with canned
+The jobs run end to end (refresh_playcounts.py, sync_user_artists.py) with canned
 HTTP (tests/fake_http.py), and the test checks what landed in the database:
 
   - a Last.fm failure (500, timeout, 429, error envelope on 200, a failed page)
     leaves every stored playcount as it was, and the job exits 2;
-  - a MusicBrainz / fanart.tv failure stamps nothing "not found";
-    three in a row store a cooldown that the next run honours;
-  - only a genuine "not found" is stamped;
-  - MBIDs are fill-only: a Last.fm MBID never replaces one already stored;
+  - MBIDs are fill-only: a Last.fm MBID never replaces one already stored, nor fills
+    one that was rejected or an artist somebody took from Spotify;
   - a playcount refresh never creates a follow.
 
 Needs a test database (tools/test-db.sh).
@@ -19,7 +18,6 @@ Needs a test database (tools/test-db.sh).
 """
 import contextlib
 import io
-import re
 import sys
 import time
 from unittest import mock
@@ -31,18 +29,14 @@ from utils import setup_logging  # noqa: E402
 
 setup_logging(verbose=False)
 
-from sqlalchemy import text  # noqa: E402
-
-import fetch_metadata  # noqa: E402
+import refresh_playcounts  # noqa: E402
 import sync_user_artists  # noqa: E402
-from database.models import (  # noqa: E402
-    Artist, CityMapping, CityNormalized, User, UserArtist)
+from database.models import Artist, User, UserArtist  # noqa: E402
 from services.lastfm_service import LastFMService  # noqa: E402
 from utils.credentials import UserCredentials  # noqa: E402
 from utils.validation import ValidationResult, ValidationStatus  # noqa: E402
 
 PREFIX = '__test_outage_'
-PROVIDERS = ('musicbrainz', 'fanart', 'coverartarchive', 'nominatim', 'lastfm')
 MBID_A = 'aaaaaaaa-0000-4000-8000-000000000001'
 MBID_B = 'bbbbbbbb-0000-4000-8000-000000000002'
 MBID_B_LASTFM = 'bbbbbbbb-0000-4000-8000-00000000ffff'
@@ -51,7 +45,6 @@ MBID_G = 'cccccccc-0000-4000-8000-000000000003'
 NAMES = {k: PREFIX + k for k in ('Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta')}
 FOLLOWED = ('Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon')  # Zeta exists, not followed
 START_PLAYS = {'Alpha': (500, 50), 'Beta': (400, 40), 'Gamma': (300, 30), 'Delta': (200, 20), 'Epsilon': (100, 10)}
-CITIES = ('outagecity one', 'outagecity two', 'outagecity three', 'outagecity four')
 
 failures = []
 fx = testenv.Fixtures('outage')
@@ -73,21 +66,11 @@ def cleanup():
         session.query(UserArtist).filter_by(userId=user.id).delete()
         session.delete(user)
     session.query(Artist).filter(Artist.name.in_(list(NAMES.values()))).delete(synchronize_session=False)
-    for cn in session.query(CityNormalized).filter(CityNormalized.normalizedCity.in_(CITIES)).all():
-        session.query(CityMapping).filter_by(cityNormalizedId=cn.id).delete()
-        session.delete(cn)
-    clear_cooldowns()
-    session.commit()
-
-
-def clear_cooldowns():
-    session.execute(text('DELETE FROM ProviderCooldown WHERE provider IN ({})'.format(
-        ', '.join(f"'{p}'" for p in PROVIDERS))))
     session.commit()
 
 
 def seed():
-    """Fresh user, artists and follows; no cooldowns."""
+    """Fresh user, artists and follows."""
     cleanup()
     now = int(time.time())
     user = User(username=PREFIX + 'user', hashedPassword='x', createdAt=now, updatedAt=now)
@@ -137,29 +120,7 @@ def start_plays():
     return {k: (pc, pc12, True) for k, (pc, pc12) in START_PLAYS.items()}
 
 
-def cooldown(provider):
-    fresh()
-    row = session.execute(text('SELECT nextAttemptAt FROM ProviderCooldown WHERE provider = :p'),
-                          {'p': provider}).first()
-    session.commit()
-    return row[0] if row else None
-
-
 # -- canned providers ------------------------------------------------------------
-
-def mb_by_name(found):
-    """MusicBrainz search: an exact match for the names in ``found``, else no result."""
-    def answer(params):
-        name = re.match(r'artist:"(.*)"', params['query']).group(1)
-        if name in found:
-            return reply(200, {'artists': [{'id': found[name], 'name': name, 'score': 100}]})
-        return reply(200, {'artists': []})
-    return answer
-
-
-# MusicBrainz's reply for an artist with no release: no Cover Art Archive image.
-NO_RELEASES = reply(200, {'releases': [], 'release-count': 0})
-
 
 def lf_artist(key, playcount, mbid=''):
     return {'name': NAMES[key], 'playcount': str(playcount), 'mbid': mbid}
@@ -173,44 +134,19 @@ GOOD_LIBRARY = lastfm_library(GOOD_OVERALL, GOOD_12M)
 
 def credentials(user_id, lastfm_user='someone'):
     creds = UserCredentials(user_id=user_id, username=PREFIX + 'user', lastfm_api_key='lf-key',
-                            lastfm_user=lastfm_user, fanart_api_key='fa-key', min_playcount=40,
+                            lastfm_user=lastfm_user, min_playcount=40,
                             settings={})
     return creds, ValidationResult(ValidationStatus.VALID, 'test credentials')
 
 
-def run_metadata(user_id, mb, fanart, lastfm, refresh=True, releases=None):
-    with FakeHTTP() as http, mock.patch.object(fetch_metadata, 'load_credentials',
-                                               return_value=credentials(user_id)):
-        http.on('musicbrainz.org', *mb)
-        if releases:
-            http.on('musicbrainz.org/ws/2/release', releases)
-        http.on('fanart.tv', *fanart)
+# -- refresh_playcounts -----------------------------------------------------------
+
+def refresh(user_id, lastfm, lastfm_user='someone'):
+    with FakeHTTP() as http, mock.patch.object(refresh_playcounts, 'load_credentials',
+                                               return_value=credentials(user_id, lastfm_user)):
         http.on('audioscrobbler.com', *lastfm)
-        argv = ['--user-id', str(user_id), '--no-color-log'] + (['--refresh-playcounts'] if refresh else [])
-        code = fetch_metadata.main(argv)
-    return code, http
+        return refresh_playcounts.main(['--user-id', str(user_id), '--no-color-log'])
 
-
-# -- fetch_metadata ----------------------------------------------------------------
-
-print('fetch_metadata: every provider down')
-uid = seed()
-code, http = run_metadata(uid, [reply(503)], [reply(429)], [reply(500)])
-check(code == 2, f'exit 2 (got {code})')
-check(plays(uid) == start_plays(), 'every playcount as it was')
-check(all(artist(k).mbid is None and artist(k).mbidCheckedAt is None for k in ('Alpha', 'Gamma', 'Delta', 'Epsilon')),
-      'no MBID and no "not found" stamp on a MusicBrainz 503')
-check(artist('Beta').imageUrl is None and artist('Beta').imageCheckedAt is None, 'no image stamp on a fanart.tv 429')
-check(http.count('musicbrainz.org') == 9, f'3 lookups x 3 attempts, then the breaker (got {http.count("musicbrainz.org")})')
-check((cooldown('musicbrainz') or 0) > time.time(), 'MusicBrainz cooldown stored')
-
-print('fetch_metadata: the next run honours the cooldown')
-code, http = run_metadata(uid, [mb_by_name({NAMES['Alpha']: MBID_A})], [reply(200, {})],
-                          [GOOD_LIBRARY], refresh=False)
-check(http.count('musicbrainz.org') == 0, 'no MusicBrainz call while in cooldown')
-check(code == 2, f'skipped lookups → exit 2 (got {code})')
-check(artist('Alpha').mbidCheckedAt is None, 'skipped artists are not stamped')
-clear_cooldowns()
 
 lastfm_failures = {
     'HTTP 500': [reply(500)],
@@ -221,47 +157,36 @@ lastfm_failures = {
     'empty page 2 of 3': [lambda p: lastfm_page(GOOD_OVERALL, 1, 3) if p['page'] == 1 else lastfm_page([], int(p['page']), 3)],
 }
 for label, lf in lastfm_failures.items():
-    print(f'fetch_metadata --refresh-playcounts, Last.fm: {label}')
+    print(f'refresh_playcounts: {label}')
     uid = seed()
-    code, _ = run_metadata(uid, [mb_by_name({})], [reply(200, {})], lf, releases=NO_RELEASES)
+    code = refresh(uid, lf)
     check(code == 2, f'exit 2 (got {code})')
     check(plays(uid) == start_plays() and not any(read_at(uid)), 'every playcount as it was, and not said to be new')
-    if label == 'HTTP 500':
-        check(all(artist(k).mbidCheckedAt for k in ('Alpha', 'Gamma', 'Delta', 'Epsilon')),
-              'MusicBrainz answered "no such artist": stamped')
-        check(artist('Beta').imageCheckedAt is not None and artist('Beta').imageUrl is None,
-              'fanart.tv answered "no images" (200 {}) and there is no cover: stamped')
 
-print('fetch_metadata: every provider answers')
-uid = seed()
+print('refresh_playcounts: Last.fm is not configured')
+code = refresh(uid, [], lastfm_user=None)
+check(code == 0 and plays(uid) == start_plays(), f'nobody is asked, nothing changes, exit 0 (got {code})')
+
+print('refresh_playcounts: Last.fm answers')
 fetch = LastFMService.fetch_all_user_artists
 
 
 def fetch_long_ago(self, *args, **kwargs):
-    """As when the images took their time between the fetch and the write."""
+    """As when it took its time."""
     library = fetch(self, *args, **kwargs)
     library.asked_at -= 600
     return library
 
 
-with FakeHTTP() as http, mock.patch.object(fetch_metadata, 'load_credentials', return_value=credentials(uid)), \
-        mock.patch.object(LastFMService, 'fetch_all_user_artists', fetch_long_ago):
-    http.on('musicbrainz.org', mb_by_name({NAMES['Alpha']: MBID_A}))
-    http.on('musicbrainz.org/ws/2/release', NO_RELEASES)
-    http.on('fanart.tv', reply(200, {}))  # Alpha's new MBID: no images
-    http.on(f'fanart.tv/v3/music/{MBID_B}', reply(200, {'artistthumb': [{'url': 'https://img/beta.jpg', 'likes': '3'}]}))
-    http.on('audioscrobbler.com', GOOD_LIBRARY)
-    code = fetch_metadata.main(['--user-id', str(uid), '--no-color-log', '--refresh-playcounts'])
+session.query(Artist).filter_by(name=NAMES['Gamma']).update({'mbidCheckedAt': 5})
+session.commit()
+with mock.patch.object(LastFMService, 'fetch_all_user_artists', fetch_long_ago):
+    code = refresh(uid, [GOOD_LIBRARY])
 check(code == 0, f'exit 0 (got {code})')
-a = artist('Alpha')
-check(a.mbid == MBID_A and a.mbidSource == 'musicbrainz', 'Alpha: MBID from MusicBrainz')
 g = artist('Gamma')
 check(g.mbid == MBID_G and g.mbidSource == 'lastfm' and g.mbidCheckedAt is None,
-      'Gamma: MusicBrainz has none, Last.fm fills it (and clears the stamp)')
-b = artist('Beta')
-check(b.mbid == MBID_B, "Beta: Last.fm's different MBID does not replace the stored one")
-check(b.imageUrl == 'https://img/beta.jpg', 'Beta: image stored')
-check(a.imageUrl is None and a.imageCheckedAt is not None, 'Alpha: no images for its new MBID, stamped')
+      'Gamma: Last.fm fills its MBID (and clears the stamp)')
+check(artist('Beta').mbid == MBID_B, "Beta: Last.fm's different MBID does not replace the stored one")
 p = plays(uid)
 check(p['Alpha'] == (900, 90, True), f"Alpha playcounts refreshed (got {p['Alpha']})")
 check(p['Beta'] == (800, 0, False), f"Beta: matched by name, no plays this year (got {p['Beta']})")
@@ -270,6 +195,17 @@ check(p['Epsilon'] == (50, 5, True), f"Epsilon (got {p['Epsilon']})")
 check(all(at and time.time() - 700 < at < time.time() - 500 for at in read_at(uid)),
       f'every number has the time Last.fm was asked, a 0 too (got {read_at(uid)})')
 check(set(p) == set(FOLLOWED), 'no follow created for Zeta (in the library, not followed)')
+
+for whose, fields in {
+    'an MBID that was a stranger\'s (#78)': {'mbidSource': 'rejected'},
+    'whom a user took from Spotify (#179)': {'spotifyId': '3o2dn2O0FCVsWDFSh8qxgG', 'spotifyIdSource': 'user'},
+}.items():
+    uid = seed()
+    session.query(Artist).filter_by(name=NAMES['Gamma']).update(fields)
+    session.commit()
+    code = refresh(uid, [GOOD_LIBRARY])
+    check(code == 0 and artist('Gamma').mbid is None and plays(uid)['Gamma'][0] == 700,
+          f"{whose}: Last.fm's MBID is refused, its playcount is not (exit {code}, {artist('Gamma').mbid}, {plays(uid)['Gamma']})")
 
 # -- sync_user_artists ------------------------------------------------------------
 

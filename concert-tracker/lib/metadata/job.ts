@@ -22,9 +22,9 @@ import { findSpotifyIds } from './spotifyIds';
 export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: string, signal?: AbortSignal, own?: Pick<OwnRun, 'progress'>): Promise<RunResult> {
   if ((await prisma.artist.count({ where: artists })) === 0) return { outcome: 'DONE', summary: 'no such artists' };
 
+  const musicbrainz = await ProviderGuard.load(MUSICBRAINZ, 'MusicBrainz', tag);
   const run: Run = {
-    artists, tag, signal, unsaved: 0,
-    musicbrainz: await ProviderGuard.load(MUSICBRAINZ, 'MusicBrainz', tag),
+    artists, tag, signal, musicbrainz, guards: new Set([musicbrainz]), unsaved: 0,
     progress(step, done, of, found) {
       if (!own) return;
       const before = own.progress;
@@ -33,7 +33,6 @@ export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: strin
     },
   };
   const did: string[] = [];
-  let guards = [run.musicbrainz];
   let stopped = false;
   try {
     const mbids = await findMbids(run);
@@ -42,7 +41,6 @@ export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: strin
     if (ids.found + ids.without > 0) did.push(`${ids.found} Spotify link(s) found, ${ids.without} artist(s) without one`);
     const images = await findImages(run);
     did.push(`${images.found} image(s) found, ${images.without} without one`);
-    guards = [...new Set([...guards, ...images.guards])];
   } catch (e) {
     if (!signal?.aborted) throw e;
     stopped = true;
@@ -50,7 +48,7 @@ export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: strin
 
   const problems = [
     run.unsaved > 0 && `${run.unsaved} answer(s) could not be saved`,
-    ...guards.map((guard) => guard.problem()),
+    ...[...run.guards].map((guard) => guard.problem()),
     stopped && `stopped at its deadline${own?.progress ? `, at ${positionOf(own.progress)}` : ''}`,
   ].filter(Boolean);
   return {

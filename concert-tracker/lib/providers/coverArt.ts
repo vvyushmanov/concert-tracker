@@ -46,9 +46,9 @@ async function whyRefused(item: string, status: number, who: Asker): Promise<Loo
     if (isObject(data) && (Object.keys(data).length === 0 || data.is_dark === true)) return notFound(`no item ${item}`);
     if (!Array.isArray(data?.files)) throw new Error("no 'files' list");
     if (!data.files.some((file: any) => file.name === 'index.json')) return notFound(`${item} has no index`);
-    return retryable(`HTTP ${status} for an item that exists`, { status });
+    return retryable('the item exists', { status });
   }, who);
-  return failed(why) && why.status !== status ? retryable(`HTTP ${status}, and its metadata: ${why.detail}`, why) : why;
+  return failed(why) ? retryable(`HTTP ${status}, and its metadata: ${why.detail}`, why) : why;
 }
 
 /** The front cover of a release, 500 px wide. */

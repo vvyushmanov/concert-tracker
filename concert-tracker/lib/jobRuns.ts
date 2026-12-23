@@ -9,7 +9,7 @@
  */
 import type { JobOutcome } from '@prisma/client';
 import { EXIT_PARTIAL, endedWell, logJobExit, redact, stripAnsi } from '@/lib/jobLog';
-import { positionOf, readProgress, type JobProgress } from '@/lib/jobProgress';
+import { positionOf, type JobProgress } from '@/lib/jobProgress';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { DEADLINE_S, runScript, span, type Script, type ScriptOptions, type ScriptRun } from '@/lib/runScript';
@@ -54,7 +54,7 @@ export interface OwnRun extends RunOf {
   startedAt: number;
   /** When it will be stopped. null: never. */
   stopsAt: number | null;
-  /** How far it is, if its script says so. Only here: a restart ends the run, and this with it. */
+  /** How far it is, if it says so. Only here: a restart ends the run, and this with it. */
   progress: JobProgress | null;
 }
 
@@ -231,8 +231,6 @@ export async function runTask(
 
 /** The line in which a script says what it did (scripts/utils/job_result.py). */
 const RESULT = 'JOB_RESULT ';
-/** And those in which it says how far it is. */
-const PROGRESS = 'JOB_PROGRESS ';
 
 /** What the row of a script's run says. */
 export function resultOf(run: ScriptRun): RunResult {
@@ -257,13 +255,12 @@ export function resultOf(run: ScriptRun): RunResult {
 export async function runJob(
   script: Script,
   args: string[],
-  { job, scope, startedBy, ...opts }: RunOf & Omit<ScriptOptions, 'answers' | 'hear'>,
+  { job, scope, startedBy, ...opts }: RunOf & Omit<ScriptOptions, 'answers'>,
 ): Promise<ScriptRun> {
   let run!: ScriptRun; // runScript() never rejects
   await recordRun({ job, scope, startedBy }, async (own) => {
     own.stopsAt = nowSec() + (opts.deadlineS ?? DEADLINE_S[script]);
-    const line = (said: string) => { own.progress = readProgress(said, own.progress, nowSec()) ?? own.progress; };
-    run = await runScript(script, args, { ...opts, answers: [RESULT], hear: { prefix: PROGRESS, line } });
+    run = await runScript(script, args, { ...opts, answers: [RESULT] });
     if (run.code === null) console.error(`${opts.tag} failed (${run.ended})`);
     else logJobExit(opts.tag, run.code);
     return resultOf(run);

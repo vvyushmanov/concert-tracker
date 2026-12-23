@@ -211,7 +211,7 @@ async function fanartKey(): Promise<string | null> {
   return (await prisma.setting.findUnique({ where: { key: 'FANART_API_KEY' } }))?.value.trim() || null;
 }
 
-export async function findImages(run: Run): Promise<{ found: number; without: number; guards: ProviderGuard[] }> {
+export async function findImages(run: Run): Promise<{ found: number; without: number }> {
   const did = { found: 0, without: 0 };
   const [key, app, artists] = await Promise.all([fanartKey(), spotifyApp(), prisma.artist.findMany({
     where: { AND: [run.artists, { OR: [{ mbid: { not: null } }, { spotifyId: { not: null } }] }] },
@@ -221,9 +221,10 @@ export async function findImages(run: Run): Promise<{ found: number; without: nu
   const configured = new Set(RANKING.filter((name) => name === 'coverart' || (name === 'fanart' ? key : app)));
   const start = nowSec();
   const todo = artists.filter((artist) => needsLookup(artist, configured, start));
-  if (todo.length === 0) return { ...did, guards: [] };
+  if (todo.length === 0) return did;
 
   const sources = await sourcesOf(run, key, app, todo.flatMap((artist) => idFor('spotify', artist) ?? []));
+  for (const { guards } of sources.values()) guards.forEach((guard) => run.guards.add(guard));
   for (const [n, artist] of todo.entries()) {
     run.progress('images', n, todo.length, did.found);
     const blocked = await Promise.all([...sources.values()].map((source) => blockedGuards(source, run.signal)));
@@ -245,5 +246,5 @@ export async function findImages(run: Run): Promise<{ found: number; without: nu
     did.found++;
     console.log(`${run.tag} Image of ${artist.name}: ${answer.image.url} (${answer.source}, ${answer.image.what})`);
   }
-  return { ...did, guards: [...new Set([...sources.values()].flatMap(({ guards }) => guards))] };
+  return did;
 }

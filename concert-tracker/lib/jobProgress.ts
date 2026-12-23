@@ -1,7 +1,10 @@
-/** How far a run of a background job is (#192), and how to say it. For the server and the pages. */
+/** How far a run of the metadata job is (#192), and how to say it. For the server and the pages. */
+import type { STEPS } from '@/lib/metadata/run';
+
+type Step = (typeof STEPS)[number];
+
 export interface JobProgress {
-  /** Its name in the job: STEP. */
-  step: string;
+  step: Step;
   /** This is step `n` of `steps`. One with nothing to do is left out. */
   n: number;
   steps: number;
@@ -13,30 +16,15 @@ export interface JobProgress {
   since: number;
 }
 
-const STEP: Record<string, string> = {
+const STEP: Record<Step, string> = {
   mbids: 'looking for artists on MusicBrainz',
   spotify: 'looking for them on Spotify',
   'spotify-alone': 'looking for the rest on Spotify, one by one',
   images: 'looking for images',
-  playcounts: 'reading play counts from Last.fm',
 };
 
-/** What a script said (JobProgress in scripts/utils/job_result.py), after `before`. Null: nothing one can use. */
-export function readProgress(said: string, before: JobProgress | null, now: number): JobProgress | null {
-  let p: Partial<Record<keyof JobProgress, unknown>> | null;
-  try {
-    p = JSON.parse(said);
-  } catch {
-    return null;
-  }
-  const count = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
-  if (typeof p?.step !== 'string' || !count(p.n) || !count(p.steps) || !count(p.done) || !count(p.of) || !count(p.found)) return null;
-  const { step, n, steps, done, of, found } = p as JobProgress;
-  return { step, n, steps, done, of, found, since: before?.step === step && before.of === of ? before.since : now };
-}
-
 /** "step 4 of 4, looking for images" */
-export const stepOf = (p: JobProgress) => `step ${p.n} of ${p.steps}, ${STEP[p.step] ?? p.step}`;
+export const stepOf = (p: JobProgress) => `step ${p.n} of ${p.steps}, ${STEP[p.step]}`;
 const number = (n: number) => n.toLocaleString('en-GB');
 /** "1,204 of 5,120 artists, 312 found". Null: not counted. */
 export const countOf = (p: JobProgress) => (p.of > 0 ? `${number(p.done)} of ${number(p.of)} artists, ${number(p.found)} found` : null);

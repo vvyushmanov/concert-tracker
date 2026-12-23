@@ -12,11 +12,11 @@ const TRIES = { attempts: 3, whenBusy: 8 };
 
 /** `read` gets the JSON object it answered with. */
 function get<T>(path: string, params: [string, string][], what: string, read: (body: any) => Lookup<T>, who: Asker): Promise<Lookup<T>> {
-  // MUSICBRAINZ_URL: the tests' own
-  const url = new URL(`/ws/2/${path}`, process.env.MUSICBRAINZ_URL || 'https://musicbrainz.org');
+  const own = process.env.MUSICBRAINZ_URL; // the tests': it needs no pauses
+  const url = new URL(`/ws/2/${path}`, own || 'https://musicbrainz.org');
   url.search = new URLSearchParams([...params, ['fmt', 'json']]).toString();
   return askAgain(async () => {
-    await takeTurn(MUSICBRAINZ, APART_MS, who.signal);
+    await takeTurn(MUSICBRAINZ, own ? 0 : APART_MS, who.signal);
     return ask(url, 10, (body) => {
       if (!isObject(body)) throw new Error('not a JSON object');
       return read(body);

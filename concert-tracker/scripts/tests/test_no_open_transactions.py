@@ -12,7 +12,6 @@ Needs a test database (tools/test-db.sh).
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_no_open_transactions.py
 """
 import sys
-import time
 from unittest import mock
 
 import testenv
@@ -25,12 +24,12 @@ setup_logging(verbose=False)
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-import fetch_metadata  # noqa: E402
+import refresh_playcounts  # noqa: E402
 import sync_user_artists  # noqa: E402
 from database.models import Artist, Concert, UserArtist, UserSetting  # noqa: E402
 
 TABLES = ('User', 'UserSetting', 'UserArtist', 'Artist', 'ArtistConcert', 'Concert', 'ConcertSource', 'CityMapping',
-          'CityNormalized', 'Country', 'Setting', 'ProviderCooldown')
+          'CityNormalized', 'Country', 'Setting')
 
 fx = testenv.Fixtures('open_tx')
 P = fx.prefix
@@ -106,42 +105,22 @@ check(blocked_tables() == ['Artist', 'Concert'], 'a migration of both waits')
 let_go()
 check(blocked_tables() == [], 'and not once it has ended')
 
-print('fetch_metadata.py: MBIDs, images and playcounts')
+print('refresh_playcounts.py')
 user = fx.user('metadata')
 for key, value in (('LASTFM_USER', 'someone'), ('LASTFM_API_KEY', 'k')):
     fx._add(UserSetting(userId=user.id, key=key, value=value, valueType='string'))
-names = {'Found': None, 'Unknown': None, 'Both': None, 'Pictured': uuid(13), 'Covered': uuid(14)}
-for name, mbid in names.items():
-    fx.follow(user, fx.artist(P + name, mbid=mbid, mbidSource='musicbrainz' if mbid else None))
-# fanart.tv is paused for a few more seconds when the run starts: the image phase waits for it.
-with fx.engine.begin() as db:
-    db.execute(text("INSERT INTO ProviderCooldown (provider, nextAttemptAt, reason, updatedAt) VALUES ('fanart', :t, 'x', 0)"),
-               {'t': int(time.time()) + 25})
-    db.execute(text("INSERT INTO Setting (`key`, value, valueType, createdAt, updatedAt) VALUES ('FANART_API_KEY', 'k', 'string', 0, 0) "
-                    "ON DUPLICATE KEY UPDATE value = 'k'"))
-
-
-def musicbrainz(params):
-    found = P + 'Found'
-    return reply(200, {'artists': [{'id': uuid(11), 'name': found, 'score': 100}] if found in params['query'] else []})
-
-
-uid = user.id
+both = fx.artist(P + 'Both')
+fx.follow(user, both)
+uid, both = user.id, both.id
 let_go()
 with SlowProviders() as http:
-    http.on('musicbrainz.org', musicbrainz)
-    http.on('musicbrainz.org/ws/2/release', reply(200, {'releases': [], 'release-count': 0}))
-    http.on('fanart.tv', reply(200, {}))
-    http.on(f'fanart.tv/v3/music/{uuid(13)}', reply(200, {'artistthumb': [{'url': 'https://img.example/a.jpg', 'likes': '1'}]}))
-    http.on('audioscrobbler.com', lastfm_library([{'name': P + 'Both', 'playcount': '70', 'mbid': uuid(12)}], []))
-    code = fetch_metadata.main(['--user-id', str(uid), '--refresh-playcounts', '--no-color-log'])
-artists = {a.name.removeprefix(P): a for a in fx.fresh().query(Artist)}
+    library = lastfm_library([{'name': P + 'Both', 'playcount': '70', 'mbid': uuid(12)}], [])
+    http.on('audioscrobbler.com', reply(503), library)
+    code = refresh_playcounts.main(['--user-id', str(uid), '--no-color-log'])
 check(code == 0, f'exit 0 (got {code})')
-check(artists['Found'].mbid == uuid(11) and artists['Both'].mbid == uuid(12), 'MBIDs stored')
-check(artists['Unknown'].mbidCheckedAt is not None, 'an artist without one stamped')
-check(artists['Pictured'].imageUrl == 'https://img.example/a.jpg' and artists['Covered'].imageCheckedAt is not None, 'images stored')
-check(fx.session.query(UserArtist).filter_by(userId=uid, artistId=artists['Both'].id).one().playcount == 70, 'playcounts stored')
-http.report('musicbrainz.org', 'webservice.fanart.tv', 'ws.audioscrobbler.com', 'a pause')
+check(fx.fresh().get(Artist, both).mbid == uuid(12), 'an MBID stored')
+check(fx.session.query(UserArtist).filter_by(userId=uid, artistId=both).one().playcount == 70, 'playcounts stored')
+http.report('ws.audioscrobbler.com', 'a pause')
 
 print('sync_user_artists.py')
 let_go()
