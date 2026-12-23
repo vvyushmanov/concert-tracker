@@ -114,6 +114,7 @@ lastfm-parser/
 │   │   ├── news.ts                 # Which concerts are new to a user
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
 │   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
+│   │   ├── runScript.ts            # The one way to start a Python script: each has a deadline
 │   │   ├── telegram*.ts            # The same message in Telegram (docs/TELEGRAM.md): client, connecting, text, sending
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
@@ -540,12 +541,17 @@ Concerts-metal.com provides: "Istanbul", "İstanbul", "ISTANBUL"
 ```
 IngestBatch, one row per delivered page: PENDING → PROCESSING → DONE | PARTIAL | ERROR
 ├── app/api/ingest/worker.ts runs inside the web process, one batch at a time
-├── the rows survive a restart: a PROCESSING row older than 10 minutes is taken again
+├── the rows survive a restart: a PROCESSING row older than 5 minutes is taken again
+├── only the run that holds a batch completes it: the update asks for the startedAt of its own claim
 ├── a failure is retried up to 4 times; then PARTIAL keeps only the records that
 │   weren't written, ERROR the whole page, both with the reason
 ├── INGEST_WORKER_ENABLED=false turns the worker off (staging, UI tests)
 └── writes are idempotent: the same page twice changes nothing
 ```
+
+A Python script is started by `lib/runScript.ts` and nowhere else (`tests/run-script.test.ts` checks).
+Each has a deadline there (`DEADLINE_S`), then gets SIGTERM and 10 s later SIGKILL, so one that hangs can't
+stop the queue. A Last.fm sync runs once at a time per user (`lib/artistSync.ts`): a second one gets a 409.
 
 ### 5. Authentication (NextAuth)
 ```
@@ -905,6 +911,7 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
    - Check validation errors before proceeding
 4. For global settings: Use ConfigManager
 5. Return exit code 0 (success) or 1 (failure)
+6. Started by the web app: through `lib/runScript.ts`, with a deadline in `DEADLINE_S`. It can be killed at any moment, so save as you go
 
 ### Schema Changes
 1. Edit `prisma/schema.prisma`

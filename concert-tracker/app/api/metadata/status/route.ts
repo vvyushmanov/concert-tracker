@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { metadataRefreshState } from '../../state';
+import { refreshingUsers } from '../../state';
 
 export async function GET() {
   const session = await auth();
@@ -9,9 +9,8 @@ export async function GET() {
   }
 
   const userId = parseInt(session.user.id);
-  const userState = metadataRefreshState.get(userId);
 
   return NextResponse.json({ 
-    isRefreshing: userState?.isRefreshing ?? false
+    isRefreshing: refreshingUsers.has(userId)
   });
 }

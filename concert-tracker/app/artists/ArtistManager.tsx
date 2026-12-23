@@ -4,12 +4,18 @@ import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Plus, RefreshCw } from 'lucide-react';
 
+const TONE = {
+  ok: 'bg-green-100 dark:bg-green-900/40 text-green-800 dark:text-green-300',
+  info: 'bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300',
+  err: 'bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-300',
+};
+
 type SearchHit = { id: number; name: string; imageUrl: string | null; following: boolean };
 
 export default function ArtistManager({ followedCount }: { followedCount: number }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
-  const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [message, setMessage] = useState<{ kind: keyof typeof TONE; text: string } | null>(null);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
@@ -23,7 +29,8 @@ export default function ArtistManager({ followedCount }: { followedCount: number
       const res = await fetch('/api/artists/sync', { method: 'POST' });
       const data = await res.json();
       if (!res.ok) {
-        setMessage({ kind: 'err', text: data.error || 'Sync failed.' });
+        // 409: another sync of theirs is running. Nothing went wrong.
+        setMessage({ kind: res.status === 409 ? 'info' : 'err', text: data.error || 'Sync failed.' });
       } else {
         setMessage({ kind: 'ok', text: `Synced ${data.synced} artists (${data.created} new, ${data.updated} updated).` });
         router.refresh();
@@ -117,7 +124,7 @@ export default function ArtistManager({ followedCount }: { followedCount: number
       </div>
 
       {message && (
-        <div className={`mb-4 text-sm rounded-md px-3 py-2 ${message.kind === 'ok' ? 'bg-green-100 dark:bg-green-900/40 text-green-800 dark:text-green-300' : 'bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-300'}`}>
+        <div role="status" className={`mb-4 text-sm rounded-md px-3 py-2 ${TONE[message.kind]}`}>
           {message.text}
         </div>
       )}

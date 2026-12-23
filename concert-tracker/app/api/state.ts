@@ -1,15 +1,7 @@
-import { ChildProcess } from 'child_process';
+/** What runs in this process now, so that nobody starts it twice. A script's deadline (lib/runScript.ts) ends each. */
 
-// Metadata refresh state - per user
-export const metadataRefreshState = new Map<number, {
-  isRefreshing: boolean;
-  process: ChildProcess | null;
-  startTime: number;
-}>();
+/** Users whose metadata refresh is running. */
+export const refreshingUsers = new Set<number>();
 
-// Global (all-artists) metadata refresh state - admin only, single-flight
-export const globalMetadataRefreshState: {
-  isRefreshing: boolean;
-  process: ChildProcess | null;
-  startTime: number;
-} = { isRefreshing: false, process: null, startTime: 0 };
+/** The metadata refresh of all artists (admin only). */
+export const globalRefresh = { running: false, startTime: 0 };

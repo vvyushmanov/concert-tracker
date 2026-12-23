@@ -1,5 +1,5 @@
 /**
- * Forward a spawned Python job's output to the server log, one line at a time.
+ * Forward a Python job's output to the server log, one line at a time (lib/runScript.ts runs it).
  *
  * The Python scripts log `LEVEL [module]: message` to stderr (utils/logging_config.py)
  * and keep stdout for their result. Every forwarded line:
@@ -13,7 +13,6 @@
  *
  * Pure parts (stripAnsi, redact, lineLevel, createLineForwarder) are unit-tested.
  */
-import type { ChildProcess } from 'child_process';
 import { randomBytes } from 'crypto';
 
 export type LineLevel = 'error' | 'warn' | 'info' | 'debug';
@@ -114,19 +113,6 @@ export function jobTag(job: string, id?: string | number): string {
 /** A short id for a job run that has no natural one. */
 export function newJobId(): string {
   return randomBytes(3).toString('hex');
-}
-
-/**
- * Forward both streams of a spawned job. Its environment should come from the
- * server's own (spawn's default), so LOG_LEVEL on the Deployment reaches it.
- */
-export function forwardJob(proc: ChildProcess, tag: string, opts: ForwardOptions = {}): void {
-  for (const stream of [proc.stdout, proc.stderr]) {
-    if (!stream) continue;
-    const f = createLineForwarder(tag, opts);
-    stream.on('data', (d: Buffer) => f.push(d.toString()));
-    stream.on('end', () => f.end());
-  }
 }
 
 /** Exit codes the scripts share (see scripts/fetch_metadata.py). */
