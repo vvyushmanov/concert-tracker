@@ -127,17 +127,32 @@ async function run() {
   eq([by(near.id).way.by, by(near.id).way.hours < 2, by(near.id).way.from], ['land', true, null], 'a city next door: by train or bus');
   const [portalegre] = await city('Portalegre', here, 39.29, -7.43); // 160 km from Lisbon, whose airport is the nearest large one
   const inland = await show('inland', portalegre, 64);
-  const { way: inlandWay } = ((await load(`must=${inland.id}`)) as TripData).concerts.find((c) => c.id === inland.id)!;
-  eq([inlandWay.by, inlandWay.from, inlandWay.to], ['land', null, null], 'a city served by the airport one leaves from: no flight from there to itself');
-  const offer = (c: typeof main, price: number) => prisma.flightOffer.create({ data: {
-    concertId: c.id, origin: 'LIS', kind: 'live', tripKey: tripKey(c), nextAt: now + DAY, checkedAt: now, destination: 'VIE', price, outMinutes: 210, backMinutes: 240, outStops: 0, backStops: 0,
+  const offer = (c: typeof main, price: number, origin = 'LIS', destination = 'VIE') => prisma.flightOffer.create({ data: {
+    concertId: c.id, origin, kind: 'live', tripKey: tripKey(c), nextAt: now + DAY, checkedAt: now, destination, price, outMinutes: 210, backMinutes: 240, outStops: 0, backStops: 0,
     outDay: c.dateStart - DAY, backDay: c.dateStart + DAY, fits: true, pricedAt: now,
   } });
   await offer(after, 200);
   const way = async () => ((await load(`must=${main.id}`)) as TripData).concerts.find((c) => c.id === main.id)!.way;
-  eq(await way(), { by: 'air', hours: 4, euros: 100, basis: 'fare', from: 'LIS', to: 'VIE', airportKm: 18, fareDays: { out: after.dateStart - DAY, back: after.dateStart + DAY }, ahead: 2 }, 'a fare seen for another concert there: half of it, and the longer way');
+  eq(await way(), { by: 'air', hours: 4, hoursOut: 3.5, euros: 100, basis: 'fare', from: 'LIS', to: 'VIE', airportKm: 18, fareDays: { out: after.dateStart - DAY, back: after.dateStart + DAY }, ahead: 2 }, 'a fare seen for another concert there: half of it, and the longer way');
   await offer(main, 140);
   eq((await way()).euros, 70, 'its own fare comes first');
+
+  const flown = async (c: typeof main) => {
+    const w = ((await load(`must=${c.id}`)) as TripData).concerts.find((o) => o.id === c.id)!.way;
+    return [w.by, w.from, w.to];
+  };
+  eq(await flown(inland), ['land', null, null], 'a city served by the airport at home: no flight from there to itself');
+  await setDepartures(me, [airport('LIS')!, airport('FAO')!, airport('MAD')!]);
+  await offer(inland, 60, 'FAO', 'LIS');
+  eq(await flown(inland), ['land', null, null], 'nor one from another airport of the user’s back home, also at a price');
+  const [madrid] = await city('Madrid', here, 40.4168, -3.7038);
+  eq(await flown(await show('madrid', madrid, 64)), ['air', 'LIS', 'MAD'], 'but one to a far city whose airport the user leaves from, too');
+  await setHome(me, { name: 'Palma, Spain', lat: 39.5696, lon: 2.6502 });
+  await setDepartures(me, [airport('PMI')!, airport('IBZ')!, airport('MAH')!]);
+  const [ibiza] = await city('Ibiza', here, 38.9067, 1.4206);
+  eq(await flown(await show('ibiza', ibiza, 64)), ['air', 'PMI', 'IBZ'], 'and one to the next island');
+  await setHome(me, { name: 'Lisbon, Portugal', lat: 38.7223, lon: -9.1393 });
+  await setDepartures(me, [airport('LIS')!]);
 
   console.log('\nmerged concerts');
   await prisma.concertAlias.create({ data: { oldId: 2_000_000_001, concertId: main.id, createdAt: now } });

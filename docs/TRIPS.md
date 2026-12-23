@@ -22,7 +22,7 @@ itself (#218), visas (#219), reminders and flight prices (#220), friends (#221),
 - **There on the day before** the concert, back on the day after. A flight on a Saturday or Sunday morning is there for the
   same evening when it takes 5 hours at most, with the way from the airport. A way of about a day (Lisbon to Melbourne) takes
   more days, also for the hours the clock there is ahead.
-- **By train or bus** to a city that is less than 150 km away, or whose airport is the one the user leaves from.
+- **By train or bus** to a city that is less than 150 km away, or whose airport is the one at home.
 - **Between two cities** by train or bus, at most as long as the user's limit (6 hours). On a work day that is
   in the evening or, up to 2 hours, in the early morning; at a weekend, or with a free day in between, at any time.
 - **A week and two weeks** go from weekend to weekend (Saturday to Sunday). Where that can't hold the

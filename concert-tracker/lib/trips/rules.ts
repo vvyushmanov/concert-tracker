@@ -14,6 +14,8 @@ export interface Way {
   by: 'air' | 'land';
   /** The longer of there and back, waits included. */
   hours: number;
+  /** There. */
+  hoursOut: number;
   /** Half a return fare, or a guess. */
   euros: number;
   /** fare: seen on sale for this city; guess: worked out from the distance. */
@@ -142,17 +144,19 @@ export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'ri
 /** From the airport to the city. */
 const GROUND_KM_PER_HOUR = 80;
 /** To the city itself, not to its airport. */
-const doorHours = (w: Way): number => w.hours + w.airportKm / GROUND_KM_PER_HOUR;
+const doorHours = (w: Way, hours = w.hours): number => hours + w.airportKm / GROUND_KM_PER_HOUR;
 
 /** The first evening one has there, leaving home on this day: the next one, unless the way is very short or very long. */
 function firstEvening(way: Way, out: number): number {
-  const hours = doorHours(way);
+  const hours = doorHours(way, way.hoursOut);
   if (isWeekend(out) ? hours <= SAME_DAY_HOURS : way.by === 'land' && hours <= SHORT_RIDE_HOURS) return out;
   const late = hours + way.ahead + (isWeekend(out) ? 0 : AFTER_WORK) - SAME_DAY_HOURS;
   return out + Math.max(1, Math.ceil(late / 24)) * DAY;
 }
 /** Is one there for its first evening, leaving home on this day? */
 const inTime = (c: TripConcert, out: number): boolean => c.day >= firstEvening(c.way, out);
+/** Leaving tomorrow, is one too late for one of these? */
+export const tooLate = (must: TripConcert[], { today }: Pick<TripRules, 'today'>): boolean => must.some((c) => !inTime(c, today + DAY));
 /** Can one be there from its first day to its last, between these two flights? */
 export const fitsDays = (c: TripConcert, { out, back }: TripDays): boolean => inTime(c, out) && c.last < back;
 
@@ -288,7 +292,7 @@ export function versionOf(length: Length, concerts: TripConcert[], rules: TripRu
   const apart = pairs.find(({ a, b }) => clash(a, b, rules));
   const never = pairs.some(({ a, b }) => b.day <= a.last);
   const answer = (plan: Plan | null, no: string): Version =>
-    plan ? { length, plan } : { length, plan: null, no: first <= rules.today + DAY ? 'There is not enough time left before the concert' : no };
+    plan ? { length, plan } : { length, plan: null, no: tooLate(must, rules) ? 'There is not enough time left before the concert' : no };
   const unfit = (days: string) =>
     apart ? `${apart.a.who} and ${apart.b.who} don’t go together: ${clash(apart.a, apart.b, rules)}` : `${must.length > 1 ? 'Your must-see concerts don’t' : 'The concert doesn’t'} fit into ${days}`;
   const workdays = (d: TripDays) => (isWeekend(d.out) ? 0 : LEAVE_ON_WORKDAY) + (isWeekend(d.back) ? 0 : RETURN_ON_WORKDAY);

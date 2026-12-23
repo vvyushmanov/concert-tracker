@@ -31,7 +31,7 @@ const STOCKHOLM = place(8, 'Stockholm', 'se', 59.3293, 18.0686);
 const TURKU = place(9, 'Turku', 'fi', 60.4518, 22.2666);
 
 const d = (key: string) => parseDayKey(key)!;
-const fly = (hours = 3.5, euros = 70, more: Partial<Way> = {}): Way => ({ by: 'air', hours, euros, basis: 'fare', from: 'LIS', to: 'VIE', airportKm: 18, fareDays: null, ahead: 0, ...more });
+const fly = (hours = 3.5, euros = 70, more: Partial<Way> = {}): Way => ({ by: 'air', hours, hoursOut: hours, euros, basis: 'fare', from: 'LIS', to: 'VIE', airportKm: 18, fareDays: null, ahead: 0, ...more });
 const RULES: TripRules = { ...DEFAULT_LIMITS, nearHours: 4, today: d('2027-01-04'), going: [] };
 
 let n = 0;
@@ -108,6 +108,9 @@ eq(fitsDays(show('2027-02-09', WIEN, { way: fly(1.5, 15, { by: 'land' }) }), on(
   eq([there('2027-02-07', '2027-02-06'), there('2027-02-08', '2027-02-06')], [false, true], 'to the other side of the world on a Saturday: there on Monday evening, not on Sunday');
   eq([there('2027-02-12', '2027-02-11'), there('2027-02-13', '2027-02-11')], [false, true], 'after work on a Thursday: on Saturday');
   eq(fitsDays(show('2027-02-07', WIEN, { way: fly(26, 600, { ahead: -8 }) }), on('2027-02-06', '2027-02-28')), true, 'to the west the evening comes later');
+  eq(fitsDays(show('2027-02-12', WIEN, { way: fly(30, 300, { hoursOut: 8, ahead: 4 }) }), on('2027-02-11', '2027-02-28')), true, 'a long way back is not late on the way there');
+  const soon = far('2027-01-06');
+  eq(versions([soon], RULES, [soon])[1].no, 'There is not enough time left before the concert', 'in two days on the other side of the world: too late, whatever the limits');
   const sunday = far('2027-02-07');
   eq(days(versions([sunday], RULES, [sunday])[1].plan), '2027-02-05 2027-02-13', 'so a week around a Sunday starts on Friday after work');
   const festival = far('2027-02-12', { days: 3 });

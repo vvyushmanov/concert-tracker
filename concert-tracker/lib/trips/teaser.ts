@@ -1,9 +1,8 @@
 /** What a concert says about a trip around it (#216). Server only. */
-import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { planHref } from './address';
 import { costsOf } from './costs';
 import { currentIds, loadTrip, type Problem } from './load';
-import { daysOf, firstVersion, missed, TWO_WEEKS_DAYS, versionOf, type Length, type TripDays } from './rules';
+import { daysOf, firstVersion, missed, tooLate, TWO_WEEKS_DAYS, versionOf, type Length, type TripDays } from './rules';
 import { missedText } from './view';
 
 export type TripTeaser =
@@ -30,7 +29,7 @@ export async function getTripTeaser(userId: number, concertId: number, now?: num
   const must = concerts.filter((c) => address.must.includes(c.id));
   const version = (length: Length) => versionOf(length, concerts, rules, must);
   const plan = firstVersion(version)?.plan;
-  if (!plan) return { problem: must[0].day <= rules.today + DAY ? 'late' : 'unfit', why: version(rules.maxDays >= TWO_WEEKS_DAYS ? 'two' : 'week').no! };
+  if (!plan) return { problem: tooLate(must, rules) ? 'late' : 'unfit', why: version(rules.maxDays >= TWO_WEEKS_DAYS ? 'two' : 'week').no! };
   const gone = missed(plan, rules.going);
   return {
     out: plan.out,
