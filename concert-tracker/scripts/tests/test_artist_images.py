@@ -31,7 +31,7 @@ from sqlalchemy import text  # noqa: E402
 
 import fetch_metadata  # noqa: E402
 from database.models import Artist, get_session  # noqa: E402
-from services.artist_images import RECHECK_SECONDS, spotify_source  # noqa: E402
+from services.artist_images import RECHECK_SECONDS, is_spotify_id, spotify_source  # noqa: E402
 from services.cover_art_service import CoverArtService  # noqa: E402
 from services.musicbrainz_service import MusicBrainzService  # noqa: E402
 from services.provider_guard import ProviderGuard  # noqa: E402
@@ -347,6 +347,24 @@ a, code, http = run(seed(**stored, imageCheckedAt=old), FANART_HAS, COVER_HAS, s
 check(a.imageSource == 'fanart', "or fanart.tv's")
 a, code, http = run(seed(**stored, imageCheckedAt=old), FANART_NONE, COVER_HAS)
 check(a.imageUrl == stored['imageUrl'] and a.imageCheckedAt > old, 'the key is gone: the photo stays')
+a, code, http = run(seed(**stored, imageCheckedAt=old), FANART_NONE, COVER_HAS, spotify=PHOTO_NONE)
+check(state(a) == (COVER_URL, 'coverart', True) and code == 0, f'the photo was taken down: the cover (got {state(a)}, exit {code})')
+a, code, http = run(seed(**stored, imageCheckedAt=old), FANART_NONE, COVER_NONE, spotify=PHOTO_NONE)
+check(state(a) == (None, None, True) and code == 0, f'and without a cover none, not a dead address (got {state(a)}, exit {code})')
+a, code, http = run(seed(**stored, imageCheckedAt=old), FANART_NONE, (reply(503), None), spotify=PHOTO_NONE)
+check(a.imageUrl == stored['imageUrl'] and a.imageCheckedAt == old and code == 2, 'who has a cover is not known: nothing changes yet')
+a, code, http = run(seed(spotifyId='z' * 22), FANART_NONE, COVER_HAS, spotify=PHOTO_HAS)
+check(state(a) == (COVER_URL, 'coverart', True) and http.count('spotify') == 0 and code == 0, f'no ID that can be one: not asked, it would spoil the answer for all others (got {state(a)}, exit {code}, {http.calls})')
+check(is_spotify_id('7N42dgm5tFLK9N8MT7fHC7') and not is_spotify_id('7N42dgm5tFLK9N8MT7fHC8') and is_spotify_id(ID), 'the largest one there is')
+a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS)
+check(state(a) == (COVER_URL, 'coverart', True), 'no key: the cover, and it is settled')
+session.execute(text("INSERT INTO Setting (`key`, value, valueType, createdAt, updatedAt) VALUES ('SPOTIFY_CLIENT_SECRET', 'secret', 'string', 0, 0) "
+                     "ON DUPLICATE KEY UPDATE value = 'secret'"))
+session.commit()
+a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS)
+check(state(a) == (COVER_URL, 'coverart', False), 'a key that was saved while the run was at work: the next one asks')
+session.execute(text("DELETE FROM Setting WHERE `key` = 'SPOTIFY_CLIENT_SECRET'"))
+session.commit()
 
 for answer, paused, what in ((reply(500), set(), 'down'), (reply(429, headers={'Retry-After': '7200'}), {'spotify'}, 'enough of us'),
                              (reply(200, {'error': 'x'}), set(), 'talking nonsense'), (reply(403), set(), 'refusing')):

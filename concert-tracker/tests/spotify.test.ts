@@ -272,7 +272,9 @@ async function main() {
   const stamped = { imageCheckedAt: now, spotifyId: '0'.repeat(22) };
   await prisma.artist.update({ where: { id: artists[A] }, data: { ...stamped, imageUrl: 'https://x.example/c.jpg', imageSource: 'coverart' } });
   await prisma.artist.update({ where: { id: artists[B] }, data: { ...stamped, imageUrl: 'https://x.example/f.jpg', imageSource: 'fanart' } });
+  await prisma.providerCooldown.create({ data: { provider: 'spotify', nextAttemptAt: now + DAY, reason: 'too many requests', updatedAt: now } });
   await checkSpotifyNow();
+  eq(await prisma.providerCooldown.count({ where: { provider: 'spotify' } }), 0, "another app's key: the pause of the old one is over");
   eq((await prisma.artist.findMany({ where: { id: { in: [artists[A], artists[B]] } }, orderBy: { name: 'asc' } })).map((a) => a.imageCheckedAt), [null, now], 'and who has only a cover is asked about again');
   await collectPlays(eve, now + 11 * DAY);
   eq([(await row(eve)).state, (await told(eve)).length], ['ended', 2], 'the next wrong one too, but they were told');

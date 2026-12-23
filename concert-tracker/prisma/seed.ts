@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client'
 import { ensureInitialAdmin } from '../lib/initialAdmin'
+import { askForPhotosAgain } from '../lib/spotify/photos'
 
 const prisma = new PrismaClient()
 
@@ -141,6 +142,7 @@ async function main() {
         create: { key, value: envVar, valueType, description, createdAt: now, updatedAt: now }
       })
       seededSettings++
+      if (key === 'SPOTIFY_CLIENT_SECRET') await askForPhotosAgain(prisma)
       console.log(`   ✓ ${key}: Seeded from environment`)
     } else {
       console.log(`   ⊘ ${key}: Already set in database`)

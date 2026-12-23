@@ -22,6 +22,8 @@ a day, so a key added later takes effect by the next day. Spotify is the excepti
 servers have no key for it, and saving one empties the stamps (lib/spotify/job.ts).
 """
 
+import functools
+import string
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
@@ -29,7 +31,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from database.models import Artist
+from database.models import Artist, Setting
 from services.cover_art_service import CoverArtService
 from services.fanart_service import FanartService
 from services.musicbrainz_service import MusicBrainzService
@@ -58,8 +60,18 @@ class Ids(NamedTuple):
     spotify: Optional[str]
 
 
+_BASE62 = string.digits + string.ascii_lowercase + string.ascii_uppercase
+
+
+def is_spotify_id(text: Optional[str]) -> bool:
+    """128 bits as 22 digits. Spotify refuses a whole request for one that is more."""
+    if not text or len(text) != 22 or not all(c in _BASE62 for c in text):
+        return False
+    return functools.reduce(lambda n, c: n * 62 + _BASE62.index(c), text, 0) < 2 ** 128
+
+
 def ids_of(artist: Artist) -> Ids:
-    return Ids(artist.mbid or None, artist.spotifyId or None)
+    return Ids(artist.mbid or None, artist.spotifyId if is_spotify_id(artist.spotifyId) else None)
 
 
 @dataclass
@@ -83,6 +95,8 @@ class ImageLookup:
     source: Optional[str] = None
     failures: List[str] = field(default_factory=list)  # sources that gave no answer
     unconfigured: bool = False  # a better source was not asked: it has no key
+    without_spotify: bool = False  # Spotify was not asked about an artist it knows, for the same reason
+    gone: bool = False  # the source of the stored image doesn't have it any more
     stored: bool = False
 
     @property
@@ -145,14 +159,17 @@ class ImageFinder:
         the artist has), only better sources are asked; ``again`` asks that
         source too."""
         if current is None:
-            names = RANKING
+            names = list(RANKING)
         else:
-            names = _better_than(current) + (current,) if again else _worth_asking(current)
+            names = [*_better_than(current), current] if again else [*_worth_asking(current)]
         result = ImageLookup()
         for name in names:
             source = self._by_name.get(name)
             if source is None:
-                result.unconfigured |= name != SPOTIFY
+                if name != SPOTIFY:
+                    result.unconfigured = True
+                elif ids.spotify:
+                    result.without_spotify = True
                 continue
             if not source.knows(ids):
                 continue
@@ -169,6 +186,10 @@ class ImageFinder:
                 return result
             if answer.failed:
                 result.failures.append(f'{source.label}: {answer.detail}')
+            elif name == current == SPOTIFY:
+                # The photo was taken down, so its address is dead or will be: what else is there?
+                result.gone = True
+                names.extend(RANKING[RANKING.index(SPOTIFY) + 1:])
         return result
 
 
@@ -240,6 +261,10 @@ def build_image_finder(session: Session, fanart: Optional[FanartService], musicb
     return ImageFinder(sources)
 
 
+def _has_spotify_key(session: Session) -> bool:
+    return session.query(Setting.id).filter(Setting.key == 'SPOTIFY_CLIENT_SECRET', Setting.value != '').first() is not None
+
+
 def refresh_artist_image(session: Session, artist: Artist, finder: ImageFinder,
                          force: bool = False) -> ImageLookup:
     """Look the artist's image up and store what came of it; the caller commits.
@@ -250,6 +275,7 @@ def refresh_artist_image(session: Session, artist: Artist, finder: ImageFinder,
     providers may take many seconds.
     """
     artist_id, ids, had_url, had_source = artist.id, ids_of(artist), artist.imageUrl, artist.imageSource
+    had = {column: getattr(artist, column.key) for column in (Artist.mbid, Artist.spotifyId, Artist.imageUrl)}
     session.commit()
     current = (had_source if had_source in RANKING else FANART) if had_url else None
     lookup = finder.find(ids, current=current, again=force)
@@ -265,15 +291,17 @@ def refresh_artist_image(session: Session, artist: Artist, finder: ImageFinder,
         # Without a better source's key the stamp is dated so that it runs out in a day.
         early = RECHECK_SECONDS - RECHECK_UNCONFIGURED_SECONDS if lookup.unconfigured else 0
         values = {'imageCheckedAt': now - early}
+        if lookup.gone:
+            values |= {'imageUrl': None, 'imageSource': None, 'updatedAt': now}
     else:
         return lookup
+    if lookup.without_spotify and _has_spotify_key(session):
+        values['imageCheckedAt'] = None  # saved while this run was at work: the next one has it
     # Only if neither the IDs nor the image changed since we read them: another
     # job may have replaced either while the providers were answering.
     lookup.stored = session.execute(
         update(Artist)
-        .where(Artist.id == artist_id, *(column.is_(None) if value is None else column == value for column, value in
-                                         ((Artist.mbid, ids.mbid), (Artist.spotifyId, ids.spotify))),
-               Artist.imageUrl.is_(None) if had_url is None else Artist.imageUrl == had_url)
+        .where(Artist.id == artist_id, *(column.is_(None) if value is None else column == value for column, value in had.items()))
         .values(**values)
         .execution_options(synchronize_session=False)
     ).rowcount == 1
