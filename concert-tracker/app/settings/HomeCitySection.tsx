@@ -2,7 +2,7 @@
 
 /**
  * Settings: the home city (#38). Concerts show how far they are from it. Every
- * choice here is saved at once; the "Save Settings" button is for the card below.
+ * choice here is saved at once.
  */
 
 import { useEffect, useRef, useState, useTransition } from 'react';

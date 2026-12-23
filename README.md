@@ -3,13 +3,11 @@
 Tracks upcoming concerts for the artists you care about: date, city, venue, and
 where each one sits on a map.
 
-Give it a list of artists, or connect a Last.fm account and let it import
-everything you play above a threshold (default: 40 plays). Either source is
-enough on its own, and Last.fm is optional. A desktop agent then scrapes concert
-listings for the countries you select and pushes them into the app, which fills
-in artist metadata from MusicBrainz, images from fanart.tv or the
-Cover Art Archive, and plots what it
-finds. Cities within 35 km of one another are
+Follow artists by hand, or connect a Spotify account and pick the ones you
+listen to there. Either is enough on its own, and Spotify is optional. A desktop
+agent then scrapes concert listings for the countries you select and pushes them
+into the app, which fills in artist metadata from MusicBrainz, images from
+fanart.tv, Spotify or the Cover Art Archive, and plots what it finds. Cities within 35 km of one another are
 folded into a single metro area by great-circle distance, so a venue one town
 over still reads as nearby. A timeline slider sets the date window, which
 defaults to the next 90 days.
@@ -20,7 +18,7 @@ production, or one `docker compose up`.
 ## Run it
 
 ```bash
-cp .env.example .env      # DB credentials; Last.fm key only if you use it
+cp .env.example .env      # DB credentials; the rest is optional
 docker compose -f docker-compose.dev.yml up
 ```
 
@@ -149,7 +147,7 @@ data over, dump it once with a throwaway `mysql:8.0` container started on
 | Web | Next.js 15 (App Router), TypeScript, Tailwind, NextAuth v5 |
 | Data | Prisma and MariaDB 11.8 |
 | Map | Leaflet with marker clustering |
-| Ingest | A queue in the database; Python 3.12 stores the pages and asks Last.fm (optional); the web app asks MusicBrainz, fanart.tv, the Cover Art Archive, Spotify and Nominatim |
+| Ingest | A queue in the database; Python 3.12 stores the pages; the web app asks MusicBrainz, fanart.tv, the Cover Art Archive, Spotify and Nominatim |
 | Agent | Electron desktop scraper, pushing to `POST /api/ingest` |
 | API | Next.js route handlers under `app/api` |
 

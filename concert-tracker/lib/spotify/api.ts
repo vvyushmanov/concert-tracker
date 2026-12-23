@@ -29,7 +29,7 @@ export interface PlayRecord {
   /** Unix seconds. */
   playedAt: number;
   trackId: string;
-  /** The track's first artist, as Last.fm counts. */
+  /** The track's first artist. */
   artistName: string;
   artistId: string | null;
 }

@@ -72,7 +72,7 @@ const ADMIN: Record<string, Record<string, Url>> = {
   '/admin/settings': { 'global settings': () => '/admin/settings' },
   '/admin/audit': {
     'audit log': async (user) => {
-      const change = { userId: user.id, key: 'MIN_PLAYCOUNT', createdAt: Math.floor(Date.now() / 1000) };
+      const change = { userId: user.id, key: 'SETLISTFM_API_KEY', createdAt: Math.floor(Date.now() / 1000) };
       await prisma.settingAuditLog.createMany({ data: [{ ...change, oldValue: null, newValue: '40' }, { ...change, oldValue: '40', newValue: '' }] });
       return '/admin/audit';
     },

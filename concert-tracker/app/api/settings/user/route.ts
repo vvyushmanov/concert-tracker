@@ -1,31 +1,16 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 
+/** What a user sets through this route, with the defaults. Their other settings have routes of their own. */
+const SETTINGS = [{ key: 'MAP_PRIVACY_GLOBAL', value: 'false', valueType: 'bool' }];
+
 export async function GET() {
   const session = await auth();
   if (!session) return new Response('Unauthorized', { status: 401 });
 
   const userId = parseInt(session.user.id);
-  const userSettings = await prisma.userSetting.findMany({
-    where: { userId },
-    orderBy: { key: 'asc' }
-  });
-
-  // Define defaults for per-user settings
-  // A row LASTFM_API_KEY is the user's own key, instead of the global one (scripts/utils/credentials.py).
-  // It has no field in the settings, so it isn't listed here.
-  const defaults = [
-    { key: 'MIN_PLAYCOUNT', value: '1', valueType: 'int' },
-    { key: 'LASTFM_USER', value: '', valueType: 'string' },
-  ];
-
-  // Merge with user's actual settings
-  const merged = defaults.map(def => {
-    const userSetting = userSettings.find(s => s.key === def.key);
-    return userSetting || { ...def, userId };
-  });
-
-  return Response.json(merged);
+  const stored = await prisma.userSetting.findMany({ where: { userId, key: { in: SETTINGS.map((s) => s.key) } } });
+  return Response.json(SETTINGS.map((setting) => stored.find((s) => s.key === setting.key) ?? setting));
 }
 
 export async function PATCH(request: Request) {
@@ -33,10 +18,16 @@ export async function PATCH(request: Request) {
   if (!session) return new Response('Unauthorized', { status: 401 });
 
   const userId = parseInt(session.user.id);
-  const updates = await request.json();
+  const updates: { key: string; value: unknown }[] = await request.json();
+  const unknown = updates.find((u) => !SETTINGS.some((s) => s.key === u.key));
+  if (unknown) {
+    // A page from before the setting was removed
+    return Response.json({ error: `There is no setting ${unknown.key} any more. Reload the page.` }, { status: 400 });
+  }
   const now = Math.floor(Date.now() / 1000);
 
-  for (const { key, value, valueType } of updates) {
+  for (const { key, value } of updates) {
+    const { valueType } = SETTINGS.find((s) => s.key === key)!;
     await prisma.userSetting.upsert({
       where: { userId_key: { userId, key } },
       update: { value: String(value), valueType, updatedAt: now },

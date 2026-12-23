@@ -1,7 +1,6 @@
 /**
  * How the web app runs a Python script (#65, lib/runScript.ts): what comes back, and that every
- * script ends, also one that hangs. And what is built on it: one Last.fm sync at a time per user
- * (lib/artistSync.ts). Shell scripts play the Python ones; no database:
+ * script ends, also one that hangs. Shell scripts play the Python ones; no database:
  *   npx tsx tests/run-script.test.ts
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
@@ -43,13 +42,9 @@ const alive = (pid: number) => {
     return false;
   }
 };
-const until = async (what: () => boolean) => {
-  for (let i = 0; i < 500 && !what(); i++) await new Promise((r) => setTimeout(r, 10));
-};
 
 async function main() {
   const { runScript, DEADLINE_S, GRACE } = await import('../lib/runScript');
-  const { syncArtists } = await import('../lib/artistSync');
   const run = (deadlineS?: number) => quietly(() => runScript('ingest_json.py', ['--input-json=x'], { tag: '[t]', answers: ['ANSWER '], deadlineS }));
 
   console.log('— a script that ends —');
@@ -88,35 +83,6 @@ async function main() {
       .filter((f) => /\.tsx?$/.test(f) && /['"](node:)?child_process['"]/.test(readFileSync(join(__dirname, '..', top, f), 'utf8')))
       .map((f) => `${top}/${f}`));
   check(starts.join() === 'lib/runScript.ts', `is started by lib/runScript.ts, nowhere else (${starts.join(', ')})`);
-
-  console.log('— a Last.fm sync —');
-  check(DEADLINE_S['sync_user_artists.py'] >= 5 * 60, 'has time for a library of 10,000 artists, about 2 min');
-  // Notes each start, and ends when the test says so
-  play('sync_user_artists.py', `echo "$2" >> started; while [ ! -e "go-$2" ]; do sleep 0.02; done; echo 'SYNC_RESULT {"synced": 3, "created": 0, "updated": 3}'\n`);
-  const started = () => (existsSync(join(dir, 'started')) ? readFileSync(join(dir, 'started'), 'utf8').split('\n').filter(Boolean) : []);
-  await quietly(async () => {
-    const first = syncArtists(1);
-    await until(() => started().length === 1);
-    const second = await syncArtists(1);
-    const other = syncArtists(2);
-    await until(() => started().length === 2);
-    const begun = started();
-    play('go-1', '');
-    play('go-2', '');
-    return { first: await first, second, other: await other, begun, again: await syncArtists(1), all: started() };
-  }).then(({ result: s }) => {
-    check(s.second.status === 409 && 'error' in s.second.body && /being synced already/.test(s.second.body.error), `a second one of the same user is told so (${JSON.stringify(s.second)})`);
-    check(s.begun.join() === '1,2', `and starts nothing; another user's starts (${s.begun.join()})`);
-    check(s.first.status === 200 && 'synced' in s.first.body && s.first.body.synced === 3 && s.other.status === 200, 'the first one ends as if nothing had been');
-    check(s.again.status === 200 && s.all.join() === '1,2,1', 'then the user can sync again');
-  });
-  DEADLINE_S['sync_user_artists.py'] = 0.3;
-  rmSync(join(dir, 'go-1'));
-  const hung = (await quietly(() => syncArtists(1))).result;
-  play('go-1', '');
-  DEADLINE_S['sync_user_artists.py'] = 60;
-  const next = (await quietly(() => syncArtists(1))).result;
-  check(hung.status === 504 && next.status === 200, `one that hangs is stopped, and the user can try again (${hung.status}, ${next.status})`);
 
   console.log('— no process at all —');
   rmSync(dir, { recursive: true }); // the folder it would start in

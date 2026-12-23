@@ -37,11 +37,7 @@ const nextConfig = {
         pathname: '/image/**',
       },
       {
-        protocol: 'https',
-        hostname: 'lastfm.freetls.fastly.net',
-        pathname: '/i/u/**',
-      },
-      {
+        // The icon of the link to an artist's page there
         protocol: 'https',
         hostname: 'cdn.last.fm',
       },

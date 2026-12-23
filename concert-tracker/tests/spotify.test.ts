@@ -7,9 +7,6 @@
  */
 import './require-test-db';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join as path } from 'node:path';
 import { ASK_AGAIN } from '@/lib/metadata/askAgain';
 import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
@@ -26,10 +23,6 @@ const HOUR = 3_600;
 const DAY = 24 * HOUR;
 const now = Math.floor(Date.now() / 1000);
 const BACK = 'https://concerts.example/api/spotify/callback';
-
-/** Python scripts of this test's own. */
-const dir = mkdtempSync(path(tmpdir(), 'spotify-test-'));
-process.env.SCRIPTS_DIR = dir; // read when lib/runScript.ts is imported
 
 const said: string[] = [];
 const log = console.log;
@@ -59,9 +52,6 @@ const spotify = new FakeSpotify();
 
 async function main() {
   const { checkSpotifyNow, runSpotify, spotifyRound } = await import('@/lib/spotify/job');
-  const { syncArtists } = await import('@/lib/artistSync');
-  const { refreshPlaycounts } = await import('@/lib/metadataJobs');
-  const { runsHere } = await import('@/lib/jobRuns');
   await cleanup();
   process.env.AUTH_SECRET = 'test-secret';
   await spotify.playAll();
@@ -160,29 +150,12 @@ async function main() {
   await recountPlays(bob, now + 366 * DAY);
   eq(await shown(bob, A), [122, 0, false], 'nothing in a year');
 
-  log('\nLast.fm is read again');
-  // Scripts that wait for the numbers this test writes, and end as they are told
-  const script = "import os, sys, time\nwhile not os.path.exists('end'): time.sleep(0.02)\ntime.sleep(0.05)\nsys.exit(int(open('end').read()))\n";
-  for (const name of ['sync_user_artists.py', 'refresh_playcounts.py']) writeFileSync(path(dir, name), script);
-  const ivy = await join('ivy', [{ artist: A, at: now - 3 * HOUR }, { artist: A, at: now - HOUR }], { [A]: { playcount: 10, playcountAt: may } });
-  const lastfm = async (read: () => Promise<unknown>, playcount: number, playcountAt: number, exit: number) => {
-    rmSync(path(dir, 'end'), { force: true });
-    let ended = false;
-    const done = read().finally(() => (ended = true));
-    await prisma.userArtist.updateMany({ where: { userId: ivy }, data: { playcount, playcountAt } });
-    await new Promise((r) => setTimeout(r, 300));
-    if (ended) throw new Error('the script did not wait');
-    writeFileSync(path(dir, 'end'), String(exit));
-    await done;
-    return (await shown(ivy, A))[0];
-  };
+  const ivy = await makeUser('ivy', {
+    [A]: { playcount: 10, playcount12month: 4, playcountAt: may, recent: true },
+    [B]: { playcount: 5, playcount12month: 3, playcountAt: now - 366 * DAY, recent: true },
+  });
   await runSpotify(now);
-  eq((await shown(ivy, A))[0], 12, 'before');
-  eq(await lastfm(() => syncArtists(ivy), 11, now - 2 * HOUR, 0), 12, 'a sync: it has one of the two plays by now');
-  eq(await lastfm(() => syncArtists(ivy), 12, now, 1), 12, 'one that breaks off, but has written this');
-  await prisma.userArtist.updateMany({ where: { userId: ivy }, data: { extraPlays: 2 } });
-  eq(await lastfm(() => refreshPlaycounts(ivy), 12, now, 0), 12, 'a refresh');
-  while (runsHere('metadata').length > 0) await new Promise((r) => setTimeout(r, 20)); // what ivy's artists lack
+  eq([await shown(ivy, A), await shown(ivy, B)], [[10, 4, true], [5, 0, false]], 'without Spotify they are shown too, those of 12 months until these are over');
 
   log('\na hole');
   const cat = await join('cat', [{ artist: A, at: now - 10 * HOUR }]);
@@ -289,7 +262,7 @@ async function main() {
   await saveApp({ ...FAKE_APP, clientId: '' }); // half of it was there: the rest makes it a key
   await prisma.artist.update({ where: { id: artists[A] }, data: stamped });
   await prisma.providerCooldown.create({ data: { provider: 'spotify', nextAttemptAt: now + DAY, reason: 'too many requests', updatedAt: now } });
-  const none = { LASTFM_API_KEY: '', FANART_API_KEY: '', TRAVELPAYOUTS_TOKEN: '', IGNAV_API_KEY: '', SETLISTFM_API_KEY: '' };
+  const none = { FANART_API_KEY: '', TRAVELPAYOUTS_TOKEN: '', IGNAV_API_KEY: '', SETLISTFM_API_KEY: '' };
   execFileSync('npx', ['tsx', 'prisma/seed.ts'], { env: { ...process.env, ...none, SPOTIFY_CLIENT_ID: 'another typo', SPOTIFY_CLIENT_SECRET: FAKE_APP.clientSecret }, stdio: 'ignore' });
   eq([(await spotifyApp())?.clientId, await prisma.providerCooldown.count({ where: { provider: 'spotify' } }), (await prisma.artist.findUniqueOrThrow({ where: { id: artists[A] } })).imageCheckedAt], ['another typo', 0, null], 'a key from the environment does the same');
   await collectPlays(eve, now + 11 * DAY);
@@ -354,7 +327,7 @@ async function main() {
   await disconnect(gus, { plays: true });
   eq([await getSpotifyState(gus), await shown(gus, A)], [{ available: true, account: null, plays: null, file: [], onlyFromSpotify: 0 }, [0, 0, false]], 'and deleted later, without a connection');
   await disconnect(bob, { plays: true });
-  eq(await shown(bob, A), [100, 40, true], "then the numbers are Last.fm's again");
+  eq(await shown(bob, A), [100, 40, true], "then Last.fm's numbers are left");
 
   log('\nnot everybody may');
   const hal = await makeUser('hal');
@@ -415,7 +388,6 @@ main()
   })
   .finally(async () => {
     await cleanup();
-    rmSync(dir, { recursive: true });
     spotify.close();
     await prisma.$disconnect();
     log(`\n${passed} passed, ${failed} failed`);

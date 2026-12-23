@@ -105,7 +105,7 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
           <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-lg shadow">
             <h2 className="text-xl font-semibold mb-2">You&apos;re not following any artists yet</h2>
             <p className="text-gray-600 dark:text-gray-400">
-              Sync from Last.fm or search to follow artists above, then pick your countries in Settings.
+              Add them from Spotify or search for them above, then pick your countries in Settings.
             </p>
           </div>
         ) : (

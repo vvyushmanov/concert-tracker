@@ -12,7 +12,7 @@
 import type { JobOutcome, Prisma } from '@prisma/client';
 import { jobTag } from '@/lib/jobLog';
 import type { JobProgress } from '@/lib/jobProgress';
-import { runJob, runsHere, runTask, type OwnRun, type RunOf, type RunResult } from '@/lib/jobRuns';
+import { runsHere, runTask, type OwnRun, type RunOf, type RunResult } from '@/lib/jobRuns';
 import { ASK_AGAIN } from '@/lib/metadata/askAgain';
 import { fetchMetadata } from '@/lib/metadata/job';
 import { prisma } from '@/lib/prisma';
@@ -20,13 +20,11 @@ import { COVER_ART } from '@/lib/providers/coverArt';
 import { FANART } from '@/lib/providers/fanart';
 import { MUSICBRAINZ } from '@/lib/providers/musicbrainz';
 import { SPOTIFY } from '@/lib/providers/spotifyPhotos';
-import { recountPlays } from '@/lib/spotify/count';
 
 /** 733 artists took 36 min. A run that is stopped has stored what it found, and the next one goes on from there. */
 const DEADLINE_S = 3 * 3600;
 /** One artist takes seconds. */
 const ONE_ARTIST_S = 10 * 60;
-const PLAYCOUNTS = '-playcounts';
 
 const run = (artists: Prisma.ArtistWhereInput, scope: string | undefined, startedBy: RunOf['startedBy'], deadlineS = DEADLINE_S) => {
   const tag = jobTag('metadata', scope);
@@ -84,7 +82,7 @@ function inTurn(artists: Prisma.ArtistWhereInput, scope: string | undefined, sta
   return mine;
 }
 
-/** What all of a user's artists lack: after a sync or an import has added many. */
+/** What all of a user's artists lack: after an import has added many. */
 export function enrichUserMetadata(userId: number): void {
   void inTurn({ userStats: { some: { userId } } }, `u${userId}`, 'user');
 }
@@ -95,20 +93,8 @@ export const enrichAllArtists = (startedBy: RunOf['startedBy']) => inTurn({}, un
 /** Did a run for one artist or user that began since then leave something behind? The next one of all artists makes up for it. */
 export const unfinishedSince = async (at: number): Promise<boolean> =>
   (await prisma.jobRun.count({
-    where: {
-      job: 'metadata', startedAt: { gte: at }, outcome: { in: ['PARTIAL', 'FAILED', 'INTERRUPTED'] },
-      scope: { not: null }, NOT: { scope: { endsWith: PLAYCOUNTS } }, // those are Last.fm's, that run doesn't ask it
-    },
+    where: { job: 'metadata', scope: { not: null }, startedAt: { gte: at }, outcome: { in: ['PARTIAL', 'FAILED', 'INTERRUPTED'] } },
   })) > 0;
-
-/** Read a user's numbers from Last.fm again. Done when they are shown right; never rejects. */
-export async function refreshPlaycounts(userId: number): Promise<void> {
-  const tag = jobTag('metadata-user', `u${userId}`);
-  await runJob('refresh_playcounts.py', ['--user-id', String(userId), '--no-color-log'], { job: 'metadata', scope: `u${userId}${PLAYCOUNTS}`, startedBy: 'user', tag });
-  // However it ended: Last.fm's new numbers may hold what Spotify had added to the old ones.
-  await recountPlays(userId).catch((e) => console.error(`${tag} Spotify's plays not counted:`, e));
-  enrichUserMetadata(userId);
-}
 
 /** What an admin sees of the refresh of all artists (#192). */
 export interface RefreshState {

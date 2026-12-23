@@ -1,4 +1,4 @@
-/** A follow's numbers as stored: Last.fm's, and what Spotify adds to them (#165). */
+/** A follow's numbers as stored: Last.fm's, from when the app still asked it (#77), and what Spotify adds to them (#165). */
 interface StoredPlays {
   playcount: number;
   playcount12month: number;

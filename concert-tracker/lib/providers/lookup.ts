@@ -4,8 +4,6 @@
  * The rule it exists for: a provider that did not answer is not a provider that said "nothing".
  * Only `not_found` may be stored as "looked up, there is none"; a failure leaves what is stored
  * as it was, and the job says that it isn't done.
- *
- * scripts/services/provider_result.py is the same for Last.fm, whose jobs are still in Python.
  */
 import { clock } from './clock';
 

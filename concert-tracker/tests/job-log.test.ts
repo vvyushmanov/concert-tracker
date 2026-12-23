@@ -2,7 +2,7 @@
  * Forwarding a Python job's output to the server log (lib/jobLog.ts). No database, no Python: how a
  * run's row is written is in job-runs.test.ts.
  */
-import { stripAnsi, redact, lineLevel, createLineForwarder, endedWell, logJobExit, jobTag } from '../lib/jobLog';
+import { stripAnsi, redact, lineLevel, createLineForwarder, jobTag } from '../lib/jobLog';
 
 let passed = 0;
 let failed = 0;
@@ -54,13 +54,6 @@ check(lineLevel('  File "x.py", line 1', 'error') === 'error', 'continuation kee
   check(JSON.stringify(c.lines) === JSON.stringify(want), `lines split across chunks, levelled, tagged, result skipped (${JSON.stringify(c.lines)})`);
 }
 
-{
-  const c = capture();
-  logJobExit('[t]', 0, c.sink); logJobExit('[t]', 2, c.sink); logJobExit('[t]', 1, c.sink); logJobExit('[t]', null, c.sink);
-  check(c.lines.map((l) => l[0]).join(',') === 'log,warn,error,error', 'exit 0 / partial / failed / killed');
-}
-check(endedWell(0), 'exit 0: the work is done');
-check([1, 2, 10, null].every((code) => !endedWell(code)), 'failed, partial, unknown, killed: its work is not done');
 check(/^\[job=metadata id=[0-9a-f]{6}\]$/.test(jobTag('metadata')), 'a job without an id gets one');
 
 console.log(`\n${passed} passed, ${failed} failed`);

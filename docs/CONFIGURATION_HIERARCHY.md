@@ -6,9 +6,8 @@ fills a global key the database doesn't have yet.
 
 | Setting | Whose | If it isn't set |
 |---|---|---|
-| `LASTFM_USER` | the user's, never global | no Last.fm import for this user |
-| `MIN_PLAYCOUNT` | the user's, never global | 1: every artist with a play is imported |
-| `LASTFM_API_KEY` | the user's own, otherwise the global one | the Last.fm steps are skipped |
+| `HOME_CITY` | the user's | no distances (`lib/homeCity.ts`) |
+| `MAP_PRIVACY_GLOBAL` | the user's | false: friends see their concerts on the map |
 | `NEWS_RULES` | the user's | a message about every new concert on their list (`lib/newsRules.ts`) |
 | `TRIP_LIMITS` | the user's | rides of 6 hours, 16 days, €70 a night (`lib/trips/rules.ts`, [TRIPS.md](TRIPS.md)) |
 | `SETUP` | the user's | none: the setup of the first visit is over (`lib/setup.ts`). No setting to choose, only where a new user is in it |
@@ -23,20 +22,7 @@ Countries are not a setting. `UserActiveCountry` lists each user's, and the agen
 settings say which ones it crawls. `COUNTRY_CODES` (environment) only names the countries
 an empty database starts with.
 
-## A user's own `LASTFM_API_KEY`
-
-A user who has a key of their own can use it instead of the shared one, so their import
-doesn't count against the shared key's limits, and works when there is no shared key. It
-is a `UserSetting` like the other two. `load_credentials(user_id=…)` takes it first and
-falls back to the global key; an empty value counts as not set. The settings have no field
-for it: the user sends it, signed in, to `PATCH /api/settings/user` as
-`[{"key": "LASTFM_API_KEY", "value": "…", "valueType": "string"}]`.
-
 ## In code
 
-- Python: `load_credentials(user_id)` in `scripts/utils/credentials.py` returns that user's
-  settings with the fallback above. Don't read a user's setting through `ConfigManager`: it
-  only knows the global ones.
-- The web app: `app/api/settings/user/route.ts` and `app/api/settings/global/route.ts`. The
-  global route shows and saves only the keys in its `KEYS`.
-- Tests: `scripts/tests/test_credentials.py`, `scripts/tests/test_sync_user_artists.py`.
+`app/api/settings/user/route.ts` and `app/api/settings/global/route.ts` show and save only the
+keys listed in them. The user's other settings have routes of their own (`app/api/settings/`).

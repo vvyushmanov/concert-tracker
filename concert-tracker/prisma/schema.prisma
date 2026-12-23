@@ -51,15 +51,15 @@ model Artist {
   id        Int       @id @default(autoincrement())
   name      String    @unique @db.VarChar(255)
   mbid      String?   @db.VarChar(255)
-  // Where the MBID came from: 'musicbrainz' (an exact-name match) | 'lastfm'.
+  // Where the MBID came from: 'musicbrainz' (an exact-name match) | 'lastfm' (until #77).
   // null = set before #64, when MusicBrainz's top-scored artist was taken even
   // without a name match. 'rejected' = no MBID: it was a stranger's and was
   // dropped (#78); only an exact MusicBrainz name match refills it.
   mbidSource String?  @db.VarChar(20)
-  // Unix ts of the most recent MBID lookup that found NOTHING (MusicBrainz +
-  // Last.fm). null = never looked up. Lets the metadata pass skip artists it has
-  // already failed to resolve instead of re-querying the whole no-MBID backlog
-  // every crawl; they're retried only after a recheck window (MusicBrainz grows).
+  // Unix ts of the most recent MBID lookup that found NOTHING. null = never
+  // looked up. Lets the metadata pass skip artists it has already failed to
+  // resolve instead of re-querying the whole no-MBID backlog every crawl;
+  // they're retried only after a recheck window (MusicBrainz grows).
   mbidCheckedAt Int?
   imageUrl  String?   @db.VarChar(500)
   // Where imageUrl came from, the best first: 'fanart' (a photo) | 'spotify' (a photo, #181) |
@@ -290,7 +290,8 @@ model UserArtist {
   id               Int     @id @default(autoincrement())
   userId           Int
   artistId         Int
-  /// Last.fm's numbers, and when they were read. The pages show them with what Spotify adds (lib/plays.ts).
+  /// Last.fm's numbers, from when the app still asked it (#77), and when they were read.
+  /// The pages show them with what Spotify adds (lib/plays.ts).
   playcount        Int     @default(0)
   playcount12month Int     @default(0)
   playcountAt      Int?
@@ -446,7 +447,7 @@ model SpotifyPlay {
   userId     Int
   playedAt   Int // Unix ts
   trackId    String  @db.VarChar(22) // Spotify's; 'local': a file of the user's own
-  artistName String  @db.VarChar(255) // the track's first artist, as Last.fm counts; compared like Artist.name
+  artistName String  @db.VarChar(255) // the track's first artist; compared like Artist.name
   artistId   String? @db.VarChar(22) // Spotify's
   source     String  @db.VarChar(8) // 'api' | 'file': the user's own history file (#180)
 
@@ -498,10 +499,9 @@ model ProviderCooldown {
 model JobRun {
   id         Int        @id @default(autoincrement())
   job        String     @db.VarChar(50)   // metadata, coords, delisted, data-sanity, flights, spotify
-  scope      String?    @db.VarChar(50)   // "artist-123", "u1", "u1-playcounts"; null: everything that is due
+  scope      String?    @db.VarChar(50)   // "artist-123", "u1"; null: everything that is due
   startedBy  String     @db.VarChar(20)   // schedule | user
   outcome    JobOutcome @default(RUNNING)
-  exitCode   Int?                         // of its script: 3 = another run was busy, 10 = more remains
   startedAt  Int
   finishedAt Int?                         // INTERRUPTED: when that was noticed
   summary    String?    @db.VarChar(500)
