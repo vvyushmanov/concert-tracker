@@ -1,19 +1,16 @@
 /**
  * Integration test for the row of every background run (#65, lib/jobRuns.ts) and for what the
  * admin page and the metrics make of them (lib/jobHealth.ts). Shell scripts play the Python ones.
- * Needs a test database (tools/test-db.sh) and a Python with scripts/requirements.txt ($PYTHON_BIN):
+ * Needs a test database (tools/test-db.sh):
  *   npx tsx tests/job-runs.test.ts
  */
 import './require-test-db';
-import { execFileSync } from 'child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { JobOutcome } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
-const python = process.env.PYTHON_BIN ?? 'python3';
-const scripts = join(__dirname, '../scripts');
 const dir = mkdtempSync(join(tmpdir(), 'job-runs-test-'));
 process.env.PYTHON_BIN = '/bin/sh'; // both are read when lib/runScript.ts is imported
 process.env.SCRIPTS_DIR = dir;
@@ -66,7 +63,6 @@ async function cleanup() {
 async function main() {
   const { recordRun, resultOf, runJob, runsHere, runTask, sweep, TASK_GRACE } = await import('@/lib/jobRuns');
   const { jobHealth } = await import('@/lib/jobHealth');
-  const { metadataRefreshState, refreshAllMetadata } = await import('@/lib/metadataJobs');
   const { checkDelisted } = await import('@/lib/delisted');
   const { runDataCheck } = await import('@/lib/dataSanity');
   await cleanup(); // of a run that was cut off
@@ -91,8 +87,8 @@ async function main() {
   const outcomeOf = (...a: Parameters<typeof resultOf>) => resultOf(...a).outcome;
   eq([outcomeOf(run(0)), outcomeOf(run(0, said))], ['DONE', 'DONE'], '0: done');
   eq([outcomeOf(run(1)), outcomeOf(run(1, said))], ['FAILED', 'FAILED'], '1: failed');
-  eq([outcomeOf(run(2, said)), outcomeOf(run(3, said))], ['PARTIAL', 'PARTIAL'], '2, some lookups failed, and 3, another run is at work: partly');
-  eq([outcomeOf(run(2)), outcomeOf(run(3))], ['FAILED', 'FAILED'], 'but failed without a word from the script: Python exits with 2 when it can\'t open it');
+  eq(outcomeOf(run(2, said)), 'PARTIAL', '2, some lookups failed: partly');
+  eq([outcomeOf(run(2)), outcomeOf(run(3, said))], ['FAILED', 'FAILED'], 'but failed without a word from the script: Python exits with 2 when it can\'t open it. So has any other');
   eq([outcomeOf(run(null)), outcomeOf(run(2, said, { timedOut: true }))], ['FAILED', 'FAILED'], 'killed or stopped: failed');
   eq(resultOf(run(2, said)), { outcome: 'PARTIAL', exitCode: 2, summary: '3 found', error: 'one source is down' }, 'the script\'s own words are kept');
   eq(resultOf(run(1)).error, 'exit 1; last line: ERROR [x]: b', 'without any: how it ended and its last line');
@@ -100,9 +96,9 @@ async function main() {
 
   console.log('— a run and its row —');
   const untilGo = `touch running; while [ ! -e go ]; do sleep 0.02; done; echo '${said}'; exit 2\n`;
-  play('fetch_metadata.py', untilGo);
+  play('refresh_playcounts.py', untilGo);
   await quiet(async () => {
-    const going = runJob('fetch_metadata.py', [], { job: 'metadata', scope: 'artist-7', startedBy: 'user', tag: '[t]' });
+    const going = runJob('refresh_playcounts.py', [], { job: 'metadata', scope: 'artist-7', startedBy: 'user', tag: '[t]' });
     await until(() => existsSync(join(dir, 'running')));
     const during = await newest();
     play('go', '');
@@ -177,48 +173,12 @@ async function main() {
   }).then((got) => eq(got, [{ outcome: 'FAILED', error: 'told to stop after 0.1 s, and is still at work' }, null, 'DONE'], "one that doesn't listen: its caller goes on, and the next run waits until it has ended"));
   eq((await prisma.jobRun.findMany({ where: { error: { contains: 'still at work' } } })).map((r) => r.outcome), ['FAILED'], 'its late end changes nothing in its row');
 
-  console.log('— how far it is —');
-  await clear();
-  const at = (done: number, step = 'images') => `echo 'JOB_PROGRESS {"step": "${step}", "n": 4, "steps": 4, "done": ${done}, "of": 400, "found": 7}'`;
-  const go = (file: string) => `touch ${file}.here; while [ ! -e ${file} ]; do sleep 0.02; done`;
-  const here = (file: string) => until(() => existsSync(join(dir, `${file}.here`)));
-  play('fetch_metadata.py', `${at(0)}; echo 'JOB_PROGRESS {"st'; ${at(120)}; echo 'INFO [x]: a line'; ${go('one')}; exec sleep 30\n`);
-  await quiet(async () => {
-    const idle = await metadataRefreshState();
-    const started = [refreshAllMetadata(), refreshAllMetadata()];
-    const atOnce = (await metadataRefreshState()).running;
-    await here('one');
-    await until(async () => (await metadataRefreshState()).running?.progress?.done === 120);
-    const during = await metadataRefreshState();
-    const dead = await add('metadata', now - 3600, 'RUNNING'); // of the process before a restart
-    const page = (await jobHealth()).find((j) => j.job === 'metadata' && !j.limited)!.running;
-    await prisma.jobRun.delete({ where: { id: dead.id } });
-    return { idle, started, atOnce, during, page, rows: await prisma.jobRun.count() };
-  }).then(({ idle, started, atOnce, during, page, rows }) => {
-    eq([idle.running, idle.last], [null, null], 'nothing has run yet');
-    eq([started, atOnce !== null, rows], [[true, false], true, 1], 'pressed twice it is started once, and is there at once');
-    eq([during.running?.all, during.running?.startedBy, during.running?.progress?.step, during.running?.progress?.of, during.last], [true, 'user', 'images', 400, null], 'its script says how far it is; a line cut off changes nothing');
-    check(Math.abs(during.running!.stopsAt! - during.now - 3 * 3600) < 10, 'and it is known when it will be stopped');
-    eq([page?.here, page?.progress?.done], [true, 120], 'the Deliveries page knows it, too, and not the dead one instead');
-    check(log.some((l) => l.includes('a line')) && !log.some((l) => l.includes('JOB_PROGRESS')), 'these lines are not in the log');
-  });
-  // Stopped from outside, as at its deadline: nothing it could say
-  await quiet(async () => {
-    play('one', '');
-    await until(async () => { try { execFileSync('pkill', ['-f', 'sleep 30$', '-P', String(process.pid)]); } catch { /* not yet */ } return (await newest())?.outcome !== 'RUNNING'; });
-  });
+  await quiet(() => task(async (_, own) => {
+    own.progress = { step: 'images', n: 4, steps: 4, done: 120, of: 400, found: 7, since: 0 };
+    throw new Error('no such table');
+  }));
   row = await ended();
-  eq([row?.outcome, row?.summary], ['FAILED', 'Stopped at step 4 of 4, looking for images: 120 of 400 artists, 7 found'], 'a run that was stopped: how far it had come');
-  let seen = await metadataRefreshState();
-  eq([seen.running, seen.last?.outcome], [null, 'FAILED'], 'and it is the last one now');
-  await add('metadata', now + 10, 'PARTIAL', { exitCode: 3 });
-  eq((await metadataRefreshState()).last?.outcome, 'FAILED', "the server's own try while another was at work is not");
-  await prisma.jobRun.create({ data: { job: 'metadata', startedAt: now + 20, finishedAt: now + 21, startedBy: 'user', outcome: 'PARTIAL', exitCode: 3, error: 'another run' } });
-  eq((await metadataRefreshState()).last?.error, 'another run', 'who pressed the button is told of it');
-  await add('metadata', now + 30, 'RUNNING');
-  seen = await metadataRefreshState();
-  eq([seen.running, seen.last?.outcome, seen.last?.finishedAt], [null, 'INTERRUPTED', null], 'one of a process that is gone was interrupted');
-  eq((await jobHealth()).find((j) => j.job === 'metadata' && !j.limited)!.running?.here, false, 'also on the Deliveries page');
+  eq([row?.outcome, row?.summary], ['FAILED', 'Stopped at step 4 of 4, looking for images: 120 of 400 artists, 7 found'], 'one that ends without a word about what it did: how far it had come');
 
   console.log('— the database is away —');
   await clear();
@@ -238,14 +198,14 @@ async function main() {
   await clear();
   rmSync(join(dir, 'go'));
   rmSync(join(dir, 'running'));
-  play('fetch_metadata.py', untilGo);
+  play('refresh_playcounts.py', untilGo);
   const [dead, young] = [await add('coords', now - 6 * 60, 'RUNNING'), await add('flights', now - 4 * 60, 'RUNNING')];
   const outcomes = async (...ids: number[]) => {
     const rows = new Map((await prisma.jobRun.findMany({ where: { id: { in: ids } } })).map((r) => [r.id, r.outcome]));
     return ids.map((id) => rows.get(id));
   };
   await quiet(async () => {
-    const going = runJob('fetch_metadata.py', [], { job: 'metadata', startedBy: 'schedule', tag: '[t]' });
+    const going = runJob('refresh_playcounts.py', [], { job: 'metadata', startedBy: 'schedule', tag: '[t]' });
     await until(() => existsSync(join(dir, 'running')));
     const own = (await newest())!.id;
     await prisma.jobRun.update({ where: { id: own }, data: { startedAt: now - 3 * 3600 } }); // a long one
@@ -307,14 +267,13 @@ async function main() {
   await clear();
   await add('metadata', now - 5000, 'DONE', { took: 2160 });
   await add('metadata', now - 2000, 'PARTIAL', { exitCode: 2, error: 'MusicBrainz is down' });
-  await add('metadata', now - 1000, 'PARTIAL', { exitCode: 3 }); // found another at work
   await add('metadata', now - 900, 'FAILED', { scope: 'artist-1' });
   await add('metadata', now - 500, 'RUNNING', { scope: 'u1' });
   await add('coords', now - 700, 'INTERRUPTED');
   await add('flights', now - 100, 'RUNNING');
   const by = async (job: string, limited = false) => (await jobHealth(now)).find((j) => j.job === job && j.limited === limited)!;
   let m = await by('metadata');
-  eq([m.last?.error, m.lastGood?.startedAt, m.running], ['MusicBrainz is down', now - 5000, null], 'the last run is the last one that did something, for all artists');
+  eq([m.last?.error, m.lastGood?.startedAt, m.running], ['MusicBrainz is down', now - 5000, null], 'the last run over all artists, however it ended, and the last good one');
   m = await by('metadata', true);
   eq([m.last?.scope, m.last?.outcome, m.running?.scope], ['artist-1', 'FAILED', 'u1'], 'the runs for one artist or one user are told apart');
   const c = await by('data-sanity');
@@ -336,17 +295,6 @@ async function main() {
   });
   const [artists, cities] = await waiting();
   eq([artists - artists0, cities - cities0], [4, 2], 'what waits: without an answer, and not asked about in the last 30 days');
-  const rules = `
-import time
-from sqlalchemy.orm import Session
-from database.config import get_engine
-from database.models import Artist
-from fetch_metadata import needs_mbid_lookup
-now = int(time.time())
-with Session(get_engine()) as s:
-    print(sum(needs_mbid_lookup(a, now) for a in s.query(Artist)))
-`;
-  eq(execFileSync(python, ['-c', rules], { cwd: scripts, encoding: 'utf8' }).trim(), `${artists}`, 'and those are the artists the script would take');
 
   console.log('— the metrics —');
   const { GET } = await import('@/app/api/ingest/metrics/route');

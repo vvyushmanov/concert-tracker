@@ -57,7 +57,7 @@ async function main() {
   eq([busy(503, 1), busy(503, 30), busy(503, 31), busy(503), busy(429, 1), isBusy(notFound('x'))], [true, true, false, false, false, false], 'busy: a 503 that says to come back in a moment');
   const stop = new AbortController();
   http.answers('silence');
-  const waiting = ask(URL_, 5, () => found(1), stop.signal).then(() => 'answered', () => 'thrown');
+  const waiting = ask(URL_, 5, () => found(1), { signal: stop.signal }).then(() => 'answered', () => 'thrown');
   setTimeout(() => stop.abort(), 10);
   eq(await waiting, 'thrown', 'a job that is stopped waits for nothing');
 

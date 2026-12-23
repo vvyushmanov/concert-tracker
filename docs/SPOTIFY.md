@@ -7,7 +7,7 @@ for the artists they follow, on top of what Last.fm knew, and they can follow ar
 ## Listening on the page (#178)
 
 `Artist.spotifyId` is the artist on Spotify. The metadata job takes it from the link MusicBrainz has
-for the artist's MBID (`scripts/services/spotify_ids.py`), never from a search by name. MusicBrainz's search gives the links
+for the artist's MBID (`lib/metadata/spotifyIds.ts`), never from a search by name. MusicBrainz's search gives the links
 of 50 artists at once, and a second request says which of them are still good. Those it has none for
 are asked about one by one, 100 per run: whom somebody follows first, then who has an upcoming concert. "No link" is asked again after 30 days, a
 failure with the next run. When the MBID turns out to be a stranger's, the ID goes

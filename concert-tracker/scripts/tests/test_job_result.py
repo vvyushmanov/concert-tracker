@@ -10,23 +10,21 @@ Needs a test database (tools/test-db.sh).
 import contextlib
 import io
 import json
-import re
 import sys
 from unittest import mock
 
 import testenv
 
-from fake_http import FakeHTTP, reply  # noqa: E402
+from fake_http import FakeHTTP, lastfm_library, reply  # noqa: E402
 from utils import setup_logging  # noqa: E402
 
 setup_logging(verbose=False)
 
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-import fetch_metadata  # noqa: E402
-from services import metadata_service  # noqa: E402
-from utils.job_lock import release_lock, take_lock  # noqa: E402
-from utils.job_result import NO_PROGRESS, JobProgress, run_job  # noqa: E402
+import refresh_playcounts  # noqa: E402
+from database.models import UserSetting  # noqa: E402
+from utils.job_result import run_job  # noqa: E402
 
 fx = testenv.Fixtures('jobresult')
 P = fx.prefix
@@ -52,70 +50,46 @@ def said(main):
     return code, found[0] if len(found) == 1 else None
 
 
-def progress(main):
-    """→ what it said of how far it is, as (step, n, steps, done, of, found)"""
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        main()
-    lines = [json.loads(line.removeprefix('JOB_PROGRESS ')) for line in out.getvalue().splitlines() if line.startswith('JOB_PROGRESS ')]
-    return [tuple(line[k] for k in ('step', 'n', 'steps', 'done', 'of', 'found')) for line in lines]
-
-
 def cannot_save(*args, **kwargs):
     raise OperationalError('UPDATE x SET y = :y', {'y': 1}, Exception('the database is gone'))
 
 
-print('JobProgress')
+print('refresh_playcounts.py')
 
 
-def loop(p):
-    p.start('b', 5)
-    for n in range(5):
-        p.at(n, found=n // 2)
+def listener(label, *settings):
+    user = fx.user(label)
+    fx.session.add_all([UserSetting(userId=user.id, key=key, value='x', valueType='string') for key in settings])
+    return user
 
 
-with mock.patch('utils.job_result.time') as time:
-    time.monotonic.side_effect = iter(range(0, 100, 2))  # each look at the clock is 2 s later
-    check(progress(lambda: loop(JobProgress(['a', 'b']))) == [('b', 2, 2, 0, 5, 0), ('b', 2, 2, 2, 5, 1)], 'a step says so when it begins, then every 5 s')
-check(progress(lambda: loop(NO_PROGRESS)) == [], 'nobody waits: nothing is said')
-
-print('fetch_metadata.py')
-user = fx.user('metadata')
+user = listener('listener', 'LASTFM_USER', 'LASTFM_API_KEY')
 for n in ('Known', 'Unknown'):
     fx.follow(user, fx.artist(P + n))
-uid = user.id
-newcomer = fx.user('newcomer').id
+uid, newcomer, without = user.id, listener('newcomer', 'LASTFM_USER', 'LASTFM_API_KEY').id, listener('without').id
 fx.session.commit()
 
 
-def metadata(*replies, user_id=uid):
-    def musicbrainz(params):
-        name = re.match(r'artist:"(.*)"', params['query']).group(1).removeprefix(P)
-        return reply(200, {'artists': [{'id': 'dddddddd-0000-4000-8000-000000000001', 'name': P + name, 'score': 100}] if name == 'Known' else []})
-
+def refresh(*replies, user_id=uid):
     with FakeHTTP() as http:
-        http.on('musicbrainz.org', *(replies or [musicbrainz]))
-        http.on('musicbrainz.org/ws/2/release', reply(200, {'releases': [], 'release-count': 0}))
-        return said(lambda: fetch_metadata.main(['--user-id', str(user_id), '--no-color-log']))
+        if replies:
+            http.on('audioscrobbler.com', *replies)
+        return said(lambda: refresh_playcounts.main(['--user-id', str(user_id), '--no-color-log']))
 
 
-code, r = metadata(reply(500))
-check(code == 2 and r and r['error'].startswith('MusicBrainz: ') and 'call(s) failed' in r['error'] and '500' in r['error'],
-      f'a provider that is down: what failed and how ({code}, {r})')
-with mock.patch.object(metadata_service, 'stamp_no_mbid', cannot_save):
-    code, r = metadata()
-check(code == 1 and r and r['summary'].startswith('1 MBID(s) found') and '1 artist update(s) failed' in r['error'],
-      f'an answer that can not be saved ({code}, {r})')
-code, r = metadata()
-check(code == 0 and r == {'summary': '0 MBID(s) found, 1 artist(s) not on MusicBrainz, 0 image(s) found, 0 without one', 'error': None},
-      f'a good run ({code}, {r})')
-lock = take_lock(fetch_metadata.LOCK_PATH)
-code, r = metadata()
-check(code == 3 and r and 'another run' in r['error'], f'another run is on it ({code}, {r})')
-release_lock(lock)
-code, r = metadata(user_id=newcomer)
-check(code == 0 and r and r['error'] is None, f'a user who follows nobody ({code}, {r})')
-code, r = metadata(user_id=999999999)
+library = lastfm_library([{'name': P + 'Known', 'playcount': '7', 'mbid': ''}], [])
+code, r = refresh(reply(500))
+check(code == 2 and r and r['error'].startswith('Last.fm failed (') and '500' in r['error'],
+      f'Last.fm is down: what failed and how ({code}, {r})')
+with mock.patch.object(refresh_playcounts, 'write_playcounts', cannot_save):
+    code, r = refresh(library)
+check(code == 1 and r and 'the database is gone' in r['error'], f'an answer that can not be saved ({code}, {r})')
+code, r = refresh(library)
+check(code == 0 and r == {'summary': '2 play count(s) updated', 'error': None}, f'a good run ({code}, {r})')
+for who, user_id in (('follows nobody', newcomer), ('has no Last.fm', without)):
+    code, r = refresh(user_id=user_id)
+    check(code == 0 and r and r['summary'] and r['error'] is None, f'a user who {who}: nobody is asked ({code}, {r})')
+code, r = refresh(user_id=999999999)
 check(code == 1 and r and r['error'], f'a user who is not there ({code}, {r})')
 
 print('An exception nobody expected')
@@ -131,7 +105,8 @@ code, r = said(leaks)
 check(code == 1 and r and r['error'] == 'RuntimeError: no route to mysql://***@db:3306/x', f'without the password ({code}, {r})')
 
 print('As a process of its own')
-for script, args, want in (('fetch_metadata.py', ['--user-id', '999999999'], 1), ('fetch_metadata.py', ['--no-such-option'], 2)):
+script = 'refresh_playcounts.py'
+for args, want in ((['--user-id', '999999999'], 1), (['--no-such-option'], 2)):
     done = testenv.run_script(script, *args)
     found = results(done.stdout)
     if want == 2:

@@ -18,8 +18,7 @@ Importing it:
   - blocks every connection except to this machine and the test database. An
     attempt fails the test even when the code under test swallows the error.
     Providers are faked with fake_http.py;
-  - gives the test its own temporary directory: the jobs keep their lock files in
-    it, so another session's run, or a real one, can't make them exit as busy;
+  - gives the test its own temporary directory;
   - makes create_all() fail on a missing table instead of creating it: that is a
     missing migration.
 
@@ -72,9 +71,9 @@ def _check_database():
         sys.exit(f'REFUSED: tests delete rows, and the database in DATABASE_URL is not named *_test. {START_ONE}')
 
 
-# -- settings and lock files: none from outside the test ------------------------
+# -- settings and temporary files: none from outside the test --------------------
 
-_SHELL_ONLY = ('LASTFM_API_KEY', 'LASTFM_USER', 'FANART_API_KEY', 'LOG_LEVEL',
+_SHELL_ONLY = ('LASTFM_API_KEY', 'LASTFM_USER', 'LOG_LEVEL',
                *(v for p in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY') for v in (p, p.lower())))
 _real_load_dotenv = dotenv.load_dotenv
 _removed_env = {}

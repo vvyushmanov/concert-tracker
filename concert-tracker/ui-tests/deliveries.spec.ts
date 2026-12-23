@@ -1,13 +1,10 @@
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
 import type { JobOutcome } from '@prisma/client';
 import { expect, prisma, test } from './fixtures';
 
 test.use({ role: 'ADMIN' });
 
 const HOUR = 3600;
-/** Lets the played refresh of all metadata end. */
-const go = join(__dirname, 'out/refresh/go');
 
 // One queue for everybody: a copy of this test at the same time would deliver Germany too.
 test('an admin sees what the agent delivered and retries what was not written', async ({ page, user }, info) => {
@@ -76,6 +73,8 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
   const jobs = ['metadata', 'data-sanity', 'delisted', 'flights'];
   const scope = `artist-${user.id}-ui`;
   const artist = await prisma.artist.create({ data: { name: `${user.username} waits`, createdAt: now, updatedAt: now } });
+  /** Who the artist is, says MusicBrainz. null: it is still thinking. */
+  const musicbrainz = (mbid: string | null) => page.request.post(`${process.env.SPOTIFY_API_URL}/musicbrainz`, { data: { name: artist.name, mbid } });
   await prisma.jobRun.deleteMany({ where: { job: { in: jobs }, scope: null } });
   try {
     await page.goto('/admin/ingest');
@@ -87,9 +86,8 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     await prisma.jobRun.createMany({
       data: [
         run('metadata', 'DONE', 26 * HOUR, 60),
-        run('metadata', 'PARTIAL', 2 * HOUR, 36 * 60, { exitCode: 2, summary: '3 MBID(s) found', error: 'MusicBrainz: 4 call(s) failed' }),
-        run('metadata', 'PARTIAL', HOUR, 1, { exitCode: 3, error: 'not done: another run was at work' }),
-        run('data-sanity', 'DONE', 3 * HOUR, 2, { exitCode: 5, summary: '2 likely duplicates' }),
+        run('metadata', 'PARTIAL', 2 * HOUR, 36 * 60, { summary: '3 MBID(s) found', error: 'MusicBrainz: 4 call(s) failed' }),
+        run('data-sanity', 'DONE', 3 * HOUR, 2, { summary: '2 likely duplicates' }),
         run('delisted', 'FAILED', 3 * HOUR, 75 * 60, { error: 'no such table' }),
         run('flights', 'INTERRUPTED', 5 * HOUR, HOUR),
         run('flights', 'RUNNING', 0, 600),
@@ -104,7 +102,6 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     await expect(metadata).toContainText('MusicBrainz: 4 call(s) failed');
     await expect(metadata).toContainText('Last good run 1 day ago');
     await expect(metadata).toContainText(/\d+ artists? not looked up yet/);
-    await expect(metadata).not.toContainText('another run');
     await expect(metadata).not.toContainText(scope);
     const limited = job('Metadata of one artist or user');
     await expect(limited).toContainText('Failed');
@@ -115,26 +112,26 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     await expect(job('Flights')).toContainText('Interrupted, started about 6 hours ago');
     await expect(job('Flights')).toContainText('The server was restarted during a run that started 10 minutes ago'); // not one of this server
 
-    // One that is: ui-tests/scripts/fetch_metadata.py plays it. A row that a restart has left behind doesn't hide it
+    // One that is: it waits for MusicBrainz's answer (tests/fake-spotify.ts). A row that a restart has left behind doesn't hide it
     await prisma.jobRun.create({ data: run('metadata', 'RUNNING', 0, HOUR) });
-    rmSync(go, { force: true });
-    await expect(async () => { // 409 while another test's run for one artist is at work
+    await musicbrainz(null);
+    await expect(async () => { // 409 while another test's run for one user is at work
       expect((await page.request.post('/api/admin/metadata/refresh')).status()).toBe(202);
     }).toPass();
     await expect(async () => {
       await page.reload();
-      await expect(metadata).toContainText('Running now, started less than a minute ago: step 4 of 4, looking for images: 1,204 of 5,120 artists, 312 found', { timeout: 500 });
+      await expect(metadata).toContainText(/Running now, started less than a minute ago: step 1 of 4, looking for artists on MusicBrainz: \d+ of \d+ artists, 0 found/, { timeout: 500 });
     }).toPass();
     await page.goto('/admin/settings');
     const maintenance = page.getByRole('region', { name: 'Maintenance' });
-    await expect(maintenance.getByText('1,204 of 5,120 artists, 312 found.')).toBeVisible();
-    mkdirSync(join(go, '..'), { recursive: true });
-    writeFileSync(go, '');
-    await expect(maintenance.getByText('Last refresh: Done just now')).toBeVisible({ timeout: 10_000 }); // it asks every 5 s
-    await expect(maintenance.getByText('5 image(s) found')).toBeVisible();
+    await expect(maintenance.getByText(/^\d+ of \d+ artists, 0 found\./)).toBeVisible();
+    const mbid = randomUUID();
+    await musicbrainz(mbid);
+    await expect(maintenance.getByText('Last refresh: Done just now')).toBeVisible({ timeout: 20_000 }); // it asks every 5 s
+    await expect(maintenance.getByText(/^1 MBID\(s\) found/)).toBeVisible();
+    expect(await prisma.artist.findUniqueOrThrow({ where: { id: artist.id } })).toMatchObject({ mbid, mbidSource: 'musicbrainz' });
   } finally {
-    mkdirSync(join(go, '..'), { recursive: true });
-    writeFileSync(go, ''); // it doesn't outlive the test
+    await musicbrainz(randomUUID()); // it doesn't outlive the test
     await prisma.jobRun.deleteMany({ where: { job: { in: jobs }, OR: [{ scope: null }, { scope }] } });
     await prisma.artist.delete({ where: { id: artist.id } });
   }

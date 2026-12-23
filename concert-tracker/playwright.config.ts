@@ -7,6 +7,7 @@ import path from 'node:path';
 import { defineConfig } from '@playwright/test';
 // First, before anything opens a database: only one named *_test.
 import './tests/require-test-db';
+import { PROVIDER_URLS } from './tests/fake-spotify';
 
 const port = Number(process.env.UI_PORT ?? 3119);
 const baseURL = `http://localhost:${port}`;
@@ -14,7 +15,7 @@ const ci = !!process.env.CI;
 /** tests/fake-telegram.ts, instead of Telegram (#9). The specs reach it by TELEGRAM_API_URL too. */
 const telegramPort = port + 1;
 process.env.TELEGRAM_API_URL = `http://localhost:${telegramPort}`;
-/** tests/fake-spotify.ts, instead of Spotify (#165). */
+/** tests/fake-spotify.ts, instead of Spotify (#165) and every other provider but Telegram. */
 const spotifyPort = port + 2;
 process.env.SPOTIFY_API_URL = `http://localhost:${spotifyPort}`;
 
@@ -73,10 +74,7 @@ export default defineConfig({
       SCRIPTS_DIR: path.join(__dirname, 'ui-tests/scripts'),
       TELEGRAM_BOT_TOKEN: '1:fake',
       TELEGRAM_API_URL: process.env.TELEGRAM_API_URL,
-      SPOTIFY_API_URL: process.env.SPOTIFY_API_URL,
-      SPOTIFY_ACCOUNTS_URL: process.env.SPOTIFY_API_URL,
-      SETLISTFM_API_URL: process.env.SPOTIFY_API_URL, // knows nobody: the tests store what was played
-      NOMINATIM_URL: process.env.SPOTIFY_API_URL, // knows Lisbon only
+      ...Object.fromEntries(PROVIDER_URLS.map((name) => [name, process.env.SPOTIFY_API_URL!])),
       // As behind a proxy: the tests send the address (ui-tests/fixtures.ts).
       SIGN_IN_LIMIT_BY_ADDRESS: 'true',
     },

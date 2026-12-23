@@ -27,6 +27,8 @@ const DAY = 86400;
 const now = Math.floor(Date.now() / 1000);
 const today = Math.floor(now / DAY) * DAY;
 const stamps = { createdAt: now - 40 * DAY, updatedAt: now - 40 * DAY };
+/** Nobody has to ask MusicBrainz who a made-up artist is. */
+const lookedUp = { mbidCheckedAt: now, spotifyCheckedAt: now, imageCheckedAt: now };
 
 const COUNTRIES: Record<string, string> = {
   de: 'Germany', fr: 'France', at: 'Austria', cz: 'Czech Republic', pl: 'Poland', nl: 'Netherlands',
@@ -249,7 +251,7 @@ async function main() {
   const artistId = new Map<string, number>();
   for (const [name, playcount] of Object.entries(ARTISTS)) {
     const spotifyId = SPOTIFY.includes(name) ? createHash('sha1').update(name).digest('hex').slice(0, 22) : null;
-    const a = await prisma.artist.create({ data: { name, spotifyId, ...stamps } });
+    const a = await prisma.artist.create({ data: { name, spotifyId, ...lookedUp, ...stamps } });
     artistId.set(name, a.id);
     if (playcount) {
       await prisma.userArtist.create({
@@ -314,7 +316,7 @@ async function main() {
   // A list longer than the page starts with (#12): 75 tours of two dates. Nobody follows these bands but long-list.spec.ts.
   const cities = Object.keys(CITIES);
   const roads = Array.from({ length: 75 }, (_, i) => `Long Road ${String(i + 1).padStart(2, '0')}`);
-  await prisma.artist.createMany({ data: roads.map((name) => ({ name, ...stamps })) });
+  await prisma.artist.createMany({ data: roads.map((name) => ({ name, ...lookedUp, ...stamps })) });
   const bands = await prisma.artist.findMany({ where: { name: { in: roads } }, orderBy: { name: 'asc' } });
   await prisma.concert.createMany({
     data: Array.from({ length: 150 }, (_, i) => {

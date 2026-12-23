@@ -6,7 +6,7 @@ import { fromAviasales, fromIgnav, type Offer } from './offers';
 
 export type Source = 'aviasales' | 'ignav';
 
-/** A source that did not answer is not a source that said "nothing" (as in scripts/services/provider_result.py). */
+/** A source that did not answer is not a source that said "nothing" (as in lib/providers/lookup.ts). */
 export type Answer<T> =
   | { kind: 'ok'; value: T }
   /** No answer this time: too many requests, an error on their side, a timeout. */

@@ -1,33 +1,8 @@
 """
-Credential loading utilities for user-specific and global configuration
+A user's Last.fm settings, checked (docs/CONFIGURATION_HIERARCHY.md: which setting is whose).
 
-Provides centralized credential loading with validation.
-
-Configuration Hierarchy:
-========================
-
-Per-User Settings (UserSetting table):
-- LASTFM_USER: ALWAYS user-specific, NEVER global
-- MIN_PLAYCOUNT: ONLY user-specific
-- LASTFM_API_KEY: Can be user-specific (overrides global if set)
-
-Global Settings (Setting table):
-- FANART_API_KEY: ALWAYS global (shared resource)
-- LASTFM_API_KEY: Can be global (fallback if user doesn't have their own)
-
-Usage:
-======
-
-User-specific mode:
-    credentials, validation = load_credentials(user_id=1)
-    # credentials.lastfm_user comes from UserSetting
-    # credentials.min_playcount comes from UserSetting
-    # credentials.lastfm_api_key from UserSetting or global fallback
-    # credentials.fanart_api_key always from global Setting
-
-Global mode (all artists):
-    credentials, validation = load_credentials()  # No user_id
-    # All credentials come from global Setting table
+LASTFM_USER and MIN_PLAYCOUNT are always the user's own; LASTFM_API_KEY is theirs if they
+have one, else the global one.
 """
 
 from typing import Dict, Optional, Tuple
@@ -40,46 +15,28 @@ from utils.validation import ValidationResult, ValidationStatus
 @dataclass
 class UserCredentials:
     """Container for user-specific credentials and configuration"""
-    user_id: Optional[int]
-    username: Optional[str]
+    user_id: int
+    username: str
     lastfm_api_key: Optional[str]
     lastfm_user: Optional[str]
-    fanart_api_key: Optional[str]
     min_playcount: int
     settings: Dict[str, str]
-    spotify_app: Optional[Tuple[str, str]] = None  # client ID and secret, always the global ones
 
     def has_lastfm(self) -> bool:
         """Check if Last.fm credentials are configured"""
         return bool(self.lastfm_api_key and self.lastfm_user)
 
-    def has_fanart(self) -> bool:
-        """Check if Fanart.tv API key is configured"""
-        return bool(self.fanart_api_key)
-
-
-def _spotify_app(config: ConfigManager) -> Optional[Tuple[str, str]]:
-    """This server's app at Spotify, if it has one: the web app connects users with it, too."""
-    client_id, secret = ((config.get(key) or '').strip() for key in ('SPOTIFY_CLIENT_ID', 'SPOTIFY_CLIENT_SECRET'))
-    return (client_id, secret) if client_id and secret else None
-
 
 def load_credentials(
-    user_id: Optional[int] = None,
+    user_id: int,
     db_path: Optional[str] = None,
     require_lastfm: bool = False
 ) -> Tuple[UserCredentials, ValidationResult]:
     """
-    Load credentials with validation - supports both user-specific and global modes
-
-    This function centralizes credential loading logic used across scripts.
-    - With user_id: Loads per-user credentials from UserSetting table
-      Use for: a user's Last.fm sync and playcounts
-    - Without user_id: Loads global credentials from Setting table
-      Use for: the metadata of all artists
+    Load a user's credentials with validation
 
     Args:
-        user_id: User ID (optional - if None, uses global mode)
+        user_id: User ID
         db_path: Database path (for SQLite)
         require_lastfm: If True, return error if Last.fm not configured
 
@@ -88,60 +45,14 @@ def load_credentials(
         - UserCredentials: Loaded credentials (may be incomplete)
         - ValidationResult: Validation status (ERROR or VALID)
 
-    Example (user-specific mode):
-        credentials, validation = load_credentials(user_id=1, db_path="data/db.sqlite")
+    Example:
+        credentials, validation = load_credentials(user_id=1)
         if validation.is_error():
             validation.log(logger)  # Logs at ERROR level
             return 1
         validation.log(logger)  # Logs at INFO level
-
-    Example (global mode):
-        credentials, validation = load_credentials(db_path="data/db.sqlite")
-        validation.log(logger)  # Automatically uses appropriate log level
-        # Returns global configuration for admin/maintenance tasks
     """
 
-    # Global mode - no user_id provided
-    if user_id is None:
-        config = ConfigManager()
-
-        credentials = UserCredentials(
-            user_id=None,
-            username=None,
-            lastfm_api_key=config.get('LASTFM_API_KEY'),
-            lastfm_user=None,
-            fanart_api_key=config.get('FANART_API_KEY'),
-            min_playcount=0,  # Not applicable in global mode (no user filtering)
-            settings={},
-            spotify_app=_spotify_app(config),
-        )
-
-        # Validation
-        validation_messages = []
-        has_errors = False
-
-        # Check Last.fm if required
-        if require_lastfm and not credentials.has_lastfm():
-            validation_messages.append("Last.fm credentials required but not configured")
-            has_errors = True
-
-        if has_errors:
-            return credentials, ValidationResult(
-                status=ValidationStatus.ERROR,
-                message="\n".join(validation_messages),
-                suggestions=[
-                    "Configure global settings in the Setting table",
-                    "Or use --user-id for per-user configuration"
-                ]
-            )
-
-        # Success - global mode
-        return credentials, ValidationResult(
-            status=ValidationStatus.VALID,
-            message="Using global configuration (all artists)"
-        )
-
-    # User-specific mode - load user configuration
     try:
         user_config_data = load_user_config(user_id, db_path)
         user = user_config_data['user']
@@ -162,18 +73,13 @@ def load_credentials(
         if not lastfm_api_key:
             lastfm_api_key = config.get('LASTFM_API_KEY')
 
-        # FANART_API_KEY: ALWAYS global (shared resource)
-        fanart_api_key = config.get('FANART_API_KEY')
-
         credentials = UserCredentials(
             user_id=user_id,
             username=user.username,
             lastfm_api_key=lastfm_api_key,
             lastfm_user=lastfm_user,
-            fanart_api_key=fanart_api_key,
             min_playcount=min_playcount,
             settings=user_settings,
-            spotify_app=_spotify_app(config),
         )
 
         # Validation
