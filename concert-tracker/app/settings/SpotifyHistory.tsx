@@ -1,0 +1,93 @@
+'use client';
+
+/**
+ * Settings, under the connection to Spotify: load the user's own history file (#180), docs/SPOTIFY.md.
+ * It is read here in the browser. Only when, whom and which song goes to the server, part by part;
+ * what has arrived when it breaks off is right, and the same file again completes it.
+ */
+import { useRef, useState } from 'react';
+import { FileUp } from 'lucide-react';
+import type { SpotifyState } from '@/lib/spotify/account';
+
+const PRIVACY = 'https://www.spotify.com/account/privacy/';
+const day = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+export default function SpotifyHistory({ file, onLoaded }: { file: SpotifyState['file']; onLoaded: (state: SpotifyState) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  /** What is going on, and how much of it is done (0 to 1). */
+  const [work, setWork] = useState<{ text: string; done: number } | null>(null);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const load = async (chosen: File[]) => {
+    setSaid(null);
+    setWork({ text: 'Reading the file…', done: 0 });
+    // Only who loads a file needs the code to unpack one
+    const { NotAHistory, parts, readHistory } = await import('@/lib/spotify/historyFile');
+    try {
+      const given = await Promise.all(chosen.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
+      const history = await readHistory(given, async (done, all) => {
+        setWork({ text: 'Reading the file…', done: (done / all) * 0.4 });
+        await new Promise((resolve) => setTimeout(resolve)); // the page shows it
+      });
+      const send = async (query: string, body?: object) => {
+        for (let tried = 1; ; tried++) {
+          const r = await fetch(`/api/spotify/history${query}`, { method: 'POST', ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => null);
+          if (r?.ok) return r.json();
+          if (tried === 3 || (r && r.status < 500)) throw new Error(`HTTP ${r?.status}`);
+          await new Promise((resolve) => setTimeout(resolve, tried * 2000));
+        }
+      };
+      const all = parts(history);
+      let sent = 0;
+      for (const [i, part] of all.entries()) {
+        setWork({ text: `Storing: ${sent.toLocaleString('en-US')} of ${count(history.plays.length, 'play')}`, done: 0.4 + (i / all.length) * 0.5 });
+        await send('', part);
+        sent += part.plays.length;
+      }
+      setWork({ text: 'Counting…', done: 0.95 });
+      onLoaded(await send('?end=1'));
+      const left = [history.short > 0 && `${count(history.short, 'song')} played for less than 30 seconds`, history.other > 0 && `${count(history.other, 'podcast, audiobook or other entry', 'podcasts, audiobooks and the like')}`].filter(Boolean).join(' and ');
+      const { from } = history.ranges[0];
+      setSaid({ ok: true, text: `${count(history.plays.length, 'play')} from ${day(from)} to ${day(history.ranges.at(-1)!.to)} loaded.${left && ` Not counted: ${left}.`}` });
+    } catch (e) {
+      setSaid({ ok: false, text: e instanceof NotAHistory ? e.message : 'It broke off. What was stored is right; choose the same file again to load the rest.' });
+    }
+    setWork(null);
+    if (input.current) input.current.value = '';
+  };
+
+  return (
+    <section aria-labelledby="history-title" className="mt-6 border-t border-gray-200 pt-6">
+      <h3 id="history-title" className="font-semibold">Your whole history</h3>
+      {file.length > 0 ? (
+        <p className="mt-1 text-sm text-gray-600">
+          From your file, everything {file.map((r) => `from ${day(r.from)} to ${day(r.to)}`).join(' and ')} is counted. A newer file adds what is missing; none is counted twice.
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-gray-600">
+          Spotify gives the app your last 50 plays only. Everything since you joined comes in a file:
+          on <a href={PRIVACY} target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline underline-offset-2">Spotify&apos;s privacy page</a> ask
+          for &ldquo;Extended streaming history&rdquo;. It arrives by email within 30 days.
+        </p>
+      )}
+      <p className="mt-1 text-sm text-gray-600">Choose the zip as it is. It stays in your browser: only when you played what goes to the server, not where or on which device.</p>
+      {said && <p role={said.ok ? 'status' : 'alert'} className={`mt-3 rounded-md border p-4 text-sm ${said.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{said.text}</p>}
+      {work ? (
+        <div className="mt-3 text-sm">
+          <p id="history-work">{work.text}</p>
+          <progress aria-labelledby="history-work" value={work.done} max={1} className="mt-1 h-2 w-full accent-blue-700" />
+          <p className="mt-1 text-gray-600">Keep this page open.</p>
+        </div>
+      ) : (
+        <>
+          <input ref={input} type="file" multiple accept=".zip,.json,application/zip,application/json" aria-label="History file from Spotify" className="sr-only" tabIndex={-1}
+            onChange={(e) => e.target.files?.length && void load([...e.target.files])} />
+          <button type="button" onClick={() => input.current?.click()} className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-md border border-gray-300 bg-white px-4 text-sm font-semibold hover:bg-gray-50">
+            <FileUp aria-hidden="true" className="h-4 w-4 flex-none" />{file.length > 0 ? 'Load a newer file' : 'Choose the file'}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}

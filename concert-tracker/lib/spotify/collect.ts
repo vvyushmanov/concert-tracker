@@ -10,6 +10,7 @@ import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { LASTS, spotifyApp } from './account';
 import { recentPlays, type RecentPlays } from './api';
+import { dropCollected } from './history';
 import { asUser } from './token';
 
 const MINUTE = 60;
@@ -49,7 +50,8 @@ async function store(account: SpotifyAccount, { plays, full }: RecentPlays, now:
       data: { state: 'ok', problem: null, troubleSince: null, told: null, checkedAt: now, updatedAt: now, ...(hole && { gapFrom: account.gapFrom ?? newest, gapTo: oldest }) },
     });
     if (mine.count === 0) return null;
-    return (await tx.spotifyPlay.createMany({ data: plays.map((p) => ({ userId, source: 'api', ...p })), skipDuplicates: true })).count;
+    const { count } = await tx.spotifyPlay.createMany({ data: plays.map((p) => ({ userId, source: 'api', ...p })), skipDuplicates: true });
+    return count - (await dropCollected(tx, userId)); // what the history file has already
   }));
 }
 

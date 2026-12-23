@@ -55,6 +55,8 @@ export interface SpotifyState {
   } | null;
   /** What is stored, also after the connection is gone. */
   plays: { count: number; from: number } | null;
+  /** What the user's history file covers, in order of time. */
+  file: { from: number; to: number }[];
   /** Follows that came from Spotify, and only from there. */
   onlyFromSpotify: number;
 }
@@ -73,10 +75,11 @@ export async function notThere(userId: number): Promise<string[]> {
 const onlyFromSpotify = (userId: number) => ({ userId, viaSpotify: true, favorite: false, playcount: 0 });
 
 export async function getSpotifyState(userId: number): Promise<SpotifyState> {
-  const [app, row, plays, follows, toPush] = await Promise.all([
+  const [app, row, plays, ranges, follows, toPush] = await Promise.all([
     spotifyApp(),
     prisma.spotifyAccount.findUnique({ where: { userId } }),
     prisma.spotifyPlay.aggregate({ where: { userId }, _count: true, _min: { playedAt: true } }),
+    prisma.spotifyFileRange.findMany({ where: { userId }, orderBy: { fromAt: 'asc' } }),
     prisma.userArtist.count({ where: onlyFromSpotify(userId) }),
     notThere(userId),
   ]);
@@ -94,6 +97,7 @@ export async function getSpotifyState(userId: number): Promise<SpotifyState> {
       follows: { pull: row.pullFollows, push: row.pushFollows, checkedAt: row.followsAt, problem: row.followsProblem, toPush: toPush.length },
     },
     plays: plays._min.playedAt === null ? null : { count: plays._count, from: plays._min.playedAt },
+    file: ranges.map((r) => ({ from: r.fromAt, to: r.toAt })),
     onlyFromSpotify: follows,
   };
 }
@@ -130,6 +134,7 @@ export async function disconnect(userId: number, { plays, follows = false }: { p
     await retryWrite(() => prisma.$transaction([
       prisma.userArtist.updateMany({ where: { userId }, data: { extraPlays: 0, extraPlays12: 0 } }),
       prisma.spotifyFollow.deleteMany({ where: { userId } }),
+      prisma.spotifyFileRange.deleteMany({ where: { userId } }),
     ]));
   }
   if (follows) await retryWrite(() => prisma.userArtist.deleteMany({ where: onlyFromSpotify(userId) }));

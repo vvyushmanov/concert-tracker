@@ -212,6 +212,7 @@ model User {
   spotifyAccount  SpotifyAccount?
   spotifyPlays    SpotifyPlay[]
   spotifyFollows  SpotifyFollow[]
+  spotifyRanges   SpotifyFileRange[]
   notificationsSent Notification[]  @relation("NotificationsFrom")
 }
 
@@ -410,12 +411,24 @@ model SpotifyPlay {
   trackId    String  @db.VarChar(22) // Spotify's; 'local': a file of the user's own
   artistName String  @db.VarChar(255) // the track's first artist, as Last.fm counts; compared like Artist.name
   artistId   String? @db.VarChar(22) // Spotify's
-  source     String  @db.VarChar(8) // 'api' | 'file': the user's own history file (#16)
+  source     String  @db.VarChar(8) // 'api' | 'file': the user's own history file (#180)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, playedAt, trackId])
   @@index([userId, artistName, playedAt])
+}
+
+// A time the user's history file covers (#180): every play in it is there, from the file alone.
+// They never overlap.
+model SpotifyFileRange {
+  userId Int
+  fromAt Int // Unix ts of the first play
+  toAt   Int // and of the last one
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, fromAt])
 }
 
 // One listing on the source site, by its own number (`cm:233624` from

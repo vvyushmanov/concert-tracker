@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { SpotifyState } from '@/lib/spotify/account';
+import SpotifyHistory from './SpotifyHistory';
 
 const CONNECT = '/api/spotify/connect';
 const button = 'inline-flex min-h-[44px] items-center rounded-md px-4 text-sm font-semibold';
@@ -79,7 +80,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
       <h2 id="spotify-title" className="text-lg font-semibold">What you listen to on Spotify</h2>
       <p className="mt-1 text-sm text-gray-600">
         Counted for the artists you follow, on top of what Last.fm knew: your list is sorted by it. Spotify remembers only
-        your last 50 plays, so this counts from the day you connect it.
+        your last 50 plays, so this counts from the day you connect it, or from the start with your history file.
       </p>
 
       {account && (
@@ -156,6 +157,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
         </div>
       )}
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+      <SpotifyHistory file={state.file} onLoaded={setState} />
     </section>
   );
 }
