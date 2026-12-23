@@ -299,6 +299,12 @@ test.describe('an admin', () => {
     expect(await prisma.invite.count({ where: { id } })).toBe(0);
   });
 
+  test('reads with what one can join before the list of links has come', async ({ page }) => {
+    await page.route(/\/api\/invites/, () => {}); // never answered
+    await page.goto('/admin/users');
+    await expect(page.getByText('Spotify works too, for the few people on the list of your Spotify app.')).toBeVisible();
+  });
+
   test('copies the new link, which outlives an older one taken back', async ({ page, context, user }) => {
     const older = await createInvite(user.id, now() - 86_400); // works until a day before the new one
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -356,13 +362,21 @@ test('who can be invited depends on what the server has', async ({ page }) => {
   await expect(card).toHaveCount(0);
 });
 
-test('a link can be made although the list of them did not come', async ({ page, allowErrors }) => {
-  allowErrors(/500/);
+test('a link can be made although the list of them did not come', async ({ page, user, allowErrors }) => {
+  allowErrors(/500|409/);
   await page.route(/\/api\/invites/, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500 }) : route.continue()));
   await page.goto('/friends');
   await expect(page.getByText("That didn't work. Try again.")).toBeVisible();
   await page.getByRole('button', { name: 'Create an invitation link' }).click();
   await expect(page.getByLabel('Your new link')).toHaveValue(/\/invite\//);
+
+  // With ten of them, the refusal brings the list to take one back from
+  for (let i = 1; i < MAX_OPEN_INVITES; i++) await createInvite(user.id, now());
+  await page.reload();
+  await expect(page.getByText("That didn't work. Try again.")).toBeVisible();
+  await page.getByRole('button', { name: 'Create an invitation link' }).click();
+  await expect(page.getByText('Take one back first.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Take back' })).toHaveCount(MAX_OPEN_INVITES);
 });
 
 test('everybody invites from the Friends page, and has only their own links', async ({ page, user, allowErrors }) => {

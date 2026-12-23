@@ -33,10 +33,10 @@ export default function Invites({ isAdmin, available, everybody = false }: { isA
     try {
       const query = new URLSearchParams({ ...(everybody && { all: '1' }), ...(id !== undefined && { id: String(id) }) });
       const r = await fetch(`/api/invites?${query}`, { method });
-      if (r.status === 409) return setError((await r.json()).error);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const { made: created, ...answer } = await r.json();
+      if (!r.ok && r.status !== 409) throw new Error(`HTTP ${r.status}`);
+      const { made: created, error: refused, ...answer } = await r.json();
       setState(answer);
+      if (refused) setError(refused);
       if (created) {
         setMade(created);
         setCopied(false);

@@ -37,7 +37,8 @@ export async function POST(request: Request) {
     return Response.json({ made, ...(await answer(who.whose, now)) }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     if (!(e instanceof TooManyInvites)) throw e;
-    return Response.json({ error: `You have ${MAX_OPEN_INVITES} links that nobody has used yet. Take one back first.` }, { status: 409 });
+    const error = `You have ${MAX_OPEN_INVITES} links that nobody has used yet. Take one back first.`;
+    return Response.json({ error, ...(await answer(who.whose, now)) }, { status: 409 });
   }
 }
 
