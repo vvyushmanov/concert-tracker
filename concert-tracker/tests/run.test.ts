@@ -50,9 +50,9 @@ async function main() {
   run(['db'], { TEST_DATABASES: 'one two' });
   eq(readFileSync(join(root, 'order'), 'utf8').trim().split(' ').slice(-3), ['/slow', 'alone', '/alone'], 'one that measures the server runs when the others are done');
 
-  // Stopped while a test runs: that test is gone too
-  file('endless.test.ts', "require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000);");
-  const stopped = spawn(join(root, 'node_modules/.bin/tsx'), ['tests/run.ts', 'unit', 'endless'], { cwd: root, stdio: 'ignore' });
+  // Stopped while a test runs: that test is gone too. If not, it ends by itself, but later than this looks
+  file('long.test.ts', "require('fs').writeFileSync('pid', String(process.pid)); setTimeout(() => {}, 30_000);");
+  const stopped = spawn(join(root, 'node_modules/.bin/tsx'), ['tests/run.ts', 'unit', 'long'], { cwd: root, stdio: 'ignore' });
   const ended = new Promise<number | null>((resolve) => stopped.on('exit', resolve));
   const until = async (what: () => boolean) => { for (let i = 0; i < 1000 && !what(); i++) await new Promise((r) => setTimeout(r, 10)); return what(); };
   const pidFile = join(root, 'pid');
@@ -61,7 +61,7 @@ async function main() {
   const before = alive();
   stopped.kill('SIGTERM');
   eq([before, await ended, await until(() => !alive())], [true, 130, true], 'stopped, it takes the test at work with it');
-  rmSync(join(root, 'tests/endless.test.ts'));
+  rmSync(join(root, 'tests/long.test.ts'));
 
   file('bad.test.ts', "console.log('what went wrong'); process.exitCode = 1;");
   file('broken.test.ts', "throw new Error('no such thing');");
