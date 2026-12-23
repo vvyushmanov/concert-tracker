@@ -286,6 +286,10 @@ async function main() {
   got = await run(nothing);
   eq(got.filter((a) => a.source !== 'aviasales').map((a) => a.from), ['LIS'], 'no route at all: one search, from the first airport');
   eq((await run(nothing)).length, 0, 'and the second airport is not tried in the next run');
+  const unpaid = { nextAttemptAt: Math.floor(Date.now() / 1000) + 3600, reason: 'refused: HTTP 402', updatedAt: 0 };
+  await prisma.providerCooldown.upsert({ where: { provider: 'ignav' }, create: { provider: 'ignav', ...unpaid }, update: unpaid });
+  await run(nothing);
+  eq([said.outcome, said.error], ['DONE', null], 'nor does it wait for the paid source while that is paused');
   await from('LIS');
 
   console.log('Limits of the paid source');

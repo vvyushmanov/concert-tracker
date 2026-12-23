@@ -133,7 +133,7 @@ const kmOf = (to: NearAirport[]) => {
 /** What came of one source in one run. */
 interface SourceRun {
   guard: Guard;
-  /** Searches that were due. */
+  /** Searches that were due and could be made. */
   due: number;
   /** What it did, if it did anything. */
   summary?: string;
@@ -205,10 +205,6 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
   const guard = await Guard.load('ignav');
   const [rows, months] = await Promise.all([rowsOf(trips, 'live'), rowsOf(trips, 'month')]);
   const today = serverToday();
-  const due = trips
-    .filter((t) => isDue(t, rows.get(`${t.concertId} ${t.origin}`)))
-    .sort((a, b) => a.dateStart - b.dateStart);
-  if (due.length === 0 || guard.paused) return { guard, due: due.length };
 
   const month = (t: Trip) => {
     const row = months.get(`${t.concertId} ${t.origin}`);
@@ -219,6 +215,19 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
   const routes = trips.filter((t) => month(t)?.destination);
   const only = new Map<number, string>();
   for (const t of [...routes, ...trips]) if (!only.has(t.concertId)) only.set(t.concertId, t.origin);
+  /** The airport a paid search of this trip would ask about; null: there is none to make. */
+  const target = (t: Trip): NearAirport | null => {
+    const seen = month(t);
+    if (monthIsOn && !seen) return null; // not looked up yet: after it, in this run or the next
+    if (seen && !seen.destination && only.get(t.concertId) !== t.origin) return null;
+    const near = arrivalAirports(t.city).filter((a) => a.code !== t.origin);
+    return near.find((a) => a.code === seen?.destination) ?? near.find((a) => a.large) ?? near[0] ?? null;
+  };
+  const due = trips
+    .filter((t) => isDue(t, rows.get(`${t.concertId} ${t.origin}`)))
+    .flatMap((t) => { const to = target(t); return to ? [{ t, to }] : []; })
+    .sort((a, b) => a.t.dateStart - b.t.dateStart);
+  if (due.length === 0 || guard.paused) return { guard, due: due.length };
 
   let found = 0;
   let requests = 0;
@@ -237,14 +246,9 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
     }
   };
 
-  for (const t of due) {
+  for (const { t, to } of due) {
     if (guard.paused) break;
     const seen = month(t);
-    if (monthIsOn && !seen) continue; // not looked up yet: after it, in this run or the next
-    if (seen && !seen.destination && only.get(t.concertId) !== t.origin) continue;
-    const near = arrivalAirports(t.city).filter((a) => a.code !== t.origin);
-    const to = near.find((a) => a.code === seen?.destination) ?? near.find((a) => a.large) ?? near[0];
-    if (!to) continue;
     const used = await paidRequests();
     if (used.today + PAID_PER_TRIP > PAID_PER_DAY || used.month + PAID_PER_TRIP > PAID_PER_MONTH) {
       limit = `enough for now, ${used.today} request(s) today and ${used.month} in 30 days; the rest waits`;

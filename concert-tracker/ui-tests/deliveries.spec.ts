@@ -70,6 +70,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     job, outcome, startedBy: 'schedule', startedAt: now - endedAgo - took, finishedAt: outcome === 'RUNNING' ? null : now - endedAgo, ...more,
   });
   const jobs = ['metadata', 'data-sanity', 'delisted', 'flights'];
+  const scope = `artist-${user.id}-ui`;
   const artist = await prisma.artist.create({ data: { name: `${user.username} waits`, createdAt: now, updatedAt: now } });
   await prisma.jobRun.deleteMany({ where: { job: { in: jobs }, scope: null } });
   try {
@@ -87,6 +88,8 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
         run('delisted', 'FAILED', 3 * HOUR, 75 * 60, { error: 'no such table' }),
         run('flights', 'INTERRUPTED', 5 * HOUR, HOUR),
         run('flights', 'RUNNING', 0, 600),
+        // A minute ahead: other tests start such runs too, and the page shows the latest
+        run('metadata', 'FAILED', -120, 60, { scope, startedBy: 'user', error: `no artist ${scope}` }),
       ],
     });
     await page.reload();
@@ -97,12 +100,17 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     await expect(metadata).toContainText('Last good run 1 day ago');
     await expect(metadata).toContainText(/\d+ artists? not looked up yet/);
     await expect(metadata).not.toContainText('another run');
+    await expect(metadata).not.toContainText(scope);
+    const limited = job('Metadata of one artist or user');
+    await expect(limited).toContainText('Failed');
+    await expect(limited).toContainText(`no artist ${scope}`);
+    await expect(limited).not.toContainText('good run');
     await expect(job('Data check')).toHaveText('Data checkDone about 3 hours ago, took 2 s2 likely duplicates');
     await expect(job('Vanished concerts')).toHaveText('Vanished concertsFailed about 3 hours ago, took 1 h 15 minno such tableNo good run yet');
     await expect(job('Flights')).toContainText('Interrupted, started about 6 hours ago');
     await expect(job('Flights')).toContainText('Running now, started 10 minutes ago');
   } finally {
-    await prisma.jobRun.deleteMany({ where: { job: { in: jobs }, scope: null } });
+    await prisma.jobRun.deleteMany({ where: { job: { in: jobs }, OR: [{ scope: null }, { scope }] } });
     await prisma.artist.delete({ where: { id: artist.id } });
   }
 });
