@@ -378,6 +378,7 @@ model SpotifyAccount {
   problem      String? @db.VarChar(255) // what Spotify said, unless 'ok'
   gapFrom      Int? // plays between these two may be missing: more than Spotify remembers
   gapTo        Int?
+  wholeSince   Int? // Unix ts: every play from here on was collected; before it, only the history file knows (#180)
   troubleSince Int? // the first try without an answer; null after one
   told         String? @db.VarChar(8) // the state the user was told of; null again after an answer or a new connection
   remindedAt   Int? // told that the 180 days are nearly over

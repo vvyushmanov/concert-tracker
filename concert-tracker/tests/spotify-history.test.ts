@@ -110,10 +110,17 @@ async function main() {
   await load(cat, plays, [[now - 2 * YEAR, now - 10 * DAY]]);
   eq(await shown(cat), [51, 40], 'without a connection the file ends sometime: the larger number');
   await connect(cat, FAKE_APP, 'cat', 'https://x.example/', now);
+  // Spotify remembers fifty plays: those since eight days ago. The file ended two days before that
+  spotify.account('cat').plays = Array.from({ length: 50 }, (_, i) => ({ artist: B, at: now - 8 * DAY + i * 60 }));
   await collectPlays(cat, now);
   await recountPlays(cat, now);
-  eq(await shown(cat), [51, 3], "with one, everything of the year is known: Spotify's own; all time stays the larger one");
-  await prisma.spotifyAccount.update({ where: { userId: cat }, data: { gapFrom: now - 9 * DAY, gapTo: now - 8 * DAY } });
+  eq(await shown(cat), [51, 40], 'with one that begins after the end of the file, some between them may be missing');
+  await prisma.spotifyAccount.update({ where: { userId: cat }, data: { wholeSince: now - 10 * DAY } });
+  await recountPlays(cat, now);
+  eq(await shown(cat), [51, 3], "with one from before it, everything of the year is known: Spotify's own; all time stays the larger one");
+  await recountPlays(cat, now + 8 * DAY);
+  eq(await shown(cat), [51, 40], 'not once Spotify has given no answer for a week');
+  await prisma.spotifyAccount.update({ where: { userId: cat }, data: { gapFrom: now - 9 * DAY, gapTo: now - 8 * DAY, wholeSince: now - 8 * DAY } });
   await recountPlays(cat, now);
   eq(await shown(cat), [51, 40], 'not while some may be missing');
   await load(cat, [...plays, [now - 7 * DAY, A, song(A)]], [[now - 2 * YEAR, now - 7 * DAY]]);
@@ -124,6 +131,13 @@ async function main() {
   await collectPlays(dan, now);
   await recountPlays(dan, now);
   eq(await shown(dan), [51, 40], 'nor when the file is younger than a year');
+
+  const hal = await makeUser('hal', lastfm);
+  spotify.account('hal').plays = [-12, -9, -1].map((d) => ({ artist: A, at: now + d * DAY }));
+  await connect(hal, FAKE_APP, 'hal', 'https://x.example/', now);
+  await collectPlays(hal, now);
+  await load(hal, plays, [[now - 2 * YEAR, now - 10 * DAY]]);
+  eq(await shown(hal), [53, 5], 'the usual way: connected first, and the file comes later');
 
   log('\ncompilations');
   const fay = await makeUser('fay');
@@ -137,6 +151,11 @@ async function main() {
   await load(fay, compilation, [[now - 9 * DAY, now - DAY]]);
   eq([await names(), await shown(fay)], [['Alpha', 'Alpha', 'Beta', 'Various Artists'], [2, 2]], 'Spotify is asked about the others; loaded again they are the same plays');
 
+  const ida = await makeUser('ida');
+  await prisma.spotifyPlay.create({ data: { userId: ida, playedAt: now - 2 * DAY + 100, trackId: song('mine'), artistName: A, artistId: idOf(A), source: 'api' } });
+  await load(ida, [[now - 2 * DAY, 'Various Artists', song('mine')], [now - 2 * DAY + 900, A, song('mine')]], [[now - 9 * DAY, now - DAY]]);
+  eq((await prisma.spotifyPlay.findMany({ where: { userId: ida }, orderBy: { playedAt: 'asc' } })).map((p) => [p.source, p.artistName, p.artistId]), [['file', A, idOf(A)], ['file', A, idOf(A)]], 'what a collected play knew of the song goes to the one of the file that replaces it');
+
   log('\ndeleted');
   await disconnect(ann, { plays: true });
   eq([await stored(ann), await file(ann), await shown(ann)], [[], [], [0, 0]], 'with everything else from Spotify');
@@ -144,10 +163,12 @@ async function main() {
   log('\na long history');
   const gus = await makeUser('gus');
   const many = Array.from({ length: 60_000 }, (_, i): Play => [now - 10 * YEAR + i * 5000, i % 10 ? `${P}${i % 700}` : A, song(String(i % 5000))]);
+  // Half a year of them was collected
+  await prisma.spotifyPlay.createMany({ data: many.slice(-3000).map(([at,, trackId]) => ({ userId: gus, playedAt: at - 200, trackId, artistName: A, source: 'api' })) });
   const began = Date.now();
   await load(gus, many, [[many[0][0], many.at(-1)![0]]]);
   const took = (Date.now() - began) / 1000;
-  eq([(await getSpotifyState(gus)).plays?.count, (await shown(gus))[0], took < 60], [60_000, 6000, true], `60,000 plays in ${took.toFixed(1)} s`);
+  eq([(await getSpotifyState(gus)).plays?.count, (await shown(gus))[0], took < 30], [60_000, 6000, true], `60,000 plays in ${took.toFixed(1)} s`);
 
   console.log(`\n${passed} passed, ${failed} failed`);
 }

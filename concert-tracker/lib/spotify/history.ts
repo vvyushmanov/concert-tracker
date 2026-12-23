@@ -18,16 +18,26 @@ const APART = 15 * 60;
 const SONGS = 50;
 const MOST_REQUESTS = 40;
 
+/** The artist of an album with songs of many. */
+const NOBODY = 'Various Artists';
+
 type Tx = Prisma.TransactionClient;
 
-/** Collected plays which the file has too go. How many. */
-export async function dropCollected(tx: Tx, userId: number): Promise<number> {
-  return tx.$executeRaw`
-    DELETE p FROM SpotifyPlay p
-    JOIN SpotifyFileRange r ON r.userId = p.userId AND p.playedAt BETWEEN r.fromAt - ${APART} AND r.toAt + ${APART}
-    LEFT JOIN SpotifyPlay f ON f.userId = p.userId AND f.source = 'file' AND f.trackId = p.trackId
-                           AND f.playedAt BETWEEN p.playedAt - ${APART} AND p.playedAt + ${APART}
-    WHERE p.userId = ${userId} AND p.source = 'api' AND (p.playedAt BETWEEN r.fromAt AND r.toAt OR f.userId IS NOT NULL)`;
+/** Collected plays which the file has too go: all in the time it covers, and just outside those of the same song. How many. */
+export async function dropCollected(tx: Tx, userId: number, ranges?: { fromAt: number; toAt: number }[]): Promise<number> {
+  let gone = 0;
+  for (const { fromAt, toAt } of ranges ?? await tx.spotifyFileRange.findMany({ where: { userId } })) {
+    gone += (await tx.spotifyPlay.deleteMany({ where: { userId, source: 'api', playedAt: { gte: fromAt, lte: toAt } } })).count;
+    // Compared at the ends only: with years of plays on one side and months on the other it would take minutes
+    for (const [from, to] of [[fromAt - APART, fromAt], [toAt, toAt + APART]]) {
+      gone += await tx.$executeRaw`
+        DELETE p FROM SpotifyPlay p
+        JOIN SpotifyPlay f ON f.userId = p.userId AND f.source = 'file' AND f.trackId = p.trackId
+                          AND f.playedAt BETWEEN ${from - APART} AND ${to + APART} AND f.playedAt BETWEEN p.playedAt - ${APART} AND p.playedAt + ${APART}
+        WHERE p.userId = ${userId} AND p.source = 'api' AND p.playedAt BETWEEN ${from} AND ${to}`;
+    }
+  }
+  return gone;
 }
 
 /** Store one part. The same one twice changes nothing. */
@@ -39,12 +49,21 @@ export async function storePart(userId: number, { from, to, artists, plays }: Pa
     const fromAt = Math.min(from, ...touching.map((r) => r.fromAt));
     const toAt = Math.max(to, ...touching.map((r) => r.toAt));
     await tx.spotifyFileRange.create({ data: { userId, fromAt, toAt } });
-    await dropCollected(tx, userId); // before: one with the very same second would keep the file's out
+    // The API names the artist of the song, the file that of the album
+    const collected = await tx.spotifyPlay.findMany({
+      where: { userId, source: 'api', trackId: { not: 'local' }, playedAt: { gte: from - APART, lte: to + APART } }, select: { trackId: true, artistName: true, artistId: true },
+    });
+    const songs = new Map(collected.map((p) => [p.trackId, p]));
+    await dropCollected(tx, userId, [{ fromAt, toAt }]); // before: one with the very same second would keep the file's out
     for (let i = 0; i < plays.length; i += 1000) {
-      const rows = plays.slice(i, i + 1000).map(([playedAt, artist, trackId]) => ({ userId, playedAt, trackId, artistName: artists[artist], source: 'file' }));
+      const rows = plays.slice(i, i + 1000).map(([playedAt, artist, trackId]) => {
+        const song = songs.get(trackId);
+        const artistName = artists[artist] === NOBODY && song ? song.artistName : artists[artist];
+        return { userId, playedAt, trackId, artistName, artistId: song?.artistName === artistName ? song.artistId : null, source: 'file' };
+      });
       await tx.spotifyPlay.createMany({ data: rows, skipDuplicates: true });
     }
-    await dropCollected(tx, userId); // and now those just outside, which it takes the file's plays to know
+    await dropCollected(tx, userId, [{ fromAt, toAt }]); // and now those just outside, which it takes the file's plays to know
     // What was missed between two looks is there now
     await tx.spotifyAccount.updateMany({ where: { userId, gapFrom: { gte: fromAt }, gapTo: { lte: toAt + APART } }, data: { gapFrom: null, gapTo: null } });
   }, { timeout: 30_000 }));
@@ -55,7 +74,7 @@ export async function storePart(userId: number, { from, to, artists, plays }: Pa
  * then the artist of the song, from the plays the API gave or by asking for the song.
  */
 export async function finishHistory(userId: number): Promise<void> {
-  const nobody = { userId, artistName: 'Various Artists' };
+  const nobody = { userId, artistName: NOBODY };
   const songs = (await prisma.spotifyPlay.groupBy({ by: ['trackId'], where: { ...nobody, trackId: { not: 'local' } } })).map((s) => s.trackId);
   const rename = (trackId: string, artistName: string, artistId: string | null) =>
     retryWrite(() => prisma.spotifyPlay.updateMany({ where: { ...nobody, trackId }, data: { artistName, artistId } }));

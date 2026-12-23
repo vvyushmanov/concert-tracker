@@ -103,7 +103,7 @@ Settings → Spotify → **Choose the file**. It works without a connection too.
 - A zip covers all from its first play to its last. JSON files chosen one by one cover their own time
   each: another may be missing between them.
 - The file names the artist of the album. For a compilation that is "Various Artists": then the song's
-  artist is taken from collected plays, or asked for if the user is connected.
+  artist is taken from the collected plays it replaces or anybody else's, or asked for if the user is connected.
 
 ## Counting (`lib/spotify/count.ts`)
 
@@ -115,7 +115,9 @@ show the sum (`lib/plays.ts`).
   counts, Last.fm's or Spotify's, and Spotify's plays since then are added.
 - **12 months:** the larger of the two. Last.fm's number says nothing any more once it is a year
   old. Until Spotify's own number has passed it, this one doesn't move. Once every play of the year is
-  known, from the history file and what was collected since, it is Spotify's own.
+  known, it is Spotify's own: the history file reaches back that far, and the plays were collected
+  without a hole since before its end (`SpotifyAccount.wholeSince`). A week without an answer from
+  Spotify, and it is the larger one again.
 
 A play belongs to the followed artist with the same name. Plays of artists nobody follows are kept
 too: whoever follows one later sees them counted at once.
