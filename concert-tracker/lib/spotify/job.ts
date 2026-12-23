@@ -5,6 +5,7 @@
 import { recordRun, type RunOf, type RunResult } from '@/lib/jobRuns';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
 import { prisma } from '@/lib/prisma';
+import { spotifyApp } from './account';
 import { collectPlays, EVERY, nextCollection, remindOfEnd } from './collect';
 import { recountPlays } from './count';
 import { compareFollows } from './follows';
@@ -78,13 +79,28 @@ export async function runSpotify(now?: number): Promise<RunResult> {
 }
 
 /**
- * A round, with its row if somebody is due. One in which nobody is would be a good run in the
- * history, while Spotify refuses everybody; the plays of before are counted in it all the same.
+ * A round, with its row if somebody is due. One in which nobody is has none, half an hour after half
+ * an hour, unless the last row says something else: trouble that has come or gone since (#177). The
+ * plays of before are counted in it all the same.
  */
 export async function spotifyRound(startedBy: RunOf['startedBy'], now: number = Math.floor(Date.now() / 1000)): Promise<void> {
   const due = await nextCollection();
-  if (due === null || due > now) await runSpotify(now);
-  else await recordRun({ job: 'spotify', startedBy }, () => runSpotify(now));
+  if (due !== null && due <= now) return recordRun({ job: 'spotify', startedBy }, () => runSpotify(now));
+  const result = await runSpotify(now);
+  const last = await prisma.jobRun.findFirst({ where: { job: 'spotify', outcome: { not: 'RUNNING' } }, orderBy: { id: 'desc' }, select: { outcome: true } });
+  const good = result.outcome === 'DONE';
+  if (good === (last === null || last.outcome === 'DONE') || (good && await triesAgain())) return;
+  await recordRun({ job: 'spotify', startedBy }, async () => result);
+}
+
+/** A comparison of follows or a playlist failed and waits for its next try: no trouble that is over. */
+async function triesAgain(): Promise<boolean> {
+  if (!(await spotifyApp())) return false;
+  const [follows, playlists] = await Promise.all([
+    prisma.spotifyAccount.count({ where: { state: { not: 'ended' }, followsProblem: { not: null }, followsNextAt: { not: null } } }),
+    prisma.concertPlaylist.count({ where: { problem: { not: null }, nextAt: { not: null }, user: { spotifyAccount: { state: { not: 'ended' } } } } }),
+  ]);
+  return follows + playlists > 0;
 }
 
 async function run(): Promise<void> {
