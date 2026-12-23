@@ -8,7 +8,7 @@
  * Server only.
  */
 import type { JobOutcome } from '@prisma/client';
-import { EXIT_BUSY, EXIT_PARTIAL, endedWell, logJobExit, redact, stripAnsi } from '@/lib/jobLog';
+import { EXIT_PARTIAL, endedWell, logJobExit, redact, stripAnsi } from '@/lib/jobLog';
 import { positionOf, readProgress, type JobProgress } from '@/lib/jobProgress';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
@@ -41,7 +41,7 @@ const KEEP_S = 30 * 24 * 3600;
  * and a row that is older than this isn't the newcomer's.
  */
 const ALONE_AFTER_S = 5 * 60;
-/** No run takes as long: the longest deadline of a script is 3 h (lib/runScript.ts). */
+/** No run takes as long: the longest deadline is that of the metadata job, 3 h (lib/metadataJobs.ts). */
 const LONGEST_S = 4 * 3600;
 const SWEEP_EVERY_MS = 60_000;
 /** When the database doesn't take the end of a run, it is tried again after these. */
@@ -242,7 +242,7 @@ export function resultOf(run: ScriptRun): RunResult {
   } catch { /* it ended before it could say anything */ }
   const { code } = run;
   // Python itself exits with 2 when there is no such file: without its own words it is no answer of the script's
-  const partial = said !== null && !run.timedOut && (code === EXIT_PARTIAL || code === EXIT_BUSY);
+  const partial = said !== null && !run.timedOut && code === EXIT_PARTIAL;
   const outcome = endedWell(code) ? 'DONE' : partial ? 'PARTIAL' : 'FAILED';
   const lastWords = run.stderrTail.trim().split('\n').pop();
   return {

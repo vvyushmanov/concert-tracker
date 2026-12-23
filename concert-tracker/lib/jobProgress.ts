@@ -1,6 +1,6 @@
 /** How far a run of a background job is (#192), and how to say it. For the server and the pages. */
 export interface JobProgress {
-  /** Its name in the script: STEP. */
+  /** Its name in the job: STEP. */
   step: string;
   /** This is step `n` of `steps`. One with nothing to do is left out. */
   n: number;

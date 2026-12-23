@@ -31,14 +31,14 @@ import { checkDelisted } from '@/lib/delisted';
 import { announceNewConcerts } from '@/lib/newsDigest';
 import { sendDue } from '@/lib/telegramOutbox';
 import { planBatchUpdate } from './outcome';
-import { endedWell, jobTag } from '@/lib/jobLog';
-import { runJob } from '@/lib/jobRuns';
+import { jobTag } from '@/lib/jobLog';
+import { enrichAllArtists } from '@/lib/metadataJobs';
 import { runScript } from '@/lib/runScript';
 
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
 const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed; its script has 2 min (lib/runScript.ts)
 const SAFETY_INTERVAL_MS = 60 * 1000; // periodic kick: catches retries + batches enqueued while the worker was idle
-const METADATA_DEBOUNCE_MS = 20 * 1000; // run fetch_metadata.py once, this long after the queue settles
+const METADATA_DEBOUNCE_MS = 20 * 1000; // look up what the new artists lack once, this long after the queue settles
 const SANITY_QUIET_MS = 15 * 60 * 1000; // no batch for this long: the crawl is over (its pages come seconds apart)
 const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (without their payload) are kept this long for status history
 
@@ -114,11 +114,10 @@ function retryUnlessDone(job: string, done: boolean, run: () => void): void {
   r.timer.unref?.();
 }
 
-/** Global metadata enrichment (MBID repair + images, via MusicBrainz/Fanart). */
-export function spawnMetadataRefresh(): void {
-  console.log('[ingest-worker] queue drained — running fetch_metadata.py (MBID repair + images)');
-  void runJob('fetch_metadata.py', [], { job: 'metadata', startedBy: 'schedule', tag: jobTag('metadata') })
-    .then((run) => retryUnlessDone('metadata', endedWell(run.code), spawnMetadataRefresh));
+/** MBIDs, Spotify IDs and images of all artists that lack one (lib/metadata/). */
+export function startMetadata(): void {
+  console.log('[ingest-worker] queue settled — looking up what the artists lack');
+  void enrichAllArtists('schedule').then((result) => retryUnlessDone('metadata', result?.outcome === 'DONE', startMetadata));
 }
 
 /**
@@ -232,7 +231,7 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
 
 /**
  * Once the queue has been quiet for METADATA_DEBOUNCE_MS: look for concerts that
- * vanished from the source, and run fetch_metadata.py if there are new ones.
+ * vanished from the source, and look up what new ones lack.
  */
 function scheduleAfterDrain(): void {
   if (!state.newSinceMeta && !state.ingestedSinceCheck) return;
@@ -248,8 +247,8 @@ function scheduleAfterDrain(): void {
     }
     if (!state.newSinceMeta) return;
     state.newSinceMeta = false;
-    startCityCoords(); // Nominatim
-    spawnMetadataRefresh(); // MBID repair + images (MusicBrainz/Fanart) — different APIs, safe to overlap
+    startCityCoords(); // asks Nominatim, the other one doesn't: they may overlap
+    startMetadata();
   }, METADATA_DEBOUNCE_MS);
 }
 

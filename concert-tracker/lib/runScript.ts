@@ -17,7 +17,7 @@ const MIN = 60;
 /** How long a script may run, in seconds. A new script needs its line here. The tests set shorter ones. */
 export const DEADLINE_S = {
   'ingest_json.py': 2 * MIN, // a page takes 1 s, at most 3 s
-  'fetch_metadata.py': 180 * MIN, // 733 artists took 36 min
+  'refresh_playcounts.py': 10 * MIN, // asks Last.fm for the same library as the next one
   'sync_user_artists.py': 10 * MIN, // 10,000 artists take about 2 min. A Last.fm that is down ends it after 93 s
 };
 export type Script = keyof typeof DEADLINE_S;

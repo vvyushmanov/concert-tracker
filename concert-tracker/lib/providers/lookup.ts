@@ -71,6 +71,9 @@ interface AskOptions<T> {
   explain?: (status: number, body: any) => Lookup<T> | null;
 }
 
+/** A JSON object: not a list, and not null. */
+export const isObject = (value: unknown): value is Record<string, any> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
 function parse(text: string): any {
   try {
     return JSON.parse(text);
