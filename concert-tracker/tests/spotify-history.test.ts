@@ -177,10 +177,15 @@ async function main() {
   const many = Array.from({ length: 60_000 }, (_, i): Play => [now - 10 * YEAR + i * 5000, i % 10 ? `${P}${i % 700}` : A, song(String(i % 5000))]);
   // Half a year of them was collected
   await prisma.spotifyPlay.createMany({ data: many.slice(-3000).map(([at, artistName, trackId]) => ({ userId: gus, playedAt: at - 200, trackId, artistName, source: 'api' })) });
+  // What the database itself holds: its server gives it 256 MB, and a statement with a place for each value took 190 of them
+  const memory = async () => Number((await prisma.$queryRaw<{ Value: string }[]>`SHOW GLOBAL STATUS LIKE 'Memory_used'`)[0].Value) / 1e6;
+  const held = await memory();
   const began = Date.now();
   await load(gus, many, [[many[0][0], many.at(-1)![0]]]);
   const took = (Date.now() - began) / 1000;
   eq([(await getSpotifyState(gus)).plays?.count, (await shown(gus))[0], took < 30], [60_000, 6000, true], `60,000 plays in ${took.toFixed(1)} s`);
+  const grown = (await memory()) - held;
+  eq(grown < 60, true, `and the database has grown by ${grown.toFixed(0)} MB`);
 
   console.log(`\n${passed} passed, ${failed} failed`);
 }
