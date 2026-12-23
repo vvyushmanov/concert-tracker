@@ -164,7 +164,7 @@ async function passwords() {
   const tries: (string | null)[] = [];
   for (let i = 0; i < 6; i++) tries.push(await setPassword(cat, 'wrong', 'third password', same));
   eq([tries[4], /^Too many attempts/.test(tries[5] ?? '')], ['That is not your current password', true], 'guessing it is limited');
-  eq([await unlinkAccount(cat, 'google'), (await getAccountState(cat))?.google], [true, { available: true, name: null }], 'and with a password Google can go');
+  eq([await unlinkAccount(cat, 'google'), (await getAccountState(cat))?.google], [true, { available: true, name: null, calendar: false }], 'and with a password Google can go');
 
   log('\ntickets');
   const other = await encode({ secret: process.env.AUTH_SECRET!, salt: 'authjs.session-token', token: { userId: cat } });

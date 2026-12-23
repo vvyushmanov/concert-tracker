@@ -10,6 +10,8 @@ export interface CalendarConcert extends ConcertPlaceFacts, Pick<RowConcert, 'ev
   id: number;
   eventUrl: string;
   performers: string[];
+  /** The source lists it no more (#92). */
+  delistedAt?: number | null;
 }
 
 export interface CalendarEvent {
@@ -27,6 +29,7 @@ export interface CalendarEvent {
 /** `origin`: where this app is, for the link back to the concert. */
 export function calendarEvent(concert: CalendarConcert, origin: string): CalendarEvent {
   const { id, performers, eventName, eventUrl, dateStart, cityMapping } = concert;
+  const gone = concert.delistedAt != null;
   const row: RowConcert = { ...concert, performers: JSON.stringify(performers) };
   const names = rowArtists(row); // the headliner's, when the user follows nobody on the bill
   const yours = (concert.artists ?? []).some((a) => a.artist.followed) ? names : [];
@@ -36,11 +39,12 @@ export function calendarEvent(concert: CalendarConcert, origin: string): Calenda
   const day = (seconds: number) => concertDayKey(seconds).replaceAll('-', '');
   return {
     id,
-    title: `${festival ? eventName : artistsLabel(names) || eventName}, ${cityMapping.originalCity}`,
+    title: `${gone ? 'No longer listed: ' : ''}${festival ? eventName : artistsLabel(names) || eventName}, ${cityMapping.originalCity}`,
     firstDay: day(dateStart),
     endsBefore: day(utcDayStart(lastDay(concert)) + DAY_SECONDS),
     location: placeText(concert),
     details: [
+      gone && 'It may be cancelled or moved: check with the venue or ticket shop before you book or travel.',
       festival ? yours.length > 0 && `Your artists: ${yours.join(', ')}` : eventLine(row, names.slice(0, ROW_MAX_ARTISTS)),
       lineup.length > 0 && `Line-up: ${lineup.slice(0, MAX_LINEUP).join(', ')}${lineup.length > MAX_LINEUP ? ` +${lineup.length - MAX_LINEUP}` : ''}`,
       `Tickets and start time: ${eventUrl}`,

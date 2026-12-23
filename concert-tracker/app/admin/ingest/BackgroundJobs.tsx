@@ -13,6 +13,7 @@ const NAME: Record<Job, string> = {
   'data-sanity': 'Data check',
   flights: 'Flights',
   spotify: 'Plays from Spotify',
+  calendar: 'Google Calendars',
 };
 const OUTCOME: Record<JobOutcome, { text: string; color: string }> = {
   RUNNING: { text: 'Running', color: '' },

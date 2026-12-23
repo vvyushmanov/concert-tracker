@@ -5,7 +5,8 @@
  */
 import { type NextRequest, NextResponse } from 'next/server';
 import { auth, signIn } from '@/auth';
-import { authorizeUrl as googleUrl, googleApp, newSecrets, type Secrets, whoIsIt } from '@/lib/google/api';
+import { authorizeUrl as googleUrl, googleApp, type Grant, newSecrets, type Secrets, whoIsIt } from '@/lib/google/api';
+import { connectCalendar } from '@/lib/googleCalendar/account';
 import { type Account, linkAccount, type ProviderId, whose } from '@/lib/identities';
 import { join, openInvite } from '@/lib/invites';
 import { prisma } from '@/lib/prisma';
@@ -20,15 +21,15 @@ import { usernameProblem } from '@/lib/users';
 import { ticketFor } from './ticket';
 
 type Purpose =
-  /** `setup`: from the setup of the first sign-in (#198), and back to it. */
-  | { kind: 'connect'; userId: number; setup?: boolean }
+  /** `setup`: from the setup of the first sign-in (#198), and back to it. `calendar`: with the calendar "Concerts" (#237), at Google only. */
+  | { kind: 'connect'; userId: number; setup?: boolean; calendar?: boolean }
   /** `ask`: Spotify shows whose account it is, also when it would wave them through. */
   | { kind: 'sign-in'; callbackUrl: string; ask: boolean }
   | { kind: 'join'; invite: string; username: string };
 /** How it ended. The pages have a sentence for each (app/login/problems.ts, app/settings). */
-export type Ending = 'connected' | 'denied' | 'refused' | 'failed' | 'taken' | 'unknown' | 'late' | 'name' | 'length';
+export type Ending = 'connected' | 'denied' | 'refused' | 'failed' | 'taken' | 'other' | 'unticked' | 'unknown' | 'late' | 'name' | 'length';
 
-type Login = { account: Account; spotify?: SpotifyLogin };
+type Login = { account: Account; spotify?: SpotifyLogin; grant?: Grant };
 type Answer = { kind: 'ok'; login: Login } | { kind: 'refused' | 'failed'; detail: string };
 
 const MINUTES = 10;
@@ -48,15 +49,19 @@ const PROVIDERS: Record<ProviderId, Provider> = {
   google: {
     callback: '/api/google/callback',
     tab: 'account',
-    async authorize(secrets, redirectUri) {
+    async authorize(secrets, redirectUri, purpose) {
       const app = await googleApp();
-      return app && googleUrl(app, secrets, redirectUri);
+      if (!app) return null;
+      if (purpose.kind !== 'connect' || !purpose.calendar) return googleUrl(app, secrets, redirectUri);
+      const { userId } = purpose;
+      const known = await prisma.identity.findUnique({ where: { userId_provider: { userId, provider: 'google' } }, select: { subject: true } });
+      return googleUrl(app, secrets, redirectUri, { subject: known?.subject });
     },
     async whoIsIt(query, secrets, redirectUri) {
       const app = await googleApp();
       if (!app) return noApp;
       const answer = await whoIsIt(app, query, secrets, redirectUri);
-      return answer.kind === 'ok' ? { kind: 'ok', login: { account: answer } } : answer;
+      return answer.kind === 'ok' ? { kind: 'ok', login: { account: answer, grant: answer.grant } } : answer;
     },
   },
   spotify: {
@@ -92,10 +97,13 @@ function readCookie(id: ProviderId, request: NextRequest): { purpose: Purpose; s
 /** Relative: behind the proxy this server doesn't know its own address. */
 const goTo = (location: string) => new NextResponse(null, { status: 303, headers: { Location: location } });
 
+/** The tab of the settings that has it. */
+const tabOf = (id: ProviderId, purpose: Purpose) => (purpose.kind === 'connect' && purpose.calendar ? 'calendar' : PROVIDERS[id].tab);
+
 /** Back to where they came from, which says how it ended, if it says anything. */
 function sayIt(id: ProviderId, purpose: Purpose, ending?: Ending): NextResponse {
   if (purpose.kind === 'connect' && purpose.setup) return goTo(`/welcome?${new URLSearchParams({ step: 'artists', ...(ending && { [id]: ending }) })}`);
-  if (purpose.kind === 'connect') return goTo(`/settings?${new URLSearchParams({ tab: PROVIDERS[id].tab, ...(ending && { [id]: ending }) })}`);
+  if (purpose.kind === 'connect') return goTo(`/settings?${new URLSearchParams({ tab: tabOf(id, purpose), ...(ending && { [id]: ending }) })}`);
   const said = new URLSearchParams(ending && { problem: ending, with: id });
   if (purpose.kind === 'join') {
     said.set('username', purpose.username);
@@ -117,7 +125,7 @@ async function nameProblem(username: string): Promise<Ending | null> {
   return (await prisma.user.findUnique({ where: { username }, select: { id: true } })) ? 'name' : null;
 }
 
-/** GET /api/<provider>/connect: `?to=sign-in&callbackUrl=`, `?invite=&username=`, or neither: connect it to whoever is signed in (`?to=setup`: who is in the middle of the setup). */
+/** GET /api/<provider>/connect: `?to=sign-in&callbackUrl=`, `?invite=&username=`, or neither: connect it to whoever is signed in (`?to=setup`: who is in the middle of the setup, `?to=calendar`: with the calendar "Concerts"). */
 export async function begin(id: ProviderId, request: NextRequest): Promise<NextResponse> {
   const query = new URL(request.url).searchParams;
   const invite = query.get('invite');
@@ -134,8 +142,8 @@ export async function begin(id: ProviderId, request: NextRequest): Promise<NextR
     purpose = { kind: 'sign-in', callbackUrl: callbackUrl.length > LONGEST_CALLBACK ? '/' : callbackUrl, ask: query.get('ask') === '1' };
   } else {
     const userId = await session();
-    if (userId === null) return goTo(`/login?${new URLSearchParams({ callbackUrl: `/settings?tab=${PROVIDERS[id].tab}` })}`);
-    purpose = { kind: 'connect', userId, setup: query.get('to') === 'setup' };
+    purpose = { kind: 'connect', userId: userId ?? 0, setup: query.get('to') === 'setup', calendar: id === 'google' && query.get('to') === 'calendar' };
+    if (userId === null) return goTo(`/login?${new URLSearchParams({ callbackUrl: `/settings?tab=${tabOf(id, purpose)}` })}`);
   }
 
   // Only our own pages begin it: another site could sign somebody in without their asking for it.
@@ -185,7 +193,8 @@ async function end(id: ProviderId, request: NextRequest, purpose: Purpose, secre
     console.warn(`[sign-in] ${id}, ${purpose.kind}: ${answer.detail}`);
     return sayIt(id, purpose, answer.kind);
   }
-  const { account, spotify } = answer.login;
+  const { account, spotify, grant } = answer.login;
+  if (purpose.kind === 'connect' && purpose.calendar) return sayIt(id, purpose, await connectCalendar(purpose.userId, account, grant, publicOrigin(request.headers)));
   if (purpose.kind === 'connect') return sayIt(id, purpose, (await keep(purpose.userId, id, account, spotify)) ? 'connected' : 'taken');
 
   let userId = (await whose(id, account.subject))?.userId;

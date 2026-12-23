@@ -2,6 +2,7 @@
 import { distanceFromHome, isNear, shortPlace } from '@/lib/distance';
 import { flightsFor } from '@/lib/flights/read';
 import { isSlow } from '@/lib/flights/view';
+import { calendarSwitch } from '@/lib/googleCalendar/account';
 import { getHome } from '@/lib/homeCity';
 import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
@@ -57,6 +58,7 @@ export async function loadConcert(concertId: number, userId: number | null) {
     near: isNear(distanceKm, nearHours) && !(flights?.flight && isSlow(flights.flight, nearHours)),
     homeCity: home ? shortPlace(home) : null,
     flights: flights ?? null,
+    googleCalendar: userId ? await calendarSwitch(userId) : null,
     userInteractions: undefined, // Remove from response
     artists: concert.artists.map((ac) => ({
       id: ac.id,

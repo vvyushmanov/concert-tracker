@@ -28,6 +28,7 @@ enum NotificationType {
   CONCERT_BACK // ...and is listed again
   NEW_CONCERTS // what a crawl found for the user, by their own conditions (#9)
   SPOTIFY // the connection is over or about to end, or Spotify gives out nothing any more (#165)
+  CALENDAR // the same for the calendar in Google Calendar (#237)
 }
 
 // What a user decided about a concert (#35). "Saved" is INTERESTED or GOING.
@@ -171,6 +172,7 @@ model Concert {
   aliases          ConcertAlias[]   // Ids of duplicates merged into it (#33)
   flights          FlightOffer[]    // Per departure airport (#39)
   playlists    ConcertPlaylist[]
+  calendarEntries CalendarEntry[]
 
   @@index([countryId])
   @@index([dateStart])
@@ -221,6 +223,7 @@ model User {
   notificationsSent Notification[]  @relation("NotificationsFrom")
   identities      Identity[]
   invites         Invite[]
+  googleCalendar  GoogleCalendar?
 }
 
 // A Google or Spotify account that signs in as this user (#196), docs/SIGN_IN.md.
@@ -236,6 +239,39 @@ model Identity {
 
   @@unique([provider, subject])
   @@unique([userId, provider])
+}
+
+// The calendar "Concerts" that the app keeps in a user's Google Calendar (#237), docs/GOOGLE_CALENDAR.md.
+model GoogleCalendar {
+  userId       Int     @id
+  refreshToken String  @db.Text // sealed with this server's AUTH_SECRET (lib/secretBox.ts); '' when 'off'
+  calendarId   String? @db.VarChar(255) // its ID there; null: not made yet
+  origin       String  @db.VarChar(255) // where the user opened this app: for the links in the entries, without PUBLIC_URL
+  state        String  @default("ok") @db.VarChar(8) // 'ok' | 'retry': no answer lately | 'refused' | 'gone': deleted there | 'ended': the permission is over | 'off': switched off, and left there
+  problem      String? @db.VarChar(255) // what Google said, unless 'ok'
+  told         String? @db.VarChar(8) // the state the user was told of; null again once all is well
+  checkedAt    Int? // Unix ts: the last time everything in it was as it should be
+  nextAt       Int? // 'retry' and 'refused': no round tries it again before this; null: every round looks at it
+  createdAt    Int
+  updatedAt    Int
+
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries CalendarEntry[]
+}
+
+// One concert in it.
+model CalendarEntry {
+  userId    Int
+  eventId   String  @db.VarChar(64) // its ID there, made up here before it is sent: sent twice, it is there once
+  concertId Int? // null: the concert is gone, and the entry has to go
+  sent      String? @db.Text // JSON: what was sent last (lib/googleCalendar/entries.ts); null: nobody knows whether it arrived
+
+  calendar GoogleCalendar @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  concert  Concert?       @relation(fields: [concertId], references: [id], onDelete: SetNull)
+
+  @@id([userId, eventId])
+  @@unique([userId, concertId])
+  @@index([concertId])
 }
 
 // A link with which one new person can join (#196). Gone once used or taken back.
@@ -498,7 +534,7 @@ model ProviderCooldown {
 // Kept for 30 days, and the last good run of each job for longer.
 model JobRun {
   id         Int        @id @default(autoincrement())
-  job        String     @db.VarChar(50)   // metadata, coords, delisted, data-sanity, flights, spotify
+  job        String     @db.VarChar(50)   // metadata, coords, delisted, data-sanity, flights, spotify, calendar
   scope      String?    @db.VarChar(50)   // "artist-123", "u1"; null: everything that is due
   startedBy  String     @db.VarChar(20)   // schedule | user
   outcome    JobOutcome @default(RUNNING)
