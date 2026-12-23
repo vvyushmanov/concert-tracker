@@ -62,8 +62,9 @@ model Artist {
   // every crawl; they're retried only after a recheck window (MusicBrainz grows).
   mbidCheckedAt Int?
   imageUrl  String?   @db.VarChar(500)
-  // Where imageUrl came from: 'fanart' (a photo) | 'coverart' (a release's front
-  // cover, a fallback: replaced once fanart.tv has something). null = no image.
+  // Where imageUrl came from, the best first: 'fanart' (a photo) | 'spotify' (a photo, #181) |
+  // 'coverart' (a release's front cover). One of the last two is replaced once a better
+  // source has something. null = no image.
   imageSource String? @db.VarChar(20)
   // Unix ts when every source better than the stored image (all of them, without
   // one) last answered that it has NOTHING. Mirror of mbidCheckedAt for images:
@@ -452,7 +453,7 @@ model ConcertSource {
 // breaker trips on repeated provider failures (429, 5xx, timeouts); every job
 // reads it before calling the provider, so the pause holds across processes.
 model ProviderCooldown {
-  provider      String @id @db.VarChar(32) // 'musicbrainz' | 'fanart' | 'coverartarchive' | 'nominatim' | 'aviasales' | 'ignav'
+  provider      String @id @db.VarChar(32) // 'musicbrainz' | 'fanart' | 'coverartarchive' | 'spotify' | 'nominatim' | 'aviasales' | 'ignav'
   nextAttemptAt Int                        // Unix ts
   reason        String @db.VarChar(255)
   updatedAt     Int

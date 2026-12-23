@@ -1,10 +1,11 @@
 """
 Where an artist's image comes from, and the one way a job stores it (#69).
 
-Sources, best first; every one is looked up by the artist's MBID, never by name,
-so a namesake's picture can't be attached:
+Sources, best first; every one is looked up by the artist's MBID or their ID on
+Spotify, never by name, so a namesake's picture can't be attached:
 
     fanart    fanart.tv: a photo of the artist (needs FANART_API_KEY)
+    spotify   Spotify: a photo of the artist (#181; needs the app's own key there)
     coverart  the front cover of one of their releases: MusicBrainz lists the
               releases, the Cover Art Archive has the picture (no key)
 
@@ -17,26 +18,31 @@ of them, for an artist without one) last answered "nothing". It is written only
 if each of them really answered (#64): a source that failed or was paused
 leaves it empty, so the next run asks again. A source without a key has not
 answered either: an artist nobody else has an image of is then asked about once
-a day, so a key added later takes effect by the next day.
+a day, so a key added later takes effect by the next day. Spotify is the exception: most
+servers have no key for it, and saving one empties the stamps (lib/spotify/job.ts).
 """
 
+import functools
+import string
 import time
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from database.models import Artist
+from database.models import Artist, Setting
 from services.cover_art_service import CoverArtService
 from services.fanart_service import FanartService
 from services.musicbrainz_service import MusicBrainzService
 from services.provider_guard import ProviderGuard
-from services.provider_result import LookupResult, not_found, retryable
+from services.provider_result import LookupResult, found, not_found, retryable
+from services.spotify_service import SpotifyService
 
 FANART = 'fanart'
+SPOTIFY = 'spotify'
 COVERART = 'coverart'
-RANKING = (FANART, COVERART)  # best first
+RANKING = (FANART, SPOTIFY, COVERART)  # best first
 
 RECHECK_SECONDS = 30 * 24 * 60 * 60   # 30 days between two rounds of "nothing"
 RECHECK_UNCONFIGURED_SECONDS = 24 * 60 * 60  # a day, while a better source has no key
@@ -48,12 +54,37 @@ def is_fallback(source: Optional[str]) -> bool:
     return source in RANKING[1:]
 
 
+class Ids(NamedTuple):
+    """Who an artist is, for the sources."""
+    mbid: Optional[str]
+    spotify: Optional[str]
+
+
+_BASE62 = string.digits + string.ascii_lowercase + string.ascii_uppercase
+
+
+def is_spotify_id(text: Optional[str]) -> bool:
+    """128 bits as 22 digits. Spotify refuses a whole request for one that is more."""
+    if not text or len(text) != 22 or not all(c in _BASE62 for c in text):
+        return False
+    return functools.reduce(lambda n, c: n * 62 + _BASE62.index(c), text, 0) < 2 ** 128
+
+
+def ids_of(artist: Artist) -> Ids:
+    return Ids(artist.mbid or None, artist.spotifyId if is_spotify_id(artist.spotifyId) else None)
+
+
 @dataclass
 class ImageSource:
     name: str
     label: str
     guards: Tuple[ProviderGuard, ...]           # the providers one lookup calls
-    lookup: Callable[[str], LookupResult]       # by MBID; records on its guards
+    key: str                                    # which of the Ids it asks by; without it, it has nothing
+    lookup: Callable[[str], LookupResult]       # by that ID; records on its guards
+    expect: Callable[[List[str]], None] = lambda ids: None  # whom this run will ask about
+
+    def knows(self, ids: Ids) -> bool:
+        return getattr(ids, self.key) is not None
 
 
 @dataclass
@@ -64,6 +95,8 @@ class ImageLookup:
     source: Optional[str] = None
     failures: List[str] = field(default_factory=list)  # sources that gave no answer
     unconfigured: bool = False  # a better source was not asked: it has no key
+    without_spotify: bool = False  # Spotify was not asked about an artist it knows, for the same reason
+    gone: bool = False  # the source of the stored image doesn't have it any more
     stored: bool = False
 
     @property
@@ -101,30 +134,44 @@ class ImageFinder:
                 guard.skip(n)
 
     def needs_lookup(self, artist: Artist, now: int) -> bool:
-        """True if the artist has an MBID and no image, or a fallback one, and a
-        source that could give a (better) one hasn't said "nothing" within
-        RECHECK_SECONDS. Without that, every run would ask again about thousands
-        of obscure acts nobody has an image of."""
-        if not artist.mbid:
-            return False
+        """True if the artist has no image, or a fallback one, and a source that
+        could give a (better) one hasn't said "nothing" within RECHECK_SECONDS.
+        Without that, every run would ask again about thousands of obscure acts
+        nobody has an image of."""
+        ids = ids_of(artist)
+        names = [s.name for s in self.sources if s.knows(ids)]
         if artist.imageUrl:
             if not is_fallback(artist.imageSource):
                 return False
-            if not any(name in self._by_name for name in _better_than(artist.imageSource)):
-                return False
+            names = [name for name in names if name in _worth_asking(artist.imageSource)]
+        if not names:
+            return False
         checked = artist.imageCheckedAt
         return checked is None or checked < now - RECHECK_SECONDS
 
-    def find(self, mbid: str, current: Optional[str] = None, again: bool = False) -> ImageLookup:
-        """The best image for an MBID. With ``current`` (the source of the image
+    def expect(self, artists: List[Artist]) -> None:
+        """This run will look these up: a source that can asks about many at once."""
+        for source in self.sources:
+            source.expect([getattr(ids, source.key) for ids in map(ids_of, artists) if source.knows(ids)])
+
+    def find(self, ids: Ids, current: Optional[str] = None, again: bool = False) -> ImageLookup:
+        """The best image for an artist. With ``current`` (the source of the image
         the artist has), only better sources are asked; ``again`` asks that
         source too."""
-        names = RANKING if current is None else _better_than(current) + ((current,) if again else ())
+        if current is None:
+            names = list(RANKING)
+        else:
+            names = [*_better_than(current), current] if again else [*_worth_asking(current)]
         result = ImageLookup()
         for name in names:
             source = self._by_name.get(name)
             if source is None:
-                result.unconfigured = True
+                if name != SPOTIFY:
+                    result.unconfigured = True
+                elif ids.spotify:
+                    result.without_spotify = True
+                continue
+            if not source.knows(ids):
                 continue
             blocked = [g for g in source.guards if g.blocked()]
             if blocked:
@@ -132,13 +179,17 @@ class ImageFinder:
                     guard.skip()
                 result.failures.append(f'{source.label}: paused')
                 continue
-            answer = source.lookup(mbid)
+            answer = source.lookup(getattr(ids, source.key))
             if answer.found:
                 result.url, result.kind = answer.value
                 result.source = source.name
                 return result
             if answer.failed:
                 result.failures.append(f'{source.label}: {answer.detail}')
+            elif name == current == SPOTIFY:
+                # The photo was taken down, so its address is dead or will be: what else is there?
+                result.gone = True
+                names.extend(RANKING[RANKING.index(SPOTIFY) + 1:])
         return result
 
 
@@ -146,12 +197,35 @@ def _better_than(source: str) -> Tuple[str, ...]:
     return RANKING[:RANKING.index(source)]
 
 
+def _worth_asking(source: str) -> Tuple[str, ...]:
+    """The better sources. Spotify itself too: a photo that was replaced there may be gone."""
+    return _better_than(source) + ((SPOTIFY,) if source == SPOTIFY else ())
+
+
 def fanart_source(service: FanartService, guard: ProviderGuard) -> ImageSource:
     def lookup(mbid: str) -> LookupResult:
         result = service.lookup_image(mbid)
         guard.record(result)
         return result
-    return ImageSource(FANART, 'fanart.tv', (guard,), lookup)
+    return ImageSource(FANART, 'fanart.tv', (guard,), 'mbid', lookup)
+
+
+def spotify_source(service: SpotifyService, guard: ProviderGuard) -> ImageSource:
+    photos: Dict[str, Optional[str]] = {}  # answered in this run; None: there is none
+    waiting: List[str] = []
+
+    def lookup(spotify_id: str) -> LookupResult:
+        if spotify_id not in photos:
+            size = service.IDS_PER_REQUEST
+            batch = list(dict.fromkeys([spotify_id, *(i for i in waiting if i not in photos)]))[:size]
+            result = service.photos(batch)
+            guard.record(result)
+            if not result.found:
+                return result
+            photos.update((i, result.value.get(i)) for i in batch)
+        url = photos[spotify_id]
+        return found((url, 'photo')) if url else not_found('no photo')
+    return ImageSource(SPOTIFY, 'Spotify', (guard,), 'spotify', lookup, waiting.extend)
 
 
 def coverart_source(musicbrainz: MusicBrainzService, mb_guard: ProviderGuard,
@@ -169,20 +243,29 @@ def coverart_source(musicbrainz: MusicBrainzService, mb_guard: ProviderGuard,
             if not result.not_found:
                 return result
         return not_found(f'no front cover in {len(releases.value)} release(s) that should have one')
-    return ImageSource(COVERART, 'Cover Art Archive', (mb_guard, archive_guard), lookup)
+    return ImageSource(COVERART, 'Cover Art Archive', (mb_guard, archive_guard), 'mbid', lookup)
 
 
 def build_image_finder(session: Session, fanart: Optional[FanartService], musicbrainz: MusicBrainzService,
-                       mb_guard: ProviderGuard) -> ImageFinder:
+                       mb_guard: ProviderGuard, spotify: Optional[SpotifyService] = None) -> ImageFinder:
     """The configured sources. ``mb_guard`` is the run's own MusicBrainz guard:
     covers count against the same rate limit and cooldown as the MBID lookups."""
     sources = []
     if fanart:
         sources.append(fanart_source(fanart, ProviderGuard('fanart', session, label='fanart.tv')))
+    if spotify:
+        sources.append(spotify_source(spotify, ProviderGuard('spotify', session, label='Spotify')))
     sources.append(coverart_source(
         musicbrainz, mb_guard, CoverArtService(),
         ProviderGuard('coverartarchive', session, label='Cover Art Archive')))
     return ImageFinder(sources)
+
+
+def _has_spotify_key(session: Session) -> bool:
+    """Both halves of it, as a run needs them. Leaves no snapshot behind: an UPDATE follows."""
+    values = session.query(Setting.value).filter(Setting.key.in_(('SPOTIFY_CLIENT_ID', 'SPOTIFY_CLIENT_SECRET'))).all()
+    session.commit()
+    return sum(1 for value, in values if (value or '').strip()) == 2
 
 
 def refresh_artist_image(session: Session, artist: Artist, finder: ImageFinder,
@@ -194,28 +277,34 @@ def refresh_artist_image(session: Session, artist: Artist, finder: ImageFinder,
     of a row that changed after the transaction's snapshot (error 1020), and the
     providers may take many seconds.
     """
-    artist_id, mbid, had_url, had_source = artist.id, artist.mbid, artist.imageUrl, artist.imageSource
+    artist_id, ids, had_url, had_source = artist.id, ids_of(artist), artist.imageUrl, artist.imageSource
+    had = {column: getattr(artist, column.key) for column in (Artist.mbid, Artist.spotifyId, Artist.imageUrl)}
     session.commit()
     current = (had_source if had_source in RANKING else FANART) if had_url else None
-    lookup = finder.find(mbid, current=current, again=force)
+    lookup = finder.find(ids, current=current, again=force)
     now = int(time.time())
 
     if lookup.found:
-        settled = is_fallback(lookup.source) and lookup.complete and not lookup.unconfigured
+        # A better source without a key is asked as soon as it has one; Spotify's photo can wait for that.
+        settled = (is_fallback(lookup.source) and lookup.complete
+                   and (lookup.source == SPOTIFY or not lookup.unconfigured))
         values = {'imageUrl': lookup.url, 'imageSource': lookup.source, 'updatedAt': now,
                   'imageCheckedAt': now if settled else None}
     elif lookup.complete and (current is None or is_fallback(current)):
         # Without a better source's key the stamp is dated so that it runs out in a day.
         early = RECHECK_SECONDS - RECHECK_UNCONFIGURED_SECONDS if lookup.unconfigured else 0
         values = {'imageCheckedAt': now - early}
+        if lookup.gone:
+            values |= {'imageUrl': None, 'imageSource': None, 'updatedAt': now}
     else:
         return lookup
-    # Only if neither the MBID nor the image changed since we read them: another
+    if lookup.without_spotify and _has_spotify_key(session):
+        values['imageCheckedAt'] = None  # saved while this run was at work: the next one has it
+    # Only if neither the IDs nor the image changed since we read them: another
     # job may have replaced either while the providers were answering.
     lookup.stored = session.execute(
         update(Artist)
-        .where(Artist.id == artist_id, Artist.mbid == mbid,
-               Artist.imageUrl.is_(None) if had_url is None else Artist.imageUrl == had_url)
+        .where(Artist.id == artist_id, *(column.is_(None) if value is None else column == value for column, value in had.items()))
         .values(**values)
         .execution_options(synchronize_session=False)
     ).rowcount == 1

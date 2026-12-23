@@ -47,6 +47,7 @@ class UserCredentials:
     fanart_api_key: Optional[str]
     min_playcount: int
     settings: Dict[str, str]
+    spotify_app: Optional[Tuple[str, str]] = None  # client ID and secret, always the global ones
 
     def has_lastfm(self) -> bool:
         """Check if Last.fm credentials are configured"""
@@ -55,6 +56,12 @@ class UserCredentials:
     def has_fanart(self) -> bool:
         """Check if Fanart.tv API key is configured"""
         return bool(self.fanart_api_key)
+
+
+def _spotify_app(config: ConfigManager) -> Optional[Tuple[str, str]]:
+    """This server's app at Spotify, if it has one: the web app connects users with it, too."""
+    client_id, secret = ((config.get(key) or '').strip() for key in ('SPOTIFY_CLIENT_ID', 'SPOTIFY_CLIENT_SECRET'))
+    return (client_id, secret) if client_id and secret else None
 
 
 def load_credentials(
@@ -105,7 +112,8 @@ def load_credentials(
             lastfm_user=None,
             fanart_api_key=config.get('FANART_API_KEY'),
             min_playcount=0,  # Not applicable in global mode (no user filtering)
-            settings={}
+            settings={},
+            spotify_app=_spotify_app(config),
         )
 
         # Validation
@@ -164,7 +172,8 @@ def load_credentials(
             lastfm_user=lastfm_user,
             fanart_api_key=fanart_api_key,
             min_playcount=min_playcount,
-            settings=user_settings
+            settings=user_settings,
+            spotify_app=_spotify_app(config),
         )
 
         # Validation

@@ -18,6 +18,11 @@ a button that opens it (`app/components/SpotifyPlayer.tsx`). It needs no account
 setup below: who is signed in to Spotify in that browser hears whole songs, others previews. Before
 the button is pressed nothing is loaded from Spotify.
 
+## Photos (#181)
+
+With the server's key, the metadata job takes Spotify's photo of an artist with an ID, if fanart.tv has
+none: [ARTIST_IMAGES.md](ARTIST_IMAGES.md). Nobody has to connect an account for that.
+
 ## Setting it up
 
 1. The owner of the server needs Spotify Premium. On

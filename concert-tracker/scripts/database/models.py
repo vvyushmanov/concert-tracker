@@ -44,7 +44,7 @@ class Artist(TimestampMixin, Base):
     # Throttles re-querying MusicBrainz for artists it has no entry for.
     mbidCheckedAt = Column(Integer, nullable=True)
     imageUrl = Column(String(500), nullable=True)  # Artist image (services/artist_images.py)
-    # Where the image came from: 'fanart' | 'coverart'. Any but the first is a
+    # Where the image came from: 'fanart' | 'spotify' | 'coverart'. Any but the first is a
     # fallback, replaced once a better source has an image.
     imageSource = Column(String(20), nullable=True)
     # Unix ts when every source better than the stored image (all of them without
@@ -190,7 +190,7 @@ class ProviderCooldown(Base):
     """
     __tablename__ = 'ProviderCooldown'
 
-    provider = Column(String(32), primary_key=True)  # 'musicbrainz' | 'fanart' | 'coverartarchive' | 'nominatim'
+    provider = Column(String(32), primary_key=True)  # 'musicbrainz' | 'fanart' | 'spotify' | 'coverartarchive' | 'nominatim'
     nextAttemptAt = Column(Integer, nullable=False)
     reason = Column(String(255), nullable=False)
     updatedAt = Column(Integer, nullable=False)

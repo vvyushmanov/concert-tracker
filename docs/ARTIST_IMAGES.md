@@ -1,7 +1,7 @@
 # Artist images
 
 `scripts/fetch_metadata.py` (after every crawl, after a new follow, or from the admin
-panel) looks for an image for each artist with an MBID and none stored. The code is
+panel) looks for an image for each artist with an MBID or a Spotify ID and none stored. The code is
 `scripts/services/artist_images.py`.
 
 ## Sources, best first
@@ -9,17 +9,26 @@ panel) looks for an image for each artist with an MBID and none stored. The code
 | `Artist.imageSource` | Source | What it gives | Key |
 |---|---|---|---|
 | `fanart` | [fanart.tv](https://fanart.tv) | a photo, else a background, logo or album cover | `FANART_API_KEY` ([free](https://fanart.tv/get-an-api-key/)) |
+| `spotify` | [Spotify](SPOTIFY.md), by `Artist.spotifyId` (#181) | a photo | the server's app at Spotify, `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` |
 | `coverart` | [Cover Art Archive](https://coverartarchive.org), releases from MusicBrainz | the front cover of the artist's newest studio album (else an EP, a single…) | none |
 
-Every source is asked by MBID, never by name: a namesake's picture can't be attached.
+Every source is asked by MBID, or by the ID on Spotify that belongs to it, never by name: a
+namesake's picture can't be attached.
 
-A `coverart` image is a fallback. fanart.tv is asked again once `Artist.imageCheckedAt` is
-30 days old, and its image replaces the cover. `imageCheckedAt` is set only when every
+Spotify answers for 50 artists at once (`services/spotify_service.py`), so a run asks for many while
+it gets to the first. It needs no user to be connected. An artist without an ID there, or a server
+without a key, counts as "nothing": the covers are looked up as before. Who gets an ID later is asked
+about again, and so is everybody who has one when an admin saves another key (`lib/spotify/photos.ts`).
+
+A `spotify` or `coverart` image is a fallback. The better sources are asked again once
+`Artist.imageCheckedAt` is 30 days old, and their image replaces it. Spotify is asked about its own
+photos then, too: one that was replaced there may be gone. If it has none any more, the artist gets
+a cover, or no image rather than a dead address. `imageCheckedAt` is set only when every
 better source answered "nothing"; a source that failed or was paused leaves it empty, so
 the next run asks again (`services/provider_result.py`). Without a fanart.tv key, an artist
 with no cover either is asked about once a day, and a key added later takes effect within a
 day. Each provider has its own rate
-limit and cooldown (`ProviderCooldown`: `fanart`, `musicbrainz`, `coverartarchive`). A MusicBrainz
+limit and cooldown (`ProviderCooldown`: `fanart`, `spotify`, `musicbrainz`, `coverartarchive`). A MusicBrainz
 that is only busy (503 with a short `Retry-After`, at times two requests of three) is asked again
 after a second or a few, not paused (#157).
 

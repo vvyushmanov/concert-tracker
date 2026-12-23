@@ -104,7 +104,8 @@ def _store(session: Session, artist: tuple, spotify_id: Optional[str], report: S
     """The answer for one artist; None: MusicBrainz has no link."""
     artist_id, name, mbid = artist
     now = int(time.time())
-    values = ({'spotifyId': spotify_id, 'spotifyIdSource': SOURCE_MUSICBRAINZ, 'spotifyCheckedAt': None, 'updatedAt': now}
+    values = ({'spotifyId': spotify_id, 'spotifyIdSource': SOURCE_MUSICBRAINZ, 'spotifyCheckedAt': None, 'updatedAt': now,
+               'imageCheckedAt': None}  # Spotify may have a photo (#181)
               if spotify_id else {'spotifyCheckedAt': now})
     try:
         # Not if the artist has got another MBID meanwhile, or an ID

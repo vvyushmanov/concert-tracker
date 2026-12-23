@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { collectPlays, EVERY, nextCollection, remindOfEnd } from './collect';
 import { recountPlays } from './count';
 import { compareFollows } from './follows';
+import { askForPhotosAgain } from './photos';
 
 const AFTER_START_MS = 60_000;
 const SOON_MS = 1_000;
@@ -113,6 +114,7 @@ export function scheduleSpotify(): void {
  */
 export async function checkSpotifyNow(): Promise<void> {
   await prisma.spotifyAccount.updateMany({ data: { state: 'ok', problem: null, troubleSince: null, nextAt: 0 } });
+  await askForPhotosAgain(prisma);
   state.kicked = true;
   if (state.timer && !state.running) schedule(SOON_MS);
 }

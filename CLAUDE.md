@@ -97,6 +97,7 @@ lastfm-parser/
 │   │   │   ├── musicbrainz_service.py # MBID lookups
 │   │   │   ├── artist_images.py    # Image sources in order, storing the image
 │   │   │   ├── fanart_service.py   # Artist images (first choice)
+│   │   │   ├── spotify_service.py  # Artist photos from Spotify, 50 at once (second choice)
 │   │   │   ├── cover_art_service.py # Release covers (fallback image)
 │   │   │   ├── spotify_ids.py      # Artist.spotifyId, from MusicBrainz's links (docs/SPOTIFY.md)
 │   │   │   ├── provider_guard.py   # Pauses a provider that keeps failing (ProviderCooldown)
@@ -194,7 +195,7 @@ Artist
 ├── name (unique)
 ├── mbid (MusicBrainz ID)
 ├── imageUrl
-├── imageSource (fanart | coverart; coverart is a fallback, docs/ARTIST_IMAGES.md)
+├── imageSource (fanart | spotify | coverart, best first: docs/ARTIST_IMAGES.md)
 ├── spotifyId (from MusicBrainz's link for the MBID, #178, or chosen by a user, #179: spotifyIdSource), spotifyCheckedAt (it has none)
 └── relationships: concerts (via ArtistConcert junction)
 
@@ -251,7 +252,7 @@ ConcertAlias
 └── old links (/?concert=<oldId>, /concerts/<oldId>) resolve to the survivor
 
 ProviderCooldown (#64)
-├── provider (PK: musicbrainz | fanart | coverartarchive | nominatim | aviasales | ignav), nextAttemptAt, reason
+├── provider (PK: musicbrainz | fanart | spotify | coverartarchive | nominatim | aviasales | ignav), nextAttemptAt, reason
 └── written by ProviderGuard after repeated failures; every job skips the
     provider until nextAttemptAt. A 503 with a short Retry-After is no failure of
     this kind: MusicBrainz sheds load at random, so it is asked again at once, and
@@ -412,8 +413,8 @@ UserActiveCountry
    │
    ├── Spotify IDs: MusicBrainz's links by MBID, 50 artists at once (docs/SPOTIFY.md)
    │
-   └── Images, by MBID (docs/ARTIST_IMAGES.md)
-       ├── Fanart.tv (OPTIONAL), then a Cover Art Archive front cover
+   └── Images, by MBID or Spotify ID (docs/ARTIST_IMAGES.md)
+       ├── Fanart.tv (OPTIONAL), then Spotify (OPTIONAL), then a Cover Art Archive front cover
        └── Updates Artist.imageUrl + imageSource
 
 4. PRESENTATION
@@ -551,7 +552,7 @@ ConfigManager (Singleton, config/manager.py): get(key), cached for 60 s
 ├── LASTFM_API_KEY - Last.fm API key for metadata
 └── FANART_API_KEY - Fanart.tv API key for images
 The flight keys (TRAVELPAYOUTS_TOKEN, IGNAV_API_KEY) and Spotify's (SPOTIFY_CLIENT_ID,
-SPOTIFY_CLIENT_SECRET) are read by the web app.
+SPOTIFY_CLIENT_SECRET) are read by the web app; the metadata job reads Spotify's too, for photos.
 A new global key also goes into KEYS of app/api/settings/global/route.ts, or the
 settings page neither shows nor saves it.
 
