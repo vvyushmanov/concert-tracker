@@ -371,6 +371,34 @@ async function main() {
   same([at, merges, (await prisma.userConcert.findMany({ where: { userId: anna, concertId: { in: pair } } })).map((x) => [x.concertId, x.status])], [pair[0], 2, [[pair[0], 'GOING']]],
     'its concert goes away after it was looked up: the mark is on the one that stays');
 
+  console.log('— the deadline —');
+  const { DEADLINE } = await import('@/lib/duplicates');
+  const { $transaction } = prisma;
+  const inTime = DEADLINE.seconds;
+  await run(); // what the checks above have left
+  const pairs: number[][] = [];
+  for (let i = 0; i < 4; i++) {
+    const at = day();
+    pairs.push([await stored(at, 9400110 + 2 * i, 'TBD'), await stored(at, 9400111 + 2 * i, 'Hall')]);
+  }
+  // The first merge of a run takes until the time is up
+  const slowly = async (shown?: number[][]) => {
+    let calls = 0;
+    const slow = async (...args: unknown[]) => {
+      if (calls++ === 0) await new Promise((r) => setTimeout(r, 1300));
+      return (($transaction as unknown) as (...a: unknown[]) => unknown).apply(prisma, args);
+    };
+    DEADLINE.seconds = 1;
+    Object.assign(prisma, { $transaction: slow });
+    return run(shown).finally(() => { DEADLINE.seconds = inTime; Object.assign(prisma, { $transaction }); });
+  };
+  ({ result } = await slowly(pairs));
+  same([result?.outcome, result?.summary, result?.error], ['PARTIAL', '1 of 4 show(s) merged', 'It took too long: 3 are left'], 'time is up: it stops after the show it is at, and says what is left');
+  ({ result } = await slowly());
+  same([result?.outcome, result?.summary, result?.error], ['PARTIAL', '1 of 3 show(s) merged', 'It took too long: 2 are left'], 'so does the run after a crawl');
+  ({ result } = await run());
+  same([result?.outcome, result?.summary], ['DONE', '2 of 2 show(s) merged'], 'the next run merges them');
+
   console.log('— the end of a crawl —');
   const crawled = day();
   const [e1, e2] = [await stored(crawled, 9100300, 'TBD'), await stored(crawled, 9100301, 'Hall')];

@@ -1,13 +1,10 @@
 import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import { cookies } from 'next/headers';
+import { userOf } from '@/lib/oauth/ticket';
 import { prisma } from '@/lib/prisma';
 import { checkSignIn, clientAddress, DEVICE_COOKIE, DEVICE_COOKIE_AGE, deviceCookie } from '@/lib/signIn';
-import { SignInLimit, waitCode } from '@/lib/signInLimit';
-
-// One for the whole process, however many bundles this file ends up in.
-const shared = globalThis as unknown as { signInLimit?: SignInLimit };
-const signInLimit = (shared.signInLimit ??= new SignInLimit());
+import { signInLimit, waitCode } from '@/lib/signInLimit';
 
 /** The sign-in page shows the wait (LoginForm). */
 class TooManyAttempts extends CredentialsSignin {
@@ -15,6 +12,17 @@ class TooManyAttempts extends CredentialsSignin {
     super();
     this.code = waitCode(wait);
   }
+}
+
+/** This browser is one the user signs in on: others' wrong passwords don't keep them out here (lib/signIn.ts). */
+async function rememberDevice(username: string, request: Request) {
+  (await cookies()).set(DEVICE_COOKIE, await deviceCookie(username), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: new URL(request.url).protocol === 'https:',
+    path: '/api/auth',
+    maxAge: DEVICE_COOKIE_AGE,
+  });
 }
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -30,33 +38,38 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           return null;
         }
 
-        const jar = await cookies();
         const { user, wait } = await checkSignIn(
           {
             username,
             password,
             address: clientAddress(request.headers),
-            deviceCookie: jar.get(DEVICE_COOKIE)?.value,
+            deviceCookie: (await cookies()).get(DEVICE_COOKIE)?.value,
           },
           { limit: signInLimit, findUser: (name) => prisma.user.findUnique({ where: { username: name } }) }
         );
         if (wait) throw new TooManyAttempts(wait);
         if (!user) return null;
 
-        jar.set(DEVICE_COOKIE, await deviceCookie(user.username), {
-          httpOnly: true,
-          sameSite: 'lax',
-          secure: new URL(request.url).protocol === 'https:',
-          path: '/api/auth',
-          maxAge: DEVICE_COOKIE_AGE,
-        });
+        await rememberDevice(user.username, request);
         return {
           id: user.id.toString(),
           name: user.username,
           role: user.role,
         };
       }
-    })
+    }),
+    // Google and Spotify (#196). Only lib/oauth/flow.ts can make a ticket.
+    Credentials({
+      id: 'identity',
+      credentials: { ticket: {} },
+      async authorize(credentials, request) {
+        const userId = typeof credentials?.ticket === 'string' ? await userOf(credentials.ticket) : null;
+        const user = userId === null ? null : await prisma.user.findUnique({ where: { id: userId } });
+        if (!user) return null;
+        await rememberDevice(user.username, request);
+        return { id: user.id.toString(), name: user.username, role: user.role };
+      },
+    }),
   ],
   callbacks: {
     async jwt({ token, user }) {

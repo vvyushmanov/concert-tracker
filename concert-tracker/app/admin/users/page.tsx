@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
+import Invites from './Invites';
 import UsersManagement from './UsersManagement';
 
 export default async function AdminUsersPage() {
@@ -23,6 +24,7 @@ export default async function AdminUsersPage() {
           </p>
         </div>
 
+        <Invites />
         <UsersManagement />
       </div>
     </div>

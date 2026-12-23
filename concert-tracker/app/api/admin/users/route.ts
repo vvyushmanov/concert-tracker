@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { addUser, usernameProblem } from '@/lib/users';
 import bcrypt from 'bcryptjs';
 
 /**
@@ -65,11 +66,9 @@ export async function POST(request: Request) {
       );
     }
 
-    if (username.length < 3 || username.length > 100) {
-      return Response.json(
-        { error: 'Username must be between 3 and 100 characters' },
-        { status: 400 }
-      );
+    const problem = usernameProblem(username);
+    if (problem) {
+      return Response.json({ error: problem }, { status: 400 });
     }
 
     if (password.length < 6) {
@@ -103,45 +102,7 @@ export async function POST(request: Request) {
 
     // Create user
     const now = Math.floor(Date.now() / 1000);
-    const newUser = await prisma.user.create({
-      data: {
-        username,
-        hashedPassword,
-        role: role || 'USER',
-        createdAt: now,
-        updatedAt: now,
-      },
-      select: {
-        id: true,
-        username: true,
-        role: true,
-        createdAt: true,
-        updatedAt: true,
-      }
-    });
-
-    // Create default user settings
-    // LASTFM_API_KEY is not among them: a user without a key of their own uses the global one
-    await prisma.userSetting.createMany({
-      data: [
-        {
-          userId: newUser.id,
-          key: 'MIN_PLAYCOUNT',
-          value: '1',
-          valueType: 'int',
-          createdAt: now,
-          updatedAt: now
-        },
-        {
-          userId: newUser.id,
-          key: 'LASTFM_USER',
-          value: '',
-          valueType: 'string',
-          createdAt: now,
-          updatedAt: now
-        }
-      ]
-    });
+    const newUser = await prisma.$transaction((tx) => addUser(tx, { username, hashedPassword, role: role || 'USER' }, now));
 
     // Log the creation
     await prisma.settingAuditLog.create({

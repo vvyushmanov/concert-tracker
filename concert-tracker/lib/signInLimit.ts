@@ -104,6 +104,10 @@ export class SignInLimit {
   }
 }
 
+// One for the whole process, however many bundles this file ends up in.
+const shared = globalThis as unknown as { signInLimit?: SignInLimit };
+export const signInLimit = (shared.signInLimit ??= new SignInLimit());
+
 /**
  * One spelling for a username, so that `Admin`, `admin ` and `ádmin` share a count: the database
  * takes them for the same name. (Its column holds 100 characters; NFKD can make 18 of one.)

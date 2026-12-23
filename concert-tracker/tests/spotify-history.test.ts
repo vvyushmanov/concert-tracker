@@ -7,11 +7,12 @@
 import './require-test-db';
 import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
-import { APP_KEYS, connect, disconnect, getSpotifyState } from '@/lib/spotify/account';
+import { APP_KEYS, disconnect, getSpotifyState } from '@/lib/spotify/account';
 import { collectPlays } from '@/lib/spotify/collect';
 import { recountPlays } from '@/lib/spotify/count';
 import { finishHistory, storePart } from '@/lib/spotify/history';
 import { parts, type Play } from '@/lib/spotify/historyFile';
+import { connect } from './connect-spotify';
 import { FAKE_APP, FakeSpotify, idOf } from './fake-spotify';
 
 const P = '__test_sphistory_';

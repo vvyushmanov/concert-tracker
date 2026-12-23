@@ -22,7 +22,8 @@ import { canBeMerged, findShow, fold, knowsBetter, lineupOf, showOf, sourceIdFro
 
 /** After a crawl it is one or two. More than this at once: a rule or the source has changed, and a person looks first. */
 export const LIMIT = 10;
-const DEADLINE_S = 5 * 60;
+/** Then it stops after the show it is at. A test shortens it. */
+export const DEADLINE = { seconds: 5 * 60 };
 const MARKS: ConcertStatus[] = ['NONE', 'INTERESTED', 'GOING']; // weakest first
 const MAX_NOTES_BYTES = 65_535; // UserConcert.notes is TEXT
 
@@ -219,7 +220,7 @@ const merge = (found: Duplicates, crawls: Map<string, Coverage[]>): Promise<stri
  */
 export function mergeDuplicates(shown?: number[][]): Promise<RunResult | null> {
   const tag = jobTag('duplicates');
-  return runTask({ job: 'duplicates', startedBy: shown ? 'user' : 'schedule', deadlineS: DEADLINE_S, tag }, async (signal) => {
+  return runTask({ job: 'duplicates', startedBy: shown ? 'user' : 'schedule', deadlineS: DEADLINE.seconds, tag }, async (signal) => {
     const crawls = await crawlsByCountry(nowSec());
     let found = await findDuplicates(prisma, {}, crawls);
     if (shown) {
@@ -230,9 +231,11 @@ export function mergeDuplicates(shown?: number[][]): Promise<RunResult | null> {
       return { outcome: 'PARTIAL', summary: `${found.length} shows are stored more than once`, error: `None was merged: more than ${LIMIT} at once wait for an admin` };
     }
     let merged = 0;
+    let reached = 0;
     const failed: string[] = [];
     for (const d of found) {
       if (signal.aborted) break;
+      reached++;
       try {
         const line = await merge(d, crawls);
         if (!line) continue;
@@ -244,10 +247,10 @@ export function mergeDuplicates(shown?: number[][]): Promise<RunResult | null> {
       }
     }
     // What the admin hasn't seen still waits for them: with DONE it would be off the page
-    const left = shown ? (await findDuplicates(prisma, {}, crawls)).length : failed.length;
+    const left = shown ? (await findDuplicates(prisma, {}, crawls)).length : failed.length + found.length - reached;
     const all = shown?.length ?? found.length;
     return {
-      outcome: left === 0 && !signal.aborted ? 'DONE' : 'PARTIAL',
+      outcome: left === 0 ? 'DONE' : 'PARTIAL',
       summary: found.length === 0 && left === 0 ? 'no show is stored more than once' : `${merged} of ${all} show(s) merged`,
       error: failed[0] ?? (left === 0 ? null : signal.aborted ? `It took too long: ${left} are left` : `${left} have changed since the list was made, or are new`),
     };
