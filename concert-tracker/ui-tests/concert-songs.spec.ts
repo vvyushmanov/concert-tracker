@@ -115,4 +115,10 @@ test('an older connection, and a playlist that could not be looked at', async ({
   await page.reload();
   await page.getByRole('link', { name: 'Connect Spotify again to make a playlist' }).click();
   await expect(page).toHaveURL(/\/settings\?tab=spotify/);
+
+  // Over: the playlist stays, and what failed is no news
+  await prisma.concert.update({ where: { id }, data: { dateStart: serverToday() - DAY, dateEnd: serverToday() - DAY } });
+  await page.goto(`/concerts/${id}`);
+  await expect(page.getByRole('link', { name: 'Open the playlist' })).toBeVisible();
+  await expect(page.getByText('The last look at it failed')).toHaveCount(0);
 });

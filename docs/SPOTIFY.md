@@ -164,7 +164,8 @@ user's Spotify, of the performers they follow or of all.
 - **Kept up to date:** once a day until the concert is over, the Spotify job compares what the playlist
   was made from (`ConcertPlaylist.basis`) with what is known now, and fills it anew if that has changed.
   Songs the user has put in by hand are gone then. No answer: all of the user's are tried again in half
-  an hour, or when Spotify says. The end of the connection is told here if nothing else uses it.
+  an hour, or when Spotify says. The one that failed comes after the others, and if it fails twice in a
+  row, a day later. The end of the connection is told here if nothing else uses it.
 - **Deleted on Spotify**, it isn't made again by itself: the page says so and offers a new one.
 - When duplicates of a concert are merged (`merge_duplicates.py`), the playlist moves along.
 
