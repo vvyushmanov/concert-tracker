@@ -9,6 +9,7 @@ ALTER TABLE `UserArtist` ADD COLUMN `viaSpotify` BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE `SpotifyAccount`
     ADD COLUMN `pullFollows` BOOLEAN NOT NULL DEFAULT false,
     ADD COLUMN `pushFollows` BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN `followsSeen` BOOLEAN NOT NULL DEFAULT false,
     ADD COLUMN `followsNextAt` INTEGER NULL,
     ADD COLUMN `followsAt` INTEGER NULL,
     ADD COLUMN `followsProblem` VARCHAR(255) NULL;

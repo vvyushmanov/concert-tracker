@@ -26,6 +26,7 @@ from utils import get_logger
 logger = get_logger(__name__)
 
 SOURCE_MUSICBRAINZ = 'musicbrainz'
+SOURCE_USER = 'user'  # taken from somebody's Spotify (#179)
 RECHECK_SECONDS = 30 * 24 * 60 * 60
 ALONE_PER_RUN = 100  # 1 to 4 s each, and the images of new artists come after them
 

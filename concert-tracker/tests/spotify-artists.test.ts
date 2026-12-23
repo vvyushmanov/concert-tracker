@@ -172,13 +172,32 @@ async function main() {
   await compareFollows(bob, now + 4 * DAY);
   eq(await follows(bob), ['Newcomer', 'Second'], 'until they follow it anew over there');
 
+  log('\nswitched off and on again');
+  await setFollows(bob, { pull: false }, now + 4 * DAY);
+  await setFollows(bob, { push: true }, now + 4 * DAY); // compared without the first switch
+  there.follows.push(n('Meanwhile'));
+  await compareFollows(bob, now + 4 * DAY);
+  there.follows.push(n('Since then'));
+  await setFollows(bob, { pull: true, push: false }, now + 4 * DAY);
+  await compareFollows(bob, now + 4 * DAY);
+  eq(await follows(bob), ['Newcomer', 'Second'], 'whom they followed there while it was off is for them to pick');
+  await prisma.spotifyAccount.update({ where: { userId: bob }, data: { followsProblem: 'x', followsNextAt: now + 9 * DAY } });
+  there.follows.push(n('Of the other account'));
+  await connect(bob, FAKE_APP, 'bob', 'https://x.example/', now + 4 * DAY);
+  eq((await getSpotifyState(bob)).account?.follows.problem, null, 'connected again, an old problem is gone');
+  eq([(await compareFollows(bob, now + 4 * DAY))?.pulled, await follows(bob)], [[], ['Newcomer', 'Second']], 'compared at once, and again nobody is followed: it may be another account');
+  there.follows.push(n('Third'));
+  await compareFollows(bob, now + 5 * DAY);
+  eq(await follows(bob), ['Newcomer', 'Second', 'Third'], 'from then on new ones are');
+  await prisma.userArtist.deleteMany({ where: { userId: bob, artist: { name: n('Third') } } });
+
   log('\na list that breaks off');
   there.follows = Array.from({ length: 60 }, (_, i) => n(i < 58 ? `b${i}` : ['Newcomer', 'Second'][i - 58]));
   there.answers.library.push({ status: 200, body: { artists: { items: [], next: 'more', cursors: { after: 'x' } } } }, { status: 500 });
-  eq((await compareFollows(bob, now + 5 * DAY))?.trouble, 'HTTP 500', 'is said');
-  eq([(await follows(bob)).length, (await getSpotifyState(bob)).account?.follows], [2, { pull: true, push: false, checkedAt: now + 4 * DAY, problem: 'HTTP 500', toPush: 0 }], 'and changes nothing');
+  eq((await compareFollows(bob, now + 6 * DAY))?.trouble, 'HTTP 500', 'is said');
+  eq([(await follows(bob)).length, (await getSpotifyState(bob)).account?.follows], [2, { pull: true, push: false, checkedAt: now + 5 * DAY, problem: 'HTTP 500', toPush: 0 }], 'and changes nothing');
   there.follows = [n('Newcomer'), n('Second')];
-  eq((await compareFollows(bob, now + 6 * DAY))?.pulled, [], 'nor does it make anybody new the next day');
+  eq((await compareFollows(bob, now + 7 * DAY))?.pulled, [], 'nor does it make anybody new the next day');
 
   log('\nand from here to there');
   const cat = await join('cat', { follows: [n('Known')] });
@@ -203,14 +222,18 @@ async function main() {
   eq([await follows(dan), await prisma.spotifyFollow.count({ where: { userId: dan } }), await prisma.notification.count({ where: { userId: dan } })], [[], 0, 0], 'nothing of it comes back');
 
   log('\nthe connection has ended');
-  await prisma.spotifyAccount.update({ where: { userId: bob }, data: { refreshToken: sealToken('refresh:gone:1'), connectedAt: now + 7 * DAY } });
+  await prisma.spotifyAccount.update({ where: { userId: bob }, data: { refreshToken: sealToken('refresh:gone:1'), connectedAt: now + 8 * DAY } });
   spotify.account('gone').answers.token.push({ status: 400, body: { error: 'invalid_grant' } });
   const calls = spotify.calls.length;
   await prisma.notification.deleteMany({ where: { userId: bob } });
-  await compareFollows(bob, now + 7 * DAY);
-  eq([(await getSpotifyState(bob)).account?.trouble, (await prisma.notification.findMany({ where: { userId: bob } })).length], ['ended', 1], 'who only compares their lists hears of it');
   await compareFollows(bob, now + 8 * DAY);
-  eq([spotify.calls.length - calls, await prisma.spotifyAccount.count({ where: { userId: bob, followsNextAt: { lte: now + 8 * DAY } } })], [1, 1], 'and it is not asked again');
+  eq([(await getSpotifyState(bob)).account?.trouble, (await prisma.notification.findMany({ where: { userId: bob } })).length], ['ended', 1], 'who only compares their lists hears of it');
+  await compareFollows(bob, now + 9 * DAY);
+  eq([spotify.calls.length - calls, await prisma.spotifyAccount.count({ where: { userId: bob, followsNextAt: { lte: now + 9 * DAY } } })], [1, 1], 'and it is not asked again');
+  await prisma.spotifyAccount.update({ where: { userId: bob }, data: { state: 'ok' } }); // an admin saved the app's keys again
+  spotify.account('gone').answers.token.push({ status: 400, body: { error: 'invalid_grant' } });
+  await compareFollows(bob, now + 9 * DAY);
+  eq(await prisma.notification.count({ where: { userId: bob } }), 1, 'nor told twice');
   await prisma.spotifyAccount.updateMany({ where: { userId: { not: bob } }, data: { followsNextAt: null } });
   eq(await nextCollection(), null, 'nor waited for');
 

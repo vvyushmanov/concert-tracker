@@ -115,8 +115,10 @@ export async function connect(userId: number, app: SpotifyApp, code: string, red
   const data = {
     name: name.kind === 'ok' ? name.value.slice(0, 255) : 'Spotify', refreshToken: sealToken(refresh), scopes: scopes.slice(0, 500),
     connectedAt: now, nextAt: now, state: 'ok', problem: null, troubleSince: null, told: null, remindedAt: null, updatedAt: now,
+    followsSeen: false, followsProblem: null, // it may be another account of theirs
   };
   await retryWrite(() => prisma.spotifyAccount.upsert({ where: { userId }, update: data, create: { userId, createdAt: now, ...data } }));
+  await prisma.spotifyAccount.updateMany({ where: { userId, OR: [{ pullFollows: true }, { pushFollows: true }] }, data: { followsNextAt: now } });
   console.log(`[job=spotify] user ${userId}: connected`);
   return { kind: 'ok', value: null };
 }

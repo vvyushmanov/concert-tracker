@@ -383,6 +383,7 @@ model SpotifyAccount {
   // The daily comparison with whom they follow on Spotify (#179, lib/spotify/follows.ts)
   pullFollows    Boolean @default(false) // follow here whom they start to follow there
   pushFollows    Boolean @default(false) // follow there whom they follow here
+  followsSeen    Boolean @default(false) // whom they follow there by themselves is known: who comes on top is new
   followsNextAt  Int? // Unix ts; null: neither
   followsAt      Int? // the last one that worked
   followsProblem String? @db.VarChar(255) // why the last one didn't

@@ -85,7 +85,9 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays }
       const known = now.get(key);
       const from = new Map(known?.from);
       from.set(source, (from.get(source) ?? 0) + count);
-      now.set(key, known ? { ...known, id: known.id || item.id, image: known.image ?? item.image, from } : { ...item, key, from });
+      // Of two artists with one name, the one who can be followed
+      const other = known?.standing === 'namesake' && item.standing !== 'namesake';
+      now.set(key, known && !other ? { ...known, id: known.id || item.id, image: known.image ?? item.image, from } : { ...item, key, from });
     }
     return now;
   });

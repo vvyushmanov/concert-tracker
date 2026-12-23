@@ -135,7 +135,8 @@ web process reads the whole list there and compares. It only ever adds, on eithe
 
 - `SpotifyFollow` remembers everybody seen there or put there. Whoever was unfollowed on one side
   doesn't come back from the other, until the user follows them there anew.
-- The first comparison follows nobody here: whom they followed there before is for them to pick.
+- The first comparison after switching the first one on, or after connecting, follows nobody here:
+  whom they followed there before is for them to pick.
 - Half a list changes nothing. The failure is shown in the settings and is no trouble of the plays.
 - New ones here are told under the bell.
 
