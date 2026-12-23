@@ -396,8 +396,10 @@ async function main() {
   await prisma.spotifyAccount.update({ where: { userId: ian }, data: { followsProblem: 'HTTP 503', followsNextAt: now + DAY } });
   eq(await rowsAfter(now + EVERY), ['PARTIAL'], 'a comparison that waits for its next try is no trouble that is over');
   await prisma.spotifyAccount.update({ where: { userId: ian }, data: { followsProblem: null } });
-  await prisma.jobRun.updateMany({ where: { job: 'spotify' }, data: { outcome: 'FAILED' } });
-  eq(await rowsAfter(now + EVERY), ['FAILED'], 'nor is one that threw');
+  for (const outcome of ['INTERRUPTED', 'FAILED'] as const) {
+    await prisma.jobRun.updateMany({ where: { job: 'spotify' }, data: { outcome } });
+    eq(await rowsAfter(now + EVERY), [outcome], `nor is one that has ${outcome === 'FAILED' ? 'thrown' : 'been cut off'}`);
+  }
   await disconnect(ian, { plays: false });
   eq(await rowsAfter(now + EVERY), ['FAILED', 'DONE'], 'gone: the trouble is over');
   eq(await rowsAfter(now + EVERY), ['FAILED', 'DONE'], 'and nothing new leaves no row');

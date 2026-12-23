@@ -53,6 +53,8 @@ const nextConfig = {
   outputFileTracingExcludes: {
     '*': ['node_modules/typescript/**'],
   },
+  // Next's default, which a `webpack` function turns off: each part of a build gives its memory back (deploy.sh)
+  experimental: { webpackBuildWorker: true },
   // A build takes packages from its cache as long as their version is the same, also after a patch
   webpack: (config) => {
     const patches = join(__dirname, 'patches')

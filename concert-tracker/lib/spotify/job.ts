@@ -91,11 +91,11 @@ export async function spotifyRound(startedBy: RunOf['startedBy'], now: number = 
   const last = await prisma.jobRun.findFirst({ where: { job: 'spotify', outcome: { not: 'RUNNING' } }, orderBy: { id: 'desc' }, select: { outcome: true } });
   const good = result.outcome === 'DONE';
   if (good === (last === null || last.outcome === 'DONE')) return;
-  if (good && due !== null && (last?.outcome === 'FAILED' || await triesAgain())) return; // the round of the next try says whether it is over
+  if (good && due !== null && (last?.outcome !== 'PARTIAL' || await triesAgain())) return; // the round of the next try says whether it is over
   await recordRun({ job: 'spotify', startedBy }, async () => result);
 }
 
-/** A comparison of follows or a playlist got no answer and waits for its next try. One that threw left only its row, FAILED. */
+/** A comparison of follows or a playlist got no answer and waits for its next try. One that threw or was interrupted left only its row. */
 async function triesAgain(): Promise<boolean> {
   const [follows, playlists] = await Promise.all([
     prisma.spotifyAccount.count({ where: { state: { not: 'ended' }, followsProblem: { not: null }, followsNextAt: { not: null } } }),
