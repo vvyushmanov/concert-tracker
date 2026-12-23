@@ -96,6 +96,29 @@ test('a source that fails says so, keeps what it has, and goes on from there', a
   await expect(page.getByRole('listitem').filter({ hasText: 'Moth Parade' })).toContainText('50 liked songs'); // not read twice
 });
 
+for (const [first, second] of [['Liked songs', 'Saved albums'], ['Saved albums', 'Liked songs']]) {
+  test(`of two artists with one name the one we have can be followed: ${first} before ${second}`, async ({ page, user }) => {
+    const name = `${user.username} Ghost`;
+    // Spotify has both under the same name; ours is the one of the saved albums
+    const [ours, other] = ['a', 'b'].map((c) => user.username.replace(/\W/g, '').padStart(22, c).slice(-22));
+    await prisma.artist.create({ data: { name, spotifyId: ours } });
+    await connect(page, user.username);
+    await page.goto('/artists/spotify');
+    await page.route(/\/api\/spotify\/artists\?source=(liked|albums)/, async (route) => {
+      const mine = route.request().url().includes('albums');
+      await route.fulfill({ json: { items: [{ id: mine ? ours : other, name, image: null, count: 1, standing: mine ? 'new' : 'namesake', concerts: 0 }], next: null, total: 1 } });
+    });
+    await page.getByRole('button', { name: first }).click();
+    await expect(page.getByRole('button', { name: first })).toBeDisabled();
+    await page.getByRole('button', { name: second }).click();
+    await expect(page.getByRole('heading', { name: "1 artist you don't follow yet" })).toBeVisible();
+    await expect(page.getByText(/Can't be followed here/)).toHaveCount(0);
+    await page.getByRole('listitem').filter({ hasText: name }).getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Follow 1 artist' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'You follow 1 more artist now.' })).toBeVisible();
+  });
+}
+
 test('a long list is picked at once, and what fails can be tried again', async ({ page, user, allowErrors }) => {
   allowErrors(/500/);
   const many = Array.from({ length: 230 }, (_, i) => `${user.username} Band ${i}`);

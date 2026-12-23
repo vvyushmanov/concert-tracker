@@ -28,7 +28,6 @@ from services.lastfm_service import LastFMService, LastfmLibrary
 from services.fanart_service import FanartService
 from services.provider_guard import ProviderGuard
 from services.provider_result import not_found
-from services.spotify_ids import SOURCE_USER
 from utils import get_logger
 
 logger = get_logger(__name__)
@@ -116,7 +115,7 @@ class ArtistMetadataService:
         playcount, playcount12month, mbid = self.lastfm_service.lookup_artist_playcounts(
             artist.name, artist.mbid, library.overall, library.month12
         )
-        if mbid and not artist.mbid and artist.spotifyIdSource != SOURCE_USER:  # as in fill_mbids_from_lastfm
+        if mbid and not artist.mbid:
             set_artist_mbid(session, artist, mbid, SOURCE_LASTFM)
 
         now = int(datetime.now(timezone.utc).timestamp())
@@ -247,8 +246,7 @@ class ArtistMetadataService:
         user's library could not be fetched: those artists wait for a later run."""
         if not self.has_lastfm():
             return True
-        # Last.fm knows names only, and whom a user took from Spotify (#179) is known better than that.
-        todo = [(a, a.id, a.name) for a in artists if not a.mbid and a.spotifyIdSource != SOURCE_USER]
+        todo = [(a, a.id, a.name) for a in artists if not a.mbid]
         if not todo:
             return True
         session.commit()  # the library is many requests: as in lookup_mbids_on_musicbrainz

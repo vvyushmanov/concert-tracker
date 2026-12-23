@@ -54,6 +54,8 @@ export async function compareFollows(userId: number, now: number = nowSec()): Pr
   const done: Compared = { pulled: [], created: 0, pushed: 0, trouble: null };
   const end = async (trouble: string | null): Promise<Compared> => {
     await prisma.spotifyAccount.updateMany({ where: mine, data: { followsProblem: trouble?.slice(0, 255) ?? null, ...(trouble === null && { followsAt: now }), updatedAt: now } });
+    // It works again, as after a wrong key of the app: the next end is news.
+    if (trouble === null) await prisma.spotifyAccount.updateMany({ where: { ...mine, told: 'ended' }, data: { told: null } });
     if (trouble) console.warn(`[job=spotify] user ${userId}: follows not compared: ${trouble}`);
     return { ...done, trouble };
   };
