@@ -13,21 +13,22 @@ import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 
 const YEAR = 365 * 86_400;
+/** This long without an answer from Spotify, and its plays are no longer all of them. */
+const SILENT = 7 * 86_400;
 
-/** Every Spotify play since `since` is known: the history file reaches back that far, and what came after it is collected. */
-async function complete(userId: number, since: number): Promise<boolean> {
+/** Every Spotify play since `since` is known: the history file reaches back that far, and from its end on they are collected. */
+async function complete(userId: number, since: number, now: number): Promise<boolean> {
   const [range, account] = await Promise.all([
     prisma.spotifyFileRange.findFirst({ where: { userId }, orderBy: { fromAt: 'desc' } }), // one before it would mean a hole
     prisma.spotifyAccount.findUnique({ where: { userId } }),
   ]);
-  // One that was missed after the file's end is a gap in the row (collect.ts)
-  return range !== null && range.fromAt <= since && account !== null && account.collectPlays && account.state !== 'ended' && account.checkedAt !== null
-    && (account.gapTo === null || account.gapTo <= since);
+  return range !== null && range.fromAt <= since && account !== null && account.collectPlays && account.state !== 'ended'
+    && account.checkedAt !== null && account.checkedAt > now - SILENT && account.wholeSince !== null && account.wholeSince <= range.toAt;
 }
 
 export async function recountPlays(userId: number, now: number = Math.floor(Date.now() / 1000)): Promise<void> {
   const yearAgo = now - YEAR;
-  const alone = await complete(userId, yearAgo);
+  const alone = await complete(userId, yearAgo, now);
   // A number without a time is from before the times were stored: as old as the row at most.
   await retryWrite(() => prisma.$executeRaw`
     UPDATE UserArtist ua

@@ -58,6 +58,7 @@ async function main() {
   const ask = 'Ask Spotify for "Extended streaming history" and choose the zip it sends you.';
   eq(await refused(json('StreamingHistory_music_0.json', [{ endTime: '2020-01-01 00:00', artistName: 'Alpha', trackName: 'x', msPlayed: 60000 }])), `That is the short history from "Account data": one year, without the tracks. ${ask}`, 'the ordinary data file');
   eq(await refused(json('x.json', [{ a: 1 }])), `There is no streaming history in it. ${ask}`, 'other JSON');
+  eq(await refused(json('Streaming_History_Video_2020.json', [entry(1, 'Clip')])), 'Only videos are in it. The songs are in the files named "Streaming_History_Audio", or choose the whole zip.', 'the videos alone, which say nothing about the time');
   eq(await refused({ name: 'x.pdf', bytes: strToU8('%PDF') }), `x.pdf is neither a zip nor JSON. ${ask}`, 'another file');
   eq(await refused({ name: 'x.zip', bytes: strToU8('PK\x03\x04 cut') }), 'x.zip is damaged. Download it again.', 'half a zip');
   eq(await refused(zip({ 'a.json': [entry(1, 'Alpha')], 'b.json': '[{"ts"' })), "b.json in the zip can't be read. Download it again.", 'a damaged file in the zip');

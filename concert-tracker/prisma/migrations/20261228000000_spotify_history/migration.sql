@@ -10,3 +10,6 @@ CREATE TABLE `SpotifyFileRange` (
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 ALTER TABLE `SpotifyFileRange` ADD CONSTRAINT `SpotifyFileRange_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `User`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- From when on no play is missing among the collected ones. NULL until the next collection.
+ALTER TABLE `SpotifyAccount` ADD COLUMN `wholeSince` INTEGER NULL;
