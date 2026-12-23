@@ -124,7 +124,7 @@ async function inviting() {
   const eve = await join(token, `${P}eve`, 'google', account('eve'), now);
   eq(eve.kind, 'joined', 'then another one is picked');
   const user = await prisma.user.findUniqueOrThrow({ where: { username: `${P}eve` }, include: { identities: true, activeCountries: true, settings: true } });
-  eq([user.role, user.hashedPassword, user.identities.map((i) => i.provider), user.activeCountries.map((c) => c.countryId), user.settings.length], ['USER', '', ['google'], [country.id], 2], 'a user without a password, with the countries of whoever invited them');
+  eq([user.role, user.hashedPassword, user.identities.map((i) => i.provider), user.activeCountries.map((c) => c.countryId), user.settings.length], ['USER', '', ['google'], [country.id], 3], 'a user without a password, with the countries of whoever invited them');
   eq((await prisma.friendship.findMany({ where: { friendId: user.id } })).map((f) => [f.userId, f.status]), [[host, 'ACCEPTED']], 'and as their friend');
   eq((await prisma.notification.findMany({ where: { userId: host } })).map((n) => [n.type, n.fromUserId, n.message]), [['FRIEND_ACCEPTED', user.id, `${P}eve has joined by your invitation`]], 'who is told');
   eq([await join(token, `${P}eve2`, 'google', account('eve2'), now), await openInvite(token, now)], [{ kind: 'gone' }, null], 'it works once');

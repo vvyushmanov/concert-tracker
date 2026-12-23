@@ -69,7 +69,13 @@ export async function standing(userId: number, wanted: Wanted[]): Promise<Standi
   ]);
   const counts = await prisma.artistConcert.groupBy({
     by: ['artistId'], _count: true,
-    where: { artistId: { in: ids }, concert: { dateEnd: { gte: serverToday() }, delistedAt: null, countryId: { in: countries.map((c) => c.countryId) } } },
+    where: {
+      artistId: { in: ids },
+      concert: {
+        dateEnd: { gte: serverToday() }, delistedAt: null,
+        ...(countries.length > 0 && { countryId: { in: countries.map((c) => c.countryId) } }), // none chosen: they see all of them
+      },
+    },
   });
   const followed = new Set(follows.map((f) => f.artistId));
   const concerts = new Map(counts.map((c) => [c.artistId, c._count]));

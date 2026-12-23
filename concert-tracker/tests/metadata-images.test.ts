@@ -5,9 +5,12 @@
  */
 import './require-test-db';
 import type { Prisma } from '@prisma/client';
+import { ASK_AGAIN } from '@/lib/metadata/askAgain';
 import { isSpotifyId } from '@/lib/metadata/images';
 import { fetchMetadata } from '@/lib/metadata/job';
+import { lookForImageAgain } from '@/lib/metadataJobs';
 import { prisma } from '@/lib/prisma';
+import { askForNewerPhotos } from '@/lib/spotify/photos';
 import { FakeProvider, type Answer } from './fake-provider';
 
 const P = '__test_mdimages_';
@@ -50,6 +53,8 @@ const photo = (...urls: (string | null)[]): Answer => ({ json: { artists: urls.m
 const FANART_HAS: Answer = { json: { artistthumb: [{ url: FANART_URL, likes: '1' }] } };
 const FANART_NONE: Answer = { json: {} };
 const NO_PHOTO: Answer = { json: { artists: [{ images: [] }] } };
+/** MusicBrainz's link. The search for links and the look at what it found have the same path: one answer does for both. */
+const LINK = { resource: `https://open.spotify.com/artist/${ID}`, relations: [{ artist: { id: MBID } }] };
 const TOKEN: Answer = { json: { access_token: 'token', expires_in: 3600 } };
 
 type By = Answer | ((url: URL) => Answer | Promise<Answer>);
@@ -71,8 +76,13 @@ const count = (host: string) => http.asked.filter(({ url }) => url.hostname.incl
 // -- the database --
 
 const clearArtists = async () => {
+  await prisma.userArtist.deleteMany({ where: { artist: mine } });
+  await prisma.concert.deleteMany({ where: { eventUrl: { startsWith: P } } });
+  await prisma.cityMapping.deleteMany({ where: { originalCity: { startsWith: P } } });
+  await prisma.cityNormalized.deleteMany({ where: { normalizedCity: { startsWith: P } } });
   await prisma.artist.deleteMany({ where: mine });
   await prisma.providerCooldown.deleteMany({});
+  await prisma.jobRun.deleteMany({ where: { job: 'metadata' } });
 };
 const clearKeys = () => prisma.setting.deleteMany({ where: { key: { in: KEYS } } });
 const setKey = (key: string) => prisma.setting.upsert({ where: { key }, create: { key, value: 'k', valueType: 'string', createdAt: 1, updatedAt: 1 }, update: { value: 'k' } });
@@ -233,20 +243,56 @@ async function spotify() {
   await gives({ fanart: FANART_HAS, spotify: photo(PHOTO) }, [PHOTO_OLD, 'spotify', true], 'one of this month is left alone');
   eq(http.asked.length, 0, 'nobody is asked');
   await seed(old());
-  await gives({ spotify: photo(PHOTO) }, SPOTIFY, "a month later: today's photo, the old address may be dead");
+  await gives({ spotify: photo(PHOTO) }, [PHOTO_OLD, 'spotify', true], 'a month later: it stays');
+  check(count('fanart') === 1 && count('spotify') === 0 && (await row()).imageCheckedAt! >= NOW, 'only fanart.tv is asked');
   await seed(old());
-  await gives({ fanart: FANART_HAS, spotify: photo(PHOTO) }, FANART, "or fanart.tv's");
-  await seed(old());
+  await gives({ fanart: FANART_HAS, spotify: photo(PHOTO) }, FANART, 'which may have one now');
+
+  title('somebody wants another image');
+  const wanted = (url: string, source: string) => ({ spotifyId: ID, ...stored(url, source, ASK_AGAIN) });
+  await seed(wanted(PHOTO_OLD, 'spotify'));
+  await gives({ spotify: photo(PHOTO) }, SPOTIFY, "today's photo from Spotify");
+  await gives({ spotify: photo(PHOTO_OLD) }, SPOTIFY, 'once');
+  eq(http.asked.length, 0, 'nobody is asked a second time');
+  await seed(wanted(PHOTO_OLD, 'spotify'));
   await gives({ spotify: NO_PHOTO }, COVER, 'the photo was taken down: the cover');
-  await seed(old());
+  await seed(wanted(PHOTO_OLD, 'spotify'));
   await gives({ spotify: NO_PHOTO, releases: releases() }, NOTHING, 'and without a cover none, not a dead address');
-  await seed(old());
+  await seed(wanted(PHOTO_OLD, 'spotify'));
   await gives({ spotify: NO_PHOTO, releases: DOWN }, [PHOTO_OLD, 'spotify', true], 'who has a cover is not known: nothing changes yet', 'PARTIAL');
-  eq((await row()).imageCheckedAt, OLD, 'not even the stamp');
-  await keys();
-  await seed(old());
-  await gives({}, [PHOTO_OLD, 'spotify', true], 'the key is gone: the photo stays');
-  check((await row()).imageCheckedAt! >= NOW, 'stamped again');
+  eq((await row()).imageCheckedAt, ASK_AGAIN, 'and the next run asks again');
+  await gives({ spotify: photo(PHOTO) }, SPOTIFY, 'as it does here');
+  await seed(wanted(COVER_URL, 'coverart'));
+  await gives({ spotify: NO_PHOTO, releases: releases(release(2)) }, [coverUrl(2), 'coverart', true], 'the cover of a newer release');
+  await seed(wanted('https://assets.fanart.tv/fanart/old.jpg', 'fanart'));
+  await gives({ fanart: FANART_HAS }, FANART, 'the image fanart.tv puts first now');
+  await seed(wanted('https://assets.fanart.tv/fanart/old.jpg', 'fanart'));
+  await gives({ spotify: photo(PHOTO) }, SPOTIFY, "it has none any more: Spotify's");
+
+  title("the button on the artist's page");
+  const button = async (with_: Providers, waitMs?: number) => { providers(with_); return lookForImageAgain(id, waitMs); };
+  await seed({ ...old(), imageCheckedAt: NOW });
+  eq([await button({ spotify: photo(PHOTO) }), (await row()).imageUrl], [{ outcome: 'new', problem: null }, PHOTO], 'another one');
+  eq(await button({ spotify: photo(PHOTO) }), { outcome: 'same', problem: null }, 'no other one');
+  const refused = await button({ spotify: { status: 429, text: '', headers: { 'Retry-After': '7200' } } });
+  check(refused?.outcome === 'unanswered' && !!refused.problem?.startsWith('Spotify: 1 call(s) failed'), `Spotify doesn't answer (${refused?.problem})`);
+  eq([(await row()).imageUrl, (await row()).imageCheckedAt], [PHOTO, ASK_AGAIN], 'the photo stays, and the next run asks');
+  await seed({ spotifyId: ID });
+  eq(await button({ spotify: NO_PHOTO, releases: releases() }), { outcome: 'none', problem: null }, 'nobody has one');
+  let answer = () => {};
+  const slow = new Promise<Answer>((resolve) => { answer = () => resolve(photo(PHOTO)); });
+  eq(await button({ spotify: () => slow }, 50), { outcome: 'searching', problem: null }, 'it takes long');
+  eq(await button({ spotify: () => slow }), { outcome: 'searching', problem: null }, 'pressed again');
+  answer();
+  for (let i = 0; i < 300 && (await row()).imageUrl === null; i++) await new Promise((r) => setTimeout(r, 10));
+  eq((await row()).imageUrl, PHOTO, 'and is stored all the same');
+  eq(await lookForImageAgain(999_999_999), null, 'no such artist');
+  // The same run finds out more about the artist first
+  const url = { json: { urls: [LINK] } };
+  await seed({ mbid: null, spotifyIdSource: 'user', ...old(), imageCheckedAt: NOW });
+  eq([await button({ url, spotify: photo(PHOTO) }), (await row()).mbid], [{ outcome: 'new', problem: null }, MBID], 'who gets an MBID by the way: Spotify is asked all the same');
+  await seed({ spotifyCheckedAt: null, ...stored('https://assets.fanart.tv/fanart/old.jpg', 'fanart', NOW) });
+  eq([await button({ url, fanart: FANART_HAS }), (await row()).spotifyId], [{ outcome: 'new', problem: null }, ID], 'or an ID on Spotify: so is fanart.tv');
 
   title('keys and IDs');
   await keys(true, true);
@@ -265,6 +311,11 @@ async function spotify() {
   await seed({ spotifyId: ID });
   await gives({ fanart: async () => { for (const key of KEYS.slice(1)) await setKey(key); return FANART_NONE; } }, COVER_OPEN,
     'a key saved while the run was at work: the next one asks');
+  await keys();
+  await seed(wanted(PHOTO_OLD, 'spotify'));
+  await gives({ fanart: async () => { for (const key of KEYS.slice(1)) await setKey(key); return FANART_NONE; } }, [PHOTO_OLD, 'spotify', true], 'the same for somebody who wants another image');
+  eq((await row()).imageCheckedAt, ASK_AGAIN, 'that is not forgotten');
+  await gives({ spotify: photo(PHOTO) }, SPOTIFY, 'the next one asks');
 
   title('Spotify does not answer');
   await keys(true, true);
@@ -298,13 +349,73 @@ async function many() {
   eq([r.outcome, r.summary?.endsWith('108 image(s) found, 12 without one')], ['DONE', true], 'the words of the result');
 }
 
+/** Each artist of a request counts (#206). */
+async function quota() {
+  title("Spotify's quota");
+  await keys(true, true);
+  await clearArtists();
+  const spotifyId = (n: number) => String(n).padStart(22, '0');
+  const names = ['rest', 'has-photo', 'soon', 'followed', 'followed-soon', 'has-fanart', 'newest'];
+  await prisma.artist.createMany({
+    data: names.map((name, n) => ({
+      name: `${P}${name}`, mbid: uuid(600 + n), spotifyId: spotifyId(n), createdAt: 1, updatedAt: 1, ...(name === 'has-photo' && stored(PHOTO_OLD, 'spotify')),
+    })),
+  });
+  const rows = new Map((await prisma.artist.findMany({ where: mine })).map((a) => [a.name.slice(P.length), a.id]));
+  const user = await prisma.user.findFirstOrThrow();
+  const { id: countryId } = await prisma.country.findFirstOrThrow();
+  const stamp = { createdAt: 1, updatedAt: 1 };
+  const { id: cityNormalizedId } = await prisma.cityNormalized.create({ data: { normalizedCity: `${P}city`, countryId, ...stamp } });
+  const { id: cityMappingId } = await prisma.cityMapping.create({ data: { originalCity: `${P}city`, countryId, cityNormalizedId, source: 'manual', ...stamp } });
+  await prisma.userArtist.createMany({ data: ['followed', 'followed-soon', 'has-photo'].map((name) => ({ userId: user.id, artistId: rows.get(name)!, ...stamp })) });
+  const concert = (name: string, day: number) => prisma.concert.create({
+    data: {
+      eventName: 'x', eventUrl: `${P}${name}`, dateStart: day, dateEnd: day, venue: 'x', performers: '[]', ticketLinks: '[]', cityMappingId, countryId, ...stamp,
+      artists: { create: { artistId: rows.get(name)!, isPrimary: true, createdAt: 1 } },
+    },
+  });
+  await concert('soon', NOW + 5 * DAY);
+  await concert('followed-soon', NOW + 9 * DAY);
+  await concert('rest', NOW - 9 * DAY);
+
+  const asked: string[] = [];
+  const say = (batch: string[]) => { asked.push(...batch.map((i) => names[Number(i)])); return photo(...batch.map((i) => (i === spotifyId(2) || i === spotifyId(6) ? null : PHOTO))); };
+  const stop = new AbortController();
+  providers({
+    fanart: (url) => (url.pathname.includes(uuid(605)) ? FANART_HAS : FANART_NONE),
+    spotify: (url) => say(url.searchParams.get('ids')!.split(',')),
+    releases: () => { stop.abort(); return releases(); },
+  });
+  const r = await fetchMetadata(mine, '[t]', stop.signal);
+  eq(asked, ['followed-soon', 'followed', 'soon', 'newest', 'rest'],
+    "first who is followed, then who plays soon, then the newest; not who has a photo, or whom fanart.tv has one of");
+  const images = async () => (await prisma.artist.findMany({ where: { ...mine, imageUrl: { not: null } }, orderBy: { id: 'asc' } })).map((a) => `${a.name.slice(P.length)} ${a.imageUrl === PHOTO ? 'new' : a.imageSource}`);
+  eq([r.outcome, await images()], ['PARTIAL', ['rest new', 'has-photo spotify', 'followed new', 'followed-soon new', 'has-fanart fanart']], 'stopped at the first cover: every photo is stored');
+  asked.length = 0;
+  providers({ spotify: (url) => say(url.searchParams.get('ids')!.split(',')), releases: releases() });
+  await run();
+  eq(asked, ['soon', 'newest'], 'the next run asks only about those without');
+  await askForNewerPhotos(prisma);
+  await prisma.artist.update({ where: { id: rows.get('soon') }, data: { imageCheckedAt: null } });
+  asked.length = 0;
+  await run();
+  eq(asked, ['soon', 'followed-soon', 'followed', 'has-photo', 'rest'], 'newer photos, if somebody wants them: after those without');
+  asked.length = 0;
+  await run();
+  eq(asked, [], 'once');
+
+  await seed({ spotifyId: ID });
+  const used: Answer = { status: 429, json: { error: { status: 429, message: 'Too many requests', reason: 'QUOTA_EXCEEDED' } }, headers: { 'Retry-After': '80000' } };
+  const over = await gives({ spotify: used }, COVER_OPEN, 'used up: the cover, and Spotify is asked again', 'PARTIAL', ['spotify']);
+  const pause = await prisma.providerCooldown.findFirstOrThrow();
+  check(pause.reason.endsWith('last: its quota is used up') && Math.abs(pause.nextAttemptAt - http.now / 1000 - 80000) < 10 && !!over.error?.includes('its quota is used up'), `and why (${pause.reason})`);
+}
+
 async function changes() {
   title('an artist changes while the providers answer');
   await keys(true, true);
-  // The search for links and the look at what it found have the same path: one answer does for both
-  const link = { resource: `https://open.spotify.com/artist/${ID}`, relations: [{ artist: { id: MBID } }] };
   await seed({ spotifyCheckedAt: null, imageCheckedAt: NOW });
-  await gives({ url: { json: { urls: [link] } }, spotify: photo(PHOTO) }, SPOTIFY, 'who gets an ID is asked about again');
+  await gives({ url: { json: { urls: [LINK] } }, spotify: photo(PHOTO) }, SPOTIFY, 'who gets an ID is asked about again');
   eq((await row()).spotifyId, ID, 'the ID');
 
   const change = (data: Prisma.ArtistUpdateInput, answer: Answer) => async () => { await prisma.artist.update({ where: { id }, data }); return answer; };
@@ -314,12 +425,19 @@ async function changes() {
   await gives({ spotify: change({ spotifyId: ID2 }, photo(PHOTO)) }, UNKNOWN, 'the same for the Spotify ID');
   await seed({ spotifyId: ID });
   await gives({ fanart: change({ updatedAt: 2 }, FANART_NONE), spotify: NO_PHOTO }, COVER, 'something else of the row changed: the image is stored');
+  await seed({ spotifyId: ID, ...stored(PHOTO_OLD, 'spotify') });
+  await gives({ fanart: change({ imageCheckedAt: ASK_AGAIN }, FANART_NONE), spotify: photo(PHOTO) }, [PHOTO_OLD, 'spotify', true], 'an admin wants another image just then');
+  eq((await row()).imageCheckedAt, ASK_AGAIN, 'that is not forgotten');
+  await gives({ spotify: photo(PHOTO) }, SPOTIFY, 'the next run does it');
+  await seed({ spotifyId: ID });
+  await gives({ fanart: change({ imageCheckedAt: ASK_AGAIN }, FANART_NONE), spotify: photo(PHOTO) }, SPOTIFY, 'or one comes in that run: it is stored');
+  eq((await row()).imageCheckedAt, ASK_AGAIN, 'and the wish stays');
 }
 
 let settings: Awaited<ReturnType<typeof prisma.setting.findMany>> = [];
 async function main() {
   settings = await prisma.setting.findMany({ where: { key: { in: KEYS } } });
-  for (const part of [sources, down, replacing, spotify, many, changes]) await part();
+  for (const part of [sources, down, replacing, spotify, many, quota, changes]) await part();
 }
 
 const alive = setInterval(() => {}, 1000);

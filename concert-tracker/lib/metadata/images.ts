@@ -11,6 +11,7 @@
  *
  * `Artist.imageSource` records which one it was. An image from any source but the best is a
  * fallback: the better ones are asked again after a month, and replace it when they have something.
+ * The source of the stored image itself isn't asked again, unless somebody wants that (ASK_AGAIN).
  *
  * `Artist.imageCheckedAt` is when every source better than the stored image (all of them, for an
  * artist without one) last answered "nothing". It is written only if each of them really answered
@@ -18,6 +19,10 @@
  * a key has not answered either: an artist nobody else has an image of is then asked about once a
  * day, so a key added later takes effect by the next day. Spotify is the exception: most servers have
  * no key for it, and saving one empties the stamps (lib/spotify/photos.ts).
+ *
+ * Spotify has a quota, and each artist of a request counts (#206, docs/SPOTIFY.md): it lasts for some
+ * hundred a day. So those people see first come first, Spotify isn't asked about whom fanart.tv has a
+ * photo of, and what it says is stored before anything else is asked.
  */
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -29,7 +34,8 @@ import { releasesWithCover } from '@/lib/providers/musicbrainz';
 import { PHOTOS_AT_ONCE, SPOTIFY, spotifyPhotos } from '@/lib/providers/spotifyPhotos';
 import { spotifyApp } from '@/lib/spotify/account';
 import type { SpotifyApp } from '@/lib/spotify/api';
-import { isDue, nowSec, RECHECK_S, store, type Run } from './run';
+import { ASK_AGAIN } from './askAgain';
+import { isDue, nowSec, RECHECK_S, seenFirst, store, type Run } from './run';
 
 /** Best first. */
 const RANKING = ['fanart', 'spotify', 'coverart'] as const;
@@ -59,11 +65,11 @@ const idFor = (source: SourceName, artist: Pictured): string | null =>
 const sourceOf = ({ imageUrl, imageSource }: Pictured): SourceName | null =>
   imageUrl ? RANKING.find((name) => name === imageSource) ?? 'fanart' : null;
 
-/** Which sources could give a better image than `current`. Spotify itself, too: a photo that was replaced there may be gone. */
-function worthAsking(current: SourceName | null): SourceName[] {
+/** Which sources could give a better image than the stored one. That one's, too, if somebody wants it. */
+function worthAsking(artist: Pictured): SourceName[] {
+  const current = sourceOf(artist);
   if (current === null) return [...RANKING];
-  const better = RANKING.slice(0, RANKING.indexOf(current));
-  return current === 'spotify' ? [...better, 'spotify'] : better;
+  return RANKING.slice(0, RANKING.indexOf(current) + (artist.imageCheckedAt === ASK_AGAIN ? 1 : 0));
 }
 
 /**
@@ -72,19 +78,21 @@ function worthAsking(current: SourceName | null): SourceName[] {
  * has an image of.
  */
 export const needsLookup = (artist: Pictured, sources: ReadonlySet<SourceName>, now: number): boolean =>
-  worthAsking(sourceOf(artist)).some((name) => sources.has(name) && idFor(name, artist) !== null) && isDue(artist.imageCheckedAt, now);
+  worthAsking(artist).some((name) => sources.has(name) && idFor(name, artist) !== null) && isDue(artist.imageCheckedAt, now);
 
 interface Source {
   label: string;
   /** The providers one lookup calls. */
   guards: ProviderGuard[];
-  /** By the artist's MBID, or their ID on Spotify. Counts the answer on its guards. */
-  lookUp(id: string): Promise<Lookup<Image>>;
+  /** How many artists it is asked about in one request. */
+  atOnce: number;
+  /** By the artists' MBIDs, or their IDs on Spotify. What it says about each. Counts the answer on its guards. */
+  lookUp(ids: string[]): Promise<(id: string) => Lookup<Image>>;
 }
 type Sources = Map<SourceName, Source>;
 
-/** Those there are keys for. `expected`: the Spotify IDs this run will ask about, so that one request does for many. */
-async function sourcesOf(run: Run, fanartKey: string | null, app: SpotifyApp | null, expected: string[]): Promise<Sources> {
+/** Those there are keys for. */
+async function sourcesOf(run: Run, fanartKey: string | null, app: SpotifyApp | null): Promise<Sources> {
   const sources: Sources = new Map();
 
   if (fanartKey) {
@@ -92,10 +100,11 @@ async function sourcesOf(run: Run, fanartKey: string | null, app: SpotifyApp | n
     sources.set('fanart', {
       label: 'fanart.tv',
       guards: [guard],
-      async lookUp(mbid) {
+      atOnce: 1,
+      async lookUp([mbid]) {
         const result = await fanartImage(mbid, fanartKey, run);
         await guard.record(result, run.signal);
-        return result;
+        return () => result;
       },
     });
   }
@@ -103,39 +112,42 @@ async function sourcesOf(run: Run, fanartKey: string | null, app: SpotifyApp | n
   if (app) {
     const guard = await ProviderGuard.load(SPOTIFY, 'Spotify', run.tag);
     const ask = spotifyPhotos(app, run);
-    const photos = new Map<string, string | undefined>(); // answered in this run. undefined: there is none
     sources.set('spotify', {
       label: 'Spotify',
       guards: [guard],
-      async lookUp(id) {
-        if (!photos.has(id)) {
-          const batch = [...new Set([id, ...expected.filter((other) => !photos.has(other))])].slice(0, PHOTOS_AT_ONCE);
-          const result = await ask(batch);
-          await guard.record(result, run.signal);
-          if (result.kind !== 'found') return result;
-          batch.forEach((asked) => photos.set(asked, result.value.get(asked)));
-        }
-        const url = photos.get(id);
-        return url ? found({ url, what: 'photo' }) : notFound('no photo');
+      atOnce: PHOTOS_AT_ONCE,
+      async lookUp(ids) {
+        const result = await ask([...new Set(ids)]);
+        await guard.record(result, run.signal);
+        if (result.kind !== 'found') return () => result;
+        return (id) => {
+          const url = result.value.get(id);
+          return url ? found({ url, what: 'photo' }) : notFound('no photo');
+        };
       },
     });
   }
 
   const archive = await ProviderGuard.load(COVER_ART, 'Cover Art Archive', run.tag);
+  async function coverOf(mbid: string): Promise<Lookup<Image>> {
+    const releases = await releasesWithCover(mbid, run);
+    await run.musicbrainz.record(releases, run.signal);
+    if (releases.kind !== 'found') return releases;
+    for (const release of releases.value) {
+      if (await archive.blocked(run.signal)) return retryable('Cover Art Archive paused');
+      const cover = await frontCover(release, run);
+      await archive.record(cover, run.signal);
+      if (cover.kind !== 'not_found') return cover;
+    }
+    return notFound(`no front cover in ${releases.value.length} release(s) that should have one`);
+  }
   sources.set('coverart', {
     label: 'Cover Art Archive',
     guards: [run.musicbrainz, archive],
-    async lookUp(mbid) {
-      const releases = await releasesWithCover(mbid, run);
-      await run.musicbrainz.record(releases, run.signal);
-      if (releases.kind !== 'found') return releases;
-      for (const release of releases.value) {
-        if (await archive.blocked(run.signal)) return retryable('Cover Art Archive paused');
-        const cover = await frontCover(release, run);
-        await archive.record(cover, run.signal);
-        if (cover.kind !== 'not_found') return cover;
-      }
-      return notFound(`no front cover in ${releases.value.length} release(s) that should have one`);
+    atOnce: 1,
+    async lookUp([mbid]) {
+      const result = await coverOf(mbid);
+      return () => result;
     },
   });
   return sources;
@@ -161,36 +173,56 @@ interface Answer {
   gone: boolean;
 }
 
-/** Ask the sources that could have a better image than the stored one, in order, until one has. */
-async function find(run: Run, sources: Sources, artist: Pictured): Promise<Answer> {
-  const current = sourceOf(artist);
-  const answer: Answer = { image: null, source: null, failures: [], unconfigured: false, withoutSpotify: false, gone: false };
-  const names = worthAsking(current);
-  for (const name of names) {
+/**
+ * Ask the sources that could have a better image than the stored one, in order, until one has. Each
+ * about all of `artists` before the next one, so that Spotify is asked in one request, and only about
+ * those fanart.tv has nothing of. `settled` gets an artist as soon as nobody is left to ask.
+ */
+async function find<A extends Pictured>(run: Run, sources: Sources, artists: A[], settled: (artist: A, answer: Answer) => Promise<void>): Promise<void> {
+  interface Open { artist: A; names: SourceName[]; answer: Answer }
+  const open = new Set(artists.map((artist): Open => ({
+    artist,
+    names: worthAsking(artist),
+    answer: { image: null, source: null, failures: [], unconfigured: false, withoutSpotify: false, gone: false },
+  })));
+
+  for (const [rank, name] of RANKING.entries()) {
     const source = sources.get(name);
-    const id = idFor(name, artist);
-    if (!source) {
-      if (name !== 'spotify') answer.unconfigured = true;
-      else if (id) answer.withoutSpotify = true;
-      continue;
+    const settle = async (some: Iterable<Open>) => {
+      for (const one of some) {
+        if (!one.answer.image && one.names.some((other) => RANKING.indexOf(other) > rank)) continue;
+        if (open.delete(one)) await settled(one.artist, one.answer);
+      }
+    };
+
+    const toAsk: { one: Open; id: string }[] = [];
+    for (const one of open) {
+      if (!one.names.includes(name)) continue;
+      const id = idFor(name, one.artist);
+      if (source) id && toAsk.push({ one, id });
+      else if (name !== 'spotify') one.answer.unconfigured = true;
+      else if (id) one.answer.withoutSpotify = true;
     }
-    if (!id) continue;
-    const blocked = await blockedGuards(source, run.signal);
-    if (blocked.length > 0) {
-      blocked.forEach((guard) => guard.skip());
-      answer.failures.push(`${source.label}: paused`);
-      continue;
+    for (let at = 0; source && at < toAsk.length; at += source.atOnce) {
+      const batch = toAsk.slice(at, at + source.atOnce);
+      const blocked = await blockedGuards(source, run.signal);
+      blocked.forEach((guard) => guard.skip(batch.length));
+      const say = blocked.length > 0 ? null : await source.lookUp(batch.map(({ id }) => id));
+      for (const { one: { artist, names, answer }, id } of batch) {
+        const result = say?.(id);
+        if (!result) answer.failures.push(`${source.label}: paused`);
+        else if (result.kind === 'found') Object.assign(answer, { image: result.value, source: name });
+        else if (failed(result)) answer.failures.push(`${source.label}: ${result.detail}`);
+        else if (name === sourceOf(artist)) {
+          // It was taken down, so its address is dead or will be: what else is there?
+          answer.gone = true;
+          names.push(...RANKING.slice(rank + 1));
+        }
+      }
+      await settle(batch.map(({ one }) => one));
     }
-    const result = await source.lookUp(id);
-    if (result.kind === 'found') return { ...answer, image: result.value, source: name };
-    if (failed(result)) answer.failures.push(`${source.label}: ${result.detail}`);
-    else if (name === 'spotify' && current === 'spotify') {
-      // The photo was taken down, so its address is dead or will be: what else is there?
-      answer.gone = true;
-      names.push('coverart');
-    }
+    await settle(open);
   }
-  return answer;
 }
 
 /** What is stored after that. null: nothing, a later run asks again. */
@@ -220,31 +252,40 @@ export async function findImages(run: Run): Promise<{ found: number; without: nu
   })]);
   const configured = new Set(RANKING.filter((name) => name === 'coverart' || (name === 'fanart' ? key : app)));
   const start = nowSec();
-  const todo = artists.filter((artist) => needsLookup(artist, configured, start));
-  if (todo.length === 0) return did;
+  const due = await seenFirst(artists.filter((artist) => needsLookup(artist, configured, start)));
+  if (due.length === 0) return did;
+  // Who has a photo from Spotify can wait for the others
+  const todo = [false, true].flatMap((has) => due.filter((artist) => (sourceOf(artist) === 'spotify') === has));
 
-  const sources = await sourcesOf(run, key, app, todo.flatMap((artist) => idFor('spotify', artist) ?? []));
+  const sources = await sourcesOf(run, key, app);
   for (const { guards } of sources.values()) guards.forEach((guard) => run.guards.add(guard));
-  for (const [n, artist] of todo.entries()) {
-    run.progress('images', n, todo.length, did.found);
-    const blocked = await Promise.all([...sources.values()].map((source) => blockedGuards(source, run.signal)));
-    if (blocked.every((guards) => guards.length > 0)) {
-      new Set(blocked.flat()).forEach((guard) => guard.skip(todo.length - n));
-      break;
-    }
+  let done = 0;
+  const progress = () => run.progress('images', done, todo.length, did.found);
+  progress();
 
-    const answer = await find(run, sources, artist);
+  const settled = async (artist: (typeof todo)[number], answer: Answer) => {
+    done++;
     for (const failure of answer.failures) console.warn(`${run.tag} Image of ${artist.name}: ${failure} (asked again next run)`);
     if (!answer.image && answer.failures.length === 0) did.without++;
     const data = toStore(answer, nowSec());
-    if (!data) continue;
     // Its key was saved while this run was at work: the next one has it
-    if (answer.withoutSpotify && (await spotifyApp())) data.imageCheckedAt = null;
+    const wanted = artist.imageCheckedAt === ASK_AGAIN;
+    if (data && answer.withoutSpotify && (await spotifyApp())) data.imageCheckedAt = wanted ? ASK_AGAIN : null;
     const { mbid, spotifyId, imageUrl } = artist;
-    const stored = await store(run, artist, { mbid, spotifyId, imageUrl }, data);
-    if (!stored || !answer.image) continue;
-    did.found++;
-    console.log(`${run.tag} Image of ${artist.name}: ${answer.image.url} (${answer.source}, ${answer.image.what})`);
+    const stored = data && (await store(run, artist, { mbid, spotifyId, imageUrl }, data, wanted));
+    if (stored && answer.image) {
+      did.found++;
+      console.log(`${run.tag} Image of ${artist.name}: ${answer.image.url} (${answer.source}, ${answer.image.what})`);
+    }
+    progress();
+  };
+  for (let at = 0; at < todo.length; at += PHOTOS_AT_ONCE) {
+    const blocked = await Promise.all([...sources.values()].map((source) => blockedGuards(source, run.signal)));
+    if (blocked.every((guards) => guards.length > 0)) {
+      new Set(blocked.flat()).forEach((guard) => guard.skip(todo.length - at));
+      break;
+    }
+    await find(run, sources, todo.slice(at, at + PHOTOS_AT_ONCE), settled);
   }
   return did;
 }
