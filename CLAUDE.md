@@ -272,8 +272,8 @@ JobRun (#65, lib/jobRuns.ts)
 │   scope ("artist-12", "u1", "u1-playcounts"; NULL: everything that is due), startedBy (schedule | user)
 ├── outcome: RUNNING, then DONE | PARTIAL | FAILED, written only while it is still RUNNING; exitCode,
 │   summary and error, the last two in the script's own words (its JOB_RESULT line)
-├── of a script: exit 0 and 5 (data check: findings) are DONE; 2 and 3 (another run at
-│   work) PARTIAL, if the script said so itself; the rest, a kill and a deadline FAILED
+├── of a script: exit 0 is DONE; 2 and 3 (another run at work) PARTIAL, if the script said so
+│   itself; the rest, a kill and a deadline FAILED
 ├── INTERRUPTED: its process is gone. A process that has run for 5 minutes, longer than two overlap in
 │   a rollout, says so of RUNNING rows older than that which aren't its own
 ├── how far a run is (#192) is only in the memory of the process that runs it (runsHere()); a run that was
