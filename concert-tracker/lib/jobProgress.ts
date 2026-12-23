@@ -9,7 +9,7 @@ export interface JobProgress {
   /** 0: nobody knows how many yet. */
   of: number;
   found: number;
-  /** When the step began. */
+  /** When the step began to count. */
   since: number;
 }
 
@@ -32,7 +32,7 @@ export function readProgress(said: string, before: JobProgress | null, now: numb
   const count = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
   if (typeof p?.step !== 'string' || !count(p.n) || !count(p.steps) || !count(p.done) || !count(p.of) || !count(p.found)) return null;
   const { step, n, steps, done, of, found } = p as JobProgress;
-  return { step, n, steps, done, of, found, since: before?.step === step ? before.since : now };
+  return { step, n, steps, done, of, found, since: before?.step === step && before.of === of ? before.since : now };
 }
 
 /** "step 4 of 4, looking for images" */

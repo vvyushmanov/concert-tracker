@@ -15,7 +15,9 @@ const first = readProgress(said({ done: 0, found: 0 }), null, 1000)!;
 const p = readProgress(said(), first, 1600)!;
 eq(positionOf(p), 'step 4 of 4, looking for images: 1,204 of 5,120 artists, 312 found', 'where it is, in words');
 eq([first.since, p.since, readProgress(said({ step: 'playcounts' }), p, 1700)!.since], [1000, 1000, 1700], 'a step begins when it is first heard of');
-eq(positionOf(readProgress(said({ step: 'playcounts', done: 0, of: 0, found: 0 }), null, 0)!), 'step 4 of 4, reading play counts from Last.fm', 'nobody knows how many yet');
+const library = readProgress(said({ step: 'playcounts', done: 0, of: 0, found: 0 }), null, 0)!;
+eq(positionOf(library), 'step 4 of 4, reading play counts from Last.fm', 'nobody knows how many yet');
+eq(readProgress(said({ step: 'playcounts', done: 0 }), library, 120)!.since, 120, 'what comes before the first one says nothing about the pace');
 eq(['', '{"step":', 'null', '7', said({ of: 'x' }), said({ done: -1 }), said({ step: 5 })].map((s) => readProgress(s, p, 1)), Array(7).fill(null), 'nonsense is nothing');
 
 eq(secondsLeft(p, 1600), 1951, 'at the pace of the step so far');
