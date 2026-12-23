@@ -126,12 +126,19 @@ async function main() {
   await load(cat, [...plays, [now - 7 * DAY, A, song(A)]], [[now - 2 * YEAR, now - 7 * DAY]]);
   eq([(await getSpotifyState(cat)).account?.gap, await shown(cat)], [null, [52, 4]], 'a newer file fills the gap');
   const dan = await makeUser('dan', lastfm);
+  spotify.account('dan').plays = [{ artist: B, at: now - 12 * DAY }]; // from before the file's end: only its beginning is too late
   await connect(dan, FAKE_APP, 'dan', 'https://x.example/', now);
   await load(dan, plays.slice(1), [[now - 200 * DAY, now - 10 * DAY]]);
   await collectPlays(dan, now);
   await recountPlays(dan, now);
   eq(await shown(dan), [51, 40], 'nor when the file is younger than a year');
 
+  const jon = await makeUser('jon', lastfm);
+  spotify.account('jon').plays = Array.from({ length: 50 }, (_, i) => ({ artist: B, at: now - 8 * DAY + i * 60 }));
+  await connect(jon, FAKE_APP, 'jon', 'https://x.example/', now);
+  await collectPlays(jon, now);
+  await load(jon, plays, [[now - 2 * YEAR, now - 10 * DAY]]);
+  eq([(await getSpotifyState(jon)).account?.gap, await shown(jon)], [null, [51, 40]], 'nor when the file ends before the first collected play, whichever came first');
   const hal = await makeUser('hal', lastfm);
   spotify.account('hal').plays = [-12, -9, -1].map((d) => ({ artist: A, at: now + d * DAY }));
   await connect(hal, FAKE_APP, 'hal', 'https://x.example/', now);
@@ -153,8 +160,13 @@ async function main() {
 
   const ida = await makeUser('ida');
   await prisma.spotifyPlay.create({ data: { userId: ida, playedAt: now - 2 * DAY + 100, trackId: song('mine'), artistName: A, artistId: idOf(A), source: 'api' } });
-  await load(ida, [[now - 2 * DAY, 'Various Artists', song('mine')], [now - 2 * DAY + 900, A, song('mine')]], [[now - 9 * DAY, now - DAY]]);
+  await load(ida, [[now - 2 * DAY, 'Various Artists', song('mine')], [now - 2 * DAY + 900, B, song('mine')]], [[now - 9 * DAY, now - DAY]]);
   eq((await prisma.spotifyPlay.findMany({ where: { userId: ida }, orderBy: { playedAt: 'asc' } })).map((p) => [p.source, p.artistName, p.artistId]), [['file', A, idOf(A)], ['file', A, idOf(A)]], 'what a collected play knew of the song goes to the one of the file that replaces it');
+
+  const kim = await makeUser('kim');
+  const odd = `${P}"Mötley" \\ 🤘`;
+  await load(kim, [[now - 2 * DAY, odd, 'local']], [[now - 9 * DAY, now - DAY]]);
+  eq((await prisma.spotifyPlay.findMany({ where: { userId: kim } })).map((p) => [p.artistName, p.artistId]), [[odd, null]], 'a name arrives as it is');
 
   log('\ndeleted');
   await disconnect(ann, { plays: true });
@@ -164,7 +176,7 @@ async function main() {
   const gus = await makeUser('gus');
   const many = Array.from({ length: 60_000 }, (_, i): Play => [now - 10 * YEAR + i * 5000, i % 10 ? `${P}${i % 700}` : A, song(String(i % 5000))]);
   // Half a year of them was collected
-  await prisma.spotifyPlay.createMany({ data: many.slice(-3000).map(([at,, trackId]) => ({ userId: gus, playedAt: at - 200, trackId, artistName: A, source: 'api' })) });
+  await prisma.spotifyPlay.createMany({ data: many.slice(-3000).map(([at, artistName, trackId]) => ({ userId: gus, playedAt: at - 200, trackId, artistName, source: 'api' })) });
   const began = Date.now();
   await load(gus, many, [[many[0][0], many.at(-1)![0]]]);
   const took = (Date.now() - began) / 1000;
