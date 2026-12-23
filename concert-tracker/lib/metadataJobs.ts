@@ -1,6 +1,6 @@
 /**
- * The metadata job (lib/metadata/) and when it runs: after a crawl, for artists somebody has just
- * followed, and when an admin presses the button. Always in the background; how it ended is in a
+ * The metadata job (lib/metadata/) and who starts it: the schedule (lib/jobSchedule.ts), somebody who
+ * follows an artist, and an admin who presses the button. Always in the background; how it ended is in a
  * JobRun row.
  *
  * Runs over many artists take turns: two at once would ask about the same ones. One for a single
@@ -26,6 +26,7 @@ import { recountPlays } from '@/lib/spotify/count';
 const DEADLINE_S = 3 * 3600;
 /** One artist takes seconds. */
 const ONE_ARTIST_S = 10 * 60;
+const PLAYCOUNTS = '-playcounts';
 
 const run = (artists: Prisma.ArtistWhereInput, scope: string | undefined, startedBy: RunOf['startedBy'], deadlineS = DEADLINE_S) => {
   const tag = jobTag('metadata', scope);
@@ -91,10 +92,19 @@ export function enrichUserMetadata(userId: number): void {
 /** What all artists lack. null: it was at work already. */
 export const enrichAllArtists = (startedBy: RunOf['startedBy']) => inTurn({}, undefined, startedBy);
 
+/** Did a run for one artist or user that began since then leave something behind? The next one of all artists makes up for it. */
+export const unfinishedSince = async (at: number): Promise<boolean> =>
+  (await prisma.jobRun.count({
+    where: {
+      job: 'metadata', startedAt: { gte: at }, outcome: { in: ['PARTIAL', 'FAILED', 'INTERRUPTED'] },
+      scope: { not: null }, NOT: { scope: { endsWith: PLAYCOUNTS } }, // those are Last.fm's, that run doesn't ask it
+    },
+  })) > 0;
+
 /** Read a user's numbers from Last.fm again. Done when they are shown right; never rejects. */
 export async function refreshPlaycounts(userId: number): Promise<void> {
   const tag = jobTag('metadata-user', `u${userId}`);
-  await runJob('refresh_playcounts.py', ['--user-id', String(userId), '--no-color-log'], { job: 'metadata', scope: `u${userId}-playcounts`, startedBy: 'user', tag });
+  await runJob('refresh_playcounts.py', ['--user-id', String(userId), '--no-color-log'], { job: 'metadata', scope: `u${userId}${PLAYCOUNTS}`, startedBy: 'user', tag });
   // However it ended: Last.fm's new numbers may hold what Spotify had added to the old ones.
   await recountPlays(userId).catch((e) => console.error(`${tag} Spotify's plays not counted:`, e));
   enrichUserMetadata(userId);

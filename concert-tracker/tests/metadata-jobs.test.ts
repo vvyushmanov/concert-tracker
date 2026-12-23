@@ -1,6 +1,6 @@
 /**
- * Integration test for lib/metadataJobs.ts: when the metadata job runs, one after another, what an
- * admin sees of it, and what the ingest worker does when it didn't do its work. What a run does:
+ * Integration test for lib/metadataJobs.ts: when the metadata job runs, one after another, and what
+ * an admin sees of it. The runs nobody asked for: job-schedule.test.ts. What a run does:
  * metadata-ids.test.ts and metadata-images.test.ts. The providers are tests/fake-provider.ts, a
  * shell script plays refresh_playcounts.py. Needs a test database (tools/test-db.sh):
  *   npx tsx tests/metadata-jobs.test.ts
@@ -47,13 +47,14 @@ let held = new Map<string, Promise<void>>();
 const letGo: Record<string, () => void> = {};
 const hold = (name: string) => held.set(name, new Promise((resolve) => { letGo[name] = resolve; }));
 const searched: string[] = [];
-let answer: Answer = { json: { artists: [] } };
+/** Whom it can't answer for. */
+const lost = new Set<string>();
 http.answer = async ({ hostname, pathname, searchParams }) => {
   if (hostname !== 'musicbrainz.org' || pathname !== '/ws/2/artist') return DOWN;
   const name = searchParams.get('query')!.slice('artist:"'.length, -1).replace(P, '');
   searched.push(name);
   await held.get(name);
-  return answer;
+  return lost.has(name) ? DOWN : { json: { artists: [] } };
 };
 
 const artist = (name: string) => prisma.artist.create({ data: { name: P + name, ...stamp }, select: { id: true } }).then(({ id }) => id);
@@ -77,7 +78,6 @@ async function clear() {
 async function main() {
   const { enrichAllArtists, enrichArtistMetadata, enrichUserMetadata, metadataRefreshState, refreshAllMetadata, refreshPlaycounts } = await import('@/lib/metadataJobs');
   const { jobHealth } = await import('@/lib/jobHealth');
-  const { startMetadata } = await import('@/app/api/ingest/worker');
   await clear();
   eq(await prisma.artist.count(), 0, 'the test database has no other artists');
 
@@ -137,6 +137,17 @@ async function main() {
   eq((await rows()).slice(2), [`u${ann} user DONE`, `u${bob} user DONE`, 'all schedule DONE'], 'then they take their turns, two for the same user as one');
   eq(searched.slice(2), ['hers', 'both', 'his'], 'each for the artists of that user, and nobody is asked about twice');
 
+  title('one lookup fails');
+  await clear();
+  lost.add('unlucky');
+  const [lucky, unlucky] = [await artist('lucky'), await artist('unlucky')];
+  const dan = await user('dan', [lucky, unlucky]);
+  enrichUserMetadata(dan);
+  await ended(1);
+  enrichArtistMetadata(unlucky);
+  await ended(2);
+  eq(await rows(), [`u${dan} user DONE`, `artist-${unlucky} user PARTIAL`], 'among those of a user it can wait for the next day, for the one artist somebody has just followed it matters');
+
   title('play counts');
   await clear();
   const cat = await user('cat', [await artist('heard')]);
@@ -145,40 +156,6 @@ async function main() {
   await ended(2);
   eq([await rows(), searched], [[`u${cat}-playcounts user DONE`, `u${cat} user DONE`], ['heard']], 'first the numbers from Last.fm, then what the artists lack');
   eq((await prisma.jobRun.findFirst({ where: { scope: `u${cat}-playcounts` } }))?.summary, `--user-id ${cat} --no-color-log`, 'of that user');
-
-  title('after a crawl');
-  await clear();
-  const retries: (() => void)[] = [];
-  globalThis.setTimeout = ((then: () => void, ms: number, ...rest: unknown[]) =>
-    (ms === 30 * 60_000 ? (retries.push(then), { unref() {} }) : later(then, ms, ...rest))) as typeof setTimeout;
-  /** Start one and wait until it is written down → the retry it asked for. */
-  const ends = async (start: () => void): Promise<(() => void) | undefined> => {
-    const before = (await rows()).length;
-    retries.length = 0;
-    start();
-    await ended(before + 1);
-    await new Promise((r) => later(r, 20));
-    if (retries.length > 1) check(false, `${retries.length} retries at once`);
-    return retries[0];
-  };
-  try {
-    await artist('due');
-    const good = answer;
-    answer = DOWN;
-    const retry = await ends(startMetadata);
-    answer = good;
-    check(retry !== undefined && (await ends(retry)) === undefined, 'one that failed is run again in half an hour; that one does its work');
-    eq(await rows(), ['all schedule PARTIAL', 'all schedule DONE'], 'both are noted');
-
-    await artist('never');
-    answer = DOWN;
-    let next: (() => void) | undefined = startMetadata;
-    let tries = -1;
-    for (; next && tries < 10; tries++) next = await ends(next);
-    eq(tries, 4, 'one that fails every time: four more, then it waits for the next crawl');
-  } finally {
-    globalThis.setTimeout = later;
-  }
 }
 
 const alive = setInterval(() => {}, 1000);

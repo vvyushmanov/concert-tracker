@@ -27,41 +27,15 @@ import { prisma } from '@/lib/prisma';
 import { withDeadline } from '@/lib/deadline';
 import { PAGE_DEADLINE, writePage } from '@/lib/ingest/page';
 import { keepPagesFor, workerEnabled, writesInTypeScript } from '@/lib/ingestSwitch';
-import { fillCityCoords } from '@/lib/cityCoords';
-import { runDataCheck } from '@/lib/dataSanity';
-import { checkDelisted } from '@/lib/delisted';
-import { mergeDuplicates } from '@/lib/duplicates';
-import { announceNewConcerts } from '@/lib/newsDigest';
-import { sendDue } from '@/lib/telegramOutbox';
 import { planBatchUpdate } from './outcome';
 import { jobTag } from '@/lib/jobLog';
-import { enrichAllArtists } from '@/lib/metadataJobs';
 import { runScript } from '@/lib/runScript';
 
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
 const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed; a page is given up after 3 min
-const SAFETY_INTERVAL_MS = 60 * 1000; // periodic kick: catches retries + batches enqueued while the worker was idle
-const METADATA_DEBOUNCE_MS = 20 * 1000; // look up what the new artists lack once, this long after the queue settles
-const SANITY_QUIET_MS = 15 * 60 * 1000; // no batch for this long: the crawl is over (its pages come seconds apart)
 const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (without their payload) are kept this long for status history
 
-interface WorkerState {
-  draining: boolean;
-  ingestedSinceCheck?: boolean; // a batch was ingested since the last look for vanished concerts
-  newSinceMeta: boolean; // a batch added new concerts since the last metadata run → schedule one
-  metaTimer: NodeJS.Timeout | null;
-  interval: NodeJS.Timeout | null;
-  sanityTimer?: NodeJS.Timeout | null;
-  telegramTimer?: NodeJS.Timeout | null;
-  // A pass that didn't do its work (endedWell) is run again later, a bounded number
-  // of times in a row (by job name).
-  retries?: Record<string, { timer: NodeJS.Timeout | null; count: number }>;
-}
-
-const g = globalThis as unknown as { __ingestWorker?: WorkerState };
-const state: WorkerState =
-  g.__ingestWorker ??
-  (g.__ingestWorker = { draining: false, newSinceMeta: false, metaTimer: null, interval: null });
+const state = ((globalThis as { __ingestWorker?: { draining: boolean } }).__ingestWorker ??= { draining: false });
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -101,50 +75,6 @@ async function runIngest(inputPath: string, tag: string, observedAt: number): Pr
   } catch {
     throw new Error('ingest_json.py INGEST_RESULT line was not valid JSON');
   }
-}
-
-const RETRY_MS = 30 * 60 * 1000; // rerun a pass that didn't do its work this much later
-const MAX_RETRIES = 4; // ...at most this many times in a row; new concerts start it again anyway
-
-/**
- * After a pass ends, decide whether to run it again later. If a provider or a
- * write failed, another run was at work, or it was stopped, it isn't `done`: rows
- * were left for a later run. Schedule one retry RETRY_MS out, at most MAX_RETRIES
- * in a row. A provider in cooldown makes the retry end quickly, so a long outage
- * costs a few short runs, not a hot loop.
- */
-function retryUnlessDone(job: string, done: boolean, run: () => void): void {
-  const retries = (state.retries ??= {});
-  const r = (retries[job] ??= { timer: null, count: 0 });
-  if (done) {
-    r.count = 0;
-    return;
-  }
-  if (r.timer) return; // one already pending
-  if (r.count >= MAX_RETRIES) {
-    console.warn(`[ingest-worker] ${job}: still failing after ${r.count} retries; the next ingest runs it again`);
-    r.count = 0;
-    return;
-  }
-  r.count += 1;
-  console.log(`[ingest-worker] ${job}: retrying in ${RETRY_MS / 60000} min (${r.count}/${MAX_RETRIES})`);
-  r.timer = setTimeout(() => { r.timer = null; run(); }, RETRY_MS);
-  r.timer.unref?.();
-}
-
-/** MBIDs, Spotify IDs and images of all artists that lack one (lib/metadata/). */
-export function startMetadata(): void {
-  console.log('[ingest-worker] queue settled — looking up what the artists lack');
-  void enrichAllArtists('schedule').then((result) => retryUnlessDone('metadata', result?.outcome === 'DONE', startMetadata));
-}
-
-/**
- * Coordinates for the cities the ingest stored without any (lib/cityCoords.ts). The ingest
- * itself never asks Nominatim, so a crawl never runs into its limit of one request a second.
- */
-export function startCityCoords(): void {
-  console.log('[ingest-worker] queue settled — looking up the coordinates of new cities');
-  void fillCityCoords().then((result) => retryUnlessDone('coords', result?.outcome === 'DONE', startCityCoords));
 }
 
 /** Reclaim PROCESSING rows orphaned by a crash/restart so they get retried. */
@@ -212,9 +142,6 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
       keepPage: keepPagesFor() > 0 && batch.result === null,
     });
     const ours = await complete(batch, update);
-    // Also when it was taken over: the concerts are written, and its next run finds none of them new
-    state.ingestedSinceCheck = true;
-    if (typeof result.new === 'number' && result.new > 0) state.newSinceMeta = true;
     if (!ours) return;
     const totals = `received=${result.received ?? '?'} new=${result.new ?? '?'} updated=${result.concerts_updated ?? '?'} (total ${result.before ?? '?'}→${result.after ?? '?'})${result.skipped ? ` skipped=${result.skipped} (no lineup yet)` : ''}`;
     if (update.status === 'DONE') {
@@ -243,29 +170,6 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
   }
 }
 
-/**
- * Once the queue has been quiet for METADATA_DEBOUNCE_MS: look for concerts that
- * vanished from the source, and look up what new ones lack.
- */
-function scheduleAfterDrain(): void {
-  if (!state.newSinceMeta && !state.ingestedSinceCheck) return;
-  if (state.metaTimer) clearTimeout(state.metaTimer);
-  state.metaTimer = setTimeout(async () => {
-    state.metaTimer = null;
-    // Only run if the queue is genuinely idle (nothing PENDING/PROCESSING).
-    const busy = await prisma.ingestBatch.count({ where: { status: { in: ['PENDING', 'PROCESSING'] } } });
-    if (busy > 0) { kickWorker(); return; } // more arrived — let the drain reschedule us
-    if (state.ingestedSinceCheck) {
-      state.ingestedSinceCheck = false;
-      await checkDelisted();
-    }
-    if (!state.newSinceMeta) return;
-    state.newSinceMeta = false;
-    startCityCoords(); // asks Nominatim, the other one doesn't: they may overlap
-    startMetadata();
-  }, METADATA_DEBOUNCE_MS);
-}
-
 /** Do `work` while no batch is being written: those that come meanwhile wait. false: one is, and nothing was done. */
 export async function betweenBatches(work: () => Promise<unknown>): Promise<boolean> {
   if (state.draining) return false;
@@ -279,37 +183,7 @@ export async function betweenBatches(work: () => Promise<unknown>): Promise<bool
   return true;
 }
 
-/** Once per crawl, SANITY_QUIET_MS after its last batch. One that pauses for longer counts as two. */
-function scheduleCrawlEnd(restarted = false): void {
-  if (state.sanityTimer) clearTimeout(state.sanityTimer);
-  state.sanityTimer = setTimeout(() => {
-    state.sanityTimer = null;
-    void crawlEnded(restarted);
-  }, SANITY_QUIET_MS);
-  state.sanityTimer.unref?.();
-}
-
-/**
- * Merge the concerts the crawl has shown to be one (lib/duplicates.ts), tell the users what it
- * brought for them, and report records that look wrong (lib/dataSanity.ts).
- * `restarted`: no batch came yet, but the one before the restart may not have been announced.
- */
-export async function crawlEnded(restarted = false): Promise<void> {
-  if (!restarted && !(await betweenBatches(() => mergeDuplicates()))) return scheduleCrawlEnd(); // it isn't over
-  await Promise.all([announceNewConcerts().then(sendInTelegram), !restarted && runDataCheck()]);
-}
-
-/** Send what is due in Telegram, and come back when the next try is. */
-async function sendInTelegram(): Promise<void> {
-  if (state.telegramTimer) clearTimeout(state.telegramTimer);
-  state.telegramTimer = null;
-  const next = await sendDue();
-  if (next === null || state.telegramTimer) return;
-  state.telegramTimer = setTimeout(() => void sendInTelegram(), Math.max(60, next - nowSec()) * 1000);
-  state.telegramTimer.unref?.();
-}
-
-/** Drain the queue to empty, then (debounced) trigger metadata. Idempotent: a second call no-ops while draining. */
+/** Drain the queue to empty. Idempotent: a second call no-ops while draining. */
 export async function drainLoop(): Promise<void> {
   if (state.draining) return;
   state.draining = true;
@@ -322,7 +196,6 @@ export async function drainLoop(): Promise<void> {
       const batch = await claimNext(deferred);
       if (!batch) break;
       await processBatch(batch, deferred);
-      scheduleCrawlEnd(); // each batch puts it off again, however long the pass
       processed += 1;
     }
     if (processed > 0) {
@@ -335,7 +208,6 @@ export async function drainLoop(): Promise<void> {
         data: { payload: '' },
       });
     }
-    scheduleAfterDrain();
   } catch (e) {
     console.error('[ingest-worker] drain loop error:', e);
   } finally {
@@ -347,19 +219,4 @@ export async function drainLoop(): Promise<void> {
 export function kickWorker(): void {
   if (!workerEnabled()) return;
   drainLoop().catch((e) => console.error('[ingest-worker] kick failed:', e));
-}
-
-/** Boot hook (from instrumentation.ts): reclaim stale work, drain once, and arm a safety interval. */
-export function startWorker(): void {
-  if (!workerEnabled()) {
-    console.log('[ingest-worker] disabled (INGEST_WORKER_ENABLED=false): batches are stored, not processed');
-    return;
-  }
-  if (state.interval) return; // already armed (survives HMR)
-  state.interval = setInterval(() => kickWorker(), SAFETY_INTERVAL_MS);
-  if (typeof state.interval.unref === 'function') state.interval.unref();
-  scheduleCrawlEnd(true);
-  void sendInTelegram(); // what the last process didn't get to
-  kickWorker();
-  console.log('[ingest-worker] started (safety interval armed)');
 }

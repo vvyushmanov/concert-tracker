@@ -73,6 +73,11 @@ async function main() {
   };
   const code = (link: { url: string } | null) => new URL(link!.url).searchParams.get('start')!;
   const inbox = (chat: number) => telegram.sent.filter((m) => m.chat_id === String(chat)).map((m) => m.text);
+  /** Send what is due → when the next try is. */
+  const sendThen = async (t: number) => {
+    await sendDue(t);
+    return (await prisma.notification.aggregate({ _min: { telegramAt: true } }))._min.telegramAt;
+  };
   const messages = (userId: number) => prisma.notification.findMany({ where: { userId }, orderBy: { id: 'asc' } });
 
   log('\nwithout a bot');
@@ -81,7 +86,7 @@ async function main() {
   eq(await startConnecting(ann), null, 'no link');
   await changeNewsRules(ann, { ...DEFAULT_NEWS_RULES, telegram: true });
   eq((await getNewsRules(ann)).telegram, false, 'Telegram without a chat stays off');
-  eq(await sendDue(), null, 'nothing to send with');
+  eq(await sendThen(now), null, 'nothing to send with');
 
   log('\nconnecting');
   process.env.TELEGRAM_BOT_TOKEN = FAKE_TOKEN;
@@ -138,7 +143,7 @@ async function main() {
   await concert(now - 7200);
   await concert(now - 7200);
   await announceNewConcerts(now);
-  eq(await sendDue(now), null, 'all sent, nothing waits');
+  eq(await sendThen(now), null, 'all sent, nothing waits');
   const [anns] = await messages(ann);
   eq(inbox(11).length, 1, 'one message for two concerts');
   eq([inbox(11)[0].includes(`<b>${P}band</b>`), inbox(11)[0].includes(`https://concerts.example/?news=${anns.id}`)], [true, true], 'who plays, and a link to the list');
@@ -154,11 +159,11 @@ async function main() {
     await prisma.user.update({ where: { id: ann }, data: { notifiedUntil: start } });
     await prisma.notification.deleteMany({ where: { userId: ann } });
     await announceNewConcerts(t);
-    return sendDue(t);
+    return sendThen(t);
   };
   const due = await next(now, [{ status: 502, description: 'Bad Gateway' }]);
   eq([due! - now, inbox(11).length], [600, 0], 'an outage: again in ten minutes');
-  eq(await sendDue(now + 60), due, 'not before');
+  eq(await sendThen(now + 60), due, 'not before');
   await sendDue(due!);
   eq(inbox(11).length, 1, 'then it arrives');
   eq((await next(now, [{ status: 429, description: 'Too Many Requests', retry_after: 1800 }]))! - now, 1800, 'too many requests: as long as they say');
@@ -170,7 +175,7 @@ async function main() {
   const [hidden] = await messages(ann);
   let tries = 1;
   while (t !== null && tries < 20) {
-    t = await sendDue(t);
+    t = await sendThen(t);
     tries++;
   }
   eq([tries, hidden.inApp, (await messages(ann))[0].inApp], [6, false, true], 'given up after six tries, and then it is under the bell');
@@ -226,7 +231,7 @@ async function main() {
   log('\nthe bot is gone');
   delete process.env.TELEGRAM_BOT_TOKEN;
   await prisma.notification.updateMany({ where: { userId: bob }, data: { telegramAt: now + 600, inApp: false } });
-  eq([await sendDue(now), (await messages(bob))[0].inApp], [null, true], 'what waits goes under the bell');
+  eq([await sendThen(now), (await messages(bob))[0].inApp], [null, true], 'what waits goes under the bell');
   await prisma.user.update({ where: { id: bob }, data: { notifiedUntil: start } });
   await announceNewConcerts(now);
   const bobsLast = (await messages(bob)).pop()!;

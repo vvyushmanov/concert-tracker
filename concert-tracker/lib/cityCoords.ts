@@ -91,10 +91,11 @@ export async function lookUpCoords(tag: string, signal?: AbortSignal, only: Pris
     if (!signal?.aborted) throw e;
     stopped = true;
   }
-  const problems = [unsaved > 0 && `${unsaved} answer(s) could not be saved`, guard.problem(), stopped && 'stopped at its deadline'].filter(Boolean);
+  const problems = [unsaved > 0 && `${unsaved} answer(s) could not be saved`, guard.down && guard.problem(), stopped && 'stopped at its deadline'].filter(Boolean);
+  const single = guard.down ? null : guard.problem();
   return {
     outcome: unsaved > 0 ? 'FAILED' : problems.length > 0 ? 'PARTIAL' : 'DONE',
-    summary: looked > 0 || problems.length > 0 ? `${filled} of ${looked} cities got coordinates` : 'every city had been looked up',
+    summary: looked > 0 || problems.length > 0 ? `${filled} of ${looked} cities got coordinates${single ? `, ${single}` : ''}` : 'every city had been looked up',
     error: problems.join('. ') || null,
   };
 }
