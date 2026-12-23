@@ -1,7 +1,7 @@
 'use client';
 
 /** What is around each step of the setup (#198): where one is, and the ways on, back and out. */
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { STEPS, type Step } from '@/lib/setupSteps';
@@ -67,8 +67,8 @@ export default function SetupFrame({ step, username, filled, children }: { step:
   const busy = moving || working;
   const answered = filled || pending;
   return (
-    // What sticks to the bottom of a step stays above the buttons.
-    <div className="flex min-h-dvh flex-col bg-gray-50 dark:bg-gray-900" style={{ '--bar-bottom': '4.25rem' } as CSSProperties}>
+    // data-setup: what sticks to the bottom of a step, and what has the focus, stays above the buttons (globals.css).
+    <div data-setup className="flex min-h-dvh flex-col bg-gray-50 dark:bg-gray-900">
       <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 pt-3">
         <p className="flex items-center gap-2.5 font-head text-xl font-bold">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-shell-brand" />

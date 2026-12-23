@@ -160,6 +160,19 @@ test.describe('signed out', () => {
     await agree(page, 'Google', name);
     await expect(page).toHaveURL('/welcome');
     expect(await whoIsHere(page)).toBe(name);
+
+    // They begin with their friend's countries, and take off what they don't want
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    const countries = page.getByRole('region', { name: 'Countries' });
+    const listed = (username: string) => prisma.userActiveCountry.count({ where: { user: { username } } });
+    const before = await listed(user.username);
+    await expect(countries.getByRole('button', { pressed: true })).toHaveCount(before);
+    const germany = countries.getByRole('button', { name: 'Germany' });
+    await germany.click();
+    await expect(page.getByText('Germany is off your list.')).toBeVisible();
+    await expect(germany).toHaveAttribute('aria-pressed', 'false');
+    expect([await listed(name), await listed(user.username)]).toEqual([before - 1, before]);
+
     await page.goto('/friends');
     await expect(page.getByText(user.username, { exact: true }).first()).toBeVisible();
 

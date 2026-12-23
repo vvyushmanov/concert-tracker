@@ -57,6 +57,11 @@ test('a new user chooses a city, countries and artists, and sees their concerts'
   const first = soon.getByRole('button').first();
   await first.click();
   await expect(first).toHaveAttribute('aria-pressed', 'true');
+  const second = soon.getByRole('button').nth(1);
+  await second.click();
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  await second.click(); // not them, after all
+  await expect(second).toHaveAttribute('aria-pressed', 'false');
   await page.getByLabel('Follow an artist').fill('Glass Cath');
   await page.getByRole('button', { name: 'Follow', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Following' })).toBeVisible();
@@ -96,6 +101,19 @@ test('every step can be skipped, and it goes on where it was', async ({ page }) 
 
   await page.goto('/welcome'); // over
   await expect(page).toHaveURL('/');
+});
+
+test('what has the focus is never under the buttons at the bottom', async ({ page }) => {
+  await page.goto('/welcome?step=artists');
+  const artists = page.getByRole('region', { name: 'On stage in your countries' }).getByRole('button');
+  const bottom = (await page.locator('footer').boundingBox())!.y;
+  await artists.first().focus();
+  for (let i = 0; i < (await artists.count()); i++) {
+    await expect(artists.nth(i)).toBeFocused();
+    const box = (await artists.nth(i).boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(bottom);
+    await page.keyboard.press('Tab');
+  }
 });
 
 test('Spotify is connected on the way, and shows whom they follow there', async ({ page, user, allowErrors }) => {
