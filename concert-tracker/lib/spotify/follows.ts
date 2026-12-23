@@ -66,7 +66,8 @@ export async function compareFollows(userId: number, now: number = nowSec()): Pr
     const answer: SpotifyAnswer<Page<SpotifyArtist>> = await asUser(userId, (access) => followedArtists(access, cursor), now);
     if (answer.kind === 'ended' && !account.collectPlays) {
       // Else the collector finds out and says so.
-      await change(account, { state: 'ended', problem: answer.detail.slice(0, 255), troubleSince: now, told: 'ended' }, "Spotify is no longer connected, so whom you follow there and here isn't compared any more. Connect it again in the settings.", now);
+      const message = account.told === 'ended' ? null : "Spotify is no longer connected, so whom you follow there and here isn't compared any more. Connect it again in the settings.";
+      await change(account, { state: 'ended', problem: answer.detail.slice(0, 255), troubleSince: now, told: 'ended' }, message, now);
     }
     if (answer.kind !== 'ok') return end(answer.detail);
     for (const artist of answer.value.items) there.set(artist.id, artist);
@@ -76,15 +77,17 @@ export async function compareFollows(userId: number, now: number = nowSec()): Pr
   }
 
   const seen = new Map((await prisma.spotifyFollow.findMany({ where: { userId } })).map((f) => [f.spotifyId, f.there]));
-  // The first time there is nothing to compare with: who is there already is for the user to pick.
-  const first = seen.size === 0 && account.followsAt === null;
-  const added = first ? [] : [...there.values()].filter((a) => !seen.get(a.id));
+  // The first time since they switched it on or connected: who is there already is for the user to pick.
+  const added = account.followsSeen ? [...there.values()].filter((a) => !seen.get(a.id)) : [];
   if (account.pullFollows && added.length > 0) {
     const { names, created } = await followFromSpotify(userId, added, write);
     Object.assign(done, { pulled: names, created });
   }
   if (!(await remember([...there.keys()]))) return done;
-  await write((tx) => tx.spotifyFollow.updateMany({ where: { userId, there: true, spotifyId: { notIn: [...there.keys()] } }, data: { there: false } }));
+  await write(async (tx) => {
+    await tx.spotifyFollow.updateMany({ where: { userId, there: true, spotifyId: { notIn: [...there.keys()] } }, data: { there: false } });
+    await tx.spotifyAccount.updateMany({ where: mine, data: { followsSeen: true } });
+  });
   if (done.pulled.length > 0) {
     const some = done.pulled.slice(0, 5).join(', ');
     const message = `You follow ${done.pulled.length === 1 ? 'one more artist' : `${done.pulled.length} more artists`} here now, as on Spotify: ${some}${done.pulled.length > 5 ? ` and ${done.pulled.length - 5} more` : ''}.`;
@@ -114,6 +117,6 @@ export async function setFollows(userId: number, { pull, push }: { pull?: boolea
   const pushFollows = push ?? account.pushFollows;
   await prisma.spotifyAccount.updateMany({
     where: { userId, connectedAt: account.connectedAt },
-    data: { pullFollows, pushFollows, followsNextAt: pullFollows || pushFollows ? now : null, followsProblem: null, updatedAt: now },
+    data: { pullFollows, pushFollows, ...(pullFollows && !account.pullFollows && { followsSeen: false }), followsNextAt: pullFollows || pushFollows ? now : null, followsProblem: null, updatedAt: now },
   });
 }

@@ -72,6 +72,7 @@ from fetch_metadata import EXIT_BUSY, EXIT_PARTIAL, acquire_lock, release_lock
 from services.musicbrainz_service import (
     MusicBrainzService, artist_names, is_named, normalize_name, pick_match)
 from services.provider_guard import ProviderGuard
+from services.spotify_ids import SOURCE_USER
 from utils import get_logger, setup_logging
 
 logger = get_logger(__name__)
@@ -341,7 +342,7 @@ def apply_report(session: Session, rows: List[Dict], clear_mismatches: bool = Fa
             if verdict != MERGED:
                 # The Spotify link of the old MBID is the stranger's, like the image. An ID a
                 # user chose (#179) never came from it.
-                chosen = Artist.spotifyIdSource == 'user'
+                chosen = Artist.spotifyIdSource == SOURCE_USER
                 values.update(imageUrl=None, imageSource=None, spotifyId=case((chosen, Artist.spotifyId)),
                               spotifyIdSource=case((chosen, Artist.spotifyIdSource)))
         changed = session.execute(

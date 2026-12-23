@@ -66,6 +66,10 @@ test('artists are picked from what Spotify knows, and followed', async ({ page, 
   await page.goto('/settings?tab=spotify');
   await page.getByRole('button', { name: 'Disconnect' }).click();
   await page.getByLabel(/also unfollow the 2 artists I took from Spotify/).check();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.getByLabel(/also unfollow the 2 artists/)).not.toBeChecked(); // asked anew each time
+  await page.getByLabel(/also unfollow the 2 artists I took from Spotify/).check();
   await fine(page);
   await page.getByRole('button', { name: 'Delete and unfollow' }).click();
   await expect(page.getByRole('link', { name: 'Connect Spotify' })).toBeVisible();
@@ -92,6 +96,34 @@ test('a source that fails says so, keeps what it has, and goes on from there', a
   await expect(page.getByRole('listitem').filter({ hasText: 'Moth Parade' })).toContainText('50 liked songs'); // not read twice
 });
 
+test('a long list is picked at once, and what fails can be tried again', async ({ page, user, allowErrors }) => {
+  allowErrors(/500/);
+  const many = Array.from({ length: 230 }, (_, i) => `${user.username} Band ${i}`);
+  const namesake = `${user.username} Ghost`;
+  await prisma.artist.create({ data: { name: namesake, spotifyId: user.username.padStart(22, '0').replace(/-/g, '0').slice(-22) } });
+  await has(user.username, { follows: many, liked: [namesake] });
+  await connect(page, user.username);
+  await page.goto('/artists/spotify');
+  await page.getByRole('button', { name: 'Liked songs' }).click();
+  await expect(page.getByText(`Can't be followed here, because another artist has the same name: ${namesake}.`)).toBeVisible();
+  await fine(page);
+  await page.getByRole('button', { name: 'Artists I follow' }).click();
+  await expect(page.getByRole('heading', { name: "230 artists you don't follow yet" })).toBeVisible();
+  const boxes = page.getByRole('listitem').filter({ has: page.getByRole('checkbox') });
+  await expect(boxes).toHaveCount(100);
+  await page.getByRole('button', { name: 'Show 100 more' }).click();
+  await expect(boxes).toHaveCount(200);
+  await expect(page.getByRole('button', { name: 'Show 30 more' })).toBeVisible();
+  await page.getByLabel('All 230 in this list').check(); // also those not shown yet
+  let posts = 0;
+  await page.route('**/api/spotify/artists', (route) => (++posts === 2 ? route.fulfill({ status: 500 }) : route.continue()));
+  await page.getByRole('button', { name: 'Follow 230 artists' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: "You follow 200 more artists now. The others didn't work. Try again." })).toBeVisible();
+  await page.getByRole('button', { name: 'Follow 30 artists' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'You follow 30 more artists now.' })).toBeVisible();
+  expect(await prisma.userArtist.count({ where: { userId: user.id, viaSpotify: true } })).toBe(230);
+});
+
 test('the two lists are kept in step, each way with its own switch', async ({ page, user }) => {
   const ashen = await prisma.artist.findUniqueOrThrow({ where: { name: 'Ashen Meridian' } });
   await has(user.username, { follows: ['Copper Teeth'] });
@@ -112,6 +144,10 @@ test('the two lists are kept in step, each way with its own switch', async ({ pa
   await page.getByRole('checkbox', { name: 'Follow here whom I start to follow on Spotify' }).click();
   await expect(page.getByRole('checkbox', { name: 'Follow here whom I start to follow on Spotify' })).toBeChecked();
   expect(await follows(user.id, 'Copper Teeth')).toBeNull(); // was there before: for the user to pick
+  await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { followsProblem: 'HTTP 500' } });
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: "The two lists couldn't be compared: HTTP 500. The app tries again tomorrow." })).toBeVisible();
+  await fine(page);
 });
 
 test('who connected before is asked to connect again, and only loses the new things', async ({ page, user }) => {

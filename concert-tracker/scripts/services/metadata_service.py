@@ -28,6 +28,7 @@ from services.lastfm_service import LastFMService, LastfmLibrary
 from services.fanart_service import FanartService
 from services.provider_guard import ProviderGuard
 from services.provider_result import not_found
+from services.spotify_ids import SOURCE_USER
 from utils import get_logger
 
 logger = get_logger(__name__)
@@ -115,7 +116,7 @@ class ArtistMetadataService:
         playcount, playcount12month, mbid = self.lastfm_service.lookup_artist_playcounts(
             artist.name, artist.mbid, library.overall, library.month12
         )
-        if mbid and not artist.mbid:
+        if mbid and not artist.mbid and artist.spotifyIdSource != SOURCE_USER:  # as in fill_mbids_from_lastfm
             set_artist_mbid(session, artist, mbid, SOURCE_LASTFM)
 
         now = int(datetime.now(timezone.utc).timestamp())
@@ -185,11 +186,14 @@ class ArtistMetadataService:
         session.commit()
         logger.info(f"Looking up {len(todo)} MBIDs on MusicBrainz...")
         # Taken from somebody's Spotify (#179): the exact ID says who it is, the name doesn't.
-        by_spotify = self._mbids_by_spotify_id([s for *_, s in todo if s], guard)
+        by_spotify, unanswered = self._mbids_by_spotify_id([s for *_, s in todo if s], guard)
         for idx, (artist, artist_id, name, mbid_source, spotify_id) in enumerate(todo, 1):
             if spotify_id in by_spotify:
                 if self._store_mbid(session, artist, artist_id, name, by_spotify[spotify_id], SOURCE_MUSICBRAINZ, report):
                     logger.info(f"Found MBID for {name} by its Spotify link: {by_spotify[spotify_id]}")
+                continue
+            if spotify_id in unanswered:
+                report.failed_ids.add(artist_id)  # the name alone might be a stranger's
                 continue
             if guard.blocked():
                 guard.skip()
@@ -220,17 +224,21 @@ class ArtistMetadataService:
             if idx % 25 == 0:
                 logger.info(f"MusicBrainz: {idx}/{len(todo)} looked up")
 
-    def _mbids_by_spotify_id(self, spotify_ids: List[str], guard: ProviderGuard) -> Dict[str, str]:
-        """{Spotify ID: MBID}, for those MusicBrainz links to exactly one artist."""
+    def _mbids_by_spotify_id(self, spotify_ids: List[str], guard: ProviderGuard) -> Tuple[Dict[str, str], Set[str]]:
+        """{Spotify ID: MBID}, for those MusicBrainz links to exactly one artist, and the IDs
+        that got no answer."""
         mbids: Dict[str, str] = {}
+        unanswered = set(spotify_ids)
         for start in range(0, len(spotify_ids), 100):
             if guard.blocked():
+                guard.skip(len(spotify_ids) - start)
                 break
             result = self._get_musicbrainz_service().artists_on_spotify(spotify_ids[start:start + 100])
             guard.record(result)
             if result.found:
+                unanswered.difference_update(spotify_ids[start:start + 100])
                 mbids.update((i, owners[0]) for i, owners in result.value.items() if len(set(owners)) == 1)
-        return mbids
+        return mbids, unanswered
 
     def fill_mbids_from_lastfm(self, artists: List[Artist], report: MbidRepairReport,
                                session: Session) -> bool:
@@ -239,7 +247,8 @@ class ArtistMetadataService:
         user's library could not be fetched: those artists wait for a later run."""
         if not self.has_lastfm():
             return True
-        todo = [(a, a.id, a.name) for a in artists if not a.mbid]
+        # Last.fm knows names only, and whom a user took from Spotify (#179) is known better than that.
+        todo = [(a, a.id, a.name) for a in artists if not a.mbid and a.spotifyIdSource != SOURCE_USER]
         if not todo:
             return True
         session.commit()  # the library is many requests: as in lookup_mbids_on_musicbrainz

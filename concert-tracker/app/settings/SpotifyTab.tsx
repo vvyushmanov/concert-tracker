@@ -51,8 +51,8 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
     setBusy(false);
   };
   const set = (what: object) => act(() => send('PATCH', '', what), "Couldn't save that. Try again.");
-  const disconnect = (data: boolean) => act(async () => {
-    await send('DELETE', data ? `?data=1${unfollow ? '&follows=1' : ''}` : '');
+  const disconnect = (data: boolean, follows = false) => act(async () => {
+    await send('DELETE', data ? `?data=1${follows ? '&follows=1' : ''}` : '');
     setLeaving(false);
   }, "Couldn't disconnect. Try again.");
 
@@ -142,7 +142,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
           {onlyFromSpotify > 0 && checkbox(`With the plays, also unfollow the ${onlyFromSpotify === 1 ? 'artist' : `${onlyFromSpotify} artists`} I took from Spotify`, 'Not your favorites, and not whom you have followed here yourself since.', unfollow, setUnfollow)}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={() => disconnect(false)} disabled={busy} className={plain}>{stored ? 'Keep the plays' : 'Disconnect'}</button>
-            {(stored || onlyFromSpotify > 0) && <button type="button" onClick={() => disconnect(true)} disabled={busy || (!stored && !unfollow)} className={danger}>{unfollow ? 'Delete and unfollow' : 'Delete the plays'}</button>}
+            {(stored || onlyFromSpotify > 0) && <button type="button" onClick={() => disconnect(true, unfollow)} disabled={busy || (!stored && !unfollow)} className={danger}>{unfollow ? 'Delete and unfollow' : 'Delete the plays'}</button>}
             <button type="button" onClick={() => setLeaving(false)} disabled={busy} className={plain}>Cancel</button>
           </div>
         </div>
@@ -151,7 +151,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
           {/* Not a Link: it leaves the site, and looking ahead at it would start connecting. */}
           {available && <a href={CONNECT} className={account && account.trouble !== 'ended' ? plain : `${button} bg-blue-700 text-white hover:bg-blue-800`}>{account ? 'Connect again' : 'Connect Spotify'}</a>}
           {account && account.trouble !== 'ended' && <Link href="/artists/spotify" className={plain}>Add artists from Spotify</Link>}
-          {account && <button type="button" onClick={() => setLeaving(true)} disabled={busy} className={danger}>Disconnect</button>}
+          {account && <button type="button" onClick={() => { setUnfollow(false); setLeaving(true); }} disabled={busy} className={danger}>Disconnect</button>}
           {!account && stored && <button type="button" onClick={() => disconnect(true)} disabled={busy} className={danger}>Delete the plays</button>}
         </div>
       )}
