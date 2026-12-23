@@ -1,6 +1,7 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
-import Invites from './Invites';
+import Invites from '@/app/components/Invites';
+import { availableProviders } from '@/lib/identities';
 import UsersManagement from './UsersManagement';
 
 export default async function AdminUsersPage() {
@@ -24,7 +25,7 @@ export default async function AdminUsersPage() {
           </p>
         </div>
 
-        <Invites />
+        <div className="mb-8"><Invites isAdmin everybody available={await availableProviders()} /></div>
         <UsersManagement />
       </div>
     </div>

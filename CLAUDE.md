@@ -516,6 +516,7 @@ Notifications
 - `POST /api/friends` - Create friend request
 - `GET /api/friends/requests` - List pending requests
 - `PATCH /api/friends/{id}` - Accept/decline request
+- `GET /api/invites`, `POST`, `DELETE ?id=` - The user's own invitation links (#196, #227); `?all=1`: everybody's, for an admin
 
 ### Followed Artists
 - `GET /api/spotify/artists?source=&cursor=` - One page of the user's artists on Spotify (or `source=playlists`)
@@ -552,7 +553,6 @@ Notifications
 - `GET /api/admin/users` - List all users
 - `PATCH /api/admin/users/{id}` - Manage user roles
 - `POST /api/admin/duplicates` - Merge the shows an admin has seen on the Deliveries page (`{ shows: [[id, …], …] }`)
-- `GET /api/admin/invites`, `POST`, `DELETE ?id=` - Invitation links (#196)
 
 ## Key Implementation Patterns
 

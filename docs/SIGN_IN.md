@@ -40,10 +40,11 @@ to be opened in the phone's real one.
 
 ## Invitations (`lib/invites.ts`)
 
-An admin makes a link on the **Users** page. It is for one person, works for seven days and can be
-taken back. Whoever opens it picks a name and continues with Google or Spotify. They get a profile
-without a password, the countries of whoever invited them, and are friends with them. The link is
-shown once: the table has only its hash.
+Everybody makes their links on the **Friends** page, at most ten that nobody has used yet (#227). An
+admin sees and takes back everybody's on the **Users** page. A link is for one person, works for
+seven days and can be taken back. Whoever opens it picks a name and continues with Google or
+Spotify. They get a profile without a password, the countries of whoever invited them, and are
+friends with them. The link is shown once: the table has only its hash.
 
 Somebody whose account is known already is signed in, and the invitation stays good. Who is signed in
 gets no second profile.
