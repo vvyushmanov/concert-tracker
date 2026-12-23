@@ -27,13 +27,13 @@ test('a concert goes into Google Calendar with everything filled in', async ({ p
   for (const from of places(id)) {
     await page.goto(from);
     await calendar(page).click();
-    const url = await opened(page, () => page.getByRole('link', { name: 'Google Calendar' }).click());
+    const url = await opened(page, () => page.getByRole('link', { name: /^Google Calendar/ }).click());
     expect(url.origin + url.pathname).toBe('https://calendar.google.com/calendar/render');
     expect(url.searchParams.get('text')).toBe('Pale Harbour, München');
     expect(url.searchParams.get('dates')).toBe(`${day(dateStart)}/${day(dateStart + 86400)}`);
     expect(url.searchParams.get('location')).toContain(`${venue}, `);
     expect(url.searchParams.get('details')).toContain(`${new URL(baseURL!).origin}/concerts/${id}`);
-    await expect(page.getByRole('link', { name: 'Google Calendar' })).toHaveCount(0); // the menu has closed
+    await expect(page.getByRole('link', { name: /^Google Calendar/ })).toHaveCount(0); // the menu has closed
   }
 });
 
@@ -93,7 +93,7 @@ test('a concert that is over has none of them', async ({ page }) => {
 test('Escape closes the menu first, then the panel', async ({ page }) => {
   await page.goto(`/?concert=${await concertId('Black Orchard', 'Praha')}`);
   await calendar(page).click();
-  const google = page.getByRole('link', { name: 'Google Calendar' });
+  const google = page.getByRole('link', { name: /^Google Calendar/ });
   await google.focus();
   await page.keyboard.press('Escape');
   await expect(google).toHaveCount(0);
@@ -132,7 +132,7 @@ test.describe('easy to hit and to read', () => {
       for (const from of places(await concertId('Black Orchard', 'Praha'))) {
         await page.goto(from);
         await calendar(page).click();
-        const targets = [calendar(page), route(page), hotels(page), page.getByRole('link', { name: 'Google Calendar' }), page.getByRole('link', { name: /^Apple/ })];
+        const targets = [calendar(page), route(page), hotels(page), page.getByRole('link', { name: /^Google Calendar/ }), page.getByRole('link', { name: /^Apple/ })];
         for (const target of targets) {
           await expect(target).toBeInViewport({ ratio: 1 });
           expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(40);

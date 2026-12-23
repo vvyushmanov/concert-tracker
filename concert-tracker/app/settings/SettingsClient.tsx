@@ -6,17 +6,19 @@ import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
 import NotificationsTab from './NotificationsTab';
 import SpotifyTab from './SpotifyTab';
+import CalendarTab from './CalendarTab';
 import AccountTab from './AccountTab';
 import HomeCitySection from './HomeCitySection';
 import TripLimits from './TripLimits';
 
-type Tab = 'user' | 'account' | 'countries' | 'notifications' | 'spotify' | 'privacy';
+type Tab = 'user' | 'account' | 'countries' | 'notifications' | 'spotify' | 'calendar' | 'privacy';
 const TABS: { id: Tab; label: string; about: string }[] = [
   { id: 'user', label: 'Home and trips', about: 'Choose where you set out from, and how you travel' },
   { id: 'account', label: 'Account', about: 'Choose how you sign in' },
   { id: 'countries', label: 'Countries', about: 'Choose which countries’ concerts you want to see' },
   { id: 'notifications', label: 'Notifications', about: 'Choose which new concerts you are told about' },
   { id: 'spotify', label: 'Spotify', about: 'Sign in with it, and count what you listen to' },
+  { id: 'calendar', label: 'Calendar', about: 'Have the concerts you go to in your Google Calendar' },
   { id: 'privacy', label: 'Privacy', about: 'Control who can see your concerts on the map' },
 ];
 
@@ -68,6 +70,8 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
         <AccountTab ended={params.get('google')} />
       ) : activeTab === 'spotify' ? (
         <SpotifyTab isAdmin={isAdmin} ended={params.get('spotify')} />
+      ) : activeTab === 'calendar' ? (
+        <CalendarTab isAdmin={isAdmin} ended={params.get('google')} />
       ) : (
         <>
           <HomeCitySection onLoaded={onHomeLoaded} />

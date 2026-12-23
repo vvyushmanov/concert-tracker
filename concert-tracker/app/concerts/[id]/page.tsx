@@ -64,6 +64,7 @@ interface Concert {
   near: boolean;
   homeCity: string | null;
   flights: FlightInfo | null;
+  googleCalendar: 'on' | 'off' | null;
   artists: {
     id: number;
     artistId: number;

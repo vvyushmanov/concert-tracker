@@ -56,6 +56,13 @@ test('a headliner the title has no room for is named below it', () => {
   assert.match(four.details, /^with headliner Big Head · Long Tour\n/);
 });
 
+test('a concert the source lists no more says so first', () => {
+  const gone = calendarEvent({ ...concert, delistedAt: at(2026, 12, 1) }, '');
+  assert.equal(gone.title, 'No longer listed: Small Fry, München');
+  assert.match(gone.details, /^It may be cancelled or moved/);
+  assert.equal(calendarEvent({ ...concert, delistedAt: null }, '').title, event.title);
+});
+
 test('nobody knows the venue: the city is the place', () => {
   assert.equal(calendarEvent({ ...concert, venue: 'TBD', postalCode: null }, '').location, 'München, Germany');
 });

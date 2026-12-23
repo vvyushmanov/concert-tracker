@@ -17,6 +17,7 @@ import { fillCityCoords } from '@/lib/cityCoords';
 import { runDataCheck } from '@/lib/dataSanity';
 import { checkDelisted } from '@/lib/delisted';
 import { mergeDuplicates } from '@/lib/duplicates';
+import { someCalendarWaits, syncCalendars } from '@/lib/googleCalendar/sync';
 import { workerEnabled } from '@/lib/ingestSwitch';
 import { ALONE_AFTER_S, runsHere, type Job } from '@/lib/jobRuns';
 import { enrichAllArtists, unfinishedSince } from '@/lib/metadataJobs';
@@ -60,6 +61,8 @@ const RULES: Rule[] = [
   // The end of a crawl, in this order: nobody is told about a concert twice, and the check sees what is left.
   // What couldn't be merged waits for the next crawl, or for an admin, who merges what they have seen.
   { job: 'duplicates', quiet: CRAWL_OVER, good: ['DONE', 'PARTIAL'], scheduledOnly: true, run: () => betweenBatches(mergeDuplicates) },
+  // One that Google refuses has a time of its own (GoogleCalendar.nextAt): the others follow each crawl.
+  { job: 'calendar', quiet: CRAWL_OVER, daily: true, good: ['DONE', 'PARTIAL'], left: () => someCalendarWaits(), run: () => syncCalendars() },
   { job: 'news', quiet: CRAWL_OVER, run: () => announceNewConcerts().then(() => sendDue()) },
   { job: 'data-sanity', quiet: CRAWL_OVER, run: runDataCheck },
 ];

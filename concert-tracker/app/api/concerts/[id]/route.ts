@@ -5,6 +5,7 @@ import { loadConcert, parseConcertId } from '@/lib/concertDetail';
 import { CONCERT_STATUSES, isConcertStatus, isSaved } from '@/lib/concertStatus';
 import { saveMark } from '@/lib/marks';
 import { kickFlights } from '@/lib/flights/job';
+import { kickCalendar } from '@/lib/googleCalendar/sync';
 
 export async function GET(
   request: Request,
@@ -77,6 +78,7 @@ export async function PATCH(
 
     // A saved concert gets a live flight price.
     if (status !== undefined && isSaved(status)) kickFlights();
+    if (status !== undefined) kickCalendar(userId); // into their Google Calendar, or out of it
 
     const concert = await loadConcert(concertId, userId);
     if (!concert) {

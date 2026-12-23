@@ -51,6 +51,7 @@ interface Concert {
   near: boolean;
   homeCity: string | null;
   flights: FlightInfo | null;
+  googleCalendar: 'on' | 'off' | null;
   artists: {
     id: number;
     artistId: number;
@@ -404,7 +405,7 @@ export default function ConcertDrawer({
                   <p role="alert" className="-mt-2 text-sm text-red-600 dark:text-red-400">{saveError || statusError}</p>
                 )}
 
-                {isUpcoming(concert, today) && <PlanButtons key={`plan-${concert.id}`} concert={concert} className="-mt-2.5" />}
+                {isUpcoming(concert, today) && <PlanButtons key={`plan-${concert.id}`} concert={{ ...concert, status }} className="-mt-2.5" />}
 
                 <TripCard key={`trip-${concert.id}`} concert={concert} today={today} heading="h3" headingClass={sectionTitle} />
 

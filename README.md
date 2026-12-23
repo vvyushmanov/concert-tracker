@@ -42,7 +42,8 @@ After five wrong passwords in a row the next attempt has to wait: a minute at
 first, 15 at most. The sign-in page says how long.
 
 People can also sign in with Google or Spotify, and join by an invitation link:
-[docs/SIGN_IN.md](docs/SIGN_IN.md).
+[docs/SIGN_IN.md](docs/SIGN_IN.md). With Google, the concerts one goes to can also be in one's own
+Google Calendar: [docs/GOOGLE_CALENDAR.md](docs/GOOGLE_CALENDAR.md).
 
 ### On one machine, without a cluster
 

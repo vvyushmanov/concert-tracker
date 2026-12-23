@@ -128,6 +128,7 @@ lastfm-parser/
 │   │   │                           #   playlist.ts + concertSongs.ts: a concert's songs, also as a playlist
 │   │   ├── oauth/                  # To Google or Spotify and back (docs/SIGN_IN.md): flow.ts for both, ticket.ts opens the session
 │   │   ├── google/api.ts           # Who somebody is at Google
+│   │   ├── googleCalendar/         # The calendar "Concerts" in a user's Google Calendar (docs/GOOGLE_CALENDAR.md): sync.ts keeps it as it should be, account.ts switches it on and off
 │   │   ├── identities.ts           # Which account signs in as whom; invites.ts, account.ts, users.ts: joining, passwords, a new user
 │   │   ├── setlists/               # What bands have played lately, from setlist.fm (docs/SETLISTS.md)
 │   │   ├── plays.ts                # Play counts to show: Spotify's, on top of what Last.fm had counted until December 2026. Pages read them through here only
@@ -195,6 +196,10 @@ User
 Identity (#196, docs/SIGN_IN.md)
 ├── userId + provider (google | spotify; unique), provider + subject (its ID there; unique, capitals count), name (to show)
 └── signs in as this user. Never found by an email address; the last way in can't be disconnected (lib/identities.ts)
+
+GoogleCalendar (#237, docs/GOOGLE_CALENDAR.md)
+├── userId (PK), refreshToken (encrypted), calendarId (there), state (ok | retry | refused | gone | ended | off), nextAt (after trouble: not tried again before)
+└── CalendarEntry (userId, eventId): one concert in it, and what was sent of it last. concertId NULL: it has to go
 
 Invite (#196)
 └── tokenHash (the link itself is stored nowhere), createdById, expiresAt (7 days); deleted when somebody joins
@@ -272,7 +277,7 @@ ProviderCooldown (#64)
     stores nothing and the run ends as PARTIAL, or FAILED if a write failed
 
 JobRun (#65, lib/jobRuns.ts)
-├── one row per run of a background job: job (metadata | coords | delisted | duplicates | news | data-sanity | flights | spotify),
+├── one row per run of a background job: job (metadata | coords | delisted | duplicates | news | data-sanity | flights | spotify | calendar),
 │   scope ("artist-12", "u1"; NULL: everything that is due), startedBy (schedule | user)
 ├── outcome: RUNNING, then DONE | PARTIAL | FAILED, written only while it is still RUNNING; summary and error
 │   in the job's own words. One that throws or runs into its deadline has FAILED
@@ -353,7 +358,7 @@ Friendship
 Notification
 ├── id (PK)
 ├── userId (recipient)
-├── type (FRIEND_REQUEST | FRIEND_ACCEPTED | CONCERT_GONE | CONCERT_BACK | NEW_CONCERTS | SPOTIFY)
+├── type (FRIEND_REQUEST | FRIEND_ACCEPTED | CONCERT_GONE | CONCERT_BACK | NEW_CONCERTS | SPOTIFY | CALENDAR)
 ├── fromUserId (FK - who triggered it)
 ├── concertId (FK), or concertIds (JSON array: a NEW_CONCERTS message about several, #9)
 ├── inApp (false: for Telegram only, the bell doesn't show it)
@@ -406,8 +411,8 @@ UserActiveCountry
    ├── a minute after the last batch (lib/jobSchedule.ts): vanished concerts (lib/delisted.ts), the coordinates
    │   (lib/cityCoords.ts) and the metadata (below)
    ├── 15 minutes after it: stored concerts that are one show are merged (lib/duplicates.ts;
-   │   more than 10 at once wait for an admin, on /admin/ingest), then the message about new
-   │   concerts (below) and the data check (lib/dataSanity.ts)
+   │   more than 10 at once wait for an admin, on /admin/ingest), then the users' Google Calendars
+   │   follow (lib/googleCalendar/), the message about new concerts (below) and the data check (lib/dataSanity.ts)
    └── /admin/ingest shows the queue, the last page and each country's last crawl
        (lib/ingestHealth.ts); "Retry all" there puts PARTIAL and ERROR back. Below: how each
        background job last ended, and how much waits for it (lib/jobHealth.ts)
@@ -445,6 +450,7 @@ User Views Concerts
 User Marks Interest
 └── PATCH /api/concerts/{id}
     ├── Updates UserConcert.status (INTERESTED | GOING | NONE)
+    ├── Going: into their Google Calendar, if they have switched that on (lib/googleCalendar/sync.ts)
     └── Triggers friend notifications (if public)
 ```
 
@@ -522,8 +528,9 @@ Notifications
 - `GET /api/settings/trips`, `PUT` - The user's limits for a trip (`{ rideHours, maxDays, nightEuros }`)
 - `GET /api/settings/telegram`, `POST`, `DELETE` - Whether a chat is connected (and look for its code), a link to connect one, forget it
 - `GET /api/settings/spotify`, `PATCH`, `DELETE` - The Spotify connection, the switches (`{ collectPlays, pullFollows, pushFollows }`), disconnect (`?data=1`: delete the plays too, `&follows=1`: and the follows from there)
+- `GET /api/settings/calendar`, `POST`, `DELETE` - The calendar "Concerts" in Google Calendar: how it stands, look at it now (or make it again), switch it off (`?calendar=1`: delete it there too)
 - `POST /api/spotify/history` - One part of the user's history file, read by their browser; `?end=1`: count them
-- `GET /api/spotify/connect`, `GET /api/spotify/callback`, `GET /api/google/connect`, `GET /api/google/callback` - To the provider's page and back: to connect it, to sign in (`?to=sign-in`), to join (`?invite=`)
+- `GET /api/spotify/connect`, `GET /api/spotify/callback`, `GET /api/google/connect`, `GET /api/google/callback` - To the provider's page and back: to connect it, to sign in (`?to=sign-in`), to join (`?invite=`), for the calendar (Google, `?to=calendar`)
 - `PATCH /api/settings/setup`, `DELETE` - Where a new user is in the setup of their first visit; it is over
 - `GET /api/settings/account`, `PATCH`, `DELETE` - How the user can sign in; a new password (`{ password, current }`), disconnect Google
 - `GET /api/settings/audit` - Audit log (admin)
@@ -924,6 +931,7 @@ Key docs in `/docs/`:
 - `FLIGHTS.md` - Flight times and prices
 - `TELEGRAM.md` - Messages in Telegram: setting up the bot, how a chat is connected
 - `SIGN_IN.md` - Signing in with Google and Spotify, invitations, setting up the Google app
+- `GOOGLE_CALENDAR.md` - The calendar "Concerts" that follows a user's marks: what to switch on at Google, how it works
 - `SPOTIFY.md` - Connecting Spotify, how plays are collected and counted
 - `SETLISTS.md` - What bands have played lately, from setlist.fm
 - `TRIPS.md` - Planning a trip around a concert: the rules, what it costs
