@@ -7,7 +7,7 @@ import { checkSpotifyNow } from '@/lib/spotify/job';
 import { checkSetlistsNow, SETLIST_KEY } from '@/lib/setlists/store';
 
 /** Every global setting there is: the page shows these, and no other can be stored. */
-const KEYS = ['LASTFM_API_KEY', 'FANART_API_KEY', 'TRAVELPAYOUTS_TOKEN', 'IGNAV_API_KEY', ...SPOTIFY_KEYS, ...GOOGLE_KEYS, SETLIST_KEY];
+const KEYS = ['FANART_API_KEY', 'TRAVELPAYOUTS_TOKEN', 'IGNAV_API_KEY', ...SPOTIFY_KEYS, ...GOOGLE_KEYS, SETLIST_KEY];
 
 export async function GET() {
   const session = await auth();

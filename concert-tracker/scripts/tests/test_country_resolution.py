@@ -10,8 +10,6 @@ import sys
 
 import testenv
 
-import requests  # noqa: E402
-
 from database.models import Country  # noqa: E402
 from database.normalizers.country import UnknownCountryError, get_or_create_country  # noqa: E402
 
@@ -23,13 +21,6 @@ def check(cond, msg):
     if not cond:
         failures.append(msg)
 
-
-def no_network(*a, **k):
-    raise AssertionError("network access attempted")
-
-
-requests.get = no_network
-requests.Session.request = no_network
 
 session = testenv.Fixtures('country').session
 

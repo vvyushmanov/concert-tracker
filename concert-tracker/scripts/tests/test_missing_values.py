@@ -127,5 +127,49 @@ check(stats() == (510, 55, True), f'one with Last.fm stores what it says ({stats
 write(bare, user_id=user.id, artist_playcounts={P + 'A': 510}, recent_artists={P + 'B'})
 check(stats() == (510, 55, False), f'and that somebody else is recent now ({stats()})')
 
+
+def follow(name, **playcounts):
+    with ConcertDatabaseWriter(user_id=user.id) as writer:
+        writer.get_or_create_user_artist(writer.get_or_create_artist(name), **playcounts)
+        writer.session.commit()
+    return fx.fresh().query(UserArtist).join(Artist).filter(UserArtist.userId == user.id, Artist.name == name).one()
+
+
+row = follow(P + 'A')
+row.favorite, row.playcountAt = True, 1
+fx.session.commit()
+row = follow(P + 'A', playcount=510, playcount_at=1000)
+check((row.playcountAt, row.favorite) == (1000, True),
+      f'the same number again still says when it was read (#165), and a favorite stays one ({row.playcountAt}, {row.favorite})')
+check(follow(P + 'ByHand').playcountAt is None, 'a follow without a number has no time')
+
+print('MusicBrainz IDs (database/artist_mbid.py)')
+MBID, OTHER = 'aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002'
+
+
+def given(label, offered, **stored):
+    """The artist after a writer was given `offered` as its MBID."""
+    name = P + label
+    fx.artist(name, **stored)
+    with ConcertDatabaseWriter() as writer:
+        writer.get_or_create_artist(name, mbid=offered)
+        writer.session.commit()
+    return fx.fresh().query(Artist).filter_by(name=name).one()
+
+
+a = given('Unknown', MBID.upper(), mbidCheckedAt=5, spotifyCheckedAt=5, imageCheckedAt=5)
+check((a.mbid, a.mbidSource) == (MBID, 'lastfm'), f'an artist without one gets it ({a.mbid}, {a.mbidSource})')
+check((a.mbidCheckedAt, a.spotifyCheckedAt, a.imageCheckedAt) == (None, None, None), 'and is looked up again')
+check(given('Known', OTHER, mbid=MBID).mbid == MBID, 'a stored one is never replaced')
+check(given('Rejected', MBID, mbidSource='rejected').mbid is None, "one that was a stranger's is not given again (#78)")
+check(given('FromSpotify', MBID, spotifyId='3o2dn2O0FCVsWDFSh8qxgG', spotifyIdSource='user').mbid is None,
+      'whom a user took from Spotify gets none (#179)')
+check(given('Junk', 'not-a-uuid').mbid is None, 'what is no MBID is not stored')
+with ConcertDatabaseWriter() as writer:
+    writer.get_or_create_artist(P + 'New', mbid='A-ha-ha')
+    writer.session.commit()
+a = fx.fresh().query(Artist).filter_by(name=P + 'New').one()
+check((a.mbid, a.mbidSource) == (None, None), 'nor for a new artist')
+
 print(f"\n{'❌ ' + str(len(failures)) + ' failure(s)' if failures else '✅ all passed'}")
 sys.exit(1 if failures else 0)

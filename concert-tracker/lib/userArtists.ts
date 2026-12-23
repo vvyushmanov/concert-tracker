@@ -4,8 +4,8 @@ import { retryWrite } from '@/lib/retryWrite';
 /**
  * Followed-artist management (M1.4). The `UserArtist` table is a user's followed
  * set, which (together with active countries) drives read-time personalization.
- * These helpers back the manual follow/unfollow + search routes; the Last.fm
- * sync (scripts/sync_user_artists.py) is the other way rows get created.
+ * These helpers back the manual follow/unfollow + search routes; an import from
+ * Spotify (lib/spotify/artists.ts) is the other way rows get created.
  *
  * Extracted from the routes so the logic is unit-testable without HTTP/auth.
  */
@@ -19,7 +19,7 @@ export type FollowResult =
  * `created` is true when a brand-new Artist row was created (the caller should
  * then enrich its metadata — MBID/image — since it has none yet).
  *
- * The ingest, a Last.fm sync or another user may add the same artist at the same
+ * The ingest, an import or another user may add the same artist at the same
  * moment: each step is done again then, and finds their row (#68).
  */
 export async function followArtist(

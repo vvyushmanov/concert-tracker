@@ -2,7 +2,6 @@
  * The one way the web app starts a Python script (#65). Every script has a deadline: at its end it
  * gets SIGTERM, and SIGKILL if it is still there 10 s later. So a script that hangs costs its
  * caller that long and no longer. runScript() never rejects: how a run ended is in its result.
- * One that runs in the background goes through runJob() (lib/jobRuns.ts), which also stores that.
  *
  * Server only.
  */
@@ -17,8 +16,6 @@ const MIN = 60;
 /** How long a script may run, in seconds. A new script needs its line here. The tests set shorter ones. */
 export const DEADLINE_S = {
   'ingest_json.py': 2 * MIN, // a page takes 1 s, at most 3 s
-  'refresh_playcounts.py': 10 * MIN, // asks Last.fm for the same library as the next one
-  'sync_user_artists.py': 10 * MIN, // 10,000 artists take about 2 min. A Last.fm that is down ends it after 93 s
 };
 export type Script = keyof typeof DEADLINE_S;
 

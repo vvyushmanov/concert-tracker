@@ -1,7 +1,7 @@
 """
 One piece of work, one transaction, tried again when another writer got in its way (#68).
 
-The ingest, a Last.fm sync and a user following an artist write at the same time, and
+The ingest and a user following an artist write at the same time, and
 each looks for a row before it inserts it. MariaDB refuses the slower one:
 
     1062  the row it was about to insert is there now

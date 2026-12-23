@@ -49,7 +49,7 @@ export default async function CalendarPage() {
           <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">
             <h2 className="text-2xl font-semibold mb-4">No matching concerts yet</h2>
             <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Follow some artists (or sync your Last.fm) and pick your countries to see relevant concerts.
+              Follow some artists and pick your countries to see relevant concerts.
             </p>
             <Link
               href="/artists"

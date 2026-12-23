@@ -1,13 +1,14 @@
 /**
  * How often a user listened to each artist they follow (#165). Server only.
  *
- * Last.fm may have counted the same Spotify plays, so the two are never added up for the same
- * time: up to Last.fm's last answer (`playcountAt`) the larger number holds, and Spotify's plays
- * since then come on top. For 12 months the larger one holds, Last.fm's while it is younger than that;
- * once Spotify's plays are known for the whole year (the history file, #180), theirs alone.
+ * Until December 2026 Last.fm counted them, and its numbers stay as they are (#77). It may have counted
+ * the same Spotify plays, so the two are never added up for the same time: up to Last.fm's last answer
+ * (`playcountAt`) the larger number holds, and Spotify's plays since then come on top. For 12 months the
+ * larger one holds, Last.fm's while it is younger than that; once Spotify's plays are known for the
+ * whole year (the history file, #180), theirs alone.
  *
- * Last.fm's numbers stay as they are. What Spotify adds is kept beside them, so without Spotify's
- * plays the numbers are Last.fm's again.
+ * What Spotify adds is kept beside Last.fm's numbers. For 12 months it is less than nothing once Last.fm's
+ * are too old, also for somebody without Spotify.
  */
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
@@ -44,7 +45,6 @@ export async function recountPlays(userId: number, now: number = Math.floor(Date
       GROUP BY f.id
     ) s ON s.id = ua.id
     SET ua.extraPlays = GREATEST(ua.playcount, COALESCE(s.before_lastfm, 0)) + COALESCE(s.since_lastfm, 0) - ua.playcount,
-        ua.extraPlays12 = IF(s.id IS NULL AND NOT EXISTS (SELECT 1 FROM SpotifyPlay WHERE userId = ${userId}), 0,
-          GREATEST(IF(NOT ${alone} AND COALESCE(ua.playcountAt, ua.updatedAt) > ${yearAgo}, ua.playcount12month, 0), COALESCE(s.this_year, 0)) - ua.playcount12month)
+        ua.extraPlays12 = GREATEST(IF(NOT ${alone} AND COALESCE(ua.playcountAt, ua.updatedAt) > ${yearAgo}, ua.playcount12month, 0), COALESCE(s.this_year, 0)) - ua.playcount12month
     WHERE ua.userId = ${userId}`);
 }

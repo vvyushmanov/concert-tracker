@@ -70,8 +70,8 @@ export async function runSpotify(now?: number): Promise<RunResult> {
     troubles.push(...done.troubles.map((trouble) => `user ${userId}: ${trouble}`));
   });
   await remindOfEnd(now);
-  // Everybody with plays, also without a connection: 12 months move on, and Last.fm may have been read.
-  await each((await prisma.spotifyPlay.groupBy({ by: ['userId'] })).map((p) => p.userId), (id) => recountPlays(id, now));
+  // Everybody, also without a connection or a play: 12 months move on.
+  await each((await prisma.userArtist.groupBy({ by: ['userId'] })).map((f) => f.userId), (id) => recountPlays(id, now));
   return {
     outcome: failed ? 'FAILED' : troubles.length > 0 ? 'PARTIAL' : 'DONE',
     summary: [asked > 0 && `${asked} user(s) asked for, ${stored} new play(s)`, compared > 0 && `follows of ${compared} compared`, playlists > 0 && `${playlists} playlist(s) changed`].filter(Boolean).join(', ') || 'nobody was due',

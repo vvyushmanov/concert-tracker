@@ -1,7 +1,7 @@
 # Spotify
 
 A user can connect their Spotify account (#165, part of #16). What they listen to is then counted
-for the artists they follow, on top of what Last.fm knew, and they can follow artists from there
+for the artists they follow, and they can follow artists from there
 (#179). They can also sign in with it (#196, [SIGN_IN.md](SIGN_IN.md)). Without it, or after it has gone, the app works as before with what it has.
 
 ## Listening on the page (#178)
@@ -59,8 +59,8 @@ moment would take each other for the end of the connection.
 ## Collecting (`lib/spotify/collect.ts`, `job.ts`)
 
 Spotify remembers the last 50 plays. The web process asks for them every half hour for each
-connected user, and stores each play once in `SpotifyPlay`, for the track's first artist, as
-Last.fm does. `SpotifyAccount.nextAt` is moved on before asking, so two pods never ask twice.
+connected user, and stores each play once in `SpotifyPlay`, for the track's first artist.
+`SpotifyAccount.nextAt` is moved on before asking, so two pods never ask twice.
 
 If the list is full and even its oldest play is newer than the newest one stored, some in between
 may be lost. The settings say from when to when.
@@ -106,14 +106,14 @@ Settings → Spotify → **Choose the file**. It works without a connection too.
 
 ## Counting (`lib/spotify/count.ts`)
 
-Last.fm's numbers are never changed: `UserArtist.playcount` and `playcount12month`, read at
-`playcountAt`. What Spotify adds is beside them, in `extraPlays` and `extraPlays12`, and the pages
+Until December 2026 Last.fm counted the plays (#77). Its last numbers are kept as they were:
+`UserArtist.playcount` and `playcount12month`, read at `playcountAt`. What Spotify adds is beside them, in `extraPlays` and `extraPlays12`, and the pages
 show the sum (`lib/plays.ts`).
 
 - **All time:** Last.fm may have counted the same plays. So up to `playcountAt` the larger number
   counts, Last.fm's or Spotify's, and Spotify's plays since then are added.
 - **12 months:** the larger of the two. Last.fm's number says nothing any more once it is a year
-  old. Until Spotify's own number has passed it, this one doesn't move. Once every play of the year is
+  old, and nobody sees it then, with Spotify or without. Until Spotify's own number has passed it, this one doesn't move. Once every play of the year is
   known, it is Spotify's own: the history file reaches back that far, and the plays were collected
   without a hole since before its end (`SpotifyAccount.wholeSince`). A week without an answer from
   Spotify, and it is the larger one again.
@@ -171,7 +171,7 @@ the user's Spotify, of the performers they follow or of all (`lib/spotify/playli
 ## Disconnecting
 
 The plays can stay, and are counted on, or go. Then nothing of Spotify's is left in the database
-and the numbers are Last.fm's again. That is possible later too, without a connection. The artists
+and only Last.fm's old numbers are left. That is possible later too, without a connection. The artists
 taken from Spotify stay followed, unless the user ticks that they go too: then those with
 `viaSpotify`, except favorites and those Last.fm has plays of.
 

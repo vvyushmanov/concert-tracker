@@ -1,20 +1,13 @@
 /**
  * Integration test for lib/metadataJobs.ts: when the metadata job runs, one after another, and what
  * an admin sees of it. The runs nobody asked for: job-schedule.test.ts. What a run does:
- * metadata-ids.test.ts and metadata-images.test.ts. The providers are tests/fake-provider.ts, a
- * shell script plays refresh_playcounts.py. Needs a test database (tools/test-db.sh):
+ * metadata-ids.test.ts and metadata-images.test.ts. The providers are tests/fake-provider.ts.
+ * Needs a test database (tools/test-db.sh):
  *   npx tsx tests/metadata-jobs.test.ts
  */
 import './require-test-db';
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { FakeProvider, type Answer } from './fake-provider';
-
-const dir = mkdtempSync(join(tmpdir(), 'metadata-jobs-test-'));
-process.env.PYTHON_BIN = '/bin/sh'; // both are read when lib/runScript.ts is imported
-process.env.SCRIPTS_DIR = dir;
 
 const P = '__test_mdjobs_';
 const now = Math.floor(Date.now() / 1000);
@@ -76,7 +69,7 @@ async function clear() {
 }
 
 async function main() {
-  const { enrichAllArtists, enrichArtistMetadata, enrichUserMetadata, metadataRefreshState, refreshAllMetadata, refreshPlaycounts } = await import('@/lib/metadataJobs');
+  const { enrichAllArtists, enrichArtistMetadata, enrichUserMetadata, metadataRefreshState, refreshAllMetadata } = await import('@/lib/metadataJobs');
   const { jobHealth } = await import('@/lib/jobHealth');
   await clear();
   eq(await prisma.artist.count(), 0, 'the test database has no other artists');
@@ -147,15 +140,6 @@ async function main() {
   enrichArtistMetadata(unlucky);
   await ended(2);
   eq(await rows(), [`u${dan} user DONE`, `artist-${unlucky} user PARTIAL`], 'among those of a user it can wait for the next day, for the one artist somebody has just followed it matters');
-
-  title('play counts');
-  await clear();
-  const cat = await user('cat', [await artist('heard')]);
-  writeFileSync(join(dir, 'refresh_playcounts.py'), `echo "JOB_RESULT {\\"summary\\": \\"$*\\"}"\n`);
-  await refreshPlaycounts(cat);
-  await ended(2);
-  eq([await rows(), searched], [[`u${cat}-playcounts user DONE`, `u${cat} user DONE`], ['heard']], 'first the numbers from Last.fm, then what the artists lack');
-  eq((await prisma.jobRun.findFirst({ where: { scope: `u${cat}-playcounts` } }))?.summary, `--user-id ${cat} --no-color-log`, 'of that user');
 }
 
 const alive = setInterval(() => {}, 1000);
@@ -164,7 +148,6 @@ main()
   .finally(async () => {
     await clear();
     await prisma.$disconnect();
-    rmSync(dir, { recursive: true });
     clearInterval(alive);
     real.log(`\n${passed} passed, ${bad} failed`);
     process.exit(bad ? 1 : 0);

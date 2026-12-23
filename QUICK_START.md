@@ -6,8 +6,7 @@ the first sign-in, one machine without a cluster, staging and releases.
 ## Prerequisites
 
 - Docker and Docker Compose
-- Optional: a Last.fm API key ([get here](https://www.last.fm/api/account/create)) and a
-  Fanart.tv key for artist images ([get here](https://fanart.tv/get-an-api-key/))
+- Optional: a Fanart.tv key for artist images ([get here](https://fanart.tv/get-an-api-key/))
 
 ## Setup (3 steps)
 
@@ -51,7 +50,7 @@ random one in the log (README "First sign-in").
 
 - **Fetch concerts:** start the agent (`agent/README.md`) with this app's address and the
   `INGEST_TOKEN`. Its pages arrive at http://localhost:3000/admin/ingest
-- **Follow artists:** by hand on the Artists page, or with a Last.fm user in the settings
+- **Follow artists:** on the Artists page, by hand or from Spotify (`docs/SPOTIFY.md`)
 - **Stop:** `docker compose -f docker-compose.dev.yml down`
 - **Hot reload:** edit files in `concert-tracker/` - changes apply instantly
 

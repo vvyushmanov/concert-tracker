@@ -8,11 +8,11 @@
  * Server only.
  */
 import type { JobOutcome } from '@prisma/client';
-import { EXIT_PARTIAL, endedWell, logJobExit, redact, stripAnsi } from '@/lib/jobLog';
+import { redact, stripAnsi } from '@/lib/jobLog';
 import { positionOf, type JobProgress } from '@/lib/jobProgress';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import { DEADLINE_S, runScript, span, type Script, type ScriptOptions, type ScriptRun } from '@/lib/runScript';
+import { span } from '@/lib/runScript';
 
 export const JOBS = ['metadata', 'coords', 'delisted', 'duplicates', 'news', 'data-sanity', 'flights', 'spotify'] as const;
 export type Job = (typeof JOBS)[number];
@@ -27,7 +27,6 @@ export interface RunOf {
 
 export interface RunResult {
   outcome: Extract<JobOutcome, 'DONE' | 'PARTIAL' | 'FAILED'>;
-  exitCode?: number | null;
   /** What it did, for a person to read. */
   summary?: string | null;
   /** What went wrong. A run can be DONE and still have found something a person must look at. */
@@ -99,7 +98,6 @@ export async function recordRun({ job, scope, startedBy }: RunOf, work: (own: Ow
   const got = result.outcome !== 'DONE' && own.progress ? `Stopped at ${positionOf(own.progress)}` : null;
   void writeEnd(own, start, {
     outcome: result.outcome,
-    exitCode: result.exitCode ?? null,
     finishedAt: nowSec(),
     summary: clean(result.summary ?? got, 500),
     error: clean(result.error, 1000),
@@ -107,7 +105,7 @@ export async function recordRun({ job, scope, startedBy }: RunOf, work: (own: Ow
 }
 
 type Start = { job: Job; scope: string | null; startedBy: string; startedAt: number };
-type End = { outcome: JobOutcome; exitCode: number | null; finishedAt: number; summary: string | null; error: string | null };
+type End = { outcome: JobOutcome; finishedAt: number; summary: string | null; error: string | null };
 
 /** The end of a run, also when the database is away for a moment. After the last try the row is one for sweep(). */
 async function writeEnd(own: OwnRun, start: Start, end: End): Promise<void> {
@@ -178,10 +176,10 @@ export function startSweeping(): void {
 export const TASK_GRACE = { seconds: 10 };
 
 /**
- * Run a job that is a function of this process, in the background, with a deadline as a script has
- * one. At its end `signal` tells the work to stop: hand it to every request and pause, and look at
- * it before every write. Nothing can kill work that doesn't listen: its row says so, its caller
- * goes on, but the job doesn't start again before that work has ended.
+ * Run a job in the background, with a deadline. At its end `signal` tells the work to stop: hand it
+ * to every request and pause, and look at it before every write. Nothing can kill work that doesn't
+ * listen: its row says so, its caller goes on, but the job doesn't start again before that work has
+ * ended.
  *
  * null: the job is at work already, for the same scope.
  */
@@ -227,43 +225,4 @@ export async function runTask(
   if (result.outcome === 'DONE') console.log(line);
   else (result.outcome === 'PARTIAL' ? console.warn : console.error)(line);
   return result;
-}
-
-/** The line in which a script says what it did (scripts/utils/job_result.py). */
-const RESULT = 'JOB_RESULT ';
-
-/** What the row of a script's run says. */
-export function resultOf(run: ScriptRun): RunResult {
-  let said: { summary?: string | null; error?: string | null } | null = null;
-  try {
-    said = JSON.parse(run.answer.slice(RESULT.length));
-  } catch { /* it ended before it could say anything */ }
-  const { code } = run;
-  // Python itself exits with 2 when there is no such file: without its own words it is no answer of the script's
-  const partial = said !== null && !run.timedOut && code === EXIT_PARTIAL;
-  const outcome = endedWell(code) ? 'DONE' : partial ? 'PARTIAL' : 'FAILED';
-  const lastWords = run.stderrTail.trim().split('\n').pop();
-  return {
-    outcome,
-    exitCode: code,
-    summary: said?.summary,
-    error: said?.error ?? (outcome === 'DONE' ? null : [run.ended, lastWords].filter(Boolean).join('; last line: ')),
-  };
-}
-
-/** Run a script in the background: its output in the server log, its outcome in a row. */
-export async function runJob(
-  script: Script,
-  args: string[],
-  { job, scope, startedBy, ...opts }: RunOf & Omit<ScriptOptions, 'answers'>,
-): Promise<ScriptRun> {
-  let run!: ScriptRun; // runScript() never rejects
-  await recordRun({ job, scope, startedBy }, async (own) => {
-    own.stopsAt = nowSec() + (opts.deadlineS ?? DEADLINE_S[script]);
-    run = await runScript(script, args, { ...opts, answers: [RESULT] });
-    if (run.code === null) console.error(`${opts.tag} failed (${run.ended})`);
-    else logJobExit(opts.tag, run.code);
-    return resultOf(run);
-  });
-  return run;
 }

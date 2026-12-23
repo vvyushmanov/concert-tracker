@@ -11,7 +11,6 @@ Needs a test database (tools/test-db.sh).
 import sys
 
 import testenv
-from fake_http import FakeHTTP
 
 from database.models import CityMapping, CityNormalized, Concert
 from database.normalizers.city_text import normalize_city_text
@@ -35,7 +34,7 @@ P = '__test_city_'
 SPELLINGS = ('Testmunde', 'Testmünde')
 fx = testenv.Fixtures('city')
 fx.country('Germany')
-with FakeHTTP() as http, ConcertDatabaseWriter() as writer:  # an unexpected request fails the test
+with ConcertDatabaseWriter() as writer:  # a request to anybody fails the test
     writer.write_concerts([
         {'event_name': f'{P}{n}', 'event_url': f'https://test.example/{P}{n}', 'date_start': '2027-06-15', 'venue': 'Test Venue',
          'city': city, 'country': 'Germany', 'performers': [f'{P}Band {n}']} for n, city in enumerate(SPELLINGS)])

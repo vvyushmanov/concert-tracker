@@ -1,21 +1,13 @@
 /**
  * Integration test for the row of every background run (#65, lib/jobRuns.ts) and for what the
- * admin page and the metrics make of them (lib/jobHealth.ts). Shell scripts play the Python ones.
- * Needs a test database (tools/test-db.sh):
+ * admin page and the metrics make of them (lib/jobHealth.ts). Needs a test database (tools/test-db.sh):
  *   npx tsx tests/job-runs.test.ts
  */
 import './require-test-db';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import type { JobOutcome } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
-const dir = mkdtempSync(join(tmpdir(), 'job-runs-test-'));
-process.env.PYTHON_BIN = '/bin/sh'; // both are read when lib/runScript.ts is imported
-process.env.SCRIPTS_DIR = dir;
 process.env.METRICS_TOKEN = 'test-token';
-const play = (script: string, body: string) => writeFileSync(join(dir, script), body);
 
 const P = '__test_jobruns_';
 const DAY = 24 * 3600;
@@ -44,7 +36,7 @@ const ended = async () => {
   await until(async () => (await newest())?.outcome !== 'RUNNING');
   return newest();
 };
-const add = (job: string, startedAt: number, outcome: JobOutcome, more: { scope?: string; exitCode?: number; took?: number; error?: string; summary?: string } = {}) => {
+const add = (job: string, startedAt: number, outcome: JobOutcome, more: { scope?: string; took?: number; error?: string; summary?: string } = {}) => {
   const { took = 60, ...rest } = more;
   return prisma.jobRun.create({ data: { job, startedAt, outcome, startedBy: 'schedule', finishedAt: outcome === 'RUNNING' ? null : startedAt + took, ...rest } });
 };
@@ -61,7 +53,7 @@ async function cleanup() {
 }
 
 async function main() {
-  const { recordRun, resultOf, runJob, runsHere, runTask, sweep, TASK_GRACE } = await import('@/lib/jobRuns');
+  const { recordRun, runsHere, runTask, sweep, TASK_GRACE } = await import('@/lib/jobRuns');
   const { jobHealth } = await import('@/lib/jobHealth');
   const { checkDelisted } = await import('@/lib/delisted');
   const { runDataCheck } = await import('@/lib/dataSanity');
@@ -80,50 +72,31 @@ async function main() {
     }
   };
 
-  console.log('— what an exit code means —');
-  const said = 'JOB_RESULT {"summary": "3 found", "error": "one source is down"}';
-  const run = (code: number | null, answer = '', more = {}) =>
-    ({ code, answer, timedOut: false, ended: code === null ? 'killed by SIGKILL' : `exit ${code}`, stderrTail: 'INFO [x]: a\nERROR [x]: b\n', ...more });
-  const outcomeOf = (...a: Parameters<typeof resultOf>) => resultOf(...a).outcome;
-  eq([outcomeOf(run(0)), outcomeOf(run(0, said))], ['DONE', 'DONE'], '0: done');
-  eq([outcomeOf(run(1)), outcomeOf(run(1, said))], ['FAILED', 'FAILED'], '1: failed');
-  eq(outcomeOf(run(2, said)), 'PARTIAL', '2, some lookups failed: partly');
-  eq([outcomeOf(run(2)), outcomeOf(run(3, said))], ['FAILED', 'FAILED'], 'but failed without a word from the script: Python exits with 2 when it can\'t open it. So has any other');
-  eq([outcomeOf(run(null)), outcomeOf(run(2, said, { timedOut: true }))], ['FAILED', 'FAILED'], 'killed or stopped: failed');
-  eq(resultOf(run(2, said)), { outcome: 'PARTIAL', exitCode: 2, summary: '3 found', error: 'one source is down' }, 'the script\'s own words are kept');
-  eq(resultOf(run(1)).error, 'exit 1; last line: ERROR [x]: b', 'without any: how it ended and its last line');
-  eq(resultOf(run(1, 'JOB_RESULT {"summ')).error, 'exit 1; last line: ERROR [x]: b', 'also when the word was cut off');
+  /** A run that ends when the test says so. */
+  const hold = (what: Parameters<typeof recordRun>[0]) => {
+    let end = () => {};
+    const told = new Promise<void>((resolve) => { end = resolve; });
+    const going = recordRun(what, async () => { await told; return { outcome: 'PARTIAL', summary: '3 found', error: 'one source is down' }; });
+    return { going, end };
+  };
 
   console.log('— a run and its row —');
-  const untilGo = `touch running; while [ ! -e go ]; do sleep 0.02; done; echo '${said}'; exit 2\n`;
-  play('refresh_playcounts.py', untilGo);
-  await quiet(async () => {
-    const going = runJob('refresh_playcounts.py', [], { job: 'metadata', scope: 'artist-7', startedBy: 'user', tag: '[t]' });
-    await until(() => existsSync(join(dir, 'running')));
-    const during = await newest();
-    play('go', '');
-    const { code } = await going;
-    const after = await ended();
-    return { during, code, after };
-  }).then(({ during, code, after }) => {
-    eq([during?.job, during?.scope, during?.startedBy, during?.outcome, during?.finishedAt], ['metadata', 'artist-7', 'user', 'RUNNING', null], 'while it runs');
-    eq([after?.id, after?.outcome, after?.exitCode, after?.summary, after?.error], [during?.id, 'PARTIAL', 2, '3 found', 'one source is down'], 'and when it ended: the same row');
-    check(code === 2 && after!.finishedAt! >= after!.startedAt && !log.some((l) => l.includes('JOB_RESULT')), 'its caller gets the exit code, the log not the result line');
-  });
+  const { going, end } = hold({ job: 'metadata', scope: 'artist-7', startedBy: 'user' });
+  await until(async () => (await newest()) !== null);
+  const begun = await newest();
+  end();
+  await going;
+  let row = await ended();
+  eq([begun?.job, begun?.scope, begun?.startedBy, begun?.outcome, begun?.finishedAt], ['metadata', 'artist-7', 'user', 'RUNNING', null], 'while it runs');
+  eq([row?.id, row?.outcome, row?.summary, row?.error, row!.finishedAt! >= row!.startedAt], [begun?.id, 'PARTIAL', '3 found', 'one source is down', true], 'and when it ended: the same row');
 
-  const playAndRun = (body: string, deadlineS?: number) => quiet(async () => {
-    play('ingest_json.py', body);
-    await runJob('ingest_json.py', [], { job: 'coords', startedBy: 'schedule', tag: '[t]', deadlineS });
+  const endsWith = async (error: string, summary?: string) => {
+    await recordRun({ job: 'coords', startedBy: 'schedule' }, async () => ({ outcome: 'FAILED', summary, error }));
     return ended();
-  });
-  let row = await playAndRun('echo "OperationalError: http://me:secret@db:1 is away" >&2; exit 1\n');
-  eq([row?.outcome, row?.exitCode, row?.error], ['FAILED', 1, 'exit 1; last line: OperationalError: http://***@db:1 is away'], 'one that crashes: its last line, without the password');
-  row = await playAndRun('kill -9 $$\n');
-  eq([row?.outcome, row?.exitCode, row?.error], ['FAILED', null, 'killed by SIGKILL'], 'one that is killed');
-  row = await playAndRun('exec sleep 30\n', 0.3);
-  eq([row?.outcome, row?.error], ['FAILED', 'stopped after 0.3 s'], 'one that hangs');
-  row = await playAndRun(`echo 'JOB_RESULT {"summary": "${'😀'.repeat(600)}", "error": "${'ü'.repeat(1200)}"}'\n`);
-  eq([row?.outcome, [...row!.summary!].length, row?.error?.length], ['DONE', 500, 1000], 'a long text is cut, between two characters');
+  };
+  eq((await endsWith('OperationalError: http://me:secret@db:1 is away'))?.error, 'OperationalError: http://***@db:1 is away', 'a password is not in it');
+  row = await endsWith('ü'.repeat(1200), '😀'.repeat(600));
+  eq([[...row!.summary!].length, row?.error?.length], [500, 1000], 'a long text is cut, between two characters');
 
   await quiet(() => recordRun({ job: 'flights', startedBy: 'schedule' }, async () => { throw new Error('\nInvalid `prisma.x.findMany()` invocation:\n\n\nThe table `X`\ndoes not exist'); }));
   row = await ended();
@@ -137,7 +110,7 @@ async function main() {
   let result = await quiet(() => task(async (_, own) => { during = [own.id !== null, runsHere('coords').length]; return { outcome: 'DONE', summary: '3 found' }; }));
   row = await ended();
   eq(during, [true, 1], 'has a row while it runs');
-  eq([result, row?.outcome, row?.summary, row?.exitCode, log], [{ outcome: 'DONE', summary: '3 found' }, 'DONE', '3 found', null, ['[t] done - 3 found']], 'and when it ended; the log says it, too');
+  eq([result, row?.outcome, row?.summary, log], [{ outcome: 'DONE', summary: '3 found' }, 'DONE', '3 found', ['[t] done - 3 found']], 'and when it ended; the log says it, too');
   await quiet(() => task(async () => { throw new Error('no such table'); }));
   row = await ended();
   eq([row?.outcome, row?.error, log[0].startsWith('[t] failed:'), log.at(-1)], ['FAILED', 'no such table', true, '[t] failed - no such table'], 'one that throws has failed');
@@ -196,17 +169,14 @@ async function main() {
 
   console.log('— a process that is gone —');
   await clear();
-  rmSync(join(dir, 'go'));
-  rmSync(join(dir, 'running'));
-  play('refresh_playcounts.py', untilGo);
   const [dead, young] = [await add('coords', now - 6 * 60, 'RUNNING'), await add('flights', now - 4 * 60, 'RUNNING')];
   const outcomes = async (...ids: number[]) => {
     const rows = new Map((await prisma.jobRun.findMany({ where: { id: { in: ids } } })).map((r) => [r.id, r.outcome]));
     return ids.map((id) => rows.get(id));
   };
   await quiet(async () => {
-    const going = runJob('refresh_playcounts.py', [], { job: 'metadata', startedBy: 'schedule', tag: '[t]' });
-    await until(() => existsSync(join(dir, 'running')));
+    const { going, end } = hold({ job: 'metadata', startedBy: 'schedule' });
+    await until(async () => (await newest())?.job === 'metadata');
     const own = (await newest())!.id;
     await prisma.jobRun.update({ where: { id: own }, data: { startedAt: now - 3 * 3600 } }); // a long one
     const fresh = await sweep(now, 4 * 60);
@@ -217,7 +187,7 @@ async function main() {
     await prisma.jobRun.update({ where: { id: own }, data: { startedAt: now - 5 * 3600 } });
     await sweep(now, 6 * 60);
     const [tooLong] = await outcomes(own);
-    play('go', '');
+    end();
     await going;
     await until(() => log.some((l) => l.includes('counts as interrupted already')));
     return { fresh, before, found, after, finishedAt, tooLong, late: (await outcomes(own))[0], told: log.some((l) => /ended as PARTIAL/.test(l)) };
@@ -266,7 +236,7 @@ async function main() {
   console.log('— how the jobs are doing —');
   await clear();
   await add('metadata', now - 5000, 'DONE', { took: 2160 });
-  await add('metadata', now - 2000, 'PARTIAL', { exitCode: 2, error: 'MusicBrainz is down' });
+  await add('metadata', now - 2000, 'PARTIAL', { error: 'MusicBrainz is down' });
   await add('metadata', now - 900, 'FAILED', { scope: 'artist-1' });
   await add('metadata', now - 500, 'RUNNING', { scope: 'u1' });
   await add('coords', now - 700, 'INTERRUPTED');
@@ -316,7 +286,6 @@ main()
   .finally(async () => {
     await cleanup();
     await prisma.$disconnect();
-    rmSync(dir, { recursive: true, force: true });
     console.log(`\n${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
   });

@@ -64,7 +64,6 @@ services:
       - DATABASE_URL=mysql://${MYSQL_USER:-concertuser}:${MYSQL_PASSWORD:-concertpass}@db:3306/concerts
       # Read by the seed on first start (Python gets them from the mounted .env)
       - COUNTRY_CODES=${COUNTRY_CODES:-}
-      - LASTFM_API_KEY=${LASTFM_API_KEY:-}
       - FANART_API_KEY=${FANART_API_KEY:-}
       - TRAVELPAYOUTS_TOKEN=${TRAVELPAYOUTS_TOKEN:-}
       - IGNAV_API_KEY=${IGNAV_API_KEY:-}

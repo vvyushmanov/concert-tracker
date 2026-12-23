@@ -3,7 +3,6 @@
  * and a throwaway database of made-up concerts. Run them with tools/ui-tests.sh, which
  * brings the database and the build.
  */
-import path from 'node:path';
 import { defineConfig } from '@playwright/test';
 // First, before anything opens a database: only one named *_test.
 import './tests/require-test-db';
@@ -77,8 +76,6 @@ export default defineConfig({
       INGEST_TOKEN: 'ui-tests-only',
       INGEST_WORKER_ENABLED: 'false',
       FLIGHTS_JOB_ENABLED: 'false',
-      // In place of the real ones, which would ask Last.fm
-      SCRIPTS_DIR: path.join(__dirname, 'ui-tests/scripts'),
       TELEGRAM_BOT_TOKEN: '1:fake',
       TELEGRAM_API_URL: process.env.TELEGRAM_API_URL,
       ...Object.fromEntries(PROVIDER_URLS.map((name) => [name, process.env.SPOTIFY_API_URL!])),
