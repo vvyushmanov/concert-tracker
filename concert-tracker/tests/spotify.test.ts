@@ -278,7 +278,7 @@ async function main() {
   eq(await prisma.providerCooldown.count({ where: { provider: 'spotify' } }), 0, "another app's key: the pause of the old one is over");
   eq((await prisma.artist.findMany({ where: { id: { in: [artists[A], artists[B]] } }, orderBy: { name: 'asc' } })).map((a) => a.imageCheckedAt), [null, now], 'and who has only a cover is asked about again');
   // From the environment, when the server starts
-  await saveApp(null);
+  await saveApp({ ...FAKE_APP, clientId: '' }); // half of it was there: the rest makes it a key
   await prisma.artist.update({ where: { id: artists[A] }, data: stamped });
   await prisma.providerCooldown.create({ data: { provider: 'spotify', nextAttemptAt: now + DAY, reason: 'too many requests', updatedAt: now } });
   const none = { LASTFM_API_KEY: '', FANART_API_KEY: '', TRAVELPAYOUTS_TOKEN: '', IGNAV_API_KEY: '', SETLISTFM_API_KEY: '' };
