@@ -395,9 +395,12 @@ async function main() {
   await setCollecting(ian, false);
   await prisma.spotifyAccount.update({ where: { userId: ian }, data: { followsProblem: 'HTTP 503', followsNextAt: now + DAY } });
   eq(await rowsAfter(now + EVERY), ['PARTIAL'], 'a comparison that waits for its next try is no trouble that is over');
+  await prisma.spotifyAccount.update({ where: { userId: ian }, data: { followsProblem: null } });
+  await prisma.jobRun.updateMany({ where: { job: 'spotify' }, data: { outcome: 'FAILED' } });
+  eq(await rowsAfter(now + EVERY), ['FAILED'], 'nor is one that threw');
   await disconnect(ian, { plays: false });
-  eq(await rowsAfter(now + EVERY), ['PARTIAL', 'DONE'], 'gone: the trouble is over');
-  eq(await rowsAfter(now + EVERY), ['PARTIAL', 'DONE'], 'and nothing new leaves no row');
+  eq(await rowsAfter(now + EVERY), ['FAILED', 'DONE'], 'gone: the trouble is over');
+  eq(await rowsAfter(now + EVERY), ['FAILED', 'DONE'], 'and nothing new leaves no row');
 
   eq(said.filter((line) => /refresh:|access:|fake-secret/.test(line)), [], 'no token or secret in the log');
   eq(said.filter((line) => /^\[job=spotify\].* failed|not counted/.test(line)), [], 'nothing failed on the way');
