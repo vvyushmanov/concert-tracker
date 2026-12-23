@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbo",
-    "build": "next build",
+    "build": "patch-package --error-on-fail && next build",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
@@ -48,6 +48,7 @@
     "autoprefixer": "^10.4.0",
     "eslint": "^9.17.0",
     "eslint-config-next": "^15.5.28",
+    "patch-package": "^8.0.1",
     "postcss": "^8.4.0",
     "prisma": "^5.22.0",
     "tailwindcss": "^3.4.0",

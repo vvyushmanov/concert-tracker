@@ -374,6 +374,36 @@ async function main() {
   await runSpotify(end - 6 * DAY);
   eq((await told(hal)).map((m) => m.replace(/on \d+ \w+ \d{4}/, 'on <day>')), ['The connection to Spotify ends on <day>. Connect it again in the settings before that, and nothing is missed.'], 'a week before, once');
 
+  log('\nthe last row says what is true now, also when nobody is due (#177)');
+  await prisma.spotifyAccount.deleteMany({});
+  await prisma.jobRun.deleteMany({ where: { job: 'spotify' } });
+  const ian = await join('ian', [{ artist: A, at: now - HOUR }]);
+  const rowsAfter = async (at: number) => {
+    await spotifyRound('schedule', at);
+    return (await runs()).map(([outcome]) => outcome);
+  };
+  eq(await rowsAfter(now), ['DONE'], 'a good round');
+  spotify.account('ian').answers.recent.push({ status: 403, body: { error: { status: 403, message: 'User not registered' } } });
+  await collectPlays(ian, now + EVERY);
+  eq(await rowsAfter(now + EVERY), ['DONE', 'PARTIAL'], 'refused outside a round: the next one says so');
+  eq(await rowsAfter(now + EVERY), ['DONE', 'PARTIAL'], 'once');
+  await saveApp(null);
+  eq(await rowsAfter(now + EVERY), ['DONE', 'PARTIAL', 'DONE'], 'without an app nobody is refused');
+  await saveApp(FAKE_APP);
+  await prisma.jobRun.deleteMany({ where: { job: 'spotify' } });
+  eq(await rowsAfter(now + EVERY), ['PARTIAL'], 'with one they still are');
+  await setCollecting(ian, false);
+  await prisma.spotifyAccount.update({ where: { userId: ian }, data: { followsProblem: 'HTTP 503', followsNextAt: now + DAY } });
+  eq(await rowsAfter(now + EVERY), ['PARTIAL'], 'a comparison that waits for its next try is no trouble that is over');
+  await prisma.spotifyAccount.update({ where: { userId: ian }, data: { followsProblem: null } });
+  for (const outcome of ['INTERRUPTED', 'FAILED'] as const) {
+    await prisma.jobRun.updateMany({ where: { job: 'spotify' }, data: { outcome } });
+    eq(await rowsAfter(now + EVERY), [outcome], `nor is one that has ${outcome === 'FAILED' ? 'thrown' : 'been cut off'}`);
+  }
+  await disconnect(ian, { plays: false });
+  eq(await rowsAfter(now + EVERY), ['FAILED', 'DONE'], 'gone: the trouble is over');
+  eq(await rowsAfter(now + EVERY), ['FAILED', 'DONE'], 'and nothing new leaves no row');
+
   eq(said.filter((line) => /refresh:|access:|fake-secret/.test(line)), [], 'no token or secret in the log');
   eq(said.filter((line) => /^\[job=spotify\].* failed|not counted/.test(line)), [], 'nothing failed on the way');
 }

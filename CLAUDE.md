@@ -142,6 +142,7 @@ lastfm-parser/
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
+│   ├── patches/                    # A fix of React that Next 15 doesn't have (#189); `npm run build` applies it
 │   ├── auth.ts                     # NextAuth configuration
 │   ├── middleware.ts               # Request authentication
 │   ├── Dockerfile                  # Production container

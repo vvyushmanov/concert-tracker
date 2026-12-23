@@ -5,6 +5,7 @@
 import { recordRun, type RunOf, type RunResult } from '@/lib/jobRuns';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
 import { prisma } from '@/lib/prisma';
+import { spotifyApp } from './account';
 import { collectPlays, EVERY, nextCollection, remindOfEnd } from './collect';
 import { recountPlays } from './count';
 import { compareFollows } from './follows';
@@ -39,8 +40,9 @@ export async function runSpotify(now?: number): Promise<RunResult> {
   let asked = 0;
   let stored = 0;
   const accounts = await prisma.spotifyAccount.findMany({ select: { userId: true, collectPlays: true, state: true, problem: true } });
-  // Refused ones are asked once a day. Until then they are in trouble still, whatever the others got.
-  const waiting = new Map(accounts.filter((a) => a.collectPlays && (a.state === 'refused' || a.state === 'retry')).map((a) => [a.userId, a.problem]));
+  // Refused ones are asked once a day. Until then they are in trouble still, whatever the others got. Without an app nobody is.
+  const app = await spotifyApp();
+  const waiting = new Map(accounts.filter((a) => app && a.collectPlays && (a.state === 'refused' || a.state === 'retry')).map((a) => [a.userId, a.problem]));
   await each(accounts.map((a) => a.userId), async (userId) => {
     const got = await collectPlays(userId, now);
     if (!got) {
@@ -61,7 +63,7 @@ export async function runSpotify(now?: number): Promise<RunResult> {
     if (done.created > 0) enrichUserMetadata(userId);
   });
   let playlists = 0;
-  const connected = await prisma.spotifyAccount.findMany({ where: { state: { not: 'ended' } }, select: { userId: true } });
+  const connected = app ? await prisma.spotifyAccount.findMany({ where: { state: { not: 'ended' } }, select: { userId: true } }) : [];
   await each(connected.map((a) => a.userId), async (userId) => {
     const done = await refreshPlaylists(userId, now);
     playlists += done.changed;
@@ -78,13 +80,28 @@ export async function runSpotify(now?: number): Promise<RunResult> {
 }
 
 /**
- * A round, with its row if somebody is due. One in which nobody is would be a good run in the
- * history, while Spotify refuses everybody; the plays of before are counted in it all the same.
+ * A round, with its row if somebody is due. One in which nobody is has none, half an hour after half
+ * an hour, unless the last row says something else: trouble that has come or gone since (#177). The
+ * plays of before are counted in it all the same.
  */
 export async function spotifyRound(startedBy: RunOf['startedBy'], now: number = Math.floor(Date.now() / 1000)): Promise<void> {
   const due = await nextCollection();
-  if (due === null || due > now) await runSpotify(now);
-  else await recordRun({ job: 'spotify', startedBy }, () => runSpotify(now));
+  if (due !== null && due <= now) return recordRun({ job: 'spotify', startedBy }, () => runSpotify(now));
+  const result = await runSpotify(now);
+  const last = await prisma.jobRun.findFirst({ where: { job: 'spotify', outcome: { not: 'RUNNING' } }, orderBy: { id: 'desc' }, select: { outcome: true } });
+  const good = result.outcome === 'DONE';
+  if (good === (last === null || last.outcome === 'DONE')) return;
+  if (good && due !== null && (last?.outcome !== 'PARTIAL' || await triesAgain())) return; // the round of the next try says whether it is over
+  await recordRun({ job: 'spotify', startedBy }, async () => result);
+}
+
+/** A comparison of follows or a playlist got no answer and waits for its next try. One that threw or was interrupted left only its row. */
+async function triesAgain(): Promise<boolean> {
+  const [follows, playlists] = await Promise.all([
+    prisma.spotifyAccount.count({ where: { state: { not: 'ended' }, followsProblem: { not: null }, followsNextAt: { not: null } } }),
+    prisma.concertPlaylist.count({ where: { problem: { not: null }, nextAt: { not: null }, user: { spotifyAccount: { state: { not: 'ended' } } } } }),
+  ]);
+  return follows + playlists > 0;
 }
 
 async function run(): Promise<void> {
