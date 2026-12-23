@@ -61,7 +61,8 @@ for (const [a, b] of [
 eq(rideHours(place(26, 'Tokyo', 'jp', 35.68, 139.77), place(27, 'Osaka', 'jp', 34.69, 135.5)) < 7, true, 'Tokyo to Osaka: within one country');
 eq(rideHours(place(28, 'Seattle', 'us', 47.61, -122.33), place(29, 'Vancouver', 'ca', 49.28, -123.12)) < 4, true, 'Seattle to Vancouver: neighbours');
 eq(rideHours(place(32, 'Guatemala City', 'gt', 14.63, -90.51), place(33, 'San Salvador', 'sv', 13.69, -89.22)) < 4, true, 'Guatemala City to San Salvador: neighbours');
-eq(rideHours(place(34, 'Almaty', 'kz', 43.24, 76.89), place(35, 'Bishkek', 'kg', 42.87, 74.59)) < 4, true, 'Almaty to Bishkek: neighbours');
+eq(rideHours(place(36, 'San José', 'cr', 9.93, -84.08), place(37, 'Managua', 'ni', 12.11, -86.24)) > 6, true, 'San José to Managua is over 6 h: slow roads');
+eq(rideHours(place(34, 'Almaty', 'kz', 43.24, 76.89), place(35, 'Bishkek', 'kg', 42.87, 74.59)) < 5, true, 'Almaty to Bishkek: neighbours');
 eq(rideHours(STOCKHOLM, TURKU), Infinity, 'Stockholm to Turku: a sea in between');
 {
   const DUBLIN = place(10, 'Dublin', 'ie', 53.35, -6.26), BELFAST = place(11, 'Belfast', 'gb', 54.6, -5.93), GLASGOW = place(12, 'Glasgow', 'gb', 55.86, -4.25);

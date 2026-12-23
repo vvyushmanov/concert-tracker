@@ -29,7 +29,7 @@ const EURO_PER_KM = 0.13;
 const FIXED_EURO = 6;
 
 /** Mountains, borders and slow railways: Sofia to Bucureşti is a day, not four hours. */
-const SLOW = new Set(['al', 'am', 'az', 'ba', 'bg', 'ge', 'hr', 'md', 'me', 'mk', 'ro', 'rs', 'ua', 'xk']);
+const SLOW = new Set('al am az ba bg bz cr ge gt hn hr kg kz md me mk ni pa ro rs sv tj ua uz xk'.split(' '));
 const SLOW_KM_PER_HOUR = 60;
 
 type Point = { lat: number; lon: number };
@@ -45,10 +45,6 @@ const NEIGHBOURS: Record<string, string> = {
   'south america': 'ar bo br cl co ec pe py uy ve',
   indochina: 'kh la my sg th vn',
   china: 'cn hk mo',
-  'south asia': 'bd in np',
-  gulf: 'ae bh kw om qa sa',
-  'southern africa': 'bw ls mz na sz za zm zw',
-  'east africa': 'bi ke rw tz ug',
 };
 const ZONES = new Map(Object.entries(NEIGHBOURS).flatMap(([zone, codes]) => codes.split(' ').map((code): [string, string] => [code, zone])));
 /** A part of a country that is across water from the rest: country, zone, south, north, west, east. The first that holds a city counts. */
