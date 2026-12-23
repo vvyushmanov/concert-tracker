@@ -102,7 +102,7 @@ async function main() {
 
   log('\nwithout an app');
   const nobody = await makeUser('nobody');
-  eq(await getSpotifyState(nobody), { available: false, account: null, plays: null }, 'the settings know there is none');
+  eq(await getSpotifyState(nobody), { available: false, account: null, plays: null, onlyFromSpotify: 0 }, 'the settings know there is none');
   eq((await runSpotify(now)).summary, 'nobody was due', 'a round without anybody');
   eq([spotify.calls.length, await nextCollection()], [0, null], 'nobody is asked');
   await saveApp({ ...FAKE_APP, clientSecret: '' });
@@ -120,8 +120,9 @@ async function main() {
   eq([await stored(ann), await shown(ann, A), await shown(ann, B)], [5, [3, 3, true], [1, 1, true]], 'every play once, for the first artist, whatever the case');
   eq(await getSpotifyState(ann), {
     available: true,
-    account: { name: 'ann', until: now + LASTS, collectPlays: true, checkedAt: now, trouble: null, problem: null, gap: null },
+    account: { name: 'ann', until: now + LASTS, collectPlays: true, checkedAt: now, trouble: null, problem: null, gap: null, lacks: false, follows: { pull: false, push: false, checkedAt: null, problem: null, toPush: 0 } },
     plays: { count: 5, from: now - 3 * HOUR },
+    onlyFromSpotify: 0,
   }, 'the settings show it');
   const calls = spotify.calls.length;
   await collectPlays(ann, now + EVERY - 1);
@@ -326,7 +327,7 @@ async function main() {
   await disconnect(gus, { plays: false });
   eq([await stored(gus), await shown(gus, A)], [1, [1, 1, true]], 'the plays are kept');
   await disconnect(gus, { plays: true });
-  eq([await getSpotifyState(gus), await shown(gus, A)], [{ available: true, account: null, plays: null }, [0, 0, false]], 'and deleted later, without a connection');
+  eq([await getSpotifyState(gus), await shown(gus, A)], [{ available: true, account: null, plays: null, onlyFromSpotify: 0 }, [0, 0, false]], 'and deleted later, without a connection');
   await disconnect(bob, { plays: true });
   eq(await shown(bob, A), [100, 40, true], "then the numbers are Last.fm's again");
 
@@ -345,7 +346,7 @@ async function main() {
   eq(await told(hal), [], 'not too early');
   await runSpotify(end - 7 * DAY);
   await runSpotify(end - 6 * DAY);
-  eq((await told(hal)).map((m) => m.replace(/on \d+ \w+ \d{4}/, 'on <day>')), ['The connection to Spotify ends on <day>. Connect it again in the settings before that, and nothing you listen to is missed.'], 'a week before, once');
+  eq((await told(hal)).map((m) => m.replace(/on \d+ \w+ \d{4}/, 'on <day>')), ['The connection to Spotify ends on <day>. Connect it again in the settings before that, and nothing is missed.'], 'a week before, once');
 
   eq(said.filter((line) => /refresh:|access:|fake-secret/.test(line)), [], 'no token or secret in the log');
   eq(said.filter((line) => /^\[job=spotify\].* failed|not counted/.test(line)), [], 'nothing failed on the way');

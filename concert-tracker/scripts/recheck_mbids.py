@@ -62,7 +62,7 @@ from collections import Counter
 from typing import Dict, List, Optional
 
 from dotenv import load_dotenv
-from sqlalchemy import or_, update
+from sqlalchemy import case, or_, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from database.artist_mbid import SOURCE_LASTFM, SOURCE_MUSICBRAINZ, SOURCE_REJECTED, clean_mbid
@@ -339,8 +339,11 @@ def apply_report(session: Session, rows: List[Dict], clear_mismatches: bool = Fa
             else:
                 values.update(mbid=clean_mbid(row['new_mbid']), mbidSource=SOURCE_MUSICBRAINZ, mbidCheckedAt=None)
             if verdict != MERGED:
-                # The Spotify link of the old MBID is the stranger's, like the image
-                values.update(imageUrl=None, imageSource=None, spotifyId=None, spotifyIdSource=None)
+                # The Spotify link of the old MBID is the stranger's, like the image. An ID a
+                # user chose (#179) never came from it.
+                chosen = Artist.spotifyIdSource == 'user'
+                values.update(imageUrl=None, imageSource=None, spotifyId=case((chosen, Artist.spotifyId)),
+                              spotifyIdSource=case((chosen, Artist.spotifyIdSource)))
         changed = session.execute(
             update(Artist)
             .where(Artist.id == row['id'], Artist.name == row['name'], Artist.mbid == row['mbid'], UNCHECKED)

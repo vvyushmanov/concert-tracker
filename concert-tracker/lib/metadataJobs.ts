@@ -1,4 +1,4 @@
-import { jobTag } from '@/lib/jobLog';
+import { EXIT_BUSY, jobTag } from '@/lib/jobLog';
 import { runJob } from '@/lib/jobRuns';
 import { recountPlays } from '@/lib/spotify/count';
 
@@ -10,8 +10,8 @@ import { recountPlays } from '@/lib/spotify/count';
  *
  * Server-only (starts a process) — import from route handlers only.
  */
-function fireAndForget(args: string[], scope: string, deadlineS?: number) {
-  void runJob('fetch_metadata.py', [...args, '--no-color-log'], {
+async function run(args: string[], scope: string, deadlineS?: number) {
+  return runJob('fetch_metadata.py', [...args, '--no-color-log'], {
     job: 'metadata', scope, startedBy: 'user', tag: jobTag('metadata', scope), deadlineS,
   });
 }
@@ -21,12 +21,25 @@ const ONE_ARTIST_S = 10 * 60;
 
 /** Enrich a single newly-added artist (MBID + image). */
 export function enrichArtistMetadata(artistId: number) {
-  fireAndForget(['--artist-id', String(artistId)], `artist-${artistId}`, ONE_ARTIST_S);
+  void run(['--artist-id', String(artistId)], `artist-${artistId}`, ONE_ARTIST_S);
 }
 
-/** Enrich all of a user's followed artists (used after a Last.fm sync adds many). */
+/** While another run is at work this one does nothing: tried again after this, so many times. */
+const AGAIN = { afterMs: 10 * 60_000, times: 12 };
+/** Users whose run waits for its turn: it will see whatever is added until then. On globalThis: the start-up hook and the routes are separate bundles. */
+const waiting = ((globalThis as { __metadataWaiting?: Set<number> }).__metadataWaiting ??= new Set());
+
+/** Enrich all of a user's followed artists (used after a sync or an import adds many). */
 export function enrichUserMetadata(userId: number) {
-  fireAndForget(['--user-id', String(userId)], `u${userId}`);
+  if (waiting.has(userId)) return;
+  const attempt = async (left: number): Promise<void> => {
+    waiting.delete(userId);
+    const { code } = await run(['--user-id', String(userId)], `u${userId}`);
+    if (code !== EXIT_BUSY || left === 0 || waiting.has(userId)) return;
+    waiting.add(userId);
+    setTimeout(() => void attempt(left - 1), AGAIN.afterMs).unref();
+  };
+  void attempt(AGAIN.times);
 }
 
 /** Read a user's numbers from Last.fm again. Done when they are shown right; never rejects. */

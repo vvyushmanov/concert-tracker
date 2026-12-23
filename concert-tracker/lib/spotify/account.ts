@@ -7,8 +7,13 @@ import { retryWrite } from '@/lib/retryWrite';
 import { open, seal } from '@/lib/secretBox';
 import { exchangeCode, profileName, type SpotifyAnswer, type SpotifyApp } from './api';
 
-/** What the user is asked to allow. A step that needs more asks again. */
-export const SCOPES = 'user-read-recently-played';
+/** What the user is asked to allow: all of it at once, so that they are asked once (#179). */
+const PLAYS = 'user-read-recently-played';
+/** To read whom they follow, like and listen to. */
+const ARTISTS = ['user-follow-read', 'user-top-read', 'user-library-read', 'playlist-read-private', 'playlist-read-collaborative'];
+const FOLLOW = 'user-follow-modify';
+const PLAYLISTS = 'playlist-modify-private';
+export const SCOPES = [PLAYS, ...ARTISTS, FOLLOW, PLAYLISTS].join(' ');
 /** From the user's yes; a new access token doesn't make it longer. */
 export const LASTS = 180 * 86_400;
 export const APP_KEYS = ['SPOTIFY_CLIENT_ID', 'SPOTIFY_CLIENT_SECRET'];
@@ -43,16 +48,37 @@ export interface SpotifyState {
     problem: string | null;
     /** Plays in between may be missing. */
     gap: { from: number; to: number } | null;
+    /** The user has allowed less than the app asks for today: they connected before it asked for more. */
+    lacks: boolean;
+    /** `toPush`: so many would be followed there if `push` were switched on, as far as is known. */
+    follows: { pull: boolean; push: boolean; checkedAt: number | null; problem: string | null; toPush: number };
   } | null;
   /** What is stored, also after the connection is gone. */
   plays: { count: number; from: number } | null;
+  /** Follows that came from Spotify, and only from there. */
+  onlyFromSpotify: number;
 }
 
+/** Whom they follow here and never had among their follows there, by Spotify's ID. */
+export async function notThere(userId: number): Promise<string[]> {
+  const [here, seen] = await Promise.all([
+    prisma.userArtist.findMany({ where: { userId, artist: { spotifyId: { not: null } } }, select: { artist: { select: { spotifyId: true } } } }),
+    prisma.spotifyFollow.findMany({ where: { userId }, select: { spotifyId: true } }),
+  ]);
+  const known = new Set(seen.map((f) => f.spotifyId));
+  return [...new Set(here.map((f) => f.artist.spotifyId!))].filter((id) => !known.has(id));
+}
+
+/** They may go with "Delete everything": nobody touched them since, and no other source has numbers for them. */
+const onlyFromSpotify = (userId: number) => ({ userId, viaSpotify: true, favorite: false, playcount: 0 });
+
 export async function getSpotifyState(userId: number): Promise<SpotifyState> {
-  const [app, row, plays] = await Promise.all([
+  const [app, row, plays, follows, toPush] = await Promise.all([
     spotifyApp(),
     prisma.spotifyAccount.findUnique({ where: { userId } }),
     prisma.spotifyPlay.aggregate({ where: { userId }, _count: true, _min: { playedAt: true } }),
+    prisma.userArtist.count({ where: onlyFromSpotify(userId) }),
+    notThere(userId),
   ]);
   return {
     available: app !== null,
@@ -64,8 +90,11 @@ export async function getSpotifyState(userId: number): Promise<SpotifyState> {
       trouble: row.state === 'ok' ? null : (row.state as Trouble),
       problem: row.problem,
       gap: row.gapFrom !== null && row.gapTo !== null ? { from: row.gapFrom, to: row.gapTo } : null,
+      lacks: !SCOPES.split(' ').every((scope) => row.scopes.split(' ').includes(scope)),
+      follows: { pull: row.pullFollows, push: row.pushFollows, checkedAt: row.followsAt, problem: row.followsProblem, toPush: toPush.length },
     },
     plays: plays._min.playedAt === null ? null : { count: plays._count, from: plays._min.playedAt },
+    onlyFromSpotify: follows,
   };
 }
 
@@ -88,16 +117,23 @@ export async function connect(userId: number, app: SpotifyApp, code: string, red
   return { kind: 'ok', value: null };
 }
 
-/** Forget the login. `plays`: and all that came from Spotify, so that the numbers are Last.fm's again. */
-export async function disconnect(userId: number, { plays }: { plays: boolean }): Promise<void> {
-  await retryWrite(() => prisma.$transaction(async (tx) => {
-    // First: a collection under way stores its plays together with this row, or not at all.
-    await tx.spotifyAccount.deleteMany({ where: { userId } });
-    if (!plays) return;
-    await tx.spotifyPlay.deleteMany({ where: { userId } });
-    await tx.userArtist.updateMany({ where: { userId }, data: { extraPlays: 0, extraPlays12: 0 } });
-  }));
-  console.log(`[job=spotify] user ${userId}: disconnected${plays ? ', plays deleted' : ''}`);
+/**
+ * Forget the login. `plays`: and what came from Spotify, so that the numbers are Last.fm's again.
+ * `follows`: and the artists that are followed only because of it.
+ */
+export async function disconnect(userId: number, { plays, follows = false }: { plays: boolean; follows?: boolean }): Promise<void> {
+  // First: a collection under way stores its plays together with this row, or not at all.
+  await retryWrite(() => prisma.spotifyAccount.deleteMany({ where: { userId } }));
+  if (plays) {
+    // In parts: years of plays in one transaction would hold the table for long.
+    while ((await retryWrite(() => prisma.$executeRaw`DELETE FROM SpotifyPlay WHERE userId = ${userId} LIMIT 10000`)) > 0);
+    await retryWrite(() => prisma.$transaction([
+      prisma.userArtist.updateMany({ where: { userId }, data: { extraPlays: 0, extraPlays12: 0 } }),
+      prisma.spotifyFollow.deleteMany({ where: { userId } }),
+    ]));
+  }
+  if (follows) await retryWrite(() => prisma.userArtist.deleteMany({ where: onlyFromSpotify(userId) }));
+  console.log(`[job=spotify] user ${userId}: disconnected${plays ? ', plays deleted' : ''}${follows ? ', their artists unfollowed' : ''}`);
 }
 
 /** Switch collecting on or off. On: asked at once. What was collected stays either way. */

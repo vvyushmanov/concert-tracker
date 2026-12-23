@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { disconnect, getSpotifyState, setCollecting } from '@/lib/spotify/account';
+import { compareFollows, setFollows } from '@/lib/spotify/follows';
+import { enrichUserMetadata } from '@/lib/metadataJobs';
 import { collectPlays } from '@/lib/spotify/collect';
 import { recountPlays } from '@/lib/spotify/count';
 
@@ -13,26 +15,33 @@ export async function GET() {
   return NextResponse.json(await getSpotifyState(parseInt(session.user.id)));
 }
 
-/** `{ collectPlays }`: count what they listen to, or stop. */
+/** The switches, any of them: `collectPlays` (count what they listen to), `pullFollows` and `pushFollows` (lib/spotify/follows.ts). */
 export async function PATCH(request: Request) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const body = await request.json().catch(() => null);
-  if (typeof body?.collectPlays !== 'boolean') return NextResponse.json({ error: 'collectPlays (true or false) is required' }, { status: 400 });
-  const userId = parseInt(session.user.id);
-  await setCollecting(userId, body.collectPlays);
-  if (body.collectPlays) {
-    await collectPlays(userId);
-    await recountPlays(userId);
+  const { collectPlays: collect, pullFollows: pull, pushFollows: push } = body ?? {};
+  const given = [collect, pull, push].filter((on) => on !== undefined);
+  if (given.length === 0 || !given.every((on) => typeof on === 'boolean')) {
+    return NextResponse.json({ error: 'collectPlays, pullFollows or pushFollows (true or false) is required' }, { status: 400 });
   }
+  const userId = parseInt(session.user.id);
+  if (collect !== undefined) await setCollecting(userId, collect);
+  if (pull !== undefined || push !== undefined) await setFollows(userId, { pull, push });
+  // What was switched on is done at once, so that the answer shows how it went.
+  if (collect) await collectPlays(userId);
+  const compared = pull || push ? await compareFollows(userId) : null;
+  if (compared && compared.created > 0) enrichUserMetadata(userId);
+  if (collect || compared) await recountPlays(userId);
   return NextResponse.json(await getSpotifyState(userId));
 }
 
-/** Disconnect. `?data=1`: and delete everything that came from Spotify. */
+/** Disconnect. `?data=1`: and delete everything that came from Spotify. `&follows=1`: and the follows that did. */
 export async function DELETE(request: Request) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const userId = parseInt(session.user.id);
-  await disconnect(userId, { plays: new URL(request.url).searchParams.get('data') === '1' });
+  const query = new URL(request.url).searchParams;
+  await disconnect(userId, { plays: query.get('data') === '1', follows: query.get('follows') === '1' });
   return NextResponse.json(await getSpotifyState(userId));
 }

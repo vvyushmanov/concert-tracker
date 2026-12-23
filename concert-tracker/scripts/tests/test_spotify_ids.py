@@ -15,6 +15,7 @@ from fake_http import FakeHTTP, reply
 import recheck_mbids
 from database.models import Artist, ArtistConcert, Concert
 from services import spotify_ids
+from services.metadata_service import ArtistMetadataService, MbidRepairReport
 from services.musicbrainz_service import MusicBrainzService
 from services.provider_guard import ProviderGuard
 from services.spotify_ids import look_up
@@ -133,6 +134,31 @@ fx.session.commit()
 report, asked = run(search({mbid(0): [ID]}))
 check(rows()['plain'].spotifyId == ID and len(asked) == 1, 'one link comes alone, without a list')
 
+print('and the other way: the MBID for an ID the user chose')
+chosen = {name: fx.artist('__test_spotifyids_' + name, spotifyId=str(n) * 22, spotifyIdSource='user') for n, name in enumerate(['linked', 'byname', 'other'], 4)}
+fx.session.commit()
+
+
+def by_name(params):
+    name = params['query'][len('artist:"'):-1]
+    return reply(200, {'artists': [{'id': mbid(20 if name.endswith('byname') else 21), 'name': name, 'score': 100}]})
+
+
+session = fx.fresh()
+with FakeHTTP(links=True) as http:
+    http.on('musicbrainz.org/ws/2/artist', by_name)
+    http.on('musicbrainz.org/ws/2/artist/' + mbid(20), links())
+    http.on('musicbrainz.org/ws/2/artist/' + mbid(21), links(on + THIRD))
+    http.on('musicbrainz.org/ws/2/url', search({mbid(22): ['4' * 22]}))
+    report = MbidRepairReport()
+    ArtistMetadataService().lookup_mbids_on_musicbrainz(
+        session.query(Artist).filter(Artist.spotifyIdSource == 'user').all(), ProviderGuard('musicbrainz', session), report, session)
+now = rows()
+check(now['linked'].mbid == mbid(22), f'by the link MusicBrainz has, not by the name (got {now["linked"].mbid})')
+check(now['byname'].mbid == mbid(20), f'by the name, if nobody is linked to the ID (got {now["byname"].mbid})')
+check(now['other'].mbid is None and now['other'].mbidCheckedAt, f'but not one who is somebody else on Spotify (got {now["other"].mbid})')
+check(report.repaired == 2 and report.failed == 0, f'(got {report})')
+
 print('the MBID was a stranger\'s')
 row = {'id': artists['followed'].id, 'name': artists['followed'].name, 'mbid': mbid(2), 'new_mbid': mbid(9)}
 recheck_mbids.apply_report(fx.fresh(), [{**row, 'verdict': recheck_mbids.REPLACE}])
@@ -140,5 +166,11 @@ a = rows()['followed']
 check((a.mbid, a.spotifyId, a.spotifyIdSource) == (mbid(9), None, None), f'then so was the link (got {a.spotifyId})')
 recheck_mbids.apply_report(fx.fresh(), [{**row, 'id': artists['plain'].id, 'name': artists['plain'].name, 'mbid': mbid(0), 'verdict': recheck_mbids.MERGED}])
 check(rows()['plain'].spotifyId == ID, 'a merged one is the same artist')
+session.query(Artist).filter(Artist.id == chosen['byname'].id).update({'mbidSource': 'lastfm'})
+session.commit()
+mine = rows()['byname']
+recheck_mbids.apply_report(fx.fresh(), [{'id': mine.id, 'name': mine.name, 'mbid': mine.mbid, 'new_mbid': mbid(30), 'verdict': recheck_mbids.REPLACE}])
+a = rows()['byname']
+check((a.mbid, a.spotifyId, a.spotifyIdSource) == (mbid(30), '5' * 22, 'user'), f'the ID a user chose is not the stranger\'s (got {a.mbid}, {a.spotifyId}, {a.spotifyIdSource})')
 
 sys.exit(1 if failures else 0)

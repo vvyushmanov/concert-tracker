@@ -23,7 +23,7 @@ from database.models import Artist, Base, get_session  # noqa: E402
 NOT_IN_MODELS = {
     ('Country', 'active'),  # until the last step of #70 drops it
     ('User', 'lastLoadAt'), ('User', 'seenUntil'), ('User', 'notifiedUntil'),
-    ('UserArtist', 'extraPlays'), ('UserArtist', 'extraPlays12'),  # what Spotify adds (#165)
+    ('UserArtist', 'extraPlays'), ('UserArtist', 'extraPlays12'), ('UserArtist', 'viaSpotify'),  # Spotify's (#165, #179)
     ('UserConcert', 'interested'),  # until step 3 of #86 drops it
 }
 failures = []

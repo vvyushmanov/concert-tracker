@@ -28,6 +28,7 @@ const USER: Record<string, Record<string, Url>> = {
       return '/artists?show=favorites';
     },
   },
+  '/artists/spotify': { 'artists from Spotify': () => '/artists/spotify' },
   '/artists/[id]': { artist: async () => `/artists/${(await prisma.artist.findUniqueOrThrow({ where: { name: 'Glass Cathedral' } })).id}` },
   '/calendar': { calendar: () => '/calendar' },
   '/map': { map: () => '/map' },

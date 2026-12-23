@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, Plus, RefreshCw } from 'lucide-react';
 
@@ -107,6 +108,11 @@ export default function ArtistManager({ followedCount }: { followedCount: number
             Following <span className="font-semibold">{followedCount}</span> artists — these drive which concerts you see.
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <Link href="/artists/spotify" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 font-medium text-white transition-colors hover:bg-blue-700">
+          <Plus aria-hidden="true" className="h-4 w-4 flex-none" />
+          Add from Spotify
+        </Link>
         <button
           onClick={syncLastfm}
           disabled={syncing}
@@ -121,6 +127,7 @@ export default function ArtistManager({ followedCount }: { followedCount: number
             </span>
           )}
         </button>
+        </div>
       </div>
 
       {message && (

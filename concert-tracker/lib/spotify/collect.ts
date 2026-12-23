@@ -8,8 +8,9 @@ import { NotificationType, type Prisma, type SpotifyAccount } from '@prisma/clie
 import { trimNotifications } from '@/lib/notifications';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import { LASTS, openToken, sealToken, spotifyApp } from './account';
-import { recentPlays, refreshTokens, type RecentPlays, type SpotifyAnswer, type SpotifyApp } from './api';
+import { LASTS, spotifyApp } from './account';
+import { recentPlays, type RecentPlays } from './api';
+import { asUser } from './token';
 
 const MINUTE = 60;
 const DAY = 86_400;
@@ -23,10 +24,10 @@ export const REMIND_BEFORE = 7 * DAY;
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 /** The row as it was read: not once the user has connected again, disconnected, or somebody else has asked. */
-const unchanged = ({ userId, refreshToken, nextAt }: SpotifyAccount) => ({ userId, refreshToken, nextAt });
+const unchanged = ({ userId, connectedAt, nextAt }: SpotifyAccount) => ({ userId, connectedAt, nextAt });
 
 /** Change the row, if it is still `account`, and tell the user in the same moment. */
-async function change(account: SpotifyAccount, data: Prisma.SpotifyAccountUpdateManyMutationInput, message: string | null, now: number): Promise<void> {
+export async function change(account: SpotifyAccount, data: Prisma.SpotifyAccountUpdateManyMutationInput, message: string | null, now: number): Promise<void> {
   const { userId } = account;
   const done = await retryWrite(() => prisma.$transaction(async (tx) => {
     const { count } = await tx.spotifyAccount.updateMany({ where: unchanged(account), data: { ...data, updatedAt: now } });
@@ -36,30 +37,15 @@ async function change(account: SpotifyAccount, data: Prisma.SpotifyAccountUpdate
   if (done && message) await trimNotifications(userId);
 }
 
-/** `account` gets the new refresh token when there is one. */
-async function ask(app: SpotifyApp, account: SpotifyAccount): Promise<SpotifyAnswer<RecentPlays>> {
-  const refresh = openToken(account.refreshToken);
-  if (refresh === null) return { kind: 'ended', detail: "this server can't read the stored login" };
-  const tokens = await refreshTokens(app, refresh);
-  if (tokens.kind !== 'ok') return tokens;
-  if (tokens.value.refresh) {
-    // Before anything else can fail: the old one has just stopped working.
-    const refreshToken = sealToken(tokens.value.refresh);
-    await retryWrite(() => prisma.spotifyAccount.updateMany({ where: { userId: account.userId, refreshToken: account.refreshToken }, data: { refreshToken } }));
-    account.refreshToken = refreshToken;
-  }
-  return recentPlays(tokens.value.access);
-}
-
 /** How many plays are new. Null: the user has disconnected or connected again meanwhile, and nothing was stored. */
 async function store(account: SpotifyAccount, { plays, full }: RecentPlays, now: number): Promise<number | null> {
-  const { userId, refreshToken } = account;
+  const { userId, connectedAt } = account;
   const newest = (await prisma.spotifyPlay.aggregate({ where: { userId }, _max: { playedAt: true } }))._max.playedAt;
   const oldest = Math.min(...plays.map((p) => p.playedAt));
   const hole = full && newest !== null && oldest > newest;
   return retryWrite(() => prisma.$transaction(async (tx) => {
     const mine = await tx.spotifyAccount.updateMany({
-      where: { userId, refreshToken },
+      where: { userId, connectedAt },
       data: { state: 'ok', problem: null, troubleSince: null, told: null, checkedAt: now, updatedAt: now, ...(hole && { gapFrom: account.gapFrom ?? newest, gapTo: oldest }) },
     });
     if (mine.count === 0) return null;
@@ -80,7 +66,7 @@ export async function collectPlays(userId: number, now: number = nowSec()): Prom
   account.nextAt = now + EVERY;
 
   const who = `[job=spotify] user ${userId}`;
-  const answer = await ask(app, account);
+  const answer = await asUser(userId, recentPlays, now);
   if (answer.kind === 'ok') {
     const stored = await store(account, answer.value, now);
     if (stored) console.log(`${who}: ${stored} new play(s)`);
@@ -104,16 +90,24 @@ export async function collectPlays(userId: number, now: number = nowSec()): Prom
 
 /** Tell those whose connection is nearly over, once. */
 export async function remindOfEnd(now: number = nowSec()): Promise<void> {
-  const due = { remindedAt: null, collectPlays: true, state: { not: 'ended' }, connectedAt: { lte: now - LASTS + REMIND_BEFORE } };
+  const due = {
+    remindedAt: null, state: { not: 'ended' }, connectedAt: { lte: now - LASTS + REMIND_BEFORE },
+    OR: [{ collectPlays: true }, { pullFollows: true }, { pushFollows: true }],
+  };
   for (const account of await prisma.spotifyAccount.findMany({ where: due })) {
     const day = format((account.connectedAt + LASTS) * 1000, 'd MMMM yyyy');
-    await change(account, { remindedAt: now }, `The connection to Spotify ends on ${day}. Connect it again in the settings before that, and nothing you listen to is missed.`, now);
+    await change(account, { remindedAt: now }, `The connection to Spotify ends on ${day}. Connect it again in the settings before that, and nothing is missed.`, now);
   }
 }
 
-/** When somebody is due next. Null: nobody is. */
+/** When somebody is due next, for their plays or their follows. Null: nobody is. */
 export async function nextCollection(): Promise<number | null> {
   if (!(await spotifyApp())) return null;
-  const next = await prisma.spotifyAccount.aggregate({ where: { collectPlays: true, state: { not: 'ended' } }, _min: { nextAt: true } });
-  return next._min.nextAt;
+  const state = { not: 'ended' };
+  const [plays, follows] = await Promise.all([
+    prisma.spotifyAccount.aggregate({ where: { collectPlays: true, state }, _min: { nextAt: true } }),
+    prisma.spotifyAccount.aggregate({ where: { state }, _min: { followsNextAt: true } }), // the daily comparison (follows.ts)
+  ]);
+  const due = [plays._min.nextAt, follows._min.followsNextAt].filter((at) => at !== null);
+  return due.length > 0 ? Math.min(...due) : null;
 }

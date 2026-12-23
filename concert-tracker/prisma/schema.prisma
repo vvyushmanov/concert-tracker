@@ -69,7 +69,8 @@ model Artist {
   // one) last answered that it has NOTHING. Mirror of mbidCheckedAt for images:
   // they're asked again only after a recheck window. null = ask them.
   imageCheckedAt Int?
-  // The artist on Spotify (#178), and who says so: 'musicbrainz' (its link for the MBID).
+  // The artist on Spotify (#178), and who says so: 'musicbrainz' (its link for the MBID) |
+  // 'user' (they took the artist from their Spotify, #179: a name we didn't have).
   spotifyId       String? @db.VarChar(22)
   spotifyIdSource String? @db.VarChar(12)
   // Unix ts when MusicBrainz last answered that it has no link. Mirror of mbidCheckedAt.
@@ -79,6 +80,8 @@ model Artist {
   
   concerts  ArtistConcert[]  // Many-to-many through junction
   userStats UserArtist[]
+
+  @@index([spotifyId])
 }
 
 model Country {
@@ -208,6 +211,7 @@ model User {
   telegramChat    TelegramChat?
   spotifyAccount  SpotifyAccount?
   spotifyPlays    SpotifyPlay[]
+  spotifyFollows  SpotifyFollow[]
   notificationsSent Notification[]  @relation("NotificationsFrom")
 }
 
@@ -260,6 +264,8 @@ model UserArtist {
   recent           Boolean @default(false)
   /// One of the user's favorites (#15). Goes with the follow.
   favorite         Boolean @default(false)
+  /// Taken from the user's Spotify (#179) and not touched since: "Delete everything" may remove it.
+  viaSpotify       Boolean @default(false)
   createdAt        Int
   updatedAt        Int
 
@@ -373,10 +379,28 @@ model SpotifyAccount {
   troubleSince Int? // the first try without an answer; null after one
   told         String? @db.VarChar(8) // the state the user was told of; null again after an answer or a new connection
   remindedAt   Int? // told that the 180 days are nearly over
+  // The daily comparison with whom they follow on Spotify (#179, lib/spotify/follows.ts)
+  pullFollows    Boolean @default(false) // follow here whom they start to follow there
+  pushFollows    Boolean @default(false) // follow there whom they follow here
+  followsNextAt  Int? // Unix ts; null: neither
+  followsAt      Int? // the last one that worked
+  followsProblem String? @db.VarChar(255) // why the last one didn't
   createdAt    Int
   updatedAt    Int
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// An artist the daily comparison has seen among the user's follows on Spotify, or put there
+// (#179). Stays when they disconnect: whom they unfollowed here must not come back.
+model SpotifyFollow {
+  userId    Int
+  spotifyId String  @db.VarChar(22)
+  there     Boolean // at the last comparison
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, spotifyId])
 }
 
 // One play on Spotify, once: read twice, it is the same row.

@@ -1,0 +1,128 @@
+/** Artists from the user's Spotify (#179): the page to pick them, and the switches in the settings. Spotify is tests/fake-spotify.ts. */
+import type { Page } from '@playwright/test';
+import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
+
+const has = (name: string, what: object) => fetch(`${process.env.SPOTIFY_API_URL}/account`, { method: 'POST', body: JSON.stringify({ name, ...what }) });
+const connect = async (page: Page, name: string) => {
+  await page.goto('/settings?tab=spotify');
+  await page.getByRole('link', { name: 'Connect Spotify' }).click();
+  await page.getByLabel('Account').fill(name);
+  await page.getByRole('button', { name: 'Agree' }).click();
+  await expect(page.getByText('Spotify is connected.')).toBeVisible();
+};
+const fine = async (page: Page) => {
+  await noSeriousProblems(page);
+  expect(await sideways(page)).toBe(0);
+};
+const follows = (userId: number, name: string) => prisma.userArtist.findFirst({ where: { userId, artist: { name } } });
+
+test('artists are picked from what Spotify knows, and followed', async ({ page, user }) => {
+  const stranger = `${user.username} Stranger`;
+  await has(user.username, {
+    follows: ['Ashen Meridian', 'Copper Teeth', stranger],
+    liked: [...Array(55).fill('Moth Parade'), 'Second Winter', 'Copper Teeth'],
+    playlists: [{ id: 'roadroadroadroadroadro', name: 'On the road', songs: ['Fever Atlas', 'Fever Atlas'] }],
+  });
+  await connect(page, user.username);
+  await page.getByRole('link', { name: 'Add artists from Spotify' }).click();
+  await expect(page.getByRole('heading', { name: 'Artists from Spotify' })).toBeVisible();
+  await fine(page);
+
+  await page.getByRole('button', { name: 'Artists I follow' }).click();
+  await expect(page.getByRole('heading', { name: "2 artists you don't follow yet" })).toBeVisible();
+  await expect(page.getByText('1 more you follow already.')).toBeVisible(); // Ashen Meridian
+  await page.getByRole('button', { name: 'Liked songs' }).click();
+  await expect(page.getByRole('heading', { name: "4 artists you don't follow yet" })).toBeVisible();
+  await page.getByRole('button', { name: 'A playlist…' }).click();
+  await page.getByRole('combobox', { name: 'A playlist' }).selectOption({ label: 'On the road (2)' });
+  await expect(page.getByRole('heading', { name: "5 artists you don't follow yet" })).toBeVisible();
+  const item = (name: string) => page.getByRole('listitem').filter({ hasText: name });
+  await expect(item('Copper Teeth')).toContainText('followed there · 1 liked song');
+  await expect(item('Moth Parade')).toContainText('55 liked songs');
+  await expect(item('Moth Parade')).toContainText(/\d+ concerts? coming up/);
+  await expect(item('Fever Atlas')).toContainText('2 songs in On the road');
+  await fine(page);
+
+  // Nobody is followed before it is said
+  await expect(page.getByRole('button', { name: 'Pick artists to follow' })).toBeDisabled();
+  await page.getByLabel('At least this many songs or plays').fill('2');
+  await expect(item('Second Winter')).toHaveCount(0);
+  await expect(item(stranger)).toBeVisible(); // followed there: the number is about songs
+  await page.getByLabel('Only with concerts in my countries').check();
+  await expect(item(stranger)).toHaveCount(0);
+  await page.getByLabel('Only with concerts in my countries').uncheck();
+  await page.getByLabel('Search').fill('teeth');
+  await expect(page.getByRole('listitem').filter({ has: page.getByRole('checkbox') })).toHaveCount(1);
+  await item('Copper Teeth').getByRole('checkbox').check();
+  await page.getByLabel('Search').fill('');
+  await item(stranger).getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Follow 2 artists' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'You follow 2 more artists now.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "3 artists you don't follow yet" })).toBeVisible();
+  expect((await follows(user.id, 'Copper Teeth'))?.viaSpotify).toBe(true);
+  expect(await follows(user.id, stranger)).not.toBeNull();
+
+  // And they can go with the rest
+  await page.goto('/settings?tab=spotify');
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByLabel(/also unfollow the 2 artists I took from Spotify/).check();
+  await fine(page);
+  await page.getByRole('button', { name: 'Delete and unfollow' }).click();
+  await expect(page.getByRole('link', { name: 'Connect Spotify' })).toBeVisible();
+  expect(await follows(user.id, 'Copper Teeth')).toBeNull();
+  expect(await follows(user.id, 'Ashen Meridian')).not.toBeNull();
+});
+
+test('a source that fails says so, keeps what it has, and goes on from there', async ({ page, user, allowErrors }) => {
+  allowErrors(/503/);
+  await has(user.username, { follows: ['Copper Teeth'], liked: [...Array(50).fill('Moth Parade'), ...Array(10).fill('Second Winter')] });
+  await connect(page, user.username);
+  await page.goto('/artists/spotify');
+  let busy = true;
+  await page.route(/source=liked&cursor=50/, (route) => (busy ? route.fulfill({ status: 503, json: { error: 'retry', detail: 'HTTP 429', afterSeconds: 600 } }) : route.continue()));
+  await page.getByRole('button', { name: 'Liked songs' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: "Liked songs: Spotify didn't answer (HTTP 429). Try again in 10 minutes." })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "1 artist you don't follow yet" })).toBeVisible();
+  await fine(page);
+  await page.getByRole('button', { name: 'Artists I follow' }).click(); // another one is not held up
+  await expect(page.getByRole('heading', { name: "2 artists you don't follow yet" })).toBeVisible();
+  busy = false;
+  await page.getByRole('button', { name: 'Liked songs' }).click();
+  await expect(page.getByRole('heading', { name: "3 artists you don't follow yet" })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Moth Parade' })).toContainText('50 liked songs'); // not read twice
+});
+
+test('the two lists are kept in step, each way with its own switch', async ({ page, user }) => {
+  const ashen = await prisma.artist.findUniqueOrThrow({ where: { name: 'Ashen Meridian' } });
+  await has(user.username, { follows: ['Copper Teeth'] });
+  await connect(page, user.username);
+  const push = page.getByRole('checkbox', { name: 'Follow on Spotify whom I follow here' });
+  await push.click();
+  await expect(page.getByText('Follow up to 2 artists on Spotify now?')).toBeVisible();
+  await fine(page);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(push).not.toBeChecked();
+  expect(await prisma.spotifyFollow.count({ where: { userId: user.id } })).toBe(0);
+  await push.click();
+  await page.getByRole('button', { name: 'Follow them there' }).click();
+  await expect(push).toBeChecked();
+  await expect(page.getByText(/^Lists compared: /)).toBeVisible();
+  await fine(page);
+  expect(await prisma.spotifyFollow.count({ where: { userId: user.id, spotifyId: ashen.spotifyId! } })).toBe(1);
+  await page.getByRole('checkbox', { name: 'Follow here whom I start to follow on Spotify' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Follow here whom I start to follow on Spotify' })).toBeChecked();
+  expect(await follows(user.id, 'Copper Teeth')).toBeNull(); // was there before: for the user to pick
+});
+
+test('who connected before is asked to connect again, and only loses the new things', async ({ page, user }) => {
+  const at = Math.floor(Date.now() / 1000);
+  await prisma.spotifyAccount.create({ data: { userId: user.id, name: 'Ann Lee', refreshToken: 'x', scopes: 'user-read-recently-played', connectedAt: at, nextAt: at + 86_400, checkedAt: at, createdAt: at, updatedAt: at } });
+  await page.goto('/settings?tab=spotify');
+  await expect(page.getByText(/^Connect again to add artists from Spotify/)).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Count what I listen to' })).toBeChecked();
+  await expect(page.getByRole('checkbox')).toHaveCount(1);
+  await fine(page);
+  await page.goto('/artists');
+  await page.getByRole('link', { name: 'Add from Spotify' }).click();
+  await expect(page.getByRole('link', { name: 'Connect again' })).toBeVisible();
+});
