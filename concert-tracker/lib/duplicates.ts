@@ -8,7 +8,7 @@
  *
  * The oldest concert is kept with its id. It gets the listings of the others, so the next crawl
  * brings none of them back, and every user's mark, notes and privacy: the stronger mark, all the
- * notes, private if one was. The merged ids become aliases: old links work.
+ * notes, private if one was. Saved trips keep it. The merged ids become aliases: old links work.
  */
 import { Prisma, type ConcertStatus } from '@prisma/client';
 import { concertDayKey } from '@/lib/concertDates';
@@ -201,6 +201,14 @@ const merge = (found: Duplicates, crawls: Map<string, Coverage[]>): Promise<stri
   for (const [i, { userId, eventId, concertId }] of entries.entries()) {
     if (concertId === keepId || entries.findIndex((e) => e.userId === userId) !== i) continue;
     await tx.calendarEntry.update({ where: { userId_eventId: { userId, eventId } }, data: { concertId: keepId } });
+  }
+
+  // Saved trips (#217). One that has both keeps the concert once, a must if either was
+  const inTrips = await tx.tripConcert.findMany({ where: { concertId: { in: ids } } });
+  for (const tripId of new Set(inTrips.filter((t) => t.concertId !== keepId).map((t) => t.tripId))) {
+    const its = inTrips.filter((t) => t.tripId === tripId);
+    await tx.tripConcert.deleteMany({ where: { tripId, concertId: { in: ids } } });
+    await tx.tripConcert.create({ data: { tripId, concertId: keepId, must: its.some((t) => t.must) } });
   }
 
   await tx.concert.deleteMany({ where: { id: { in: others } } }); // eventUrl is unique: first these

@@ -5,8 +5,8 @@ into a trip there. "Plan a trip" opens the plan (`/trips/plan`): a short, a one-
 day by day, on a map, with what it costs. Concerts are added, swapped, taken out or marked as a must by hand,
 and the first and the last day can be moved. It needs a home city (Settings).
 
-This is the first step of the trip planner (#215). To come: saved trips (#217), good weeks the app finds
-itself (#218), visas (#219), reminders and flight prices (#220), friends (#221), timetables (#222), housing (#223).
+A plan that is good is saved, and then it is under Trips. This is a part of the trip planner (#215). To come:
+good weeks the app finds itself (#218), visas (#219), reminders and flight prices (#220), friends (#221), timetables (#222), housing (#223).
 
 ## Which concerts (`lib/trips/load.ts`)
 
@@ -54,5 +54,23 @@ and a link show the same plan, also when a flight takes longer now or the trip h
 
 The limits (`TRIP_LIMITS`) are in the settings under Trips.
 
-`tests/trip-rules.test.ts` checks the calculation, `tests/trip-load.test.ts` what it is made from,
-`ui-tests/trips.spec.ts` the pages.
+## Saved trips (#217, `lib/trips/saved.ts`)
+
+"Save trip" keeps the plan: its days, its concerts, which of them are a must, a name and notes (tables `Trip` and
+`TripConcert`). `/trips` lists them, `/trips/<id>` is one of them, with the same editor as the plan
+(`app/trips/PlanEditor.tsx`).
+
+- **Private.** Every query names the user. Somebody else's trip is "not found", like one that doesn't exist.
+- **Marks.** Concerts without a mark become Interested when the trip is saved, and later when they are added to it. One
+  whose mark the user took off again stays without. Nothing takes a mark off: not taking a concert out, not deleting the trip.
+- **Every change is saved at once**, one request after another, the latest plan each time. It says which `version`
+  it was made from: when another device was faster, it is refused (409), and the page shows what is there now. The name and
+  the notes aren't part of that, the last one written stays. The page is loaded again when the user comes back to the tab.
+- **Costs aren't stored.** The list and the page work them out in the same way, so they always agree.
+- **A concert that changes.** Put off to a day outside the trip: it stays in the trip, the page and the list say so, and it is back in
+  the plan when the days fit again, or until it is taken out. No longer listed: said too. Two stored concerts that are merged
+  (`lib/duplicates.ts`): the trip keeps the one that is left, and a must stays one.
+- **Deleting can be undone.** The row stays for a day (`deletedAt`); the next deletion by anybody removes older ones.
+
+`tests/trip-rules.test.ts` checks the calculation, `tests/trip-load.test.ts` what it is made from, `tests/saved-trips.test.ts`
+what is saved, `ui-tests/trips.spec.ts` and `ui-tests/saved-trips.spec.ts` the pages.

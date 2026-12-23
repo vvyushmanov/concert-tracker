@@ -17,12 +17,14 @@ import { formatFlight, formatKm } from '@/lib/distance';
 import type { ConcertUserState } from '@/lib/savedMarks';
 import { saveConcert, type ConcertChange } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
+import type { TripLink } from '@/lib/trips/saved';
 import type { FlightBrief, FlightInfo } from '@/lib/flights/view';
 import { ArtistLinks, DateLink, PlaceLinks, type ShowInList } from './ConcertLinks';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
 import ConcertSongs from './ConcertSongs';
 import { DelistedNotice } from './Delisted';
 import { OnlyMarkedNotice } from './OnlyMarked';
+import InTrips from './InTrips';
 import PlanButtons from './PlanButtons';
 import { Lineup } from './SpotifyPlayer';
 import TripCard from './TripCard';
@@ -52,6 +54,7 @@ interface Concert {
   homeCity: string | null;
   flights: FlightInfo | null;
   googleCalendar: 'on' | 'off' | null;
+  trips: TripLink[];
   artists: {
     id: number;
     artistId: number;
@@ -407,6 +410,7 @@ export default function ConcertDrawer({
 
                 {isUpcoming(concert, today) && <PlanButtons key={`plan-${concert.id}`} concert={{ ...concert, status }} className="-mt-2.5" />}
 
+                <InTrips trips={concert.trips} className="-my-2.5" />
                 <TripCard key={`trip-${concert.id}`} concert={concert} today={today} heading="h3" headingClass={sectionTitle} />
 
                 <section aria-labelledby="links-h">

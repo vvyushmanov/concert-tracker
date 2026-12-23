@@ -66,7 +66,7 @@ lastfm-parser/
 │   │   │   ├── page.tsx            # Home/concerts list
 │   │   │   ├── map/                # Interactive map
 │   │   │   ├── concerts/[id]/      # Concert detail page
-│   │   │   ├── trips/plan/         # A trip around a concert (#216)
+│   │   │   ├── trips/              # The user's saved trips (#217); trips/plan/: one around a concert, in the making (#216)
 │   │   │   ├── artists/            # Artist browse pages
 │   │   │   ├── calendar/           # Calendar view
 │   │   │   ├── countries/          # Country filters
@@ -132,7 +132,7 @@ lastfm-parser/
 │   │   ├── identities.ts           # Which account signs in as whom; invites.ts, account.ts, users.ts: joining, passwords, a new user
 │   │   ├── setlists/               # What bands have played lately, from setlist.fm (docs/SETLISTS.md)
 │   │   ├── plays.ts                # Play counts to show: Spotify's, on top of what Last.fm had counted until December 2026. Pages read them through here only
-│   │   ├── trips/                  # A trip around a concert (docs/TRIPS.md): load.ts what it is made of, rules.ts the plan, costs.ts, address.ts
+│   │   ├── trips/                  # A trip around a concert (docs/TRIPS.md): load.ts what it is made of, rules.ts the plan, costs.ts, address.ts, saved.ts
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
@@ -200,6 +200,10 @@ Identity (#196, docs/SIGN_IN.md)
 GoogleCalendar (#237, docs/GOOGLE_CALENDAR.md)
 ├── userId (PK), refreshToken (encrypted), calendarId (there), state (ok | retry | refused | gone | ended | off), nextAt (after trouble: not tried again before)
 └── CalendarEntry (userId, eventId): one concert in it, and what was sent of it last. concertId NULL: it has to go
+
+Trip (#217, docs/TRIPS.md)
+├── userId, name, notes, dayOut, dayBack; version (a change made from an older one is refused), deletedAt (can be undone for a day)
+└── TripConcert (tripId, concertId): must. Costs aren't stored
 
 Invite (#196)
 └── tokenHash (the link itself is stored nowhere), createdById, expiresAt (7 days); deleted when somebody joins
@@ -500,6 +504,11 @@ Notifications
 - `POST /api/concerts/{id}/playlist` - Make that playlist on Spotify, or bring it up to date (`{ everybody }`)
 - `GET /api/concerts/{id}/trip` - What else of the user's list fits into a trip there, and what it costs
 - `PATCH /api/concerts/{id}` - Update user interest/notes
+
+### Trips
+- `POST /api/trips` - Save a plan (`{ name, plan }`, the plan as in the address of `/trips/plan`); marks its concerts Interested
+- `PATCH /api/trips/{id}` - `{ plan, version }` (409: changed elsewhere since), `{ name }`, `{ notes }`, or `{ deleted: false }`: undo a deletion
+- `DELETE /api/trips/{id}` - Delete a saved trip
 
 ### Map & Visualization
 - `GET /api/map/concerts` - Filtered concerts for map (with friend overlays)

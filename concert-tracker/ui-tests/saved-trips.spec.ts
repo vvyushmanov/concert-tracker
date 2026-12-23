@@ -1,0 +1,227 @@
+/** Saved trips (#217): saving a plan, changing it, from two devices too, and deleting it. */
+import type { Page } from '@playwright/test';
+import { dayText, daysText } from '../lib/trips/view';
+import { expect, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
+import { on, shows, span } from './trip-shows';
+
+const has = (page: Page, name: string) => page.getByRole('button', { name: `Take out ${name}` });
+const said = (page: Page) => page.getByRole('status').filter({ has: page.getByRole('button', { name: 'Close' }) });
+const title = (page: Page) => page.getByRole('heading', { level: 1 });
+const fine = async (page: Page) => {
+  await noSeriousProblems(page);
+  expect(await sideways(page), 'scrolls sideways').toBe(0);
+};
+const saved = (page: Page, method = 'PATCH') => page.waitForResponse((r) => r.request().method() === method && /\/api\/trips\/\d+$/.test(r.url()) && r.ok());
+/** A trip of 8 nights with these concerts, all of them known to the user already → its id. */
+async function trip(user: Account, concerts: { id: number }[], name = 'Spring') {
+  const stamps = { createdAt: 0, updatedAt: 0 };
+  await prisma.userConcert.createMany({ data: concerts.map((c) => ({ userId: user.id, concertId: c.id, status: 'INTERESTED' as const, ...stamps })) });
+  const { id } = await prisma.trip.create({ data: { userId: user.id, name, dayOut: on(0), dayBack: on(8), ...stamps, concerts: { create: concerts.map((c, i) => ({ concertId: c.id, must: i === 0 })) } } });
+  return id;
+}
+/** The same user on another device. */
+async function otherDevice(page: Page) {
+  const context = await page.context().browser()!.newContext({ storageState: await page.context().storageState(), baseURL: new URL(page.url()).origin });
+  await context.route(/tile\.openstreetmap\.org/, (route) => route.abort());
+  return context.newPage();
+}
+
+test('a plan is saved, listed, and linked from its concerts', async ({ page, user }) => {
+  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 }, Cedar: { city: 'Berlin', day: 7 } });
+  await prisma.userConcert.create({ data: { userId: user.id, concertId: Birch.id, status: 'GOING', createdAt: 0, updatedAt: 0 } });
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  const total = await page.getByRole('region', { name: 'What it costs' }).locator('dd').last().innerText();
+  await expect(page.getByText(`${total} · 3 concerts`)).toHaveCount(2); // on its version, and next to the button
+  await page.getByRole('button', { name: 'Save trip' }).click();
+
+  await expect(page).toHaveURL(/\/trips\/\d+$/);
+  await expect(title(page)).toHaveText('Wien, Praha and Berlin');
+  await expect(said(page)).toContainText('Saved to your trips. 2 concerts marked Interested');
+  await expect(page.getByText(daysText({ out: on(0), back: on(8) }, true), { exact: true })).toBeVisible();
+  for (const { name } of [Alder, Birch, Cedar]) await expect(has(page, name)).toBeVisible();
+  await fine(page);
+  const url = new URL(page.url()).pathname;
+  await page.reload();
+  await expect(title(page)).toHaveText('Wien, Praha and Berlin');
+  await expect(said(page)).toHaveCount(0);
+
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Trips' }).click();
+  await expect(title(page)).toHaveText('My trips');
+  const item = page.getByRole('list', { name: 'Trips to come' }).getByRole('listitem');
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText('Wien → Praha → Berlin');
+  await expect(item).toContainText(`${Alder.name}, ${Birch.name} and ${Cedar.name}`);
+  await expect(item).toContainText(`${total} · 3 concerts`);
+  await expect(item.getByRole('img', { name: `concerts on ${dayText(on(4))}, ${dayText(on(6))} and ${dayText(on(7))}` })).toBeVisible();
+
+  await page.goto(`/?concert=${Alder.id}`);
+  await expect(panel(page).getByText(`In your trip Wien, Praha and Berlin, ${span(0, 8)}`)).toBeVisible();
+  await page.goto(`/concerts/${Cedar.id}`);
+  await page.getByRole('link', { name: 'Wien, Praha and Berlin' }).click();
+  await expect(page).toHaveURL(url);
+});
+
+test('changes, the name and the notes are there on another device', async ({ page, user }) => {
+  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 }, Cedar: { city: 'Praha', day: 7 } });
+  const id = await trip(user, [Alder, Birch]);
+  await page.goto(`/trips/${id}`);
+  let done = saved(page);
+  await page.getByRole('button', { name: `Add ${Cedar.name}, Praha` }).click();
+  await expect(said(page)).toContainText(`${Cedar.name} added, and marked Interested`);
+  await done;
+  done = saved(page);
+  await page.getByRole('button', { name: 'Return a day later' }).click();
+  await done;
+
+  await page.getByRole('button', { name: 'Rename the trip' }).click();
+  const name = page.getByRole('textbox', { name: 'Name of the trip' });
+  await name.fill('Never mind');
+  await name.press('Escape');
+  await expect(title(page)).toHaveText('Spring');
+  await page.getByRole('button', { name: 'Rename the trip' }).click();
+  await name.fill('  Three nights of noise ');
+  await fine(page);
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await expect(title(page)).toHaveText('Three nights of noise');
+  await page.getByRole('textbox', { name: 'Notes' }).fill('Hotel by the station\nMeet Mira');
+  await page.getByRole('button', { name: 'Save notes' }).click();
+  await expect(page.getByText('Notes saved')).toBeVisible();
+
+  const other = await otherDevice(page);
+  await other.goto(`/trips/${id}`);
+  await expect(title(other)).toHaveText('Three nights of noise');
+  await expect(other.getByRole('textbox', { name: 'Notes' })).toHaveValue('Hotel by the station\nMeet Mira');
+  await expect(other.getByRole('group', { name: 'Return' })).toContainText(dayText(on(9)));
+  for (const c of [Alder, Birch, Cedar]) await expect(has(other, c.name)).toBeVisible();
+
+  // Changed there while it is open here: what was made from the old plan isn't written over it
+  done = saved(other);
+  await has(other, Birch.name).click();
+  await done;
+  await has(page, Alder.name).click();
+  await expect(said(page)).toContainText('The trip was changed on another device meanwhile. This is how it is now.');
+  await expect(has(page, Alder.name)).toBeVisible();
+  await expect(has(page, Birch.name)).toBeHidden();
+  done = saved(page);
+  await has(page, Alder.name).click();
+  await done;
+  await said(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(has(page, Alder.name)).toBeVisible();
+  await expect.poll(() => prisma.tripConcert.count({ where: { tripId: id } })).toBe(2);
+  await other.context().close();
+});
+
+test('a change that didn’t arrive is said, and sent again', async ({ page, user, allowErrors }) => {
+  allowErrors(/ERR_FAILED|ERR_INTERNET_DISCONNECTED/);
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
+  const id = await trip(user, [Alder, Birch]);
+  await page.goto(`/trips/${id}`);
+  await page.route('**/api/trips/*', (route) => route.abort());
+  await has(page, Birch.name).click();
+  const status = page.getByRole('status').filter({ hasText: 'The last change is not saved.' });
+  await expect(status).toBeVisible();
+  await page.unroute('**/api/trips/*');
+  const done = saved(page);
+  await status.getByRole('button', { name: 'Try again' }).click();
+  await done;
+  await expect(status).toBeHidden();
+  await page.reload();
+  await expect(has(page, Alder.name)).toBeVisible();
+  await expect(has(page, Birch.name)).toBeHidden();
+});
+
+test('other versions, and Back to a list that is up to date', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
+  await trip(user, [Alder, Birch]);
+  await page.goto('/trips');
+  await page.getByRole('link', { name: 'Spring' }).click();
+  await expect(title(page)).toHaveText('Spring');
+  const versions = page.getByRole('group', { name: 'How long' });
+  await expect(versions).toHaveCount(0);
+  await page.getByText('Shorter or longer').click();
+  await expect(versions.getByRole('button', { name: /^One week/ })).toHaveAttribute('aria-pressed', 'true');
+  await fine(page);
+  const done = saved(page);
+  await versions.getByRole('button', { name: /^Short/ }).click();
+  await done;
+  await expect(has(page, Birch.name)).toBeHidden();
+  // No must, no versions around it
+  await page.getByRole('button', { name: `Must see ${Alder.name}` }).click();
+  await expect(page.getByText('on a concert you must see: then there are other versions')).toBeVisible();
+
+  await page.goBack();
+  const item = page.getByRole('list', { name: 'Trips to come' }).getByRole('listitem');
+  await expect(item).toContainText('· 1 concert');
+  await expect(item).toContainText(daysText({ out: on(3), back: on(5) }, true));
+});
+
+test('deleted, and back again; the marks stay', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const id = await trip(user, [Alder]);
+  await page.goto(`/trips/${id}`);
+  await page.getByRole('button', { name: 'Delete trip' }).click();
+  await expect(page).toHaveURL(/\/trips$/);
+  await expect(said(page)).toContainText('“Spring” deleted');
+  await expect(page.getByText('Nothing is saved yet.')).toBeVisible();
+  await said(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('link', { name: 'Spring' })).toBeVisible();
+  await expect(said(page)).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Spring' }).click();
+  await page.getByRole('button', { name: 'Delete trip' }).click();
+  await expect(said(page)).toContainText('“Spring” deleted');
+  await page.goto(`/trips/${id}`);
+  await expect(title(page)).toHaveText('No such trip');
+  await page.goto(`/?concert=${Alder.id}`);
+  await expect(panel(page).getByRole('button', { name: /^Interested: / })).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel(page).getByText('In your trip')).toHaveCount(0);
+});
+
+test('nobody else can open a trip', async ({ page, user, allowErrors }) => {
+  allowErrors(/404/);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const { id: stranger } = await prisma.user.create({ data: { username: `${user.username} other`, hashedPassword: '', createdAt: 0, updatedAt: 0 } });
+  const { id } = await prisma.trip.create({ data: { userId: stranger, name: 'Theirs', dayOut: on(0), dayBack: on(8), createdAt: 0, updatedAt: 0, concerts: { create: { concertId: Alder.id, must: true } } } });
+  await page.goto(`/trips/${id}`);
+  await expect(title(page)).toHaveText('No such trip');
+  await fine(page);
+  expect((await page.request.patch(`/api/trips/${id}`, { data: { name: 'Mine' } })).status()).toBe(404);
+  expect((await page.request.delete(`/api/trips/${id}`)).status()).toBe(404);
+  await page.getByRole('link', { name: 'My trips' }).click();
+  await expect(page.getByText('Nothing is saved yet.')).toBeVisible();
+});
+
+test('a concert that was put off stays until it is taken out, and a cancelled one is said', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
+  const id = await trip(user, [Alder, Birch]);
+  await prisma.concert.update({ where: { id: Alder.id }, data: { delistedAt: Math.floor(Date.now() / 1000) } });
+  await prisma.concert.update({ where: { id: Birch.id }, data: { dateStart: on(34), dateEnd: on(34) } });
+  await page.goto('/trips');
+  await expect(page.getByText(`${Alder.name} is no longer listed, it may be cancelled`)).toBeVisible();
+  await expect(page.getByText(`${Birch.name} is on ${dayText(on(34))} now and no longer fits`)).toBeVisible();
+  await page.getByRole('link', { name: 'Spring' }).click();
+  await expect(page.getByText('No longer listed at the source, it may be cancelled')).toBeVisible();
+  const moved = page.getByText(`${Birch.name} is on ${dayText(on(34))} now and no longer fits this trip.`);
+  let done = saved(page);
+  await page.getByRole('button', { name: 'Leave a day later' }).click();
+  await done;
+  await expect(moved).toBeVisible(); // another change doesn't lose it
+  await expect(page.getByRole('link', { name: 'Plan around it' })).toHaveAttribute('href', `/trips/plan?must=${Birch.id}`);
+  await fine(page);
+  done = saved(page);
+  await page.getByRole('button', { name: 'Take it out' }).click();
+  await done;
+  await expect(moved).toBeHidden();
+  expect(await prisma.tripConcert.count({ where: { tripId: id } })).toBe(1);
+});
+
+test('without a home city a saved trip says what is missing', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const id = await trip(user, [Alder]);
+  await prisma.userSetting.deleteMany({ where: { userId: user.id, key: 'HOME_CITY' } });
+  await page.goto('/trips');
+  await expect(page.getByRole('list', { name: 'Trips to come' }).getByRole('listitem')).toContainText('1 concert');
+  await page.goto(`/trips/${id}`);
+  await expect(title(page)).toHaveText('Spring');
+  await expect(page.getByRole('link', { name: 'Set your home city' })).toHaveAttribute('href', '/settings');
+});

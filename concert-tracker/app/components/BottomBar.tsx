@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { LogOut, Menu, Settings, X } from 'lucide-react';
-import { ADMIN_NAV, BOTTOM_BAR_ITEMS, NAV, isActive, type NavItem } from './nav';
+import { ADMIN_NAV, NAV, isActive, type NavItem } from './nav';
 import { Avatar, Badge } from './TopBar';
 import { filterPageHref } from '@/lib/concertFilters';
 import type { ShellProps } from './AppShell';
@@ -12,14 +12,13 @@ const TAB =
   'flex h-full w-full flex-col items-center justify-center gap-1 text-[11px] font-medium leading-none';
 const ICON_PILL = 'relative flex h-7 w-14 items-center justify-center rounded-full';
 
-/** Navigation below 1024 px: four tabs on a phone, all six on a tablet, and "More" with the rest. */
+/** Navigation below 1024 px: four tabs on a phone, all of them on a tablet, and "More" with the rest. */
 export default function BottomBar({ pathname, filters, user, isAdmin, requests, onLogout }: ShellProps) {
   const sheetRef = useRef<HTMLDialogElement>(null);
-  const onPhoneBar = (item: NavItem) => NAV.slice(0, BOTTOM_BAR_ITEMS).includes(item);
   const settings: NavItem = { href: '/settings', label: 'Settings', icon: Settings };
   const current = [...NAV, settings, ...(isAdmin ? ADMIN_NAV : [])].find((item) => isActive(item.href, pathname));
-  // Lit when the current page is in the sheet: Countries and Friends are there on a phone only.
-  const more = !current || onPhoneBar(current)
+  // Lit when the current page is in the sheet: Artists, Countries and Friends are there on a phone only.
+  const more = !current || current.phone
     ? { text: 'text-shell-mute', pill: '', icon: '' }
     : NAV.includes(current)
       ? { text: 'text-shell-mute max-sm:text-white', pill: 'max-sm:bg-shell-active', icon: 'max-sm:text-shell-brand' }
@@ -42,7 +41,7 @@ export default function BottomBar({ pathname, filters, user, isAdmin, requests, 
             const { href, label, icon: Icon } = item;
             const active = item === current;
             return (
-              <li key={href} className={`flex-1 ${onPhoneBar(item) ? '' : 'max-sm:hidden'}`}>
+              <li key={href} className={`flex-1 ${item.phone ? '' : 'max-sm:hidden'}`}>
                 <Link href={filterPageHref(href, filters)} aria-current={active ? 'page' : undefined} className={`${TAB} ${active ? 'text-white' : 'text-shell-mute'}`}>
                   <span className={`${ICON_PILL} ${active ? 'bg-shell-active' : ''}`}>
                     <Icon aria-hidden="true" className={`h-5 w-5 ${active ? 'text-shell-brand' : ''}`} />
@@ -89,7 +88,7 @@ export default function BottomBar({ pathname, filters, user, isAdmin, requests, 
               <X aria-hidden="true" className="h-5 w-5" />
             </button>
           </div>
-          <SheetLinks label="More pages" items={[...NAV.filter((item) => !onPhoneBar(item)), settings]} pathname={pathname} requests={requests} onNavigate={close} />
+          <SheetLinks label="More pages" items={[...NAV.filter((item) => !item.phone), settings]} pathname={pathname} requests={requests} onNavigate={close} />
           {isAdmin && (
             <div className="mt-2 border-t border-gray-200 dark:border-gray-700 pt-3">
               <p className="px-3 pb-1 text-xs font-semibold text-gray-600 dark:text-gray-400">Admin</p>

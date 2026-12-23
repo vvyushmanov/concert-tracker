@@ -16,6 +16,7 @@ import { useFilterQuery } from '@/app/useFilterQuery';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
 import { OnlyMarkedNotice } from '@/app/components/OnlyMarked';
+import InTrips from '@/app/components/InTrips';
 import PlanButtons from '@/app/components/PlanButtons';
 import { Lineup } from '@/app/components/SpotifyPlayer';
 import { DateLink, PlaceLinks } from '@/app/components/ConcertLinks';
@@ -23,6 +24,7 @@ import ConcertSongs from '@/app/components/ConcertSongs';
 import TripCard from '@/app/components/TripCard';
 import DistanceFromHome, { FlightDetails, hasFlightDetails } from '@/app/components/DistanceFromHome';
 import type { FlightInfo } from '@/lib/flights/view';
+import type { TripLink } from '@/lib/trips/saved';
 
 interface Concert {
   id: number;
@@ -65,6 +67,7 @@ interface Concert {
   homeCity: string | null;
   flights: FlightInfo | null;
   googleCalendar: 'on' | 'off' | null;
+  trips: TripLink[];
   artists: {
     id: number;
     artistId: number;
@@ -273,6 +276,7 @@ export default function ConcertDetailPage() {
             {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} className="mb-4" />}
             {onlyMarked(concert) && isUpcoming(concert, today) && <OnlyMarkedNotice className="mb-4" />}
             {isUpcoming(concert, today) && <PlanButtons concert={concert} className="mb-6 max-w-md" />}
+            <InTrips trips={concert.trips} className="-mt-3 mb-3" />
 
             {/* Two-column grid for event details */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-4 mb-6">

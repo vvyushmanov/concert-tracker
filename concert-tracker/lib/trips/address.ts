@@ -62,11 +62,12 @@ const lengthOf = (days: TripDays): Length => (dayCount(days) < 7 ? 'short' : day
 /**
  * The plan an address means. One with days stays as it was made, also when a flight takes longer now
  * or the trip has begun: only a concert that isn't on those days any more is left out. `around`:
- * versions(), or what remembers them.
+ * versions(), or what remembers them. `saved`: the days stay also when the trip is over and nothing is left of it.
  */
 export function openPlan(
   address: Address, concerts: TripConcert[], rules: TripRules,
   around: (must: TripConcert[]) => Version[] = (must) => (must.length > 0 ? versions(concerts, rules, must) : []),
+  saved = false,
 ): OpenPlan {
   const known = new Map(concerts.map((c) => [c.id, c]));
   const find = (list: number[]) => byDay(list.flatMap((id) => known.get(id) ?? []));
@@ -74,7 +75,7 @@ export function openPlan(
   const { days } = address;
   const picks: TripConcert[] = [];
   if (days) for (const c of find(address.picks)) if (c.day >= days.out && c.last <= days.back && !picks.some((p) => c.day <= p.last)) picks.push(c);
-  if (days && (days.back > rules.today || picks.length > 0)) {
+  if (days && (saved || days.back > rules.today || picks.length > 0)) {
     const must = named.filter((c) => picks.includes(c));
     return { must, versions: around(must), length: address.length ?? lengthOf(days), plan: { ...days, picks }, moved: find(address.picks).filter((c) => !picks.includes(c)) };
   }

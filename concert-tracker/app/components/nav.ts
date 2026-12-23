@@ -2,6 +2,7 @@ import {
   CalendarDays,
   Globe,
   History,
+  Luggage,
   Map,
   MicVocal,
   PackageCheck,
@@ -16,18 +17,20 @@ export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
+  /** In a phone's bottom bar, which has room for four; the rest is under "More" there. */
+  phone?: true;
 }
 
-/** Everyday pages. On a phone the first four are in the bottom bar, the rest under "More". */
+/** Everyday pages. */
 export const NAV: NavItem[] = [
-  { href: '/', label: 'Concerts', icon: Music },
+  { href: '/', label: 'Concerts', icon: Music, phone: true },
   { href: '/artists', label: 'Artists', icon: MicVocal },
-  { href: '/calendar', label: 'Calendar', icon: CalendarDays },
-  { href: '/map', label: 'Map', icon: Map },
+  { href: '/calendar', label: 'Calendar', icon: CalendarDays, phone: true },
+  { href: '/map', label: 'Map', icon: Map, phone: true },
+  { href: '/trips', label: 'Trips', icon: Luggage, phone: true },
   { href: '/countries', label: 'Countries', icon: Globe },
   { href: '/friends', label: 'Friends', icon: Users },
 ];
-export const BOTTOM_BAR_ITEMS = 4;
 
 /** Admin tools: kept apart from the everyday pages, in their own menu. */
 export const ADMIN_NAV: NavItem[] = [
@@ -37,8 +40,8 @@ export const ADMIN_NAV: NavItem[] = [
   { href: '/admin/ingest', label: 'Deliveries', icon: PackageCheck },
 ];
 
-/** The nav item a page belongs to: a concert is under Concerts, and so is a trip around one; an artist under Artists. */
+/** The nav item a page belongs to: a concert is under Concerts, an artist under Artists, a plan under Trips. */
 export function isActive(href: string, pathname: string): boolean {
-  if (href === '/') return pathname === '/' || pathname.startsWith('/concerts/') || pathname.startsWith('/trips/');
+  if (href === '/') return pathname === '/' || pathname.startsWith('/concerts/');
   return pathname === href || pathname.startsWith(`${href}/`);
 }

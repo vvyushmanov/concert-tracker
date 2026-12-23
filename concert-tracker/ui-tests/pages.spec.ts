@@ -2,11 +2,23 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
+import { serverToday } from '../lib/concertDates';
 import { createInvite } from '../lib/invites';
 import { STEPS } from '../lib/setupSteps';
 import { concertId, expect, lightInTheDark, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 
 type Url = (user: Account) => string | Promise<string>;
+/** Nine days around a concert in Wien → the trip's id. `later`: so many days after that. */
+async function savedTrip(user: Account, later = 0): Promise<number> {
+  const wien = await concertId('Ashen Meridian', 'Wien');
+  const { dateStart } = await prisma.concert.findUniqueOrThrow({ where: { id: wien } });
+  const [out, back] = [-3, 5].map((n) => dateStart + (n + later) * 86_400);
+  const stamps = { createdAt: serverToday(), updatedAt: serverToday() };
+  const { id } = await prisma.trip.create({
+    data: { userId: user.id, name: 'Wien and a very long way through the whole of Mitteleuropa', notes: 'Hotel by the station', dayOut: out, dayBack: back, ...stamps, concerts: { create: { concertId: wien, must: true } } },
+  });
+  return id;
+}
 /** By the page's folder in app/; a page can be here with several views of it. */
 const USER: Record<string, Record<string, Url>> = {
   '/': {
@@ -37,6 +49,15 @@ const USER: Record<string, Record<string, Url>> = {
   '/countries': { countries: () => '/countries' },
   '/countries/[country]': { country: () => '/countries/Germany' },
   '/friends': { friends: () => '/friends' },
+  '/trips': {
+    'trips, saved and past': async (user) => {
+      await savedTrip(user);
+      await savedTrip(user, -400);
+      return '/trips';
+    },
+    'trips before the first one': () => '/trips',
+  },
+  '/trips/[id]': { 'a saved trip': async (user) => `/trips/${await savedTrip(user)}` },
   '/trips/plan': {
     'a trip': async () => `/trips/plan?must=${await concertId('Ashen Meridian', 'Wien')}`,
     'a trip that can\'t be': () => '/trips/plan',

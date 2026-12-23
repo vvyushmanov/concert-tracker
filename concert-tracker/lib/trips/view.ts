@@ -23,6 +23,13 @@ export const citiesOf = (picks: TripConcert[]): string[] => picks.map((c) => c.c
 /** "A", "A and B", "A, B and C". */
 export const listed = (words: string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 
+/** What a trip is called until the user says otherwise: "Wien in February", "Wien and Praha", "Wien, Praha and 2 more". */
+export function tripName({ out, picks }: Plan): string {
+  const cities = Array.from(new Set(picks.map((c) => c.city.name)));
+  if (cities.length < 2) return `${cities[0] ?? 'Trip'} in ${format(concertDay(picks[0]?.day ?? out), 'MMMM')}`;
+  return listed(cities.length > 3 ? [...cities.slice(0, 2), `${cities.length - 2} more`] : cities);
+}
+
 /** "9 days · 3 concerts · both flights on a weekend". */
 export function factsText(plan: Plan): string {
   const parts = [plural(dayCount(plan), 'day'), plural(plan.picks.length, 'concert')];
