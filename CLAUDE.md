@@ -864,7 +864,7 @@ Located in: `concert-tracker/scripts/tests/`
 - `fake_http.py` - canned replies of Last.fm. An unexpected request fails the test.
 - `smoke/` - what calls Last.fm for real. Run it by hand; nothing else does.
 
-**Test database:** `eval "$(tools/test-db.sh up)"` starts a throwaway MariaDB for this checkout (CI's version, grants, migrations and seed, on a free port) and exports `DATABASE_URL`; `tools/test-db.sh down` removes it. Each worktree gets its own. The TypeScript database tests have the same `_test` rule (`concert-tracker/tests/require-test-db.ts`, their first import). A new `concert-tracker/tests/*.test.ts` goes into `test:unit` or `test:db` (`package.json`): `test-lists.test.ts` fails CI for one in neither.
+**Test database:** `eval "$(tools/test-db.sh up)"` starts a throwaway MariaDB for this checkout (CI's version, grants, migrations and seed, on a free port) and exports `DATABASE_URL`; `tools/test-db.sh down` removes it. Each worktree gets its own. The TypeScript database tests have the same `_test` rule (`concert-tracker/tests/require-test-db.ts`, their first import). `npm run test:unit` and `npm run test:db` find every `concert-tracker/tests/*.test.ts` themselves (`tests/run.ts`): one that imports `./require-test-db` belongs to the second.
 
 **Running Tests:**
 ```bash
@@ -876,6 +876,10 @@ eval "$(tools/test-db.sh up)"
 
 # One file
 ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_lineup_links.py
+
+# All TypeScript tests, on four copies of the database: less than a minute. It starts the database itself
+tools/ts-tests.sh
+tools/ts-tests.sh ingest -v
 ```
 
 ### Writing a Python test
