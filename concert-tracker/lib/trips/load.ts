@@ -26,6 +26,8 @@ export interface TripData {
   home: Place;
   rules: TripRules;
   concerts: TripConcert[];
+  /** Concerts of the plan that it can't hold: nobody knows yet where their city is. */
+  nowhere: { id: number; who: string; city: string }[];
   /** The days whose concerts these are. */
   loaded: TripDays;
 }
@@ -108,6 +110,7 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
       })),
     },
     loaded,
+    nowhere: concerts.filter((c) => c.distanceKm === null && address.days && address.picks.includes(c.id)).map((c) => ({ id: c.id, who: artistsLabel(rowArtists(c)) || c.eventName, city: c.cityMapping.originalCity })),
     concerts: usable.map((c): TripConcert => {
       const artists = rowArtists(c);
       const city: City = {

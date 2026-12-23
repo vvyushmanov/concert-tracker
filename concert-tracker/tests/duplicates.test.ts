@@ -207,8 +207,8 @@ async function main() {
   same([await alias(u2), await alias(m2), await alias(g2)], [u1, m1, g1], 'the merged ids still lead to it');
   same((await prisma.concertPlaylist.findMany({ where: { userId: { in: [anna, ben] } }, orderBy: { spotifyId: 'asc' } })).map((p) => [p.concertId, p.spotifyId]),
     [[u1, 'anna-2'], [m1, 'ben-1']], "a playlist moves along, unless the kept concert has the user's own");
-  same((await prisma.trip.findMany({ where: { userId: { in: [anna, ben] } }, orderBy: { userId: 'asc' }, include: { concerts: { orderBy: { concertId: 'asc' } } } })).map((t) => [t.name, t.concerts.map((c) => [c.concertId, c.must])]),
-    [['the later one', [[u1, true], [m1, false]]], ['both', [[m1, true]]]], 'a saved trip keeps the concert, once, and a must stays one');
+  same((await prisma.trip.findMany({ where: { userId: { in: [anna, ben] } }, orderBy: { userId: 'asc' }, include: { concerts: { orderBy: { concertId: 'asc' } } } })).map((t) => [t.name, t.version, t.concerts.map((c) => [c.concertId, c.must])]),
+    [['the later one', 2, [[u1, true], [m1, false]]], ['both', 2, [[m1, true]]]], 'a saved trip keeps the concert, once, and a must stays one; a page open on it sees another version');
   let before = await everything();
   ({ result } = await run());
   check(result?.outcome === 'DONE' && result.summary === 'no show is stored more than once' && await everything() === before, 'a second run finds nothing');

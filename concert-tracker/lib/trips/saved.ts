@@ -7,7 +7,7 @@ import { openPlan, readAddress, type Address } from './address';
 import { costsOf } from './costs';
 import { currentIds, loadTrip } from './load';
 import { daysOf, type TripDays } from './rules';
-import { dayText } from './view';
+import { dayText, nowhereText } from './view';
 
 /** What the user made of a trip: always with days. */
 export type SavedPlan = Address & { days: TripDays };
@@ -176,6 +176,7 @@ export async function listTrips(userId: number, now = nowSec()): Promise<{ comin
     const news = [
       ...picks.filter((c) => c.delisted).map((c) => `${c.who} is no longer listed, it may be cancelled`),
       ...open.moved.map((c) => `${c.who} is on ${dayText(c.day)} now and no longer fits`),
+      ...trip.nowhere.map(nowhereText),
     ];
     return row(picks.map((c) => ({ day: c.day, last: c.last, city: c.city.name })), { who: picks.map((c) => c.who), euros: costsOf(open.plan!, trip.rules).total, news });
   }));

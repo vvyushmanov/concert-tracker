@@ -13,7 +13,7 @@ import { planHref, type Address, type OpenPlan } from '@/lib/trips/address';
 import { costsOf } from '@/lib/trips/costs';
 import type { TripData } from '@/lib/trips/load';
 import { dayCount, daysOf, LENGTH_NAME, missed, moveDays, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
-import { about, citiesOf, dayText, daysText, factsText, listed, missedText, plural } from '@/lib/trips/view';
+import { about, citiesOf, dayText, daysText, factsText, listed, missedText, nowhereText, plural } from '@/lib/trips/view';
 import DayStrip from '@/app/components/DayStrip';
 import Costs from './Costs';
 import Days from './Days';
@@ -30,8 +30,8 @@ interface PlanEditorProps {
   onChange: (next: Address, text: string) => void;
   /** The concerts around a new must are on their way: until then a version may lack the best of them. */
   loading: boolean;
-  /** Of a saved trip: the versions are behind this, and a concert that was put off stays in it until it is taken out. */
-  saved?: { showVersions: boolean; onShowVersions: (show: boolean) => void };
+  /** Of a saved trip: the versions are behind this, and a concert the plan has no place for stays in the trip (`address`) until it is taken out. */
+  saved?: { address: Address; showVersions: boolean; onShowVersions: (show: boolean) => void };
   /** Below the days. */
   children?: ReactNode;
 }
@@ -40,10 +40,16 @@ export default function PlanEditor({ trip, open, onChange, loading, saved, child
   const { concerts, rules, home } = trip;
   const { must, versions: list, length, plan, moved } = open;
 
-  const change = (next: { must?: TripConcert[]; length?: Version['length']; plan?: Plan; without?: TripConcert }, text: string) => {
+  const change = (next: { must?: TripConcert[]; length?: Version['length']; plan?: Plan; without?: { id: number } }, text: string) => {
     const now = next.plan ?? plan!;
-    const picks = [...now.picks, ...(saved ? moved.filter((c) => c !== next.without) : [])].map((c) => c.id);
-    onChange({ must: (next.must ?? must).map((c) => c.id).filter((id) => picks.includes(id)), length: next.length ?? length, days: { out: now.out, back: now.back }, picks }, text);
+    const [picks, musts] = [now.picks, next.must ?? must].map((list) => list.map((c) => c.id));
+    if (saved) {
+      const seen = [...plan!.picks.map((c) => c.id), next.without?.id];
+      const unseen = saved.address.picks.filter((id) => !seen.includes(id) && !picks.includes(id));
+      picks.push(...unseen);
+      musts.push(...saved.address.must.filter((id) => unseen.includes(id)));
+    }
+    onChange({ must: musts.filter((id) => picks.includes(id)), length: next.length ?? length, days: { out: now.out, back: now.back }, picks }, text);
   };
   const pick = (v: Version) => v.plan && change({ length: v.length, plan: v.plan }, `${LENGTH_NAME[v.length]}: ${daysText(v.plan)}`);
   const drop = (c: TripConcert) => change({ plan: { ...plan!, picks: plan!.picks.filter((p) => p !== c) } }, `${c.who} taken out`);
@@ -95,6 +101,12 @@ export default function PlanEditor({ trip, open, onChange, loading, saved, child
                 ) : (
                   <button type="button" onClick={() => onChange({ must: [c.id], length: null, days: null, picks: [] }, `Around ${c.who}`)} className={link}>Plan around it</button>
                 )}
+              </div>
+            ))}
+            {trip.nowhere.map((c) => (
+              <div key={c.id} className="mt-3">
+                {nowhereText(c)}.{' '}
+                {saved && <button type="button" onClick={() => change({ without: c }, `${c.who} taken out`)} className={`min-h-[44px] ${link}`}>Take it out</button>}
               </div>
             ))}
             <Days plan={plan} must={must} concerts={concerts} rules={rules} home={home} onDrop={drop} onAdd={add} onPin={pin} />

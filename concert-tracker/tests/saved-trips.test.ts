@@ -32,11 +32,11 @@ async function run() {
   const country = await prisma.country.create({ data: { name: `${P}Here`, code: 'x3', ...stamps } });
   made.countries.push(country.id);
   await prisma.userActiveCountry.create({ data: { userId: me, countryId: country.id, createdAt: now } });
-  const city = async (name: string, latitude: number, longitude: number) => {
+  const city = async (name: string, latitude?: number, longitude?: number) => {
     const { id } = await prisma.cityNormalized.create({ data: { normalizedCity: P + name, countryId: country.id, ...stamps } });
     return (await prisma.cityMapping.create({ data: { originalCity: P + name, countryId: country.id, cityNormalizedId: id, latitude, longitude, source: 'manual', ...stamps } })).id;
   };
-  const [wien, praha] = [await city('Wien', 48.2082, 16.3738), await city('Praha', 50.0755, 14.4378)];
+  const [wien, praha, brno] = [await city('Wien', 48.2082, 16.3738), await city('Praha', 50.0755, 14.4378), await city('Brno')];
   const show = async (name: string, cityMappingId: number, day: number, days = 1) => {
     const a = await prisma.artist.create({ data: { name: P + name, ...stamps } });
     made.artists.push(a.id);
@@ -115,6 +115,9 @@ async function run() {
   const changed = (await listTrips(me)).coming[1];
   eq([changed.concerts, changed.now!.news.length, changed.now!.news.some((n) => n.startsWith(`${P}Dogwood is no longer listed`)), changed.now!.news.some((n) => n.startsWith(`${P}Birch is on `))], [2, 2, true, true], 'says what has changed since: no longer listed, or on another day');
   eq((await getTrip(me, id))?.plan.picks.includes(birch), true, 'the concert that was put off is still in the trip');
+  await prisma.concert.update({ where: { id: dogwood }, data: { cityMappingId: brno } }); // nobody has looked up where that is
+  const lost = (await listTrips(me)).coming[1];
+  eq([lost.concerts, lost.now!.news.some((n) => n.startsWith(`${P}Dogwood is in ${P}Brno now`))], [1, true], 'or in a city nobody knows the place of yet');
 
   console.log('Deleting:');
   eq([await deleteTrip(me, id), await getTrip(me, id), (await listTrips(me)).coming.map((t) => t.name), (await tripsWith(me, alder)).map((t) => t.name)], [true, null, ['Earlier'], ['Long ago', 'Earlier']], 'it is gone from every page');

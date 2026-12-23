@@ -15,6 +15,7 @@ import type { Plan } from '@/lib/trips/rules';
 import { about, dayText, daysText, listed, plural, tripName } from '@/lib/trips/view';
 import Bottom from '../Bottom';
 import PlanEditor from '../PlanEditor';
+import { send } from '../send';
 import { usePlan } from '../usePlan';
 import { carryOver } from '../useRefresh';
 
@@ -60,17 +61,12 @@ export default function PlanClient({ trip }: { trip: TripData }) {
 
   const save = async (plan: Plan) => {
     setSaving('yes');
-    try {
-      const wanted = { must: must.map((c) => c.id), length: null, days: { out: plan.out, back: plan.back }, picks: plan.picks.map((c) => c.id) };
-      const res = await fetch('/api/trips', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: tripName(plan), plan: writeAddress(wanted) }) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const { id, marked } = await res.json();
-      carryOver({ text: `Saved to your trips${marked > 0 ? `. ${plural(marked, 'concert')} marked Interested` : ''}` });
-      router.replace(`/trips/${id}`);
-    } catch (error) {
-      console.error('Failed to save the trip:', error);
-      setSaving('failed');
-    }
+    const wanted = { must: must.map((c) => c.id), length: null, days: { out: plan.out, back: plan.back }, picks: plan.picks.map((c) => c.id) };
+    const answer = await send('', 'POST', { name: tripName(plan), plan: writeAddress(wanted) });
+    if (!answer?.ok) return setSaving('failed');
+    const { id, marked } = answer.body;
+    carryOver({ text: `Saved to your trips${marked > 0 ? `. ${plural(marked, 'concert')} marked Interested` : ''}` });
+    router.replace(`/trips/${id}`);
   };
 
   const first = must[0];

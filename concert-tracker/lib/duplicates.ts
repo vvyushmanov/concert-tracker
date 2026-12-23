@@ -209,6 +209,7 @@ const merge = (found: Duplicates, crawls: Map<string, Coverage[]>): Promise<stri
     const its = inTrips.filter((t) => t.tripId === tripId);
     await tx.tripConcert.deleteMany({ where: { tripId, concertId: { in: ids } } });
     await tx.tripConcert.create({ data: { tripId, concertId: keepId, must: its.some((t) => t.must) } });
+    await tx.trip.update({ where: { id: tripId }, data: { version: { increment: 1 } } }); // a page that is open on it takes the new plan
   }
 
   await tx.concert.deleteMany({ where: { id: { in: others } } }); // eventUrl is unique: first these

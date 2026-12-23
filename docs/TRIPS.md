@@ -65,11 +65,12 @@ The limits (`TRIP_LIMITS`) are in the settings under Trips.
   whose mark the user took off again stays without. Nothing takes a mark off: not taking a concert out, not deleting the trip.
 - **Every change is saved at once**, one request after another, the latest plan each time. It says which `version`
   it was made from: when another device was faster, it is refused (409), and the page shows what is there now. The name and
-  the notes aren't part of that, the last one written stays. The page is loaded again when the user comes back to the tab.
+  the notes aren't part of that, the last one written stays. A change without an answer is sent again before the next one, since it
+  may have arrived. The page is loaded again when the user comes back to the tab.
 - **Costs aren't stored.** The list and the page work them out in the same way, so they always agree.
-- **A concert that changes.** Put off to a day outside the trip: it stays in the trip, the page and the list say so, and it is back in
-  the plan when the days fit again, or until it is taken out. No longer listed: said too. Two stored concerts that are merged
-  (`lib/duplicates.ts`): the trip keeps the one that is left, and a must stays one.
+- **A concert that changes.** Put off to a day outside the trip, or moved to a city nobody has looked up yet: it stays in
+  the trip and stays a must, the page and the list say so, and it is back in the plan when it fits again, unless it is taken out. No
+  longer listed: said too. Two stored concerts that are merged (`lib/duplicates.ts`): the trip keeps the one that is left.
 - **Deleting can be undone.** The row stays for a day (`deletedAt`); the next deletion by anybody removes older ones.
 
 `tests/trip-rules.test.ts` checks the calculation, `tests/trip-load.test.ts` what it is made from, `tests/saved-trips.test.ts`

@@ -5,6 +5,8 @@ import { euros, formatHours } from '@/lib/flights/view';
 import { formatPrice } from '@/lib/concertRow';
 import { dayCount, isWeekend, type Going, type Plan, type TripConcert, type TripDays, type Way } from './rules';
 
+/** Its city was changed at the source, and has no coordinates yet. */
+export const nowhereText = (c: { who: string; city: string }): string => `${c.who} is in ${c.city} now, and we don’t know yet where that is, so the plan is without it`;
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 /** An estimate, as every price of a trip is. */
 export const about = (n: number): string => `~${euros(Math.round(n))}`;

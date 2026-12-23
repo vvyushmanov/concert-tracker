@@ -131,6 +131,72 @@ test('a change that didn’t arrive is said, and sent again', async ({ page, use
   await expect(has(page, Birch.name)).toBeHidden();
 });
 
+test('come back to the tab: what another device changed is there, also a name that is the old one again', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
+  const id = await trip(user, [Alder, Birch]);
+  await page.goto(`/trips/${id}`);
+  await page.getByRole('button', { name: 'Rename the trip' }).click();
+  await page.getByRole('textbox', { name: 'Name of the trip' }).fill('Tour');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await expect(title(page)).toHaveText('Tour');
+  await page.waitForLoadState('networkidle'); // the page has its new name from the server
+  const back = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+  await prisma.trip.update({ where: { id }, data: { name: 'Spring', version: { increment: 1 }, dayBack: on(9), concerts: { deleteMany: { concertId: Birch.id } } } });
+  await back();
+  await expect(title(page)).toHaveText('Spring');
+  await expect(has(page, Birch.name)).toBeHidden();
+  await expect(page.getByRole('group', { name: 'Return' })).toContainText(dayText(on(9)));
+  await expect(has(page, Alder.name)).toBeVisible();
+});
+
+test('signed out meanwhile: nothing is said to be saved', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
+  const id = await trip(user, [Alder, Birch]);
+  await page.goto(`/trips/${id}`);
+  await expect(title(page)).toHaveText('Spring');
+  await page.waitForLoadState('networkidle'); // an answer on its way would bring the session back
+  const cookies = await page.context().cookies();
+  await page.context().clearCookies();
+  await page.getByRole('textbox', { name: 'Notes' }).fill('Hotel by the station');
+  await page.getByRole('button', { name: 'Save notes' }).click();
+  await expect(page.getByText('Not saved. Try again in a moment.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Notes' })).toHaveValue('Hotel by the station');
+  await has(page, Birch.name).click();
+  const status = page.getByRole('status').filter({ hasText: 'The last change is not saved.' });
+  await expect(status).toBeVisible();
+
+  await page.context().addCookies(cookies);
+  let done = saved(page);
+  await status.getByRole('button', { name: 'Try again' }).click();
+  await done;
+  await expect(status).toBeHidden();
+  done = saved(page);
+  await page.getByRole('button', { name: 'Save notes' }).click();
+  await done;
+  await expect(page.getByText('Notes saved')).toBeVisible();
+  expect(await prisma.trip.findUnique({ where: { id }, select: { notes: true, concerts: { select: { concertId: true } } } })).toEqual({ notes: 'Hotel by the station', concerts: [{ concertId: Alder.id }] });
+});
+
+test('an answer that got lost: the next change is no conflict', async ({ page, user, allowErrors }) => {
+  allowErrors(/ERR_FAILED/);
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
+  const id = await trip(user, [Alder, Birch]);
+  await page.goto(`/trips/${id}`);
+  await page.route('**/api/trips/*', async (route) => {
+    await route.fetch(); // it arrives
+    await route.abort();
+  });
+  await has(page, Birch.name).click();
+  await expect(page.getByText('The last change is not saved.')).toBeVisible();
+  await page.unroute('**/api/trips/*');
+  await page.getByRole('button', { name: 'Return a day later' }).click();
+  await expect.poll(async () => (await prisma.trip.findUniqueOrThrow({ where: { id } })).dayBack).toBe(on(9));
+  await expect(page.getByRole('group', { name: 'Return' })).toContainText(dayText(on(9)));
+  await expect(page.getByText('changed on another device')).toHaveCount(0);
+  expect(await prisma.tripConcert.count({ where: { tripId: id } })).toBe(1);
+});
+
 test('other versions, and Back to a list that is up to date', async ({ page, user }) => {
   const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
   await trip(user, [Alder, Birch]);
@@ -179,6 +245,19 @@ test('deleted, and back again; the marks stay', async ({ page, user, allowErrors
   await expect(panel(page).getByText('In your trip')).toHaveCount(0);
 });
 
+test('a trip that is over is under Past trips', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await trip(user, [Alder]);
+  await prisma.trip.create({ data: { userId: user.id, name: 'Last year', dayOut: on(-400), dayBack: on(-396), createdAt: 0, updatedAt: 0 } });
+  await page.goto('/trips');
+  await expect(page.getByRole('list', { name: 'Trips to come' }).getByRole('link')).toHaveText(['Spring']);
+  const past = page.getByRole('list', { name: 'Past trips' }).getByRole('link');
+  await expect(past).toHaveText(['Last year']);
+  await past.click();
+  await expect(title(page)).toHaveText('Last year');
+  await fine(page);
+});
+
 test('nobody else can open a trip', async ({ page, user, allowErrors }) => {
   allowErrors(/404/);
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
@@ -194,27 +273,39 @@ test('nobody else can open a trip', async ({ page, user, allowErrors }) => {
 });
 
 test('a concert that was put off stays until it is taken out, and a cancelled one is said', async ({ page, user }) => {
-  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
-  const id = await trip(user, [Alder, Birch]);
+  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 }, Cedar: { city: 'Berlin', day: 7 } });
+  const id = await trip(user, [Birch, Alder, Cedar]); // Birch is a must
+  const { cityMappingId: graz } = await prisma.concert.findFirstOrThrow({ where: { cityMapping: { originalCity: 'Graz' } } }); // nobody knows yet where that is
+  await prisma.concert.update({ where: { id: Cedar.id }, data: { cityMappingId: graz } });
   await prisma.concert.update({ where: { id: Alder.id }, data: { delistedAt: Math.floor(Date.now() / 1000) } });
   await prisma.concert.update({ where: { id: Birch.id }, data: { dateStart: on(34), dateEnd: on(34) } });
   await page.goto('/trips');
   await expect(page.getByText(`${Alder.name} is no longer listed, it may be cancelled`)).toBeVisible();
   await expect(page.getByText(`${Birch.name} is on ${dayText(on(34))} now and no longer fits`)).toBeVisible();
+  const nowhere = page.getByText(`${Cedar.name} is in Graz now, and we don’t know yet where that is`);
+  await expect(nowhere).toBeVisible();
   await page.getByRole('link', { name: 'Spring' }).click();
   await expect(page.getByText('No longer listed at the source, it may be cancelled')).toBeVisible();
   const moved = page.getByText(`${Birch.name} is on ${dayText(on(34))} now and no longer fits this trip.`);
   let done = saved(page);
   await page.getByRole('button', { name: 'Leave a day later' }).click();
   await done;
-  await expect(moved).toBeVisible(); // another change doesn't lose it
+  await expect(moved).toBeVisible();
+  await expect(nowhere).toBeVisible();
+  // Another change loses neither of them, nor the must
+  const stored = () => prisma.tripConcert.findMany({ where: { tripId: id }, select: { concertId: true, must: true }, orderBy: { concertId: 'asc' } });
+  expect(await stored()).toEqual([Alder, Birch, Cedar].map((c) => ({ concertId: c.id, must: c === Birch })).sort((a, b) => a.concertId - b.concertId));
   await expect(page.getByRole('link', { name: 'Plan around it' })).toHaveAttribute('href', `/trips/plan?must=${Birch.id}`);
   await fine(page);
   done = saved(page);
-  await page.getByRole('button', { name: 'Take it out' }).click();
+  await page.getByRole('button', { name: 'Take it out' }).first().click();
   await done;
   await expect(moved).toBeHidden();
-  expect(await prisma.tripConcert.count({ where: { tripId: id } })).toBe(1);
+  done = saved(page);
+  await page.getByRole('button', { name: 'Take it out' }).click();
+  await done;
+  await expect(nowhere).toBeHidden();
+  expect(await stored()).toEqual([{ concertId: Alder.id, must: false }]);
 });
 
 test('without a home city a saved trip says what is missing', async ({ page, user }) => {
@@ -223,6 +314,7 @@ test('without a home city a saved trip says what is missing', async ({ page, use
   await prisma.userSetting.deleteMany({ where: { userId: user.id, key: 'HOME_CITY' } });
   await page.goto('/trips');
   await expect(page.getByRole('list', { name: 'Trips to come' }).getByRole('listitem')).toContainText('1 concert');
+  await expect(page.getByRole('list', { name: 'Past trips' })).toHaveCount(0);
   await page.goto(`/trips/${id}`);
   await expect(title(page)).toHaveText('Spring');
   await expect(page.getByRole('link', { name: 'Set your home city' })).toHaveAttribute('href', '/settings');
@@ -241,16 +333,20 @@ test('on a phone Trips is in the bottom bar, and Artists under More', async ({ p
   await expect(page).toHaveURL(/\/artists$/);
 });
 
-test('the top bar holds everything an admin has, from 1024 px on', async ({ page, user, isMobile }) => {
-  test.skip(isMobile, 'the top bar');
-  const asking = await prisma.user.create({ data: { username: `${user.username} asks`, hashedPassword: '', createdAt: 0, updatedAt: 0 } });
-  await prisma.friendship.create({ data: { userId: asking.id, friendId: user.id, status: 'PENDING', createdAt: 0, updatedAt: 0 } });
-  await page.goto('/trips');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /friend requests?/ })).toBeVisible();
-  for (const width of [1024, 1279, 1280, 1440]) {
-    await page.setViewportSize({ width, height: 800 });
-    const ends = await page.getByRole('banner').locator('a, button').filter({ visible: true }).evaluateAll((all) => all.map((e) => ({ what: e.textContent, x: e.getBoundingClientRect().x, end: e.getBoundingClientRect().right })));
-    expect(ends.length).toBeGreaterThan(9);
-    expect(ends.filter((e, i) => e.end > width - 16 || (i > 0 && e.x < ends[i - 1].end)), `outside or on top of each other at ${width} px`).toEqual([]);
-  }
+test.describe('an admin', () => {
+  test.use({ role: 'ADMIN' });
+  test('the top bar holds everything from 1024 px on', async ({ page, user, isMobile }) => {
+    test.skip(isMobile, 'the top bar');
+    const asking = await prisma.user.create({ data: { username: `${user.username} asks`, hashedPassword: '', createdAt: 0, updatedAt: 0 } });
+    await prisma.friendship.create({ data: { userId: asking.id, friendId: user.id, status: 'PENDING', createdAt: 0, updatedAt: 0 } });
+    await page.goto('/trips');
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /friend requests?/ })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Admin' })).toBeVisible();
+    for (const width of [1024, 1279, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const ends = await page.getByRole('banner').locator('a, button').filter({ visible: true }).evaluateAll((all) => all.map((e) => ({ what: e.textContent, x: e.getBoundingClientRect().x, end: e.getBoundingClientRect().right })));
+      expect(ends.length).toBe(11);
+      expect(ends.filter((e, i) => e.end > width - 16 || (i > 0 && e.x < ends[i - 1].end)), `outside or on top of each other at ${width} px`).toEqual([]);
+    }
+  });
 });

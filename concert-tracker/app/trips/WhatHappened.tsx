@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Bottom from './Bottom';
+import { send } from './send';
 import { takeSaid, useRefresh, type Said } from './useRefresh';
 
 /** On "My trips": a trip was deleted a moment ago, and can come back. */
@@ -14,8 +15,8 @@ export default function WhatHappened() {
   }, []);
 
   const restore = async () => {
-    const res = await fetch(`/api/trips/${said!.deleted}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deleted: false }) }).catch(() => null);
-    if (!res?.ok) return setSaid({ ...said!, text: 'The trip is not back yet. Try again in a moment.' });
+    const answer = await send(`/${said!.deleted}`, 'PATCH', { deleted: false });
+    if (!answer?.ok) return setSaid({ ...said!, text: 'The trip is not back yet. Try again in a moment.' });
     setSaid(null);
     refresh();
   };

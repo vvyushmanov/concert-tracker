@@ -9,14 +9,11 @@ import type { SavedTrip as Saved } from '@/lib/trips/saved';
 import { daysText } from '@/lib/trips/view';
 import Bottom from '../Bottom';
 import PlanEditor from '../PlanEditor';
+import { send } from '../send';
 import { usePlan } from '../usePlan';
 import { carryOver, takeSaid, useRefresh } from '../useRefresh';
 import Name from './Name';
 import Notes from './Notes';
-
-/** `keepalive`: a change arrives also when the user closes the tab right after it. */
-const send = (id: number, method: 'PATCH' | 'DELETE', body?: object) =>
-  fetch(`/api/trips/${id}`, { method, keepalive: true, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
 
 export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Saved }) {
   const { id } = saved;
@@ -37,6 +34,8 @@ export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Save
   /** The version of the plan on the server, as far as this page knows, and what it is to be next. */
   const server = useRef(saved.version);
   const wanted = useRef<Address | null>(null);
+  /** Sent, and nobody knows whether it arrived. It goes first the next time: that tells the version. */
+  const unanswered = useRef<Address | null>(null);
   const running = useRef(false);
   // Changed on another device: the page was loaded again, and nothing of this one is on its way.
   useEffect(() => {
@@ -55,17 +54,19 @@ export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Save
     setFailed(null);
     let problem = false;
     while (wanted.current && !problem) {
-      const sent: Address = wanted.current;
-      const res = await send(id, 'PATCH', { plan: writeAddress(sent), version: server.current }).catch(() => null);
-      if (res?.ok) {
-        server.current = (await res.json()).version;
+      const sent: Address = unanswered.current ?? wanted.current;
+      const answer = await send(`/${id}`, 'PATCH', { plan: writeAddress(sent), version: server.current });
+      unanswered.current = null;
+      if (answer?.ok) {
+        server.current = answer.body.version;
         if (wanted.current === sent) wanted.current = null;
-      } else if (res?.status === 409 || res?.status === 404) {
+      } else if (answer?.status === 409 || answer?.status === 404) {
         // The other device's plan comes with the refresh
         wanted.current = null;
         server.current = 0;
         setMessage({ text: 'The trip was changed on another device meanwhile. This is how it is now.' });
       } else {
+        unanswered.current = sent;
         problem = true;
       }
     }
@@ -89,14 +90,14 @@ export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Save
 
   /** false: it isn't saved. */
   const describe = async (said: { name: string } | { notes: string }): Promise<boolean> => {
-    const res = await send(id, 'PATCH', said).catch(() => null);
-    if (res?.ok) refresh();
-    return res?.ok ?? false;
+    const answer = await send(`/${id}`, 'PATCH', said);
+    if (answer?.ok) refresh();
+    return answer?.ok ?? false;
   };
   const remove = async () => {
     setFailed(null);
-    const res = await send(id, 'DELETE').catch(() => null);
-    if (!res?.ok && res?.status !== 404) return setFailed('delete');
+    const answer = await send(`/${id}`, 'DELETE');
+    if (!answer?.ok && answer?.status !== 404) return setFailed('delete');
     carryOver({ text: `“${saved.name}” deleted`, deleted: id });
     router.replace('/trips');
   };
@@ -111,7 +112,7 @@ export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Save
       <PlanEditor
         trip={trip} open={open} onChange={change}
         loading={(saving || refreshing) && (need.out < loaded.out || need.back > loaded.back)}
-        saved={{ showVersions, onShowVersions: setShowVersions }}
+        saved={{ address, showVersions, onShowVersions: setShowVersions }}
       >
         <Notes notes={saved.notes ?? ''} onSave={(notes) => describe({ notes })} />
         <button type="button" onClick={remove} className="min-h-[44px] justify-self-start rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-red-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-red-400 dark:hover:bg-gray-700">

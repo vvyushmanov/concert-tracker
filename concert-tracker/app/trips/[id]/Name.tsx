@@ -9,10 +9,14 @@ const button = 'min-h-[44px] flex-none rounded-lg px-4 text-sm font-medium';
 const Name = forwardRef<HTMLHeadingElement, { name: string; onSave: (name: string) => Promise<boolean> }>(function Name({ name, onSave }, title) {
   const [draft, setDraft] = useState<string | null>(null);
   const [state, setState] = useState<'open' | 'saving' | 'failed'>('open');
-  /** Saved here; the page has it a moment later. */
-  const [mine, setMine] = useState<{ name: string; instead: string } | null>(null);
+  /** From the page, or saved here a moment ago. */
+  const [shown, setShown] = useState(name);
+  const [loaded, setLoaded] = useState(name);
+  if (loaded !== name) {
+    setLoaded(name);
+    setShown(name);
+  }
   const pencil = useRef<HTMLButtonElement>(null);
-  const shown = mine?.instead === name ? mine.name : name;
 
   const close = () => {
     setDraft(null);
@@ -25,7 +29,7 @@ const Name = forwardRef<HTMLHeadingElement, { name: string; onSave: (name: strin
     if (!next || next === shown) return close();
     setState('saving');
     if (!(await onSave(next))) return setState('failed');
-    setMine({ name: next, instead: name });
+    setShown(next);
     close();
   };
 
