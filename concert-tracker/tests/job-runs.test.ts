@@ -64,7 +64,7 @@ async function cleanup() {
 }
 
 async function main() {
-  const { recordRun, resultOf, runJob, sweep } = await import('@/lib/jobRuns');
+  const { recordRun, resultOf, runJob, runsHere, runTask, sweep, TASK_GRACE } = await import('@/lib/jobRuns');
   const { jobHealth } = await import('@/lib/jobHealth');
   const { metadataRefreshState, refreshAllMetadata } = await import('@/lib/metadataJobs');
   const { checkDelisted } = await import('@/lib/delisted');
@@ -92,7 +92,7 @@ async function main() {
   eq([outcomeOf(run(1)), outcomeOf(run(1, said))], ['FAILED', 'FAILED'], '1: failed');
   eq([outcomeOf(run(2, said)), outcomeOf(run(3, said))], ['PARTIAL', 'PARTIAL'], '2, some lookups failed, and 3, another run is at work: partly');
   eq([outcomeOf(run(2)), outcomeOf(run(3))], ['FAILED', 'FAILED'], 'but failed without a word from the script: Python exits with 2 when it can\'t open it');
-  eq([outcomeOf(run(5), { 5: 'findings' }), outcomeOf(run(10), { 10: 'more' })], ['DONE', 'DONE'], '5 of the data check and 10 of the coordinates: done');
+  eq([outcomeOf(run(5), { 5: 'findings' }), outcomeOf(run(10), { 10: 'more' })], ['DONE', 'DONE'], '5 of the data check, and any other code that a script calls its own: done');
   eq([outcomeOf(run(5)), outcomeOf(run(10, said)), outcomeOf(run(4, said))], ['FAILED', 'FAILED', 'FAILED'], 'any other: failed');
   eq([outcomeOf(run(null)), outcomeOf(run(2, said, { timedOut: true }))], ['FAILED', 'FAILED'], 'killed or stopped: failed');
   eq(resultOf(run(2, said)), { outcome: 'PARTIAL', exitCode: 2, summary: '3 found', error: 'one source is down' }, 'the script\'s own words are kept');
@@ -117,8 +117,8 @@ async function main() {
   });
 
   const playAndRun = (body: string, deadlineS?: number) => quiet(async () => {
-    play('backfill_city_coords.py', body);
-    await runJob('backfill_city_coords.py', [], { job: 'coords', startedBy: 'schedule', tag: '[t]', deadlineS });
+    play('ingest_json.py', body);
+    await runJob('ingest_json.py', [], { job: 'coords', startedBy: 'schedule', tag: '[t]', deadlineS });
     return ended();
   });
   let row = await playAndRun('echo "OperationalError: http://me:secret@db:1 is away" >&2; exit 1\n');
@@ -133,6 +133,50 @@ async function main() {
   await quiet(() => recordRun({ job: 'flights', startedBy: 'schedule' }, async () => { throw new Error('\nInvalid `prisma.x.findMany()` invocation:\n\n\nThe table `X`\ndoes not exist'); }));
   row = await ended();
   eq([row?.job, row?.outcome, row?.error], ['flights', 'FAILED', 'The table `X` does not exist'], 'a job that throws has failed, and its caller goes on');
+
+  console.log('— a job of this process —');
+  await clear();
+  const coords = { job: 'coords', startedBy: 'schedule', tag: '[t]' } as const;
+  const task = (work: Parameters<typeof runTask>[1], deadlineS = 30) => runTask({ ...coords, deadlineS }, work);
+  let during: unknown;
+  let result = await quiet(() => task(async (_, own) => { during = [own.id !== null, runsHere('coords').length]; return { outcome: 'DONE', summary: '3 found' }; }));
+  row = await ended();
+  eq(during, [true, 1], 'has a row while it runs');
+  eq([result, row?.outcome, row?.summary, row?.exitCode, log], [{ outcome: 'DONE', summary: '3 found' }, 'DONE', '3 found', null, ['[t] done - 3 found']], 'and when it ended; the log says it, too');
+  await quiet(() => task(async () => { throw new Error('no such table'); }));
+  row = await ended();
+  eq([row?.outcome, row?.error, log[0].startsWith('[t] failed:'), log.at(-1)], ['FAILED', 'no such table', true, '[t] failed - no such table'], 'one that throws has failed');
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await quiet(async () => {
+    const first = task(async () => { await held; return { outcome: 'DONE' }; });
+    const second = await task(async () => ({ outcome: 'DONE' }));
+    const other = await runTask({ ...coords, scope: 'u1', deadlineS: 30 }, async () => ({ outcome: 'DONE' }));
+    release();
+    return [second, other?.outcome, (await first)?.outcome, (await task(async () => ({ outcome: 'DONE' })))?.outcome];
+  }).then((got) => eq(got, [null, 'DONE', 'DONE', 'DONE'], 'it runs once at a time, another scope beside it'));
+
+  // Its pause ends when it is told to stop
+  const pause = (signal: AbortSignal) => new Promise<void>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  result = await quiet(() => task(async (signal) => { await pause(signal); return { outcome: 'DONE' }; }, 0.1));
+  row = await ended();
+  eq([result?.outcome, row?.error], ['FAILED', 'stopped after 0.1 s'], 'one that takes too long is told to stop');
+  result = await quiet(() => task(async (signal) => { await pause(signal).catch(() => {}); return { outcome: 'PARTIAL', summary: '1 of 3', error: 'stopped at its deadline' }; }, 0.1));
+  row = await ended();
+  eq([result?.outcome, row?.summary, row?.error], ['PARTIAL', '1 of 3', 'stopped at its deadline'], 'and may say what it did');
+
+  TASK_GRACE.seconds = 0.1;
+  let letGo = () => {};
+  const deaf = new Promise<void>((resolve) => { letGo = resolve; });
+  await quiet(async () => {
+    const stuck = await task(async () => { await deaf; return { outcome: 'DONE' }; }, 0.1);
+    const meanwhile = await task(async () => ({ outcome: 'DONE' }));
+    letGo();
+    await until(() => log.some((l) => l.includes('has ended after all')));
+    return [stuck, meanwhile, (await task(async () => ({ outcome: 'DONE' })))?.outcome];
+  }).then((got) => eq(got, [{ outcome: 'FAILED', error: 'told to stop after 0.1 s, and is still at work' }, null, 'DONE'], "one that doesn't listen: its caller goes on, and the next run waits until it has ended"));
+  eq((await prisma.jobRun.findMany({ where: { error: { contains: 'still at work' } } })).map((r) => r.outcome), ['FAILED'], 'its late end changes nothing in its row');
 
   console.log('— how far it is —');
   await clear();
@@ -290,15 +334,14 @@ async function main() {
   const rules = `
 import time
 from sqlalchemy.orm import Session
-from backfill_city_coords import pending_coords_filter
 from database.config import get_engine
-from database.models import Artist, CityMapping
+from database.models import Artist
 from fetch_metadata import needs_mbid_lookup
 now = int(time.time())
 with Session(get_engine()) as s:
-    print(sum(needs_mbid_lookup(a, now) for a in s.query(Artist)), s.query(CityMapping).filter(pending_coords_filter(now)).count())
+    print(sum(needs_mbid_lookup(a, now) for a in s.query(Artist)))
 `;
-  eq(execFileSync(python, ['-c', rules], { cwd: scripts, encoding: 'utf8' }).trim(), `${artists} ${cities}`, 'and that is what the scripts would take');
+  eq(execFileSync(python, ['-c', rules], { cwd: scripts, encoding: 'utf8' }).trim(), `${artists}`, 'and those are the artists the script would take');
 
   console.log('— the metrics —');
   const { GET } = await import('@/app/api/ingest/metrics/route');

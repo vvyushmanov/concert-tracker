@@ -42,7 +42,7 @@ class Suite:
         fx = testenv.Fixtures('dedup')
         self.cities = [(P + 'City', 'Germany'), (P + 'Other city', 'France')]
         self.city0, _ = [fx.city(*c) for c in self.cities]
-        self.writer = ConcertDatabaseWriter(geocode=False)
+        self.writer = ConcertDatabaseWriter()
         self.s = self.writer.session
 
     def data(self, event_url, **kw):

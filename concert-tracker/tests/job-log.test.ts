@@ -74,20 +74,20 @@ check(/^\[job=metadata id=[0-9a-f]{6}\]$/.test(jobTag('metadata')), 'a job witho
 
 const HALF_HOUR = 30 * 60 * 1000;
 
-/** The worker's two passes, with shell scripts in place of the Python ones. */
+/** The worker's metadata pass, with a shell script in place of the Python one. The other pass: tests/city-coords.test.ts. */
 async function passes() {
   const dir = mkdtempSync(join(tmpdir(), 'job-log-test-'));
   const queue = join(dir, 'codes');
   // Each run takes the next line as its exit code; "kill" is a run that was killed
   const script = `read -r code < codes; sed -i 1d codes; [ "$code" != kill ] || kill -9 $$; exit "$code"\n`;
-  for (const name of ['fetch_metadata.py', 'backfill_city_coords.py']) writeFileSync(join(dir, name), script);
+  writeFileSync(join(dir, 'fetch_metadata.py'), script);
   process.env.PYTHON_BIN = '/bin/sh'; // both are read when lib/runScript.ts is imported
   process.env.SCRIPTS_DIR = dir;
   // lib/prisma.ts takes the one that is there
   Object.assign(globalThis, { prisma: { jobRun: {
     create: async () => ({ id: 1 }), updateMany: async () => ({ count: 1 }), findFirst: async () => null, deleteMany: async () => ({ count: 0 }),
   } } });
-  const { spawnMetadataRefresh, spawnCoordBackfill } = await import('../app/api/ingest/worker');
+  const { spawnMetadataRefresh } = await import('../app/api/ingest/worker');
 
   const real = { setTimeout: globalThis.setTimeout, log: console.log, warn: console.warn, error: console.error };
   const retries: { run: () => void; ms: number }[] = [];
@@ -114,22 +114,19 @@ async function passes() {
   };
 
   try {
-    for (const [name, start] of [['metadata', spawnMetadataRefresh], ['coordinates', spawnCoordBackfill]] as const) {
-      for (const [how, code] of [['a write failed', 1], ['a provider failed', 2], ['another run held the lock', 3], ['it was killed', 'kill']] as const) {
-        const [retry, ...more] = await ends(start, code);
-        check(!!retry && more.length === 0, `${name}, ${how}: one more run in half an hour`);
-        check((await ends(retry?.run ?? start, 0)).length === 0, '  that one does its work: no other');
-      }
-      let next: () => void = start;
-      let tries = 0;
-      for (; tries < 10; tries++) {
-        const [retry] = await ends(next, 1);
-        if (!retry) break;
-        next = retry.run;
-      }
-      check(tries === 4, `${name} that fails every time: 4 more runs, then it waits for the next ingest (got ${tries})`);
+    for (const [how, code] of [['a write failed', 1], ['a provider failed', 2], ['another run held the lock', 3], ['it was killed', 'kill']] as const) {
+      const [retry, ...more] = await ends(spawnMetadataRefresh, code);
+      check(!!retry && more.length === 0, `${how}: one more run in half an hour`);
+      check((await ends(retry?.run ?? spawnMetadataRefresh, 0)).length === 0, '  that one does its work: no other');
     }
-    check((await ends(spawnCoordBackfill, 10, 10, 0)).length === 0, 'coordinates with more left: the next run starts at once, none in half an hour');
+    let next: () => void = spawnMetadataRefresh;
+    let tries = 0;
+    for (; tries < 10; tries++) {
+      const [retry] = await ends(next, 1);
+      if (!retry) break;
+      next = retry.run;
+    }
+    check(tries === 4, `one that fails every time: 4 more runs, then it waits for the next ingest (got ${tries})`);
   } finally {
     rmSync(dir, { recursive: true });
   }

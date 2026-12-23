@@ -2,7 +2,7 @@
 """
 A run that is killed keeps what it found, and the next one goes on from there (#65). No network.
 
-A release, a deadline or a crash can end fetch_metadata.py and backfill_city_coords.py at
+A release, a deadline or a crash can end fetch_metadata.py at
 any moment. So both run here in a process of their own that is killed with SIGKILL while a
 provider is asked, and then once more:
 
@@ -28,12 +28,10 @@ from utils import setup_logging  # noqa: E402
 
 setup_logging(verbose=False)
 
-from sqlalchemy import and_  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-import backfill_city_coords  # noqa: E402
 import fetch_metadata  # noqa: E402
-from database.models import Artist, CityMapping  # noqa: E402
+from database.models import Artist  # noqa: E402
 from services import metadata_service  # noqa: E402
 from utils.job_lock import release_lock, take_lock  # noqa: E402
 
@@ -133,61 +131,6 @@ check(artists()['Third'].mbidCheckedAt is not None, 'and stores the answer')
 print('Another run is on it')
 lock = take_lock(fetch_metadata.LOCK_PATH)
 code, asked = metadata()
-check(code == 3 and asked == [], f'exit 3, nobody is asked (got {code}, {asked})')
-release_lock(lock)
-
-# -- backfill_city_coords.py -----------------------------------------------------------
-
-mids = {n: fx.city(P + n, latitude=None, longitude=None).id for n in ('known', 'unknown', 'third', 'fourth')}
-fx.session.commit()
-pending = backfill_city_coords.pending_coords_filter
-
-
-def coordinates(die_at=None):
-    """backfill_city_coords.py for these cities → (exit code, the cities Nominatim was asked about)."""
-    asked = []
-
-    def nominatim(params):
-        name = params['q'].split(',')[0].removeprefix(P)
-        if name == die_at:
-            die()
-        asked.append(name)
-        return reply(200, [{'lat': '52.5', 'lon': '13.4', 'address': {'city': 'x'}}] if name == 'known' else [])
-
-    with FakeHTTP() as http, mock.patch.object(backfill_city_coords, 'pending_coords_filter',
-                                               lambda now: and_(pending(now), CityMapping.id.in_(list(mids.values())))):
-        http.on('nominatim.openstreetmap.org', nominatim)
-        code = backfill_city_coords.main([])
-    return code, list(dict.fromkeys(asked))
-
-
-def cities():
-    session = fx.fresh()
-    return {n: session.get(CityMapping, i) for n, i in mids.items()}
-
-
-print('backfill_city_coords.py is killed at the third of four cities')
-check(killed(lambda: coordinates(die_at='third')), 'it was killed')
-now = cities()
-check(now['known'].latitude == 52.5, 'the coordinates it found are stored')
-check(now['unknown'].coordsCheckedAt is not None, 'so is the answer that Nominatim has no such city')
-check(now['third'].coordsCheckedAt is None and now['fourth'].coordsCheckedAt is None, 'nothing is stored for the rest')
-
-print('The next run can not save anything')
-with mock.patch.object(backfill_city_coords, 'update', cannot_save):
-    code, asked = coordinates()
-check(asked == ['third', 'fourth'], f'it starts at once and asks only about the rest (got {asked})')
-check(code == 1, f'exit 1: writes failed (got {code})')
-
-print('And the one after it')
-code, asked = coordinates()
-check(asked == ['third', 'fourth'] and code == 0, f'asks about them again, exit 0 (got {asked}, {code})')
-check(all(c.latitude is not None or c.coordsCheckedAt is not None for c in cities().values()), 'and stores the answers')
-
-print('Another run is on it')
-lock = take_lock(backfill_city_coords.LOCK_PATH)
-os.utime(backfill_city_coords.LOCK_PATH, (0, 0))  # however old: it is alive
-code, asked = coordinates()
 check(code == 3 and asked == [], f'exit 3, nobody is asked (got {code}, {asked})')
 release_lock(lock)
 

@@ -22,6 +22,8 @@ console.log('— all written —');
   const u = planBatchUpdate({ ...base, result: { new: 3, rejected: [] } });
   check(u.status === 'DONE' && u.payload === '' && u.error === null && u.finishedAt === 1000, 'DONE, payload cleared, no error');
   check(u.attempts === 0, 'attempts unchanged');
+  const kept = planBatchUpdate({ ...base, keepPage: true, result: { rejected: [] } });
+  check(kept.status === 'DONE' && kept.payload === payload, 'keepPage: it stays as it came');
 }
 
 console.log('— listings with no lineup yet are only counted (#81) —');

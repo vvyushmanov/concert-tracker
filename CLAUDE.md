@@ -79,8 +79,6 @@ lastfm-parser/
 │   │   ├── ingest_json.py          # Stores one delivered page (the ingest worker runs it)
 │   │   ├── fetch_metadata.py       # MBIDs, images, playcounts
 │   │   ├── sync_user_artists.py    # A user's Last.fm library → UserArtist
-│   │   ├── backfill_city_coords.py # Coordinates of new cities
-│   │   ├── search_place.py         # Home city search in the settings
 │   │   ├── merge_duplicates.py     # Stored concerts that are one show; dry run without --apply
 │   │   ├── config/                 # Configuration management
 │   │   │   ├── manager.py          # DB-first config (singleton)
@@ -117,7 +115,7 @@ lastfm-parser/
 │   ├── lib/                        # Shared utilities
 │   │   ├── addCountry.ts           # Adds a country, and puts it on a user's list
 │   │   ├── ingestHealth.ts         # What the Deliveries page shows of the queue
-│   │   ├── jobRuns.ts              # A JobRun row for every background run: runJob() for a script, recordRun() for code
+│   │   ├── jobRuns.ts              # A JobRun row for every background run: runJob() for a script, runTask() for code (a deadline, one run at a time)
 │   │   ├── jobHealth.ts            # What the Deliveries page and the metrics make of those rows
 │   │   ├── dataSanity.ts           # Records that look wrong; read-only, runs after each crawl
 │   │   ├── sameShow.ts             # Which listings are one show; the writer's same_show.py has the same rules
@@ -127,6 +125,9 @@ lastfm-parser/
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
 │   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
 │   │   ├── runScript.ts            # The one way to start a Python script: each has a deadline
+│   │   ├── providers/              # Asking an outside provider (#71): lookup.ts what a reply means, clock.ts whose turn it is, guard.ts its pause, nominatim.ts
+│   │   ├── cityCoords.ts           # Coordinates of new cities, after a crawl
+│   │   ├── placeSearch.ts          # The search for a home city in the settings
 │   │   ├── telegram*.ts            # The same message in Telegram (docs/TELEGRAM.md): client, connecting, text, sending
 │   │   ├── spotify/                # A user's Spotify (docs/SPOTIFY.md): account.ts connects, collect.ts gets plays, count.ts counts them,
 │   │   │                           #   token.ts gives everybody access, sources.ts + artists.ts import artists, follows.ts keeps two lists in step,
@@ -261,7 +262,7 @@ ProviderCooldown (#64)
     provider until nextAttemptAt. A 503 with a short Retry-After is no failure of
     this kind: MusicBrainz sheds load at random, so it is asked again at once, and
     paused only after ten lookups in a row were turned away (#157). A provider lookup is FOUND / NOT_FOUND /
-    RETRYABLE / CONFIG_ERROR (services/provider_result.py): only NOT_FOUND
+    RETRYABLE / CONFIG_ERROR (services/provider_result.py, lib/providers/lookup.ts): only NOT_FOUND
     may be cached (mbidCheckedAt, imageCheckedAt, coordsCheckedAt), at once and
     each in its own transaction: a run that is killed loses nothing (#65). A failure
     stores nothing and the job exits 2 (EXIT_PARTIAL), or 1 if a write failed
@@ -271,7 +272,7 @@ JobRun (#65, lib/jobRuns.ts)
 │   scope ("artist-12", "u1", "u1-playcounts"; NULL: everything that is due), startedBy (schedule | user)
 ├── outcome: RUNNING, then DONE | PARTIAL | FAILED, written only while it is still RUNNING; exitCode,
 │   summary and error, the last two in the script's own words (its JOB_RESULT line)
-├── exit 0, 5 (data check: findings) and 10 (coordinates: more left) are DONE; 2 and 3 (another run at
+├── of a script: exit 0 and 5 (data check: findings) are DONE; 2 and 3 (another run at
 │   work) PARTIAL, if the script said so itself; the rest, a kill and a deadline FAILED
 ├── INTERRUPTED: its process is gone. A process that has run for 5 minutes, longer than two overlap in
 │   a rollout, says so of RUNNING rows older than that which aren't its own
@@ -396,7 +397,7 @@ UserActiveCountry
    │       └── Creates/updates Concert, Artist, ConcertSource
    ├── a record that can't be stored stays in the batch and is retried; what never
    │   works ends as PARTIAL (some records) or ERROR (the whole page)
-   ├── after a queue with new concerts: backfill_city_coords.py and fetch_metadata.py
+   ├── after a queue with new concerts: the coordinates (lib/cityCoords.ts) and fetch_metadata.py
    ├── 15 minutes after the last batch: the message about new concerts (below), then
    │   the data check (lib/dataSanity.ts)
    └── /admin/ingest shows the queue, the last page and each country's last crawl
@@ -586,8 +587,8 @@ seed of an empty database.
 ### 3. City Normalization
 ```
 Concerts-metal.com provides: "Istanbul", "İstanbul", "ISTANBUL"
-└── CityNormalizer
-    ├── Converts to lowercase + diacritics removed: "istanbul"
+└── CityNormalizer (it asks nobody: the coordinates come later, lib/cityCoords.ts)
+    ├── One spelling, without diacritics: "Istanbul" (normalizers/city_text.py)
     ├── Creates CityNormalized record (once per country)
     ├── Creates CityMapping for each variation
     ├── Stores original+normalized in DB
@@ -603,6 +604,7 @@ IngestBatch, one row per delivered page: PENDING → PROCESSING → DONE | PARTI
 ├── a failure is retried up to 4 times; then PARTIAL keeps only the records that
 │   weren't written, ERROR the whole page, both with the reason
 ├── INGEST_WORKER_ENABLED=false turns the worker off (staging, UI tests)
+├── INGEST_KEEP_PAYLOAD_DAYS=3 keeps the pages it has stored for 3 days, to compare another writer with this one (#71)
 └── writes are idempotent: the same page twice changes nothing
 ```
 
@@ -702,7 +704,7 @@ run_in_transaction(session, work)       # writer.in_transaction(work): the count
 
 Helpers (normalizers, get_or_create_*) add and flush. They never commit, roll back or
 catch an IntegrityError: that is the caller's. Nothing waits for a network inside a
-transaction: writer.write_concerts() calls normalizer.look_up() before it.
+transaction: the writer asks no provider, coordinates come later (lib/cityCoords.ts).
 ```
 
 ### 11. What a Crawled Record May Overwrite (database/writer.py)
@@ -758,9 +760,6 @@ python ingest_json.py --input-json page.json
 
 # === sync_user_artists.py ===
 python sync_user_artists.py --user-id 1     # that user's Last.fm library → UserArtist
-
-# === backfill_city_coords.py ===
-python backfill_city_coords.py              # asks Nominatim for cities without coordinates
 
 # === fetch_metadata.py ===
 # Basic usage
@@ -898,7 +897,7 @@ from database.models import Concert
 from database.writer import ConcertDatabaseWriter
 
 fx = testenv.Fixtures('mytest')          # at exit the database is put back to this moment
-fx.city('Testville', 'Germany')          # known to the writer, so it asks no geocoder
+fx.city('Testville', 'Germany')          # one the writer knows, with coordinates
 user = fx.user()
 
 with ConcertDatabaseWriter(user_id=user.id) as writer:

@@ -34,7 +34,7 @@ USER_ARTIST = P + 'PerUserBand'
 class Suite:
     def __init__(self):
         self.fx = testenv.Fixtures('m15')
-        self.fx.city(CITY, COUNTRY)  # known, so the writer doesn't geocode it
+        self.fx.city(CITY, COUNTRY)
         self.session = self.fx.session
         self.results = []
         self.test_user_id = self.fx.user().id

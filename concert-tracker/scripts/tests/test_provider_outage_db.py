@@ -2,13 +2,12 @@
 """
 Provider outages against a database (#63, #64). No network.
 
-The jobs run end to end (fetch_metadata.py, sync_user_artists.py,
-backfill_city_coords.py) with canned HTTP (tests/fake_http.py), and the test
-checks what landed in the database:
+The jobs run end to end (fetch_metadata.py, sync_user_artists.py) with canned
+HTTP (tests/fake_http.py), and the test checks what landed in the database:
 
   - a Last.fm failure (500, timeout, 429, error envelope on 200, a failed page)
     leaves every stored playcount as it was, and the job exits 2;
-  - a MusicBrainz / fanart.tv / Nominatim failure stamps nothing "not found";
+  - a MusicBrainz / fanart.tv failure stamps nothing "not found";
     three in a row store a cooldown that the next run honours;
   - only a genuine "not found" is stamped;
   - MBIDs are fill-only: a Last.fm MBID never replaces one already stored;
@@ -32,9 +31,8 @@ from utils import setup_logging  # noqa: E402
 
 setup_logging(verbose=False)
 
-from sqlalchemy import and_, text  # noqa: E402
+from sqlalchemy import text  # noqa: E402
 
-import backfill_city_coords  # noqa: E402
 import fetch_metadata  # noqa: E402
 import sync_user_artists  # noqa: E402
 from database.models import (  # noqa: E402
@@ -306,68 +304,6 @@ code = run_sync(uid, [GOOD_LIBRARY])
 p = plays(uid)
 check(code == 0 and p['Alpha'] == (900, 90, True), f'a good reply syncs (exit {code}, Alpha {p.get("Alpha")})')
 check(p['Delta'] == (200, 20, True), 'sync leaves a follow that is not in the library alone')
-
-# -- backfill_city_coords -----------------------------------------------------------
-
-
-def seed_cities():
-    cleanup()
-    now = int(time.time())
-    country = fx.country('Germany')
-    ids = []
-    for city in CITIES:
-        cn = CityNormalized(normalizedCity=city, countryId=country.id, createdAt=now, updatedAt=now)
-        session.add(cn)
-        session.flush()
-        m = CityMapping(originalCity=city.title(), countryId=country.id, cityNormalizedId=cn.id,
-                        source='text_normalized', createdAt=now, updatedAt=now)
-        session.add(m)
-        session.flush()
-        ids.append(m.id)
-    session.commit()
-    return ids
-
-
-def run_backfill(ids, *nominatim):
-    only_ours = lambda now: and_(original_filter(now), CityMapping.id.in_(ids))  # noqa: E731
-    with FakeHTTP() as http, mock.patch.object(backfill_city_coords, 'pending_coords_filter', only_ours):
-        http.on('nominatim.openstreetmap.org', *nominatim)
-        return backfill_city_coords.main(['--limit', '50']), http
-
-
-def mappings(ids):
-    fresh()
-    return [session.get(CityMapping, i) for i in ids]
-
-
-original_filter = backfill_city_coords.pending_coords_filter
-place = {'lat': '52.5', 'lon': '13.4', 'address': {'city': 'x'}}
-
-print('backfill_city_coords')
-ids = seed_cities()
-code, http = run_backfill(ids, reply(503))
-check(code == 2, f'Nominatim 503 → exit 2 (got {code})')
-check(all(m.coordsCheckedAt is None and m.latitude is None for m in mappings(ids)), 'nothing stamped')
-check(http.count('nominatim') == 9, f'3 cities x 3 attempts, then the breaker (got {http.count("nominatim")})')
-check((cooldown('nominatim') or 0) > time.time(), 'Nominatim cooldown stored')
-code, http = run_backfill(ids, reply(200, [place]))
-check(http.count('nominatim') == 0 and code == 2, 'the next pass honours the cooldown')
-clear_cooldowns()
-
-ids = seed_cities()
-code, _ = run_backfill(ids, reply(200, text='<html>'))
-check(code == 2 and all(m.coordsCheckedAt is None for m in mappings(ids)), 'malformed replies: exit 2, nothing stamped')
-clear_cooldowns()
-ids = seed_cities()
-code, _ = run_backfill(ids, reply(200, []))
-check(code == 0 and all(m.coordsCheckedAt and m.latitude is None for m in mappings(ids)), 'no match: stamped, exit 0')
-ids = seed_cities()
-code, _ = run_backfill(ids, reply(200, [place]), reply(503))
-ms = mappings(ids)
-check(code == 2, f'one found, then failures → exit 2 (got {code})')
-check(ms[0].latitude == 52.5 and all(m.latitude is None and m.coordsCheckedAt is None for m in ms[1:]),
-      'the found city has coordinates, the failed ones nothing')
-clear_cooldowns()
 
 print()
 if failures:

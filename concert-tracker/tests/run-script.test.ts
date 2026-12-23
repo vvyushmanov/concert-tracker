@@ -50,33 +50,33 @@ const until = async (what: () => boolean) => {
 async function main() {
   const { runScript, DEADLINE_S, GRACE } = await import('../lib/runScript');
   const { syncArtists } = await import('../lib/artistSync');
-  const run = (deadlineS?: number) => quietly(() => runScript('search_place.py', ['--query=x'], { tag: '[t]', answers: ['ANSWER '], deadlineS }));
+  const run = (deadlineS?: number) => quietly(() => runScript('ingest_json.py', ['--input-json=x'], { tag: '[t]', answers: ['ANSWER '], deadlineS }));
 
   console.log('— a script that ends —');
-  play('search_place.py', `echo "$1"; echo 'ANSWER {"a":"Üsküdar"}'; echo 'ERROR [x]: bad' >&2; exit 2\n`);
+  play('ingest_json.py', `echo "$1"; echo 'ANSWER {"a":"Üsküdar"}'; echo 'ERROR [x]: bad' >&2; exit 2\n`);
   let r = await run();
   check(r.result.code === 2 && r.result.ended === 'exit 2' && !r.result.timedOut, 'its exit code comes back');
   check(r.result.answer === 'ANSWER {"a":"Üsküdar"}' && !r.log.includes('ANSWER'), 'its answer too, and is not in the log');
-  check(r.log.includes('[t] --query=x') && r.log.includes('[t] ERROR [x]: bad') && r.result.stderrTail.includes('bad'), 'its other lines are');
-  play('search_place.py', 'kill -9 $$\n');
+  check(r.log.includes('[t] --input-json=x') && r.log.includes('[t] ERROR [x]: bad') && r.result.stderrTail.includes('bad'), 'its other lines are');
+  play('ingest_json.py', 'kill -9 $$\n');
   r = await run();
   check(r.result.code === null && r.result.ended === 'killed by SIGKILL' && !r.result.timedOut, 'one that somebody else killed says so');
-  rmSync(join(dir, 'search_place.py'));
+  rmSync(join(dir, 'ingest_json.py'));
   check(((await run()).result.code ?? 0) !== 0, 'one that is not there has failed');
 
   console.log('— a script that hangs —');
   GRACE.seconds = 5;
-  play('search_place.py', `echo "ANSWER $$"; ${HANG}\n`);
+  play('ingest_json.py', `echo "ANSWER $$"; ${HANG}\n`);
   r = await run(0.3);
   check(r.result.timedOut && r.result.code === null && r.result.ended === 'stopped after 0.3 s', `is stopped at its deadline (${r.result.ended})`);
   check(!r.log.includes('killing it'), `SIGTERM is enough for one that listens (${r.ms} ms)`);
   GRACE.seconds = 0.5;
-  play('search_place.py', `trap "" TERM; echo "ANSWER $$"; ${HANG}\n`);
+  play('ingest_json.py', `trap "" TERM; echo "ANSWER $$"; ${HANG}\n`);
   r = await run(0.3);
   const pid = Number(r.result.answer.slice('ANSWER '.length));
   check(r.result.timedOut && r.result.code === null && r.log.includes('killing it'), 'one that ignores SIGTERM is killed');
   check(pid > 0 && !alive(pid) && r.ms >= 800 && r.ms < 5000, `and gone, after the deadline and the grace (${r.ms} ms)`);
-  play('search_place.py', 'sleep 20 & echo "ANSWER $!"\n');
+  play('ingest_json.py', 'sleep 20 & echo "ANSWER $!"\n');
   r = await run();
   check(r.result.code === 0 && r.ms < 5000, `one that leaves a process behind with its output open has ended all the same (${r.ms} ms)`);
   process.kill(Number(r.result.answer.slice('ANSWER '.length)));

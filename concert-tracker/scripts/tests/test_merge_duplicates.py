@@ -169,7 +169,7 @@ def record(number, start, venue, lineup):
 
 
 for _ in range(2):
-    with ConcertDatabaseWriter(geocode=False) as writer:
+    with ConcertDatabaseWriter() as writer:
         writer.write_concerts([record(9100001, unknown, 'TBD', (head,)), record(9100002, unknown, 'Hall', (head, sup)),
                                record(9100010, moved, 'Hall', (head, guest)), record(9105000, moved, 'Club', (head, sup))])
 check([(c.id, c.venue) for d in (unknown, moved) for c in concerts(d)] == [(u1, 'Hall'), (m1, 'Club')], 'still one each, at the right venue')
@@ -258,7 +258,7 @@ crawl = [record(9100200, fest, 'Hall', (guest,)), record(9100201, fest, 'Hall', 
          record(9100220, swapped, 'Hall', (head, sup)), record(9100221, swapped, 'Hall', (sup, head)),
          record(n, chain, 'Hall', (guest,)), record(n + 1, chain, 'Hall', (sup,)), record(n + 2, chain, 'Hall', (head, sup, guest))]
 for page in (crawl, crawl[::-1], crawl):
-    with ConcertDatabaseWriter(geocode=False) as writer:
+    with ConcertDatabaseWriter() as writer:
         writer.write_concerts(page)
     check([says(d) for d in (fest, swapped, chain)] == settled, 'a crawl brings nothing back and changes nothing')
 

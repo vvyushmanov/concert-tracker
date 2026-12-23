@@ -34,7 +34,7 @@ class TestArtistConcertLinks:
     
     def __init__(self, verbose=False):
         self.fx = testenv.Fixtures('links')
-        self.fx.city('Test City', 'United States')  # known, so the writer doesn't geocode it
+        self.fx.city('Test City', 'United States')
         self.session = self.fx.session
         self.test_results = []
         self.verbose = verbose

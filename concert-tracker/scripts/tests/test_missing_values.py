@@ -41,7 +41,7 @@ OPTIONAL = {k: None for k in FULL if k not in ('performers', 'date_start')}
 
 
 def write(*records, user_id=None, **metadata):
-    with ConcertDatabaseWriter(user_id=user_id, geocode=False) as writer:
+    with ConcertDatabaseWriter(user_id=user_id) as writer:
         writer.write_concerts(list(records), **metadata)
     fx.fresh()
     return writer
