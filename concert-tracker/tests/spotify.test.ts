@@ -46,6 +46,7 @@ const saveApp = (app: typeof FAKE_APP | null) => prisma.$transaction(async (tx) 
   if (app) await tx.setting.createMany({ data: [app.clientId, app.clientSecret].map((value, i) => ({ key: APP_KEYS[i], value, valueType: 'string', createdAt: now, updatedAt: now })) });
 });
 async function cleanup() {
+  await prisma.jobRun.deleteMany({ where: { job: 'spotify' } });
   await saveApp(null);
   await prisma.user.deleteMany({ where: { username: { startsWith: P } } }); // follows, plays, accounts and notifications too
   await prisma.artist.deleteMany({ where: { name: { startsWith: P } } });
@@ -54,7 +55,7 @@ async function cleanup() {
 const spotify = new FakeSpotify();
 
 async function main() {
-  const { checkSpotifyNow, runSpotify } = await import('@/lib/spotify/job');
+  const { checkSpotifyNow, runSpotify, spotifyRound } = await import('@/lib/spotify/job');
   const { syncArtists } = await import('@/lib/artistSync');
   const { refreshPlaycounts } = await import('@/lib/metadataJobs');
   await cleanup();
@@ -227,6 +228,16 @@ async function main() {
   answers.recent.push({ status: 403, body: { error: { status: 403, message: 'User not registered' } } }, { status: 500 }, { status: 410 });
   await collectPlays(dan, (t += EVERY));
   eq((await row(dan)).nextAt, t + DAY, 'asked again the next day');
+  const runs = async () => {
+    for (let i = 0; i < 40 && (await prisma.jobRun.count({ where: { job: 'spotify', outcome: 'RUNNING' } })); i++) await new Promise((r) => setTimeout(r, 50));
+    return (await prisma.jobRun.findMany({ where: { job: 'spotify' } })).map((r) => [r.outcome, r.error]);
+  };
+  eq(await runs(), [], 'no row yet');
+  await spotifyRound('schedule', t + EVERY);
+  const refusal = [['PARTIAL', `user ${dan}: HTTP 403 (User not registered)`]];
+  eq(await runs(), refusal, 'until then a round for the others is no good run');
+  await spotifyRound('schedule', t + EVERY);
+  eq(await runs(), refusal, 'and one in which nobody is due leaves no row');
   await collectPlays(dan, (t += DAY));
   eq([(await row(dan)).state, (await row(dan)).nextAt], ['refused', t + DAY], 'a timeout in between changes nothing');
   await collectPlays(dan, (t += DAY));

@@ -1,8 +1,8 @@
 /**
  * When Spotify is asked (#165): in the web process, a minute after it starts and every half hour.
- * Each round with somebody to ask for has its row in JobRun (lib/jobRuns.ts). Server only.
+ * Each round in which somebody is due has its row in JobRun (lib/jobRuns.ts). Server only.
  */
-import { recordRun, type RunResult } from '@/lib/jobRuns';
+import { recordRun, type RunOf, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 import { collectPlays, EVERY, nextCollection, remindOfEnd } from './collect';
 import { recountPlays } from './count';
@@ -34,9 +34,15 @@ export async function runSpotify(now?: number): Promise<RunResult> {
   };
   let asked = 0;
   let stored = 0;
-  await each((await prisma.spotifyAccount.findMany({ select: { userId: true } })).map((a) => a.userId), async (userId) => {
+  const accounts = await prisma.spotifyAccount.findMany({ select: { userId: true, collectPlays: true, state: true, problem: true } });
+  // Refused ones are asked once a day. Until then they are in trouble still, whatever the others got.
+  const waiting = new Map(accounts.filter((a) => a.collectPlays && (a.state === 'refused' || a.state === 'retry')).map((a) => [a.userId, a.problem]));
+  await each(accounts.map((a) => a.userId), async (userId) => {
     const got = await collectPlays(userId, now);
-    if (!got) return;
+    if (!got) {
+      if (waiting.has(userId)) troubles.push(`user ${userId}: ${waiting.get(userId)}`);
+      return;
+    }
     asked++;
     if ('trouble' in got) troubles.push(`user ${userId}: ${got.trouble}`);
     else stored += got.stored;
@@ -51,6 +57,16 @@ export async function runSpotify(now?: number): Promise<RunResult> {
   };
 }
 
+/**
+ * A round, with its row if somebody is due. One in which nobody is would be a good run in the
+ * history, while Spotify refuses everybody; the plays of before are counted in it all the same.
+ */
+export async function spotifyRound(startedBy: RunOf['startedBy'], now: number = Math.floor(Date.now() / 1000)): Promise<void> {
+  const due = await nextCollection();
+  if (due === null || due > now) await runSpotify(now);
+  else await recordRun({ job: 'spotify', startedBy }, () => runSpotify(now));
+}
+
 async function run(): Promise<void> {
   if (state.running) return;
   state.running = true;
@@ -58,9 +74,7 @@ async function run(): Promise<void> {
   state.kicked = false;
   let next = EVERY * 1000;
   try {
-    // Without anybody to ask for it is no run worth a row; the plays of before are still counted.
-    if ((await nextCollection()) === null) await runSpotify();
-    else await recordRun({ job: 'spotify', startedBy }, () => runSpotify());
+    await spotifyRound(startedBy);
     // Somebody who connected between two rounds is due before the next one.
     const due = await nextCollection();
     if (due !== null) next = Math.min(next, Math.max(due * 1000 - Date.now(), AFTER_START_MS) + SOON_MS);

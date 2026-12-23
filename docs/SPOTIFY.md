@@ -46,8 +46,8 @@ may be lost. The settings say from when to when.
 | 403, 404, 410, or `invalid_client` | `refused`: the user is told, and it is asked once a day |
 | `invalid_grant` | `ended`: the user is told, and it isn't asked again until they connect |
 
-Each round leaves a `JobRun` row, `PARTIAL` when somebody got no answer: the Deliveries page and
-the metrics show the last one (`job=spotify`).
+Each round in which somebody is due leaves a `JobRun` row (`job=spotify`), which the Deliveries page
+and the metrics show. It is `PARTIAL` as long as somebody gets no answer, also between two tries.
 
 Users are told once for each trouble, under the bell. A week before the 180 days are over they are
 told too. Whatever happens, the plays and the numbers stay.
