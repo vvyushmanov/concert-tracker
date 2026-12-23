@@ -152,8 +152,8 @@ marking them as a favorite makes them the user's own.
 
 ## A playlist for a concert (#182)
 
-"Make a playlist" on an upcoming concert's page (`lib/spotify/playlist.ts`) makes a private one in the
-user's Spotify, of the performers they follow or of all.
+"Make a playlist" on an upcoming concert's page, or in its panel over the list, makes a private one in
+the user's Spotify, of the performers they follow or of all (`lib/spotify/playlist.ts`).
 
 - **The songs** are those the band will probably play ([SETLISTS.md](SETLISTS.md)): the newest show's, and
   what at least two of five shows had. Without a setlist, ten best-known ones, as Spotify's search gives

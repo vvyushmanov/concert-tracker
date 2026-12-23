@@ -34,28 +34,52 @@ async function apiKey(): Promise<string | null> {
 }
 export const hasSetlists = async () => (await apiKey()) !== null;
 
-/** What is known of these artists, after asking for those whose week is over. One nothing is known of is not in it. */
+/** Those with an MBID, and whether it is time to ask about them (again). */
+async function standing(artistIds: number[], now: number) {
+  const artists = await prisma.artist.findMany({ where: { id: { in: artistIds }, mbid: { not: null } }, select: { id: true, mbid: true, setlist: true } });
+  return artists.map(({ id, mbid, setlist }) => {
+    const own = setlist?.mbid === mbid ? setlist : null; // of an MBID they no longer have it would be a stranger's
+    return { id, mbid: mbid!, own, due: !own || own.nextAt <= now };
+  });
+}
+
+export interface Known {
+  /** By artist. One nothing is known of is not in it. */
+  setlists: Map<number, Setlist>;
+  /** setlist.fm is to be asked about some of them, and isn't paused: setlists() does. */
+  due: boolean;
+}
+
+/** What is known of these artists now. Asks nobody and waits for nothing. */
+export async function knownSetlists(artistIds: number[], now: number = Math.floor(Date.now() / 1000)): Promise<Known> {
+  if (!(await hasSetlists())) return { setlists: new Map(), due: false }; // also what was known: without a key nobody keeps it true
+  const [artists, guard] = await Promise.all([standing(artistIds, now), Guard.load('setlistfm')]);
+  return {
+    setlists: new Map(artists.flatMap(({ id, own }) => (own && own.shows > 0
+      ? [[id, { artistId: id, shows: own.shows, lastSongs: own.lastSongs, lastAt: own.lastAt!, lastPlace: own.lastPlace, lastUrl: own.lastUrl!, songs: JSON.parse(own.songs) }]]
+      : []))),
+    due: !guard.paused && artists.some((a) => a.due),
+  };
+}
+
+/** The same after asking for those whose week is over. That takes a while: one after the other, whoever asks. */
 export async function setlists(artistIds: number[], now: number = Math.floor(Date.now() / 1000)): Promise<Map<number, Setlist>> {
   const key = await apiKey();
-  if (!key) return new Map(); // also what was known: without a key nobody keeps it true
-  const artists = await prisma.artist.findMany({ where: { id: { in: artistIds }, mbid: { not: null } }, select: { id: true, mbid: true, setlist: { select: { nextAt: true, mbid: true } } } });
-  // One after the other, whoever asks
-  const asked = queue.last.then(async () => {
-    const guard = await Guard.load('setlistfm');
-    guard.failures = queue.failures; // a page asks for one or two: three in a row are of several pages
-    for (const { id, mbid, setlist } of artists) {
-      if (setlist && setlist.mbid === mbid && setlist.nextAt > now) continue;
-      if (guard.paused) break;
-      await refresh(key, guard, id, mbid!, now);
-      queue.failures = guard.failures;
-    }
-  });
-  queue.last = asked.catch(() => {});
-  await asked;
-  // Of an MBID they no longer have it would be a stranger's
-  const own = new Map(artists.map(({ id, mbid }) => [id, mbid]));
-  const rows = (await prisma.artistSetlist.findMany({ where: { artistId: { in: artistIds }, shows: { gt: 0 } } })).filter((row) => own.get(row.artistId) === row.mbid);
-  return new Map(rows.map(({ artistId, shows, lastSongs, lastAt, lastPlace, lastUrl, songs }) => [artistId, { artistId, shows, lastSongs, lastAt: lastAt!, lastPlace, lastUrl: lastUrl!, songs: JSON.parse(songs) }]));
+  const due = key ? (await standing(artistIds, now)).filter((a) => a.due) : [];
+  if (key && due.length > 0) {
+    const asked = queue.last.then(async () => {
+      const guard = await Guard.load('setlistfm');
+      guard.failures = queue.failures; // a page asks for one or two: three in a row are of several pages
+      for (const { id, mbid } of due) {
+        if (guard.paused) break;
+        await refresh(key, guard, id, mbid, now);
+        queue.failures = guard.failures;
+      }
+    });
+    queue.last = asked.catch(() => {});
+    await asked;
+  }
+  return (await knownSetlists(artistIds, now)).setlists;
 }
 
 async function refresh(key: string, guard: Guard, artistId: number, mbid: string, now: number): Promise<void> {

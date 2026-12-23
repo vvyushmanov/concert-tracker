@@ -19,6 +19,7 @@ import { saveConcert, type ConcertChange } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
 import type { FlightBrief, FlightInfo } from '@/lib/flights/view';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
+import ConcertSongs from './ConcertSongs';
 import { DelistedNotice } from './Delisted';
 import { OnlyMarkedNotice } from './OnlyMarked';
 import { Lineup } from './SpotifyPlayer';
@@ -422,6 +423,8 @@ export default function ConcertDrawer({
                     <Lineup key={concert.id} names={lineup} artists={concert.artists} />
                   </section>
                 )}
+
+                <ConcertSongs key={`songs-${concert.id}`} concertId={concert.id} heading="h3" headingClass={sectionTitle} />
 
                 {otherDates.length > 0 && (
                   <section aria-labelledby="tour-h">

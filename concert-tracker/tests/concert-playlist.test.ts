@@ -53,9 +53,12 @@ const track = (name: string, song: string) => idOf(`${n(name)}: ${song}`);
 const shows = new Map<string, { daysAgo: number; songs: string[] }[]>();
 let trouble: number | null = null;
 let asked: string[] = [];
-const setlistfm = createServer((req, res) => {
+/** It answers after this. */
+let slow: Promise<void> | null = null;
+const setlistfm = createServer(async (req, res) => {
   const mbid = /^\/rest\/1\.0\/artist\/([^/]+)\/setlists/.exec(req.url!)?.[1] ?? '';
   asked.push(mbid);
+  await slow;
   const send = (status: number, body: object) => void res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
   if (req.headers['x-api-key'] !== 'good') return send(403, { message: 'Forbidden' });
   if (trouble) return send(trouble, { message: 'no' });
@@ -100,25 +103,44 @@ async function main() {
   eq(pickTrack(found('Song for the Dead'), 'me', 'Song'), null, 'nor is a longer name');
 
   console.log('\nWithout setlist.fm and without Spotify');
-  let songs = (await getConcertSongs(user.id, soon))!;
+  let songs = (await getConcertSongs(user.id, soon, true))!;
   eq([songs.setlists, songs.can, songs.followed, songs.all, songs.playlist], [[], 'connect', 1, 3, null], 'no setlists, and a playlist needs a connection');
   eq([asked.length, (await makePlaylist(user.id, soon, false, now)).kind], [0, 'ended'], 'nobody was asked');
-  eq(await getConcertSongs(user.id, 0), null, 'a concert that is none');
+  eq(await getConcertSongs(user.id, 0, true), null, 'a concert that is none');
 
   console.log('\nWhat they have played lately');
   shows.set('mbid-Head', [{ daysAgo: 3, songs: ['One', 'Two / Three', "Don't", 'Nowhere to Find'] }, { daysAgo: 8, songs: ['One', 'Two', 'Four', 'Five'] }]);
   await setting(SETLIST_KEY, 'bad');
-  await getConcertSongs(user.id, soon);
-  await getConcertSongs(user.id, soon);
-  eq(asked.length, 1, 'a wrong key is tried once, then there is a pause');
+  await getConcertSongs(user.id, soon, true);
+  await getConcertSongs(user.id, soon, true);
+  eq([asked.length, (await getConcertSongs(user.id, soon, false))!.due], [1, false], 'a wrong key is tried once, then there is a pause, and nothing to wait for');
   await setting(SETLIST_KEY, 'good');
   await checkSetlistsNow();
-  songs = (await getConcertSongs(user.id, soon))!;
+  songs = (await getConcertSongs(user.id, soon, false))!;
+  eq([songs.setlists, songs.due, songs.can, asked.length], [[], true, 'connect', 1], 'without asking: there may be more, and the rest is there already');
+  songs = (await getConcertSongs(user.id, soon, true))!;
+  eq(songs.due, false, 'after asking there is no more');
   eq(songs.setlists.map((s) => [s.name, s.shows, s.lastSongs, s.lastAt, s.lastPlace, s.lastUrl]), [[n('Head'), 2, 4, today - 3 * DAY, 'Riga, Latvia', 'https://www.setlist.fm/mbid-Head-3.html']], 'a new key ends it; the followed one is there with their newest show');
   eq(songs.setlists[0].songs.map(([name, times]) => `${name} ${times}`), ['One 2', 'Two / Three 1', "Don't 1", 'Nowhere to Find 1', 'Two 1', 'Four 1', 'Five 1'], 'and how often each song was played');
   asked = [];
-  await Promise.all([getConcertSongs(user.id, soon), getConcertSongs(user.id, soon)]);
-  eq(asked, [], 'it is kept');
+  await Promise.all([getConcertSongs(user.id, soon, true), getConcertSongs(user.id, soon, true)]);
+  eq([asked, (await getConcertSongs(user.id, soon, false))!.due], [[], false], 'it is kept');
+  await prisma.artistSetlist.update({ where: { artistId: head.id }, data: { nextAt: now - 60 } });
+  songs = (await getConcertSongs(user.id, soon, false))!;
+  eq([songs.setlists.length, songs.due, asked], [1, true, []], 'older than a week: it is shown, and may be out of date');
+  await prisma.artistSetlist.update({ where: { artistId: head.id }, data: { nextAt: now + 7 * DAY } });
+  // Somebody opens a concert of an artist nobody has looked up, and setlist.fm takes its time
+  let answer = () => {};
+  slow = new Promise<void>((resolve) => (answer = resolve));
+  const other = setlists([guest.id], now);
+  while (asked.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  const first = await Promise.race([setlists([head.id], now).then((known) => known.size), new Promise((resolve) => setTimeout(resolve, 2000, 'waited'))]);
+  eq(first, 1, 'what is known does not wait for what somebody else asks for');
+  answer();
+  slow = null;
+  await other;
+  await prisma.artistSetlist.deleteMany({ where: { artistId: guest.id } });
+  asked = [];
   trouble = 503;
   eq([(await setlists([head.id], now + 8 * DAY)).get(head.id)?.shows, asked.length], [2, 1], 'after a week it is asked for again; no answer: what was known stays');
   await setlists([head.id], now + 8 * DAY + 60);
@@ -150,7 +172,7 @@ async function main() {
   account.scopes = SCOPES.split(' ').filter((scope) => !scope.startsWith('playlist-modify')).join(' ');
   await connect(user.id, FAKE_APP, 'anna', 'https://x.example/', now);
   await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { collectPlays: false } });
-  eq([(await getConcertSongs(user.id, soon))!.can, (await makePlaylist(user.id, soon, false, now)).kind], ['reconnect', 'reconnect'], 'an older connection may not make one');
+  eq([(await getConcertSongs(user.id, soon, true))!.can, (await makePlaylist(user.id, soon, false, now)).kind], ['reconnect', 'reconnect'], 'an older connection may not make one');
   account.scopes = SCOPES;
   await connect(user.id, FAKE_APP, 'anna', 'https://x.example/', now + 1);
   await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { collectPlays: false } });
@@ -222,16 +244,16 @@ async function main() {
 
   console.log('\nOther concerts');
   const strangers = await concert('Strangers', 5, [guest, unknown]);
-  songs = (await getConcertSongs(user.id, strangers))!;
+  songs = (await getConcertSongs(user.id, strangers, true))!;
   eq([songs.can, songs.followed, songs.all, songs.setlists.length], ['make', 0, 1, 0], 'nobody of the bill is followed');
   eq([(await makePlaylist(user.id, strangers, false, now)).kind, (await getPlaylist(user.id, strangers))!.everybody, account.made[2].tracks.length], ['ok', true, 10], 'then it is of all');
   const nowhere = await concert('Nowhere', 5, [unknown]);
-  eq([(await getConcertSongs(user.id, nowhere))!.can, (await makePlaylist(user.id, nowhere, false, now)).kind], ['no', 'nobody'], 'nobody of the bill is on Spotify');
+  eq([(await getConcertSongs(user.id, nowhere, true))!.can, (await makePlaylist(user.id, nowhere, false, now)).kind], ['no', 'nobody'], 'nobody of the bill is on Spotify');
   const quiet = await concert('Quiet', 5, [silent]);
   eq([(await makePlaylist(user.id, quiet, false, now)).kind, await getPlaylist(user.id, quiet)], ['nothing', null], 'Spotify has no song of them');
   const past = await concert('Past', -5, [head]);
   asked = [];
-  songs = (await getConcertSongs(user.id, past))!;
+  songs = (await getConcertSongs(user.id, past, true))!;
   eq([songs.can, songs.setlists, (await makePlaylist(user.id, past, false, now)).kind, asked], ['no', [], 'past', []], 'one that is over needs none');
   await prisma.concert.update({ where: { id: soon }, data: { dateStart: today - DAY, dateEnd: today - DAY } });
   await prisma.concertPlaylist.updateMany({ where: { userId: user.id }, data: { nextAt: now } });
@@ -266,7 +288,7 @@ async function main() {
   await prisma.concertPlaylist.updateMany({ where: { userId: user.id, nextAt: { not: null } }, data: { nextAt: now } });
   await refreshPlaylists(user.id, now + 3 * DAY);
   eq([(await prisma.spotifyAccount.findUniqueOrThrow({ where: { userId: user.id } })).state, (await said()).length, await nextCollection()], ['ended', 2, null], 'when it is over they are told, and Spotify is not asked any more');
-  eq((await getConcertSongs(user.id, festival))!.can, 'connect', 'and the page offers to connect');
+  eq((await getConcertSongs(user.id, festival, true))!.can, 'connect', 'and the page offers to connect');
   account.refresh = 'refresh:anna:99';
   await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { state: 'ok', refreshToken: sealToken('refresh:anna:99') } });
   const due = () => prisma.concertPlaylist.updateMany({ where: { userId: user.id, concertId: festival }, data: { nextAt: now } });

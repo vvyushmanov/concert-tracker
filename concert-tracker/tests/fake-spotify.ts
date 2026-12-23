@@ -94,6 +94,8 @@ export class FakeSpotify {
 
   private answer(url: URL, raw: string, authorization: string): FakeAnswer {
     if (url.pathname === '/') return { status: 200, body: 'ready' };
+    // The UI tests' setlist.fm, too: it knows nobody
+    if (url.pathname.startsWith('/rest/1.0/')) return { status: 404, body: { code: 404, status: 'Not Found', message: 'not found' } };
     if (url.pathname === '/account') {
       const { name, refused, catalog, ...has } = JSON.parse(raw);
       Object.assign(this.account(name), { plays: [] }, has);

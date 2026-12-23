@@ -497,7 +497,7 @@ Notifications
 ### Concert Management
 - `GET /api/concerts/past?before=` - The user's past concerts, a page at a time (the list); with `from=` too, all of those days (a month of the calendar, #140)
 - `GET /api/concerts/{id}` - Concert detail
-- `GET /api/concerts/{id}/songs` - What will probably be played, and the user's playlist of it
+- `GET /api/concerts/{id}/songs` - What will probably be played, as far as it is known, and the user's playlist of it; `?ask=1` asks setlist.fm first
 - `POST /api/concerts/{id}/playlist` - Make that playlist on Spotify, or bring it up to date (`{ everybody }`)
 - `PATCH /api/concerts/{id}` - Update user interest/notes
 

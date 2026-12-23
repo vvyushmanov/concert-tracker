@@ -27,6 +27,7 @@ test('a concert page shows all of the concert, on every screen', async ({ page, 
     await page.goto(`/concerts/${id}`);
     await expect(page.getByRole('heading', { level: 1, name: /^Ashen Meridian/ })).toBeInViewport({ ratio: 1 });
     for (const text of ['Date', 'Performers', 'Location', 'Tickets & Info', 'Personal Notes']) await expect(page.getByText(text, { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Songs for the way there' })).toBeVisible(); // comes after the rest, and moves the notes down
     expect(await hiddenInside(page)).toEqual([]);
     expect(await sideways(page), 'px to scroll sideways').toBe(0);
     // The end of it, by scrolling the page: clear of the bar at the bottom.
