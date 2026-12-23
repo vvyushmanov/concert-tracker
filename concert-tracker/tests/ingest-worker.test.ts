@@ -17,7 +17,7 @@ process.env.SCRIPTS_DIR = dir;
 // What a run does is written in its payload. "waits" ones end when the test says so
 writeFileSync(join(dir, 'ingest_json.py'), `
 case "$(cat "$2")" in
-  *hangs*) trap "" TERM; while :; do sleep 0.05; done;;
+  *hangs*) trap "" TERM; i=0; while [ $i -lt 1800 ]; do sleep 0.05; i=$((i+1)); done;; # longer than the test waits
   *waits*) touch running; while [ ! -e go ]; do sleep 0.02; done;;
 esac
 case "$(cat "$2")" in *fails*) echo "ERROR [x]: no" >&2; exit 1;; esac
@@ -92,8 +92,12 @@ async function main() {
   check(recent.status === 'PROCESSING' && orphan.status === 'DONE', `is taken back after five minutes, not before (${recent.status}, ${orphan.status})`);
 }
 
-// What must not happen here is a wait without an end
-setTimeout(() => { console.error('  ❌ still waiting after a minute'); process.exit(1); }, 60_000).unref();
+// What must not happen here is a wait without an end. Not unref(): with nothing left to wait for, Node
+// would end with 0.
+setTimeout(() => {
+  process.stderr.write('  ❌ still waiting after a minute\n');
+  process.exit(1);
+}, 60_000);
 
 main()
   .catch((e) => { failed++; console.error(e); })

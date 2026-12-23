@@ -12,6 +12,8 @@ const dir = mkdtempSync(join(tmpdir(), 'run-script-test-'));
 process.env.PYTHON_BIN = '/bin/sh'; // both are read when lib/runScript.ts is imported
 process.env.SCRIPTS_DIR = dir;
 const play = (script: string, body: string) => writeFileSync(join(dir, script), body);
+// Longer than the test waits, and still not for ever, should nothing stop it
+const HANG = 'i=0; while [ $i -lt 1800 ]; do sleep 0.05; i=$((i+1)); done';
 
 let passed = 0;
 let failed = 0;
@@ -64,12 +66,12 @@ async function main() {
 
   console.log('— a script that hangs —');
   GRACE.seconds = 5;
-  play('search_place.py', 'echo "ANSWER $$"; while :; do sleep 0.05; done\n');
+  play('search_place.py', `echo "ANSWER $$"; ${HANG}\n`);
   r = await run(0.3);
   check(r.result.timedOut && r.result.code === null && r.result.ended === 'stopped after 0.3 s', `is stopped at its deadline (${r.result.ended})`);
   check(!r.log.includes('killing it'), `SIGTERM is enough for one that listens (${r.ms} ms)`);
   GRACE.seconds = 0.5;
-  play('search_place.py', 'trap "" TERM; echo "ANSWER $$"; while :; do sleep 0.05; done\n');
+  play('search_place.py', `trap "" TERM; echo "ANSWER $$"; ${HANG}\n`);
   r = await run(0.3);
   const pid = Number(r.result.answer.slice('ANSWER '.length));
   check(r.result.timedOut && r.result.code === null && r.log.includes('killing it'), 'one that ignores SIGTERM is killed');
@@ -88,6 +90,7 @@ async function main() {
   check(starts.join() === 'lib/runScript.ts', `is started by lib/runScript.ts, nowhere else (${starts.join(', ')})`);
 
   console.log('— a Last.fm sync —');
+  check(DEADLINE_S['sync_user_artists.py'] >= 5 * 60, 'has time for a library of 10,000 artists, about 2 min');
   // Notes each start, and ends when the test says so
   play('sync_user_artists.py', `echo "$2" >> started; while [ ! -e "go-$2" ]; do sleep 0.02; done; echo 'SYNC_RESULT {"synced": 3, "created": 0, "updated": 3}'\n`);
   const started = () => (existsSync(join(dir, 'started')) ? readFileSync(join(dir, 'started'), 'utf8').split('\n').filter(Boolean) : []);
@@ -121,8 +124,12 @@ async function main() {
   check(r.result.code === null && r.result.ended.startsWith('could not start: '), `the caller hears why (${r.result.ended})`);
 }
 
-// What must not happen here is a wait without an end
-setTimeout(() => { console.error('  ❌ still waiting after a minute'); process.exit(1); }, 60_000).unref();
+// What must not happen here is a wait without an end. Not unref(): with nothing left to wait for, Node
+// would end with 0. Not console.error: quietly() may hold it
+setTimeout(() => {
+  process.stderr.write('  ❌ still waiting after a minute\n');
+  process.exit(1);
+}, 60_000);
 
 main()
   .catch((e) => { failed++; console.error(e); })
