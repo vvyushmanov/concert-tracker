@@ -79,6 +79,8 @@ export interface Show {
   numbers: number[];
   /** When one of them was last on a crawled page. */
   listedAt: number | null;
+  /** No crawl has looked for it since: that it wasn't on a page doesn't say that it is gone. */
+  mayBeListed?: boolean;
 }
 
 /** From stored values: `performers` is the JSON text, source ids are "cm:<number>". */
@@ -111,7 +113,7 @@ export function samePlace(a: Show, b: Show): boolean {
   // Of all their listings: a repost of one of two shows doesn't make the other one old
   if (a.numbers.every((m) => b.numbers.every((n) => Math.abs(m - n) >= POSTED_LATER))) return true;
   const longerListed = old.listedAt && later.listedAt ? later.listedAt - old.listedAt : 0;
-  return longerListed >= GONE_SECONDS && Math.max(...old.numbers) < Math.min(...later.numbers);
+  return !old.mayBeListed && longerListed >= GONE_SECONDS && Math.max(...old.numbers) < Math.min(...later.numbers);
 }
 
 /** Does `a` name nobody that `b` doesn't? */

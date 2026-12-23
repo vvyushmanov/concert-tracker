@@ -8,6 +8,7 @@ const NAME: Record<Job, string> = {
   metadata: 'Artist metadata',
   coords: 'City coordinates',
   delisted: 'Vanished concerts',
+  duplicates: 'Duplicates',
   'data-sanity': 'Data check',
   flights: 'Flights',
   spotify: 'Plays from Spotify',

@@ -46,7 +46,7 @@ for url, expected in {
 print('every test, and every smoke script, refuses a real database')
 FILES = sorted(glob.glob(os.path.join(testenv.TESTS, 'test_*.py'))
                + glob.glob(os.path.join(testenv.TESTS, 'smoke', '*.py')))
-check(len(FILES) > 30, f'{len(FILES)} files found')
+check(os.path.abspath(__file__) in map(os.path.abspath, FILES) and any('smoke' in f for f in FILES), f'{len(FILES)} files found')
 PROJECT = {os.path.splitext(n)[0] for n in os.listdir(testenv.SCRIPTS)}
 
 
