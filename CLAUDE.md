@@ -108,7 +108,7 @@ lastfm-parser/
 │   │   ├── jobProgress.ts          # How far a run is (#192), and its words: a new step of lib/metadata/run.ts goes here too
 │   │   ├── pageConcert.ts          # What the browser gets of a concert on the concerts page: a new field of a row goes here (#12)
 │   │   ├── concertDetail.ts        # One concert as its panel, its page and its calendar file need it
-│   │   ├── concertLinks.ts         # Where the facts of a concert lead: the list, the calendar, Google Maps (venue, route, hotels)
+│   │   ├── concertLinks.ts         # Where the facts of a concert lead: the list, the calendar, Google Maps (venue, route, hotels), Booking.com, Airbnb
 │   │   ├── calendarEvent.ts        # A concert as a calendar entry: Google's link and the .ics file. All day: no start time is known
 │   │   ├── news.ts                 # Which concerts are new to a user
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)

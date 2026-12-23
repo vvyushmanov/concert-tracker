@@ -93,7 +93,7 @@ export const test = base.extend<Options & Fixtures>({
         if (url.href.startsWith('https://open.spotify.com/embed/')) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><title>Player</title><p>Player</p></html>' });
         if (url.href.startsWith('https://www.google.com/maps/')) return route.fulfill({ contentType: 'text/html', body: '<title>Google Maps</title>' });
         if (url.href.startsWith('https://calendar.google.com/calendar/')) return route.fulfill({ contentType: 'text/html', body: '<title>Google Calendar</title>' });
-        if (url.hostname === 'www.aviasales.com') return route.fulfill({ contentType: 'text/html', body: '<title>Aviasales</title>' });
+        if (['www.aviasales.com', 'www.booking.com', 'www.airbnb.com'].includes(url.hostname)) return route.fulfill({ contentType: 'text/html', body: `<title>${url.hostname}</title>` });
         outside.push(url.href);
         return route.abort();
       }
