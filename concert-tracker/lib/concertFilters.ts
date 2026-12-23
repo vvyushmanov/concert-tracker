@@ -4,7 +4,8 @@
  *
  * The URL is the state: `/?lens=saved&q=paris&when=90&cc=fr,de&fav=1&wknd=1&past=1&sort=recent`.
  * A default value is left out, so the plain page is `/`. Other keys (the open
- * concert, `concert=123`) are kept as they are.
+ * concert, `concert=123`; the calendar's month, `month=2027-01`) are kept as they are,
+ * and the links between the pages leave them out.
  *
  * The three pages have one state. The links between them carry all of it
  * (filterPageHref), and each page applies what it has a control for:

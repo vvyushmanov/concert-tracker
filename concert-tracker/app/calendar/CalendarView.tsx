@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { ArrowLeft, ArrowRight, ExternalLink, ListFilter, MapPin } from 'lucide-react';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, startOfWeek, endOfWeek, addMonths, subMonths, isToday, isBefore, startOfDay } from 'date-fns';
-import { concertDay, concertDayKey, isUpcoming, localDay } from '@/lib/concertDates';
+import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isSameMonth, startOfWeek, endOfWeek, addMonths, isToday, isBefore, startOfDay } from 'date-fns';
+import { concertDay, concertDayKey, isUpcoming, localDay, monthKey as keyOfMonth } from '@/lib/concertDates';
 import { clearedOnCalendar, countryOptions, forCalendar, matchesFilters, pageFilterCount, withoutHome } from '@/lib/concertFilters';
 import { followedArtistOptions } from '@/lib/concertList';
 import { leadName } from '@/lib/concertRow';
@@ -116,12 +116,17 @@ function ListRow({ concert, past = false }: { concert: Concert; past?: boolean }
 }
 
 export default function CalendarView({ initialConcerts, nearHome, hasFavorites, countryNames, serverToday }: CalendarViewProps) {
-  const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
 
   const today = useViewerToday(serverToday);
+
+  // The filters are those of the list and the map (lib/concertFilters.ts). The open month is in the
+  // URL too, so it is there again on the way back from a concert (#155); without one it is this month.
+  const { filters: urlFilters, setFilters, month: urlMonth, setMonth } = useConcertUrl();
+  const thisMonth = startOfMonth(concertDay(today));
+  const currentMonth = urlMonth ?? thisMonth;
 
   // Calendar calculations
   const monthStart = startOfMonth(currentMonth);
@@ -129,7 +134,7 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
   const calendarStart = startOfWeek(monthStart);
   const calendarEnd = endOfWeek(monthEnd);
   const days = eachDayOfInterval({ start: calendarStart, end: calendarEnd });
-  const monthKey = format(currentMonth, 'yyyy-MM');
+  const monthKey = keyOfMonth(currentMonth);
   /** The whole month is over: the list has its concerts instead of the upcoming ones. */
   const monthOver = localDay(monthEnd) < today;
 
@@ -138,8 +143,6 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
   const lists = useMemo(() => [initialConcerts, ...pastLists], [initialConcerts, pastLists]);
   const concerts = useSavedMarksIn(lists);
 
-  // The filters are those of the list and the map (lib/concertFilters.ts).
-  const { filters: urlFilters, setFilters } = useConcertUrl();
   const filters = useMemo(() => forCalendar(nearHome ? urlFilters : withoutHome(urlFilters)), [urlFilters, nearHome]);
   const filteredConcerts = useMemo(() => concerts.filter((c) => matchesFilters(c, filters, today)), [concerts, filters, today]);
   const countries = useMemo(() => {
@@ -186,11 +189,17 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
     setFilters((now) => ({ past: !now.past }));
   };
 
-  const openMonth = (month: Date) => {
-    setCurrentMonth(month);
-    // A day of the month before would stay in the list's place.
+  const moveMonth = (by: number) =>
+    setMonth((now) => {
+      const next = addMonths(now ?? thisMonth, by);
+      return isSameMonth(next, thisMonth) ? null : next;
+    });
+  // A day of the month before would stay in the list's place.
+  const [selectedIn, setSelectedIn] = useState(monthKey);
+  if (selectedIn !== monthKey) {
+    setSelectedIn(monthKey);
     setSelectedDay(null);
-  };
+  }
 
   const filterCount = pageFilterCount(filters);
   const clearFilters = () => setFilters(clearedOnCalendar);
@@ -250,7 +259,7 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-3 sm:p-5 flex flex-col overflow-hidden">
           <div className="flex items-center gap-1.5 lg:justify-between mb-3 lg:mb-4 flex-shrink-0">
             <button
-              onClick={() => openMonth(subMonths(currentMonth, 1))}
+              onClick={() => moveMonth(-1)}
               aria-label="Previous month"
               className="inline-flex items-center justify-center gap-1.5 max-lg:h-11 max-lg:w-11 lg:px-3 lg:py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >
@@ -265,7 +274,7 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
             </h2>
             
             <button
-              onClick={() => openMonth(addMonths(currentMonth, 1))}
+              onClick={() => moveMonth(1)}
               aria-label="Next month"
               className="inline-flex items-center justify-center gap-1.5 max-lg:h-11 max-lg:w-11 lg:px-3 lg:py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >

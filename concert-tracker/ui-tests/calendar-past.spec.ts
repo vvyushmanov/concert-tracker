@@ -8,6 +8,11 @@ const TODAY = Math.floor(Date.now() / 1000 / DAY) * DAY;
 
 const say = (seconds: number, options: Intl.DateTimeFormatOptions) => new Date(seconds * 1000).toLocaleDateString('en-US', { timeZone: 'UTC', ...options });
 const monthOf = (seconds: number) => say(seconds, { month: 'long', year: 'numeric' });
+/** The month `by` months before the one of that day. */
+const monthBefore = (seconds: number, by: number) => {
+  const day = new Date(seconds * 1000);
+  return monthOf(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() - by) / 1000);
+};
 
 /** The oldest concert of the seed, 30 days ago: Iron Lullaby in Tbilisi. */
 async function oldest() {
@@ -26,7 +31,13 @@ const previous = (page: Page) => page.getByRole('button', { name: 'Previous mont
 async function backTo(page: Page, month: string) {
   const short = month.replace(/^(...)\w*/, '$1');
   const open = page.getByRole('heading', { level: 2, name: /^[A-Z][a-z]+ \d{4}$/ });
-  for (let i = 0; i < 3 && ![month, short].includes(await open.innerText()); i++) await previous(page);
+  for (let i = 0; i < 3; i++) {
+    const shown = await open.innerText();
+    if ([month, short].includes(shown)) break;
+    await previous(page);
+    // The month is there a moment after the click: read too early, it would be one click too many.
+    await expect.poll(() => open.innerText()).not.toBe(shown);
+  }
   await expect(open).toHaveText(new RegExp(`${month}|${short}`));
 }
 const dayOf = (page: Page, seconds: number) => page.getByRole('button', { name: new RegExp(`^${new Date(seconds * 1000).getUTCDate()} ${say(seconds, { month: 'long' })}\\b`) });
@@ -55,7 +66,7 @@ test('a month that is over shows what was there', async ({ page }) => {
   // Another month: its own list, not the day's. Nothing was there.
   await previous(page);
   await previous(page);
-  await expect(page.getByRole('heading', { level: 2, name: /^Concerts in .* \(0\)$/ })).toBeVisible();
+  await expect(list(page, `Concerts in ${monthBefore(dateStart, 2)} (0)`)).toBeVisible();
   await expect(page.getByText('No concerts.', { exact: true })).toBeVisible();
 
   // Every month is asked for once.
@@ -97,7 +108,8 @@ test('the filters hold in a month that is over', async ({ page, isMobile, user }
   await expect(page.getByText('No concerts match.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await expect(concert).toBeVisible();
-  await expect(page).toHaveURL('/calendar');
+  // Only the month is left.
+  await expect(page).toHaveURL(`/calendar?month=${new Date(dateStart * 1000).toISOString().slice(0, 7)}`);
 });
 
 test('a past month that takes long says so, and one that fails can be tried again', async ({ page, allowErrors }) => {
@@ -142,7 +154,7 @@ test('a past month that takes long says so, and one that fails can be tried agai
   await expect(alert).toHaveCount(0);
   failing = false;
   await previous(page);
-  await expect(page.getByRole('heading', { level: 2, name: /^Concerts in .* \(\d+\)$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^Concerts in ${monthBefore(dateStart, 1)} \\(\\d+\\)$`) })).toBeVisible();
 });
 
 test('the past months are there for someone with nothing ahead', async ({ page, user }) => {

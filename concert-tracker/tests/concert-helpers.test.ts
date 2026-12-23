@@ -13,6 +13,8 @@ import {
   isSingleDay,
   isUpcoming,
   localDay,
+  monthKey,
+  parseMonthKey,
   viewerToday,
 } from '@/lib/concertDates';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
@@ -67,6 +69,9 @@ for (const tz of ['America/New_York', 'UTC', 'Asia/Tbilisi']) {
   eq(localDay(concertDay(MAR15)), MAR15, `${tz}: a day of the calendar is the concert's day`);
   eq(localDay(new Date(2027, 2, 15, 23, 59, 59)), MAR15, `${tz}: to its last second`);
 
+  eq([new Date(2027, 2, 1), new Date(2027, 2, 31, 23, 59, 59)].map(monthKey), ['2027-03', '2027-03'], `${tz}: a month, from its first day to its last second`);
+  eq(monthKey(parseMonthKey('2027-03')!), '2027-03', `${tz}: a month from the URL is that month`);
+
   // Every hour of the viewer's local 15 March: still upcoming. Local 16 March: not.
   let allDay = true;
   for (let h = 0; h < 24; h++) {
@@ -85,6 +90,12 @@ check(isUpcoming(fest, MAR15 + 2 * DAY_SECONDS), 'a 3-day festival stays until i
 check(!isUpcoming(fest, MAR15 + 3 * DAY_SECONDS), '…and goes the day after');
 check(isUpcoming({ dateStart: MAR15, dateEnd: MAR15 - DAY_SECONDS }, MAR15), 'dateEnd before dateStart falls back to dateStart');
 check(isSingleDay(concert) && !isSingleDay(fest), 'single-day detection');
+
+eq(
+  [null, '', '2027', '2027-3', '2027-13', '2027-00', '2027-03-15', '0001-01', '1969-12', '3000-01', ' 2027-03'].map(parseMonthKey).filter(Boolean),
+  [],
+  'what is no month, or far from any concert, is none'
+);
 
 // ── Ticket links ─────────────────────────────────────────────────────────────
 console.log('\nTicket links (#25)');
