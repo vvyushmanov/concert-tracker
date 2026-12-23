@@ -27,7 +27,8 @@ from utils import setup_logging  # noqa: E402
 
 setup_logging(verbose=False)
 
-from sqlalchemy import text  # noqa: E402
+from sqlalchemy import event, text  # noqa: E402
+from sqlalchemy.engine import Engine  # noqa: E402
 
 import fetch_metadata  # noqa: E402
 from database.models import Artist, get_session  # noqa: E402
@@ -417,6 +418,24 @@ def replace_mbid(_params):
 
 a, code, _ = run(aid, replace_mbid, COVER_HAS)
 check(a.mbid == uuid(501) and a.imageUrl is None, "the MBID was replaced meanwhile: the old one's image is not stored")
+aid = seed(spotifyId=ID)
+touched = []
+
+
+@event.listens_for(Engine, 'before_cursor_execute')
+def touch(_conn, _cursor, statement, *_):
+    """Another job changes the row just before the image is stored, as saving a key does."""
+    if statement.startswith('UPDATE `Artist`') and 'imageUrl' in statement and not touched:
+        touched.append(statement)
+        with fx.engine.begin() as other:
+            other.execute(text('UPDATE Artist SET updatedAt = updatedAt + 1 WHERE id = :i'), {'i': aid})
+
+
+try:
+    a, code, _ = run(aid, FANART_NONE, COVER_HAS)
+finally:
+    event.remove(Engine, 'before_cursor_execute', touch)
+check(touched and a.imageUrl == COVER_URL and code == 0, f'something else of the row changed: the image is stored (got {state(a)}, exit {code})')
 
 print()
 if failures:
