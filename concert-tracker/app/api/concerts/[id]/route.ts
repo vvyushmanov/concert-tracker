@@ -131,6 +131,10 @@ export async function PATCH(
     const { status, isPrivate } = body ?? {};
     let { notes } = body ?? {};
 
+    // Say so instead of answering 200: a tab from an old release would show as saved what wasn't.
+    if (status === undefined && notes === undefined && isPrivate === undefined) {
+      return NextResponse.json({ error: 'Nothing to change: send status, notes or isPrivate' }, { status: 400 });
+    }
     if (status !== undefined && !isConcertStatus(status)) {
       return NextResponse.json({ error: `status must be one of ${CONCERT_STATUSES.join(', ')}` }, { status: 400 });
     }

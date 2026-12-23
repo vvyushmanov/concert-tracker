@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, mark, ofTheirArtists, opener, panel, pressMark, prisma, row, test, textUnderMarks, type Account } from './fixtures';
+import { concertId, expect, mark, ofTheirArtists, opener, panel, pressMark, prisma, row, test, textUnderMarks, type Account } from './fixtures';
 
 const ON = 'true';
 const OFF = 'false';
@@ -118,6 +118,14 @@ test('a mark that could not be saved goes back, with a message', async ({ page, 
   await mark(concert, 'Going').click();
   await expect(page.getByRole('alert').filter({ hasText: /save/i }).first()).toBeVisible();
   await expect(mark(concert, 'Going')).toHaveAttribute('aria-pressed', OFF);
+});
+
+test('a change the server does not know is refused, not taken for saved', async ({ page, user }) => {
+  const id = await concertId('Saint Voltage', 'Berlin');
+  // What the star of a tab from before Interested / Going sends
+  const answer = await page.request.patch(`/api/concerts/${id}`, { data: { interested: true } });
+  expect(answer.status()).toBe(400);
+  expect(await prisma.userConcert.count({ where: { userId: user.id, concertId: id } })).toBe(0);
 });
 
 test('the panel and its row show the same mark, and a note is kept', async ({ page }) => {
