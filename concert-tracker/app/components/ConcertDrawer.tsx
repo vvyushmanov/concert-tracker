@@ -18,6 +18,7 @@ import type { ConcertUserState } from '@/lib/savedMarks';
 import { saveConcert, type ConcertChange } from '@/lib/saveStatus';
 import type { TicketLink } from '@/lib/ticketLinks';
 import type { FlightBrief, FlightInfo } from '@/lib/flights/view';
+import { ArtistLinks, DateLink, PlaceLinks, type ShowInList } from './ConcertLinks';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
 import ConcertSongs from './ConcertSongs';
 import { DelistedNotice } from './Delisted';
@@ -76,6 +77,8 @@ interface ConcertDrawerProps {
   onClose: () => void;
   /** Show another concert in the drawer (a date of the same tour). */
   onOpenConcert: (id: number) => void;
+  /** Show the concerts of a city or a country in the list under the drawer. Without it the link loads them. */
+  onShowInList?: ShowInList;
   /** Called after a load: the list may hold an older state. */
   onUpdated?: (state: ConcertUserState) => void;
   /** The list's mark for this concert: one set in the list shows here too. */
@@ -87,6 +90,9 @@ interface ConcertDrawerProps {
   /** Every upcoming date of this concert's tour, this one included, by date. */
   tourDates?: TourDate[];
 }
+
+/** As many names as the title has room for. */
+const TITLE_ARTISTS = 6;
 
 const sectionTitle = 'text-[13px] font-semibold text-gray-600 dark:text-gray-400 mb-2';
 const button =
@@ -136,6 +142,7 @@ export default function ConcertDrawer({
   today,
   onClose,
   onOpenConcert,
+  onShowInList,
   onUpdated,
   status: listStatus,
   onSetStatus,
@@ -279,8 +286,8 @@ export default function ConcertDrawer({
   // The row helpers read performers as the stored JSON text; the API parsed it.
   const asRow = concert ? { ...concert, performers: JSON.stringify(concert.performers) } : null;
   const names = asRow ? rowArtists(asRow) : [];
-  const title = artistsLabel(names, 6);
-  const what = asRow ? (isFestival(asRow) ? `Festival · ${asRow.eventName}` : eventLine(asRow, names.slice(0, 6))) : null;
+  const title = artistsLabel(names, TITLE_ARTISTS);
+  const what = asRow ? (isFestival(asRow) ? `Festival · ${asRow.eventName}` : eventLine(asRow, names.slice(0, TITLE_ARTISTS))) : null;
   const lineup = concert ? (concert.performers.length ? concert.performers : concert.artists.map((a) => a.artist.name)) : [];
   const otherDates = concert && tourDates.length > 1 && tourDates.some((t) => t.id === concert.id) ? tourDates : [];
 
@@ -338,7 +345,7 @@ export default function ConcertDrawer({
 
                 <div>
                   <h2 id="concert-drawer-title" className="text-[34px] leading-[1.05] font-bold tracking-tight">
-                    {title || concert.eventName}
+                    {title ? <ArtistLinks names={names} artists={concert.artists} max={TITLE_ARTISTS} /> : concert.eventName}
                   </h2>
                   {what && <p className="mt-1 text-[15px] text-gray-700 dark:text-gray-300">{what}</p>}
                 </div>
@@ -353,9 +360,11 @@ export default function ConcertDrawer({
                       <span className="sr-only">Date</span>
                     </dt>
                     <dd className="m-0">
-                      {format(start, 'EEEE d MMMM yyyy')}
-                      {!singleDay && ` – ${format(end, 'EEEE d MMMM')}`}
-                      <small className="block text-sm text-gray-600 dark:text-gray-400">{relativeDay(concert.dateStart, today)}</small>
+                      <DateLink dateStart={concert.dateStart}>
+                        {format(start, 'EEEE d MMMM yyyy')}
+                        {!singleDay && ` – ${format(end, 'EEEE d MMMM')}`}
+                      </DateLink>
+                      <small className="mt-1 block text-sm text-gray-600 dark:text-gray-400">{relativeDay(concert.dateStart, today)}</small>
                     </dd>
                   </div>
                   <div className="grid grid-cols-[22px_1fr] gap-2.5">
@@ -364,10 +373,8 @@ export default function ConcertDrawer({
                       <span className="sr-only">Place</span>
                     </dt>
                     <dd className="m-0">
-                      {concert.venue}, {concert.cityMapping.originalCity}
-                      {concert.countryObj?.name ? `, ${concert.countryObj.name}` : ''}
-                      {concert.postalCode && <small className="block text-sm text-gray-600 dark:text-gray-400">{concert.postalCode}</small>}
-                      <DistanceFromHome concert={concert} className="block text-sm" />
+                      <PlaceLinks concert={concert} onShowInList={onShowInList} />
+                      <DistanceFromHome concert={concert} className="mt-1 block text-sm" />
                     </dd>
                   </div>
                   {hasFlightDetails(concert.flights) && (

@@ -5,9 +5,11 @@
  * artist's exact ID (`Artist.spotifyId`) and no account: whoever is signed in to Spotify in this
  * browser hears whole songs, everybody else previews.
  */
+import Link from 'next/link';
 import { useState } from 'react';
-import { Play } from 'lucide-react';
+import { ArrowRight, Play } from 'lucide-react';
 import { normalizeText } from '@/lib/concertList';
+import { quietLink } from './ConcertLinks';
 
 export function SpotifyPlayer({ id, name }: { id: string; name: string }) {
   return (
@@ -25,12 +27,13 @@ export function SpotifyPlayer({ id, name }: { id: string; name: string }) {
 }
 
 export interface LineupArtist {
-  artist: { name: string; followed?: boolean; spotifyId?: string | null };
+  artist: { id: number; name: string; followed?: boolean; spotifyId?: string | null };
 }
 
 /**
  * The performers of a concert, the user's own highlighted. One that can be listened to is a button:
- * the player opens under it. Nothing is loaded from Spotify before that, and one player at a time.
+ * the player opens under it, with a link to the artist's page (#191). Nothing is loaded from Spotify
+ * before that, and one player at a time. Without a player the name itself is that link.
  */
 export function Lineup({ names, artists }: { names: string[]; artists: LineupArtist[] }) {
   const [open, setOpen] = useState<number | null>(null);
@@ -43,7 +46,16 @@ export function Lineup({ names, artists }: { names: string[]; artists: LineupArt
         const look = `rounded-full px-2.5 py-1 text-sm ${mine ? 'bg-gray-900 text-white font-semibold dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800'}`;
         const said = [mine && 'you follow', artist?.spotifyId && 'listen'].filter(Boolean).join(', ');
         const text = <>{name}{said && <span className="sr-only"> ({said})</span>}</>;
-        if (!artist?.spotifyId) return <li key={`${name}-${i}`} className={look}>{text}</li>;
+        if (!artist) return <li key={`${name}-${i}`} className={look}>{text}</li>;
+        if (!artist.spotifyId) {
+          return (
+            <li key={`${name}-${i}`} className="flex">
+              <Link href={`/artists/${artist.id}`} prefetch={false} className={`${look} underline decoration-1 decoration-gray-400 underline-offset-2 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600`}>
+                {text}
+              </Link>
+            </li>
+          );
+        }
         return [
           <li key={`${name}-${i}`}>
             <button
@@ -56,7 +68,15 @@ export function Lineup({ names, artists }: { names: string[]; artists: LineupArt
               <span>{text}</span>
             </button>
           </li>,
-          open === i && <li key="player" className="basis-full py-1"><SpotifyPlayer id={artist.spotifyId} name={name} /></li>,
+          open === i && (
+            <li key="player" className="basis-full py-1">
+              <SpotifyPlayer id={artist.spotifyId} name={name} />
+              <Link href={`/artists/${artist.id}`} prefetch={false} className={`${quietLink} mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm`}>
+                {name}&apos;s concerts and more
+                <ArrowRight aria-hidden="true" className="h-4 w-4 flex-none" />
+              </Link>
+            </li>
+          ),
         ];
       })}
     </ul>

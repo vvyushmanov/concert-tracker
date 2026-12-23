@@ -63,7 +63,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
   }, [notice]);
   const { allSeen, since, markAllSeen, error: seenError } = useNews(visit, digest === null);
   // Filters and the open concert live in the URL (app/useConcertUrl.ts).
-  const { filters: urlFilters, concertId: selectedConcertId, setFilters, openConcert: openInUrl, closeConcert } = useConcertUrl();
+  const { filters: urlFilters, concertId: selectedConcertId, setFilters, openConcert: openInUrl, closeConcert, showInList } = useConcertUrl();
   const filters = useMemo(() => {
     const own = homeCity ? urlFilters : withoutHome(urlFilters);
     // A notification is about these concerts and no others: no lens over them, no past ones.
@@ -488,6 +488,8 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
         today={today}
         onClose={closeConcert}
         onOpenConcert={openInUrl}
+        // A notification's list has only its own concerts: from there the link loads all of them.
+        onShowInList={digest ? undefined : showInList}
         onUpdated={onConcertUpdated}
         status={selected?.status}
         onSetStatus={setStatus}

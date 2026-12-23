@@ -17,6 +17,7 @@ import {
   parseMonthKey,
   viewerToday,
 } from '@/lib/concertDates';
+import { calendarHref, inItsCity, inItsCountry, listHref, venueMapUrl } from '@/lib/concertLinks';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
 import {
   followedArtistOptions,
@@ -270,6 +271,20 @@ console.log('\nThe concert the browser gets (#12)');
   const slim = toPageConcert(cases[0], 'tour');
   check(!/lkt_|a note|normalized/.test(JSON.stringify(slim)), 'no ticket links, notes or city records are sent');
   eq(slim.artists[0].artist, { id: 8, name: 'Big Head' }, 'an artist the user does not follow is only a name');
+}
+
+console.log('\nWhere the facts of a concert lead (#191)');
+{
+  const c = { venue: 'Große Halle & Café', postalCode: '80639', cityMapping: { originalCity: 'München' }, countryObj: { name: 'Germany', code: 'DE' } };
+  const asked = (url: string | null) => url && new URL(url).searchParams.get('query');
+  eq(asked(venueMapUrl(c)), 'Große Halle & Café, 80639 München, Germany', 'the map gets the whole address');
+  eq(asked(venueMapUrl({ ...c, postalCode: null, countryObj: null })), 'Große Halle & Café, München', 'or what is known of it');
+  for (const venue of ['', ' ', 'TBD', 'tbc', 'T.B.A.', 'Venue TBA', 'To be announced']) eq(venueMapUrl({ ...c, venue }), null, `"${venue}" is no place`);
+  for (const venue of ['TBD Bar', 'LUX', 'P8']) check(venueMapUrl({ ...c, venue }) !== null, `"${venue}" is one`);
+  eq(listHref(inItsCity(c)), '/?q=M%C3%BCnchen&cc=de', 'the city: the search, in its country');
+  eq(listHref(inItsCountry(c)), '/?cc=de', 'the country');
+  eq(listHref(inItsCity({ ...c, countryObj: null })), '/?q=M%C3%BCnchen', 'a city without a country');
+  eq(calendarHref(Date.UTC(2026, 11, 31) / 1000), '/calendar?month=2026-12', 'the last day of a year is in its own month');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
