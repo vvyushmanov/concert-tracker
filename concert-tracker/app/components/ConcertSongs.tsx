@@ -22,65 +22,48 @@ const WHY: Record<string, string> = {
   past: 'The concert is over.',
 };
 
-/** setlist.fm may have to be asked first, one artist after the other. What is known is there before anybody misses it. */
-const SAY_SO_MS = 400;
-
 interface ConcertSongsProps {
   concertId: number;
-  /** Not over yet: there are songs to look up. */
-  upcoming: boolean;
   /** The heading's level where it is shown, and how sections look there. */
   heading: 'h2' | 'h3';
   headingClass: string;
   className?: string;
 }
 
-export default function ConcertSongs({ concertId, upcoming, heading: Heading, headingClass, className }: ConcertSongsProps) {
+export default function ConcertSongs({ concertId, heading: Heading, headingClass, className }: ConcertSongsProps) {
   const [songs, setSongs] = useState<Songs | null>(null);
-  const [looking, setLooking] = useState(false);
   const [everybody, setEverybody] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    const slow = setTimeout(() => setLooking(true), SAY_SO_MS);
-    fetch(`/api/concerts/${concertId}/songs`, { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((body: Songs | null) => {
-        if (!body || controller.signal.aborted) return;
-        setSongs(body);
-        setEverybody(body.playlist?.everybody ?? false);
-      })
-      .catch(() => {}) // the page is as good without it
-      .finally(() => {
-        clearTimeout(slow);
-        if (!controller.signal.aborted) setLooking(false);
-      });
-    return () => {
-      clearTimeout(slow);
-      controller.abort();
+    const read = async (query: string): Promise<Songs | null> => {
+      const r = await fetch(`/api/concerts/${concertId}/songs${query}`, { signal: controller.signal }).catch(() => null);
+      const body = r?.ok ? await r.json().catch(() => null) : null;
+      return controller.signal.aborted ? null : body;
     };
+    (async () => {
+      const known = await read('');
+      if (!known) return; // the concert is as good without it
+      setSongs(known);
+      setEverybody(known.playlist?.everybody ?? false);
+      if (!known.due) return;
+      const more = await read('?ask=1');
+      // Only the setlists: the playlist may have been made or changed meanwhile
+      if (!controller.signal.aborted) setSongs((now) => now && { ...now, setlists: more?.setlists ?? now.setlists, due: false });
+    })();
+    return () => controller.abort();
   }, [concertId]);
 
-  if (!songs && looking && upcoming) {
-    return (
-      <section aria-labelledby="songs-title" className={className}>
-        <Heading id="songs-title" className={headingClass}>Songs to expect</Heading>
-        <p role="status" className="flex min-h-[44px] items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-          <Loader2 aria-hidden="true" className="h-4 w-4 flex-none animate-spin motion-reduce:animate-none" />Looking up what they have played lately…
-        </p>
-      </section>
-    );
-  }
-  if (!songs || (songs.setlists.length === 0 && songs.can === 'no' && !songs.playlist)) return null;
+  if (!songs || (songs.setlists.length === 0 && !songs.due && songs.can === 'no' && !songs.playlist)) return null;
 
   const make = async () => {
     setBusy(true);
     setError(null);
     const r = await fetch(`/api/concerts/${concertId}/playlist`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ everybody }) }).catch(() => null);
     const body = await r?.json().catch(() => null);
-    if (r?.ok && body) setSongs({ ...songs, playlist: body as PlaylistState });
+    if (r?.ok && body) setSongs((now) => now && { ...now, playlist: body as PlaylistState });
     else setError(WHY[body?.error] ?? (body?.detail ? `Spotify didn't do it (${body.detail}). Try again in a moment.` : "That didn't work. Try again."));
     setBusy(false);
   };
@@ -90,7 +73,7 @@ export default function ConcertSongs({ concertId, upcoming, heading: Heading, he
   const Subheading = Heading === 'h2' ? 'h3' : 'h4';
   return (
     <section aria-labelledby="songs-title" className={className}>
-      <Heading id="songs-title" className={headingClass}>{songs.setlists.length > 0 ? 'Songs to expect' : 'Songs for the way there'}</Heading>
+      <Heading id="songs-title" className={headingClass}>{songs.setlists.length > 0 || songs.due ? 'Songs to expect' : 'Songs for the way there'}</Heading>
       {songs.setlists.map((s) => (
         <details key={s.artistId} className="mt-2 rounded-lg border border-gray-200 dark:border-gray-700">
           <summary className="min-h-[44px] cursor-pointer px-4 py-2.5 text-sm">
@@ -115,6 +98,12 @@ export default function ConcertSongs({ concertId, upcoming, heading: Heading, he
           </div>
         </details>
       ))}
+
+      {songs.due && (
+        <p role="status" className="flex min-h-[44px] items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+          <Loader2 aria-hidden="true" className="h-4 w-4 flex-none animate-spin motion-reduce:animate-none" />Looking up what they have played lately…
+        </p>
+      )}
 
       {playlist && (
         <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">

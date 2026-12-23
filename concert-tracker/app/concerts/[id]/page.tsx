@@ -397,7 +397,6 @@ export default function ConcertDetailPage() {
 
             <ConcertSongs
               concertId={concert.id}
-              upcoming={isUpcoming(concert, today)}
               heading="h2"
               headingClass="text-lg font-semibold"
               className="mb-6 border-t border-gray-200 pt-6 dark:border-gray-700"

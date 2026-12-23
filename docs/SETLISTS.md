@@ -16,6 +16,8 @@ setlists, and playlists have the artists' best-known songs.
   sent. One request gives an artist's 20 newest shows. The answer is kept for a week in
   `ArtistSetlist`, also "nothing known". No answer: again after an hour, and what was known stays.
   When the artist gets another MBID, the old one's songs go at once: they were somebody else's.
+- **Nobody waits for it:** `/api/concerts/{id}/songs` answers with what is known, and `due` when setlist.fm
+  has to be asked. Only then the browser asks again with `?ask=1`, and says that it is looking.
 - **One request at a time**, 0.6 seconds apart: a key has two a second and 1,440 a day. A wrong key or
   three failures in a row, also of different pages, pause it (`ProviderCooldown`, `setlistfm`); a new key ends the pause.
 - **What counts** (`expected.ts`): the ten newest shows of the same tour (none more than 400 days before

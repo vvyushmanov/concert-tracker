@@ -424,7 +424,7 @@ export default function ConcertDrawer({
                   </section>
                 )}
 
-                <ConcertSongs key={`songs-${concert.id}`} concertId={concert.id} upcoming={isUpcoming(concert, today)} heading="h3" headingClass={sectionTitle} />
+                <ConcertSongs key={`songs-${concert.id}`} concertId={concert.id} heading="h3" headingClass={sectionTitle} />
 
                 {otherDates.length > 0 && (
                   <section aria-labelledby="tour-h">

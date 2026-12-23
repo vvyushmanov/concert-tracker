@@ -13,7 +13,14 @@ const fine = async (page: Page) => {
   expect(await sideways(page)).toBe(0);
 };
 
-/** A concert in ten days of an artist the user follows, with a setlist, and one they don't. */
+/** Three days ago, and what setlist.fm said of it. */
+const lastAt = serverToday() - 3 * DAY;
+const last = concertDay(lastAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+const played = ({ id, mbid }: { id: number; mbid: string | null }) => prisma.artistSetlist.create({ data: {
+  artistId: id, mbid: mbid!, nextAt: now() + 7 * DAY, checkedAt: now(), shows: 5, lastSongs: 2, lastAt, lastPlace: 'Riga, Latvia', lastUrl: 'https://www.setlist.fm/setlist/a-band.html', songs: JSON.stringify([['Opener', 5], ['Closer', 4], ['Now and Then', 2]]),
+} });
+
+/** A concert in ten days of an artist the user follows and one they don't. Nobody has looked up their songs yet. */
 async function concertOf(user: { id: number; username: string }) {
   const at = now();
   const like = await prisma.concert.findFirstOrThrow({ select: { cityMappingId: true, countryId: true } });
@@ -25,16 +32,13 @@ async function concertOf(user: { id: number; username: string }) {
     ...like, eventName: `${user.username} Night`, eventUrl: `https://example.org/${user.username}`, dateStart: day, dateEnd: day, venue: 'A Hall', performers: JSON.stringify([band.name, support.name]), ticketLinks: '[]', createdAt: at, updatedAt: at,
     artists: { create: [band, support].map((a, i) => ({ artistId: a.id, isPrimary: i === 0, createdAt: at })) },
   } });
-  const lastAt = serverToday() - 3 * DAY;
-  await prisma.artistSetlist.create({ data: {
-    artistId: band.id, mbid: band.mbid!, nextAt: at + 7 * DAY, checkedAt: at, shows: 5, lastSongs: 2, lastAt, lastPlace: 'Riga, Latvia', lastUrl: 'https://www.setlist.fm/setlist/a-band.html', songs: JSON.stringify([['Opener', 5], ['Closer', 4], ['Now and Then', 2]]),
-  } });
-  return { id, band: band.name, support: support.name, last: concertDay(lastAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) };
+  return { id, artist: band, band: band.name, support: support.name };
 }
 
 for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], ['the page', (id: number) => `/concerts/${id}`]] as const) {
   test(`${where}: songs to expect, and a playlist of them`, async ({ page, user }) => {
-    const { id, band, support, last } = await concertOf(user);
+    const { id, artist, band, support } = await concertOf(user);
+    await played(artist);
     await has({ name: user.username, catalog: [`${band}: Opener`, `${band}: Closer`, `${band}: Now and Then`, `${support}: Hit`] });
     await page.goto(open(id));
     const songs = page.getByRole('region', { name: 'Songs to expect' });
@@ -74,10 +78,10 @@ for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], [
 }
 
 test('a concert opened from the list has them, and says so while they are looked up', async ({ page, user }) => {
-  const { id, band } = await concertOf(user);
+  const { id, artist, band } = await concertOf(user);
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route(`**/api/concerts/${id}/songs`, async (route) => {
+  await page.route(`**/api/concerts/${id}/songs?ask=1`, async (route) => {
     await held;
     await route.continue();
   });
@@ -85,16 +89,24 @@ test('a concert opened from the list has them, and says so while they are looked
   await opener(page.getByRole('main')).click();
   const songs = panel(page).getByRole('region', { name: 'Songs to expect' });
   await expect(songs.getByRole('status')).toHaveText('Looking up what they have played lately…');
+  await expect(songs.getByRole('link', { name: 'Connect Spotify to make a playlist' })).toBeVisible(); // doesn't wait for them
   await fine(page);
+  await played(artist);
   answer();
   await expect(songs.getByText(band, { exact: true })).toBeVisible();
   await expect(songs.getByRole('status')).toHaveCount(0);
-  await expect(songs.getByRole('link', { name: 'Connect Spotify to make a playlist' })).toBeVisible();
+
+  // Nobody has written down what they play
+  await prisma.artistSetlist.deleteMany({ where: { artistId: artist.id } });
+  await page.reload();
+  await expect(panel(page).getByRole('region', { name: 'Songs for the way there' })).toBeVisible();
+  await expect(songs).toHaveCount(0);
 });
 
 test('a playlist that can not be made says why', async ({ page, user, allowErrors }) => {
   allowErrors(/422|Failed to load resource/);
-  const { id } = await concertOf(user);
+  const { id, artist } = await concertOf(user);
+  await played(artist);
   await has({ name: user.username });
   await page.goto('/settings?tab=spotify');
   await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
@@ -116,7 +128,8 @@ test('a playlist that can not be made says why', async ({ page, user, allowError
 });
 
 test('an older connection, and a playlist that could not be looked at', async ({ page, user }) => {
-  const { id } = await concertOf(user);
+  const { id, artist } = await concertOf(user);
+  await played(artist);
   const at = now();
   await prisma.spotifyAccount.create({ data: { userId: user.id, name: user.username, refreshToken: 'x', scopes: 'user-read-recently-played', connectedAt: at, nextAt: at + DAY, checkedAt: at, createdAt: at, updatedAt: at } });
   await prisma.concertPlaylist.create({ data: { userId: user.id, concertId: id, spotifyId: 'x', everybody: false, songs: 3, basis: 'x', problem: 'HTTP 503', nextAt: at + DAY, createdAt: at, updatedAt: at } });

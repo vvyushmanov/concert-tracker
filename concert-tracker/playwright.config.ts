@@ -75,7 +75,7 @@ export default defineConfig({
       TELEGRAM_API_URL: process.env.TELEGRAM_API_URL,
       SPOTIFY_API_URL: process.env.SPOTIFY_API_URL,
       SPOTIFY_ACCOUNTS_URL: process.env.SPOTIFY_API_URL,
-      SETLISTFM_API_URL: process.env.SPOTIFY_API_URL, // knows nothing of it: the tests store what was played
+      SETLISTFM_API_URL: process.env.SPOTIFY_API_URL, // knows nobody: the tests store what was played
       // As behind a proxy: the tests send the address (ui-tests/fixtures.ts).
       SIGN_IN_LIMIT_BY_ADDRESS: 'true',
     },
