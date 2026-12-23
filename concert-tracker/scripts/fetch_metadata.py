@@ -452,8 +452,7 @@ def run(args) -> int:
     credentials, validation = load_credentials(
         user_id=args.user_id,
         db_path=args.db_path,
-        require_lastfm=False,
-        require_countries=False
+        require_lastfm=False
     )
 
     if validation.is_error():

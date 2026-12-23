@@ -32,7 +32,7 @@ async function main() {
     return { status: res.status, body: await res.json() };
   };
   const user = (name: string) => prisma.user.create({ data: { username: `${P}${name}`, hashedPassword: 'x', createdAt: 0, updatedAt: 0 } });
-  const country = (code: string, active = true) => prisma.country.create({ data: { name: `${P}${code}`, code, active, createdAt: 0, updatedAt: 0 } });
+  const country = (code: string) => prisma.country.create({ data: { name: `${P}${code}`, code, createdAt: 0, updatedAt: 0 } });
   const pick = (userId: number, countryId: number) => prisma.userActiveCountry.create({ data: { userId, countryId } });
 
   console.log('— the token —');
@@ -44,19 +44,18 @@ async function main() {
   console.log('— the union —');
   const before: string[] = (await get()).body.countries; // of the seed
   // Codes no country has
-  const [both, one, off, nobody] = [await country('x1'), await country('x2'), await country('x3', false), await country('x4')];
+  const [both, one, nobody] = [await country('x1'), await country('x2'), await country('x3')];
   const [a, b, none] = [await user('a'), await user('b'), await user('none')];
   await pick(a.id, both.id);
   await pick(b.id, both.id);
   await pick(b.id, one.id);
-  await pick(b.id, off.id);
   const added = async () => (await get()).body.countries.filter((c: string) => !before.includes(c)).join();
-  check(await added() === 'x1,x2,x3', `every country a user has active, once, whatever the admin's default; not one nobody has (${nobody.code}), and nothing from a user without any (${none.username})`);
+  check(await added() === 'x1,x2', `every country a user has active, once; not one nobody has (${nobody.code}), and nothing from a user without any (${none.username})`);
 
   await prisma.userActiveCountry.deleteMany({ where: { userId: b.id } });
   check(await added() === 'x1', 'a country goes when its last user drops it, not before');
   await pick(none.id, nobody.id);
-  check(await added() === 'x1,x4', 'a country just enabled is there at once');
+  check(await added() === 'x1,x3', 'a country just enabled is there at once');
 }
 
 main()

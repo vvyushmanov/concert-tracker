@@ -45,7 +45,7 @@ async function main() {
   await cleanup();
   const at = (t: number) => ({ createdAt: t, updatedAt: t });
   const place = async (name: string, code: string) => {
-    const country = await prisma.country.create({ data: { name: P + name, code, active: true, ...at(start) } });
+    const country = await prisma.country.create({ data: { name: P + name, code, ...at(start) } });
     const normalized = await prisma.cityNormalized.create({ data: { normalizedCity: P + name, countryId: country.id, ...at(start) } });
     const city = await prisma.cityMapping.create({
       data: { originalCity: P + name, countryId: country.id, cityNormalizedId: normalized.id, source: 'manual', ...at(start) },
