@@ -1,4 +1,4 @@
-import type { Country } from '@prisma/client';
+import type { Country, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { resolveCountry } from '@/lib/countryNames';
 import { retryWrite } from '@/lib/retryWrite';
@@ -10,31 +10,32 @@ export class UnknownCountryError extends Error {
   }
 }
 
+/** Finds or creates the country people call `text`. */
+export async function countryOf(tx: Prisma.TransactionClient, text: string): Promise<{ country: Country; created: boolean }> {
+  const input = text.trim();
+  // By its stored name first: that may be one ISO doesn't know.
+  let country = await tx.country.findUnique({ where: { name: input } });
+  if (country) return { country, created: false };
+  const known = resolveCountry(input);
+  if (!known) throw new UnknownCountryError(input);
+  country = await tx.country.findUnique({ where: { code: known.code } });
+  if (country) return { country, created: false };
+  const now = Math.floor(Date.now() / 1000);
+  return { country: await tx.country.create({ data: { ...known, createdAt: now, updatedAt: now } }), created: true };
+}
+
 /**
- * Finds or creates the country people call `text` and, for a user, puts it on their list.
+ * countryOf() and, for a user, puts it on their list.
  * One transaction: there is never a new country that nobody has because the second step failed.
  */
 export async function addCountry(text: string, userId?: number): Promise<{ country: Country; created: boolean }> {
-  const input = text.trim();
   return retryWrite(() =>
     prisma.$transaction(async (tx) => {
-      const now = Math.floor(Date.now() / 1000);
-      const stamps = { createdAt: now, updatedAt: now };
-      // By its stored name first: that may be one ISO doesn't know.
-      let country = await tx.country.findUnique({ where: { name: input } });
-      let created = false;
-      if (!country) {
-        const known = resolveCountry(input);
-        if (!known) throw new UnknownCountryError(input);
-        country = await tx.country.findUnique({ where: { code: known.code } });
-        if (!country) {
-          country = await tx.country.create({ data: { ...known, ...stamps } });
-          created = true;
-        }
-      }
+      const { country, created } = await countryOf(tx, text);
       if (userId !== undefined) {
         const key = { userId, countryId: country.id };
-        await tx.userActiveCountry.upsert({ where: { userId_countryId: key }, create: { ...key, ...stamps }, update: {} });
+        const now = Math.floor(Date.now() / 1000);
+        await tx.userActiveCountry.upsert({ where: { userId_countryId: key }, create: { ...key, createdAt: now, updatedAt: now }, update: {} });
       }
       return { country, created };
     })

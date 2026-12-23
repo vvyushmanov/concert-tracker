@@ -1,5 +1,5 @@
-/** The ingest worker's on/off switch (lib/ingestSwitch.ts). No database. */
-import { keepPagesFor, workerEnabled } from '../lib/ingestSwitch';
+/** The settings of the ingest worker (lib/ingestSwitch.ts). No database. */
+import { keepPagesFor, workerEnabled, writesInTypeScript } from '../lib/ingestSwitch';
 
 let passed = 0;
 let failed = 0;
@@ -13,6 +13,9 @@ check(workerEnabled({ INGEST_WORKER_ENABLED: 'true' }) === true, '"true": on');
 check(workerEnabled({ INGEST_WORKER_ENABLED: 'false' }) === false, '"false": off');
 check(workerEnabled({ INGEST_WORKER_ENABLED: ' FALSE ' }) === false, '" FALSE ": off');
 check(workerEnabled({ INGEST_WORKER_ENABLED: '0' }) === true, 'anything but "false" (here "0"): on, so a typo never stops production');
+
+check(['typescript', ' TypeScript '].every((v) => writesInTypeScript({ INGEST_WRITER: v })), 'INGEST_WRITER=typescript: the new writer');
+check([undefined, '', 'python', 'ts', 'true'].every((v) => !writesInTypeScript({ INGEST_WRITER: v })), 'anything else: the script');
 
 const kept = (days?: string) => keepPagesFor({ INGEST_KEEP_PAYLOAD_DAYS: days }) / 86_400;
 check([undefined, '', '0', '-1', 'yes', 'NaN'].every((v) => kept(v) === 0), 'pages are kept only for a number of days');

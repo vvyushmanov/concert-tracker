@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { createInvite } from '../lib/invites';
 import { STEPS } from '../lib/setupSteps';
-import { concertId, expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
+import { concertId, expect, lightInTheDark, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 
 type Url = (user: Account) => string | Promise<string>;
 /** By the page's folder in app/; a page can be here with several views of it. */
@@ -59,6 +59,8 @@ const USER: Record<string, Record<string, Url>> = {
     },
     'account settings': () => '/settings?tab=account',
     'Spotify settings': () => '/settings?tab=spotify',
+    'country settings': () => '/settings?tab=countries',
+    'privacy settings': () => '/settings?tab=privacy',
   },
 };
 const ADMIN: Record<string, Record<string, Url>> = {
@@ -115,6 +117,7 @@ async function check(page: Page, url: string) {
   await expect(page.getByText(/^Loading/).filter({ visible: true })).toHaveCount(0);
   expect(await sideways(page), 'px to scroll sideways').toBe(0);
   await noSeriousProblems(page);
+  expect(await lightInTheDark(page), 'light in the dark colours').toEqual([]);
 }
 const checks = (pages: Record<string, Record<string, Url>>) => {
   for (const views of Object.values(pages)) for (const [name, url] of Object.entries(views)) test(name, async ({ page, user }) => check(page, await url(user)));

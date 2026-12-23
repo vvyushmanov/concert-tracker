@@ -58,32 +58,32 @@ export default function SpotifyHistory({ file, onLoaded }: { file: SpotifyState[
   };
 
   return (
-    <section aria-labelledby="history-title" className="mt-6 border-t border-gray-200 pt-6">
+    <section aria-labelledby="history-title" className="mt-6 border-t border-gray-200 pt-6 dark:border-gray-700">
       <h3 id="history-title" className="font-semibold">Your whole history</h3>
       {file.length > 0 ? (
-        <p className="mt-1 text-sm text-gray-600">
+        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
           From your file, everything {file.map((r) => `from ${day(r.from)} to ${day(r.to)}`).join(' and ')} is counted. A newer file adds what is missing; none is counted twice.
         </p>
       ) : (
-        <p className="mt-1 text-sm text-gray-600">
+        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
           Spotify gives the app your last 50 plays only. Everything since you joined comes in a file:
-          on <a href={PRIVACY} target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline underline-offset-2">Spotify&apos;s privacy page</a> ask
+          on <a href={PRIVACY} target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400">Spotify&apos;s privacy page</a> ask
           for &ldquo;Extended streaming history&rdquo;. It arrives by email within 30 days.
         </p>
       )}
-      <p className="mt-1 text-sm text-gray-600">Choose the zip as it is. It stays in your browser: only when you played what goes to the server, not where or on which device.</p>
-      {said && <p role={said.ok ? 'status' : 'alert'} className={`mt-3 rounded-md border p-4 text-sm ${said.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{said.text}</p>}
+      <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Choose the zip as it is. It stays in your browser: only when you played what goes to the server, not where or on which device.</p>
+      {said && <p role={said.ok ? 'status' : 'alert'} className={`mt-3 rounded-md border p-4 text-sm ${said.ok ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200' : 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200'}`}>{said.text}</p>}
       {work ? (
         <div className="mt-3 text-sm">
           <p id="history-work">{work.text}</p>
           <progress aria-labelledby="history-work" value={work.done} max={1} className="mt-1 h-2 w-full accent-blue-700" />
-          <p className="mt-1 text-gray-600">Keep this page open.</p>
+          <p className="mt-1 text-gray-600 dark:text-gray-400">Keep this page open.</p>
         </div>
       ) : (
         <>
           <input ref={input} type="file" multiple accept=".zip,.json,application/zip,application/json" aria-label="History file from Spotify" className="sr-only" tabIndex={-1}
             onChange={(e) => e.target.files?.length && void load([...e.target.files])} />
-          <button type="button" onClick={() => input.current?.click()} className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-md border border-gray-300 bg-white px-4 text-sm font-semibold hover:bg-gray-50">
+          <button type="button" onClick={() => input.current?.click()} className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-md border border-gray-300 bg-white px-4 text-sm font-semibold hover:bg-gray-50 dark:border-gray-500 dark:bg-gray-700 dark:hover:bg-gray-600">
             <FileUp aria-hidden="true" className="h-4 w-4 flex-none" />{file.length > 0 ? 'Load a newer file' : 'Choose the file'}
           </button>
         </>

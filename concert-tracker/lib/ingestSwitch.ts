@@ -9,6 +9,15 @@ export function workerEnabled(env: Record<string, string | undefined> = process.
   return env.INGEST_WORKER_ENABLED?.trim().toLowerCase() !== 'false';
 }
 
+/**
+ * INGEST_WRITER=typescript stores the pages with lib/ingest/, anything else or unset with
+ * scripts/ingest_json.py (#71). Both write the same; the script goes in the release after the one
+ * that ran production with the other.
+ */
+export function writesInTypeScript(env: Record<string, string | undefined> = process.env): boolean {
+  return env.INGEST_WRITER?.trim().toLowerCase() === 'typescript';
+}
+
 const MOST_DAYS = 14; // about 350 pages of 40 KB a day
 
 /**

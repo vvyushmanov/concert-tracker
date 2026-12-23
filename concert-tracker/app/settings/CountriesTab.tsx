@@ -160,7 +160,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
   if (loading) {
     return (
       <div className="text-center py-8">
-        <div className="text-gray-600">Loading countries...</div>
+        <div className="text-gray-600 dark:text-gray-400">Loading countries...</div>
       </div>
     );
   }
@@ -177,26 +177,26 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
         <div
           className={`mb-6 p-4 rounded-md ${
             message.type === 'success'
-              ? 'bg-green-50 text-green-800 border border-green-200'
-              : 'bg-red-50 text-red-800 border border-red-200'
+              ? 'bg-green-50 text-green-800 border border-green-200 dark:bg-green-950 dark:text-green-200 dark:border-green-800'
+              : 'bg-red-50 text-red-800 border border-red-200 dark:bg-red-950 dark:text-red-200 dark:border-red-800'
           }`}
         >
           {message.text}
         </div>
       )}
 
-      <div className="bg-white rounded-lg shadow-md p-6">
+      <div className="bg-white rounded-lg shadow-md p-6 dark:bg-gray-800">
         <div className="mb-6">
-          <h2 className="text-2xl font-semibold text-gray-900 mb-2">Manage Countries</h2>
-          <p className="text-sm text-gray-600">
+          <h2 className="text-2xl font-semibold text-gray-900 mb-2 dark:text-gray-100">Manage Countries</h2>
+          <p className="text-sm text-gray-600 dark:text-gray-400">
             Add countries you want to track and activate the ones whose concerts you want to see.
             {isAdmin && ' As an admin, you can also delete unused countries.'}
           </p>
         </div>
 
         {/* Add Country Section */}
-        <div className="mb-6 pb-6 border-b border-gray-200">
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+        <div className="mb-6 pb-6 border-b border-gray-200 dark:border-gray-700">
+          <label className="block text-sm font-medium text-gray-700 mb-2 dark:text-gray-300">
             Add New Country
           </label>
           <div className="flex flex-wrap gap-3">
@@ -206,12 +206,12 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
               onChange={(e) => setNewCountryInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleAddCountry()}
               placeholder="Country name or ISO code (e.g., Germany or DE)"
-              className="min-w-0 flex-1 basis-48 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              className="min-w-0 flex-1 basis-48 px-3 py-2 border border-gray-300 bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder:text-gray-500 dark:placeholder:text-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
             />
             <button
               onClick={handleAddCountry}
               disabled={addingCountry}
-              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors dark:disabled:bg-gray-600"
             >
               {addingCountry ? 'Adding...' : 'Add Country'}
             </button>
@@ -225,13 +225,13 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by name or code..."
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+            className="w-full px-3 py-2 border border-gray-300 bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder:text-gray-500 dark:placeholder:text-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
           />
         </div>
 
         {/* Countries List */}
         {sortedCountries.length === 0 ? (
-          <div className="text-center text-gray-600 py-8">
+          <div className="text-center text-gray-600 py-8 dark:text-gray-400">
             {searchQuery ? 'No countries match your search' : 'No countries found'}
           </div>
         ) : (
@@ -241,14 +241,14 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
                 key={country.id}
                 className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-md border ${
                   country.userActive
-                    ? 'bg-blue-50 border-blue-200'
-                    : 'bg-gray-50 border-gray-200'
+                    ? 'bg-blue-50 border-blue-200 dark:bg-blue-950 dark:border-blue-800'
+                    : 'bg-gray-50 border-gray-200 dark:bg-gray-900/40 dark:border-gray-700'
                 }`}
               >
                 <div className="flex items-center gap-3">
                   <div>
-                    <div className="text-sm font-medium text-gray-900">{country.name}</div>
-                    <div className="text-xs text-gray-500 uppercase">{country.code}</div>
+                    <div className="text-sm font-medium text-gray-900 dark:text-gray-100">{country.name}</div>
+                    <div className="text-xs text-gray-600 uppercase dark:text-gray-400">{country.code}</div>
                   </div>
                   {country.userActive && (
                     <span className="px-2 py-1 text-xs font-medium bg-blue-600 text-white rounded">
@@ -263,7 +263,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
                     disabled={updatingCountryId === country.id}
                     className={`px-3 py-1 text-sm rounded-md transition-colors ${
                       country.userActive
-                        ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                        ? 'bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-600 dark:text-gray-100 dark:hover:bg-gray-500'
                         : 'bg-blue-600 text-white hover:bg-blue-700'
                     } disabled:opacity-50 disabled:cursor-not-allowed`}
                   >
@@ -278,7 +278,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
                     <button
                       onClick={() => setDeleteTarget(country)}
                       disabled={deletingCountryId === country.id}
-                      className="px-3 py-1 text-sm text-red-600 hover:text-red-800 disabled:text-gray-400"
+                      className="px-3 py-1 text-sm text-red-600 hover:text-red-800 disabled:text-gray-400 dark:text-red-400 dark:hover:text-red-300 dark:disabled:text-gray-500"
                     >
                       {deletingCountryId === country.id ? 'Deleting...' : 'Delete'}
                     </button>
@@ -289,7 +289,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
           </div>
         )}
 
-        <div className="mt-4 text-sm text-gray-500">
+        <div className="mt-4 text-sm text-gray-500 dark:text-gray-400">
           Showing {sortedCountries.length} of {countries.length} countries
           {searchQuery && ` matching "${searchQuery}"`}
         </div>
@@ -298,9 +298,9 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40 px-4">
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Delete Country</h3>
-            <p className="text-sm text-gray-600 mb-6">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 dark:bg-gray-800">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4 dark:text-gray-100">Delete Country</h3>
+            <p className="text-sm text-gray-600 mb-6 dark:text-gray-400">
               Are you sure you want to delete <strong>{deleteTarget.name}</strong> ({deleteTarget.code.toUpperCase()})?
               This action cannot be undone and will only work if the country has no associated concerts.
             </p>
@@ -308,14 +308,14 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
               <button
                 onClick={() => setDeleteTarget(null)}
                 disabled={deletingCountryId === deleteTarget.id}
-                className="px-4 py-2 text-sm border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
+                className="px-4 py-2 text-sm border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700/50"
               >
                 Cancel
               </button>
               <button
                 onClick={handleDeleteCountry}
                 disabled={deletingCountryId === deleteTarget.id}
-                className="px-4 py-2 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 disabled:bg-gray-400 disabled:cursor-not-allowed"
+                className="px-4 py-2 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 disabled:bg-gray-400 disabled:cursor-not-allowed dark:disabled:bg-gray-600"
               >
                 {deletingCountryId === deleteTarget.id ? 'Deleting...' : 'Delete'}
               </button>

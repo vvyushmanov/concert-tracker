@@ -35,12 +35,12 @@ export default function RetryFailed({ count }: { count: number }) {
         <button
           onClick={retry}
           disabled={busy}
-          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors dark:disabled:bg-gray-600"
         >
           {busy ? 'Retrying…' : `Retry all (${count})`}
         </button>
       )}
-      <p role="status" className={message?.ok ? 'text-sm text-green-800' : 'text-sm text-red-700'}>{message?.text}</p>
+      <p role="status" className={message?.ok ? 'text-sm text-green-800 dark:text-green-200' : 'text-sm text-red-700 dark:text-red-400'}>{message?.text}</p>
     </div>
   );
 }
