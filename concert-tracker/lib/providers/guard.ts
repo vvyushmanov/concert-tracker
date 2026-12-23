@@ -10,6 +10,7 @@
  *       ...
  *     }
  *     guard.problem();                                // for the job's result. null: all went well
+ *     guard.down;                                     // and is there work left for another run soon?
  *
  * It pauses after three failures in a row, or at once when the provider asks for more time than we
  * wait inline. One that is only busy (isBusy) is asked on, and paused after ten lookups lost in a
@@ -40,6 +41,7 @@ export class ProviderGuard {
   private inARow = 0;
   private busyInARow = 0;
   private failures = 0;
+  private answers = 0;
   private skipped = 0;
   private storeErrors = 0;
   private readAt = 0;
@@ -90,14 +92,22 @@ export class ProviderGuard {
       return;
     }
     this.inARow = this.busyInARow = 0;
-    if (result.kind !== 'config_error') return;
+    if (result.kind !== 'config_error') return void this.answers++;
     this.failures++;
     this.last = result.detail;
     // Another 4xx is about this one request: the rest go on
-    if ((result.status === 401 || result.status === 403) && this.refused === null) {
-      this.refused = result.detail;
-      console.error(`${this.tag} ${this.label}: ${result.detail}. Check its API key; it isn't asked any more in this run`);
-    }
+    if (result.status !== 401 && result.status !== 403) return void this.answers++;
+    if (this.refused !== null) return;
+    this.refused = result.detail;
+    console.error(`${this.tag} ${this.label}: ${result.detail}. Check its API key; it isn't asked any more in this run`);
+  }
+
+  /**
+   * Was it left alone, or did it answer nothing at all? Then there is work left for another run soon.
+   * Single lookups that failed among others are no reason for one: the next run asks about them too.
+   */
+  get down(): boolean {
+    return this.refused !== null || this.skipped > 0 || this.storeErrors > 0 || (this.failures > 0 && (this.until !== null || this.answers === 0));
   }
 
   /** What went wrong with it in this run, in one line. */

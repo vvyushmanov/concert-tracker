@@ -5,7 +5,6 @@
  *   npx tsx tests/city-coords.test.ts
  */
 import './require-test-db';
-import { startCityCoords } from '@/app/api/ingest/worker';
 import { lookUpCoords } from '@/lib/cityCoords';
 import { searchPlaces } from '@/lib/placeSearch';
 import { prisma } from '@/lib/prisma';
@@ -78,14 +77,16 @@ async function guards() {
   const all = async (guard: ProviderGuard, ...results: Lookup<unknown>[]) => { for (const r of results) await guard.record(r); return guard; };
 
   let guard = await all(await load(), down, down, found(1), down, down, notFound('x'), down, down);
-  eq([await guard.blocked(), await pauseOf()], [false, null], 'failures with an answer in between are no outage');
+  eq([await guard.blocked(), await pauseOf(), guard.down], [false, null, false], 'failures with an answer in between are no outage');
   await guard.record(down);
-  eq([await guard.blocked(), await pauseOf()], [true, nowS() + 900], 'three in a row are: it is left alone for 15 minutes');
+  eq([await guard.blocked(), await pauseOf(), guard.down], [true, nowS() + 900, true], 'three in a row are: it is left alone for 15 minutes');
   guard.skip(4);
   const until = new Date((nowS() + 900) * 1000).toISOString().slice(0, 19).replace('T', ' ');
   eq(guard.problem(), `Nominatim: 7 call(s) failed, 4 lookup(s) skipped (paused until ${until} UTC: 3 failure(s) in a row, last: HTTP 500 (server error))`, 'the job can say so');
   guard = await load();
-  eq([await guard.blocked(), guard.problem()], [true, null], 'the next run keeps to it');
+  eq([await guard.blocked(), guard.problem(), guard.down], [true, null, false], 'the next run keeps to it, which is no trouble while there is nothing to ask');
+  guard.skip(1);
+  eq(guard.down, true, 'and when there is, it is still down');
   http.now += 890_000;
   http.waits = [];
   eq([await (await load()).blocked(undefined, false), await guard.blocked(), http.waits], [true, false, [10]], 'its last seconds are waited out, unless somebody waits');
@@ -119,9 +120,10 @@ async function guards() {
 
   await unpause();
   guard = await all(await load(), { kind: 'config_error', detail: 'HTTP 400', status: 400 });
-  eq(await guard.blocked(), false, 'a wrong request says nothing about the others');
+  eq([await guard.blocked(), guard.down], [false, false], 'a wrong request says nothing about the others');
   await guard.record({ kind: 'config_error', detail: 'HTTP 403', status: 403 });
-  eq([await guard.blocked(), await pauseOf(), guard.problem()], [true, null, 'Nominatim: 2 call(s) failed (key refused: HTTP 403)'], 'a refused key ends it for this run only');
+  eq([await guard.blocked(), await pauseOf(), guard.problem(), guard.down], [true, null, 'Nominatim: 2 call(s) failed (key refused: HTTP 403)', true], 'a refused key ends it for this run only');
+  eq((await all(await load(), down)).down, true, 'the only lookup failed: nobody knows whether it is there');
 
   guard = await load();
   await prisma.providerCooldown.create({ data: { provider: 'nominatim', nextAttemptAt: nowS() + HOUR, reason: 'x', updatedAt: 1 } });
@@ -162,6 +164,10 @@ async function coordinates() {
   r = await run();
   eq([r.outcome, await stored(ids.b)], ['PARTIAL', 'waits'], 'a page in place of an answer is a failure, too');
   await unpause();
+  ids = await cities('one', 'two', 'three');
+  answer((name) => (name === 'two' ? DOWN : PLACE));
+  eq(await run(), { outcome: 'DONE', summary: '2 of 3 cities got coordinates, Nominatim: 1 call(s) failed (last: HTTP 500 (server error))', error: null }, 'one lookup among others fails: the run has done its work');
+  eq([await stored(ids.one), await stored(ids.two)], [[52.5, 13.4, 'geocoded'], 'waits'], 'and the next one asks about that city');
 
   title('other jobs change the cities meanwhile');
   ids = await cities('changed', 'pinned', 'moved', 'nowhere', 'last');
@@ -224,56 +230,12 @@ async function search() {
   eq((await searchPlaces('x')).outcome, 'not_found', 'and may come again');
 }
 
-/** The worker's side: a run that didn't do its work is run again in half an hour, four times at most. */
-async function again() {
-  title('after a crawl');
-  await unpause();
-  const due = await prisma.cityMapping.count({ where: { latitude: null, originalCity: { not: { startsWith: P } } } });
-  eq(due, 0, 'the test database has no other city to look up');
-  const retries: (() => void)[] = [];
-  const later = globalThis.setTimeout;
-  globalThis.setTimeout = ((then: () => void, ms: number, ...rest: unknown[]) =>
-    (ms === 30 * 60_000 ? (retries.push(then), { unref() {} }) : later(then, ms, ...rest))) as typeof setTimeout;
-  const until = async (what: () => Promise<boolean>) => { for (let i = 0; i < 300 && !(await what()); i++) await new Promise((r) => later(r, 10)); };
-  const runs = () => prisma.jobRun.findMany({ where: { job: 'coords' }, orderBy: { id: 'asc' }, select: { outcome: true, summary: true } });
-  /** Start one and wait until it is written down → the retry it asked for. */
-  const ends = async (start: () => void) => {
-    const before = (await runs()).length;
-    retries.length = 0;
-    start();
-    await until(async () => { const now = await runs(); return now.length > before && now.every((r) => r.outcome !== 'RUNNING'); });
-    await new Promise((r) => later(r, 20));
-    return retries.at(-1);
-  };
-  try {
-    await prisma.jobRun.deleteMany({ where: { job: 'coords' } });
-    const ids = await cities('late');
-    http.answers(DOWN);
-    const retry = await ends(startCityCoords);
-    eq((await runs())[0], { outcome: 'PARTIAL', summary: '0 of 1 cities got coordinates' }, 'the run is noted');
-    http.answers(PLACE);
-    await unpause();
-    check(retry !== undefined && (await ends(retry)) === undefined, 'one that failed is run again in half an hour; that one does its work');
-    eq([(await runs())[1].outcome, await stored(ids.late)], ['DONE', [52.5, 13.4, 'geocoded']], 'and the city has its coordinates');
-
-    await cities('never');
-    http.answers(DOWN);
-    let next: (() => void) | undefined = startCityCoords;
-    let tries = -1;
-    for (; next && tries < 10; tries++) next = await ends(next);
-    eq(tries, 4, 'one that fails every time: four more, then it waits for the next crawl');
-  } finally {
-    globalThis.setTimeout = later;
-  }
-}
-
 async function main() {
   await cleanup();
   await prisma.country.upsert({ where: { name: 'Germany' }, create: { name: 'Germany', code: 'de', ...stamp }, update: {} });
   await guards();
   await coordinates();
   await search();
-  await again();
 }
 
 const alive = setInterval(() => {}, 1000);

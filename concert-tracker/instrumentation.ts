@@ -1,16 +1,15 @@
 /**
  * Next.js instrumentation — runs once when the server process starts.
  *
- * Boots the ingest queue worker so that, after a backend restart, any batches
- * that were left PENDING (or orphaned mid-PROCESSING by the crash) are recovered
- * and drained without waiting for the next POST. See app/api/ingest/worker.ts.
- * Then the flights job, and the look for background runs that ended with their process (lib/jobRuns.ts).
+ * Starts the look for work once a minute: the ingest queue, also what a restart has left in it
+ * (app/api/ingest/worker.ts), and the jobs that are due (lib/jobSchedule.ts). Then the flights and
+ * Spotify jobs, and the look for background runs that ended with their process (lib/jobRuns.ts).
  * Node runtime only.
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const { startWorker } = await import('@/app/api/ingest/worker');
-    startWorker();
+    const { startSchedule } = await import('@/lib/jobSchedule');
+    startSchedule();
     const { scheduleFlights } = await import('@/lib/flights/job');
     scheduleFlights();
     const { scheduleSpotify } = await import('@/lib/spotify/job');

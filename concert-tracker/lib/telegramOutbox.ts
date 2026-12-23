@@ -53,13 +53,13 @@ async function send(row: Row, now: number): Promise<void> {
   }
 }
 
-/** Send what is due. When the next try is due; null: nothing waits. Never throws: it must not stop the worker. */
-export async function sendDue(now: number = nowSec()): Promise<number | null> {
+/** Send what is due. Never throws: it must not stop the schedule (lib/jobSchedule.ts), which comes every minute. */
+export async function sendDue(now: number = nowSec()): Promise<void> {
   try {
     if (!telegramAvailable()) {
       // There was a bot when these were written.
       await prisma.notification.updateMany({ where: { telegramAt: { not: null } }, data: { telegramAt: null, inApp: true } });
-      return null;
+      return;
     }
     const due = await prisma.notification.findMany({ where: { telegramAt: { lte: now } }, orderBy: { id: 'asc' } });
     for (const row of due) {
@@ -73,10 +73,7 @@ export async function sendDue(now: number = nowSec()): Promise<number | null> {
         console.error(`[telegram] user ${row.userId}: message ${row.id} failed, again later:`, e);
       }
     }
-    const next = await prisma.notification.findFirst({ where: { telegramAt: { not: null } }, orderBy: { telegramAt: 'asc' }, select: { telegramAt: true } });
-    return next?.telegramAt ?? null;
   } catch (e) {
     console.error('[telegram] failed:', e);
-    return now + FIRST_WAIT;
   }
 }

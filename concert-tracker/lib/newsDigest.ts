@@ -7,7 +7,7 @@
  * (another pod, a restart) and however the conditions change later. A concert can come
  * twice only when a favorite joins its bill afterwards: that is the news then.
  *
- * Server only. The ingest worker calls announceNewConcerts() when a crawl is over.
+ * Server only. lib/jobSchedule.ts calls announceNewConcerts() when a crawl is over.
  */
 import { format } from 'date-fns';
 import { NotificationType, type Prisma } from '@prisma/client';
@@ -15,6 +15,8 @@ import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { concertDay, serverToday } from '@/lib/concertDates';
 import { rowArtists, type RowConcert } from '@/lib/concertRow';
+import { jobTag } from '@/lib/jobLog';
+import { runTask, type RunResult } from '@/lib/jobRuns';
 import { getNews } from '@/lib/news';
 import { activeRules, DEFAULT_NEWS_RULES, fitsRules, hasFavorite, parseNewsRules, type NewsRules } from '@/lib/newsRules';
 import { trimNotifications } from '@/lib/notifications';
@@ -23,6 +25,8 @@ import { telegramAvailable } from '@/lib/telegram';
 import { COMMIT_LAG_SECONDS } from '@/lib/visits';
 
 const KEY = 'NEWS_RULES';
+/** A user takes less than a second. */
+const DEADLINE_S = 5 * 60;
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 function parseJson(s: string | null | undefined): unknown {
@@ -186,28 +190,34 @@ async function announceTo(user: { id: number; notifiedUntil: number | null; crea
   return told;
 }
 
-/** One message to everyone a crawl brought something for. Never throws: it must not stop the worker. */
-export async function announceNewConcerts(now: number = nowSec()): Promise<void> {
-  try {
+/** One message to everyone a crawl brought something for. null: a run is at it already. */
+export function announceNewConcerts(now: number = nowSec()): Promise<RunResult | null> {
+  const tag = jobTag('news');
+  return runTask({ job: 'news', startedBy: 'schedule', deadlineS: DEADLINE_S, tag }, async (signal) => {
     const users = await prisma.user.findMany({
       where: { artists: { some: {} } },
       select: { id: true, notifiedUntil: true, createdAt: true },
       orderBy: { id: 'asc' },
     });
     let messages = 0;
+    const failed: string[] = [];
     for (const user of users) {
+      signal.throwIfAborted();
       try {
         const n = await announceTo(user, now);
         if (n > 0) messages += 1;
-        if (n > 0) console.log(`[news] user ${user.id}: a message about ${n} new concert(s)`);
+        if (n > 0) console.log(`${tag} user ${user.id}: a message about ${n} new concert(s)`);
       } catch (e) {
-        console.error(`[news] user ${user.id}: no message, the next crawl tries again:`, e);
+        failed.push(`user ${user.id}: ${e instanceof Error ? e.message : String(e)}`);
+        console.error(`${tag} user ${user.id}: no message, the next run tries again:`, e);
       }
     }
-    console.log(`[news] ${messages} message(s) for ${users.length} user(s)`);
-  } catch (e) {
-    console.error('[news] failed:', e);
-  }
+    return {
+      outcome: failed.length > 0 ? 'FAILED' : 'DONE',
+      summary: `${messages} message(s) for ${users.length} user(s)`,
+      error: failed.length > 0 ? `${failed.length} user(s) not told. ${failed[0]}` : null,
+    };
+  });
 }
 
 export interface Digest {

@@ -1,0 +1,136 @@
+/**
+ * When the background jobs run that nobody starts (#65). Once a minute the app asks the database what
+ * is due: when the last page of a crawl was stored (IngestBatch), and how each job's last runs ended
+ * (JobRun). Nothing of it is kept in memory, so a restart forgets nothing.
+ *
+ * A job is due when a page was stored after its last good run began, and none has come for a while.
+ * Some also run once a day. A run that left work behind is tried again, after a wait that grows.
+ *
+ * Not here: what a user starts (lib/metadataJobs.ts), it runs at once; flights and Spotify, they have
+ * a time of their own per concert and account (FlightOffer.nextAt, SpotifyAccount.nextAt).
+ *
+ * Server only.
+ */
+import type { JobOutcome } from '@prisma/client';
+import { betweenBatches, drainLoop } from '@/app/api/ingest/worker';
+import { fillCityCoords } from '@/lib/cityCoords';
+import { runDataCheck } from '@/lib/dataSanity';
+import { checkDelisted } from '@/lib/delisted';
+import { mergeDuplicates } from '@/lib/duplicates';
+import { workerEnabled } from '@/lib/ingestSwitch';
+import { ALONE_AFTER_S, runsHere, type Job } from '@/lib/jobRuns';
+import { enrichAllArtists, unfinishedSince } from '@/lib/metadataJobs';
+import { announceNewConcerts } from '@/lib/newsDigest';
+import { prisma } from '@/lib/prisma';
+import { sendDue } from '@/lib/telegramOutbox';
+
+const EVERY_MS = 60_000;
+const DAY = 24 * 3600;
+/** No page for this long: the queue has settled. The pages of a crawl come seconds apart. */
+const SETTLED = 60;
+/** No page for this long: the crawl is over. One that pauses for longer counts as two. */
+const CRAWL_OVER = 15 * 60;
+/** Two good runs of a job are at least this far apart, however many pages come. */
+const BETWEEN = 10 * 60;
+/** After a run that left work behind, after the second one in a row, and so on. */
+const WAITS = [30, 60, 120, 240, 360].map((minutes) => minutes * 60);
+
+interface Rule {
+  job: Job;
+  /** Not before no page has come for this long. */
+  quiet: number;
+  /** Also a day after the last good run: single lookups fail, and answers become old. */
+  daily?: boolean;
+  /** Has something been left to do since its last good run that no page tells of? */
+  left?: (since: number) => Promise<boolean>;
+  /** It did its work if it ended like this. Without: DONE only. */
+  good?: JobOutcome[];
+  /** It can take hours: the others don't wait for it. */
+  long?: boolean;
+  /** false: it couldn't begin, a page has just come. */
+  run: () => Promise<unknown>;
+}
+
+const RULES: Rule[] = [
+  { job: 'delisted', quiet: SETTLED, run: checkDelisted },
+  { job: 'coords', quiet: SETTLED, daily: true, long: true, run: fillCityCoords },
+  { job: 'metadata', quiet: SETTLED, daily: true, long: true, left: unfinishedSince, run: () => enrichAllArtists('schedule') },
+  // The end of a crawl, in this order: nobody is told about a concert twice, and the check sees what is left.
+  // What couldn't be merged waits for the next crawl, or for an admin.
+  { job: 'duplicates', quiet: CRAWL_OVER, good: ['DONE', 'PARTIAL'], run: () => betweenBatches(mergeDuplicates) },
+  { job: 'news', quiet: CRAWL_OVER, run: () => announceNewConcerts().then(() => sendDue()) },
+  { job: 'data-sanity', quiet: CRAWL_OVER, run: runDataCheck },
+];
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+async function isDue({ job, quiet, daily = false, left, good = ['DONE'] }: Rule): Promise<boolean> {
+  if (runsHere(job).some(({ scope }) => scope === undefined)) return false;
+  const [waiting, { _max: { finishedAt: lastPage } }, runs] = await Promise.all([
+    prisma.ingestBatch.count({ where: { status: { in: ['PENDING', 'PROCESSING'] } } }),
+    prisma.ingestBatch.aggregate({ _max: { finishedAt: true } }),
+    prisma.jobRun.findMany({
+      where: { job, scope: null },
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+      take: WAITS.length,
+      select: { outcome: true, startedAt: true, finishedAt: true },
+    }),
+  ]);
+  const now = nowSec();
+  if (waiting > 0 || (lastPage !== null && now - lastPage < quiet)) return false;
+  const [last] = runs;
+  if (!last) return daily || lastPage !== null;
+  // Of a process that is gone: sweep() (lib/jobRuns.ts) is about to say so
+  if (last.outcome === 'RUNNING') return false;
+
+  const since = now - (last.finishedAt ?? last.startedAt);
+  const lastGood = runs.findIndex(({ outcome }) => good.includes(outcome));
+  if (lastGood !== 0) {
+    const inARow = lastGood < 0 ? runs.length : lastGood;
+    // One that was interrupted goes on at once. Not twice: it may be what takes the server down
+    return since >= (last.outcome === 'INTERRUPTED' && inARow === 1 ? 0 : WAITS[inARow - 1]);
+  }
+  if (since < BETWEEN) return false;
+  if (lastPage !== null && lastPage >= last.startedAt) return true;
+  if (daily && now - last.startedAt >= DAY) return true;
+  return left ? left(last.startedAt) : false;
+}
+
+/** On globalThis: Next.js loads this module again when it changes, during development. */
+const state = ((globalThis as { __jobSchedule?: { looking: boolean; timer: NodeJS.Timeout | null } }).__jobSchedule ??= { looking: false, timer: null });
+
+/** Start what is due. Never rejects. `uptime`: how long this process has lived, in seconds. */
+export async function startDueJobs(uptime = process.uptime()): Promise<void> {
+  if (state.looking || uptime < ALONE_AFTER_S) return; // the process before may still be at work
+  state.looking = true;
+  try {
+    for (const rule of RULES) {
+      if (!(await isDue(rule))) continue;
+      const running = rule.run();
+      if (!rule.long && (await running) === false) return;
+    }
+  } catch (e) {
+    console.error('[job=schedule] could not look for what is due, the next try is in a minute:', e);
+  } finally {
+    state.looking = false;
+  }
+}
+
+/** The queue first (its retries, and what another process has left), then the jobs that follow it. */
+function everyMinute(): void {
+  void drainLoop().then(() => startDueJobs());
+  void sendDue();
+}
+
+/** Boot hook (instrumentation.ts). */
+export function startSchedule(): void {
+  if (!workerEnabled()) {
+    console.log('[ingest-worker] disabled (INGEST_WORKER_ENABLED=false): batches are stored, not processed, and no job runs by itself');
+    return;
+  }
+  if (state.timer) return; // survives HMR
+  state.timer = setInterval(everyMinute, EVERY_MS);
+  state.timer.unref();
+  everyMinute();
+  console.log('[ingest-worker] started; it looks for work once a minute');
+}

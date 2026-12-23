@@ -46,9 +46,11 @@ export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: strin
     stopped = true;
   }
 
+  const guards = [...run.guards];
+  did.push(...guards.flatMap((guard) => (guard.down ? [] : guard.problem() ?? [])));
   const problems = [
     run.unsaved > 0 && `${run.unsaved} answer(s) could not be saved`,
-    ...[...run.guards].map((guard) => guard.problem()),
+    ...guards.map((guard) => guard.down && guard.problem()),
     stopped && `stopped at its deadline${own?.progress ? `, at ${positionOf(own.progress)}` : ''}`,
   ].filter(Boolean);
   return {

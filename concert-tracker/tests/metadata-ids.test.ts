@@ -210,18 +210,19 @@ async function spotifyIds() {
   check(r.summary!.includes('1 Spotify link(s) found, 3 artist(s) without one'), `(${r.summary})`);
 
   const found = linked({ [mbid(0)]: [ID], [mbid(6)]: [ID] });
-  const failures: [string, Providers][] = [
-    ['the search', { url: DOWN }], ['each of them', { alone: DOWN }],
-    ['whether a link is good', { url: (u) => (u.searchParams.has('query') ? found(u) : DOWN), alone: DOWN }],
+  // It answered the search, so it isn't down: the next run is soon enough for the ones it left out
+  const failures: [string, Providers, string][] = [
+    ['the search', { url: DOWN }, 'PARTIAL'], ['each of them', { alone: DOWN }, 'DONE'],
+    ['whether a link is good', { url: (u) => (u.searchParams.has('query') ? found(u) : DOWN), alone: DOWN }, 'PARTIAL'],
   ];
-  for (const [what, down] of failures) {
+  for (const [what, down, outcome] of failures) {
     await change(ids.plain, { spotifyCheckedAt: null });
     await change(ids['long-ago'], { spotifyCheckedAt: long });
     await unpause();
     providers(down);
     r = await run();
     now = await all();
-    eq([r.outcome, now.plain.spotifyCheckedAt, now['long-ago'].spotifyCheckedAt, now.plain.spotifyId], ['PARTIAL', null, long, null], `no answer to ${what}: nothing is stored`);
+    eq([r.outcome, now.plain.spotifyCheckedAt, now['long-ago'].spotifyCheckedAt, now.plain.spotifyId], [outcome, null, long, null], `no answer to ${what}: nothing is stored`);
   }
   await unpause();
   providers({

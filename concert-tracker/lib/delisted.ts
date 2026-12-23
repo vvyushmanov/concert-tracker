@@ -12,7 +12,8 @@ import { prisma } from '@/lib/prisma';
 import { concertDay, serverToday } from '@/lib/concertDates';
 import { artistsLabel } from '@/lib/concertRow';
 import { coverageOf, isMissing, parsePageBatchId, type Coverage } from '@/lib/crawlCoverage';
-import { recordRun } from '@/lib/jobRuns';
+import { jobTag } from '@/lib/jobLog';
+import { runTask, type RunResult } from '@/lib/jobRuns';
 import { trimNotifications } from '@/lib/notifications';
 
 const DAY = 24 * 3600;
@@ -22,6 +23,8 @@ const LOOK_BACK_SECONDS = 30 * DAY;
 const MAX_NEW_AT_ONCE = 10;
 /** ...but not for this long: what stays away longer is gone. */
 const HOLD_SECONDS = 14 * DAY;
+/** It takes a second. */
+const DEADLINE_S = 5 * 60;
 
 export interface DelistedReport {
   country: string;
@@ -117,9 +120,10 @@ async function setDelisted(
 }
 
 /** Mark upcoming concerts the last crawls didn't find; clear those that are listed again. */
-export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)): Promise<DelistedReport[]> {
+export async function updateDelisted(now: number = Math.floor(Date.now() / 1000), signal?: AbortSignal): Promise<DelistedReport[]> {
   const reports: DelistedReport[] = [];
   for (const [country, crawls] of [...await crawlsByCountry(now)].sort(([a], [b]) => a.localeCompare(b))) {
+    signal?.throwIfAborted();
     const concerts = await upcomingConcerts(country, now);
     const byPlace = new Map<string, Upcoming[]>();
     for (const c of concerts) byPlace.set(c.place, [...(byPlace.get(c.place) ?? []), c]);
@@ -161,27 +165,31 @@ export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)
   return reports;
 }
 
-/** updateDelisted() with its result in the log and in a JobRun row, an error too. Never throws: it must not stop the queue. */
-export const checkDelisted = (now?: number): Promise<void> =>
-  recordRun({ job: 'delisted', startedBy: 'schedule' }, async () => {
-    const reports = await updateDelisted(now);
+/** updateDelisted() with its result in the log and in a JobRun row. null: a run is at it already. */
+export function checkDelisted(now?: number): Promise<RunResult | null> {
+  const tag = jobTag('delisted');
+  return runTask({ job: 'delisted', startedBy: 'schedule', deadlineS: DEADLINE_S, tag }, async (signal) => {
+    const reports = await updateDelisted(now, signal);
     if (reports.length === 0) return { outcome: 'DONE', summary: 'no crawled page yet' };
     const held: string[] = [];
     for (const r of reports) {
-      for (const c of r.gone) console.log(`[delisted] no longer on the source: concert ${c}`);
-      for (const c of r.back) console.log(`[delisted] on the source again: concert ${c}`);
+      for (const c of r.gone) console.log(`${tag} no longer on the source: concert ${c}`);
+      for (const c of r.back) console.log(`${tag} on the source again: concert ${c}`);
       if (r.held) {
         held.push(`${r.country}: ${r.held} of ${r.upcoming} upcoming concerts vanished at once; not marked. Is the page parser broken?`);
-        console.error(`[delisted] ${held.at(-1)}`);
+        console.error(`${tag} ${held.at(-1)}`);
       }
     }
     const count = (f: (r: DelistedReport) => number) => reports.reduce((n, r) => n + f(r), 0);
     const relisted = reports.flatMap((r) => r.relisted);
+    if (relisted.length > 0) console.log(`${tag} listed under another number: ${relisted.join(', ')}`);
     const partly = reports.filter((r) => r.until !== Infinity).map((r) => `${r.country} (before ${isoDay(r.until)})`);
-    const summary = `${count((r) => r.upcoming)} upcoming concerts in ${reports.length} countries: `
-      + `${count((r) => r.gone.length)} newly gone, ${count((r) => r.back.length)} back`;
-    console.log(`[delisted] ${summary}`
-      + (relisted.length ? `; listed under another number: ${relisted.join(', ')}` : '')
-      + (partly.length ? `; not crawled to the end: ${partly.join(', ')}` : ''));
-    return { outcome: 'DONE', summary, error: held.join(' ') || null };
+    if (partly.length > 0) console.log(`${tag} not crawled to the end: ${partly.join(', ')}`);
+    return {
+      outcome: 'DONE',
+      summary: `${count((r) => r.upcoming)} upcoming concerts in ${reports.length} countries: `
+        + `${count((r) => r.gone.length)} newly gone, ${count((r) => r.back.length)} back`,
+      error: held.join(' ') || null,
+    };
   });
+}
