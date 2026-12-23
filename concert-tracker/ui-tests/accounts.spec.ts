@@ -16,8 +16,11 @@ async function agree(page: Page, provider: Provider, account: string) {
   await page.getByRole('button', { name: provider === 'Google' ? 'Continue' : 'Agree' }).click();
 }
 const goOn = (page: Page, provider: Provider) => page.getByRole('link', { name: `Continue with ${provider}` }).click();
-/** Without the menu: what matters is that the session is gone. */
-const signOut = (page: Page) => page.context().clearCookies();
+/** Without the menu: what matters is that the session is gone. Off the page first: each late answer to it would renew the session. */
+async function signOut(page: Page) {
+  await page.goto('about:blank');
+  await page.context().clearCookies();
+}
 async function withPassword(page: Page, user: Account) {
   await page.getByLabel('Username').fill(user.username);
   await page.getByLabel('Password').fill(user.password);
