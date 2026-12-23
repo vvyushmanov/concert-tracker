@@ -3,8 +3,8 @@ Which artist it is on Spotify (#178): the link MusicBrainz has for the artist's 
 search by name. For the player on the pages.
 
 MusicBrainz's search gives the links of 50 artists at once, and nearly all there are. An artist
-it has none or several for is asked about alone: that takes a request each, so only so many per
-run, and until then the artist stays as it is.
+it has none for is asked about alone: that takes a request each, so only so many per run, and
+until then the artist stays as it is.
 
 ``Artist.spotifyCheckedAt`` is when MusicBrainz last answered, for this artist alone, that it has
 no link. A failure stores nothing, so the next run asks again.
@@ -77,9 +77,8 @@ def look_up(session: Session, artists: List[Artist], musicbrainz: MusicBrainzSer
             logger.warning(f"Spotify links of {len(batch)} artists: {result.detail}")
             continue
         for artist in batch:
-            ids = result.value.get(artist[2], [])
-            if len(ids) == 1:
-                _store(session, artist, ids[0], report)
+            if artist[2] in result.value:
+                _store(session, artist, result.value[artist[2]], report)
             else:
                 alone.append(artist)
 

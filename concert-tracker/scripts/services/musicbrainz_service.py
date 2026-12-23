@@ -123,27 +123,52 @@ class MusicBrainzService:
                             lambda data: found(validate_candidate({**data, 'score': 100})))
 
     def spotify_ids(self, mbids: List[str]) -> LookupResult:
-        """The IDs on Spotify of up to MBIDS_PER_REQUEST artists in one request, from
-        MusicBrainz's search. FOUND: value = {MBID: [ID, ...]}. An artist that is not in
-        it may have a link all the same, and the search doesn't say whether one has
-        ended: ``lookup_spotify_id`` knows both."""
+        """The IDs on Spotify of up to MBIDS_PER_REQUEST artists in two requests. FOUND:
+        value = {MBID: ID}. An artist that is not in it may have a link all the same, that
+        the search doesn't know yet: ``lookup_spotify_id`` tells."""
         if len(mbids) > self.MBIDS_PER_REQUEST:
             raise ValueError(f'{len(mbids)} MBIDs in one request')
 
         def read(data: Dict) -> LookupResult:
-            urls = data.get('urls')
+            if not isinstance(data.get('urls'), list):
+                raise ValueError("no 'urls' list")
+            links = [_SPOTIFY_ARTIST.match(url['resource']) for url in data['urls']]
+            return found(list(dict.fromkeys(link.group(1) for link in links if link)))
+        ids = self._lookup("url", {"query": f"targetid:({' OR '.join(mbids)}) AND url:*open.spotify.com*", "limit": 100},
+                           f"links of {len(mbids)} artists", read)
+        if not ids.found:
+            return ids
+        # The search doesn't say that a link has ended
+        artists = self.artists_on_spotify(ids.value)
+        if not artists.found:
+            return artists
+        good: Dict[str, str] = {}
+        for spotify_id in ids.value:
+            for mbid in artists.value.get(spotify_id, []):
+                if mbid in mbids:
+                    good.setdefault(mbid, spotify_id)
+        return found(good)
+
+    def artists_on_spotify(self, spotify_ids: List[str]) -> LookupResult:
+        """Whose they are, up to 100 in one request. FOUND: value = {ID: [MBID, ...]}, only
+        links that are still good. One MusicBrainz doesn't have is not in it."""
+        if not spotify_ids:
+            return found({})
+
+        def read(data: Dict) -> LookupResult:
+            urls = data.get('urls', [data] if 'resource' in data else None)  # one link comes alone
             if not isinstance(urls, list):
                 raise ValueError("no 'urls' list")
-            ids: Dict[str, List[str]] = {}
+            artists: Dict[str, List[str]] = {}
             for url in urls:
                 link = _SPOTIFY_ARTIST.match(url['resource'])
-                for relation in [r for group in url.get('relation-list') or [] for r in group.get('relations') or []]:
-                    mbid = (relation.get('artist') or {}).get('id')
-                    if link and mbid in mbids:
-                        ids.setdefault(mbid, []).append(link.group(1))
-            return found(ids)
-        return self._lookup("url", {"query": f"targetid:({' OR '.join(mbids)}) AND url:*open.spotify.com*", "limit": 100},
-                            f"links of {len(mbids)} artists", read)
+                owners = [r['artist']['id'] for r in url['relations'] if r.get('artist') and not r.get('ended')]
+                if link and owners:
+                    artists[link.group(1)] = owners
+            return found(artists)
+        result = self._lookup("url", {"resource": [f"https://open.spotify.com/artist/{i}" for i in spotify_ids[:100]],
+                                      "inc": "artist-rels"}, f"{len(spotify_ids)} links", read)
+        return found({}) if result.not_found else result
 
     def lookup_spotify_id(self, mbid: str) -> LookupResult:
         """FOUND: value = the artist's ID on Spotify, from their links. NOT_FOUND: no
