@@ -55,6 +55,17 @@ test('the history file is counted, and only plays leave the browser', async ({ p
   expect(await prisma.spotifyPlay.count({ where: { userId: user.id } })).toBe(0);
 });
 
+test('a page older than the app says what to do', async ({ page, allowErrors }) => {
+  allowErrors(/Failed to load resource|ChunkLoadError|Loading chunk/);
+  await page.goto('/settings?tab=spotify');
+  await expect(page.getByRole('button', { name: 'Choose the file' })).toBeVisible();
+  // The code that reads the file is loaded now, and after a new release it is gone
+  await page.route('**/_next/static/chunks/**', (route) => route.abort());
+  await choose(page).setInputFiles(zip(songs(1, 2, 'Glass Cathedral')));
+  await expect(page.getByRole('alert').filter({ hasText: 'Reload the page and choose the same file again' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose the file' })).toBeVisible();
+});
+
 test('a wrong file and a broken connection say what to do', async ({ page, user, allowErrors }) => {
   allowErrors(/400/);
   await page.goto('/settings?tab=spotify');
@@ -67,7 +78,7 @@ test('a wrong file and a broken connection say what to do', async ({ page, user,
   await page.route('**/api/spotify/history', (route) => (broken && route.request().postData()?.includes('Glass Cathedral') ? route.fulfill({ status: 400, json: {} }) : route.continue()));
   const file = zip([...songs(6000, 500, 'Ashen Meridian'), ...songs(2, 2, 'Glass Cathedral')]);
   await choose(page).setInputFiles(file);
-  await expect(page.getByRole('alert').filter({ hasText: 'It broke off. What was stored is right; choose the same file again to load the rest.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'It broke off. What was stored is right. Reload the page and choose the same file again to load the rest.' })).toBeVisible();
   expect(await prisma.spotifyPlay.count({ where: { userId: user.id } })).toBe(5000);
   broken = false;
   await choose(page).setInputFiles(file);

@@ -22,9 +22,9 @@ export default function SpotifyHistory({ file, onLoaded }: { file: SpotifyState[
   const load = async (chosen: File[]) => {
     setSaid(null);
     setWork({ text: 'Reading the file…', done: 0 });
-    // Only who loads a file needs the code to unpack one
-    const { NotAHistory, parts, readHistory } = await import('@/lib/spotify/historyFile');
     try {
+      // Only who loads a file needs the code to unpack one
+      const { parts, readHistory } = await import('@/lib/spotify/historyFile');
       const given = await Promise.all(chosen.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
       const history = await readHistory(given, async (done, all) => {
         setWork({ text: 'Reading the file…', done: (done / all) * 0.4 });
@@ -51,7 +51,7 @@ export default function SpotifyHistory({ file, onLoaded }: { file: SpotifyState[
       const { from } = history.ranges[0];
       setSaid({ ok: true, text: `${count(history.plays.length, 'play')} from ${day(from)} to ${day(history.ranges.at(-1)!.to)} loaded.${left && ` Not counted: ${left}.`}` });
     } catch (e) {
-      setSaid({ ok: false, text: e instanceof NotAHistory ? e.message : 'It broke off. What was stored is right; choose the same file again to load the rest.' });
+      setSaid({ ok: false, text: e instanceof Error && e.name === 'NotAHistory' ? e.message : 'It broke off. What was stored is right. Reload the page and choose the same file again to load the rest.' });
     }
     setWork(null);
     if (input.current) input.current.value = '';

@@ -28,7 +28,9 @@ export interface History {
   other: number;
 }
 /** What the user can do something about. */
-export class NotAHistory extends Error {}
+export class NotAHistory extends Error {
+  readonly name = 'NotAHistory';
+}
 
 /** Spotify itself counts a play from here on. */
 export const LEAST_MS = 30_000;
@@ -98,6 +100,7 @@ export async function readHistory(given: GivenFile[], onFile: (done: number, all
   }
   await onFile(files.length, files.length);
   if (!known) throw new NotAHistory(account ? `That is the short history from "Account data": one year, without the tracks. ${ASK_FOR}` : `There is no streaming history in it. ${ASK_FOR}`);
+  if (ranges.length === 0) throw new NotAHistory(`Only videos are in it. The songs are in the files named "Streaming_History_Audio", or choose the whole zip.`);
 
   const covered = apart(ranges);
   let r = 0;
