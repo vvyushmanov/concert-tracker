@@ -110,9 +110,9 @@ export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Save
       <Name ref={title} name={saved.name} onSave={(name) => describe({ name })} />
       <p className="mt-1 text-gray-600 dark:text-gray-400">{daysText(days, true)}</p>
       <PlanEditor
-        trip={trip} open={open} onChange={change}
+        trip={trip} address={address} open={open} onChange={change}
         loading={(saving || refreshing) && (need.out < loaded.out || need.back > loaded.back)}
-        saved={{ address, showVersions, onShowVersions: setShowVersions }}
+        saved={{ showVersions, onShowVersions: setShowVersions }}
       >
         <Notes notes={saved.notes ?? ''} onSave={(notes) => describe({ notes })} />
         <button type="button" onClick={remove} className="min-h-[44px] justify-self-start rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-red-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-red-400 dark:hover:bg-gray-700">

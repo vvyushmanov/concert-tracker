@@ -25,18 +25,20 @@ const link = 'text-blue-700 underline underline-offset-2 dark:text-blue-400';
 
 interface PlanEditorProps {
   trip: TripData;
+  /** The plan as the page keeps it, and what is open of it. */
+  address: Address;
   open: OpenPlan;
   /** `text`: what the change did. */
   onChange: (next: Address, text: string) => void;
   /** The concerts around a new must are on their way: until then a version may lack the best of them. */
   loading: boolean;
-  /** Of a saved trip: the versions are behind this, and a concert the plan has no place for stays in the trip (`address`) until it is taken out. */
-  saved?: { address: Address; showVersions: boolean; onShowVersions: (show: boolean) => void };
+  /** Of a saved trip: the versions are behind this, and a concert the plan has no place for stays in the trip until it is taken out. */
+  saved?: { showVersions: boolean; onShowVersions: (show: boolean) => void };
   /** Below the days. */
   children?: ReactNode;
 }
 
-export default function PlanEditor({ trip, open, onChange, loading, saved, children }: PlanEditorProps) {
+export default function PlanEditor({ trip, address, open, onChange, loading, saved, children }: PlanEditorProps) {
   const { concerts, rules, home } = trip;
   const { must, versions: list, length, plan, moved } = open;
 
@@ -45,9 +47,8 @@ export default function PlanEditor({ trip, open, onChange, loading, saved, child
     const [picks, musts] = [now.picks, next.must ?? must].map((list) => list.map((c) => c.id));
     if (saved) {
       const seen = [...plan!.picks.map((c) => c.id), next.without?.id];
-      const unseen = saved.address.picks.filter((id) => !seen.includes(id) && !picks.includes(id));
-      picks.push(...unseen);
-      musts.push(...saved.address.must.filter((id) => unseen.includes(id)));
+      picks.push(...address.picks.filter((id) => !seen.includes(id) && !picks.includes(id)));
+      musts.push(...address.must.filter((id) => !seen.includes(id)));
     }
     onChange({ must: musts.filter((id) => picks.includes(id)), length: next.length ?? length, days: { out: now.out, back: now.back }, picks }, text);
   };
@@ -103,7 +104,7 @@ export default function PlanEditor({ trip, open, onChange, loading, saved, child
                 )}
               </div>
             ))}
-            {trip.nowhere.map((c) => (
+            {trip.nowhere.filter((c) => address.picks.includes(c.id)).map((c) => (
               <div key={c.id} className="mt-3">
                 {nowhereText(c)}.{' '}
                 {saved && <button type="button" onClick={() => change({ without: c }, `${c.who} taken out`)} className={`min-h-[44px] ${link}`}>Take it out</button>}

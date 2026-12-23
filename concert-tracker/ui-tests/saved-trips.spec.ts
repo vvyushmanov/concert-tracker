@@ -1,5 +1,6 @@
 /** Saved trips (#217): saving a plan, changing it, from two devices too, and deleting it. */
 import type { Page } from '@playwright/test';
+import { retryWrite } from '../lib/retryWrite';
 import { dayText, daysText } from '../lib/trips/view';
 import { expect, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
 import { on, shows, span } from './trip-shows';
@@ -142,7 +143,8 @@ test('come back to the tab: what another device changed is there, also a name th
   await page.waitForLoadState('networkidle'); // the page has its new name from the server
   const back = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
-  await prisma.trip.update({ where: { id }, data: { name: 'Spring', version: { increment: 1 }, dayBack: on(9), concerts: { deleteMany: { concertId: Birch.id } } } });
+  // As the app writes: tests side by side meet in these tables
+  await retryWrite(() => prisma.trip.update({ where: { id }, data: { name: 'Spring', version: { increment: 1 }, dayBack: on(9), concerts: { deleteMany: { concertId: Birch.id } } } }));
   await back();
   await expect(title(page)).toHaveText('Spring');
   await expect(has(page, Birch.name)).toBeHidden();
@@ -301,11 +303,43 @@ test('a concert that was put off stays until it is taken out, and a cancelled on
   await page.getByRole('button', { name: 'Take it out' }).first().click();
   await done;
   await expect(moved).toBeHidden();
+  // At once, not when the server has answered: a second press must not follow
+  let answer = () => {};
+  const held = new Promise<void>((go) => (answer = go));
+  await page.route('**/api/trips/*', async (route) => {
+    await held;
+    await route.continue();
+  });
   done = saved(page);
   await page.getByRole('button', { name: 'Take it out' }).click();
-  await done;
   await expect(nowhere).toBeHidden();
+  answer();
+  await done;
   expect(await stored()).toEqual([{ concertId: Alder.id, must: false }]);
+});
+
+test('a must that was put off to another evening of the trip comes back as a must', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
+  const id = await trip(user, [Birch, Alder]); // Birch is a must
+  await prisma.concert.update({ where: { id: Birch.id }, data: { dateStart: on(4), dateEnd: on(4) } });
+  await page.goto(`/trips/${id}`);
+  await expect(has(page, Alder.name)).toBeVisible(); // the evening is still Alder's
+  const done = saved(page);
+  await page.getByRole('button', { name: `Swap in ${Birch.name}, Praha` }).click();
+  await done;
+  await expect(has(page, Alder.name)).toBeHidden();
+  await expect(page.getByRole('button', { name: `Must see ${Birch.name}` })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('long notes are saved whole', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const id = await trip(user, [Alder]);
+  await page.goto(`/trips/${id}`);
+  const long = 'a\n'.repeat(30_000).trim(); // more than 64 KiB on its way: the most a browser sends of a page that may be closing
+  await page.getByRole('textbox', { name: 'Notes' }).fill(long);
+  await page.getByRole('button', { name: 'Save notes' }).click();
+  await expect(page.getByText('Notes saved')).toBeVisible();
+  expect((await prisma.trip.findUniqueOrThrow({ where: { id } })).notes === long).toBe(true);
 });
 
 test('without a home city a saved trip says what is missing', async ({ page, user }) => {

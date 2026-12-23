@@ -83,7 +83,7 @@ export default function PlanClient({ trip }: { trip: TripData }) {
         <h1 ref={title} tabIndex={-1} className="break-words text-4xl font-bold outline-none">{heading}</h1>
         {must.length > 0 && <p className="mt-1 text-gray-600 dark:text-gray-400">{must.map((c) => `${c.city.name}, ${dayText(c.day)}`).join(' · ')}</p>}
         {!plan && open.versions.length === 0 && <p className="mt-4">Nothing is left of this plan: its concerts are over, or the source doesn’t have them any more.</p>}
-        <PlanEditor trip={trip} open={open} onChange={change} loading={loading} />
+        <PlanEditor trip={trip} address={address} open={open} onChange={change} loading={loading} />
       </div>
 
       <Bottom
