@@ -106,7 +106,7 @@ async function main() {
   eq([page?.here, page?.progress?.done], [true, 1], 'the Deliveries page knows it, too, and not the dead one instead');
   await prisma.jobRun.delete({ where: { id: dead.id } });
   letGo.two();
-  await ended(1);
+  await until(async () => (await metadataRefreshState()).running === null); // a moment after its row says so
   const after = await metadataRefreshState();
   eq([after.running, after.last?.outcome, after.last?.summary], [null, 'DONE', '0 MBID(s) found, 2 artist(s) not on MusicBrainz, 0 image(s) found, 0 without one'], 'then it is the last one');
   await prisma.jobRun.create({ data: { job: 'metadata', startedAt: now + 30, outcome: 'RUNNING', startedBy: 'schedule' } });
