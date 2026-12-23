@@ -8,9 +8,8 @@ The one way a job sets an artist's MBID (#64).
   can't both set one, and a job's stale view can't overwrite another's.
 - Records where it came from (Artist.mbidSource) and clears the MusicBrainz
   "checked, nothing" stamp, which no longer applies.
-- An artist whose MBID was dropped as somebody else's (SOURCE_REJECTED, see
-  recheck_mbids.py) takes only one from MusicBrainz: Last.fm would give the
-  same wrong one back.
+- An artist whose MBID was dropped as somebody else's (SOURCE_REJECTED, #78)
+  takes only one from MusicBrainz: Last.fm would give the same wrong one back.
 """
 
 from datetime import datetime, timezone

@@ -12,8 +12,7 @@ checks what landed in the database:
     three in a row store a cooldown that the next run honours;
   - only a genuine "not found" is stamped;
   - MBIDs are fill-only: a Last.fm MBID never replaces one already stored;
-  - a playcount refresh never creates a follow;
-  - the one-off cleanup clears only stamps inside its window.
+  - a playcount refresh never creates a follow.
 
 Needs a test database (tools/test-db.sh).
 
@@ -38,7 +37,6 @@ from sqlalchemy import and_, text  # noqa: E402
 import backfill_city_coords  # noqa: E402
 import fetch_metadata  # noqa: E402
 import sync_user_artists  # noqa: E402
-from clear_outage_negative_cache import clear_stamps  # noqa: E402
 from database.models import (  # noqa: E402
     Artist, CityMapping, CityNormalized, User, UserArtist)
 from services.lastfm_service import LastFMService  # noqa: E402
@@ -370,26 +368,6 @@ check(code == 2, f'one found, then failures → exit 2 (got {code})')
 check(ms[0].latitude == 52.5 and all(m.latitude is None and m.coordsCheckedAt is None for m in ms[1:]),
       'the found city has coordinates, the failed ones nothing')
 clear_cooldowns()
-
-# -- clear_outage_negative_cache ----------------------------------------------------
-
-print('clear_outage_negative_cache')
-uid = seed()
-future = int(time.time()) + 10_000  # stamps no real row has: only ours are in the window
-for key, mbid, mbid_ts, img_ts in (('Alpha', None, future, None), ('Gamma', None, future - 5000, None),
-                                    ('Beta', MBID_B, None, future), ('Delta', MBID_G, None, future)):
-    a = artist(key)
-    a.mbid, a.mbidCheckedAt, a.imageCheckedAt = mbid, mbid_ts, img_ts
-artist('Delta').imageUrl = 'https://img/delta.jpg'
-session.commit()
-counts = clear_stamps(session, since=future - 1000)
-check(counts == {'mbid': 1, 'image': 1, 'coords': 0}, f'dry run counts (got {counts})')
-check(artist('Alpha').mbidCheckedAt == future, 'dry run changes nothing')
-counts = clear_stamps(session, since=future - 1000, apply=True)
-check(artist('Alpha').mbidCheckedAt is None, 'a "no MBID" stamp in the window cleared')
-check(artist('Gamma').mbidCheckedAt == future - 5000, 'a stamp before the window kept')
-check(artist('Beta').imageCheckedAt is None, 'a "no image" stamp in the window cleared')
-check(artist('Delta').imageCheckedAt == future, 'an artist that has an image keeps its stamp')
 
 print()
 if failures:

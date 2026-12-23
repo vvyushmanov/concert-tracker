@@ -106,16 +106,6 @@ class MusicBrainzService:
 
     MBIDS_PER_REQUEST = 50
 
-    def artists_by_mbid(self, mbids: List[str]) -> LookupResult:
-        """Up to MBIDS_PER_REQUEST artists in one request. FOUND: value = {MBID:
-        artist dict}. An MBID that is not in it was merged into another artist or
-        deleted: ``get_artist`` tells which."""
-        if len(mbids) > self.MBIDS_PER_REQUEST:
-            raise ValueError(f'{len(mbids)} MBIDs in one request')
-        result = self._lookup("artist", {"query": f"arid:({' OR '.join(mbids)})", "limit": 100},
-                              f"{len(mbids)} artists by MBID", _read_artists)
-        return found({a['id']: a for a in result.value}) if result.found else result
-
     def get_artist(self, mbid: str) -> LookupResult:
         """One artist by MBID. An MBID that was merged into another artist gives
         that artist: its ``id`` then differs. NOT_FOUND: MusicBrainz has no such MBID."""
