@@ -126,7 +126,8 @@ lastfm-parser/
 │   │   ├── runScript.ts            # The one way to start a Python script: each has a deadline
 │   │   ├── telegram*.ts            # The same message in Telegram (docs/TELEGRAM.md): client, connecting, text, sending
 │   │   ├── spotify/                # A user's Spotify (docs/SPOTIFY.md): account.ts connects, collect.ts gets plays, count.ts counts them,
-│   │   │                           #   token.ts gives everybody access, sources.ts + artists.ts import artists, follows.ts keeps two lists in step
+│   │   │                           #   token.ts gives everybody access, sources.ts + artists.ts import artists, follows.ts keeps two lists in step,
+│   │   │                           #   historyFile.ts reads the history file in the browser, history.ts stores it
 │   │   ├── plays.ts                # Play counts to show: Last.fm's plus Spotify's. Pages read them through here only
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
@@ -298,7 +299,8 @@ SpotifyAccount (#165, docs/SPOTIFY.md)
 ├── state (ok | retry | refused | ended), problem, nextAt (set before asking)
 ├── pullFollows, pushFollows, followsNextAt (#179: compare both lists of followed artists once a day)
 ├── SpotifyFollow (userId, spotifyId): whom the comparison has seen there; it only ever adds
-└── SpotifyPlay (userId, playedAt, trackId): one row per play, collected every half hour;
+├── SpotifyFileRange (userId, fromAt, toAt): the time the user's own history file covers (#180); no collected play in it
+└── SpotifyPlay (userId, playedAt, trackId): one row per play, collected every half hour or from the file;
     stays when the user disconnects, unless they delete it
 
 Country
@@ -514,6 +516,7 @@ Notifications
 - `GET /api/settings/news`, `PATCH /api/settings/news` - Which new concerts the user is told about
 - `GET /api/settings/telegram`, `POST`, `DELETE` - Whether a chat is connected (and look for its code), a link to connect one, forget it
 - `GET /api/settings/spotify`, `PATCH`, `DELETE` - The Spotify connection, the switches (`{ collectPlays, pullFollows, pushFollows }`), disconnect (`?data=1`: delete the plays too, `&follows=1`: and the follows from there)
+- `POST /api/spotify/history` - One part of the user's history file, read by their browser; `?end=1`: count them
 - `GET /api/spotify/connect`, `GET /api/spotify/callback` - To Spotify's page and back
 - `GET /api/settings/audit` - Audit log (admin)
 - `GET /api/settings/global` - Global settings (admin)

@@ -76,6 +76,30 @@ told too. Whatever happens, the plays and the numbers stay.
 A wrong client ID makes Spotify answer `invalid_grant` as well. So the token is kept, and when an
 admin saves another ID or secret, every connection is tried again.
 
+## The history file (#180)
+
+The API remembers 50 plays. Everything since the account exists comes in a file that a user asks
+Spotify for: [the account's privacy page](https://www.spotify.com/account/privacy/), "Extended
+streaming history". A zip with JSON files arrives by email within 30 days. The ordinary "Account data"
+has one year without the tracks, and is refused with a word on what to ask for.
+
+Settings → Spotify → **Choose the file**. It works without a connection too.
+
+- **The browser reads it** (`lib/spotify/historyFile.ts`): the time, the length, the artist and the
+  track. Addresses, devices and countries never leave the browser, and the file isn't stored.
+- **A play** is 30 seconds or more of a song. Podcasts and audiobooks aren't counted.
+- **It goes to the server in parts** of 5000 plays in order of time (`POST /api/spotify/history`,
+  `lib/spotify/history.ts`), each in a transaction of its own. When it breaks off, what has
+  arrived is right, and the same file again completes it.
+- **None is counted twice.** The file and the API have the same plays with other seconds (one says
+  when a play ended), so they can't be matched one by one. `SpotifyFileRange` holds what time the file
+  covers: there, its plays replace the collected ones, and later collections add none. At the ends of
+  it the same song within 15 minutes is the same play.
+- A zip covers all from its first play to its last. JSON files chosen one by one cover their own time
+  each: another may be missing between them.
+- The file names the artist of the album. For a compilation that is "Various Artists": then the song's
+  artist is taken from the collected plays it replaces or anybody else's, or asked for if the user is connected.
+
 ## Counting (`lib/spotify/count.ts`)
 
 Last.fm's numbers are never changed: `UserArtist.playcount` and `playcount12month`, read at
@@ -85,7 +109,10 @@ show the sum (`lib/plays.ts`).
 - **All time:** Last.fm may have counted the same plays. So up to `playcountAt` the larger number
   counts, Last.fm's or Spotify's, and Spotify's plays since then are added.
 - **12 months:** the larger of the two. Last.fm's number says nothing any more once it is a year
-  old. Until Spotify's own number has passed it, this one doesn't move.
+  old. Until Spotify's own number has passed it, this one doesn't move. Once every play of the year is
+  known, it is Spotify's own: the history file reaches back that far, and the plays were collected
+  without a hole since before its end (`SpotifyAccount.wholeSince`). A week without an answer from
+  Spotify, and it is the larger one again.
 
 A play belongs to the followed artist with the same name. Plays of artists nobody follows are kept
 too: whoever follows one later sees them counted at once.
@@ -129,5 +156,7 @@ taken from Spotify stay followed, unless the user ticks that they go too: then t
 
 `tests/fake-spotify.ts` stands in for Spotify: `tests/spotify.test.ts` (connecting, collecting,
 counting, failures), `tests/spotify-artists.test.ts` (sources, following, the two lists),
-`ui-tests/spotify.spec.ts` (the settings), `ui-tests/spotify-artists.spec.ts` (picking artists). `SPOTIFY_ACCOUNTS_URL` and
+`tests/spotify-history-file.test.ts` and `tests/spotify-history.test.ts` (the history file),
+`ui-tests/spotify.spec.ts` (the settings), `ui-tests/spotify-artists.spec.ts` (picking artists),
+`ui-tests/spotify-history.spec.ts` (loading the file). `SPOTIFY_ACCOUNTS_URL` and
 `SPOTIFY_API_URL` point the app at it.

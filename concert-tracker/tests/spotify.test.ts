@@ -88,7 +88,9 @@ async function main() {
   log('\nsealed');
   const sealed = seal('a refresh token', 'x');
   eq(open(sealed, 'x'), 'a refresh token', 'opens');
-  eq([open(sealed, 'y'), open(sealed.slice(0, -2) + 'AA', 'x'), open('', 'x'), open('nonsense', 'x')], [null, null, null, null], 'not for another purpose, not changed, not nonsense');
+  const changed = Buffer.from(sealed, 'base64url');
+  changed[changed.length - 1] ^= 1;
+  eq([open(sealed, 'y'), open(changed.toString('base64url'), 'x'), open('', 'x'), open('nonsense', 'x')], [null, null, null, null], 'not for another purpose, not changed, not nonsense');
   process.env.AUTH_SECRET = 'another server';
   eq(open(sealed, 'x'), null, 'not on another server');
   process.env.AUTH_SECRET = 'test-secret';
@@ -102,7 +104,7 @@ async function main() {
 
   log('\nwithout an app');
   const nobody = await makeUser('nobody');
-  eq(await getSpotifyState(nobody), { available: false, account: null, plays: null, onlyFromSpotify: 0 }, 'the settings know there is none');
+  eq(await getSpotifyState(nobody), { available: false, account: null, plays: null, file: [], onlyFromSpotify: 0 }, 'the settings know there is none');
   eq((await runSpotify(now)).summary, 'nobody was due', 'a round without anybody');
   eq([spotify.calls.length, await nextCollection()], [0, null], 'nobody is asked');
   await saveApp({ ...FAKE_APP, clientSecret: '' });
@@ -122,6 +124,7 @@ async function main() {
     available: true,
     account: { name: 'ann', until: now + LASTS, collectPlays: true, checkedAt: now, trouble: null, problem: null, gap: null, lacks: false, follows: { pull: false, push: false, checkedAt: null, problem: null, toPush: 0 } },
     plays: { count: 5, from: now - 3 * HOUR },
+    file: [],
     onlyFromSpotify: 0,
   }, 'the settings show it');
   const calls = spotify.calls.length;
@@ -327,7 +330,7 @@ async function main() {
   await disconnect(gus, { plays: false });
   eq([await stored(gus), await shown(gus, A)], [1, [1, 1, true]], 'the plays are kept');
   await disconnect(gus, { plays: true });
-  eq([await getSpotifyState(gus), await shown(gus, A)], [{ available: true, account: null, plays: null, onlyFromSpotify: 0 }, [0, 0, false]], 'and deleted later, without a connection');
+  eq([await getSpotifyState(gus), await shown(gus, A)], [{ available: true, account: null, plays: null, file: [], onlyFromSpotify: 0 }, [0, 0, false]], 'and deleted later, without a connection');
   await disconnect(bob, { plays: true });
   eq(await shown(bob, A), [100, 40, true], "then the numbers are Last.fm's again");
 

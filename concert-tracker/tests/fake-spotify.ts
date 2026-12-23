@@ -50,6 +50,8 @@ export class FakeSpotify {
   accounts = new Map<string, Account>();
   /** Artists somebody may follow here, by their ID: else the ID is their name. */
   names = new Map<string, string>();
+  /** Whose a song is, by its ID. */
+  songs = new Map<string, string>();
   /** What else happens while a request is answered. */
   meanwhile: ((path: string) => Promise<unknown>) | null = null;
   calls: string[] = [];
@@ -103,6 +105,10 @@ export class FakeSpotify {
     if (url.pathname === '/v1/me/player/recently-played') {
       const newest = [...account.plays].sort((a, b) => b.at - a.at).slice(0, Number(url.searchParams.get('limit') ?? 20));
       return account.answers.recent.shift() ?? { status: 200, body: { items: newest.map(played), next: null, cursors: null } };
+    }
+    if (url.pathname === '/v1/tracks') {
+      const tracks = url.searchParams.get('ids')!.split(',').map((id) => (this.songs.has(id) ? { id, name: 'a song', artists: [artistOf(this.songs.get(id)!)] } : null));
+      return account.answers.library.shift() ?? { status: 200, body: { tracks } };
     }
     return this.library(account, url) ?? { status: 404, body: { error: { status: 404, message: 'Service not found' } } };
   }

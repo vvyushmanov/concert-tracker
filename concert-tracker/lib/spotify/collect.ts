@@ -10,6 +10,7 @@ import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { LASTS, spotifyApp } from './account';
 import { recentPlays, type RecentPlays } from './api';
+import { dropCollected } from './history';
 import { asUser } from './token';
 
 const MINUTE = 60;
@@ -43,13 +44,16 @@ async function store(account: SpotifyAccount, { plays, full }: RecentPlays, now:
   const newest = (await prisma.spotifyPlay.aggregate({ where: { userId }, _max: { playedAt: true } }))._max.playedAt;
   const oldest = Math.min(...plays.map((p) => p.playedAt));
   const hole = full && newest !== null && oldest > newest;
+  // At first it is what Spotify remembers now. Nothing: since now.
+  const wholeSince = hole || account.wholeSince === null ? Math.min(oldest, now) : account.wholeSince;
   return retryWrite(() => prisma.$transaction(async (tx) => {
     const mine = await tx.spotifyAccount.updateMany({
       where: { userId, connectedAt },
-      data: { state: 'ok', problem: null, troubleSince: null, told: null, checkedAt: now, updatedAt: now, ...(hole && { gapFrom: account.gapFrom ?? newest, gapTo: oldest }) },
+      data: { state: 'ok', problem: null, troubleSince: null, told: null, checkedAt: now, updatedAt: now, wholeSince, ...(hole && { gapFrom: account.gapFrom ?? newest, gapTo: oldest }) },
     });
     if (mine.count === 0) return null;
-    return (await tx.spotifyPlay.createMany({ data: plays.map((p) => ({ userId, source: 'api', ...p })), skipDuplicates: true })).count;
+    const { count } = await tx.spotifyPlay.createMany({ data: plays.map((p) => ({ userId, source: 'api', ...p })), skipDuplicates: true });
+    return count - (await dropCollected(tx, userId)); // what the history file has already
   }));
 }
 

@@ -187,3 +187,14 @@ export const myPlaylists = (access: string, offset: number) =>
 export const FOLLOW_AT_ONCE = 40;
 export const followOnSpotify = (access: string, ids: string[]) =>
   ask(`${api()}/v1/me/library?${new URLSearchParams({ uris: ids.map((id) => `spotify:artist:${id}`).join(',') })}`, { method: 'PUT', headers: { Authorization: `Bearer ${access}` } }, () => true);
+
+/** The first artist of each song, by the song's ID. At most 50 at once; one Spotify doesn't have any more isn't in it. */
+export const songArtists = (access: string, ids: string[]) =>
+  get<Map<string, SpotifyArtist>>(access, `tracks?ids=${ids.join(',')}`, (body) => {
+    if (!Array.isArray(body?.tracks)) return null;
+    // In the order asked: a song that was replaced comes back with another ID
+    return new Map(body.tracks.flatMap((track: any, i: number) => {
+      const artist = readArtist(track?.artists?.[0]);
+      return artist ? [[ids[i], artist] as const] : [];
+    }));
+  });
