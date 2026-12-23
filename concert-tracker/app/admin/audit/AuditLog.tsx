@@ -59,24 +59,24 @@ export default function AuditLog() {
   };
 
   const formatValue = (value: string | null) => {
-    if (value === null) return <span className="text-gray-500 italic">empty</span>;
-    if (value === '') return <span className="text-gray-500 italic">empty</span>;
+    if (value === null) return <span className="text-gray-500 italic dark:text-gray-400">empty</span>;
+    if (value === '') return <span className="text-gray-500 italic dark:text-gray-400">empty</span>;
     return value;
   };
 
   return (
     <div>
       {error && (
-        <div className="mb-6 p-4 rounded-md bg-red-50 text-red-800 border border-red-200">
+        <div className="mb-6 p-4 rounded-md bg-red-50 text-red-800 border border-red-200 dark:bg-red-950 dark:text-red-200 dark:border-red-800">
           {error}
         </div>
       )}
 
-      <div className="bg-white rounded-lg shadow-md p-6">
+      <div className="bg-white rounded-lg shadow-md p-6 dark:bg-gray-800">
         {/* Filters */}
         <div className="mb-6 flex flex-col sm:flex-row gap-4">
           <div className="flex-1">
-            <label htmlFor="audit-key" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="audit-key" className="block text-sm font-medium text-gray-700 mb-2 dark:text-gray-300">
               Filter by Setting Key
             </label>
             <input
@@ -85,18 +85,18 @@ export default function AuditLog() {
               value={filterKey}
               onChange={(e) => setFilterKey(e.target.value)}
               placeholder="e.g., FANART_API_KEY"
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              className="w-full px-3 py-2 border border-gray-300 bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
             />
           </div>
           <div className="sm:w-48">
-            <label htmlFor="audit-limit" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="audit-limit" className="block text-sm font-medium text-gray-700 mb-2 dark:text-gray-300">
               Show Last
             </label>
             <select
               id="audit-limit"
               value={limit}
               onChange={(e) => setLimit(parseInt(e.target.value))}
-              className="w-full bg-white px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+              className="w-full bg-white px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-100"
             >
               <option value="25">25 entries</option>
               <option value="50">50 entries</option>
@@ -108,54 +108,54 @@ export default function AuditLog() {
 
         {/* Audit Log Table */}
         {logs.length === 0 ? (
-          <div className="text-center text-gray-600 py-8">
+          <div className="text-center text-gray-600 py-8 dark:text-gray-400">
             {loading ? 'Loading audit logs...' : filterKey ? 'No audit logs match your filter' : 'No audit logs found'}
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
+            <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+              <thead className="bg-gray-50 dark:bg-gray-900/40">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">
                     Date & Time
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">
                     User
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">
                     Setting Key
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">
                     Old Value
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">
                     New Value
                   </th>
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
+              <tbody className="bg-white divide-y divide-gray-200 dark:bg-gray-800 dark:divide-gray-700">
                 {logs.map((log) => (
                   <tr 
                     key={log.id} 
                     onClick={() => setSelectedLog(log)}
-                    className="hover:bg-gray-50 cursor-pointer transition-colors"
+                    className="hover:bg-gray-50 cursor-pointer transition-colors dark:hover:bg-gray-700/50"
                   >
-                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
                       {/* A button, so the keyboard can open the entry too; the click reaches the row. */}
                       <button type="button" className="text-left">
                         {formatDate(log.createdAt)}
                       </button>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
                       {log.user.username}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-900">
+                    <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-gray-100">
                       {log.key}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 max-w-xs truncate">
+                    <td className="px-4 py-3 text-sm text-gray-600 max-w-xs truncate dark:text-gray-400">
                       {formatValue(log.oldValue)}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-900 max-w-xs truncate">
+                    <td className="px-4 py-3 text-sm text-gray-900 max-w-xs truncate dark:text-gray-100">
                       {formatValue(log.newValue)}
                     </td>
                   </tr>
@@ -165,7 +165,7 @@ export default function AuditLog() {
           </div>
         )}
 
-        <div className="mt-4 text-sm text-gray-500">
+        <div className="mt-4 text-sm text-gray-500 dark:text-gray-400">
           Showing {logs.length} {logs.length === 1 ? 'entry' : 'entries'}
         </div>
       </div>
@@ -187,7 +187,7 @@ export default function AuditLog() {
                 </h3>
                 <button
                   onClick={() => setSelectedLog(null)}
-                  className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                  className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 dark:text-gray-500"
                   aria-label="Close"
                 >
                   <X aria-hidden="true" className="h-6 w-6 flex-none" />
