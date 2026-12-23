@@ -2,8 +2,12 @@
 Which artist it is on Spotify (#178): the link MusicBrainz has for the artist's MBID, never a
 search by name. For the player on the pages.
 
-``Artist.spotifyCheckedAt`` is when MusicBrainz last answered that it has no link. A failure
-stores nothing, so the next run asks again.
+MusicBrainz's search gives the links of 50 artists at once, and nearly all there are. An artist
+it has none or several for is asked about alone: that takes a request each, so only so many per
+run, and until then the artist stays as it is.
+
+``Artist.spotifyCheckedAt`` is when MusicBrainz last answered, for this artist alone, that it has
+no link. A failure stores nothing, so the next run asks again.
 """
 
 import time
@@ -23,9 +27,7 @@ logger = get_logger(__name__)
 
 SOURCE_MUSICBRAINZ = 'musicbrainz'
 RECHECK_SECONDS = 30 * 24 * 60 * 60
-# One request per artist, 1 to 4 s each. The rest waits for the next run: the images of new
-# artists come after this.
-PER_RUN = 500
+ALONE_PER_RUN = 100  # 1 to 4 s each, and the images of new artists come after them
 
 
 @dataclass
@@ -33,8 +35,12 @@ class SpotifyIdReport:
     found: int = 0
     without: int = 0
     failed: int = 0
-    waiting: int = 0       # more than one run looks up
+    waiting: int = 0       # to be asked about alone, in a later run
     store_errors: int = 0
+
+    @property
+    def answered(self) -> int:
+        return self.found + self.without + self.store_errors
 
 
 def pick(session: Session, artists: Iterable[Artist], now: int) -> List[Artist]:
@@ -55,43 +61,62 @@ def look_up(session: Session, artists: List[Artist], musicbrainz: MusicBrainzSer
     """Ask MusicBrainz and store each answer in a transaction of its own. Holds plain values:
     no transaction stays open while MusicBrainz is asked (as in lookup_mbids_on_musicbrainz)."""
     report = SpotifyIdReport()
-    picked = pick(session, artists, int(time.time()))
-    todo = [(a.id, a.name, a.mbid) for a in picked[:limit or PER_RUN]]
-    report.waiting = len(picked) - len(todo)
+    todo = [(a.id, a.name, a.mbid) for a in pick(session, artists, int(time.time()))[:limit]]
     session.commit()
     if todo:
-        logger.info(f"Looking up {len(todo)} artist(s) on Spotify via MusicBrainz"
-                    + (f"; {report.waiting} more in later runs" if report.waiting else ""))
-    for n, (artist_id, name, mbid) in enumerate(todo, 1):
+        logger.info(f"Looking up {len(todo)} artist(s) on Spotify via MusicBrainz")
+
+    alone = []
+    for start in range(0, len(todo), musicbrainz.MBIDS_PER_REQUEST):
+        batch = todo[start:start + musicbrainz.MBIDS_PER_REQUEST]
         if guard.blocked():
-            guard.skip(len(todo) - n + 1)
-            report.failed += len(todo) - n + 1
             break
-        result = musicbrainz.lookup_spotify_id(mbid)
+        result = musicbrainz.spotify_ids([mbid for _, _, mbid in batch])
         guard.record(result)
         if result.failed:
-            report.failed += 1
-            logger.warning(f"Spotify link of {name}: {result.detail} (asked again next run)")
+            logger.warning(f"Spotify links of {len(batch)} artists: {result.detail}")
             continue
-        now = int(time.time())
-        values = ({'spotifyId': result.value, 'spotifyIdSource': SOURCE_MUSICBRAINZ, 'spotifyCheckedAt': None, 'updatedAt': now}
-                  if result.found else {'spotifyCheckedAt': now})
-        try:
-            stored = session.execute(
-                update(Artist)
-                .where(Artist.id == artist_id, Artist.mbid == mbid, Artist.spotifyId.is_(None))
-                .values(**values).execution_options(synchronize_session=False)
-            ).rowcount
-            session.commit()
-        except SQLAlchemyError as e:
-            session.rollback()
-            report.store_errors += 1
-            logger.warning(f"Could not store the Spotify link of {name}, a later run asks again: {e}")
-            continue
-        if stored and result.found:
-            report.found += 1
-        elif stored:
-            report.without += 1
-        if n % 50 == 0:
-            logger.info(f"Spotify links: {n}/{len(todo)} looked up")
+        for artist in batch:
+            ids = result.value.get(artist[2], [])
+            if len(ids) == 1:
+                _store(session, artist, ids[0], report)
+            else:
+                alone.append(artist)
+
+    report.waiting = max(0, len(alone) - ALONE_PER_RUN)
+    for artist in alone[:ALONE_PER_RUN]:
+        if guard.blocked():
+            break
+        result = musicbrainz.lookup_spotify_id(artist[2])
+        guard.record(result)
+        if result.failed:
+            logger.warning(f"Spotify link of {artist[1]}: {result.detail} (asked again next run)")
+        else:
+            _store(session, artist, result.value, report)
+    # Whatever got no answer, or none that could be stored
+    report.failed = len(todo) - report.answered - report.waiting
+    if report.failed and guard.blocked():
+        guard.skip(report.failed)
     return report
+
+
+def _store(session: Session, artist: tuple, spotify_id: Optional[str], report: SpotifyIdReport) -> None:
+    """The answer for one artist; None: MusicBrainz has no link."""
+    artist_id, name, mbid = artist
+    now = int(time.time())
+    values = ({'spotifyId': spotify_id, 'spotifyIdSource': SOURCE_MUSICBRAINZ, 'spotifyCheckedAt': None, 'updatedAt': now}
+              if spotify_id else {'spotifyCheckedAt': now})
+    try:
+        # Not if the artist has got another MBID meanwhile, or an ID
+        session.execute(update(Artist).where(Artist.id == artist_id, Artist.mbid == mbid, Artist.spotifyId.is_(None))
+                        .values(**values).execution_options(synchronize_session=False))
+        session.commit()
+    except SQLAlchemyError as e:
+        session.rollback()
+        report.store_errors += 1
+        logger.warning(f"Could not store the Spotify link of {name}, a later run asks again: {e}")
+        return
+    if spotify_id:
+        report.found += 1
+    else:
+        report.without += 1

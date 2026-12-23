@@ -89,8 +89,8 @@ class FakeHTTP:
     def _request(self, _session, method, url, params=None, **kwargs):
         parts = urlsplit(url)
         params = dict(params or {})
-        if params.get('inc') == 'url-rels' and not self.links:
-            return _response(method, url, reply(200, {'relations': []}))
+        if not self.links and (params.get('inc') == 'url-rels' or parts.path == '/ws/2/url'):
+            return _response(method, url, reply(200, {'relations': [], 'urls': []}))
         self.calls.append((parts.netloc, parts.path, params))
         headers = kwargs.get('headers') or {}
         self.user_agents.append(headers.get('User-Agent'))

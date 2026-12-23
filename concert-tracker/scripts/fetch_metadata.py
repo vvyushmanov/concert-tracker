@@ -90,7 +90,7 @@ class MetadataProcessor:
            MBID_RECHECK_SECONDS only on a real "no such artist"), then the
            user's Last.fm library for any still without one
         1: Spotify links - which artist it is on Spotify, from MusicBrainz's links
-           (services/spotify_ids.py), some hundred artists per run
+           (services/spotify_ids.py)
         2: Images - for artists with an MBID but no image: fanart.tv, then a
            Cover Art Archive front cover (services/artist_images.py)
         3: Playcounts (--refresh-playcounts) - every followed artist, with or
@@ -365,7 +365,7 @@ class MetadataProcessor:
         logger.info(f"MBIDs fetched: {self.stats['mbid_fetched']}")
         logger.info(f"MBIDs not on MusicBrainz: {self.stats['mbid_not_found']}")
         logger.info(f"Spotify links found: {self.spotify_ids.found} ({self.spotify_ids.without} without, "
-                    f"{self.spotify_ids.waiting} wait for a later run)")
+                    f"{self.spotify_ids.waiting} to be asked about alone in a later run)")
         logger.info(f"Playcounts updated: {self.stats['playcounts_updated']}")
         by_source = ', '.join(f'{k} {v}' for k, v in self.images_by_source.items())
         logger.info(f"Images found: {self.stats['images_found']}{f' ({by_source})' if by_source else ''}")

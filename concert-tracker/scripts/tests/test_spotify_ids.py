@@ -7,6 +7,7 @@ Needs a test database (tools/test-db.sh):
 """
 import sys
 import time
+from unittest import mock
 
 import testenv
 from fake_http import FakeHTTP, reply
@@ -81,29 +82,42 @@ def rows():
     return {a.name.replace('__test_spotifyids_', ''): a for a in fx.fresh().query(Artist).filter(Artist.name.like('__test_spotifyids_%'))}
 
 
-def run(*replies, limit=None):
+def several(ids):
+    """The search's reply: {MBID: [Spotify ID, ...]}"""
+    return reply(200, {'urls': [{'resource': on + i, 'relation-list': [{'relations': [{'type': 'free streaming', 'artist': {'id': m}}]}]}
+                                for m, them in ids.items() for i in them]})
+
+
+def run(search, *alone, limit=None):
     session = fx.fresh()
     with FakeHTTP(links=True) as http:
-        http.on('musicbrainz.org', *replies)
+        http.on('musicbrainz.org/ws/2/artist/', *alone).on('musicbrainz.org/ws/2/url', search)
         report = look_up(session, session.query(Artist).filter(Artist.name.like('__test_spotifyids_%')).all(),
                          MusicBrainzService(), ProviderGuard('musicbrainz', session), limit)
-    return report, [path.split('/')[-1] for _, path, _ in http.calls]
+    return report, [p['query'].split(')')[0][len('targetid:('):].split(' OR ') if 'query' in p else path.split('/')[-1] for _, path, p in http.calls]
 
 
-report, asked = run(links(on + ID), links(), limit=2)
-check(asked == [mbid(2), mbid(1)], f'who is followed first, then an upcoming concert (got {asked})')
-check((report.found, report.without, report.waiting) == (1, 1, 2), f'the rest waits for the next run (got {report})')
+THIRD = '1RjqzLiwBuxo0ppHMRK3NK'
+with mock.patch.object(spotify_ids, 'ALONE_PER_RUN', 1):
+    report, asked = run(several({mbid(2): [ID]}), links())
+check(asked[0] == [mbid(2), mbid(1), mbid(6), mbid(0)], f'followed first, then an upcoming concert; not who has no MBID, an ID, or was asked lately (got {asked[0]})')
+check(asked[1:] == [mbid(1)], f'who has no link there is asked about alone (got {asked[1:]})')
+check((report.found, report.without, report.waiting, report.failed) == (1, 1, 2, 0), f'the rest waits for the next run (got {report})')
 now = rows()
 check((now['followed'].spotifyId, now['followed'].spotifyIdSource, now['followed'].spotifyCheckedAt) == (ID, 'musicbrainz', None), 'the ID is stored')
 check(now['upcoming'].spotifyId is None and now['upcoming'].spotifyCheckedAt >= NOW, 'and so is that there is none')
+check(now['plain'].spotifyCheckedAt is None, 'the search alone does not say "none"')
 
-report, asked = run(reply(500))
-check(set(asked) == {mbid(0), mbid(6)}, f'not asked: no MBID, has an ID, asked lately (got {sorted(set(asked))})')
+for what, search in (('the search', reply(500)), ('each of them', several({}))):
+    report, asked = run(search, reply(500))
+    now = rows()
+    check(report.failed == 2 and now['plain'].spotifyCheckedAt is None and now['asked-long-ago'].spotifyCheckedAt == NOW - 40 * 86400,
+          f'no answer to {what}: nothing is stored (got {report})')
+report, asked = run(several({mbid(6): [OTHER, THIRD], mbid(0): [ID], mbid(3): [THIRD]}), links(on + OTHER, on + THIRD, ended=(on + OTHER,)))
 now = rows()
-check(report.failed == 2 and now['plain'].spotifyCheckedAt is None and now['asked-long-ago'].spotifyCheckedAt == NOW - 40 * 86400,
-      f'a failure stores nothing (got {report})')
-report, asked = run(links(on + ID))
-check(report.found == 2 and rows()['has-one'].spotifyId == OTHER, 'the next run asks again, and an ID stays')
+check(asked[1:] == [mbid(6)] and now['asked-long-ago'].spotifyId == THIRD, f'of two, the one that is still good (got {asked[1:]}, {now["asked-long-ago"].spotifyId})')
+check(now['plain'].spotifyId == ID and now['has-one'].spotifyId == OTHER, 'and an ID stays')
+check(run(several({}))[1] == [], 'then there is nothing to ask')
 
 print('the MBID was a stranger\'s')
 row = {'id': artists['followed'].id, 'name': artists['followed'].name, 'mbid': mbid(2), 'new_mbid': mbid(9)}

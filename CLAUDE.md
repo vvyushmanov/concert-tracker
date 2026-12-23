@@ -404,7 +404,7 @@ UserActiveCountry
    │   ├── Fallback MBID source if MusicBrainz fails
    │   └── Skipped entirely if not configured
    │
-   ├── Spotify IDs: MusicBrainz's links by MBID, 500 artists per run (docs/SPOTIFY.md)
+   ├── Spotify IDs: MusicBrainz's links by MBID, 50 artists at once (docs/SPOTIFY.md)
    │
    └── Images, by MBID (docs/ARTIST_IMAGES.md)
        ├── Fanart.tv (OPTIONAL), then a Cover Art Archive front cover
