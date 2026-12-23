@@ -702,7 +702,7 @@ run_in_transaction(session, work)       # writer.in_transaction(work): the count
 
 Helpers (normalizers, get_or_create_*) add and flush. They never commit, roll back or
 catch an IntegrityError: that is the caller's. Nothing waits for a network inside a
-transaction: writer.write_concerts() calls normalizer.look_up() before it.
+transaction: the writer asks no provider, coordinates come later (lib/cityCoords.ts).
 ```
 
 ### 11. What a Crawled Record May Overwrite (database/writer.py)
