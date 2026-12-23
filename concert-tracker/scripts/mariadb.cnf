@@ -23,7 +23,7 @@ skip_log_bin
 skip_name_resolve
 # Don't log "Aborted connection … error reading communication packets": Prisma
 # drops idle pool connections without a goodbye, ~1 line a minute of noise.
-# (log_warnings >= 2 logs them; 1 keeps every other warning.)
+# (2, the default, logs them, and also a login with a wrong password: 1 doesn't.)
 log_warnings = 1
 
 # Headroom, not cost: memory is per open connection, not per slot. Prisma's
