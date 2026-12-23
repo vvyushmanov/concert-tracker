@@ -5,9 +5,11 @@
  */
 import './require-test-db';
 import type { Prisma } from '@prisma/client';
-import { isSpotifyId } from '@/lib/metadata/images';
+import { ASK_AGAIN, isSpotifyId } from '@/lib/metadata/images';
 import { fetchMetadata } from '@/lib/metadata/job';
+import { lookForImageAgain } from '@/lib/metadataJobs';
 import { prisma } from '@/lib/prisma';
+import { askForNewerPhotos } from '@/lib/spotify/photos';
 import { FakeProvider, type Answer } from './fake-provider';
 
 const P = '__test_mdimages_';
@@ -77,6 +79,7 @@ const clearArtists = async () => {
   await prisma.cityNormalized.deleteMany({ where: { normalizedCity: { startsWith: P } } });
   await prisma.artist.deleteMany({ where: mine });
   await prisma.providerCooldown.deleteMany({});
+  await prisma.jobRun.deleteMany({ where: { job: 'metadata' } });
 };
 const clearKeys = () => prisma.setting.deleteMany({ where: { key: { in: KEYS } } });
 const setKey = (key: string) => prisma.setting.upsert({ where: { key }, create: { key, value: 'k', valueType: 'string', createdAt: 1, updatedAt: 1 }, update: { value: 'k' } });
@@ -237,20 +240,50 @@ async function spotify() {
   await gives({ fanart: FANART_HAS, spotify: photo(PHOTO) }, [PHOTO_OLD, 'spotify', true], 'one of this month is left alone');
   eq(http.asked.length, 0, 'nobody is asked');
   await seed(old());
-  await gives({ spotify: photo(PHOTO) }, SPOTIFY, "a month later: today's photo, the old address may be dead");
+  await gives({ spotify: photo(PHOTO) }, [PHOTO_OLD, 'spotify', true], 'a month later: it stays');
+  check(count('fanart') === 1 && count('spotify') === 0 && (await row()).imageCheckedAt! >= NOW, 'only fanart.tv is asked');
   await seed(old());
-  await gives({ fanart: FANART_HAS, spotify: photo(PHOTO) }, FANART, "or fanart.tv's");
-  await seed(old());
+  await gives({ fanart: FANART_HAS, spotify: photo(PHOTO) }, FANART, 'which may have one now');
+
+  title('somebody wants another image');
+  const wanted = (url: string, source: string) => ({ spotifyId: ID, ...stored(url, source, ASK_AGAIN) });
+  await seed(wanted(PHOTO_OLD, 'spotify'));
+  await gives({ spotify: photo(PHOTO) }, SPOTIFY, "today's photo from Spotify");
+  await gives({ spotify: photo(PHOTO_OLD) }, SPOTIFY, 'once');
+  eq(http.asked.length, 0, 'nobody is asked a second time');
+  await seed(wanted(PHOTO_OLD, 'spotify'));
   await gives({ spotify: NO_PHOTO }, COVER, 'the photo was taken down: the cover');
-  await seed(old());
+  await seed(wanted(PHOTO_OLD, 'spotify'));
   await gives({ spotify: NO_PHOTO, releases: releases() }, NOTHING, 'and without a cover none, not a dead address');
-  await seed(old());
+  await seed(wanted(PHOTO_OLD, 'spotify'));
   await gives({ spotify: NO_PHOTO, releases: DOWN }, [PHOTO_OLD, 'spotify', true], 'who has a cover is not known: nothing changes yet', 'PARTIAL');
-  eq((await row()).imageCheckedAt, OLD, 'not even the stamp');
-  await keys();
-  await seed(old());
-  await gives({}, [PHOTO_OLD, 'spotify', true], 'the key is gone: the photo stays');
-  check((await row()).imageCheckedAt! >= NOW, 'stamped again');
+  eq((await row()).imageCheckedAt, ASK_AGAIN, 'and the next run asks again');
+  await gives({ spotify: photo(PHOTO) }, SPOTIFY, 'as it does here');
+  await seed(wanted(COVER_URL, 'coverart'));
+  await gives({ spotify: NO_PHOTO, releases: releases(release(2)) }, [coverUrl(2), 'coverart', true], 'the cover of a newer release');
+  await seed(wanted('https://assets.fanart.tv/fanart/old.jpg', 'fanart'));
+  await gives({ fanart: FANART_HAS }, FANART, 'the image fanart.tv puts first now');
+  await seed(wanted('https://assets.fanart.tv/fanart/old.jpg', 'fanart'));
+  await gives({ spotify: photo(PHOTO) }, SPOTIFY, "it has none any more: Spotify's");
+
+  title("the button on the artist's page");
+  const button = async (with_: Providers, waitMs?: number) => { providers(with_); return lookForImageAgain(id, waitMs); };
+  await seed({ ...old(), imageCheckedAt: NOW });
+  eq([await button({ spotify: photo(PHOTO) }), (await row()).imageUrl], [{ outcome: 'new', problem: null }, PHOTO], 'another one');
+  eq(await button({ spotify: photo(PHOTO) }), { outcome: 'same', problem: null }, 'no other one');
+  const refused = await button({ spotify: { status: 429, text: '', headers: { 'Retry-After': '7200' } } });
+  check(refused?.outcome === 'unanswered' && !!refused.problem?.startsWith('Spotify: 1 call(s) failed'), `Spotify doesn't answer (${refused?.problem})`);
+  eq([(await row()).imageUrl, (await row()).imageCheckedAt], [PHOTO, ASK_AGAIN], 'the photo stays, and the next run asks');
+  await seed({ spotifyId: ID });
+  eq(await button({ spotify: NO_PHOTO, releases: releases() }), { outcome: 'none', problem: null }, 'nobody has one');
+  let answer = () => {};
+  const slow = new Promise<Answer>((resolve) => { answer = () => resolve(photo(PHOTO)); });
+  eq(await button({ spotify: () => slow }, 50), { outcome: 'searching', problem: null }, 'it takes long');
+  eq(await button({ spotify: () => slow }), { outcome: 'searching', problem: null }, 'pressed again');
+  answer();
+  for (let i = 0; i < 300 && (await row()).imageUrl === null; i++) await new Promise((r) => setTimeout(r, 10));
+  eq((await row()).imageUrl, PHOTO, 'and is stored all the same');
+  eq(await lookForImageAgain(999_999_999), null, 'no such artist');
 
   title('keys and IDs');
   await keys(true, true);
@@ -340,14 +373,22 @@ async function quota() {
     releases: () => { stop.abort(); return releases(); },
   });
   const r = await fetchMetadata(mine, '[t]', stop.signal);
-  eq(asked, ['followed-soon', 'followed', 'soon', 'newest', 'rest', 'has-photo'],
-    "first who is followed, then who plays soon, then the newest, last who has a photo; not whom fanart.tv has one of");
+  eq(asked, ['followed-soon', 'followed', 'soon', 'newest', 'rest'],
+    "first who is followed, then who plays soon, then the newest; not who has a photo, or whom fanart.tv has one of");
   const images = async () => (await prisma.artist.findMany({ where: { ...mine, imageUrl: { not: null } }, orderBy: { id: 'asc' } })).map((a) => `${a.name.slice(P.length)} ${a.imageUrl === PHOTO ? 'new' : a.imageSource}`);
-  eq([r.outcome, await images()], ['PARTIAL', ['rest new', 'has-photo new', 'followed new', 'followed-soon new', 'has-fanart fanart']], 'stopped at the first cover: every photo is stored');
+  eq([r.outcome, await images()], ['PARTIAL', ['rest new', 'has-photo spotify', 'followed new', 'followed-soon new', 'has-fanart fanart']], 'stopped at the first cover: every photo is stored');
   asked.length = 0;
   providers({ spotify: (url) => say(url.searchParams.get('ids')!.split(',')), releases: releases() });
   await run();
   eq(asked, ['soon', 'newest'], 'the next run asks only about those without');
+  await askForNewerPhotos(prisma);
+  await prisma.artist.update({ where: { id: rows.get('soon') }, data: { imageCheckedAt: null } });
+  asked.length = 0;
+  await run();
+  eq(asked, ['soon', 'followed-soon', 'followed', 'has-photo', 'rest'], 'newer photos, if somebody wants them: after those without');
+  asked.length = 0;
+  await run();
+  eq(asked, [], 'once');
 
   await seed({ spotifyId: ID });
   const used: Answer = { status: 429, json: { error: { status: 429, message: 'Too many requests', reason: 'QUOTA_EXCEEDED' } }, headers: { 'Retry-After': '80000' } };

@@ -13,6 +13,7 @@ import type { JobOutcome, Prisma } from '@prisma/client';
 import { jobTag } from '@/lib/jobLog';
 import type { JobProgress } from '@/lib/jobProgress';
 import { runJob, runsHere, runTask, type OwnRun, type RunOf, type RunResult } from '@/lib/jobRuns';
+import { ASK_AGAIN } from '@/lib/metadata/images';
 import { fetchMetadata } from '@/lib/metadata/job';
 import { prisma } from '@/lib/prisma';
 import { COVER_ART } from '@/lib/providers/coverArt';
@@ -34,6 +35,34 @@ const run = (artists: Prisma.ArtistWhereInput, scope: string | undefined, starte
 /** What a newly followed artist lacks. */
 export function enrichArtistMetadata(artistId: number): void {
   void run({ id: artistId }, `artist-${artistId}`, 'user', ONE_ARTIST_S);
+}
+
+/** How long an admin waits for it on the artist's page. MusicBrainz can take longer: the run goes on. */
+const WAIT_MS = 20_000;
+
+export interface NewImage {
+  /** What came of it. 'searching': nobody knows yet. 'unanswered': see `problem`; what there was stays. */
+  outcome: 'new' | 'same' | 'none' | 'unanswered' | 'searching';
+  problem: string | null;
+}
+
+/** Ask every source about an artist again, also the one of the image there is. null: no such artist. */
+export async function lookForImageAgain(artistId: number, waitMs = WAIT_MS): Promise<NewImage | null> {
+  const imageOf = () => prisma.artist.findUnique({ where: { id: artistId }, select: { imageUrl: true } });
+  const before = await imageOf();
+  if (!before) return null;
+  await prisma.artist.updateMany({ where: { id: artistId }, data: { imageCheckedAt: ASK_AGAIN } });
+  let timer: NodeJS.Timeout | undefined;
+  const result = await Promise.race([
+    run({ id: artistId }, `artist-${artistId}`, 'user', ONE_ARTIST_S),
+    new Promise<'searching'>((resolve) => { timer = setTimeout(resolve, waitMs, 'searching'); }),
+  ]);
+  clearTimeout(timer);
+  if (result === 'searching' || result === null) return { outcome: 'searching', problem: null }; // null: pressed twice
+  const after = await imageOf();
+  if (after?.imageUrl && after.imageUrl !== before.imageUrl) return { outcome: 'new', problem: null };
+  if (result.outcome !== 'DONE') return { outcome: 'unanswered', problem: result.error ?? null };
+  return { outcome: after?.imageUrl ? 'same' : 'none', problem: null };
 }
 
 /** The runs over many artists that wait for their turn, by scope. On globalThis: the start-up hook and the routes are separate bundles. */

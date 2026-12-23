@@ -68,7 +68,8 @@ model Artist {
   imageSource String? @db.VarChar(20)
   // Unix ts when every source better than the stored image (all of them, without
   // one) last answered that it has NOTHING. Mirror of mbidCheckedAt for images:
-  // they're asked again only after a recheck window. null = ask them.
+  // they're asked again only after a recheck window. null = ask them. 0 = ask the
+  // source of the stored image, too: an admin wants another one (#206).
   imageCheckedAt Int?
   // The artist on Spotify (#178), and who says so: 'musicbrainz' (its link for the MBID) |
   // 'user' (they took the artist from their Spotify, #179: a name we didn't have).

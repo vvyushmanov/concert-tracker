@@ -127,3 +127,21 @@ test('it says who is paused and until when', async ({ page }) => {
   await page.clock.runFor(5_000);
   await expect(it.getByText('is paused until')).toHaveCount(0);
 });
+
+test('newer photos from Spotify are asked for only when somebody wants them', async ({ page }) => {
+  const sent: unknown[] = [];
+  await server(page, { last: LAST });
+  page.on('request', (request) => { if (request.method() === 'POST' && request.url().endsWith('/api/admin/metadata/refresh')) sent.push(request.postDataJSON()); });
+  await page.goto('/admin/settings');
+  const it = section(page);
+  const newer = it.getByRole('checkbox', { name: /^Also ask for newer versions of the photos from Spotify/ });
+  await expect(newer).not.toBeChecked();
+  await it.getByRole('button').click();
+  await expect.poll(() => sent).toEqual([{ newerPhotos: false }]);
+  await expect(it.getByRole('button')).toBeEnabled();
+  await newer.check();
+  await it.getByRole('button').click();
+  await expect.poll(() => sent).toEqual([{ newerPhotos: false }, { newerPhotos: true }]);
+  await expect(newer).not.toBeChecked(); // once
+  await fine(page);
+});

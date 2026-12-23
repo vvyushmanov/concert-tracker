@@ -11,6 +11,7 @@
  *
  * `Artist.imageSource` records which one it was. An image from any source but the best is a
  * fallback: the better ones are asked again after a month, and replace it when they have something.
+ * The source of the stored image itself isn't asked again, unless somebody wants that (ASK_AGAIN).
  *
  * `Artist.imageCheckedAt` is when every source better than the stored image (all of them, for an
  * artist without one) last answered "nothing". It is written only if each of them really answered
@@ -42,6 +43,12 @@ type SourceName = (typeof RANKING)[number];
 /** While a better source has no key. */
 const RECHECK_UNCONFIGURED_S = 24 * 3600;
 
+/**
+ * `imageCheckedAt` of an artist somebody wants to be asked about again, whatever image there is: an
+ * admin, on the artist's page or for all of Spotify's photos. It stays until every source has answered.
+ */
+export const ASK_AGAIN = 0;
+
 /** What the job knows about an artist's image. */
 export interface Pictured {
   mbid: string | null;
@@ -63,11 +70,11 @@ const idFor = (source: SourceName, artist: Pictured): string | null =>
 const sourceOf = ({ imageUrl, imageSource }: Pictured): SourceName | null =>
   imageUrl ? RANKING.find((name) => name === imageSource) ?? 'fanart' : null;
 
-/** Which sources could give a better image than `current`. Spotify itself, too: a photo that was replaced there may be gone. */
-function worthAsking(current: SourceName | null): SourceName[] {
+/** Which sources could give a better image than the stored one. That one's, too, if somebody wants it. */
+function worthAsking(artist: Pictured): SourceName[] {
+  const current = sourceOf(artist);
   if (current === null) return [...RANKING];
-  const better = RANKING.slice(0, RANKING.indexOf(current));
-  return current === 'spotify' ? [...better, 'spotify'] : better;
+  return RANKING.slice(0, RANKING.indexOf(current) + (artist.imageCheckedAt === ASK_AGAIN ? 1 : 0));
 }
 
 /**
@@ -76,7 +83,7 @@ function worthAsking(current: SourceName | null): SourceName[] {
  * has an image of.
  */
 export const needsLookup = (artist: Pictured, sources: ReadonlySet<SourceName>, now: number): boolean =>
-  worthAsking(sourceOf(artist)).some((name) => sources.has(name) && idFor(name, artist) !== null) && isDue(artist.imageCheckedAt, now);
+  worthAsking(artist).some((name) => sources.has(name) && idFor(name, artist) !== null) && isDue(artist.imageCheckedAt, now);
 
 interface Source {
   label: string;
@@ -180,7 +187,7 @@ async function find<A extends Pictured>(run: Run, sources: Sources, artists: A[]
   interface Open { artist: A; names: SourceName[]; answer: Answer }
   const open = new Set(artists.map((artist): Open => ({
     artist,
-    names: worthAsking(sourceOf(artist)),
+    names: worthAsking(artist),
     answer: { image: null, source: null, failures: [], unconfigured: false, withoutSpotify: false, gone: false },
   })));
 
@@ -211,10 +218,10 @@ async function find<A extends Pictured>(run: Run, sources: Sources, artists: A[]
         if (!result) answer.failures.push(`${source.label}: paused`);
         else if (result.kind === 'found') Object.assign(answer, { image: result.value, source: name });
         else if (failed(result)) answer.failures.push(`${source.label}: ${result.detail}`);
-        else if (name === 'spotify' && sourceOf(artist) === 'spotify') {
-          // The photo was taken down, so its address is dead or will be: what else is there?
+        else if (name === sourceOf(artist)) {
+          // It was taken down, so its address is dead or will be: what else is there?
           answer.gone = true;
-          names.push('coverart');
+          names.push(...RANKING.slice(rank + 1));
         }
       }
       await settle(batch.map(({ one }) => one));
@@ -252,7 +259,7 @@ export async function findImages(run: Run): Promise<{ found: number; without: nu
   const start = nowSec();
   const due = await seenFirst(artists.filter((artist) => needsLookup(artist, configured, start)));
   if (due.length === 0) return did;
-  // Who has a photo from Spotify only gets today's: they can wait for the others
+  // Who has a photo from Spotify can wait for the others
   const todo = [false, true].flatMap((has) => due.filter((artist) => (sourceOf(artist) === 'spotify') === has));
 
   const sources = await sourcesOf(run, key, app);
