@@ -9,7 +9,8 @@ innodb_buffer_pool_size   = 16M
 innodb_log_file_size      = 4M
 innodb_log_buffer_size    = 1M
 innodb_read_io_threads    = 1
-innodb_write_io_threads   = 1
+# 2 is MariaDB's minimum: a lower value is raised with a startup warning
+innodb_write_io_threads   = 2
 innodb_purge_threads      = 1
 innodb_temp_data_file_path = ibtmp1:4M:autoextend
 
@@ -20,12 +21,17 @@ aria_log_file_size          = 8M
 performance_schema          = OFF
 skip_log_bin
 skip_name_resolve
+# Don't log "Aborted connection … error reading communication packets": Prisma
+# drops idle pool connections without a goodbye, ~1 line a minute of noise.
+# (2, the default, logs them, and also a login with a wrong password: 1 doesn't.)
+log_warnings = 1
 
 # Headroom, not cost: memory is per open connection, not per slot. Prisma's
 # pool is 2×CPUs+1 and each Python script has its own SQLAlchemy pool
 max_connections        = 50
 thread_cache_size      = 4
 table_open_cache       = 64
-table_definition_cache = 128
+# 400 is MariaDB's minimum: a lower value is raised with a startup warning
+table_definition_cache = 400
 tmp_table_size         = 8M
 max_heap_table_size    = 8M
