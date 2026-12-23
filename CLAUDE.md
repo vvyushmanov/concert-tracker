@@ -952,6 +952,7 @@ Main branch: `main`
 - Uses conventional commits
 - Test before pushing
 - Deploy: a merge to `main` goes to staging; a GitHub release `vX.Y.Z` promotes that commit's image to production (`.github/workflows/release.yml`, README "Staging and releases"). Check a change on staging before releasing it.
+- **A release waits until the user is through with its checklist. Enforced:** it is an issue, `Release vX.Y.Z: checklist`, and `release.yml` gives production nothing while a box under "Before the release" is open, or when the list is for another build. A hook says so before that, and keeps everybody but the user from ticking. Preparing a release, write it: `tools/release-checklist.py write vX.Y.Z --commit <sha> --items <file>`. Into it goes only what a person has to see (a real account, a phone, how it looks), not what the tests cover: where to go, what to press, what to see. Under "After the release": what the user does in production.
 - **A branch merged into `main` is deleted, always.** GitHub does it on origin: the repo has "Automatically delete head branches" on, so merging a PR removes its branch. Locally, after a merge: `git fetch --prune` and `git branch -d <branch>`, and remove the worktree it was checked out in. `-d` (not `-D`) refuses to delete unmerged work. Never keep a merged branch around "just in case": main has all of it.
 
 Roadmap and backlog: GitHub Issues + the "Concert Tracker Roadmap" Project, not markdown files.
