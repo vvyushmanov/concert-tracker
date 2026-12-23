@@ -1,0 +1,1872 @@
+{
+ "folds": [
+  [
+   "",
+   ""
+  ],
+  [
+   null,
+   ""
+  ],
+  [
+   "  The \t Long\n Hall ",
+   "the long hall"
+  ],
+  [
+   "ZÉNITH ",
+   "zenith"
+  ],
+  [
+   "Große Freiheit",
+   "grosse freiheit"
+  ],
+  [
+   "GROẞE FREIHEIT",
+   "grosse freiheit"
+  ],
+  [
+   "Łódź Ø Æ đ þ",
+   "lodz o ae d th"
+  ],
+  [
+   "L’Usine – “Live”",
+   "l'usine - \"live\""
+  ],
+  [
+   "Club…",
+   "club..."
+  ],
+  [
+   "Palác Akropolis Žižkov",
+   "palac akropolis zizkov"
+  ],
+  [
+   "ＨＡＬＬ　２",
+   "hall 2"
+  ],
+  [
+   "Ария",
+   "ariia"
+  ],
+  [
+   "Στάδιο",
+   "stadio"
+  ],
+  [
+   "🤘 Metal Hall ★",
+   "metal hall"
+  ],
+  [
+   "İstanbul ſ K",
+   "istanbul s k"
+  ]
+ ],
+ "venues": [
+  [
+   "",
+   true
+  ],
+  [
+   null,
+   true
+  ],
+  [
+   "   ",
+   true
+  ],
+  [
+   "TBD",
+   true
+  ],
+  [
+   "tbd",
+   true
+  ],
+  [
+   "T.B.D.",
+   true
+  ],
+  [
+   "TBC",
+   true
+  ],
+  [
+   "TBA",
+   true
+  ],
+  [
+   "tbc.",
+   true
+  ],
+  [
+   "t.b.a",
+   true
+  ],
+  [
+   "Venue TBA",
+   true
+  ],
+  [
+   "Location TBD",
+   true
+  ],
+  [
+   "venue tbc",
+   true
+  ],
+  [
+   "To be announced",
+   true
+  ],
+  [
+   "To Be Confirmed",
+   true
+  ],
+  [
+   "to be determined",
+   true
+  ],
+  [
+   "TO BE DEFINED",
+   true
+  ],
+  [
+   " ＴＢＡ ",
+   true
+  ],
+  [
+   "Hall",
+   false
+  ],
+  [
+   "TBE",
+   false
+  ],
+  [
+   "TBD Hall",
+   false
+  ],
+  [
+   "Venue",
+   false
+  ],
+  [
+   "The TBA",
+   false
+  ],
+  [
+   "to be",
+   false
+  ],
+  [
+   "Secret location",
+   false
+  ],
+  [
+   "?",
+   false
+  ],
+  [
+   "venuetbd",
+   false
+  ]
+ ],
+ "sourceIds": [
+  [
+   "https://en.concerts-metal.com/concert_-_X-233624.html",
+   "cm:233624"
+  ],
+  [
+   "https://CONCERTS-METAL.com/x-12.html?a=1#b",
+   "cm:12"
+  ],
+  [
+   "  https://concerts-metal.com/x-12.html  ",
+   "cm:12"
+  ],
+  [
+   "//en.concerts-metal.com/x-12.html",
+   "cm:12"
+  ],
+  [
+   "https://user@en.concerts-metal.com:443/x-12.html",
+   "cm:12"
+  ],
+  [
+   "https://evil-concerts-metal.com/x-12.html",
+   null
+  ],
+  [
+   "https://concerts-metal.com.evil.org/x-12.html",
+   null
+  ],
+  [
+   "https://other.example/x-12.html",
+   null
+  ],
+  [
+   "https://en.concerts-metal.com/x.html",
+   null
+  ],
+  [
+   "https://en.concerts-metal.com/x-12.htm",
+   null
+  ],
+  [
+   "https://en.concerts-metal.com/?x-12.html",
+   null
+  ],
+  [
+   "https://en.concerts-metal.com/x-12.HTML",
+   null
+  ],
+  [
+   "en.concerts-metal.com/x-12.html",
+   null
+  ],
+  [
+   "https://[concerts-metal.com/x-12.html",
+   null
+  ],
+  [
+   "",
+   null
+  ],
+  [
+   null,
+   null
+  ]
+ ],
+ "lineups": [
+  [
+   "[\"Band\", \" Die  ÄRZTE \"]",
+   [
+    "band",
+    "die arzte"
+   ]
+  ],
+  [
+   "[]",
+   []
+  ],
+  [
+   "",
+   []
+  ],
+  [
+   null,
+   []
+  ],
+  [
+   "oops",
+   []
+  ]
+ ],
+ "cases": [
+  {
+   "name": "one venue in other letters",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Zénith",
+    "performers": [
+     "band"
+    ],
+    "number": 1
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "ZENITH ",
+    "performers": [
+     "band"
+    ],
+    "number": 2
+   },
+   "same": true,
+   "better": [
+    false,
+    false
+   ],
+   "place": true
+  },
+  {
+   "name": "one venue is unknown: the one that knows it says more",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "TBD",
+    "performers": [
+     "band"
+    ],
+    "number": 2
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "place": true
+  },
+  {
+   "name": "both unknown, the same lineup: nothing changes",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "TBD",
+    "performers": [
+     "band"
+    ],
+    "number": 1
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "TBC",
+    "performers": [
+     "band"
+    ],
+    "number": 2
+   },
+   "same": true,
+   "better": [
+    false,
+    false
+   ],
+   "place": true
+  },
+  {
+   "name": "two venues posted together: two shows",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000999
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ],
+   "place": false
+  },
+  {
+   "name": "posted 1000 numbers later: a move",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1001000
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "place": true
+  },
+  {
+   "name": "the later one comes first",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1001000
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "same": true,
+   "better": [
+    true,
+    false
+   ],
+   "place": true
+  },
+  {
+   "name": "two venues, one not numbered",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "same": false,
+   "better": [
+    false,
+    false
+   ],
+   "place": false
+  },
+  {
+   "name": "the same number twice",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "same": false,
+   "better": [
+    false,
+    false
+   ],
+   "place": false
+  },
+  {
+   "name": "a move whose later listing is gone",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000,
+    "listed": 259200
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1005000,
+    "listed": 1
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "place": true
+  },
+  {
+   "name": "... gone for three days",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000,
+    "listed": 259201
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1005000,
+    "listed": 1
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ],
+   "place": false
+  },
+  {
+   "name": "... not quite three",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000,
+    "listed": 259200
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1005000,
+    "listed": 1
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "place": true
+  },
+  {
+   "name": "posted together, the older one gone for three days",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000,
+    "listed": 1
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000001,
+    "listed": 259201
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "place": true
+  },
+  {
+   "name": "... not quite three",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000,
+    "listed": 2
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000001,
+    "listed": 259201
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ],
+   "place": false
+  },
+  {
+   "name": "nobody knows when one was listed",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000001,
+    "listed": 259201
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ],
+   "place": false
+  },
+  {
+   "name": "a repost of one of two shows does not make the other old",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1005000,
+    "listings": [
+     1000000
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000001
+   },
+   "same": false,
+   "better": [
+    true,
+    false
+   ],
+   "place": false
+  },
+  {
+   "name": "gone, but its numbers are not all before the other",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000,
+    "listings": [
+     1000002
+    ],
+    "listed": 1
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000001,
+    "listed": 259201
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ],
+   "place": false
+  },
+  {
+   "name": "another day",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "b": {
+    "start": 200,
+    "end": 200,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "same": false,
+   "better": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "another last day",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 200,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "same": false,
+   "better": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "another city",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 2,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "same": false,
+   "better": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "nobody in one lineup",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": []
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ]
+  },
+  {
+   "name": "a fuller lineup",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band",
+     "sup"
+    ],
+    "number": 1
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 2
+   },
+   "same": true,
+   "better": [
+    true,
+    false
+   ]
+  },
+  {
+   "name": "two lineups that differ: the later",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band",
+     "sup"
+    ],
+    "number": 1
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band",
+     "other"
+    ],
+    "number": 2
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ]
+  },
+  {
+   "name": "the same people, one twice: nothing changes",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band",
+     "band"
+    ],
+    "number": 1
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 2
+   },
+   "same": true,
+   "better": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "... and not numbered",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band",
+     "sup"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band",
+     "other"
+    ],
+    "number": 2
+   },
+   "same": true,
+   "better": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "another venue, both known: the later, whoever names more",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band",
+     "sup"
+    ],
+    "number": 1000000
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1002000
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ]
+  },
+  {
+   "name": "a band's own evening at its festival",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ],
+    "number": 1
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ],
+    "number": 2
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    true,
+    false
+   ]
+  },
+  {
+   "name": "the same two in another order: the later one",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band",
+     "fest"
+    ],
+    "number": 1
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "band"
+    ],
+    "number": 2
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    true,
+    true
+   ]
+  },
+  {
+   "name": "lineups that only overlap",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "head",
+     "band"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "band"
+    ]
+   },
+   "same": false,
+   "better": [
+    false,
+    false
+   ],
+   "part": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "nobody knows the venue",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "TBD",
+    "performers": [
+     "band"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "TBC",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ]
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    true,
+    false
+   ]
+  },
+  {
+   "name": "the band doesn't know it yet",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "TBD",
+    "performers": [
+     "band"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ]
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    true,
+    false
+   ]
+  },
+  {
+   "name": "the festival doesn't, the band does",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "TBD",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ]
+   },
+   "same": false,
+   "better": [
+    true,
+    false
+   ],
+   "part": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "at one venue over a weekend",
+   "a": {
+    "start": 100,
+    "end": 300,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 300,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ]
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    true,
+    false
+   ]
+  },
+  {
+   "name": "one band at two venues over a weekend: two festivals",
+   "a": {
+    "start": 100,
+    "end": 300,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "b": {
+    "start": 100,
+    "end": 300,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ],
+    "number": 1005000
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "... also when it has no venue yet",
+   "a": {
+    "start": 100,
+    "end": 300,
+    "city": 1,
+    "venue": "TBD",
+    "performers": [
+     "band"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 300,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ]
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "two bands over a weekend with no venue yet",
+   "a": {
+    "start": 100,
+    "end": 300,
+    "city": 1,
+    "venue": "TBD",
+    "performers": [
+     "band",
+     "third"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 300,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ]
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    true,
+    false
+   ]
+  },
+  {
+   "name": "the bill was posted weeks later, elsewhere",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ],
+    "number": 1001000
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    true,
+    false
+   ]
+  },
+  {
+   "name": "... together with it",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ],
+    "number": 1000999
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "... before it",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1005000
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ],
+    "number": 1000000
+   },
+   "same": false,
+   "better": [
+    true,
+    false
+   ],
+   "part": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "elsewhere, one not numbered",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ],
+    "number": 1000000
+   },
+   "same": false,
+   "better": [
+    false,
+    false
+   ],
+   "part": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "the bill's listing is gone",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000,
+    "listed": 259201
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ],
+    "number": 1005000,
+    "listed": 1
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "of the bill only its own listing counts",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ],
+    "number": 1002000,
+    "listings": [
+     1000001
+    ]
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    true,
+    false
+   ]
+  },
+  {
+   "name": "of the part all the others",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000,
+    "listings": [
+     1001500
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ],
+    "number": 1002000
+   },
+   "same": false,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "... but not the bill's own, which was one of its",
+   "a": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000,
+    "listings": [
+     1002000
+    ]
+   },
+   "b": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ],
+    "number": 1002000
+   },
+   "same": true,
+   "better": [
+    false,
+    true
+   ],
+   "part": [
+    true,
+    false
+   ]
+  }
+ ],
+ "find": [
+  {
+   "name": "nothing stored",
+   "listing": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "stored": [],
+   "index": null
+  },
+  {
+   "name": "nothing alike",
+   "listing": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "band"
+    ]
+   },
+   "stored": [
+    {
+     "start": 200,
+     "end": 200,
+     "city": 1,
+     "venue": "Hall",
+     "performers": [
+      "band"
+     ]
+    }
+   ],
+   "index": null
+  },
+  {
+   "name": "the one at its own venue",
+   "listing": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ]
+   },
+   "stored": [
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "TBD",
+     "performers": [
+      "band"
+     ]
+    },
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "Club",
+     "performers": [
+      "band"
+     ]
+    }
+   ],
+   "index": 1
+  },
+  {
+   "name": "then one where a venue is unknown",
+   "listing": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1000000
+   },
+   "stored": [
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "Hall",
+     "performers": [
+      "band"
+     ],
+     "number": 1005000
+    },
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "TBD",
+     "performers": [
+      "band"
+     ]
+    }
+   ],
+   "index": 1
+  },
+  {
+   "name": "a listing without a venue takes the first",
+   "listing": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "TBD",
+    "performers": [
+     "band"
+    ]
+   },
+   "stored": [
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "Hall",
+     "performers": [
+      "band"
+     ]
+    },
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "Club",
+     "performers": [
+      "band"
+     ]
+    }
+   ],
+   "index": 0
+  },
+  {
+   "name": "the only one",
+   "listing": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Club",
+    "performers": [
+     "band"
+    ],
+    "number": 1005000
+   },
+   "stored": [
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "Hall",
+     "performers": [
+      "band"
+     ],
+     "number": 1000000
+    }
+   ],
+   "index": 0
+  },
+  {
+   "name": "a move from one of two can't be told",
+   "listing": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Arena",
+    "performers": [
+     "band"
+    ],
+    "number": 1005000
+   },
+   "stored": [
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "Hall",
+     "performers": [
+      "band"
+     ],
+     "number": 1000000
+    },
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "Club",
+     "performers": [
+      "band"
+     ],
+     "number": 1000001
+    }
+   ],
+   "index": null
+  },
+  {
+   "name": "its headliner before the evening of another band",
+   "listing": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ]
+   },
+   "stored": [
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "Hall",
+     "performers": [
+      "band"
+     ]
+    },
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "Hall",
+     "performers": [
+      "fest",
+      "third",
+      "band"
+     ]
+    }
+   ],
+   "index": 1
+  },
+  {
+   "name": "the evening of a band on the bill when there is no other",
+   "listing": {
+    "start": 100,
+    "end": 100,
+    "city": 1,
+    "venue": "Hall",
+    "performers": [
+     "fest",
+     "third",
+     "band"
+    ]
+   },
+   "stored": [
+    {
+     "start": 100,
+     "end": 100,
+     "city": 1,
+     "venue": "Hall",
+     "performers": [
+      "band"
+     ]
+    }
+   ],
+   "index": 0
+  }
+ ]
+}

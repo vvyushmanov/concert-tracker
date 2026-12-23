@@ -1,6 +1,6 @@
 /**
  * When a flight source may be asked (#39): pauses after failures, kept in
- * ProviderCooldown as the Python jobs do (scripts/services/provider_guard.py),
+ * ProviderCooldown as the metadata job does (lib/providers/guard.ts),
  * and how much of the paid one is used. Server only.
  */
 import { prisma } from '@/lib/prisma';

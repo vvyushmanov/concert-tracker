@@ -115,30 +115,21 @@ export function newJobId(): string {
   return randomBytes(3).toString('hex');
 }
 
-/** Exit codes the scripts share (see scripts/fetch_metadata.py). */
+/** Exit code of a script: Last.fm failed, and nothing that depends on it was changed. */
 export const EXIT_PARTIAL = 2;
-export const EXIT_BUSY = 3;
 /** sync_user_artists.py: Last.fm not configured for the user, or it refused the username/key. */
 export const EXIT_NOT_CONFIGURED = 4;
 
 /**
- * Did the job do its work? If not, it is worth another try later: a write or a
- * provider failed, another run held the lock, or it was killed (code null).
+ * Did the script do its work? If not, a write or a provider failed, or it was killed (code null).
  */
-export function endedWell(code: number | null, okCodes: Record<number, string> = {}): boolean {
-  return code === 0 || (code !== null && code in okCodes);
+export function endedWell(code: number | null): boolean {
+  return code === 0;
 }
 
 /** One line for a finished job, at the level its exit code deserves. */
-export function logJobExit(
-  tag: string,
-  code: number | null,
-  sink: LogSink = console,
-  okCodes: Record<number, string> = {},
-): void {
-  if (code !== null && okCodes[code]) sink.log(`${tag} finished: ${okCodes[code]}`);
-  else if (code === 0) sink.log(`${tag} finished`);
-  else if (code === EXIT_BUSY) sink.log(`${tag} skipped: another run holds the lock`);
+export function logJobExit(tag: string, code: number | null, sink: LogSink = console): void {
+  if (code === 0) sink.log(`${tag} finished`);
   else if (code === EXIT_PARTIAL) sink.warn(`${tag} finished with failures (exit ${code})`);
   else sink.error(`${tag} failed (exit ${code})`);
 }

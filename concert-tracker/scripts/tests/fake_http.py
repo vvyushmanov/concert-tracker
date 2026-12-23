@@ -2,8 +2,8 @@
 Canned HTTP for the provider tests: no network, no waiting.
 
     with FakeHTTP() as http:
-        http.on('musicbrainz.org', reply(503), reply(200, {'artists': []}))
-        result = MusicBrainzService().lookup_artist('X')
+        http.on('audioscrobbler.com', reply(503), lastfm_page([], 1, 0, total=0))
+        library = LastFMService('key').fetch_all_user_artists('someone')
     http.calls   # [(host, path, params), ...]
     http.user_agents   # the User-Agent of each of them (None: the library's own)
     http.languages     # their Accept-Language
@@ -14,9 +14,6 @@ swallows the error. Each route answers its
 replies in order and repeats the last one. A reply may be an exception (raised,
 like a timeout) or a function of the request params returning a reply.
 time.sleep is replaced too: http.sleeps lists the waits that were asked for.
-
-The metadata job also asks MusicBrainz for each artist's links (services/spotify_ids.py). Unless a
-test is about those, FakeHTTP(links=True), the answer is "none", and they are not in http.calls.
 """
 import json as jsonlib
 from unittest import mock
@@ -67,8 +64,7 @@ class UnroutedRequest(AssertionError):
 
 
 class FakeHTTP:
-    def __init__(self, links=False):
-        self.links = links
+    def __init__(self):
         self.routes = []   # [host substring, replies, index]
         self.calls = []
         self.user_agents = []
@@ -89,8 +85,6 @@ class FakeHTTP:
     def _request(self, _session, method, url, params=None, **kwargs):
         parts = urlsplit(url)
         params = dict(params or {})
-        if not self.links and (params.get('inc') == 'url-rels' or parts.path == '/ws/2/url'):
-            return _response(method, url, reply(200, {'relations': [], 'urls': []}))
         self.calls.append((parts.netloc, parts.path, params))
         headers = kwargs.get('headers') or {}
         self.user_agents.append(headers.get('User-Agent'))

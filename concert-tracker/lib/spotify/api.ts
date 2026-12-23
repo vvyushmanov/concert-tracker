@@ -41,8 +41,8 @@ const LOCAL_FILE = 'local';
 
 const TIMEOUT_MS = 15_000;
 // Other addresses for the tests' server only.
-const accounts = () => process.env.SPOTIFY_ACCOUNTS_URL || 'https://accounts.spotify.com';
-const api = () => process.env.SPOTIFY_API_URL || 'https://api.spotify.com';
+export const accountsUrl = () => process.env.SPOTIFY_ACCOUNTS_URL || 'https://accounts.spotify.com';
+export const apiUrl = () => process.env.SPOTIFY_API_URL || 'https://api.spotify.com';
 
 function retryAfter(header: string | null): number | undefined {
   const seconds = header ? Number(header) : NaN;
@@ -73,10 +73,13 @@ async function ask<T>(url: string, init: RequestInit, read: (body: Body) => T | 
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
 
+/** How this server's app shows who it is. */
+export const basicAuth = (app: SpotifyApp) => ({ Authorization: `Basic ${Buffer.from(`${app.clientId}:${app.clientSecret}`).toString('base64')}` });
+
 const token = (app: SpotifyApp, form: Record<string, string>) =>
-  ask<Tokens>(`${accounts()}/api/token`, {
+  ask<Tokens>(`${accountsUrl()}/api/token`, {
     method: 'POST',
-    headers: { Authorization: `Basic ${Buffer.from(`${app.clientId}:${app.clientSecret}`).toString('base64')}` },
+    headers: basicAuth(app),
     body: new URLSearchParams(form),
   }, (body) => {
     const access = text(body?.access_token);
@@ -88,7 +91,7 @@ const token = (app: SpotifyApp, form: Record<string, string>) =>
  * is waved through may not start the 180 days anew. No PKCE: Spotify has it for apps without a secret.
  */
 export const authorizeUrl = (app: SpotifyApp, scopes: string, redirectUri: string, state: string, ask: boolean) =>
-  `${accounts()}/authorize?${new URLSearchParams({ client_id: app.clientId, response_type: 'code', redirect_uri: redirectUri, scope: scopes, state, show_dialog: String(ask) })}`;
+  `${accountsUrl()}/authorize?${new URLSearchParams({ client_id: app.clientId, response_type: 'code', redirect_uri: redirectUri, scope: scopes, state, show_dialog: String(ask) })}`;
 
 export const exchangeCode = (app: SpotifyApp, code: string, redirectUri: string) =>
   token(app, { grant_type: 'authorization_code', code, redirect_uri: redirectUri });
@@ -97,7 +100,7 @@ export const exchangeCode = (app: SpotifyApp, code: string, redirectUri: string)
 export const refreshTokens = (app: SpotifyApp, refresh: string) => token(app, { grant_type: 'refresh_token', refresh_token: refresh });
 
 const get = <T>(access: string, path: string, read: (body: Body) => T | null) =>
-  ask(`${api()}/v1/${path}`, { headers: { Authorization: `Bearer ${access}` } }, read);
+  ask(`${apiUrl()}/v1/${path}`, { headers: { Authorization: `Bearer ${access}` } }, read);
 
 /** Whose account it is. The name is for them to see; `accountId` never changes, and is what Spotify wants accounts linked by, not `id` (#196). */
 export const profile = (access: string) =>
@@ -193,7 +196,7 @@ export const myPlaylists = (access: string, offset: number) =>
 /** How many artists one request can follow. */
 export const FOLLOW_AT_ONCE = 40;
 export const followOnSpotify = (access: string, ids: string[]) =>
-  ask(`${api()}/v1/me/library?${new URLSearchParams({ uris: ids.map((id) => `spotify:artist:${id}`).join(',') })}`, { method: 'PUT', headers: { Authorization: `Bearer ${access}` } }, () => true);
+  ask(`${apiUrl()}/v1/me/library?${new URLSearchParams({ uris: ids.map((id) => `spotify:artist:${id}`).join(',') })}`, { method: 'PUT', headers: { Authorization: `Bearer ${access}` } }, () => true);
 
 /** The first artist of each song, by the song's ID. At most 50 at once; one Spotify doesn't have any more isn't in it. */
 export const songArtists = (access: string, ids: string[]) =>
@@ -224,7 +227,7 @@ export const searchTracks = (access: string, q: string, offset = 0) =>
   });
 
 const send = <T>(access: string, method: 'POST' | 'PUT', path: string, body: object, read: (body: Body) => T | null) =>
-  ask(`${api()}/v1/${path}`, { method, headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, read);
+  ask(`${apiUrl()}/v1/${path}`, { method, headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, read);
 
 /** A new private one, empty. Its ID. */
 export const createPlaylist = (access: string, name: string, description: string) => send(access, 'POST', 'me/playlists', { name, description, public: false }, (body) => text(body?.id));

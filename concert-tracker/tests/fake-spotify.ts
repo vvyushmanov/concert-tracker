@@ -1,14 +1,18 @@
 /**
- * A stand-in for Spotify: what lib/spotify/api.ts calls, and no more. The database test starts
+ * A stand-in for Spotify: what lib/spotify/api.ts calls, and no more; and for the other providers. The database test starts
  * it itself; the UI tests run it as a server next to the app (playwright.config.ts):
  *
  *   npx tsx tests/fake-spotify.ts 3121
  *
  * GET  /authorize               the page where a person agrees, or doesn't. They say who they are
+ * POST /musicbrainz {name, mbid}  an artist it knows, for the UI tests; mbid null: it doesn't answer before it is told again
  * POST /account {name, refused?, ...}  what that person has there: the fields of Account from `plays` to `scopes`; not one of the app's people
  */
 import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
+
+/** Where the app asks its providers. This server answers for all of them, as if it knew next to nobody. */
+export const PROVIDER_URLS = ['SPOTIFY_API_URL', 'SPOTIFY_ACCOUNTS_URL', 'SETLISTFM_API_URL', 'NOMINATIM_URL', 'MUSICBRAINZ_URL', 'FANART_URL', 'ARCHIVE_ORG_URL'];
 
 export const FAKE_APP = { clientId: 'fake-client', clientSecret: 'fake-secret' };
 
@@ -56,6 +60,8 @@ export class FakeSpotify {
   catalog: string[] = [];
   /** Whose a song is, by its ID. */
   songs = new Map<string, string>();
+  /** Whom MusicBrainz knows (UI tests), by name. null: it takes its time. */
+  musicbrainz = new Map<string, string | null>();
   /** What else happens while a request is answered. */
   meanwhile: ((path: string) => Promise<unknown>) | null = null;
   calls: string[] = [];
@@ -67,6 +73,7 @@ export class FakeSpotify {
       for await (const chunk of req) raw += chunk;
       const url = new URL(req.url ?? '/', 'http://x');
       if (url.pathname === '/authorize') return void res.writeHead(200, { 'Content-Type': 'text/html' }).end(this.page(url));
+      while (this.musicbrainz.get(searched(url)) === null && !res.destroyed) await new Promise((r) => setTimeout(r, 50));
       const { status, body, retryAfter } = this.answer(url, raw, req.headers.authorization ?? '');
       await this.meanwhile?.(url.pathname);
       res.writeHead(status, { 'Content-Type': 'application/json', ...(retryAfter && { 'Retry-After': String(retryAfter) }) }).end(JSON.stringify(body ?? null));
@@ -75,6 +82,11 @@ export class FakeSpotify {
 
   listen(port = 0): Promise<string> {
     return new Promise((resolve) => this.server.listen(port, 'localhost', () => resolve(`http://localhost:${(this.server.address() as { port: number }).port}`)));
+  }
+  /** Listen, and be every provider of this process. */
+  async playAll() {
+    const url = await this.listen();
+    for (const name of PROVIDER_URLS) process.env[name] = url;
   }
   close = () => this.server.close();
 
@@ -96,6 +108,17 @@ export class FakeSpotify {
     if (url.pathname === '/') return { status: 200, body: 'ready' };
     // The UI tests' setlist.fm, too: it knows nobody
     if (url.pathname.startsWith('/rest/1.0/')) return { status: 404, body: { code: 404, status: 'Not Found', message: 'not found' } };
+    // And their MusicBrainz: nobody's releases, and no links
+    if (url.pathname.startsWith('/ws/2/')) {
+      const mbid = this.musicbrainz.get(searched(url));
+      if (url.searchParams.has('resource')) return { status: 404, body: { error: 'Not Found' } };
+      return { status: 200, body: { artists: mbid ? [{ id: mbid, name: searched(url), score: 100 }] : [], urls: [], relations: [], releases: [], 'release-count': 0 } };
+    }
+    if (url.pathname === '/musicbrainz') {
+      const { name, mbid } = JSON.parse(raw);
+      this.musicbrainz.set(name, mbid);
+      return { status: 200 };
+    }
     // And their Nominatim: it knows Lisbon
     if (url.pathname === '/search') {
       const lisbon = { lat: '38.7077507', lon: '-9.1365919', name: 'Lisbon', addresstype: 'city', address: { state: 'Lisbon', country: 'Portugal' } };
@@ -109,6 +132,7 @@ export class FakeSpotify {
       return { status: 200 };
     }
     if (url.pathname === '/api/token') return this.token(new URLSearchParams(raw), authorization);
+    if (url.pathname === '/v1/artists') return { status: 200, body: { artists: url.searchParams.get('ids')!.split(',').map((id) => ({ id, name: this.names.get(id) ?? id, images: [] })) } };
     const name = /^Bearer access:(.+):\d+$/.exec(authorization)?.[1];
     const account = name === undefined ? undefined : this.accounts.get(name);
     if (!account) return { status: 401, body: { error: { status: 401, message: 'Invalid access token' } } };
@@ -185,6 +209,7 @@ export class FakeSpotify {
   }
 
   private token(form: URLSearchParams, authorization: string): FakeAnswer {
+    if (form.get('grant_type') === 'client_credentials') return { status: 200, body: { access_token: 'the app', token_type: 'Bearer', expires_in: 3600 } };
     this.calls.push(form.get('grant_type') ?? '?');
     const no = (error: string) => ({ status: 400, body: { error, error_description: error } });
     const [id, secret] = Buffer.from(authorization.replace('Basic ', ''), 'base64').toString().split(':');
@@ -205,6 +230,8 @@ export class FakeSpotify {
   }
 }
 
+/** The name MusicBrainz is asked for. */
+const searched = (url: URL) => /^artist:"(.*)"$/.exec(url.searchParams.get('query') ?? '')?.[1] ?? '';
 /** ux/seed.ts makes them the same way. */
 export const idOf = (name: string) => createHash('sha1').update(name).digest('hex').slice(0, 22);
 const artistOf = (name: string) => ({ id: idOf(name), name, images: [], type: 'artist' });

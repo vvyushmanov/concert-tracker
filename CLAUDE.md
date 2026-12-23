@@ -12,7 +12,7 @@ When something has to happen every time, make it happen by itself, or make it im
 
 ```bash
 # Correct way to run Python scripts:
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/fetch_metadata.py --user-id 1
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/sync_user_artists.py --user-id 1
 
 # Correct way to run tests:
 ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py
@@ -32,7 +32,7 @@ When something has to happen every time, make it happen by itself, or make it im
 - Every concert is stored once for everybody; each user sees those of their artists and countries
 - Interactive concert map with friend features
 - User authentication and multi-user support
-- Concert metadata enrichment (MBID via MusicBrainz/Last.fm, images, playcounts)
+- Concert metadata enrichment (MBIDs from MusicBrainz, images, playcounts)
 - Friend network for sharing concert interests
 - Per-user concert tracking and interest management
 
@@ -80,9 +80,8 @@ lastfm-parser/
 │   │   └── types/                  # TypeScript interfaces
 │   ├── scripts/                    # Python CLI tools
 │   │   ├── ingest_json.py          # Stores one delivered page (the ingest worker runs it)
-│   │   ├── fetch_metadata.py       # MBIDs, images, playcounts
 │   │   ├── sync_user_artists.py    # A user's Last.fm library → UserArtist
-│   │   ├── data_sanity_report.py   # Records that look wrong; read-only, runs after each crawl
+│   │   ├── refresh_playcounts.py   # Their play counts from Last.fm again, for whom they follow
 │   │   ├── merge_duplicates.py     # Stored concerts that are one show; dry run without --apply
 │   │   ├── config/                 # Configuration management
 │   │   │   ├── manager.py          # DB-first config (singleton)
@@ -92,23 +91,14 @@ lastfm-parser/
 │   │   │   ├── writer.py           # Concert data insertion
 │   │   │   ├── config.py           # DB engine setup
 │   │   │   └── normalizers/        # Data normalization
-│   │   ├── services/               # External API integrations
+│   │   ├── services/               # Last.fm; the web app asks everybody else (lib/providers/)
 │   │   │   ├── lastfm_service.py   # Last.fm API client
-│   │   │   ├── metadata_service.py # Artist metadata fetcher
-│   │   │   ├── musicbrainz_service.py # MBID lookups
-│   │   │   ├── artist_images.py    # Image sources in order, storing the image
-│   │   │   ├── fanart_service.py   # Artist images (first choice)
-│   │   │   ├── spotify_service.py  # Artist photos from Spotify, 50 at once (second choice)
-│   │   │   ├── cover_art_service.py # Release covers (fallback image)
-│   │   │   ├── spotify_ids.py      # Artist.spotifyId, from MusicBrainz's links (docs/SPOTIFY.md)
-│   │   │   ├── provider_guard.py   # Pauses a provider that keeps failing (ProviderCooldown)
-│   │   │   └── http_client.py      # HTTP with retries
+│   │   │   └── provider_result.py  # What a reply of Last.fm means
 │   │   ├── utils/                  # Shared utilities
 │   │   │   ├── credentials.py      # Centralized credential loading
 │   │   │   ├── validation.py       # ValidationResult, MBID format
 │   │   │   ├── user_agent.py       # The one User-Agent for outside APIs
-│   │   │   ├── job_lock.py         # One run of a job at a time (flock)
-│   │   │   ├── job_result.py       # The JOB_RESULT line: what a job tells the web app about its run; JOB_PROGRESS: how far it is
+│   │   │   ├── job_result.py       # The JOB_RESULT line: what a job tells the web app about its run
 │   │   │   └── logging_config.py   # Structured logging setup
 │   │   ├── tests/                  # Integration tests
 │   │   ├── requirements.txt        # Python dependencies
@@ -121,13 +111,18 @@ lastfm-parser/
 │   │   ├── ingestHealth.ts         # What the Deliveries page shows of the queue
 │   │   ├── jobRuns.ts              # A JobRun row for every background run: runJob() for a script, runTask() for code (a deadline, one run at a time)
 │   │   ├── jobHealth.ts            # What the Deliveries page and the metrics make of those rows
-│   │   ├── jobProgress.ts          # How far a run is (#192), and its words: a new step of fetch_metadata.py goes here
+│   │   ├── dataSanity.ts           # Records that look wrong; read-only, runs after each crawl
+│   │   ├── sameShow.ts             # Which listings are one show; the writer's same_show.py has the same rules
+│   │   ├── jobProgress.ts          # How far a run is (#192), and its words: a new step of lib/metadata/run.ts goes here too
 │   │   ├── pageConcert.ts          # What the browser gets of a concert on the concerts page: a new field of a row goes here (#12)
 │   │   ├── news.ts                 # Which concerts are new to a user
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
 │   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
 │   │   ├── runScript.ts            # The one way to start a Python script: each has a deadline
-│   │   ├── providers/              # Asking an outside provider (#71): lookup.ts what a reply means, clock.ts whose turn it is, guard.ts its pause, nominatim.ts
+│   │   ├── providers/              # Asking an outside provider (#71): lookup.ts what a reply means, clock.ts whose turn it is, guard.ts its pause;
+│   │   │                           #   musicbrainz.ts, fanart.ts, coverArt.ts, spotifyPhotos.ts, nominatim.ts
+│   │   ├── metadataJobs.ts         # When the metadata job runs: after a crawl, a new follow, a button; one after another
+│   │   ├── metadata/               # What it does: job.ts the steps, mbids.ts, spotifyIds.ts, images.ts (docs/ARTIST_IMAGES.md)
 │   │   ├── cityCoords.ts           # Coordinates of new cities, after a crawl
 │   │   ├── placeSearch.ts          # The search for a home city in the settings
 │   │   ├── telegram*.ts            # The same message in Telegram (docs/TELEGRAM.md): client, connecting, text, sending
@@ -179,7 +174,6 @@ lastfm-parser/
 - **Requests**: HTTP client
 - **python-dotenv**: Environment configuration
 - **PyMySQL**: MySQL/MariaDB connector (pure Python)
-- **musicbrainzngs**: MusicBrainz API client (MBID lookups)
 
 ### DevOps
 - **k3s + Flux**: production and staging, from the fleet repo
@@ -246,7 +240,7 @@ ConcertSource (one listing on the source site)
 │   page, even if that record was skipped or rejected)
 └── the writer finds a concert by this first, then by eventUrl: a renamed
     listing keeps its number, a reposted show adds a second listing (#33).
-    What is one show (#89, database/same_show.py): same days, city and headliner, and
+    What is one show (#89, database/same_show.py and lib/sameShow.ts): same days, city and headliner, and
     the same venue, an unknown one (TBD), or another one posted weeks later: it moved.
     Two venues posted together are two shows. Under two headliners (#135) it is one show
     when everybody of one lineup plays in the other and that one is right about the venue
@@ -274,18 +268,17 @@ ProviderCooldown (#64)
     provider until nextAttemptAt. A 503 with a short Retry-After is no failure of
     this kind: MusicBrainz sheds load at random, so it is asked again at once, and
     paused only after ten lookups in a row were turned away (#157). A provider lookup is FOUND / NOT_FOUND /
-    RETRYABLE / CONFIG_ERROR (services/provider_result.py, lib/providers/lookup.ts): only NOT_FOUND
+    RETRYABLE / CONFIG_ERROR (lib/providers/lookup.ts; services/provider_result.py for Last.fm): only NOT_FOUND
     may be cached (mbidCheckedAt, imageCheckedAt, coordsCheckedAt), at once and
     each in its own transaction: a run that is killed loses nothing (#65). A failure
-    stores nothing and the job exits 2 (EXIT_PARTIAL), or 1 if a write failed
+    stores nothing and the run ends as PARTIAL, or FAILED if a write failed
 
 JobRun (#65, lib/jobRuns.ts)
 ├── one row per run of a background job: job (metadata | coords | delisted | data-sanity | flights | spotify),
 │   scope ("artist-12", "u1", "u1-playcounts"; NULL: everything that is due), startedBy (schedule | user)
 ├── outcome: RUNNING, then DONE | PARTIAL | FAILED, written only while it is still RUNNING; exitCode,
 │   summary and error, the last two in the script's own words (its JOB_RESULT line)
-├── of a script: exit 0 and 5 (data check: findings) are DONE; 2 and 3 (another run at
-│   work) PARTIAL, if the script said so itself; the rest, a kill and a deadline FAILED
+├── of a script: exit 0 is DONE; 2 PARTIAL, if the script said so itself; the rest, a kill and a deadline FAILED
 ├── INTERRUPTED: its process is gone. A process that has run for 5 minutes, longer than two overlap in
 │   a rollout, says so of RUNNING rows older than that which aren't its own
 ├── how far a run is (#192) is only in the memory of the process that runs it (runsHere()); a run that was
@@ -409,37 +402,22 @@ UserActiveCountry
    │       └── Creates/updates Concert, Artist, ConcertSource
    ├── a record that can't be stored stays in the batch and is retried; what never
    │   works ends as PARTIAL (some records) or ERROR (the whole page)
-   ├── after a queue with new concerts: the coordinates (lib/cityCoords.ts) and fetch_metadata.py
+   ├── after a queue with new concerts: the coordinates (lib/cityCoords.ts) and the metadata (below)
    ├── 15 minutes after the last batch: the message about new concerts (below), then
-   │   data_sanity_report.py
+   │   the data check (lib/dataSanity.ts)
    └── /admin/ingest shows the queue, the last page and each country's last crawl
        (lib/ingestHealth.ts); "Retry all" there puts PARTIAL and ERROR back. Below: how each
        background job last ended, and how much waits for it (lib/jobHealth.ts)
 
 3. METADATA ENRICHMENT
-   fetch_metadata.py
-   ├── Phase 0: MBID Auto-Repair (ALWAYS RUNS)
-   │   ├── Finds artists without MBID
-   │   ├── MusicBrainz first, Last.fm fallback if configured
-   │   ├── Bulk repair before other phases
-   │   └── Re-evaluates artists for image fetching after repair
-   │
-   ├── MusicBrainz lookups (PRIMARY)
-   │   ├── Queries for artist MBIDs (rate-limited: 1.1s/request)
-   │   ├── Updates Artist.mbid
-   │   └── Works independently of Last.fm
-   │
-   ├── Last.fm lookups (OPTIONAL - fallback for MBIDs)
-   │   ├── Fetches artist playcounts (global & per-user)
-   │   ├── Updates UserArtist stats
-   │   ├── Fallback MBID source if MusicBrainz fails
-   │   └── Skipped entirely if not configured
-   │
+   lib/metadata/job.ts, in the web process (lib/metadataJobs.ts: when; one run over many artists at a time)
+   ├── MBIDs: MusicBrainz's search by name, one artist at a time (1.1 s apart)
    ├── Spotify IDs: MusicBrainz's links by MBID, 50 artists at once (docs/SPOTIFY.md)
-   │
-   └── Images, by MBID or Spotify ID (docs/ARTIST_IMAGES.md)
-       ├── Fanart.tv (OPTIONAL), then Spotify (OPTIONAL), then a Cover Art Archive front cover
-       └── Updates Artist.imageUrl + imageSource
+   ├── Images, by MBID or Spotify ID (docs/ARTIST_IMAGES.md)
+   │   ├── Fanart.tv (OPTIONAL), then Spotify (OPTIONAL), then a Cover Art Archive front cover
+   │   └── Updates Artist.imageUrl + imageSource
+   ├── each answer is stored at once; "nothing found" is asked again after 30 days, a failure by the next run
+   └── play counts are Last.fm's: refresh_playcounts.py, for one user, when they press the button
 
 4. PRESENTATION
    Frontend (Next.js)
@@ -454,7 +432,7 @@ UserActiveCountry
 Last.fm library (optional)
 ├── POST /api/artists/sync → sync_user_artists.py --user-id {userId}
 │   └── The artists above the user's MIN_PLAYCOUNT → UserArtist
-└── POST /api/metadata/refresh → fetch_metadata.py --user-id {userId} --refresh-playcounts
+└── POST /api/metadata/refresh → refresh_playcounts.py --user-id {userId}, then the metadata of their artists
     └── GET /api/metadata/status says whether it still runs
 
 Following by hand
@@ -578,18 +556,16 @@ Notifications
 Priority: Database Setting table > .env > Hardcoded defaults
 
 ConfigManager (Singleton, config/manager.py): get(key), cached for 60 s
-├── LASTFM_API_KEY - Last.fm API key for metadata
-└── FANART_API_KEY - Fanart.tv API key for images
-The flight keys (TRAVELPAYOUTS_TOKEN, IGNAV_API_KEY) and Spotify's (SPOTIFY_CLIENT_ID,
-SPOTIFY_CLIENT_SECRET) and Google's (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) are read by the web app;
-the metadata job reads Spotify's too, for photos.
+└── LASTFM_API_KEY - Last.fm API key
+The web app reads the other keys from the Setting table itself: FANART_API_KEY, the flight keys
+(TRAVELPAYOUTS_TOKEN, IGNAV_API_KEY), Spotify's (SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET),
+Google's (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET). The seed fills an empty one from the environment.
 A new global key also goes into KEYS of app/api/settings/global/route.ts, or the
 settings page neither shows nor saves it.
 
 Credential Loading (utils/credentials.py)
-├── load_credentials(user_id=None, db_path, require_lastfm)
+├── load_credentials(user_id, db_path, require_lastfm)
 ├── Returns: (UserCredentials, ValidationResult)
-├── With user_id: that user's; without: the global ones (metadata of all artists)
 └── docs/CONFIGURATION_HIERARCHY.md: which setting is whose
     ├── LASTFM_USER, MIN_PLAYCOUNT: ALWAYS user-specific
     ├── LASTFM_API_KEY: the user's own if set, otherwise the global one
@@ -696,16 +672,16 @@ Log levels:
 └── INFO: Successful validations
 ```
 
-### 9. HTTPClient (services/http_client.py)
+### 9. Asking an Outside Provider (lib/providers/)
 ```
-http = HTTPClient(timeout=15)
-response = http.get(url, max_retries=3)      # None if it failed
+const answer = await askAgain(() => ask(url, timeoutS, read), what, { tag, signal })   # musicbrainz.ts is a whole one
 
-├── retries after 1 s, 2 s, ... or what Retry-After says, if that is short enough to wait
-├── a 4xx other than 408/425/429 is not retried
-├── last_failure says why it failed (services/provider_result.py), so a caller
-│   tells an outage from "nothing there"
-└── one User-Agent for every request (utils/user_agent.py, #91)
+├── lookup.ts: found | not_found | retryable | config_error. Only not_found may be stored as "nothing there"
+├── tried again after 1 s, 2 s, ... or what Retry-After says, if that is short enough to wait
+├── clock.ts: each provider has its turns, for all jobs of the process together
+├── guard.ts: after repeated failures it is left alone for a while (ProviderCooldown)
+└── tests play it with tests/fake-provider.ts, which has the clock too, so nobody waits;
+    the UI tests with tests/fake-spotify.ts. With require-test-db.ts a test that asks a real one fails
 ```
 
 ### 10. Writing to the Database from Python (database/transaction.py)
@@ -779,24 +755,8 @@ python ingest_json.py --input-json page.json
 # === sync_user_artists.py ===
 python sync_user_artists.py --user-id 1     # that user's Last.fm library → UserArtist
 
-# === fetch_metadata.py ===
-# Basic usage
-python fetch_metadata.py --user-id 1
-
-# All available options:
-python fetch_metadata.py \
-  --user-id 1 \              # User ID for per-user playcounts
-  --limit 100 \              # Limit artists to process (for testing)
-  --force \                  # Re-fetch images even if present
-  --refresh-playcounts \     # Refresh playcounts for ALL artists
-  --delay 0.25 \             # Delay between API calls (default: 0.25s)
-  --db-path /path/to/db      # SQLite path (optional if DATABASE_URL set)
-
-# === data_sanity_report.py ===
-# Records that look wrong: likely duplicates, cities without coordinates, odd dates, broken links.
-# Changes nothing. Exit 0: clean, 5: findings (one WARNING line each), 1: the report failed.
-# The ingest worker runs it 15 minutes after a crawl's last batch: job=data-sanity in the pod log.
-python data_sanity_report.py --examples 20  # findings to list per check
+# === refresh_playcounts.py ===
+python refresh_playcounts.py --user-id 1    # their play counts, for the artists they follow
 
 # === merge_duplicates.py ===
 # The likely duplicates in one city, merged: listings, marks and notes move to the oldest concert.
@@ -882,7 +842,7 @@ See `.env.example` for all options:
 
 ### 6. Last.fm Optional Architecture
 - **Last.fm is optional** - system works with UserArtist table alone
-- **MusicBrainz priority** - MBIDs fetched from MusicBrainz first, Last.fm fallback
+- **MusicBrainz priority** - MBIDs come from MusicBrainz; Last.fm only fills empty ones, and a refresh of play counts only those MusicBrainz doesn't know
 - **Artist sources** - followed by hand or synced from Last.fm, both end up in `UserArtist`
 - **Graceful degradation** - without a key the Last.fm steps are skipped, with a clear message
 
@@ -893,8 +853,8 @@ Located in: `concert-tracker/scripts/tests/`
 
 - `run_tests.py` - runs every `test_*.py` in random order; CI runs exactly this, so a new test needs no list. It fails a test that leaves the database other than it found it.
 - `testenv.py` - the first import of every test (`import testenv`). It refuses a database whose name doesn't end in `_test`, blocks the network, ignores `.env`, and never lets a missing table be created. Its `Fixtures` makes users, cities, artists and follows, and puts the database back afterwards.
-- `fake_http.py` - canned provider replies. An unexpected request fails the test.
-- `smoke/` - scripts that call MusicBrainz, Last.fm and the other providers for real. Run one by hand; nothing else does.
+- `fake_http.py` - canned replies of Last.fm. An unexpected request fails the test.
+- `smoke/` - what calls Last.fm for real. Run it by hand; nothing else does.
 
 **Test database:** `eval "$(tools/test-db.sh up)"` starts a throwaway MariaDB for this checkout (CI's version, grants, migrations and seed, on a free port) and exports `DATABASE_URL`; `tools/test-db.sh down` removes it. Each worktree gets its own. The TypeScript database tests have the same `_test` rule (`concert-tracker/tests/require-test-db.ts`, their first import). A new `concert-tracker/tests/*.test.ts` goes into `test:unit` or `test:db` (`package.json`): `test-lists.test.ts` fails CI for one in neither.
 
@@ -904,10 +864,10 @@ eval "$(tools/test-db.sh up)"
 
 # All of them, or those whose name contains a word (-v shows the output of passing ones too)
 ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py scenario -v
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py ingest -v
 
 # One file
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_scenario_e_metadata_no_lastfm.py
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_lineup_links.py
 ```
 
 ### Writing a Python test
@@ -932,8 +892,8 @@ concert = fx.fresh().query(Concert)...   # fresh(): see what the writer's sessio
 
 done = testenv.run_script('ingest_json.py', '--input-json', path)   # a script, behind the same guard
 
-with FakeHTTP() as http:                 # a provider's answer
-    http.on('musicbrainz.org', reply(503))
+with FakeHTTP() as http:                 # Last.fm's answer
+    http.on('audioscrobbler.com', reply(503))
     ...
 
 sys.exit(1 if failures else 0)

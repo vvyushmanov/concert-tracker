@@ -8,8 +8,8 @@
  * Server only.
  */
 import type { JobOutcome } from '@prisma/client';
-import { EXIT_BUSY, EXIT_PARTIAL, endedWell, logJobExit, redact, stripAnsi } from '@/lib/jobLog';
-import { positionOf, readProgress, type JobProgress } from '@/lib/jobProgress';
+import { EXIT_PARTIAL, endedWell, logJobExit, redact, stripAnsi } from '@/lib/jobLog';
+import { positionOf, type JobProgress } from '@/lib/jobProgress';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { DEADLINE_S, runScript, span, type Script, type ScriptOptions, type ScriptRun } from '@/lib/runScript';
@@ -41,7 +41,7 @@ const KEEP_S = 30 * 24 * 3600;
  * and a row that is older than this isn't the newcomer's.
  */
 const ALONE_AFTER_S = 5 * 60;
-/** No run takes as long: the longest deadline of a script is 3 h (lib/runScript.ts). */
+/** No run takes as long: the longest deadline is that of the metadata job, 3 h (lib/metadataJobs.ts). */
 const LONGEST_S = 4 * 3600;
 const SWEEP_EVERY_MS = 60_000;
 /** When the database doesn't take the end of a run, it is tried again after these. */
@@ -54,7 +54,7 @@ export interface OwnRun extends RunOf {
   startedAt: number;
   /** When it will be stopped. null: never. */
   stopsAt: number | null;
-  /** How far it is, if its script says so. Only here: a restart ends the run, and this with it. */
+  /** How far it is, if it says so. Only here: a restart ends the run, and this with it. */
   progress: JobProgress | null;
 }
 
@@ -231,19 +231,17 @@ export async function runTask(
 
 /** The line in which a script says what it did (scripts/utils/job_result.py). */
 const RESULT = 'JOB_RESULT ';
-/** And those in which it says how far it is. */
-const PROGRESS = 'JOB_PROGRESS ';
 
-/** What the row of a script's run says. `okCodes`: exit codes of its own that are no failure. */
-export function resultOf(run: ScriptRun, okCodes: Record<number, string> = {}): RunResult {
+/** What the row of a script's run says. */
+export function resultOf(run: ScriptRun): RunResult {
   let said: { summary?: string | null; error?: string | null } | null = null;
   try {
     said = JSON.parse(run.answer.slice(RESULT.length));
   } catch { /* it ended before it could say anything */ }
   const { code } = run;
   // Python itself exits with 2 when there is no such file: without its own words it is no answer of the script's
-  const partial = said !== null && !run.timedOut && (code === EXIT_PARTIAL || code === EXIT_BUSY);
-  const outcome = endedWell(code, okCodes) ? 'DONE' : partial ? 'PARTIAL' : 'FAILED';
+  const partial = said !== null && !run.timedOut && code === EXIT_PARTIAL;
+  const outcome = endedWell(code) ? 'DONE' : partial ? 'PARTIAL' : 'FAILED';
   const lastWords = run.stderrTail.trim().split('\n').pop();
   return {
     outcome,
@@ -257,16 +255,15 @@ export function resultOf(run: ScriptRun, okCodes: Record<number, string> = {}): 
 export async function runJob(
   script: Script,
   args: string[],
-  { okCodes, job, scope, startedBy, ...opts }: RunOf & Omit<ScriptOptions, 'answers' | 'hear'> & { okCodes?: Record<number, string> },
+  { job, scope, startedBy, ...opts }: RunOf & Omit<ScriptOptions, 'answers'>,
 ): Promise<ScriptRun> {
   let run!: ScriptRun; // runScript() never rejects
   await recordRun({ job, scope, startedBy }, async (own) => {
     own.stopsAt = nowSec() + (opts.deadlineS ?? DEADLINE_S[script]);
-    const line = (said: string) => { own.progress = readProgress(said, own.progress, nowSec()) ?? own.progress; };
-    run = await runScript(script, args, { ...opts, answers: [RESULT], hear: { prefix: PROGRESS, line } });
+    run = await runScript(script, args, { ...opts, answers: [RESULT] });
     if (run.code === null) console.error(`${opts.tag} failed (${run.ended})`);
-    else logJobExit(opts.tag, run.code, console, okCodes);
-    return resultOf(run, okCodes);
+    else logJobExit(opts.tag, run.code);
+    return resultOf(run);
   });
   return run;
 }

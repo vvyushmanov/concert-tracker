@@ -26,18 +26,19 @@ import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { keepPagesFor, workerEnabled } from '@/lib/ingestSwitch';
 import { fillCityCoords } from '@/lib/cityCoords';
+import { runDataCheck } from '@/lib/dataSanity';
 import { checkDelisted } from '@/lib/delisted';
 import { announceNewConcerts } from '@/lib/newsDigest';
 import { sendDue } from '@/lib/telegramOutbox';
 import { planBatchUpdate } from './outcome';
-import { endedWell, jobTag } from '@/lib/jobLog';
-import { runJob, type Job } from '@/lib/jobRuns';
-import { runScript, type Script } from '@/lib/runScript';
+import { jobTag } from '@/lib/jobLog';
+import { enrichAllArtists } from '@/lib/metadataJobs';
+import { runScript } from '@/lib/runScript';
 
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
 const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed; its script has 2 min (lib/runScript.ts)
 const SAFETY_INTERVAL_MS = 60 * 1000; // periodic kick: catches retries + batches enqueued while the worker was idle
-const METADATA_DEBOUNCE_MS = 20 * 1000; // run fetch_metadata.py once, this long after the queue settles
+const METADATA_DEBOUNCE_MS = 20 * 1000; // look up what the new artists lack once, this long after the queue settles
 const SANITY_QUIET_MS = 15 * 60 * 1000; // no batch for this long: the crawl is over (its pages come seconds apart)
 const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (without their payload) are kept this long for status history
 
@@ -84,23 +85,6 @@ async function runIngest(inputPath: string, tag: string, observedAt: number): Pr
   }
 }
 
-/**
- * Start a Python enrichment pass with its output forwarded, so its progress and
- * failures are visible at their level, and a JobRun row that says how it ended.
- * Fire-and-forget: it never blocks the drain, and if the server restarts the child
- * dies, which is fine because these passes are idempotent/resumable (they re-select
- * the work that still needs doing on the next run). `tag`: its name in the log.
- */
-function startPass(
-  script: Script,
-  job: Job,
-  tag: string,
-  onEnd?: (code: number | null) => void,
-  okCodes: Record<number, string> = {},
-): void {
-  void runJob(script, [], { job, startedBy: 'schedule', tag: jobTag(tag), okCodes }).then((run) => onEnd?.(run.code));
-}
-
 const RETRY_MS = 30 * 60 * 1000; // rerun a pass that didn't do its work this much later
 const MAX_RETRIES = 4; // ...at most this many times in a row; new concerts start it again anyway
 
@@ -130,10 +114,10 @@ function retryUnlessDone(job: string, done: boolean, run: () => void): void {
   r.timer.unref?.();
 }
 
-/** Global metadata enrichment (MBID repair + images, via MusicBrainz/Fanart). */
-export function spawnMetadataRefresh(): void {
-  console.log('[ingest-worker] queue drained — running fetch_metadata.py (MBID repair + images)');
-  startPass('fetch_metadata.py', 'metadata', 'metadata', (code) => retryUnlessDone('metadata', endedWell(code), spawnMetadataRefresh));
+/** MBIDs, Spotify IDs and images of all artists that lack one (lib/metadata/). */
+export function startMetadata(): void {
+  console.log('[ingest-worker] queue settled — looking up what the artists lack');
+  void enrichAllArtists('schedule').then((result) => retryUnlessDone('metadata', result?.outcome === 'DONE', startMetadata));
 }
 
 /**
@@ -247,7 +231,7 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
 
 /**
  * Once the queue has been quiet for METADATA_DEBOUNCE_MS: look for concerts that
- * vanished from the source, and run fetch_metadata.py if there are new ones.
+ * vanished from the source, and look up what new ones lack.
  */
 function scheduleAfterDrain(): void {
   if (!state.newSinceMeta && !state.ingestedSinceCheck) return;
@@ -263,16 +247,14 @@ function scheduleAfterDrain(): void {
     }
     if (!state.newSinceMeta) return;
     state.newSinceMeta = false;
-    startCityCoords(); // Nominatim
-    spawnMetadataRefresh(); // MBID repair + images (MusicBrainz/Fanart) — different APIs, safe to overlap
+    startCityCoords(); // asks Nominatim, the other one doesn't: they may overlap
+    startMetadata();
   }, METADATA_DEBOUNCE_MS);
 }
 
-const SANITY_FINDINGS = 5; // data_sanity_report.py exit code: some records look wrong
-
 /**
  * Once per crawl, SANITY_QUIET_MS after its last batch: tell the users what it brought for them, and
- * report records that look wrong (data_sanity_report.py). A crawl that pauses for longer counts as two.
+ * report records that look wrong (lib/dataSanity.ts). A crawl that pauses for longer counts as two.
  * `restarted`: no batch came yet, but the one before the restart may not have been announced.
  */
 function scheduleCrawlEnd(restarted = false): void {
@@ -281,7 +263,7 @@ function scheduleCrawlEnd(restarted = false): void {
     state.sanityTimer = null;
     void announceNewConcerts().then(sendInTelegram);
     if (restarted) return;
-    startPass('data_sanity_report.py', 'data-sanity', 'data-sanity', undefined, { [SANITY_FINDINGS]: 'some records look wrong, listed above' });
+    void runDataCheck();
   }, SANITY_QUIET_MS);
   state.sanityTimer.unref?.();
 }

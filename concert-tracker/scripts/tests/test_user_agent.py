@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Every client of an outside API sends the one generic User-Agent (#91). No network, no database.
+The Last.fm client sends the one generic User-Agent (#91). The others: tests/metadata-providers.test.ts.
+No network, no database.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_user_agent.py
 """
@@ -9,18 +10,11 @@ import sys
 import testenv  # noqa: F401  (first: blocks the network)
 from fake_http import FakeHTTP, reply
 
-from services.cover_art_service import CoverArtService
-from services.fanart_service import FanartService
 from services.lastfm_service import LastFMService
-from services.musicbrainz_service import MusicBrainzService
 from utils.user_agent import USER_AGENT
 
-MBID = '11111111-1111-4111-8111-111111111111'
 CLIENTS = {
     'ws.audioscrobbler.com': lambda: LastFMService('key').fetch_all_user_artists('someone'),
-    'musicbrainz.org': lambda: MusicBrainzService().lookup_artist('Sabaton'),
-    'webservice.fanart.tv': lambda: FanartService('key').lookup_image(MBID),
-    'archive.org': lambda: CoverArtService().lookup_front(MBID),
 }
 
 failures = 0

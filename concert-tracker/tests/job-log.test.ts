@@ -1,11 +1,7 @@
 /**
- * Forwarding a Python job's output to the server log (lib/jobLog.ts), and what the ingest
- * worker does after each way a pass can end. No database, no Python: how a run's row is written
- * is in job-runs.test.ts.
+ * Forwarding a Python job's output to the server log (lib/jobLog.ts). No database, no Python: how a
+ * run's row is written is in job-runs.test.ts.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import { stripAnsi, redact, lineLevel, createLineForwarder, endedWell, logJobExit, jobTag } from '../lib/jobLog';
 
 let passed = 0;
@@ -60,79 +56,12 @@ check(lineLevel('  File "x.py", line 1', 'error') === 'error', 'continuation kee
 
 {
   const c = capture();
-  logJobExit('[t]', 0, c.sink); logJobExit('[t]', 3, c.sink); logJobExit('[t]', 2, c.sink); logJobExit('[t]', 1, c.sink); logJobExit('[t]', null, c.sink);
-  check(c.lines.map((l) => l[0]).join(',') === 'log,log,warn,error,error', 'exit 0 / busy / partial / failed / killed');
+  logJobExit('[t]', 0, c.sink); logJobExit('[t]', 2, c.sink); logJobExit('[t]', 1, c.sink); logJobExit('[t]', null, c.sink);
+  check(c.lines.map((l) => l[0]).join(',') === 'log,warn,error,error', 'exit 0 / partial / failed / killed');
 }
-{
-  const c = capture();
-  logJobExit('[t]', 10, c.sink, { 10: 'more remain' });
-  check(c.lines[0][0] === 'log' && c.lines[0][1] === '[t] finished: more remain', 'a script-specific OK code is not a failure');
-}
-check(endedWell(0) && endedWell(10, { 10: 'more remain' }), 'exit 0 and a script-specific OK code: the work is done');
-check([1, 2, 3, 10, null].every((code) => !endedWell(code)), 'failed, partial, busy, unknown, killed: worth another try');
+check(endedWell(0), 'exit 0: the work is done');
+check([1, 2, 10, null].every((code) => !endedWell(code)), 'failed, partial, unknown, killed: its work is not done');
 check(/^\[job=metadata id=[0-9a-f]{6}\]$/.test(jobTag('metadata')), 'a job without an id gets one');
 
-const HALF_HOUR = 30 * 60 * 1000;
-
-/** The worker's metadata pass, with a shell script in place of the Python one. The other pass: tests/city-coords.test.ts. */
-async function passes() {
-  const dir = mkdtempSync(join(tmpdir(), 'job-log-test-'));
-  const queue = join(dir, 'codes');
-  // Each run takes the next line as its exit code; "kill" is a run that was killed
-  const script = `read -r code < codes; sed -i 1d codes; [ "$code" != kill ] || kill -9 $$; exit "$code"\n`;
-  writeFileSync(join(dir, 'fetch_metadata.py'), script);
-  process.env.PYTHON_BIN = '/bin/sh'; // both are read when lib/runScript.ts is imported
-  process.env.SCRIPTS_DIR = dir;
-  // lib/prisma.ts takes the one that is there
-  Object.assign(globalThis, { prisma: { jobRun: {
-    create: async () => ({ id: 1 }), updateMany: async () => ({ count: 1 }), findFirst: async () => null, deleteMany: async () => ({ count: 0 }),
-  } } });
-  const { spawnMetadataRefresh } = await import('../app/api/ingest/worker');
-
-  const real = { setTimeout: globalThis.setTimeout, log: console.log, warn: console.warn, error: console.error };
-  const retries: { run: () => void; ms: number }[] = [];
-  let ended = 0;
-  const count = (line: unknown) => { if (/^\[job=\S+ id=\w+\] (finished|failed|skipped)/.test(String(line))) ended++; };
-
-  /** Start a pass whose runs end with these codes → the retries it asked for. */
-  const ends = async (start: () => void, ...codes: (number | 'kill')[]) => {
-    writeFileSync(queue, codes.map((c) => `${c}\n`).join(''));
-    ended = 0;
-    retries.length = 0;
-    Object.assign(console, { log: count, warn: count, error: count });
-    globalThis.setTimeout = ((run: () => void, ms: number) =>
-      (ms === HALF_HOUR ? (retries.push({ run, ms }), { unref() {} }) : real.setTimeout(run, ms))) as typeof setTimeout;
-    try {
-      start();
-      for (let i = 0; i < 1000 && ended < codes.length; i++) await new Promise((r) => real.setTimeout(r, 10));
-    } finally {
-      globalThis.setTimeout = real.setTimeout;
-      Object.assign(console, { log: real.log, warn: real.warn, error: real.error });
-    }
-    if (ended !== codes.length || readFileSync(queue, 'utf8') !== '') check(false, `${codes.length} run(s) expected, ${ended} ended`);
-    return [...retries];
-  };
-
-  try {
-    for (const [how, code] of [['a write failed', 1], ['a provider failed', 2], ['another run held the lock', 3], ['it was killed', 'kill']] as const) {
-      const [retry, ...more] = await ends(spawnMetadataRefresh, code);
-      check(!!retry && more.length === 0, `${how}: one more run in half an hour`);
-      check((await ends(retry?.run ?? spawnMetadataRefresh, 0)).length === 0, '  that one does its work: no other');
-    }
-    let next: () => void = spawnMetadataRefresh;
-    let tries = 0;
-    for (; tries < 10; tries++) {
-      const [retry] = await ends(next, 1);
-      if (!retry) break;
-      next = retry.run;
-    }
-    check(tries === 4, `one that fails every time: 4 more runs, then it waits for the next ingest (got ${tries})`);
-  } finally {
-    rmSync(dir, { recursive: true });
-  }
-}
-
-passes().then(() => {
-  console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed ? 1 : 0);
-}, (e) => { console.error(e); process.exit(1); });
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
