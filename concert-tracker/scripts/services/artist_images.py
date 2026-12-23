@@ -262,7 +262,10 @@ def build_image_finder(session: Session, fanart: Optional[FanartService], musicb
 
 
 def _has_spotify_key(session: Session) -> bool:
-    return session.query(Setting.id).filter(Setting.key == 'SPOTIFY_CLIENT_SECRET', Setting.value != '').first() is not None
+    """Both halves of it, as a run needs them. Leaves no snapshot behind: an UPDATE follows."""
+    values = session.query(Setting.value).filter(Setting.key.in_(('SPOTIFY_CLIENT_ID', 'SPOTIFY_CLIENT_SECRET'))).all()
+    session.commit()
+    return sum(1 for value, in values if (value or '').strip()) == 2
 
 
 def refresh_artist_image(session: Session, artist: Artist, finder: ImageFinder,
