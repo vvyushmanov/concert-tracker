@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join as path } from 'node:path';
 import { serverToday } from '@/lib/concertDates';
 import { prisma } from '@/lib/prisma';
-import { APP_KEYS, connect, disconnect, getSpotifyState, SCOPES, sealToken } from '@/lib/spotify/account';
+import { APP_KEYS, connect, disconnect, getSpotifyState, SCOPES } from '@/lib/spotify/account';
 import { followFromSpotify, standing } from '@/lib/spotify/artists';
 import { nextCollection } from '@/lib/spotify/collect';
 import { compareFollows, setFollows } from '@/lib/spotify/follows';
@@ -222,8 +222,8 @@ async function main() {
   eq([await follows(dan), await prisma.spotifyFollow.count({ where: { userId: dan } }), await prisma.notification.count({ where: { userId: dan } })], [[], 0, 0], 'nothing of it comes back');
 
   log('\nthe connection has ended');
-  await prisma.spotifyAccount.update({ where: { userId: bob }, data: { refreshToken: sealToken('refresh:gone:1'), connectedAt: now + 8 * DAY } });
-  spotify.account('gone').answers.token.push({ status: 400, body: { error: 'invalid_grant' } });
+  await prisma.spotifyAccount.update({ where: { userId: bob }, data: { connectedAt: now + 8 * DAY } });
+  spotify.account('bob').answers.token.push({ status: 400, body: { error: 'invalid_grant' } });
   const calls = spotify.calls.length;
   await prisma.notification.deleteMany({ where: { userId: bob } });
   await compareFollows(bob, now + 8 * DAY);
@@ -231,9 +231,15 @@ async function main() {
   await compareFollows(bob, now + 9 * DAY);
   eq([spotify.calls.length - calls, await prisma.spotifyAccount.count({ where: { userId: bob, followsNextAt: { lte: now + 9 * DAY } } })], [1, 1], 'and it is not asked again');
   await prisma.spotifyAccount.update({ where: { userId: bob }, data: { state: 'ok' } }); // an admin saved the app's keys again
-  spotify.account('gone').answers.token.push({ status: 400, body: { error: 'invalid_grant' } });
+  spotify.account('bob').answers.token.push({ status: 400, body: { error: 'invalid_grant' } });
   await compareFollows(bob, now + 9 * DAY);
   eq(await prisma.notification.count({ where: { userId: bob } }), 1, 'nor told twice');
+  await prisma.spotifyAccount.update({ where: { userId: bob }, data: { state: 'ok', followsNextAt: now + 9 * DAY } });
+  eq((await compareFollows(bob, now + 9 * DAY))?.trouble, null, 'the right keys: it works again');
+  await prisma.spotifyAccount.update({ where: { userId: bob }, data: { connectedAt: now + 10 * DAY } }); // so that a new token is asked for
+  spotify.account('bob').answers.token.push({ status: 400, body: { error: 'invalid_grant' } });
+  await compareFollows(bob, now + 10 * DAY);
+  eq(await prisma.notification.count({ where: { userId: bob } }), 2, 'and when it really ends, they hear of that');
   await prisma.spotifyAccount.updateMany({ where: { userId: { not: bob } }, data: { followsNextAt: null } });
   eq(await nextCollection(), null, 'nor waited for');
 

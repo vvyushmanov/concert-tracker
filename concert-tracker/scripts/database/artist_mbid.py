@@ -50,7 +50,9 @@ def set_artist_mbid(session, artist: Artist, mbid: Optional[str], source: str) -
         return False
     empty = or_(Artist.mbid.is_(None), Artist.mbid == '')
     if source == SOURCE_LASTFM:
-        empty = and_(empty, or_(Artist.mbidSource.is_(None), Artist.mbidSource != SOURCE_REJECTED))
+        empty = and_(empty, or_(Artist.mbidSource.is_(None), Artist.mbidSource != SOURCE_REJECTED),
+                     # Last.fm knows names only; whom a user took from Spotify (#179) is known by an ID
+                     or_(Artist.spotifyIdSource.is_(None), Artist.spotifyIdSource != 'user'))
     now = int(datetime.now(timezone.utc).timestamp())
     values = {'mbid': mbid, 'mbidSource': source, 'mbidCheckedAt': None,
               'spotifyCheckedAt': None, 'imageCheckedAt': None, 'updatedAt': now}
