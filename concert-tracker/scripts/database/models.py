@@ -254,7 +254,7 @@ class UserConcert(TimestampMixin, Base):
     userId = Column(Integer, ForeignKey('User.id', ondelete='CASCADE'), nullable=False)
     concertId = Column(Integer, ForeignKey('Concert.id'), nullable=False)
     # Prisma enum ConcertStatus. The old `interested` column is still in the table
-    # (DEFAULT false) for the previous image; nothing here reads or writes it.
+    # (DEFAULT false) until step 3 of #86 drops it; nothing reads or writes it.
     status = Column(Enum('NONE', 'INTERESTED', 'GOING', name='ConcertStatus'), nullable=False, default='NONE')
     notes = Column(Text, nullable=True)
     isPrivate = Column(Boolean, nullable=False, default=False)

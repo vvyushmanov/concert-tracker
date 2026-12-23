@@ -225,9 +225,6 @@ model UserConcert {
   userId     Int
   concertId  Int
   status     ConcertStatus @default(NONE)
-  // Write-only copy of `status <> NONE`. Images up to v1.4.0 overwrite `status`
-  // from it when they start, so a rollback to one needs it. #86 has the steps that drop it.
-  interested Boolean @default(false)
   notes      String? @db.Text
   isPrivate  Boolean @default(false)
   createdAt  Int

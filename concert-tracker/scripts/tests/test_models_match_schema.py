@@ -22,7 +22,7 @@ from database.models import Artist, Base, get_session  # noqa: E402
 # In the database only: the web app's own columns. A new one belongs here or in the model.
 NOT_IN_MODELS = {
     ('User', 'lastLoadAt'), ('User', 'seenUntil'), ('User', 'notifiedUntil'),
-    ('UserConcert', 'interested'),  # kept for the previous image, until #86
+    ('UserConcert', 'interested'),  # until step 3 of #86 drops it
 }
 failures = []
 
@@ -82,6 +82,12 @@ for table in Base.metadata.sorted_tables:
     ours = {(tuple(c.name for c in k.columns), k.referred_table.name, on_delete(k.ondelete))
             for k in table.foreign_key_constraints}
     check(keys == ours, f'{name}: foreign keys {sorted(keys)}, the model says {sorted(ours)}')
+
+# Prisma offers to drop a column its schema no longer lists in whatever migration comes next,
+# while the release before still selects it.
+for table, column in sorted(NOT_IN_MODELS):
+    check(column in {c['name'] for c in db.get_columns(table)},
+          f'{table}.{column} is gone: if its issue says it is time to drop it, take it out of NOT_IN_MODELS too')
 
 # "Düsseldorf" and "Dusseldorf" are two spellings with a mapping each (a hand-written migration;
 # Prisma can't say it, so a rebuilt table would lose it). Every other text compares without accents.
