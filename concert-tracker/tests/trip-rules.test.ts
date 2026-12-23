@@ -1,0 +1,296 @@
+/**
+ * How a trip around a concert is put together (#216). No database.
+ *
+ *   npx tsx tests/trip-rules.test.ts
+ */
+import { DAY_SECONDS as DAY, parseDayKey, concertDayKey } from '@/lib/concertDates';
+import { daysNeeded, openPlan, readAddress, writeAddress } from '@/lib/trips/address';
+import { costsOf, waysBasis } from '@/lib/trips/costs';
+import { rideEuros, rideHours, type City } from '@/lib/trips/rides';
+import {
+  clash, DEFAULT_LIMITS, firstVersion, fitsDays, missed, moveDays, otherConcerts, parseLimits, ridesOf, solve, swapIn, versions, wayProblems, waysOf, weekday, worth,
+  type TripConcert, type TripRules, type Way,
+} from '@/lib/trips/rules';
+
+let failed = 0;
+function eq<T>(actual: T, expected: T, msg: string) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (!ok) failed++;
+  (ok ? console.log : console.error)(`  ${ok ? '✅' : '❌'} ${msg}${ok ? '' : ` — expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`}`);
+}
+
+const place = (key: number, name: string, country: string, lat: number, lon: number): City => ({ key, name, country, countryName: '', lat, lon });
+const WIEN = place(1, 'Wien', 'at', 48.2082, 16.3738);
+const PRAHA = place(2, 'Praha', 'cz', 50.0755, 14.4378);
+const BERLIN = place(3, 'Berlin', 'de', 52.52, 13.405);
+const BRATISLAVA = place(4, 'Bratislava', 'sk', 48.1486, 17.1077);
+const PARIS = place(5, 'Paris', 'fr', 48.8566, 2.3522);
+const SOFIA = place(6, 'Sofia', 'bg', 42.6977, 23.3219);
+const BUCHAREST = place(7, 'Bucureşti', 'ro', 44.4268, 26.1025);
+const STOCKHOLM = place(8, 'Stockholm', 'se', 59.3293, 18.0686);
+const TURKU = place(9, 'Turku', 'fi', 60.4518, 22.2666);
+
+const d = (key: string) => parseDayKey(key)!;
+const fly = (hours = 3.5, euros = 70, more: Partial<Way> = {}): Way => ({ by: 'air', hours, hoursOut: hours, euros, basis: 'fare', from: 'LIS', to: 'VIE', airportKm: 18, fareDays: null, ahead: 0, ...more });
+const RULES: TripRules = { ...DEFAULT_LIMITS, nearHours: 4, today: d('2027-01-04'), going: [] };
+
+let n = 0;
+/** A concert of an artist nobody else in the test is, unless told. */
+function show(day: string, city: City, more: Partial<TripConcert> & { days?: number } = {}): TripConcert {
+  n++;
+  const { days = 1, ...rest } = more;
+  return {
+    id: n, who: `Band ${n}`, what: null, day: d(day), last: d(day) + (days - 1) * DAY, city, venue: 'Hall', status: 'NONE', delisted: false,
+    acts: [{ id: 1000 + n, favorite: false, plays: 100 }], ticket: { amount: 30, currency: 'EUR' }, way: fly(), ...rest,
+  };
+}
+const names = (list: TripConcert[] | undefined) => list?.map((c) => c.who);
+const days = (p: { out: number; back: number } | null | undefined) => p && `${concertDayKey(p.out)} ${concertDayKey(p.back)}`;
+
+console.log('\nrides');
+eq(weekday(d('2027-02-06')), 6, '6 February 2027 is a Saturday');
+eq(rideHours(WIEN, WIEN), 0, 'within a city: nothing');
+eq([rideHours(WIEN, PRAHA), rideEuros(WIEN, PRAHA)], [3.8, 39], 'Wien to Praha: ~3.8 h, ~€39');
+eq(rideHours(SOFIA, BUCHAREST) > 6, true, 'Sofia to Bucureşti is over 6 h: slow roads');
+for (const [a, b] of [
+  [place(20, 'Wellington', 'nz', -41.29, 174.78), place(21, 'Christchurch', 'nz', -43.53, 172.64)],
+  [place(22, 'Fukuoka', 'jp', 33.59, 130.4), place(23, 'Busan', 'kr', 35.18, 129.08)],
+  [place(30, 'Liverpool', 'gb', 53.41, -2.98), place(31, 'Douglas', 'im', 54.15, -4.48)],
+  [place(24, 'Tanger', 'ma', 35.77, -5.8), place(25, 'Málaga', 'es', 36.72, -4.42)],
+]) eq(rideHours(a, b), Infinity, `${a.name} to ${b.name}: a sea in between`);
+eq(rideHours(place(26, 'Tokyo', 'jp', 35.68, 139.77), place(27, 'Osaka', 'jp', 34.69, 135.5)) < 7, true, 'Tokyo to Osaka: within one country');
+eq(rideHours(place(28, 'Seattle', 'us', 47.61, -122.33), place(29, 'Vancouver', 'ca', 49.28, -123.12)) < 4, true, 'Seattle to Vancouver: neighbours');
+eq(rideHours(place(32, 'Guatemala City', 'gt', 14.63, -90.51), place(33, 'San Salvador', 'sv', 13.69, -89.22)) < 4, true, 'Guatemala City to San Salvador: neighbours');
+eq(rideHours(place(36, 'San José', 'cr', 9.93, -84.08), place(37, 'Managua', 'ni', 12.11, -86.24)) > 6, true, 'San José to Managua is over 6 h: slow roads');
+eq(rideHours(place(34, 'Almaty', 'kz', 43.24, 76.89), place(35, 'Bishkek', 'kg', 42.87, 74.59)) < 5, true, 'Almaty to Bishkek: neighbours');
+eq(rideHours(STOCKHOLM, TURKU), Infinity, 'Stockholm to Turku: a sea in between');
+{
+  const DUBLIN = place(10, 'Dublin', 'ie', 53.35, -6.26), BELFAST = place(11, 'Belfast', 'gb', 54.6, -5.93), GLASGOW = place(12, 'Glasgow', 'gb', 55.86, -4.25);
+  const MANCHESTER = place(13, 'Manchester', 'gb', 53.48, -2.24), LONDON = place(14, 'London', 'gb', 51.507, -0.128), HELSINKI = place(15, 'Helsinki', 'fi', 60.17, 24.94);
+  const TALLINN = place(16, 'Tallinn', 'ee', 59.437, 24.754), BARCELONA = place(17, 'Barcelona', 'es', 41.387, 2.17), PALMA = place(18, 'Palma', 'es', 39.57, 2.65);
+  const ATHENS = place(19, 'Athens', 'gr', 37.98, 23.73), HERAKLION = place(20, 'Heraklion', 'gr', 35.34, 25.14), AARHUS = place(21, 'Aarhus', 'dk', 56.16, 10.2);
+  const GOTEBORG = place(22, 'Göteborg', 'se', 57.71, 11.97), KOBENHAVN = place(23, 'København', 'dk', 55.68, 12.57), MALMO = place(24, 'Malmö', 'se', 55.605, 13.0);
+  const ZAGREB = place(25, 'Zagreb', 'hr', 45.815, 15.98), TRIESTE = place(26, 'Trieste', 'it', 45.65, 13.77), BARI = place(27, 'Bari', 'it', 41.117, 16.87);
+  const TIRANA = place(28, 'Tirana', 'al', 41.33, 19.82), CATANIA = place(29, 'Catania', 'it', 37.5, 15.09), HAMBURG = place(30, 'Hamburg', 'de', 53.551, 9.994);
+  const YEREVAN = place(31, 'Yerevan', 'am', 40.18, 44.51), KARS = place(32, 'Kars', 'tr', 40.6, 43.1), TBILISI = place(33, 'Tbilisi', 'ge', 41.715, 44.83);
+  eq(rideHours(DUBLIN, BELFAST) < 3, true, 'Dublin to Belfast is on land');
+  for (const [a, b] of [[DUBLIN, MANCHESTER], [BELFAST, GLASGOW], [HELSINKI, TALLINN], [BARCELONA, PALMA], [ATHENS, HERAKLION], [YEREVAN, KARS]]) {
+    eq([rideHours(a, b), rideHours(b, a)], [Infinity, Infinity], `${a.name} to ${b.name}: no train or bus`);
+  }
+  for (const [a, b, from, to] of [[ZAGREB, TRIESTE, 3, 5], [LONDON, PARIS, 4, 6], [KOBENHAVN, MALMO, 0.5, 1.5], [AARHUS, KOBENHAVN, 2, 4], [KOBENHAVN, HAMBURG, 4, 6], [AARHUS, GOTEBORG, 5.5, 8], [BARI, TIRANA, 15, 40], [CATANIA, BARI, 6, 10], [YEREVAN, TBILISI, 3, 6]] as const) {
+    const hours = rideHours(a, b);
+    eq([hours >= from && hours <= to, rideHours(b, a) === hours], [true, true], `${a.name} to ${b.name}: ~${hours} h`);
+  }
+}
+
+console.log('\nwhat can follow what');
+const sat = show('2027-02-06', WIEN);
+eq(clash(sat, show('2027-02-06', PRAHA), RULES), 'the same evening', 'the same day');
+eq(clash(show('2027-02-05', PRAHA, { days: 3 }), sat, RULES), 'the same evening', 'during a festival');
+eq(clash(sat, show('2027-02-07', PRAHA), RULES), '', 'a Sunday has time for ~3.8 h');
+eq(clash(show('2027-02-09', WIEN), show('2027-02-10', PRAHA), RULES), '~3.8 h from Wien to Praha on a work day', 'a Wednesday has not');
+eq(clash(show('2027-02-09', WIEN), show('2027-02-11', PRAHA), RULES), '', 'unless the evening before is free');
+eq(clash(show('2027-02-09', WIEN), show('2027-02-10', BRATISLAVA), RULES), '', 'an hour is no problem on a work day');
+eq(clash(sat, show('2027-02-08', PARIS), RULES), '~14.7 h from Wien to Paris, over your 6 h', 'too far, however many days');
+eq(clash(show('2027-02-06', STOCKHOLM), show('2027-02-10', TURKU), RULES), 'no train or bus between Stockholm and Turku', 'no way at all');
+
+console.log('\nthe first and the last day');
+const on = (out: string, back: string) => ({ out: d(out), back: d(back) });
+eq(fitsDays(sat, on('2027-02-06', '2027-02-07')), true, 'a flight on Saturday morning is there for the evening');
+eq(fitsDays({ ...sat, way: fly(6) }, on('2027-02-06', '2027-02-14')), false, 'not one of 6 h');
+eq(fitsDays({ ...sat, way: fly(4.5, 70, { airportKm: 200 }) }, on('2027-02-06', '2027-02-14')), false, 'nor one to an airport 200 km away');
+eq(fitsDays(show('2027-02-09', WIEN), on('2027-02-09', '2027-02-11')), false, 'nor one after work');
+eq(fitsDays(show('2027-02-09', WIEN, { way: fly(1.5, 15, { by: 'land' }) }), on('2027-02-09', '2027-02-11')), true, 'but a train of 1.5 h is');
+{
+  // 26 h, and the evening there is ten hours earlier
+  const far = (day: string, more = {}) => show(day, WIEN, { way: fly(26, 600, { airportKm: 0, ahead: 10 }), ...more });
+  const there = (day: string, out: string) => fitsDays(far(day), on(out, '2027-02-28'));
+  eq([there('2027-02-07', '2027-02-06'), there('2027-02-08', '2027-02-06')], [false, true], 'to the other side of the world on a Saturday: there on Monday evening, not on Sunday');
+  eq([there('2027-02-12', '2027-02-11'), there('2027-02-13', '2027-02-11')], [false, true], 'after work on a Thursday: on Saturday');
+  eq(fitsDays(show('2027-02-07', WIEN, { way: fly(26, 600, { ahead: -8 }) }), on('2027-02-06', '2027-02-28')), true, 'to the west the evening comes later');
+  eq(fitsDays(show('2027-02-12', WIEN, { way: fly(30, 300, { hoursOut: 8, ahead: 4 }) }), on('2027-02-11', '2027-02-28')), true, 'a long way back is not late on the way there');
+  const soon = far('2027-01-06');
+  eq(versions([soon], RULES, [soon])[1].no, 'There is not enough time left before the concert', 'in two days on the other side of the world: too late, whatever the limits');
+  const sunday = far('2027-02-07');
+  eq(days(versions([sunday], RULES, [sunday])[1].plan), '2027-02-05 2027-02-13', 'so a week around a Sunday starts on Friday after work');
+  const festival = far('2027-02-12', { days: 3 });
+  eq(days(versions([festival], RULES, [festival])[1].plan), '2027-02-10 2027-02-17', 'and one with a festival from Friday on Wednesday: its first day is not missed');
+}
+eq(fitsDays(sat, on('2027-01-30', '2027-02-06')), false, 'one is back the day after the last concert at the earliest');
+
+console.log('\nwhat a concert is worth');
+const favorite = show('2027-02-06', WIEN, { acts: [{ id: 1, favorite: true, plays: 1000 }] });
+eq(worth(favorite) > worth(sat), true, 'a favorite is worth more');
+eq(worth({ ...sat, status: 'GOING' }) > worth({ ...sat, status: 'INTERESTED' }), true, 'going more than interested');
+eq(worth(favorite, new Set([1])), 0, 'the same band again: nothing');
+eq(worth({ ...favorite, status: 'INTERESTED' }, new Set([1])) > 0, true, 'unless the user marked it');
+{
+  const lineup = (n: number, favorite: boolean, plays: number) => Array.from({ length: n }, (_, i) => ({ id: 5000 + i, favorite, plays }));
+  const club = show('2027-02-06', WIEN, { acts: lineup(1, false, 40) });
+  const festival = show('2027-02-05', WIEN, { acts: lineup(15, true, 800), days: 3 });
+  eq(worth(festival) > 3 * worth(club) && worth(festival) < 6 * worth(club), true, 'a festival of favorites more than three club shows, but not without end');
+}
+
+console.log('\nthe best concerts for given days');
+{
+  const must = show('2027-02-10', WIEN);
+  const near = show('2027-02-12', PRAHA);
+  const best = show('2027-02-13', BERLIN, { acts: [{ id: 2, favorite: true, plays: 900 }] });
+  const rival = show('2027-02-13', PRAHA, { acts: [{ id: 3, favorite: false, plays: 5 }] });
+  const far = show('2027-02-11', PARIS);
+  const gone = show('2027-02-08', WIEN, { delisted: true });
+  const all = [must, near, best, rival, far, gone];
+  const week = on('2027-02-06', '2027-02-14');
+  eq(names(solve(all, RULES, week, [must])?.picks), names([must, near, best]), 'a chain of rides, the favorite over its rival');
+  eq(solve(all, RULES, week, [must, far]), null, 'musts that can’t follow each other: no trip');
+  eq(solve(all, RULES, on('2027-01-04', '2027-02-14'), [must]), null, 'nobody leaves today');
+  eq(names(solve([gone, must], RULES, week, [gone, must])?.picks), names([gone, must]), 'a vanished concert only as a must');
+  eq(solve([], RULES, week, []), null, 'no concerts: no trip');
+
+  // Going to a concert at home on a Tuesday
+  const going = [{ id: 1, who: 'Home Band', city: 'Lisbon', day: d('2027-02-09'), last: d('2027-02-09'), atHome: true }];
+  const early = show('2027-02-13', WIEN);
+  eq(days(versions([early], RULES, [early])[1].plan), '2027-02-13 2027-02-21', 'without it: the week from that Saturday');
+  eq(days(versions([early], { ...RULES, going: [{ ...going[0], day: d('2027-02-16'), last: d('2027-02-16') }] }, [early])[1].plan), '2027-02-06 2027-02-14', 'with one at home the Tuesday after: the week before');
+  eq(missed({ ...week, picks: [must] }, going).length, 1, 'a trip over it says so');
+  eq(missed({ ...on('2027-02-06', '2027-02-09'), picks: [] }, going).length, 0, 'back that day: in time for it');
+
+  // A tour: the same band every night. One date is enough.
+  const tour = ['2027-02-07', '2027-02-09', '2027-02-11', '2027-02-13'].map((day, i) => show(day, [WIEN, BRATISLAVA, PRAHA, BERLIN][i], { who: `Tour ${i}`, acts: [{ id: 7, favorite: true, plays: 5000 }] }));
+  eq(names(solve(tour, RULES, week, [tour[1]])?.picks), ['Tour 1'], 'one date of a tour, the one that must be');
+  const support = show('2027-02-12', PRAHA, { who: 'Other' });
+  eq(names(solve([...tour, support], RULES, week)?.picks)?.length, 2, 'one date of a tour and another band');
+}
+
+console.log('\nshort, a week, two weeks');
+{
+  const must = show('2027-02-10', WIEN); // a Wednesday
+  const [short, week, two] = versions([must], RULES, [must]);
+  eq(days(short.plan), '2027-02-09 2027-02-11', 'short: Tuesday evening to Thursday');
+  eq(days(week.plan), '2027-02-06 2027-02-14', 'a week: Saturday to Sunday');
+  eq(days(two.plan), '2027-02-06 2027-02-21', 'two weeks: from the Saturday before, if an earlier one is no better');
+  eq(firstVersion((l) => ({ short, week, two })[l])?.length, 'week', 'the week comes first');
+  for (const [day, name, trip] of [['2027-02-12', 'Friday', '2027-02-11 2027-02-13'], ['2027-02-13', 'Saturday', '2027-02-12 2027-02-14'], ['2027-02-14', 'Sunday', '2027-02-13 2027-02-15']]) {
+    const c = show(day, WIEN);
+    eq(days(versions([c], RULES, [c])[0].plan), trip, `short, around a ${name}: there the evening before, back the day after`);
+  }
+  const far = show('2027-02-10', WIEN, { way: fly(5.5, 180) });
+  eq(versions([far], RULES, [far])[0].no, 'The way there takes 5.5 h, over your 4 h for a short trip', 'no short trip for a long flight');
+  eq(versions([must], { ...RULES, maxDays: 9 }, [must])[2].no, 'Longer than your 9 days', 'no two weeks over the limit');
+  const festival = show('2027-02-12', WIEN, { days: 3 }); // Friday to Sunday
+  const [f1, f2] = versions([festival], RULES, [festival]);
+  eq(days(f1.plan), '2027-02-11 2027-02-15', 'a festival of three days: Thursday evening to Monday');
+  eq(f2.plan !== null && f2.plan.back > festival.last && f2.plan.out < festival.day, true, 'a week around a festival that ends on a Sunday');
+  const soon = show('2027-01-06', WIEN);
+  eq(days(versions([soon], RULES, [soon])[1].plan)?.slice(0, 10), '2027-01-05', 'a concert in two days: leave tomorrow');
+  const tomorrow = show('2027-01-05', WIEN);
+  eq(versions([tomorrow], RULES, [tomorrow]).map((v) => v.no), Array(3).fill('There is not enough time left before the concert'), 'tomorrow is too late');
+  const later = show('2027-02-19', PRAHA);
+  const both = versions([must, later], RULES, [must, later]);
+  eq([both[0].no, both[1].no], ['Your must-see concerts don’t fit into a few days', 'Your must-see concerts don’t fit into one week'], 'two musts nine days apart: no week');
+  eq(both[2].plan?.picks.length, 2, 'but two weeks');
+  const samePlace = show('2027-02-10', PRAHA);
+  eq(versions([must, samePlace], RULES, [must, samePlace])[1].no, `${must.who} and ${samePlace.who} don’t go together: the same evening`, 'two musts on one evening: that is the reason');
+  const paris = show('2027-02-12', PARIS);
+  eq(versions([must, paris], RULES, [must, paris])[2].no, `${must.who} and ${paris.who} don’t go together: ~14.7 h from Wien to Paris, over your 6 h`, 'or the way between them');
+  const between = show('2027-02-11', place(40, 'München', 'de', 48.1351, 11.582)), then = show('2027-02-13', place(41, 'Köln', 'de', 50.9375, 6.9603));
+  const start = show('2027-02-09', WIEN);
+  eq(rideHours(start.city, then.city) > 6, true, 'Wien to Köln is too far');
+  eq(names(versions([start, between, then], { ...RULES, rideHours: 8 }, [start, then])[1].plan?.picks), names([start, between, then]), 'but not with München in between');
+}
+
+console.log('\nchanges by hand');
+{
+  const a = show('2027-02-09', WIEN);
+  const b = show('2027-02-11', PRAHA);
+  const same = show('2027-02-11', BRATISLAVA);
+  const workday = show('2027-02-10', PRAHA);
+  const free = show('2027-02-12', PRAHA);
+  const plan = { ...on('2027-02-06', '2027-02-14'), picks: [a, b] };
+  const swap = (c: TripConcert) => { const s = swapIn(c, plan.picks, RULES); return [names(s.gone), s.why]; };
+  eq(swap(same), [[b.who], 'the same evening'], 'instead of the one of that evening');
+  eq(swap(workday), [[a.who], '~3.8 h from Wien to Praha on a work day'], 'instead of the one before: the ride is on a work day');
+  eq(swap(free), [[], ''], 'nothing has to go');
+  eq(names(otherConcerts([a, b, same, workday, free, show('2027-02-12', PARIS)], plan, RULES).map((s) => s.concert))?.length, 3, 'only what can be reached');
+  eq(names(moveDays(plan, on('2027-02-10', '2027-02-14')).picks), [b.who], 'later days: without the first concert');
+  const tight = show('2027-02-06', WIEN, { way: fly(6.2) });
+  const late = { ...on('2027-02-06', '2027-02-14'), picks: [tight, b] };
+  eq(wayProblems(late).there !== '', true, 'its flight takes longer by now');
+  eq(names(moveDays(late, on('2027-02-06', '2027-02-15')).picks), names([tight, b]), 'the other end moves: it stays, as it was made');
+  eq(names(moveDays(late, on('2027-02-07', '2027-02-14')).picks), [b.who], 'leaving even later: it goes');
+  eq(names(moveDays({ ...plan, back: d('2027-02-12') }, on('2027-02-05', '2027-02-12')).picks), names([a, b]), 'and so does one on the evening of the way back');
+  const long = ridesOf([a, show('2027-02-13', PARIS)], RULES)[0];
+  eq([long.problem !== '', long.when], [true, 'during the day'], 'a ride that is too long is named, not hidden');
+  eq(ridesOf([a, b], RULES).map((r) => [concertDayKey(r.day), r.when]), [['2027-02-10', 'after work']], 'the evening before');
+  eq(ridesOf([a, show('2027-02-10', BRATISLAVA)], RULES).map((r) => r.when), ['early, before work'], 'or early on the day itself');
+}
+
+console.log('\nwhat it costs');
+{
+  const a = show('2027-02-09', WIEN, { way: fly(3.5, 73) });
+  const b = show('2027-02-11', PRAHA, { way: fly(3.6, 60.5, { to: 'PRG' }), ticket: null });
+  const c = show('2027-02-12', PRAHA, { way: fly(3.6, 60.5, { to: 'PRG' }), ticket: { amount: 900, currency: 'CZK' } });
+  const costs = costsOf({ ...on('2027-02-06', '2027-02-14'), picks: [a, b, c] }, RULES);
+  eq([costs.ways, costs.rides, costs.nights, costs.housing, costs.tickets, costs.total], [134, 39, 8, 560, 30, 763], 'flights, rides, housing, tickets');
+  eq(names(costs.unpriced), names([b, c]), 'no price and another currency are named');
+  eq(costsOf({ ...on('2027-02-06', '2027-02-14'), picks: [] }, RULES).total, 560, 'no concerts: only the housing');
+  const trip = on('2027-02-06', '2027-02-14');
+  eq(waysBasis({ ...trip, picks: [a, b] }).startsWith('Each way counts as half'), true, 'two cities: halves');
+  eq(waysBasis({ ...trip, picks: [{ ...a, way: { ...a.way, basis: 'guess' } }, { ...b, way: { ...b.way, basis: 'guess' } }] }).includes('guess'), true, 'a guess says so');
+  // Two concerts in one city, seen at €120 and €340
+  const cheap = show('2027-02-09', WIEN, { way: fly(3.5, 60, { fareDays: on('2027-02-08', '2027-02-10') }) });
+  const near = show('2027-02-13', WIEN, { way: fly(3.5, 170, { fareDays: on('2027-02-07', '2027-02-14') }) });
+  eq(waysOf({ ...trip, picks: [cheap, near] })?.there.euros, 170, 'one city: one fare for both ways, that of the nearest days');
+  eq(costsOf({ ...trip, picks: [cheap, near] }, RULES).ways, 340, 'and its price is one somebody saw');
+  eq(waysBasis({ ...trip, picks: [cheap, near] }), 'Flights cost what somebody saw lately for 7 – 14 Feb.', 'with its days');
+}
+
+console.log('\nthe address');
+{
+  const text = 'must=5,7&len=two&out=2027-02-06&back=2027-02-21&with=5,7,9';
+  eq(writeAddress(readAddress(new URLSearchParams(text))), text, 'there and back');
+  eq(writeAddress(readAddress(new URLSearchParams('must=5,x,-1,5&len=year&out=2027-02-30&back=2027-02-21&with=9'))), 'must=5', 'what is wrong is left out');
+  eq(readAddress(new URLSearchParams('out=2027-02-06&back=2027-05-06')).days, null, 'no trip of three months');
+  const a = show('2027-02-09', WIEN);
+  const b = show('2027-02-11', PRAHA);
+  const at = (query: string) => openPlan(readAddress(new URLSearchParams(query)), [a, b], RULES);
+  eq(names(at(`must=${a.id}`).plan?.picks), names([a, b]), 'without days: the best week');
+  eq(at(`must=${a.id}&len=short`).length, 'short', 'or the version it names');
+  const own = at(`must=${a.id}&len=week&out=2027-02-06&back=2027-02-14&with=${a.id},999`);
+  eq([names(own.plan?.picks), own.length], [names([a]), 'week'], 'by hand: as it is, without concerts that are gone');
+  eq(at(`must=${a.id}&out=2027-02-10&back=2027-02-14&with=${a.id},${b.id}`).must, [], 'a must that no longer fits is none');
+  // The flight takes longer now, or the trip has begun: the plan stays
+  const slow = { ...a, day: d('2027-02-06'), last: d('2027-02-06'), way: fly(6.2) };
+  const kept = openPlan(readAddress(new URLSearchParams(`must=${slow.id}&out=2027-02-06&back=2027-02-14&with=${slow.id}`)), [slow], RULES);
+  eq([names(kept.plan?.picks), names(kept.must)], [names([slow]), names([slow])], 'a flight that takes longer now: still in the plan');
+  eq(wayProblems(kept.plan!), { there: 'Too late for the first concert', back: '' }, 'with the problem named');
+  const under = openPlan(readAddress(new URLSearchParams(`must=${a.id}&out=2027-02-06&back=2027-02-14&with=${a.id}`)), [a, b], { ...RULES, today: d('2027-02-10') });
+  eq([days(under.plan), names(under.plan?.picks)], ['2027-02-06 2027-02-14', names([a])], 'a trip that has begun: as it was');
+  const later = openPlan(readAddress(new URLSearchParams(`must=${a.id}&out=2027-02-06&back=2027-02-14&with=${a.id},${b.id}`)), [a, { ...b, day: d('2027-03-11'), last: d('2027-03-11') }], RULES);
+  eq([names(later.plan?.picks), names(later.moved)], [names([a]), names([b])], 'a concert that was put off: left out, and named');
+  eq(days(at(`must=${a.id}&out=2026-12-05&back=2026-12-13&with=${a.id}`).plan), '2027-02-06 2027-02-14', 'days that are over: the best version');
+  eq([at('must=999').plan, at('must=999').versions], [null, []], 'nothing known: no plan');
+}
+
+eq(days(daysNeeded([{ day: d('2027-02-09'), last: d('2027-02-10') }], null, RULES.today)), '2027-01-24 2027-02-26', 'concerts of 16 days before and after');
+eq(days(daysNeeded([{ day: d('2027-01-09'), last: d('2027-01-09') }], on('2027-01-07', '2027-02-02'), RULES.today)), '2027-01-04 2027-02-02', 'from today on, and to the end of the trip');
+
+console.log('\nlimits');
+eq(parseLimits({ rideHours: 4, maxDays: 9, nightEuros: 55 }), { rideHours: 4, maxDays: 9, nightEuros: 55 }, 'as offered');
+for (const wrong of [null, {}, { ...DEFAULT_LIMITS, rideHours: 7 }, { ...DEFAULT_LIMITS, maxDays: 10 }, { ...DEFAULT_LIMITS, nightEuros: -1 }, { ...DEFAULT_LIMITS, nightEuros: 9999 }, { ...DEFAULT_LIMITS, nightEuros: '70' }]) {
+  eq(parseLimits(wrong), null, `not ${JSON.stringify(wrong)}`);
+}
+
+{
+  // A favorite city in summer: every evening several concerts, two weeks.
+  const many = Array.from({ length: 160 }, (_, i) => show(concertDayKey(d('2027-06-01') + (i % 32) * DAY), [WIEN, PRAHA, BERLIN, BRATISLAVA][i % 4], { acts: [{ id: i % 60, favorite: i % 9 === 0, plays: i * 7 }] }));
+  const from = performance.now();
+  versions(many, RULES, [many[80]]);
+  const ms = performance.now() - from;
+  versions(many, RULES, [many[40], many[81]]);
+  const two = performance.now() - from - ms;
+  eq(ms < 1500 && two < 1500, true, `160 concerts: fast enough for a phone (${Math.round(ms)} ms, two musts ${Math.round(two)} ms)`);
+}
+
+console.log(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);

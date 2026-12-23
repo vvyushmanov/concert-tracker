@@ -1,0 +1,47 @@
+/** A trip in words (#216). Pure functions, for server and browser. */
+import { format } from 'date-fns';
+import { concertDay } from '@/lib/concertDates';
+import { euros, formatHours } from '@/lib/flights/view';
+import { formatPrice } from '@/lib/concertRow';
+import { dayCount, isWeekend, type Going, type Plan, type TripConcert, type TripDays, type Way } from './rules';
+
+export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+/** An estimate, as every price of a trip is. */
+export const about = (n: number): string => `~${euros(Math.round(n))}`;
+
+/** "Sat 6 Feb". */
+export const dayText = (day: number): string => format(concertDay(day), 'EEE d MMM');
+/** "6 – 14 Feb", "30 Jan – 7 Feb"; with `year`, "6 – 14 Feb 2027". */
+export function daysText({ out, back }: TripDays, year = false): string {
+  const [a, b] = [concertDay(out), concertDay(back)];
+  return `${format(a, format(a, 'yyyy-MM') === format(b, 'yyyy-MM') ? 'd' : 'd MMM')} – ${format(b, year ? 'd MMM yyyy' : 'd MMM')}`;
+}
+
+/** The cities in the order of the trip, each once in a row. */
+export const citiesOf = (picks: TripConcert[]): string[] => picks.map((c) => c.city.name).filter((name, i, all) => name !== all[i - 1]);
+
+/** "A", "A and B", "A, B and C". */
+export const listed = (words: string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+
+/** "9 days · 3 concerts · both flights on a weekend". */
+export function factsText(plan: Plan): string {
+  const parts = [plural(dayCount(plan), 'day'), plural(plan.picks.length, 'concert')];
+  const [first, last] = [plan.picks[0], plan.picks[plan.picks.length - 1]];
+  if (first && first.way.by === 'air' && last.way.by === 'air') {
+    const work = [plan.out, plan.back].filter((d) => !isWeekend(d)).length;
+    parts.push(work === 0 ? 'both flights on a weekend' : work === 1 ? 'one flight on a work day' : 'both flights on work days');
+  }
+  return parts.join(' · ');
+}
+
+/** What the user is going to on days of the trip, but not on it. */
+export const missedText = (list: Going[]): string => `Not on this trip, though you are going: ${listed(list.map((g) => `${g.who} in ${g.city}, ${dayText(g.day)}`))}.`;
+
+/** "~3.5 h by plane", "~1.6 h by train or bus". */
+export const wayText = (way: Way): string => `${way.basis === 'guess' ? '~' : ''}${formatHours(way.hours * 60)} by ${way.by === 'air' ? 'plane' : 'train or bus'}`;
+
+/** "~3.8 h", "~3 h". */
+export const rideText = (hours: number): string => `~${Number(hours.toFixed(1))} h`;
+
+/** "Ashen Meridian in Praha (900 CZK)": a ticket that isn't in the sum. */
+export const unpricedText = (c: TripConcert): string => `${c.who} in ${c.city.name}${c.ticket ? ` (${formatPrice(c.ticket)})` : ''}`;

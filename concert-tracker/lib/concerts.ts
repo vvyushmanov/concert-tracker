@@ -63,6 +63,8 @@ export interface RelevantConcertsOptions {
    */
   startDate?: number;
   endDate?: number;
+  /** These too, whatever their artists, country and days: a trip can be about a friend's concert (#216). */
+  alsoIds?: number[];
 }
 
 /**
@@ -212,7 +214,7 @@ export async function getRelevantConcerts(
   if (opts.city) where.cityMapping = { originalCity: opts.city };
 
   const concerts = await prisma.concert.findMany({
-    where,
+    where: opts.alsoIds?.length ? { OR: [{ id: { in: opts.alsoIds } }, where] } : where,
     include: {
       artists: {
         // A festival can have 300 of them: only what a page reads.

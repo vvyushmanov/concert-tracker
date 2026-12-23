@@ -5,7 +5,7 @@
  * choice here is saved at once.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import DepartureAirports from './DepartureAirports';
 import {
@@ -29,8 +29,8 @@ const buttonClass =
 /** "4 h (about 2,300 km)" */
 const hoursLabel = (h: number) => `${h} h (about ${formatKmForHours(h)})`;
 
-/** `brief`: only the city, for the setup of the first sign-in (#198). */
-export default function HomeCitySection({ brief = false }: { brief?: boolean }) {
+/** `brief`: only the city, for the setup of the first sign-in (#198). `onLoaded`: the section has its full height. */
+export default function HomeCitySection({ brief = false, onLoaded }: { brief?: boolean; onLoaded?: () => void }) {
   const router = useRouter();
   const [info, setInfo] = useState<HomeInfo | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -41,6 +41,8 @@ export default function HomeCitySection({ brief = false }: { brief?: boolean }) 
   const [saving, setSaving] = useState(false);
   /** Read out by screen readers, and shown: the result of the last action. */
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
+  /** The setup goes on by the home city, and Back to a list or a plan shows it with this. The message waits for that: Next.js drops a refresh when one goes back during it. */
+  const [refreshing, startRefresh] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
   /** The search on screen: the answer to a cancelled one is dropped. */
@@ -52,6 +54,11 @@ export default function HomeCitySection({ brief = false }: { brief?: boolean }) 
       .then(setInfo)
       .catch(() => setLoadFailed(true));
   }, []);
+
+  const loaded = info !== null || loadFailed;
+  useEffect(() => {
+    if (loaded) onLoaded?.();
+  }, [loaded, onLoaded]);
 
   useEffect(() => {
     if (editing) inputRef.current?.focus();
@@ -108,8 +115,8 @@ export default function HomeCitySection({ brief = false }: { brief?: boolean }) 
         setEditing(false);
         setPlaces(null);
         setQuery('');
-        if (brief) router.refresh(); // the setup goes on by it
       }
+      startRefresh(() => router.refresh());
     } catch {
       setMessage({ error: true, text: "Couldn't save. Try again." });
     } finally {
@@ -186,7 +193,7 @@ export default function HomeCitySection({ brief = false }: { brief?: boolean }) 
       )}
 
       <p role="status" className={`text-sm ${message ? 'mt-3' : ''} ${message?.error ? 'text-red-700 dark:text-red-400' : 'text-gray-700 dark:text-gray-300'}`}>
-        {message?.text}
+        {!refreshing && message?.text}
       </p>
 
       {showSearch && places && (

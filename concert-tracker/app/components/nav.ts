@@ -37,8 +37,8 @@ export const ADMIN_NAV: NavItem[] = [
   { href: '/admin/ingest', label: 'Deliveries', icon: PackageCheck },
 ];
 
-/** The nav item a page belongs to: a concert is under Concerts, an artist under Artists. */
+/** The nav item a page belongs to: a concert is under Concerts, and so is a trip around one; an artist under Artists. */
 export function isActive(href: string, pathname: string): boolean {
-  if (href === '/') return pathname === '/' || pathname.startsWith('/concerts/');
+  if (href === '/') return pathname === '/' || pathname.startsWith('/concerts/') || pathname.startsWith('/trips/');
   return pathname === href || pathname.startsWith(`${href}/`);
 }

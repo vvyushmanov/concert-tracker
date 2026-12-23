@@ -25,6 +25,7 @@ import { DelistedNotice } from './Delisted';
 import { OnlyMarkedNotice } from './OnlyMarked';
 import PlanButtons from './PlanButtons';
 import { Lineup } from './SpotifyPlayer';
+import TripCard from './TripCard';
 import DistanceFromHome, { distanceColor, FlightDetails, FlightTime, hasFlightDetails, looksNear } from './DistanceFromHome';
 
 interface Concert {
@@ -405,6 +406,8 @@ export default function ConcertDrawer({
                 )}
 
                 {isUpcoming(concert, today) && <PlanButtons key={`plan-${concert.id}`} concert={{ ...concert, status }} className="-mt-2.5" />}
+
+                <TripCard key={`trip-${concert.id}`} concert={concert} today={today} heading="h3" headingClass={sectionTitle} />
 
                 <section aria-labelledby="links-h">
                   <h3 id="links-h" className={sectionTitle}>{concert.ticketLinks.length > 0 ? 'Tickets' : 'More about it'}</h3>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useCallback, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
@@ -8,10 +9,11 @@ import SpotifyTab from './SpotifyTab';
 import CalendarTab from './CalendarTab';
 import AccountTab from './AccountTab';
 import HomeCitySection from './HomeCitySection';
+import TripLimits from './TripLimits';
 
 type Tab = 'user' | 'account' | 'countries' | 'notifications' | 'spotify' | 'calendar' | 'privacy';
 const TABS: { id: Tab; label: string; about: string }[] = [
-  { id: 'user', label: 'Home city', about: 'Choose where you set out from' },
+  { id: 'user', label: 'Home and trips', about: 'Choose where you set out from, and how you travel' },
   { id: 'account', label: 'Account', about: 'Choose how you sign in' },
   { id: 'countries', label: 'Countries', about: 'Choose which countries’ concerts you want to see' },
   { id: 'notifications', label: 'Notifications', about: 'Choose which new concerts you are told about' },
@@ -23,6 +25,8 @@ const TABS: { id: Tab; label: string; about: string }[] = [
 export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
   // The URL says which tab (`/settings?tab=notifications`): a link to one works on this page too.
   const params = useSearchParams();
+  const [homeLoaded, setHomeLoaded] = useState(false);
+  const onHomeLoaded = useCallback(() => setHomeLoaded(true), []);
   const activeTab = TABS.find((t) => t.id === params.get('tab'))?.id ?? 'user';
   const setActiveTab = (tab: Tab) => window.history.replaceState(null, '', tab === 'user' ? '/settings' : `/settings?tab=${tab}`);
 
@@ -69,7 +73,10 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
       ) : activeTab === 'calendar' ? (
         <CalendarTab isAdmin={isAdmin} ended={params.get('google')} />
       ) : (
-        <HomeCitySection />
+        <>
+          <HomeCitySection onLoaded={onHomeLoaded} />
+          <TripLimits settled={homeLoaded} />
+        </>
       )}
     </div>
     </div>

@@ -9,6 +9,7 @@ fills a global key the database doesn't have yet.
 | `HOME_CITY` | the user's | no distances (`lib/homeCity.ts`) |
 | `MAP_PRIVACY_GLOBAL` | the user's | false: friends see their concerts on the map |
 | `NEWS_RULES` | the user's | a message about every new concert on their list (`lib/newsRules.ts`) |
+| `TRIP_LIMITS` | the user's | rides of 6 hours, 16 days, €70 a night (`lib/trips/rules.ts`, [TRIPS.md](TRIPS.md)) |
 | `SETUP` | the user's | none: the setup of the first visit is over (`lib/setup.ts`). No setting to choose, only where a new user is in it |
 | `FANART_API_KEY` | global | artists get a release cover at best |
 | `TRAVELPAYOUTS_TOKEN`, `IGNAV_API_KEY` | global | that flight source is off ([FLIGHTS.md](FLIGHTS.md)) |
