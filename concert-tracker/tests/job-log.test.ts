@@ -63,12 +63,7 @@ check(lineLevel('  File "x.py", line 1', 'error') === 'error', 'continuation kee
   logJobExit('[t]', 0, c.sink); logJobExit('[t]', 3, c.sink); logJobExit('[t]', 2, c.sink); logJobExit('[t]', 1, c.sink); logJobExit('[t]', null, c.sink);
   check(c.lines.map((l) => l[0]).join(',') === 'log,log,warn,error,error', 'exit 0 / busy / partial / failed / killed');
 }
-{
-  const c = capture();
-  logJobExit('[t]', 10, c.sink, { 10: 'more remain' });
-  check(c.lines[0][0] === 'log' && c.lines[0][1] === '[t] finished: more remain', 'a script-specific OK code is not a failure');
-}
-check(endedWell(0) && endedWell(10, { 10: 'more remain' }), 'exit 0 and a script-specific OK code: the work is done');
+check(endedWell(0), 'exit 0: the work is done');
 check([1, 2, 3, 10, null].every((code) => !endedWell(code)), 'failed, partial, busy, unknown, killed: worth another try');
 check(/^\[job=metadata id=[0-9a-f]{6}\]$/.test(jobTag('metadata')), 'a job without an id gets one');
 

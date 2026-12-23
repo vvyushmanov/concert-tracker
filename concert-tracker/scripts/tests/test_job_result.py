@@ -23,7 +23,6 @@ setup_logging(verbose=False)
 
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-import data_sanity_report  # noqa: E402
 import fetch_metadata  # noqa: E402
 from services import metadata_service  # noqa: E402
 from utils.job_lock import release_lock, take_lock  # noqa: E402
@@ -119,15 +118,6 @@ check(code == 0 and r and r['error'] is None, f'a user who follows nobody ({code
 code, r = metadata(user_id=999999999)
 check(code == 1 and r and r['error'], f'a user who is not there ({code}, {r})')
 
-print('data_sanity_report.py')
-problems = {'likely duplicates (same day, same city)': ['a', 'b'], 'concerts without an artist': [], 'cities without coordinates': ['c']}
-with mock.patch.object(data_sanity_report, 'find_problems', lambda *_: problems):
-    code, r = said(lambda: data_sanity_report.main([]))
-check(code == 5 and r == {'summary': '2 likely duplicates, 1 cities without coordinates', 'error': None}, f'what it found ({code}, {r})')
-with mock.patch.object(data_sanity_report, 'find_problems', cannot_save):
-    code, r = said(lambda: data_sanity_report.main([]))
-check(code == 1 and r and 'the database is gone' in r['error'] and 'UPDATE' not in r['error'], f'one that fails ({code}, {r})')
-
 print('An exception nobody expected')
 code, r = said(lambda: cannot_save())
 check(code == 1 and r and r['error'] == 'OperationalError: (builtins.Exception) the database is gone', f'is reported in one line ({code}, {r})')
@@ -141,13 +131,13 @@ code, r = said(leaks)
 check(code == 1 and r and r['error'] == 'RuntimeError: no route to mysql://***@db:3306/x', f'without the password ({code}, {r})')
 
 print('As a process of its own')
-for script, args, want in (('fetch_metadata.py', ['--user-id', '999999999'], 1), ('data_sanity_report.py', [], None), ('fetch_metadata.py', ['--no-such-option'], 2)):
+for script, args, want in (('fetch_metadata.py', ['--user-id', '999999999'], 1), ('fetch_metadata.py', ['--no-such-option'], 2)):
     done = testenv.run_script(script, *args)
     found = results(done.stdout)
     if want == 2:
         check(done.returncode == 2 and found == [], f'{script}, called wrongly: exit 2 and not a word, so the web app counts it as failed')
     else:
-        check(len(found) == 1 and done.returncode == (want if want is not None else 5 if found[0]['summary'] != 'nothing looks wrong' else 0),
+        check(len(found) == 1 and done.returncode == want,
               f'{script} says it on stdout (exit {done.returncode}, {found})')
 
 print()

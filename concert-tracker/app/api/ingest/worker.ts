@@ -26,13 +26,14 @@ import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { keepPagesFor, workerEnabled } from '@/lib/ingestSwitch';
 import { fillCityCoords } from '@/lib/cityCoords';
+import { runDataCheck } from '@/lib/dataSanity';
 import { checkDelisted } from '@/lib/delisted';
 import { announceNewConcerts } from '@/lib/newsDigest';
 import { sendDue } from '@/lib/telegramOutbox';
 import { planBatchUpdate } from './outcome';
 import { endedWell, jobTag } from '@/lib/jobLog';
-import { runJob, type Job } from '@/lib/jobRuns';
-import { runScript, type Script } from '@/lib/runScript';
+import { runJob } from '@/lib/jobRuns';
+import { runScript } from '@/lib/runScript';
 
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
 const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed; its script has 2 min (lib/runScript.ts)
@@ -84,23 +85,6 @@ async function runIngest(inputPath: string, tag: string, observedAt: number): Pr
   }
 }
 
-/**
- * Start a Python enrichment pass with its output forwarded, so its progress and
- * failures are visible at their level, and a JobRun row that says how it ended.
- * Fire-and-forget: it never blocks the drain, and if the server restarts the child
- * dies, which is fine because these passes are idempotent/resumable (they re-select
- * the work that still needs doing on the next run). `tag`: its name in the log.
- */
-function startPass(
-  script: Script,
-  job: Job,
-  tag: string,
-  onEnd?: (code: number | null) => void,
-  okCodes: Record<number, string> = {},
-): void {
-  void runJob(script, [], { job, startedBy: 'schedule', tag: jobTag(tag), okCodes }).then((run) => onEnd?.(run.code));
-}
-
 const RETRY_MS = 30 * 60 * 1000; // rerun a pass that didn't do its work this much later
 const MAX_RETRIES = 4; // ...at most this many times in a row; new concerts start it again anyway
 
@@ -133,7 +117,8 @@ function retryUnlessDone(job: string, done: boolean, run: () => void): void {
 /** Global metadata enrichment (MBID repair + images, via MusicBrainz/Fanart). */
 export function spawnMetadataRefresh(): void {
   console.log('[ingest-worker] queue drained — running fetch_metadata.py (MBID repair + images)');
-  startPass('fetch_metadata.py', 'metadata', 'metadata', (code) => retryUnlessDone('metadata', endedWell(code), spawnMetadataRefresh));
+  void runJob('fetch_metadata.py', [], { job: 'metadata', startedBy: 'schedule', tag: jobTag('metadata') })
+    .then((run) => retryUnlessDone('metadata', endedWell(run.code), spawnMetadataRefresh));
 }
 
 /**
@@ -268,11 +253,9 @@ function scheduleAfterDrain(): void {
   }, METADATA_DEBOUNCE_MS);
 }
 
-const SANITY_FINDINGS = 5; // data_sanity_report.py exit code: some records look wrong
-
 /**
  * Once per crawl, SANITY_QUIET_MS after its last batch: tell the users what it brought for them, and
- * report records that look wrong (data_sanity_report.py). A crawl that pauses for longer counts as two.
+ * report records that look wrong (lib/dataSanity.ts). A crawl that pauses for longer counts as two.
  * `restarted`: no batch came yet, but the one before the restart may not have been announced.
  */
 function scheduleCrawlEnd(restarted = false): void {
@@ -281,7 +264,7 @@ function scheduleCrawlEnd(restarted = false): void {
     state.sanityTimer = null;
     void announceNewConcerts().then(sendInTelegram);
     if (restarted) return;
-    startPass('data_sanity_report.py', 'data-sanity', 'data-sanity', undefined, { [SANITY_FINDINGS]: 'some records look wrong, listed above' });
+    void runDataCheck();
   }, SANITY_QUIET_MS);
   state.sanityTimer.unref?.();
 }
