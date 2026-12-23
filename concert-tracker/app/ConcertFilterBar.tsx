@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { MapPin } from 'lucide-react';
 import { chip, CityChip, CountryChips, FavoriteChip, SearchBox } from './components/FilterControls';
 import Sheet, { FilterSheetButtons } from './components/Sheet';
 import { lensText, type LensContext } from './ConcertLenses';
@@ -114,9 +115,13 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
   const clearAll = () => onChange(clearedFilters);
 
   // What the status line lists, each with its own remove button.
-  const active: { key: string; label: string; remove: () => void }[] = [];
+  const active: { key: string; label: string; icon?: ReactNode; name?: string; remove: () => void }[] = [];
   if (filters.q.trim()) active.push({ key: 'q', label: `“${filters.q.trim()}”`, remove: () => onChange({ q: '' }) });
-  if (filters.city) active.push({ key: 'city', label: filters.city, remove: () => onChange({ city: '' }) });
+  // Luxembourg is a city and a country: the pin and the name for a screen reader tell them apart.
+  if (filters.city) {
+    const pin = <MapPin aria-hidden="true" className="h-4 w-4 flex-none" />;
+    active.push({ key: 'city', label: filters.city, icon: pin, name: `city ${filters.city}`, remove: () => onChange({ city: '' }) });
+  }
   // "Coming up" is these 30 days: its card turns it off.
   if (filters.when && lens !== 'soon') active.push({ key: 'when', label: `next ${filters.when} days`, remove: () => onChange({ when: 0 }) });
   for (const code of filters.cc) {
@@ -245,7 +250,8 @@ export default function ConcertFilterBar({ filters, onChange, countries, artistN
             </span>
           )}
           {active.map((a) => (
-            <button key={a.key} type="button" onClick={a.remove} aria-label={`Remove filter ${a.label}`} className={chip(false)}>
+            <button key={a.key} type="button" onClick={a.remove} aria-label={`Remove filter ${a.name ?? a.label}`} className={chip(false)}>
+              {a.icon}
               {a.label}
               <Icon d={X} className="w-3.5 h-3.5" />
             </button>

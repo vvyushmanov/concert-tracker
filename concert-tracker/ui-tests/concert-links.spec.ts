@@ -66,7 +66,7 @@ test('the city and the country show the concerts there, and Back returns to the 
   await link(page, 'Berlin').click();
   await expect(page).toHaveURL('/?city=Berlin&cc=de');
   await expect(panel(page)).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Remove filter Berlin' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove filter city Berlin' })).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBe(0);
   const rows = page.getByRole('article');
   await expect(rows.first()).toBeInViewport();
@@ -77,7 +77,7 @@ test('the city and the country show the concerts there, and Back returns to the 
   await expect(page).toHaveURL(`/?when=180&sort=recent&concert=${id}`);
   await link(page, 'Germany').click();
   await expect(page).toHaveURL('/?cc=de');
-  await expect(page.getByRole('button', { name: 'Remove filter Berlin' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Remove filter city Berlin' })).toBeHidden();
   for (const text of await rows.allInnerTexts()) expect(text).toContain('DE');
   await page.goBack();
   await expect(panel(page)).toBeVisible();
@@ -118,12 +118,14 @@ test("from a notification's list, a country shows the whole list's concerts ther
     data: { userId: user.id, type: 'NEW_CONCERTS', message: '1 new concert.', concertIds: JSON.stringify([told]), createdAt: Math.floor(Date.now() / 1000) },
   });
   const rows = page.getByRole('article');
+  const banner = page.getByText(/^1 new concert from your notification of/);
   await page.goto(`/?news=${id}`);
+  await expect(banner).toBeVisible();
   await expect(rows).toHaveCount(1);
   await rows.locator('[data-concert-open]').click();
   await link(page, 'Germany').click();
   await expect(page).toHaveURL('/?cc=de');
-  await expect(page.getByText(/^1 new concert from your notification of/)).toBeHidden();
+  await expect(banner).toHaveCount(0);
   await expect(row(page, 'Pale Harbour', 'München')).toBeVisible(); // not in the message
   await page.goBack();
   await expect(page).toHaveURL(`/?news=${id}&concert=${told}`);
