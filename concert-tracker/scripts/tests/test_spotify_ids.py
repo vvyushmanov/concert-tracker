@@ -13,6 +13,7 @@ import testenv
 from fake_http import FakeHTTP, reply
 
 import recheck_mbids
+from database.artist_mbid import SOURCE_LASTFM, set_artist_mbid
 from database.models import Artist, ArtistConcert, Concert, ProviderCooldown
 from services import spotify_ids
 from services.metadata_service import ArtistMetadataService, MbidRepairReport
@@ -170,10 +171,10 @@ check(now['linked'].mbid == mbid(22), f'by the link MusicBrainz has, not by the 
 check(now['byname'].mbid == mbid(20), f'by the name, if nobody is linked to the ID (got {now["byname"].mbid})')
 check(now['other'].mbid is None and now['other'].mbidCheckedAt, f'but not one who is somebody else on Spotify (got {now["other"].mbid})')
 check(report.repaired == 2 and report.failed == 0, f'(got {report})')
-service = ArtistMetadataService()
-service.has_lastfm = lambda: True
-service.get_library = lambda: check(False, "Last.fm's library is not even asked for")
-check(service.fill_mbids_from_lastfm([now['other']], MbidRepairReport(), session), 'nor the one Last.fm has under that name')
+a = session.query(Artist).filter(Artist.id == now['other'].id).one()
+stored = set_artist_mbid(session, a, mbid(21), SOURCE_LASTFM)
+session.commit()
+check(not stored and rows()['other'].mbid is None, f'nor the one Last.fm has under that name (got {rows()["other"].mbid})')
 
 print('the MBID was a stranger\'s')
 row = {'id': artists['followed'].id, 'name': artists['followed'].name, 'mbid': mbid(2), 'new_mbid': mbid(9)}
