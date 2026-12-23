@@ -23,7 +23,7 @@ export interface ListConcert {
   cityMapping?: { originalCity?: string | null } | null;
   countryObj?: { name?: string | null } | null;
   artist?: ListArtist | null;
-  artists?: { artistId: number; isPrimary: boolean; artist: ListArtist }[];
+  artists?: { isPrimary: boolean; artist: ListArtist }[];
 }
 
 export type SortKey = 'date' | 'artist' | 'playcount' | 'recent' | 'distance';
@@ -73,7 +73,7 @@ export function followedArtistOptions(concerts: ListConcert[]): { id: number; na
   const byId = new Map<number, string>();
   for (const c of concerts) {
     for (const ac of c.artists ?? []) {
-      if (ac.artist.followed) byId.set(ac.artistId, ac.artist.name);
+      if (ac.artist.followed) byId.set(ac.artist.id, ac.artist.name);
     }
   }
   return Array.from(byId, ([id, name]) => ({ id, name })).sort((a, b) =>

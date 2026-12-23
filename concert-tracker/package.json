@@ -12,9 +12,11 @@
     "test:db": "tsx tests/followed-flag-decoupled.test.ts && tsx tests/multiuser-e2e.test.ts && tsx tests/relevant-concerts.test.ts && tsx tests/user-artists.test.ts && tsx tests/delisted.test.ts && tsx tests/ingest-route.test.ts && tsx tests/ingest-countries.test.ts && tsx tests/visits.test.ts && tsx tests/news-digest.test.ts && tsx tests/telegram.test.ts && tsx tests/retry-write.test.ts && tsx tests/flights-job.test.ts && tsx tests/add-country.test.ts && tsx tests/migrate-step.test.ts",
     "test:ui": "playwright test",
     "ux:seed": "tsx ux/seed.ts",
+    "ux:seed-many": "tsx ux/seed-many.ts",
     "ux:capture": "node ux/capture.mjs",
     "ux:record": "node ux/record.mjs",
-    "ux:data": "node ux/home-data.mjs"
+    "ux:data": "node ux/home-data.mjs",
+    "ux:measure": "node ux/measure.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

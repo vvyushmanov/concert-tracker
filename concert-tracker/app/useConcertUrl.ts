@@ -32,14 +32,14 @@ export type FilterChange = Partial<ConcertFilters> | ((now: ConcertFilters) => P
 const PANEL_STATE_KEY = 'concertPanel';
 
 /**
- * Our own keys of the current entry's state. Next.js's keys (`__NA`, its
- * tree) must not be passed back: with `__NA` set, its patched replaceState
- * treats the call as its own and doesn't update useSearchParams(). It copies
- * them in itself.
+ * Our own keys of the current entry's state: this one and the list's place
+ * (app/useListRows.ts). Next.js's keys must not be passed back: with `__NA`
+ * set, its patched replaceState treats the call as its own and doesn't update
+ * useSearchParams(). It copies them in itself.
  */
 function ownState(): Record<string, unknown> {
-  const s = window.history.state;
-  return s && typeof s === 'object' && typeof s[PANEL_STATE_KEY] === 'string' ? { [PANEL_STATE_KEY]: s[PANEL_STATE_KEY] } : {};
+  const { __NA, __PRIVATE_NEXTJS_INTERNALS_TREE, ...own } = window.history.state ?? {};
+  return own;
 }
 
 function write(params: URLSearchParams, mode: 'push' | 'replace', state?: Record<string, unknown>) {
@@ -113,7 +113,7 @@ export function useConcertUrl() {
     const before = p.toString();
     p.set('concert', String(id));
     if (wasOpen) write(p, 'replace');
-    else write(p, 'push', { [PANEL_STATE_KEY]: before });
+    else write(p, 'push', { ...ownState(), [PANEL_STATE_KEY]: before });
   }, []);
 
   const closeConcert = useCallback(() => {
@@ -125,7 +125,8 @@ export function useConcertUrl() {
       window.history.back();
       return;
     }
-    write(p, 'replace', {});
+    const { [PANEL_STATE_KEY]: _, ...rest } = ownState();
+    write(p, 'replace', rest);
   }, []);
 
   return { filters, concertId, setFilters, openConcert, closeConcert };

@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import Image from 'next/image';
 import { format } from 'date-fns';
 import { concertDay, concertDayKey, isSingleDay } from '@/lib/concertDates';
@@ -8,14 +9,11 @@ import {
   eventLine,
   formatPrice,
   isFestival,
-  lowestPrice,
   ROW_MAX_ARTISTS,
   rowArtists,
-  type RowConcert,
 } from '@/lib/concertRow';
 import { onlyMarked, type ConcertStatus } from '@/lib/concertStatus';
-import type { News } from '@/lib/news';
-import type { FlightBrief } from '@/lib/flights/view';
+import type { PageConcert } from '@/lib/pageConcert';
 import { formatFlight, formatKm } from '@/lib/distance';
 import { distanceColor, FlightTime, looksNear, TicketPrice } from './components/DistanceFromHome';
 import { StatusButtons } from './components/ConcertStatus';
@@ -23,25 +21,8 @@ import { DelistedBadge } from './components/Delisted';
 import { OnlyMarkedBadge } from './components/OnlyMarked';
 import styles from './ConcertRow.module.css';
 
-export interface ConcertRowData extends RowConcert {
-  id: number;
-  eventUrl: string;
-  imageUrl: string | null;
-  venue: string;
-  dateEnd: number;
-  /** Set once the source stopped listing it (lib/delisted.ts). */
-  delistedAt: number | null;
-  status: ConcertStatus;
-  distanceKm: number | null;
-  near: boolean;
-  flight?: FlightBrief | null;
-  news?: News | null;
-  cityMapping: { originalCity: string };
-  countryObj?: { name: string; code: string } | null;
-}
-
 interface ConcertRowProps {
-  concert: ConcertRowData;
+  concert: PageConcert;
   /** The search text: an artist it matches comes first in the row. */
   query: string;
   /** Rows sit under month headers: the date shows the day only. */
@@ -55,10 +36,11 @@ interface ConcertRowProps {
   /** Mark the concerts added since the user's last visit (#40). */
   showNews?: boolean;
   onOpen: (id: number, opener: HTMLElement) => void;
-  onSetStatus: (concert: ConcertRowData, next: ConcertStatus) => void;
+  onSetStatus: (concert: PageConcert, next: ConcertStatus) => void;
 }
 
-export default function ConcertRow({
+/** Memoized: a mark changes one row of a long list. */
+export default memo(function ConcertRow({
   concert,
   query,
   underMonth,
@@ -78,7 +60,6 @@ export default function ConcertRow({
   const festival = isFestival(concert);
   // Compare with the names the row shows: a headliner behind "+N" is named.
   const what = festival ? concert.eventName : eventLine(concert, names.slice(0, ROW_MAX_ARTISTS));
-  const price = lowestPrice(concert.ticketLinks, concert.eventUrl);
   const city = concert.cityMapping.originalCity;
   const countryCode = concert.countryObj?.code?.toUpperCase();
   const crossMonth = !singleDay && format(start, 'yyyy-MM') !== format(end, 'yyyy-MM');
@@ -99,7 +80,7 @@ export default function ConcertRow({
   const near = markNear && looksNear(concert);
   const length = km === null ? <span>distance unknown</span> : <span className={distanceColor(near)}>{formatKm(km)}</span>;
   const flight = km !== null && formatFlight(km) && <FlightTime km={km} flight={concert.flight} />;
-  const ticket = price && <TicketPrice price={formatPrice(price)} />;
+  const ticket = concert.price && <TicketPrice price={formatPrice(concert.price)} />;
   // "Extra", not "new" date: that would read as "moved".
   const newBadge = showNews && concert.news && (
     <span className="mr-1.5 text-[11px] leading-4 font-bold uppercase tracking-wide text-blue-800 dark:text-blue-300 bg-blue-100 dark:bg-blue-950 rounded px-1 py-px">
@@ -234,4 +215,4 @@ export default function ConcertRow({
       />
     </article>
   );
-}
+});

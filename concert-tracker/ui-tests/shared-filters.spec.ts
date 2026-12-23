@@ -1,6 +1,6 @@
 /** Concerts, Calendar and Map have one filter state (#13): what is chosen on one page holds on the others. */
 import type { Page } from '@playwright/test';
-import { concertId, expect, noSeriousProblems, opener, panel, prisma, row, sideways, test } from './fixtures';
+import { concertId, expect, noSeriousProblems, ofTheirArtists, opener, panel, prisma, row, sideways, test } from './fixtures';
 
 const DAY = 86400;
 const PAGES = ['Concerts', 'Calendar', 'Map'] as const;
@@ -226,9 +226,9 @@ test('signing out forgets the filters', async ({ page, user, isMobile }) => {
   await shows(page, 'Map', 39);
 });
 
-test('past concerts are shown on the calendar and on the list', async ({ page }) => {
+test('past concerts are shown on the calendar and on the list', async ({ page, user }) => {
   // The browser is some days ahead, on the day after a concert, and in the same month.
-  const all = await prisma.concert.findMany({ orderBy: { dateStart: 'asc' }, include: { cityMapping: true } });
+  const all = await prisma.concert.findMany({ where: ofTheirArtists(user), orderBy: { dateStart: 'asc' }, include: { cityMapping: true } });
   const month = (t: number) => new Date(t * 1000).toISOString().slice(0, 7);
   const last = all.find((c) => c.dateStart * 1000 > Date.now() && month(c.dateStart) === month(c.dateStart + DAY))!;
   const today = last.dateStart + DAY;
@@ -424,7 +424,7 @@ test('a marker lists all concerts of its place, also those a filter had hidden',
   await expect(page.getByText('3 concerts at selected location')).toBeAttached();
 });
 
-test('the timeline is dragged to whole days', async ({ page, isMobile }) => {
+test('the timeline is dragged to whole days', async ({ page, isMobile, user }) => {
   test.skip(isMobile, 'It needs a mouse: a phone has the dates among the filters.');
   await page.goto('/map');
   await shows(page, 'Map', 39);
@@ -438,7 +438,7 @@ test('the timeline is dragged to whole days', async ({ page, isMobile }) => {
   const [first, last] = new URL(page.url()).searchParams.get('period')!.split('_').map((day) => Date.parse(day) / 1000);
   expect(first).toBe(Math.floor(Date.now() / 1000 / DAY) * DAY);
   // Until the end of its last day, as with the dates.
-  const within = await prisma.concert.count({ where: { dateStart: { gte: first, lt: last + DAY } } });
+  const within = await prisma.concert.count({ where: { ...ofTheirArtists(user), dateStart: { gte: first, lt: last + DAY } } });
   expect(within).toBeLessThan(39);
   await shows(page, 'Map', within);
 });

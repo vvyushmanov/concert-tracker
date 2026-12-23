@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, mark, opener, panel, pressMark, prisma, row, test, textUnderMarks, type Account } from './fixtures';
+import { expect, mark, ofTheirArtists, opener, panel, pressMark, prisma, row, test, textUnderMarks, type Account } from './fixtures';
 
 const ON = 'true';
 const OFF = 'false';
@@ -158,6 +158,6 @@ for (const view of ['timeline', 'tours']) {
 async function markEverything(user: Account) {
   const stamps = { createdAt: 1, updatedAt: 1 };
   await prisma.userConcert.deleteMany({ where: { userId: user.id } });
-  const concerts = await prisma.concert.findMany({ select: { id: true } });
+  const concerts = await prisma.concert.findMany({ where: ofTheirArtists(user), select: { id: true } });
   await prisma.userConcert.createMany({ data: concerts.map((c) => ({ userId: user.id, concertId: c.id, status: 'GOING' as const, ...stamps })) });
 }

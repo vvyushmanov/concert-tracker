@@ -276,7 +276,7 @@ export default function ConcertDrawer({
   const end = concert ? concertDay(concert.dateEnd) : null;
   const singleDay = concert ? isSingleDay(concert) : true;
   // The row helpers read performers as the stored JSON text; the API parsed it.
-  const asRow = concert ? { ...concert, performers: JSON.stringify(concert.performers), ticketLinks: null } : null;
+  const asRow = concert ? { ...concert, performers: JSON.stringify(concert.performers) } : null;
   const names = asRow ? rowArtists(asRow) : [];
   const title = artistsLabel(names, 6);
   const what = asRow ? (isFestival(asRow) ? `Festival · ${asRow.eventName}` : eventLine(asRow, names.slice(0, 6))) : null;

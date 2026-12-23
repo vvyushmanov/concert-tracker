@@ -8,6 +8,7 @@ import { getNews } from '@/lib/news';
 import { getDigest } from '@/lib/newsDigest';
 import { flightsFor } from '@/lib/flights/read';
 import { briefFlight } from '@/lib/flights/view';
+import { toPageConcert } from '@/lib/pageConcert';
 import { tourKey } from '@/lib/tours';
 import { getVisit } from '@/lib/visits';
 import ConcertGrid from './ConcertGrid';
@@ -60,15 +61,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
     flightsFor(home.departures, relevant),
     getCountryNames(),
   ]);
-  const concertsWithUserData = relevant.map((c) => {
+  const concerts = relevant.map((c) => {
     const flight = flights.get(c.id)?.flight;
-    return { ...c, news: news.get(c.id) ?? null, flight: flight ? briefFlight(flight, home.nearHours) : null };
+    return toPageConcert(c, news.get(c.id), flight && briefFlight(flight, home.nearHours));
   });
   const today = serverToday();
 
   // Counts by the server's day: the list itself trims to the viewer's day.
   const announced = digest && new Set(digest.concertIds);
-  const upcoming = concertsWithUserData.filter((c) => isUpcoming(c, today) && (announced?.has(c.id) ?? true));
+  const upcoming = concerts.filter((c) => isUpcoming(c, today) && (announced?.has(c.id) ?? true));
   const stats = {
     total: upcoming.length,
     tours: new Set(upcoming.map(tourKey)).size,
@@ -115,7 +116,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           <ConcertGrid
             key={digest?.id ?? 'all'}
             digest={digest}
-            initialConcerts={concertsWithUserData}
+            initialConcerts={concerts}
             serverToday={today}
             homeCity={home.home ? shortPlace(home.home) : null}
             hasFavorites={hasFavorites}
