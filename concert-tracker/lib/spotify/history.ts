@@ -55,14 +55,17 @@ export async function storePart(userId: number, { from, to, artists, plays }: Pa
     });
     const songs = new Map(collected.map((p) => [p.trackId, p]));
     await dropCollected(tx, userId, [{ fromAt, toAt }]); // before: one with the very same second would keep the file's out
-    for (let i = 0; i < plays.length; i += 1000) {
-      const rows = plays.slice(i, i + 1000).map(([playedAt, artist, trackId]) => {
-        const song = songs.get(trackId);
-        const artistName = artists[artist] === NOBODY && song ? song.artistName : artists[artist];
-        return { userId, playedAt, trackId, artistName, artistId: song?.artistName === artistName ? song.artistId : null, source: 'file' };
-      });
-      await tx.spotifyPlay.createMany({ data: rows, skipDuplicates: true });
-    }
+    // As one value: a statement with a place for each of thousands takes the database 200 MB, and it has 256
+    const rows = plays.map(([playedAt, artist, trackId]) => {
+      const song = songs.get(trackId);
+      return [playedAt, trackId, song?.artistName ?? artists[artist], song?.artistId ?? null];
+    });
+    await tx.$executeRaw`
+      INSERT IGNORE INTO SpotifyPlay (userId, playedAt, trackId, artistName, artistId, source)
+      SELECT ${userId}, playedAt, trackId, artistName, artistId, 'file'
+      FROM JSON_TABLE(${JSON.stringify(rows)}, '$[*]' COLUMNS (
+        playedAt INT PATH '$[0]', trackId VARCHAR(22) PATH '$[1]', artistName VARCHAR(255) PATH '$[2]', artistId VARCHAR(22) PATH '$[3]'
+      )) AS plays`;
     await dropCollected(tx, userId, [{ fromAt, toAt }]); // and now those just outside, which it takes the file's plays to know
     // What was missed between two looks is there now
     await tx.spotifyAccount.updateMany({ where: { userId, gapFrom: { gte: fromAt }, gapTo: { lte: toAt + APART } }, data: { gapFrom: null, gapTo: null } });
