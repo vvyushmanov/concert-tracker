@@ -15,7 +15,6 @@ import {
   parsePlace,
   shortPlace,
 } from '@/lib/distance';
-import { parsePlacesResult } from '@/lib/placeSearch';
 
 let passed = 0;
 let failed = 0;
@@ -68,16 +67,6 @@ for (const [v, why] of [
 ] as const) {
   eq(parsePlace(v), null, `rejected: ${why}`);
 }
-
-console.log('\nparsePlacesResult: the script answers in one line');
-eq(
-  parsePlacesResult('INFO x\nPLACES_RESULT {"outcome":"found","places":[{"name":"Lisbon, Portugal","lat":38.7,"lon":-9.1},{"name":"bad"}]}\n'),
-  { outcome: 'found', places: [{ name: 'Lisbon, Portugal', lat: 38.7, lon: -9.1 }] },
-  'the line among others; a malformed place is dropped'
-);
-eq(parsePlacesResult('PLACES_RESULT {"outcome":"paused","places":[],"until":1}'), { outcome: 'paused', places: [] }, 'paused');
-eq(parsePlacesResult('Traceback (most recent call last):'), null, 'no line: null');
-eq(parsePlacesResult('PLACES_RESULT {"outcome":'), null, 'a cut line: null');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

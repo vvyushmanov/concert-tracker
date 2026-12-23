@@ -12,7 +12,7 @@ import { EXIT_BUSY, EXIT_PARTIAL, endedWell, logJobExit, redact, stripAnsi } fro
 import { positionOf, readProgress, type JobProgress } from '@/lib/jobProgress';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import { DEADLINE_S, runScript, type Script, type ScriptOptions, type ScriptRun } from '@/lib/runScript';
+import { DEADLINE_S, runScript, span, type Script, type ScriptOptions, type ScriptRun } from '@/lib/runScript';
 
 export const JOBS = ['metadata', 'coords', 'delisted', 'data-sanity', 'flights', 'spotify'] as const;
 export type Job = (typeof JOBS)[number];
@@ -59,7 +59,7 @@ export interface OwnRun extends RunOf {
 }
 
 /** On globalThis: the start-up hook and the routes are separate bundles, each with its own copy of this module. */
-const state = ((globalThis as { __jobRuns?: { own: Set<OwnRun>; timer: NodeJS.Timeout | null } }).__jobRuns ??= { own: new Set(), timer: null });
+const state = ((globalThis as { __jobRuns?: { own: Set<OwnRun>; tasks: Set<string>; timer: NodeJS.Timeout | null } }).__jobRuns ??= { own: new Set(), tasks: new Set(), timer: null });
 const ownIds = () => [...state.own].flatMap(({ id }) => id ?? []);
 /** The runs of a job in this process, the oldest first. */
 export const runsHere = (job: Job): OwnRun[] => [...state.own].filter((run) => run.job === job);
@@ -172,6 +172,61 @@ export function startSweeping(): void {
     sweep().catch((e) => console.error(`[job-runs] could not look for interrupted runs: ${reason(e)}`));
   }, SWEEP_EVERY_MS);
   state.timer.unref();
+}
+
+/** After its deadline a task has this long to come to an end by itself. */
+export const TASK_GRACE = { seconds: 10 };
+
+/**
+ * Run a job that is a function of this process, in the background, with a deadline as a script has
+ * one. At its end `signal` tells the work to stop: hand it to every request and pause, and look at
+ * it before every write. Nothing can kill work that doesn't listen: its row says so, its caller
+ * goes on, but the job doesn't start again before that work has ended.
+ *
+ * null: the job is at work already, for the same scope.
+ */
+export async function runTask(
+  { deadlineS, tag, ...what }: RunOf & { deadlineS: number; tag: string },
+  work: (signal: AbortSignal, own: OwnRun) => Promise<RunResult>,
+): Promise<RunResult | null> {
+  const key = `${what.job} ${what.scope ?? ''}`;
+  if (state.tasks.has(key)) {
+    console.log(`${tag} not started: another run is at work`);
+    return null;
+  }
+  state.tasks.add(key);
+  const stop = new AbortController();
+  const timers: NodeJS.Timeout[] = [];
+  const after = (seconds: number, then: () => void) => void timers.push(setTimeout(then, seconds * 1000));
+  let result: RunResult = { outcome: 'FAILED' };
+  await recordRun(what, async (own) => {
+    own.stopsAt = nowSec() + deadlineS;
+    let late = false;
+    const working = work(stop.signal, own)
+      .catch((e): RunResult => {
+        if (stop.signal.aborted) return { outcome: 'FAILED', error: `stopped after ${span(deadlineS)}` };
+        console.error(`${tag} failed:`, e);
+        return { outcome: 'FAILED', error: reason(e) };
+      })
+      .finally(() => {
+        state.tasks.delete(key);
+        timers.forEach(clearTimeout);
+        if (late) console.warn(`${tag} has ended after all`);
+      });
+    const stuck = new Promise<RunResult>((resolve) => {
+      after(deadlineS, () => stop.abort());
+      after(deadlineS + TASK_GRACE.seconds, () => {
+        late = true;
+        resolve({ outcome: 'FAILED', error: `told to stop after ${span(deadlineS)}, and is still at work` });
+      });
+    });
+    result = await Promise.race([working, stuck]);
+    return result;
+  });
+  const line = `${tag} ${[result.outcome.toLowerCase(), result.summary, result.error].filter(Boolean).join(' - ')}`;
+  if (result.outcome === 'DONE') console.log(line);
+  else (result.outcome === 'PARTIAL' ? console.warn : console.error)(line);
+  return result;
 }
 
 /** The line in which a script says what it did (scripts/utils/job_result.py). */

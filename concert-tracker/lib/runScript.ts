@@ -18,10 +18,8 @@ const MIN = 60;
 export const DEADLINE_S = {
   'ingest_json.py': 2 * MIN, // a page takes 1 s, at most 3 s
   'fetch_metadata.py': 180 * MIN, // 733 artists took 36 min
-  'backfill_city_coords.py': 15 * MIN, // up to 4 min
   'data_sanity_report.py': 5 * MIN, // 1 s
   'sync_user_artists.py': 10 * MIN, // 10,000 artists take about 2 min. A Last.fm that is down ends it after 93 s
-  'search_place.py': 30, // someone waits: Python's start, the shared request clock and one request
 };
 export type Script = keyof typeof DEADLINE_S;
 
@@ -52,7 +50,7 @@ export interface ScriptOptions {
   deadlineS?: number;
 }
 
-const span = (s: number) => (s >= MIN ? `${Math.round(s / MIN)} min` : `${s} s`);
+export const span = (s: number) => (s >= MIN ? `${Math.round(s / MIN)} min` : `${s} s`);
 
 /** Run a script to its end, its output forwarded to the server log at its own level (lib/jobLog.ts). */
 export function runScript(script: Script, args: string[], opts: ScriptOptions): Promise<ScriptRun> {

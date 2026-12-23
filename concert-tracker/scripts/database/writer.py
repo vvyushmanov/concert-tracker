@@ -103,25 +103,19 @@ class ConcertDatabaseWriter:
     """Writes concert data to database (SQLite or MySQL)"""
 
     def __init__(self, db_path: Optional[str] = None, user_id: Optional[int] = None,
-                 auto_add_mappings: bool = False, debug: bool = False, geocode: bool = True) -> None:
+                 debug: bool = False) -> None:
         """Initialize database writer
 
         Args:
             db_path: Path to SQLite database file (for SQLite) or None to use DATABASE_URL env var (for MySQL)
             user_id: User ID for per-user data (UserArtist, UserConcert). If None, uses legacy global mode.
-            auto_add_mappings: If True, automatically add common manual city mappings
             debug: If True, enable verbose logging in normalizer
-            geocode: When False, city normalization makes NO external geocoding calls
-                (stores text-normalized mappings only; coords are backfilled later by
-                backfill_city_coords.py). The async per-page ingest path sets this so
-                the write side never touches a rate-limited API. Defaults True.
         """
         self.db_path = db_path
         self.user_id = user_id
         self.debug = debug
-        self.geocode = geocode
         self.session = get_session(db_path)
-        self.normalizer = CityNormalizer(self.session, verbose=debug, geocode=geocode)
+        self.normalizer = CityNormalizer(self.session, verbose=debug)
         
         self.stats = {
             'artists_created': 0,
@@ -153,43 +147,6 @@ class ConcertDatabaseWriter:
         # Unix time the records were scraped at; None = now (see upsert_concert).
         self.observed_at: Optional[int] = None
 
-        # Automatically add common manual mappings if enabled
-        if auto_add_mappings:
-            self._add_common_manual_mappings()
-
-    def _add_common_manual_mappings(self) -> None:
-        """Add common manual city mappings for known metropolitan areas"""
-        mappings = [
-            # Lyon agglomeration (France)
-            ('Lyon (Décines-Charpieu)', 'France', 'Lyon'),
-            ('Décines-Charpieu', 'France', 'Lyon'),
-            ('Villeurbanne', 'France', 'Lyon'),
-            
-            # Paris agglomeration (France)
-            ('Saint-Denis', 'France', 'Paris'),
-            ('Montreuil', 'France', 'Paris'),
-            ('Clichy', 'France', 'Paris'),
-            
-            # London agglomeration (UK)
-            ('Camden', 'United Kingdom', 'London'),
-            ('Brixton', 'United Kingdom', 'London'),
-            ('Islington', 'United Kingdom', 'London'),
-            
-            # Berlin agglomeration (Germany)
-            ('Kreuzberg', 'Germany', 'Berlin'),
-            ('Friedrichshain', 'Germany', 'Berlin'),
-            
-            # Frankfurt agglomeration (Germany)
-            ('Wiesbaden', 'Germany', 'Frankfurt'),
-        ]
-        
-        for mapping in mappings:
-            original, _, normalized = mapping
-            try:
-                self.in_transaction(lambda: self.normalizer.add_manual_mapping(*mapping))
-            except Exception as e:
-                logger.debug(f"Skipping manual mapping '{original}' -> '{normalized}': {e}")
-    
     def in_transaction(self, work: Callable[[], T]) -> T:
         """run_in_transaction() with counters: only the attempt that was committed counts."""
         before = dict(self.stats)
@@ -1009,7 +966,6 @@ class ConcertDatabaseWriter:
                 self._reject(index, concert_data, problem, 'invalid')
                 continue
             try:
-                self.normalizer.look_up(concert_data['city'], concert_data['country'])
                 concert = self.in_transaction(lambda: self._write_record(
                     concert_data, artist_playcounts, artist_playcounts_12month, recent_artists, artist_mbids))
                 self._report_outcome(concert)

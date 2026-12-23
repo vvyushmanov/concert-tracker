@@ -1,0 +1,100 @@
+/**
+ * One result type for every question to an outside provider (MusicBrainz, Nominatim, ...).
+ *
+ * The rule it exists for: a provider that did not answer is not a provider that said "nothing".
+ * Only `not_found` may be stored as "looked up, there is none"; a failure leaves what is stored
+ * as it was, and the job says that it isn't done.
+ *
+ * scripts/services/provider_result.py is the same for the jobs that are still in Python.
+ */
+import { clock } from './clock';
+
+export interface Failure {
+  /** `retryable`: 429, 5xx, timeout, no connection, a reply one can't read. `config_error`: our key, or our request, is wrong. */
+  kind: 'retryable' | 'config_error';
+  detail: string;
+  status?: number;
+  /** Seconds, from its Retry-After. */
+  retryAfter?: number;
+}
+export type Lookup<T> = { kind: 'found'; value: T } | { kind: 'not_found'; detail: string } | Failure;
+
+export const found = <T>(value: T): Lookup<T> => ({ kind: 'found', value });
+export const notFound = (detail: string): Lookup<never> => ({ kind: 'not_found', detail });
+export const retryable = (detail: string, more: Pick<Failure, 'status' | 'retryAfter'> = {}): Failure => ({ kind: 'retryable', detail, ...more });
+export const failed = <T>(r: Lookup<T>): r is Failure => r.kind === 'retryable' || r.kind === 'config_error';
+
+/** A Retry-After longer than this is not waited out: the provider is paused, and a later run goes on. */
+export const MAX_INLINE_WAIT_S = 30;
+
+/**
+ * The provider is up but turned this request away: a 503 that says to come back in a moment.
+ * MusicBrainz sheds load like that at random, whoever asks, so a run of them is no outage (#157).
+ */
+export const isBusy = (r: Lookup<unknown>): boolean =>
+  r.kind === 'retryable' && r.status === 503 && r.retryAfter !== undefined && r.retryAfter <= MAX_INLINE_WAIT_S;
+
+/** What a Retry-After header asks for, in seconds: it is a number of them, or a date. */
+export function parseRetryAfter(value: string | null, nowMs = clock.now()): number | undefined {
+  const text = value?.trim();
+  if (!text) return undefined;
+  if (/^\d+(\.\d+)?$/.test(text)) return Number(text);
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? undefined : Math.max(0, (at - nowMs) / 1000);
+}
+
+/** The result an HTTP status means. Null for a 2xx: its body has the answer. */
+function readStatus(status: number, retryAfter?: number): Failure | null {
+  if (status >= 200 && status < 300) return null;
+  if (status === 408 || status === 425 || status === 429 || status >= 500) {
+    const what = status === 429 ? 'rate limited' : status >= 500 ? 'server error' : 'timeout';
+    return retryable(`HTTP ${status} (${what})`, { status, ...(retryAfter !== undefined && { retryAfter }) });
+  }
+  return { kind: 'config_error', detail: `HTTP ${status}`, status };
+}
+
+/** Names the application, as the providers ask, and never a person or an account (#91). In English: Nominatim answers in the local language otherwise. */
+const HEADERS = { 'User-Agent': 'ConcertTracker/1.0', 'Accept-Language': 'en', Accept: 'application/json' };
+
+/**
+ * Ask once. `read` makes the answer out of the JSON, and throws when it isn't what was expected.
+ * `signal`: of the job. It ends a request on its way, and this throws then: nobody wants the answer.
+ */
+export async function ask<T>(url: URL, timeoutS: number, read: (body: unknown) => Lookup<T>, signal?: AbortSignal): Promise<Lookup<T>> {
+  const timeout = AbortSignal.timeout(timeoutS * 1000);
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(url, { headers: HEADERS, cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    text = await response.text();
+  } catch {
+    signal?.throwIfAborted();
+    return retryable(timeout.aborted ? 'timeout' : 'connection error');
+  }
+  const { status } = response;
+  const bad = readStatus(status, parseRetryAfter(response.headers.get('Retry-After')));
+  if (bad) return bad;
+  try {
+    return read(JSON.parse(text));
+  } catch (e) {
+    return retryable(`malformed reply: ${e instanceof Error ? e.message : e}`, { status });
+  }
+}
+
+/**
+ * Ask up to `attempts` times, while the result is `retryable`: 1 s, 2 s, 4 s apart, or as the
+ * provider says. One that wants to be left alone for longer than MAX_INLINE_WAIT_S isn't asked
+ * again: its ProviderGuard makes a pause of it.
+ */
+export async function askAgain<T>(
+  call: () => Promise<Lookup<T>>,
+  { attempts, onRetry, signal }: { attempts: number; onRetry?: (failure: Failure, waitS: number, next: number) => void; signal?: AbortSignal },
+): Promise<Lookup<T>> {
+  for (let attempt = 1; ; attempt++) {
+    const result = await call();
+    if (result.kind !== 'retryable' || attempt >= attempts || (result.retryAfter ?? 0) > MAX_INLINE_WAIT_S) return result;
+    const wait = Math.max(2 ** (attempt - 1), result.retryAfter ?? 0);
+    onRetry?.(result, wait, attempt + 1);
+    await clock.sleep(wait * 1000, signal);
+  }
+}

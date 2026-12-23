@@ -28,7 +28,6 @@ test.beforeEach(({ user }) => begin(user));
 
 test('a new user chooses a city, countries and artists, and sees their concerts', async ({ page, user, allowErrors }) => {
   allowErrors(/400/); // Neverland
-  await page.route('**/api/settings/home/search?*', (route) => route.fulfill({ json: { outcome: 'found', places: [{ name: 'Lisbon, Portugal', lat: 38.72, lon: -9.14 }] } }));
   await page.goto('/');
   await expect(page).toHaveURL('/welcome');
   await step(page, CITY);

@@ -84,6 +84,7 @@ export default defineConfig({
       SPOTIFY_ACCOUNTS_URL: process.env.SPOTIFY_API_URL,
       GOOGLE_ACCOUNTS_URL: process.env.GOOGLE_ACCOUNTS_URL,
       SETLISTFM_API_URL: process.env.SPOTIFY_API_URL, // knows nobody: the tests store what was played
+      NOMINATIM_URL: process.env.SPOTIFY_API_URL, // knows Lisbon only
       // As behind a proxy: the tests send the address (ui-tests/fixtures.ts).
       SIGN_IN_LIMIT_BY_ADDRESS: 'true',
     },
