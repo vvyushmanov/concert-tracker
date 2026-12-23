@@ -122,6 +122,11 @@ async function main() {
   await play(bob, 'Its new name', 200, { spotifyId: null });
   eq((await getHints(bob, now)).map((h) => [h.name.slice(P.length), h.plays]), [['Renamed', 230], ['Bjork', LEAST_PLAYS]], "from the file: not somebody else's plays, and theirs whatever we call them");
 
+  await play(bob, 'Bjork', 300, { spotifyId: null });
+  await play(bob, 'Bjork', 1, { spotifyId: id('A namesake') }); // the file's plays go with those 4 all the same
+  await prisma.artist.updateMany({ where: { name: n('Bjork') }, data: { spotifyId: id('Björk') } });
+  eq((await getHints(bob, now)).map((h) => [h.name.slice(P.length), h.plays]), [['Bjork', LEAST_PLAYS + 300], ['Renamed', 230]], 'of two with one name the file means the one they play more');
+
   log("\nSpotify's own list");
   const cat = await makeUser();
   await artist('First', [5]);
@@ -139,6 +144,10 @@ async function main() {
   await play(cat, 'Loud', 500);
   await play(cat, 'Third', 3);
   eq((await getHints(cat, now)).map((h) => [h.name.slice(P.length), h.plays]).slice(2), [['Mine', 0], ['Third', 3], ['Loud', 500]], 'then those that only the plays know');
+  await play(cat, 'First', 200, { spotifyId: null });
+  await play(cat, 'First', 1, { spotifyId: 'a-namesake' });
+  await prisma.artist.updateMany({ where: { name: n('First') }, data: { spotifyId: id('First') } });
+  eq((await getHints(cat, now))[0].plays, 200, 'a top artist is who the file means, whatever namesake was played once');
   await readTop(cat, now + DAY - 1);
   eq(asked() - before, 2, 'not asked again for a day');
   Object.assign(spotify.account('cat'), { top: [n('Second')], topYear: null });

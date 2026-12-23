@@ -89,17 +89,21 @@ test('closed, the line comes back only for somebody new', async ({ page, user })
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/hints'));
   await line(page).getByRole('button', { name: 'Close' }).click();
   await expect(line(page)).toHaveCount(0);
-  expect((await saved).ok()).toBe(true);
   await page.getByRole('link', { name: 'Artists', exact: true }).filter({ visible: true }).click();
   await expect(page.getByRole('heading', { name: 'Artists', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Concerts', exact: true })).toBeVisible();
   await expect(line(page)).toHaveCount(0);
+  expect((await saved).ok()).toBe(true);
   await plays(user, { 'Fever Atlas': 15 });
   await page.reload();
   await expect(line(page)).toContainText('Fever Atlas has concerts in your countries.');
   await line(page).getByRole('link', { name: 'See when' }).click();
   await expect(list(page).getByRole('listitem')).toHaveCount(2); // closing it was no answer
+  // Seen is enough, also for the page the browser has kept
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Concerts', exact: true })).toBeVisible();
+  await expect(line(page)).toHaveCount(0);
 });
 
 test('an answer that is not saved says so', async ({ page, user, allowErrors }) => {

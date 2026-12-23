@@ -33,10 +33,11 @@ export async function getHints(userId: number, now: number = Math.floor(Date.now
     prisma.spotifyPlay.groupBy({ by: ['artistName', 'artistId'], where: { userId, playedAt: { gt: now - YEAR } }, _count: true }),
     prisma.spotifyTop.findMany({ where: { userId, account: { collectPlays: true } }, orderBy: { place: 'asc' } }),
   ]);
-  // The history file doesn't know the IDs. Somebody of the same name whom the user has played since, or has among
-  // their top artists, is who it means; of two, the one they play more.
-  const idOf = new Map(top.map((t) => [normalizeText(t.name), t.spotifyId]));
+  // The history file doesn't know the IDs. It means the one of that name among the user's top artists, else the one
+  // they have played most since. The last to be set here counts.
+  const idOf = new Map<string, string>();
   for (const p of [...plays].sort((a, b) => a._count - b._count)) if (p.artistId) idOf.set(normalizeText(p.artistName), p.artistId);
+  for (const t of [...top].reverse()) idOf.set(normalizeText(t.name), t.spotifyId);
   const total = new Map<string, number>();
   for (const { artistName, _count } of plays) total.set(normalizeText(artistName), (total.get(normalizeText(artistName)) ?? 0) + _count);
   const inTop = new Set(top.map((t) => t.spotifyId));

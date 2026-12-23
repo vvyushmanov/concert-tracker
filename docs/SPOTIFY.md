@@ -162,8 +162,8 @@ is. It is worked out when a page asks. Nobody is followed before the user says s
 - **Not suggested:** "Various Artists", an artist whose name here belongs to somebody else ("Who is who"
   above), and anybody the user pressed "Not interested" for or has unfollowed (`ArtistHint.dismissed`).
   Following them by hand works as ever.
-- **The history file** has names without IDs. Of two artists with one name it means the one the user has
-  played since, or has among their top artists.
+- **The history file** has names without IDs. Of two artists with one name it means the one among
+  the user's top artists, else the one they have played most since.
 - **Seen** is an `ArtistHint` row: the line on the Concerts page names only those without one.
 - With "Count what I listen to" off, Spotify's list is no source and isn't asked for. The stored plays are.
 

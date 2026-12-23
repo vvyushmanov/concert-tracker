@@ -9,6 +9,7 @@ import { format } from 'date-fns';
 import { CalendarDays, Check, Headphones, MicVocal, Plus } from 'lucide-react';
 import { concertDay } from '@/lib/concertDates';
 import type { Hint } from '@/lib/hints';
+import { answeredHints, seenHints } from '../hintAnswers';
 
 /** How many are shown at first, as the user's own artists are below. On a phone all of them are in one row, to swipe through. */
 const FIRST = 3;
@@ -22,19 +23,18 @@ const send = (url: string, method: string, body: object) => fetch(url, { method,
 export default function Hints({ hints: loaded, leastPlays }: { hints: Hint[]; leastPlays: number }) {
   const router = useRouter();
   // As the page began with them: whoever is followed stays in their place, so that nothing jumps under the finger.
-  const [hints] = useState(loaded);
+  const [hints] = useState(() => loaded.filter((h) => !answeredHints.has(h.artistId)));
   const [all, setAll] = useState(false);
   const [answers, setAnswers] = useState<ReadonlyMap<number, Answer>>(new Map());
   const [busy, setBusy] = useState<number | null>(null);
   const [failed, setFailed] = useState<number | null>(null);
   const list = useRef<HTMLUListElement>(null);
 
-  // Everything that is saved refreshes: the way back leads to pages the browser has kept, and this list or the line
-  // over the concerts would be there as before. It also puts a followed one into the list below.
   useEffect(() => {
-    const seen = hints.filter((h) => h.isNew).map((h) => h.artistId);
-    if (seen.length > 0) void send('/api/hints', 'PATCH', { seen }).then((ok) => ok && router.refresh());
-  }, [hints, router]);
+    const seen = hints.filter((h) => h.isNew && !seenHints.has(h.artistId)).map((h) => h.artistId);
+    for (const id of seen) seenHints.add(id);
+    if (seen.length > 0) void send('/api/hints', 'PATCH', { seen });
+  }, [hints]);
 
   if (hints.length === 0) return null;
 
@@ -46,13 +46,15 @@ export default function Hints({ hints: loaded, leastPlays }: { hints: Hint[]; le
     if (!ok) return setFailed(artistId);
     // The pressed button goes away: the focus stays with the artist.
     list.current?.querySelector<HTMLElement>(`[data-artist="${artistId}"]`)?.focus();
+    if (to) answeredHints.add(artistId);
+    else answeredHints.delete(artistId);
     setAnswers((old) => {
       const now = new Map(old);
       if (to) now.set(artistId, to);
       else now.delete(artistId);
       return now;
     });
-    router.refresh();
+    if (to === 'followed') router.refresh(); // the list below has them now
   };
 
   return (
