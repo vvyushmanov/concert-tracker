@@ -39,7 +39,7 @@ from services.spotify_ids import SpotifyIdReport, look_up as look_up_spotify_ids
 from utils import get_logger, setup_logging
 from utils.credentials import load_credentials
 from utils.job_lock import release_lock, take_lock
-from utils.job_result import job_result, run_job
+from utils.job_result import NO_PROGRESS, JobProgress, job_result, run_job
 
 logger = get_logger(__name__)
 
@@ -56,6 +56,7 @@ LOCK_PATH = os.path.join(tempfile.gettempdir(), 'concert-tracker-metadata.lock')
 # lookups failed or a provider was in cooldown / misconfigured, EXIT_BUSY another pass
 # holds the lock (nothing done). In every case what was found is written and nothing is
 # stored for the rest: a later run asks about them again.
+STEPS = ['mbids', 'spotify', 'spotify-alone', 'images']  # their words: lib/jobProgress.ts
 EXIT_FAILED = 1
 EXIT_PARTIAL = 2
 EXIT_BUSY = 3
@@ -107,7 +108,8 @@ class MetadataProcessor:
         lastfm_api_key: Optional[str],
         lastfm_user: Optional[str],
         user_id: Optional[int],
-        delay: float = 0.25
+        delay: float = 0.25,
+        progress: JobProgress = NO_PROGRESS
     ):
         self.session = session
         self.metadata_service = metadata_service
@@ -121,6 +123,7 @@ class MetadataProcessor:
         self.image_finder = metadata_service.image_finder(session, self.mb_guard)
         self.lastfm_failed = False
         self.spotify_ids = SpotifyIdReport()
+        self.progress = progress
 
         self.stats = {
             'processed': 0,
@@ -191,7 +194,7 @@ class MetadataProcessor:
         report = MbidRepairReport()
         try:
             self.metadata_service.lookup_mbids_on_musicbrainz(
-                candidates, self.mb_guard, report, self.session)
+                candidates, self.mb_guard, report, self.session, self.progress)
             self.metadata_service.fill_mbids_from_lastfm(without_mbid, report, self.session)
             self.lastfm_failed = self.lastfm_failed or report.lastfm_failed
             stamped = len(report.mb_not_found)
@@ -213,7 +216,7 @@ class MetadataProcessor:
     def phase_1_spotify_links(self, all_artists: List[Artist], limit: Optional[int] = None) -> None:
         """Phase 1: the artists' IDs on Spotify, for the player on the pages."""
         self.spotify_ids = look_up_spotify_ids(
-            self.session, all_artists, self.metadata_service._get_musicbrainz_service(), self.mb_guard, limit)
+            self.session, all_artists, self.metadata_service._get_musicbrainz_service(), self.mb_guard, limit, self.progress)
         self.stats['errors'] += self.spotify_ids.store_errors
 
     def categorize_artists(
@@ -272,6 +275,7 @@ class MetadataProcessor:
         logger.info(f"PHASE 2: Fetching images ({self.image_finder.names})")
         logger.info("=" * 60 + "\n")
 
+        self.progress.start('images', self.total_count)
         self.image_finder.expect(self.artists_to_ask)
         # Picking the artists has read them all, and a source may start with a pause to sit
         # out: no transaction stays open meanwhile (#130). refresh_artist_image() ends the next ones.
@@ -280,6 +284,7 @@ class MetadataProcessor:
             if self.image_finder.all_blocked():
                 self.image_finder.skip(len(self.artists_to_ask) - n)
                 break
+            self.progress.at(n, self.stats['images_found'])
             self.current_index += 1
             logger.info(f"[{self.current_index}/{self.total_count}] Processing: {artist.name}")
             logger.info(f"  MBID: {artist.mbid}")
@@ -334,6 +339,7 @@ class MetadataProcessor:
         # No transaction stays open while Last.fm is asked: MariaDB would refuse to
         # update a follow that changed meanwhile (error 1020).
         self.session.commit()
+        self.progress.start('playcounts')  # the library comes first, in many requests
         library = self.metadata_service.get_library()
         if library is None or not library.complete:
             self.lastfm_failed = True
@@ -345,7 +351,9 @@ class MetadataProcessor:
             return
 
         logger.info(f"Will refresh playcounts for {len(artists)} artists\n")
+        self.progress.start('playcounts', len(artists))
         for idx, artist in enumerate(artists, 1):
+            self.progress.at(idx - 1, self.stats['playcounts_updated'])
             written = self.metadata_service.update_user_artist_stats(
                 self.session, self.user_id, artist, library)
             if written is None:
@@ -582,7 +590,8 @@ def run(args) -> int:
         lastfm_api_key=lastfm_api_key,
         lastfm_user=lastfm_user,
         user_id=args.user_id,
-        delay=args.delay
+        delay=args.delay,
+        progress=JobProgress(STEPS + (['playcounts'] if args.refresh_playcounts else []))
     )
 
     try:

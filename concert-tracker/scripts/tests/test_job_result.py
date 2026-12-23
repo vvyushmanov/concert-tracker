@@ -30,7 +30,7 @@ import fetch_metadata  # noqa: E402
 from database.models import CityMapping  # noqa: E402
 from services import metadata_service  # noqa: E402
 from utils.job_lock import release_lock, take_lock  # noqa: E402
-from utils.job_result import run_job  # noqa: E402
+from utils.job_result import NO_PROGRESS, JobProgress, run_job  # noqa: E402
 
 fx = testenv.Fixtures('jobresult')
 P = fx.prefix
@@ -56,9 +56,32 @@ def said(main):
     return code, found[0] if len(found) == 1 else None
 
 
+def progress(main):
+    """→ what it said of how far it is, as (step, n, steps, done, of, found)"""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        main()
+    lines = [json.loads(line.removeprefix('JOB_PROGRESS ')) for line in out.getvalue().splitlines() if line.startswith('JOB_PROGRESS ')]
+    return [tuple(line[k] for k in ('step', 'n', 'steps', 'done', 'of', 'found')) for line in lines]
+
+
 def cannot_save(*args, **kwargs):
     raise OperationalError('UPDATE x SET y = :y', {'y': 1}, Exception('the database is gone'))
 
+
+print('JobProgress')
+
+
+def loop(p):
+    p.start('b', 5)
+    for n in range(5):
+        p.at(n, found=n // 2)
+
+
+with mock.patch('utils.job_result.time') as time:
+    time.monotonic.side_effect = iter(range(0, 100, 2))  # each look at the clock is 2 s later
+    check(progress(lambda: loop(JobProgress(['a', 'b']))) == [('b', 2, 2, 0, 5, 0), ('b', 2, 2, 2, 5, 1)], 'a step says so when it begins, then every 5 s')
+check(progress(lambda: loop(NO_PROGRESS)) == [], 'nobody waits: nothing is said')
 
 print('fetch_metadata.py')
 user = fx.user('metadata')

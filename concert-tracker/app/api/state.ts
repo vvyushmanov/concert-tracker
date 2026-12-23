@@ -2,6 +2,3 @@
 
 /** Users whose metadata refresh is running. */
 export const refreshingUsers = new Set<number>();
-
-/** The metadata refresh of all artists (admin only). */
-export const globalRefresh = { running: false, startTime: 0 };
