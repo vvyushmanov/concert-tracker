@@ -155,18 +155,19 @@ async function mergeLinks(tx: Prisma.TransactionClient, { keep, content, show: {
   const first = links.find((link) => fold(link.artist.name) === lineup[0])?.artistId;
   const wanted = new Map<number, { isPrimary: boolean; createdAt: number }>();
   for (const link of links) {
-    if (elsewhere(link) && !lineup.includes(fold(link.artist.name))) continue;
     const known = wanted.get(link.artistId);
     if (known) known.createdAt = Math.min(known.createdAt, link.createdAt);
-    else wanted.set(link.artistId, { isPrimary: first === undefined ? link.isPrimary && !elsewhere(link) : link.artistId === first, createdAt: link.createdAt });
+    else if (!elsewhere(link) || lineup.includes(fold(link.artist.name))) wanted.set(link.artistId, { isPrimary: first === undefined ? link.isPrimary && !elsewhere(link) : link.artistId === first, createdAt: link.createdAt });
   }
+  // Everybody with the day they first joined, or the merge would be news (lib/news.ts)
   for (const link of links.filter((l) => l.concertId === keep.id)) {
     const as = wanted.get(link.artistId);
     wanted.delete(link.artistId);
     if (!as) await tx.artistConcert.delete({ where: { id: link.id } });
-    else if (as.isPrimary !== link.isPrimary) await tx.artistConcert.update({ where: { id: link.id }, data: { isPrimary: as.isPrimary, updatedAt: now } });
+    else if (as.isPrimary !== link.isPrimary || as.createdAt !== link.createdAt) {
+      await tx.artistConcert.update({ where: { id: link.id }, data: { ...as, updatedAt: now } });
+    }
   }
-  // With the day they joined, or the merge would be news (lib/news.ts)
   await tx.artistConcert.createMany({ data: [...wanted].map(([artistId, as]) => ({ artistId, concertId: keep.id, ...as, updatedAt: now })) });
 }
 
