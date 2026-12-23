@@ -7,12 +7,14 @@ import { createHash } from 'node:crypto';
 import { format } from 'date-fns';
 import { concertDay, lastDay, serverToday } from '@/lib/concertDates';
 import { normalizeText } from '@/lib/concertList';
+import { artistsLabel } from '@/lib/concertRow';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { likely } from '@/lib/setlists/expected';
 import { setlists } from '@/lib/setlists/store';
 import { SCOPES } from './account';
 import { createPlaylist, fillPlaylist, hasPlaylist, searchTracks, type SpotifyAnswer, type Track } from './api';
+import { change, EVERY } from './collect';
 import { asUser } from './token';
 
 const DAY = 86_400;
@@ -138,21 +140,26 @@ const basisOf = (all: Wish[]) => createHash('sha1').update(JSON.stringify(all.ma
 
 export type Made = SpotifyAnswer<null> | { kind: 'nobody' | 'nothing' | 'past' | 'reconnect' };
 
-/** Two presses are one. On globalThis: see lib/spotify/token.ts. */
-const running = ((globalThis as { __playlists?: Map<string, Promise<Made>> }).__playlists ??= new Map());
+/** What is being done to a playlist, one after the other. On globalThis: see lib/spotify/token.ts. */
+const running = ((globalThis as { __playlists?: Map<string, { wanted: boolean | null; made: Promise<Made> }> }).__playlists ??= new Map());
 
-/** Make it, or bring it up to date. `everybody`: also of performers the user doesn't follow. */
-export function makePlaylist(userId: number, concertId: number, everybody: boolean, now: number = nowSec()): Promise<Made> {
+/** Make it, or bring it up to date. `everybody`: also of performers the user doesn't follow. Null: as it was, for the daily look. */
+function inTurn(userId: number, concertId: number, everybody: boolean | null, now: number): Promise<Made> {
   const key = `${userId}-${concertId}`;
-  const mine = running.get(key) ?? make(userId, concertId, everybody, now, true).finally(() => running.delete(key));
-  running.set(key, mine);
-  return mine;
+  const before = running.get(key);
+  if (before && everybody !== null && before.wanted === everybody) return before.made; // pressed twice
+  const made: Promise<Made> = (before?.made ?? Promise.resolve()).catch(() => {}).then(() => make(userId, concertId, everybody, now))
+    .finally(() => { if (running.get(key)?.made === made) running.delete(key); });
+  running.set(key, { wanted: everybody, made });
+  return made;
 }
+export const makePlaylist = (userId: number, concertId: number, everybody: boolean, now: number = nowSec()) => inTurn(userId, concertId, everybody, now);
 
-async function make(userId: number, concertId: number, everybody: boolean, now: number, asked: boolean): Promise<Made> {
+async function make(userId: number, concertId: number, wanted: boolean | null, now: number): Promise<Made> {
+  const asked = wanted !== null;
   const where = { userId_concertId: { userId, concertId } };
   const [concert, account, before] = await Promise.all([
-    prisma.concert.findUnique({ where: { id: concertId }, select: { eventName: true, dateStart: true, dateEnd: true, cityMapping: { select: { originalCity: true } } } }),
+    prisma.concert.findUnique({ where: { id: concertId }, select: { eventName: true, performers: true, dateStart: true, dateEnd: true, cityMapping: { select: { originalCity: true } } } }),
     prisma.spotifyAccount.findUnique({ where: { userId } }),
     prisma.concertPlaylist.findUnique({ where }),
   ]);
@@ -163,7 +170,7 @@ async function make(userId: number, concertId: number, everybody: boolean, now: 
 
   const there = (await performers(userId, concertId)).filter((p) => p.spotifyId !== null);
   // Following none of them, the user means all; remembered, so that following one later takes nobody out
-  if (asked && !there.some((p) => p.followed)) everybody = true;
+  const everybody = asked ? wanted || !there.some((p) => p.followed) : before?.everybody ?? false;
   const all = await wishes(there, everybody, now);
   if (all.length === 0) return { kind: 'nobody' };
   const basis = basisOf(all);
@@ -187,7 +194,7 @@ async function make(userId: number, concertId: number, everybody: boolean, now: 
   const tracks = await songs();
   if (tracks.kind !== 'ok') return tracks;
   if (tracks.value.length === 0) return { kind: 'nothing' };
-  const name = `${concert.eventName}, ${concert.cityMapping.originalCity} · ${format(concertDay(concert.dateStart), 'd MMMM yyyy')}`.slice(0, 100);
+  const name = `${concert.eventName || artistsLabel(JSON.parse(concert.performers))}, ${concert.cityMapping.originalCity} · ${format(concertDay(concert.dateStart), 'd MMMM yyyy')}`.slice(0, 100);
   const made = await asking((access) => createPlaylist(access, name, 'To listen to before the concert. Made by Concert Tracker, which keeps it up to date.'));
   if (made.kind !== 'ok') return made;
   // Known before it is filled: the next try fills this one instead of making another
@@ -215,11 +222,19 @@ async function make(userId: number, concertId: number, everybody: boolean, now: 
   }
 }
 
+/** The connection is over. Who has their plays counted hears it from the collector. */
+async function sayEnded(userId: number, detail: string, now: number): Promise<void> {
+  const account = await prisma.spotifyAccount.findUnique({ where: { userId } });
+  if (!account || account.collectPlays || account.state === 'ended') return;
+  const message = account.told === 'ended' ? null : "Spotify is no longer connected, so the playlists of your concerts don't change any more. Connect it again in the settings.";
+  await change(account, { state: 'ended', problem: detail.slice(0, 255), troubleSince: now, told: 'ended' }, message, now);
+}
+
 /** The daily look at a user's playlists that are due. How many changed, and what went wrong. */
 export async function refreshPlaylists(userId: number, now: number = nowSec()): Promise<{ changed: number; troubles: string[] }> {
   const due = await prisma.concertPlaylist.findMany({ where: { userId, nextAt: { lte: now } }, include: { concert: { select: { dateStart: true, dateEnd: true } } } });
   const done = { changed: 0, troubles: [] as string[] };
-  for (const { concertId, concert, everybody, basis } of due) {
+  for (const { concertId, concert, basis } of due) {
     const mine = { userId, concertId };
     if (lastDay(concert) < serverToday(now)) {
       await prisma.concertPlaylist.updateMany({ where: mine, data: { nextAt: null } });
@@ -228,12 +243,17 @@ export async function refreshPlaylists(userId: number, now: number = nowSec()): 
     // Before asking: whatever happens, it is tried once a day
     const { count } = await prisma.concertPlaylist.updateMany({ where: { ...mine, nextAt: { lte: now } }, data: { nextAt: now + DAY } });
     if (count === 0) continue;
-    const made = await make(userId, concertId, everybody, now, false);
+    const made = await inTurn(userId, concertId, null, now);
     const problem = 'detail' in made ? made.detail : null; // the rest is no failure: nothing to change
     await prisma.concertPlaylist.updateMany({ where: mine, data: { problem: problem?.slice(0, 255) ?? null } });
     if ('detail' in made) {
       done.troubles.push(`playlist: ${made.detail}`);
-      break; // the others would get the same answer
+      if (made.kind === 'refused') continue; // it may be this one only
+      // The others would get the same answer. All of them together, once Spotify is there again
+      const wait = Math.max(EVERY, (made.kind === 'retry' && made.afterSeconds) || 0);
+      await prisma.concertPlaylist.updateMany({ where: { userId, OR: [{ concertId }, { nextAt: { lte: now } }] }, data: { nextAt: now + wait } });
+      if (made.kind === 'ended') await sayEnded(userId, made.detail, now);
+      break;
     }
     if ((await prisma.concertPlaylist.findUnique({ where: { userId_concertId: mine }, select: { basis: true } }))?.basis !== basis) done.changed++;
   }

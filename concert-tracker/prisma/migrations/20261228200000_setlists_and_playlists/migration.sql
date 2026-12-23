@@ -3,6 +3,7 @@ SET SESSION lock_wait_timeout = 60;
 -- What a band has played lately (#17), and a concert's songs as a playlist in the user's Spotify (#182).
 CREATE TABLE `ArtistSetlist` (
     `artistId` INTEGER NOT NULL,
+    `mbid` VARCHAR(255) NOT NULL,
     `nextAt` INTEGER NOT NULL,
     `checkedAt` INTEGER NULL,
     `shows` INTEGER NOT NULL DEFAULT 0,

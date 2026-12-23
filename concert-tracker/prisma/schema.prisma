@@ -500,6 +500,7 @@ model ProviderUsage {
 // What an artist has played lately, from setlist.fm (#17, lib/setlists/, docs/SETLISTS.md).
 model ArtistSetlist {
   artistId  Int     @id
+  mbid      String  @db.VarChar(255) // whose shows these are: the artist's own may turn out to be another
   nextAt    Int // Unix ts: not asked again before; set before asking
   checkedAt Int? // of the last answer
   shows     Int     @default(0) // how many of the latest shows `songs` counts; 0: none known

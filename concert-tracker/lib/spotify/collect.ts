@@ -96,7 +96,7 @@ export async function collectPlays(userId: number, now: number = nowSec()): Prom
 export async function remindOfEnd(now: number = nowSec()): Promise<void> {
   const due = {
     remindedAt: null, state: { not: 'ended' }, connectedAt: { lte: now - LASTS + REMIND_BEFORE },
-    OR: [{ collectPlays: true }, { pullFollows: true }, { pushFollows: true }],
+    OR: [{ collectPlays: true }, { pullFollows: true }, { pushFollows: true }, { user: { playlists: { some: { nextAt: { not: null } } } } }],
   };
   for (const account of await prisma.spotifyAccount.findMany({ where: due })) {
     const day = format((account.connectedAt + LASTS) * 1000, 'd MMMM yyyy');

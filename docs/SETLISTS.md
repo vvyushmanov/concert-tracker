@@ -15,8 +15,9 @@ setlists, and playlists have the artists' best-known songs.
 - **Asked when somebody opens the page** or a playlist is looked at, by `Artist.mbid`: nothing else is
   sent. One request gives an artist's 20 newest shows. The answer is kept for a week in
   `ArtistSetlist`, also "nothing known". No answer: again after an hour, and what was known stays.
+  When the artist gets another MBID, the old one's songs go at once: they were somebody else's.
 - **One request at a time**, 0.6 seconds apart: a key has two a second and 1,440 a day. A wrong key or
-  three failures in a row pause it (`ProviderCooldown`, `setlistfm`); a new key ends the pause.
+  three failures in a row, also of different pages, pause it (`ProviderCooldown`, `setlistfm`); a new key ends the pause.
 - **What counts** (`expected.ts`): the ten newest shows of the same tour (none more than 400 days before
   the newest one) with at least four songs. Fewer means that nobody wrote the rest down. Music from tape
   is no song.

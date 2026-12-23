@@ -33,7 +33,8 @@ export class Guard {
   reason = '';
   /** The source said no to the key, and nothing has gone through since. */
   refused = false;
-  private failures = 0;
+  /** In a row. A run starts with none, unless it goes on with those of the one before. */
+  failures = 0;
 
   private constructor(readonly source: Provider) {}
 
