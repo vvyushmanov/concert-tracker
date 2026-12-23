@@ -82,8 +82,9 @@ export default function CalendarTab({ isAdmin, ended }: { isAdmin: boolean; ende
   };
 
   const card = 'rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100';
-  // Allowed is not yet done: with trouble, that is what they have to know.
-  const said = end && (!end.ok || (state?.calendar && !state.calendar.trouble)) && <p role={end.ok ? 'status' : 'alert'} className={`mb-4 rounded-md border p-4 text-sm ${end.ok ? green : red}`}>{end.text}</p>;
+  // Allowed is not yet done: it is said once everything is there.
+  const there = state?.calendar && !state.calendar.trouble && !state.calendar.busy && state.calendar.checkedAt !== null;
+  const said = end && (!end.ok || there) && <p role={end.ok ? 'status' : 'alert'} className={`mb-4 rounded-md border p-4 text-sm ${end.ok ? green : red}`}>{end.text}</p>;
   const wrong = error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">{error}</p>;
   if (!state) return <div className={card}>{said}{wrong || <p className={`text-sm ${quiet}`}>Loading…</p>}</div>;
 

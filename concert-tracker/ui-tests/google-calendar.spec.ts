@@ -87,6 +87,25 @@ test('allowed, but Google does not let the app in: no word of success', async ({
   await expect(page.getByText(/^1 concert in it\./)).toBeVisible();
 });
 
+test('while the concerts are still on their way, it says that', async ({ page, user }) => {
+  await going(user, await concertId('Pale Harbour', 'München'));
+  let busy = true;
+  await page.route('**/api/settings/calendar', async (route) => {
+    const answer = await route.fetch();
+    const state = await answer.json();
+    await route.fulfill({ response: answer, json: { ...state, calendar: state.calendar && { ...state.calendar, busy } } });
+  });
+  await page.goto(TAB);
+  await page.getByRole('link', { name: 'Switch it on' }).click();
+  await agree(page, user.username);
+  await expect(page.getByText('Putting your concerts there…')).toBeVisible();
+  const done = page.getByText('“Concerts” is in your Google Calendar now.');
+  await expect(done).toHaveCount(0);
+  busy = false;
+  await expect(done).toBeVisible();
+  await expect(page.getByText(/^1 concert in it\./)).toBeVisible();
+});
+
 test('a permission left out or refused at Google changes nothing', async ({ page, user }) => {
   await page.goto(TAB);
   await page.getByRole('link', { name: 'Switch it on' }).click();

@@ -214,10 +214,17 @@ export const someCalendarWaits = async (now = nowSec()) =>
 export function syncCalendars(now = nowSec()): Promise<RunResult | null> {
   const tag = jobTag('calendar');
   return runTask({ job: 'calendar', startedBy: 'schedule', deadlineS: DEADLINE_S, tag }, async (signal) => {
-    let [looked, changed, failed] = [0, 0, false];
+    let [looked, waiting, changed, failed] = [0, 0, 0, false];
     const troubles: string[] = [];
-    for (const { userId } of await prisma.googleCalendar.findMany({ where: { state: { notIn: RESTS }, OR: [{ nextAt: null }, { nextAt: { lte: now } }] }, select: { userId: true }, orderBy: { userId: 'asc' } })) {
+    const calendars = (await googleApp()) === null ? [] : await prisma.googleCalendar.findMany({ where: { state: { notIn: RESTS } }, orderBy: { userId: 'asc' } });
+    for (const { userId, nextAt, problem } of calendars) {
       signal.throwIfAborted();
+      // Not all is well between two tries either.
+      if (nextAt !== null && nextAt > now) {
+        waiting++;
+        troubles.push(`user ${userId}: ${problem}`);
+        continue;
+      }
       const done = await syncCalendar(userId, { check: true, signal, now }).catch((e) => {
         signal.throwIfAborted();
         failed = true;
@@ -231,7 +238,7 @@ export function syncCalendars(now = nowSec()): Promise<RunResult | null> {
     }
     return {
       outcome: failed ? 'FAILED' : troubles.length > 0 ? 'PARTIAL' : 'DONE',
-      summary: looked === 0 ? 'nobody has one' : `${looked} calendar(s) looked at, ${changed} concert(s) changed there`,
+      summary: looked + waiting === 0 ? 'nobody has one' : `${looked} calendar(s) looked at, ${changed} concert(s) changed there${waiting > 0 ? `, ${waiting} not tried again yet` : ''}`,
       error: troubles.join('. ') || null,
     };
   });

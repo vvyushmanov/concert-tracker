@@ -215,6 +215,8 @@ async function trouble() {
   const [, off] = await messages(ann);
   eq(off?.includes('the Google Calendar API is not switched on'), true, 'and the user what is wrong');
   eq([await asking(() => syncCalendars(now + 5 * HOUR)), await someCalendarWaits(now + 5 * HOUR)], [[], false], 'it is left alone for a while');
+  const between = await syncCalendars(now + 5 * HOUR);
+  eq([between?.outcome, between?.summary, between?.error?.includes('is not switched on')], ['PARTIAL', '0 calendar(s) looked at, 0 concert(s) changed there, 1 not tried again yet', true], 'and the round does not call that good');
   eq(await someCalendarWaits(now + 6 * HOUR), true, 'then it is time again');
   await prisma.setting.deleteMany({ where: { key: { in: APP_KEYS } } });
   eq(await someCalendarWaits(now + 6 * HOUR), false, 'but not without an app at Google: nothing could be done');
@@ -255,7 +257,7 @@ async function trouble() {
   google.trouble.set('ann', 'off');
   eq((await syncCalendars(now))?.outcome, 'PARTIAL', 'Google refuses one of the two');
   await mark(bob, many[0], 'GOING');
-  eq([(await syncCalendars(now + HOUR))?.outcome, names('bob')], ['DONE', ['Many 1, City']], 'the other one goes on as if nothing were');
+  eq([(await syncCalendars(now + HOUR))?.summary, names('bob')], ['1 calendar(s) looked at, 1 concert(s) changed there, 1 not tried again yet', ['Many 1, City']], 'the other one goes on as if nothing were');
   await mark(bob, many[0], 'NONE');
   google.trouble.delete('ann');
   await syncCalendars(now + 6 * HOUR);

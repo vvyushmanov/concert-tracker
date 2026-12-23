@@ -55,12 +55,13 @@ the entry there (409) and doesn't make a second one. One user's calendar is work
 
 `GoogleCalendar.state` says how it stands, and `nextAt` when a round tries it again after trouble. The
 other calendars don't wait for that one. A click on a mark and "Look now" always try at once.
+The job says `PARTIAL` for as long as one is in trouble, also between two tries.
 
 | State | Why | Then |
 |---|---|---|
 | `ok` | | |
 | `retry` | no answer, too many requests, an error at Google | again every hour; after two days the user is told |
-| `refused` | the API isn't switched on, or the app's secret is wrong again every six hours, and the user is told at once |
+| `refused` | the API isn't switched on, or the app's secret is wrong | again every six hours, and the user is told at once |
 | `gone` | the user deleted the calendar there | left at that; the settings offer to make it again |
 | `off` | switched off, and the calendar left there | switched on again, it goes on with the same one |
 | `ended` | the permission was taken back or ran out | the user is told, and has to allow it again; the calendar goes on where it was |
