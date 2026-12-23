@@ -125,6 +125,10 @@ async function main() {
   asked = [];
   await Promise.all([getConcertSongs(user.id, soon, true), getConcertSongs(user.id, soon, true)]);
   eq([asked, (await getConcertSongs(user.id, soon, false))!.due], [[], false], 'it is kept');
+  await prisma.artistSetlist.update({ where: { artistId: head.id }, data: { nextAt: now - 60 } });
+  songs = (await getConcertSongs(user.id, soon, false))!;
+  eq([songs.setlists.length, songs.due, asked], [1, true, []], 'older than a week: it is shown, and may be out of date');
+  await prisma.artistSetlist.update({ where: { artistId: head.id }, data: { nextAt: now + 7 * DAY } });
   // Somebody opens a concert of an artist nobody has looked up, and setlist.fm takes its time
   let answer = () => {};
   slow = new Promise<void>((resolve) => (answer = resolve));

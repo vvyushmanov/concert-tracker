@@ -16,8 +16,8 @@ const fine = async (page: Page) => {
 /** Three days ago, and what setlist.fm said of it. */
 const lastAt = serverToday() - 3 * DAY;
 const last = concertDay(lastAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
-const played = ({ id, mbid }: { id: number; mbid: string | null }) => prisma.artistSetlist.create({ data: {
-  artistId: id, mbid: mbid!, nextAt: now() + 7 * DAY, checkedAt: now(), shows: 5, lastSongs: 2, lastAt, lastPlace: 'Riga, Latvia', lastUrl: 'https://www.setlist.fm/setlist/a-band.html', songs: JSON.stringify([['Opener', 5], ['Closer', 4], ['Now and Then', 2]]),
+const played = ({ id, mbid }: { id: number; mbid: string | null }, nextAt = now() + 7 * DAY) => prisma.artistSetlist.create({ data: {
+  artistId: id, mbid: mbid!, nextAt, checkedAt: now(), shows: 5, lastSongs: 2, lastAt, lastPlace: 'Riga, Latvia', lastUrl: 'https://www.setlist.fm/setlist/a-band.html', songs: JSON.stringify([['Opener', 5], ['Closer', 4], ['Now and Then', 2]]),
 } });
 
 /** A concert in ten days of an artist the user follows and one they don't. Nobody has looked up their songs yet. */
@@ -101,6 +101,25 @@ test('a concert opened from the list has them, and says so while they are looked
   await page.reload();
   await expect(panel(page).getByRole('region', { name: 'Songs for the way there' })).toBeVisible();
   await expect(songs).toHaveCount(0);
+});
+
+test('songs older than a week are there while newer ones are looked up, and stay when there is no answer', async ({ page, user, allowErrors }) => {
+  allowErrors(/Failed to load resource/);
+  const { id, artist, band } = await concertOf(user);
+  await played(artist, now() - 60);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`**/api/concerts/${id}/songs?ask=1`, async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: {} });
+  });
+  await page.goto(`/?concert=${id}`);
+  const songs = panel(page).getByRole('region', { name: 'Songs to expect' });
+  await expect(songs.getByRole('status')).toHaveText('Looking up what they have played lately…');
+  await expect(songs.getByText(band, { exact: true })).toBeVisible();
+  answer();
+  await expect(songs.getByRole('status')).toHaveCount(0);
+  await expect(songs.getByText(band, { exact: true })).toBeVisible();
 });
 
 test('a playlist that can not be made says why', async ({ page, user, allowErrors }) => {
