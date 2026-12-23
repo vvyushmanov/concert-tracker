@@ -186,7 +186,7 @@ test('the filters are still there after an artist or a concert', async ({ page, 
   await shows(page, 'Concerts', 3);
 
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'Cancel' }).click();
+  await go(page, 'Concerts');
   await expect(page).toHaveURL('/?cc=tr');
 });
 
