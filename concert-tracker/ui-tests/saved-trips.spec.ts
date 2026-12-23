@@ -61,7 +61,8 @@ test('a plan is saved, listed, and linked from its concerts', async ({ page, use
   await expect(page).toHaveURL(url);
 });
 
-test('changes, the name and the notes are there on another device', async ({ page, user }) => {
+test('changes, the name and the notes are there on another device', async ({ page, user, allowErrors }) => {
+  allowErrors(/409/); // the change that is refused
   const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 }, Cedar: { city: 'Praha', day: 7 } });
   const id = await trip(user, [Alder, Birch]);
   await page.goto(`/trips/${id}`);
@@ -155,7 +156,8 @@ test('other versions, and Back to a list that is up to date', async ({ page, use
   await expect(item).toContainText(daysText({ out: on(3), back: on(5) }, true));
 });
 
-test('deleted, and back again; the marks stay', async ({ page, user }) => {
+test('deleted, and back again; the marks stay', async ({ page, user, allowErrors }) => {
+  allowErrors(/404/); // opened after it was deleted
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
   const id = await trip(user, [Alder]);
   await page.goto(`/trips/${id}`);
@@ -224,4 +226,31 @@ test('without a home city a saved trip says what is missing', async ({ page, use
   await page.goto(`/trips/${id}`);
   await expect(title(page)).toHaveText('Spring');
   await expect(page.getByRole('link', { name: 'Set your home city' })).toHaveAttribute('href', '/settings');
+});
+
+test('on a phone Trips is in the bottom bar, and Artists under More', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the bottom bar');
+  await page.goto('/');
+  const tabs = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
+  await expect(tabs.filter({ visible: true })).toHaveText(['Concerts', 'Calendar', 'Map', 'Trips']);
+  await tabs.filter({ hasText: 'Trips' }).click();
+  await expect(title(page)).toHaveText('My trips');
+  await expect(tabs.filter({ hasText: 'Trips' })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('navigation', { name: 'More pages' }).getByRole('link', { name: 'Artists' }).click();
+  await expect(page).toHaveURL(/\/artists$/);
+});
+
+test('the top bar holds everything an admin has, from 1024 px on', async ({ page, user, isMobile }) => {
+  test.skip(isMobile, 'the top bar');
+  const asking = await prisma.user.create({ data: { username: `${user.username} asks`, hashedPassword: '', createdAt: 0, updatedAt: 0 } });
+  await prisma.friendship.create({ data: { userId: asking.id, friendId: user.id, status: 'PENDING', createdAt: 0, updatedAt: 0 } });
+  await page.goto('/trips');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /friend requests?/ })).toBeVisible();
+  for (const width of [1024, 1279, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const ends = await page.getByRole('banner').locator('a, button').filter({ visible: true }).evaluateAll((all) => all.map((e) => ({ what: e.textContent, x: e.getBoundingClientRect().x, end: e.getBoundingClientRect().right })));
+    expect(ends.length).toBeGreaterThan(9);
+    expect(ends.filter((e, i) => e.end > width - 16 || (i > 0 && e.x < ends[i - 1].end)), `outside or on top of each other at ${width} px`).toEqual([]);
+  }
 });

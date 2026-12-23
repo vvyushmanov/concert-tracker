@@ -57,7 +57,7 @@ function TripItem({ trip: t, heading: Heading }: { trip: TripRow; heading: 'h2' 
         {who.length > 0 && <span className="block text-gray-700 dark:text-gray-300">{listed(who.length > NAMED ? [...who.slice(0, NAMED), `${who.length - NAMED} more`] : who)}</span>}
       </p>
       {t.now?.news.map((n) => <p key={n} className="text-sm text-red-700 dark:text-red-400">{n}</p>)}
-      <p className="text-sm">{t.now && <><b className="text-lg tabular-nums">{about(t.now.euros)}</b> · </>}{plural(t.concerts, 'concert')}</p>
+      <p className="text-sm">{t.now && <><b className="text-lg tabular-nums">{about(t.now.euros)}</b> · </>}{t.concerts ? plural(t.concerts, 'concert') : 'No concerts'}</p>
     </li>
   );
 }

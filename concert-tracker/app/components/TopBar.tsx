@@ -40,7 +40,8 @@ export default function TopBar({ pathname, filters, user, isAdmin, unread, reque
                   active ? 'bg-shell-active text-white' : 'text-shell-mute hover:bg-shell-hover hover:text-white'
                 }`}
               >
-                <Icon aria-hidden="true" className={`h-4 w-4 flex-none ${active ? 'text-shell-brand' : ''}`} />
+                {/* From 1024 to 1279 px there is room for the words only, with an admin's menu and a badge */}
+                <Icon aria-hidden="true" className={`hidden h-4 w-4 flex-none xl:block ${active ? 'text-shell-brand' : ''}`} />
                 {label}
                 {href === '/friends' && requests > 0 && <Badge count={requests} what="friend requests" />}
               </Link>
