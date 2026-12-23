@@ -17,6 +17,10 @@ from typing import Any, Optional
 import requests
 
 
+MAX_INLINE_WAIT = 30.0  # longer Retry-After: give up now, let the cooldown carry it
+BUSY_MAX_BACKOFF = 4.0  # between two tries of a busy provider, unless it asks for longer
+
+
 class Outcome(Enum):
     FOUND = 'found'
     NOT_FOUND = 'not_found'        # the provider answered: there is nothing
@@ -44,6 +48,15 @@ class LookupResult:
     def failed(self) -> bool:
         """The provider did not give an answer: nothing may be stored from this."""
         return self.outcome in (Outcome.RETRYABLE, Outcome.CONFIG_ERROR)
+
+    @property
+    def busy(self) -> bool:
+        """The provider is up but turned this request away: a 503 that says to come
+        back in a moment. MusicBrainz sheds load like that at random, whoever asks
+        (X-RateLimit-Zone "global", Retry-After 1), so asking again soon is what
+        works, and a run of these does not mean an outage (#157)."""
+        return (self.outcome is Outcome.RETRYABLE and self.status == 503
+                and self.retry_after is not None and self.retry_after <= MAX_INLINE_WAIT)
 
 
 def found(value: Any, detail: str = '') -> LookupResult:
@@ -111,28 +124,36 @@ def classify_exception(exc: Exception) -> LookupResult:
     return retryable(f'request error: {type(exc).__name__}')
 
 
-MAX_INLINE_WAIT = 30.0  # longer Retry-After: give up now, let the cooldown carry it
-
-
 def call_with_retries(call, attempts: int = 3, backoff: float = 2.0,
-                      max_wait: float = MAX_INLINE_WAIT, on_retry=None) -> LookupResult:
+                      max_wait: float = MAX_INLINE_WAIT, on_retry=None,
+                      busy_attempts: Optional[int] = None) -> LookupResult:
     """Run call() -> LookupResult, retrying RETRYABLE results.
 
     Waits backoff**n seconds, or the provider's Retry-After when longer. A
     Retry-After beyond max_wait ends the attempts at once: the caller's breaker
     turns it into a cooldown instead of holding the job.
+
+    ``busy_attempts``: how often to ask while the provider is only busy (see
+    LookupResult.busy), at most BUSY_MAX_BACKOFF seconds apart or as it says. Those
+    tries and the other failures are counted apart: neither uses up the other's.
     """
     result = call()
-    for attempt in range(1, attempts):
-        if result.outcome is not Outcome.RETRYABLE:
+    tries = {True: 0, False: 0}
+    while result.outcome is Outcome.RETRYABLE:
+        busy = bool(busy_attempts and result.busy)
+        tries[busy] += 1
+        attempt, total = tries[busy], busy_attempts if busy else attempts
+        if attempt >= total:
             return result
         wait = backoff ** (attempt - 1)
+        if busy:
+            wait = min(wait, BUSY_MAX_BACKOFF)
         if result.retry_after is not None:
             if result.retry_after > max_wait:
                 return result
             wait = max(wait, result.retry_after)
         if on_retry:
-            on_retry(result, attempt + 1, attempts, wait)
+            on_retry(result, attempt + 1, total, wait)
         time.sleep(wait)
         result = call()
     return result

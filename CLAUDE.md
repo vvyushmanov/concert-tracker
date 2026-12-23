@@ -232,7 +232,9 @@ ConcertAlias
 ProviderCooldown (#64)
 ├── provider (PK: musicbrainz | fanart | coverartarchive | nominatim | aviasales | ignav), nextAttemptAt, reason
 └── written by ProviderGuard after repeated failures; every job skips the
-    provider until nextAttemptAt. A provider lookup is FOUND / NOT_FOUND /
+    provider until nextAttemptAt. A 503 with a short Retry-After is no failure of
+    this kind: MusicBrainz sheds load at random, so it is asked again at once, and
+    paused only after ten lookups in a row were turned away (#157). A provider lookup is FOUND / NOT_FOUND /
     RETRYABLE / CONFIG_ERROR (services/provider_result.py): only NOT_FOUND
     may be cached (mbidCheckedAt, imageCheckedAt, coordsCheckedAt), at once and
     each in its own transaction: a run that is killed loses nothing (#65). A failure

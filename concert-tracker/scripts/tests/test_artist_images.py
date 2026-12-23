@@ -264,6 +264,10 @@ check(a.imageSource == 'coverart' and uuid(2) in a.imageUrl, "the best release's
 print('fetch_metadata: a source that does not answer')
 a, code, _ = run(seed(), FANART_NONE, (reply(503), None))
 check(state(a) == (None, None, False) and code == 2, f'MusicBrainz down: no stamp, exit 2 (got {state(a)}, exit {code})')
+busy = [reply(503, headers={'Retry-After': '1'})] * 5
+a, code, http = run(seed(), FANART_NONE, (lambda _p, left=[*busy, releases(release(1))]: left.pop(0), index(image(42))))
+check(state(a) == (COVER_URL, 'coverart', True) and code == 0 and not cooldowns(),
+      f'MusicBrainz only busy: asked until it answers, no pause (got {state(a)}, exit {code}, {cooldowns()})')
 a, code, _ = run(seed(), FANART_NONE, (releases(release(1)), reply(503)))
 check(state(a) == (None, None, False) and code == 2, f'archive.org down: no stamp, exit 2 (got {state(a)}, exit {code})')
 a, code, _ = run(seed(), reply(500), COVER_NONE)
