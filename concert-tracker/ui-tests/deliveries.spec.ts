@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { JobOutcome } from '@prisma/client';
-import { expect, prisma, test } from './fixtures';
+import { expect, lightInTheDark, noSeriousProblems, prisma, test } from './fixtures';
 
 test.use({ role: 'ADMIN' });
 
@@ -166,6 +166,8 @@ test('an admin merges the concerts that are one show, after a look at them', asy
     await expect(show).toContainText(`2038-01-01, Anvil Hall`);
     await expect(show.getByRole('link', { name: old.eventName })).toHaveAttribute('href', old.eventUrl);
     await expect(show.getByRole('listitem')).toHaveText([`${old.eventName} at TBD (#${old.id})`, `${later.eventName} at Anvil Hall (#${later.id})`]);
+    await noSeriousProblems(page); // with a list: pages.spec.ts sees none
+    expect(await lightInTheDark(page)).toEqual([]);
 
     // Meanwhile a crawl brings another one: it isn't merged before somebody has seen it
     for (const [n, venue] of [[3, 'TBD'], [4, 'Cellar']] as const) newer.push((await concert(n, venue, ['Late Comer'])).id);
