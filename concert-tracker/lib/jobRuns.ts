@@ -234,8 +234,8 @@ const RESULT = 'JOB_RESULT ';
 /** And those in which it says how far it is. */
 const PROGRESS = 'JOB_PROGRESS ';
 
-/** What the row of a script's run says. `okCodes`: exit codes of its own that are no failure. */
-export function resultOf(run: ScriptRun, okCodes: Record<number, string> = {}): RunResult {
+/** What the row of a script's run says. */
+export function resultOf(run: ScriptRun): RunResult {
   let said: { summary?: string | null; error?: string | null } | null = null;
   try {
     said = JSON.parse(run.answer.slice(RESULT.length));
@@ -243,7 +243,7 @@ export function resultOf(run: ScriptRun, okCodes: Record<number, string> = {}): 
   const { code } = run;
   // Python itself exits with 2 when there is no such file: without its own words it is no answer of the script's
   const partial = said !== null && !run.timedOut && (code === EXIT_PARTIAL || code === EXIT_BUSY);
-  const outcome = endedWell(code, okCodes) ? 'DONE' : partial ? 'PARTIAL' : 'FAILED';
+  const outcome = endedWell(code) ? 'DONE' : partial ? 'PARTIAL' : 'FAILED';
   const lastWords = run.stderrTail.trim().split('\n').pop();
   return {
     outcome,
@@ -257,7 +257,7 @@ export function resultOf(run: ScriptRun, okCodes: Record<number, string> = {}): 
 export async function runJob(
   script: Script,
   args: string[],
-  { okCodes, job, scope, startedBy, ...opts }: RunOf & Omit<ScriptOptions, 'answers' | 'hear'> & { okCodes?: Record<number, string> },
+  { job, scope, startedBy, ...opts }: RunOf & Omit<ScriptOptions, 'answers' | 'hear'>,
 ): Promise<ScriptRun> {
   let run!: ScriptRun; // runScript() never rejects
   await recordRun({ job, scope, startedBy }, async (own) => {
@@ -265,8 +265,8 @@ export async function runJob(
     const line = (said: string) => { own.progress = readProgress(said, own.progress, nowSec()) ?? own.progress; };
     run = await runScript(script, args, { ...opts, answers: [RESULT], hear: { prefix: PROGRESS, line } });
     if (run.code === null) console.error(`${opts.tag} failed (${run.ended})`);
-    else logJobExit(opts.tag, run.code, console, okCodes);
-    return resultOf(run, okCodes);
+    else logJobExit(opts.tag, run.code);
+    return resultOf(run);
   });
   return run;
 }

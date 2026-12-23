@@ -18,7 +18,6 @@ const MIN = 60;
 export const DEADLINE_S = {
   'ingest_json.py': 2 * MIN, // a page takes 1 s, at most 3 s
   'fetch_metadata.py': 180 * MIN, // 733 artists took 36 min
-  'data_sanity_report.py': 5 * MIN, // 1 s
   'sync_user_artists.py': 10 * MIN, // 10,000 artists take about 2 min. A Last.fm that is down ends it after 93 s
 };
 export type Script = keyof typeof DEADLINE_S;

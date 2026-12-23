@@ -79,7 +79,6 @@ lastfm-parser/
 │   │   ├── ingest_json.py          # Stores one delivered page (the ingest worker runs it)
 │   │   ├── fetch_metadata.py       # MBIDs, images, playcounts
 │   │   ├── sync_user_artists.py    # A user's Last.fm library → UserArtist
-│   │   ├── data_sanity_report.py   # Records that look wrong; read-only, runs after each crawl
 │   │   ├── merge_duplicates.py     # Stored concerts that are one show; dry run without --apply
 │   │   ├── config/                 # Configuration management
 │   │   │   ├── manager.py          # DB-first config (singleton)
@@ -118,6 +117,8 @@ lastfm-parser/
 │   │   ├── ingestHealth.ts         # What the Deliveries page shows of the queue
 │   │   ├── jobRuns.ts              # A JobRun row for every background run: runJob() for a script, runTask() for code (a deadline, one run at a time)
 │   │   ├── jobHealth.ts            # What the Deliveries page and the metrics make of those rows
+│   │   ├── dataSanity.ts           # Records that look wrong; read-only, runs after each crawl
+│   │   ├── sameShow.ts             # Which listings are one show; the writer's same_show.py has the same rules
 │   │   ├── jobProgress.ts          # How far a run is (#192), and its words: a new step of fetch_metadata.py goes here
 │   │   ├── pageConcert.ts          # What the browser gets of a concert on the concerts page: a new field of a row goes here (#12)
 │   │   ├── news.ts                 # Which concerts are new to a user
@@ -233,7 +234,7 @@ ConcertSource (one listing on the source site)
 │   page, even if that record was skipped or rejected)
 └── the writer finds a concert by this first, then by eventUrl: a renamed
     listing keeps its number, a reposted show adds a second listing (#33).
-    What is one show (#89, database/same_show.py): same days, city and headliner, and
+    What is one show (#89, database/same_show.py and lib/sameShow.ts): same days, city and headliner, and
     the same venue, an unknown one (TBD), or another one posted weeks later: it moved.
     Two venues posted together are two shows. Under two headliners (#135) it is one show
     when everybody of one lineup plays in the other and that one is right about the venue
@@ -271,8 +272,8 @@ JobRun (#65, lib/jobRuns.ts)
 │   scope ("artist-12", "u1", "u1-playcounts"; NULL: everything that is due), startedBy (schedule | user)
 ├── outcome: RUNNING, then DONE | PARTIAL | FAILED, written only while it is still RUNNING; exitCode,
 │   summary and error, the last two in the script's own words (its JOB_RESULT line)
-├── of a script: exit 0 and 5 (data check: findings) are DONE; 2 and 3 (another run at
-│   work) PARTIAL, if the script said so itself; the rest, a kill and a deadline FAILED
+├── of a script: exit 0 is DONE; 2 and 3 (another run at work) PARTIAL, if the script said so
+│   itself; the rest, a kill and a deadline FAILED
 ├── INTERRUPTED: its process is gone. A process that has run for 5 minutes, longer than two overlap in
 │   a rollout, says so of RUNNING rows older than that which aren't its own
 ├── how far a run is (#192) is only in the memory of the process that runs it (runsHere()); a run that was
@@ -398,7 +399,7 @@ UserActiveCountry
    │   works ends as PARTIAL (some records) or ERROR (the whole page)
    ├── after a queue with new concerts: the coordinates (lib/cityCoords.ts) and fetch_metadata.py
    ├── 15 minutes after the last batch: the message about new concerts (below), then
-   │   data_sanity_report.py
+   │   the data check (lib/dataSanity.ts)
    └── /admin/ingest shows the queue, the last page and each country's last crawl
        (lib/ingestHealth.ts); "Retry all" there puts PARTIAL and ERROR back. Below: how each
        background job last ended, and how much waits for it (lib/jobHealth.ts)
@@ -772,12 +773,6 @@ python fetch_metadata.py \
   --refresh-playcounts \     # Refresh playcounts for ALL artists
   --delay 0.25 \             # Delay between API calls (default: 0.25s)
   --db-path /path/to/db      # SQLite path (optional if DATABASE_URL set)
-
-# === data_sanity_report.py ===
-# Records that look wrong: likely duplicates, cities without coordinates, odd dates, broken links.
-# Changes nothing. Exit 0: clean, 5: findings (one WARNING line each), 1: the report failed.
-# The ingest worker runs it 15 minutes after a crawl's last batch: job=data-sanity in the pod log.
-python data_sanity_report.py --examples 20  # findings to list per check
 
 # === merge_duplicates.py ===
 # The likely duplicates in one city, merged: listings, marks and notes move to the oldest concert.
