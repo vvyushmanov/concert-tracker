@@ -335,7 +335,7 @@ test('long notes are saved whole', async ({ page, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
   const id = await trip(user, [Alder]);
   await page.goto(`/trips/${id}`);
-  const long = 'a\n'.repeat(30_000).trim(); // more than 64 KiB on its way: the most a browser sends of a page that may be closing
+  const long = 'a "b" '.repeat(10_000).trim(); // more than 64 KiB on its way: a request that outlives its page can't be so long
   await page.getByRole('textbox', { name: 'Notes' }).fill(long);
   await page.getByRole('button', { name: 'Save notes' }).click();
   await expect(page.getByText('Notes saved')).toBeVisible();
