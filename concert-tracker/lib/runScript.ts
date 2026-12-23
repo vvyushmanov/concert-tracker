@@ -2,11 +2,12 @@
  * The one way the web app starts a Python script (#65). Every script has a deadline: at its end it
  * gets SIGTERM, and SIGKILL if it is still there 10 s later. So a script that hangs costs its
  * caller that long and no longer. runScript() never rejects: how a run ended is in its result.
+ * One that runs in the background goes through runJob() (lib/jobRuns.ts), which also stores that.
  *
  * Server only.
  */
 import { spawn, type ChildProcess } from 'child_process';
-import { createLineForwarder, logJobExit } from '@/lib/jobLog';
+import { createLineForwarder } from '@/lib/jobLog';
 
 // The image's paths; the tests run the scripts of their checkout, or their own
 const SCRIPTS_DIR = process.env.SCRIPTS_DIR ?? '/app/scripts';
@@ -119,16 +120,4 @@ export function runScript(script: Script, args: string[], opts: ScriptOptions): 
       end(code, timedOut ? `stopped after ${span(deadlineS)}` : signal ? `killed by ${signal}` : `exit ${code}`);
     });
   });
-}
-
-/** Run a script whose end only the log hears of. `okCodes`: exit codes of its own that are no failure. */
-export async function runJob(
-  script: Script,
-  args: string[],
-  { okCodes, ...opts }: ScriptOptions & { okCodes?: Record<number, string> },
-): Promise<ScriptRun> {
-  const run = await runScript(script, args, opts);
-  if (run.code === null) console.error(`${opts.tag} failed (${run.ended})`);
-  else logJobExit(opts.tag, run.code, console, okCodes);
-  return run;
 }

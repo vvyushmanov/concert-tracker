@@ -1,7 +1,9 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
-import { formatDistance } from 'date-fns';
 import { ingestHealth, KEPT_DAYS } from '@/lib/ingestHealth';
+import { jobHealth } from '@/lib/jobHealth';
+import Ago from './Ago';
+import BackgroundJobs from './BackgroundJobs';
 import RetryFailed from './RetryFailed';
 
 const STATUS = {
@@ -14,16 +16,6 @@ const STATUS = {
 const card = 'bg-white rounded-lg shadow-md p-6 mb-6 text-gray-900';
 const heading = 'text-2xl font-semibold mb-4';
 
-/** "3 hours ago", the exact time on hover. Drawn on the server only: a browser's own clock would disagree. */
-function Ago({ unix, now }: { unix: number; now: number }) {
-  const iso = new Date(unix * 1000).toISOString();
-  return (
-    <time dateTime={iso} title={`${iso.slice(0, 16).replace('T', ' ')} UTC`}>
-      {formatDistance(unix * 1000, now * 1000, { addSuffix: true })}
-    </time>
-  );
-}
-
 export default async function AdminIngestPage() {
   const session = await auth();
 
@@ -35,7 +27,7 @@ export default async function AdminIngestPage() {
   }
 
   const now = Math.floor(Date.now() / 1000);
-  const { workerOn, counts, last, failures, countries } = await ingestHealth(now);
+  const [{ workerOn, counts, last, failures, countries }, jobs] = await Promise.all([ingestHealth(now), jobHealth(now)]);
   const failed = counts.PARTIAL + counts.ERROR;
 
   return (
@@ -44,7 +36,7 @@ export default async function AdminIngestPage() {
         <div className="max-w-4xl">
           <h1 className="mb-2 text-4xl font-bold">Deliveries</h1>
           <p className="mb-6 text-gray-600 dark:text-gray-400">
-            Pages of concerts from the scraper agent, and the queue that writes them to the database
+            Pages of concerts from the scraper agent, the queue that writes them to the database, and the jobs that run after it
           </p>
 
           <section aria-labelledby="queue" className={card}>
@@ -98,6 +90,11 @@ export default async function AdminIngestPage() {
               </>
             )}
             <RetryFailed count={failed} />
+          </section>
+
+          <section aria-labelledby="jobs" className={card}>
+            <h2 id="jobs" className={heading}>Background jobs</h2>
+            <BackgroundJobs jobs={jobs} now={now} />
           </section>
 
           <section aria-labelledby="countries" className={card}>

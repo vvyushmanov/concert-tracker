@@ -6,7 +6,7 @@
  */
 import './require-test-db';
 import { prisma } from '@/lib/prisma';
-import { updateDelisted } from '@/lib/delisted';
+import { checkDelisted, updateDelisted } from '@/lib/delisted';
 import { POST } from '@/app/api/ingest/route';
 
 const P = '__test_delisted_';
@@ -51,6 +51,7 @@ const marked = async () => {
 
 async function cleanup() {
   await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
+  await prisma.jobRun.deleteMany({});
   await prisma.userConcert.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } }); // notifications cascade
   await prisma.concert.deleteMany({ where: { eventUrl: { contains: P } } }); // sources cascade
@@ -158,6 +159,10 @@ async function main() {
   const manyMarked = () => prisma.concert.count({ where: { id: { in: many }, delistedAt: { not: null } } });
   r = await run(133);
   check(r?.held === 11 && r.gone.length === 0 && await manyMarked() === 0, 'nothing is marked');
+  await checkDelisted(NOW + 133 * H);
+  const noted = () => prisma.jobRun.findFirst({ where: { job: 'delisted', outcome: 'DONE' } });
+  for (let i = 0; i < 500 && !(await noted()); i++) await new Promise((r) => setTimeout(r, 10)); // written after its caller went on
+  check(!!(await noted())?.error?.includes('zz: 11 of '), 'and the row of the run says so (lib/jobRuns.ts)');
   r = await run(100 + 14 * 24 + 1);
   check(r?.held === 0 && r.gone.length === 11 && await manyMarked() === 11, 'two weeks later they are gone');
 
