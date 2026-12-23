@@ -209,7 +209,8 @@ test.describe('signed out', () => {
       await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
       await page.getByRole('button', { name: /^(Skip|Next)$/ }).click();
     }
-    await expect(page.getByRole('listitem').filter({ hasText: 'Glass Cathedral' })).toBeVisible();
+    const theirs = page.getByRole('region', { name: /you don't follow yet$/ });
+    await expect(theirs.getByRole('listitem').filter({ hasText: 'Glass Cathedral' })).toBeVisible();
     await page.goto('/settings?tab=spotify');
     await expect(page.getByText(`Connected: ${name}`)).toBeVisible();
 
