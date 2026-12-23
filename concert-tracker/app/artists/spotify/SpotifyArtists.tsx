@@ -79,16 +79,25 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays }
 
   const add = (source: string, items: Item[]) => setRows((old) => {
     const now = new Map(old);
+    const byId = new Map<string, string>();
+    const byName = new Map<string, string[]>();
+    const index = ({ key, id, name }: Row) => {
+      if (id) byId.set(id, key);
+      byName.set(normalizeText(name), [...new Set([...(byName.get(normalizeText(name)) ?? []), key])]);
+    };
+    now.forEach(index);
     for (const { count, ...item } of items) {
-      // The history file knows names only: by the name the two are one row
-      const key = normalizeText(item.name);
-      const known = now.get(key);
+      // Two artists can have one name, so the ID says who it is. The history file knows names only: its
+      // plays belong to the one of that name who can be followed, if there is just one.
+      const named = (byName.get(normalizeText(item.name)) ?? []).map((key) => now.get(key)!).filter((row) => row.standing !== 'namesake');
+      const nameOnly = named.find((row) => !row.id);
+      const known = item.id ? now.get(byId.get(item.id) ?? '') ?? (item.standing === 'namesake' ? undefined : nameOnly) : named.length === 1 ? named[0] : nameOnly;
       const from = new Map(known?.from);
       from.set(source, (from.get(source) ?? 0) + count);
-      // Of two artists with one name, the one who can be followed: nothing of the other one's
-      const [is, other] = known?.standing === 'namesake' ? [item, known] : [known ?? item, item];
-      const same = (is.standing === 'namesake') === (other.standing === 'namesake');
-      now.set(key, { ...is, key, id: is.id || (same ? other.id : ''), image: is.image ?? (same ? other.image : null), from });
+      const is = known?.id ? { ...known, image: known.image ?? item.image } : item;
+      const row = { ...is, key: known?.key ?? (item.id || item.name), from };
+      now.set(row.key, row);
+      index(row);
     }
     return now;
   });
@@ -141,7 +150,7 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays }
   const fresh = all.filter((row) => row.standing === 'new');
   const query = normalizeText(text.trim());
   const list = fresh
-    .filter((row) => weight(row) >= atLeast && (!onlyWithConcerts || row.concerts > 0) && row.key.includes(query))
+    .filter((row) => weight(row) >= atLeast && (!onlyWithConcerts || row.concerts > 0) && normalizeText(row.name).includes(query))
     .sort((a, b) => b.from.size - a.from.size || Math.max(...b.from.values()) - Math.max(...a.from.values()) || a.name.localeCompare(b.name));
   const chosen = fresh.filter((row) => picked.has(row.key));
   const already = all.filter((row) => row.standing === 'following').length;
@@ -169,6 +178,9 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays }
       setRows((old) => {
         const now = new Map(old);
         for (const row of part) now.set(row.key, { ...now.get(row.key)!, standing: 'following' });
+        // Whoever else has that name can't be followed any more: names are unique here
+        const taken = new Set(part.map((row) => normalizeText(row.name)));
+        for (const row of now.values()) if (row.standing === 'new' && taken.has(normalizeText(row.name))) now.set(row.key, { ...row, standing: 'namesake' });
         return now;
       });
       pick(part.map((row) => row.key), false);
