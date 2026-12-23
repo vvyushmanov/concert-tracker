@@ -86,6 +86,7 @@ services:
       - SIGN_IN_LIMIT_BY_ADDRESS=${SIGN_IN_LIMIT_BY_ADDRESS:-false}
       # Bearer token for POST /api/ingest (desktop scraper agent)
       - INGEST_TOKEN=${INGEST_TOKEN}
+      - INGEST_WRITER=${INGEST_WRITER:-}
       - METRICS_TOKEN=${METRICS_TOKEN:-}
     restart: unless-stopped
     healthcheck:

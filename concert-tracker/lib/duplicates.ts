@@ -11,14 +11,14 @@
  * notes, private if one was. The merged ids become aliases: old links work.
  */
 import { Prisma, type ConcertStatus } from '@prisma/client';
-import { concertDayKey, utcDayStart } from '@/lib/concertDates';
+import { concertDayKey } from '@/lib/concertDates';
 import { mayBeListed, type Coverage } from '@/lib/crawlCoverage';
 import { crawlsByCountry } from '@/lib/delisted';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import { findShow, fold, knowsBetter, lineupOf, showOf, sourceIdFromUrl, type Show } from '@/lib/sameShow';
+import { canBeMerged, findShow, fold, knowsBetter, lineupOf, showOf, sourceIdFromUrl, type Show } from '@/lib/sameShow';
 
 /** After a crawl it is one or two. More than this at once: a rule or the source has changed, and a person looks first. */
 export const LIMIT = 10;
@@ -46,12 +46,6 @@ export interface Duplicates {
 }
 
 export const idsOf = ({ keep, others }: Duplicates): number[] => [keep.id, ...others.map((c) => c.id)];
-
-/**
- * Only a numbered listing's concert, and one whose date is surely its own: before #68 a record with a
- * bad date got the day it was stored on.
- */
-const canBeMerged = (c: Stored) => sourceIdFromUrl(c.eventUrl) !== null && c.dateStart !== utcDayStart(c.createdAt);
 
 /** Two of them are one show. */
 function joined(a: Duplicates, b: Duplicates): Duplicates {

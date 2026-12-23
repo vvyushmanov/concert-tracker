@@ -79,7 +79,7 @@ lastfm-parser/
 │   │   │   └── login/              # Authentication
 │   │   └── types/                  # TypeScript interfaces
 │   ├── scripts/                    # Python CLI tools
-│   │   ├── ingest_json.py          # Stores one delivered page (the ingest worker runs it)
+│   │   ├── ingest_json.py          # Stores one delivered page (the ingest worker runs it, or lib/ingest/ with INGEST_WRITER=typescript)
 │   │   ├── sync_user_artists.py    # A user's Last.fm library → UserArtist
 │   │   ├── refresh_playcounts.py   # Their play counts from Last.fm again, for whom they follow
 │   │   ├── config/                 # Configuration management
@@ -107,6 +107,7 @@ lastfm-parser/
 │   │   └── migrations/             # Database migrations
 │   ├── lib/                        # Shared utilities
 │   │   ├── addCountry.ts           # Adds a country, and puts it on a user's list
+│   │   ├── ingest/                 # Stores one delivered page, as ingest_json.py does (#71): page.ts, one concert.ts per record, city.ts, record.ts
 │   │   ├── ingestHealth.ts         # What the Deliveries page shows of the queue
 │   │   ├── jobRuns.ts              # A JobRun row for every background run: runJob() for a script, runTask() for code (a deadline, one run at a time)
 │   │   ├── jobHealth.ts            # What the Deliveries page and the metrics make of those rows
@@ -120,6 +121,7 @@ lastfm-parser/
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
 │   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
 │   │   ├── runScript.ts            # The one way to start a Python script: each has a deadline
+│   │   ├── deadline.ts             # The same for work inside the web process
 │   │   ├── providers/              # Asking an outside provider (#71): lookup.ts what a reply means, clock.ts whose turn it is, guard.ts its pause;
 │   │   │                           #   musicbrainz.ts, fanart.ts, coverArt.ts, spotifyPhotos.ts, nominatim.ts
 │   │   ├── metadataJobs.ts         # When the metadata job runs: after a crawl, a new follow, a button; one after another
@@ -397,7 +399,7 @@ UserActiveCountry
    app/api/ingest/
    ├── route.ts stores the batch in IngestBatch and answers 202
    ├── worker.ts, inside the web process, takes one batch at a time
-   │   └── ingest_json.py → ConcertDatabaseWriter (no user: concerts are everybody's)
+   │   └── ingest_json.py → ConcertDatabaseWriter, or lib/ingest/ (no user: concerts are everybody's)
    │       ├── Normalizes cities (original → normalized mapping)
    │       ├── Links artists via ArtistConcert junction
    │       └── Creates/updates Concert, Artist, ConcertSource
@@ -599,6 +601,9 @@ IngestBatch, one row per delivered page: PENDING → PROCESSING → DONE | PARTI
 ├── a failure is retried up to 4 times; then PARTIAL keeps only the records that
 │   weren't written, ERROR the whole page, both with the reason
 ├── INGEST_WORKER_ENABLED=false turns the worker off (staging, UI tests)
+├── INGEST_WRITER=typescript stores the pages with lib/ingest/ instead of ingest_json.py (#71). For one release
+│   there are both, and they store the same: a rule changes in both. tests/compare-writers.ts runs the same
+│   pages through each and compares
 ├── INGEST_KEEP_PAYLOAD_DAYS=3 keeps the pages it has stored for 3 days, to compare another writer with this one (#71)
 └── writes are idempotent: the same page twice changes nothing
 ```
@@ -702,9 +707,11 @@ run_in_transaction(session, work)       # writer.in_transaction(work): the count
 Helpers (normalizers, get_or_create_*) add and flush. They never commit, roll back or
 catch an IntegrityError: that is the caller's. Nothing waits for a network inside a
 transaction: the writer asks no provider, coordinates come later (lib/cityCoords.ts).
+
+The same in TypeScript: retryWrite(() => prisma.$transaction(…)) (lib/retryWrite.ts), one per record in lib/ingest/page.ts.
 ```
 
-### 11. What a Crawled Record May Overwrite (database/writer.py)
+### 11. What a Crawled Record May Overwrite (database/writer.py, lib/ingest/concert.ts)
 ```
 ├── a field the source left out (null or blank) keeps the stored value; `ticket_links: []`
 │   is an answer (no offers) and clears it
@@ -820,7 +827,7 @@ See `.env.example` for all options:
 
 ### 3. The Agent Crawls, the App Stores
 - concerts-metal.com's bot check stops a plain HTTP client, so the crawl runs in a real browser (`agent/`)
-- The agent only reads pages and delivers them; every rule about what is stored is in `scripts/database/writer.py`
+- The agent only reads pages and delivers them; every rule about what is stored is in `scripts/database/writer.py` and, until that goes, also in `lib/ingest/` (#71)
 - The queue is a table (`IngestBatch`) and its worker runs in the web process: no extra service
 
 ### 4. City Normalization Strategy
