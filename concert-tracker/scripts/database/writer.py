@@ -28,7 +28,7 @@ from database.models import (Artist, Concert, ArtistConcert, ConcertSource, City
 from database.normalizers.city import CityNormalizer
 from database.artist_mbid import clean_mbid, set_artist_mbid, SOURCE_LASTFM
 from database.normalizers.country import UnknownCountryError
-from database.same_show import Show, find_show, knows_better, no_venue
+from database.same_show import Show, find_show, fold, knows_better, lineup_of, no_venue
 from database.transaction import run_in_transaction
 
 
@@ -36,6 +36,9 @@ _SOURCE_HOST = 'concerts-metal.com'
 _SOURCE_PATH_RE = re.compile(r'-(\d+)\.html$')
 # A listing stops being the primary one when the source hasn't shown it for this long.
 PRIMARY_STALE_SECONDS = 7 * 86400
+# Seen closer together than this, two listings may be of one crawl: an interrupted one goes on
+# for up to 6 hours (agent/crawlCheckpoint.js).
+ONE_CRAWL_SECONDS = 6 * 3600
 
 
 def source_id_from_url(url: Optional[str]) -> Optional[str]:
@@ -543,9 +546,21 @@ class ConcertDatabaseWriter:
             'organizerUrl': given(concert_data.get('organizer_url')),
             'ticketLinks': json.dumps(ticket_links) if ticket_links is not None else None,
         }
+        listing = Show.of(date_start, date_start if date_end is None else date_end, city_mapping.cityNormalizedId,
+                          new_values['venue'], new_values['performers'], sid)
 
         # a. by the listing number
         source = self.session.get(ConcertSource, sid) if sid else None
+        if source is not None and source.lastSeenAt <= now and self._left_the_bill(source, listing):
+            if self._find_show(listing) is not source.concert and self._may_agree_yet(source, now):
+                # lastSeenAt stays: since then it says something else
+                self.last_owns_content = False
+                logger.info(f"Second listing {sid} is no longer a part of concert {source.concert.id} "
+                            f"'{source.concert.eventName}': waiting for what the concert's own listing says")
+                return source.concert
+            logger.info(f"Second listing {sid} is no longer a part of concert {source.concert.id} "
+                        f"'{source.concert.eventName}': looking it up again")
+            source = None  # _attach() moves it
         if source is not None:
             concert = source.concert
             if source.lastSeenAt > now:
@@ -554,7 +569,7 @@ class ConcertDatabaseWriter:
                 self.stats['concerts_stale_skipped'] += 1
                 logger.info(f"Listing {sid} was seen after this record was scraped; keeping the newer data")
                 return concert
-            takes_over = self._is_primary_listing(concert, source, new_values['venue'], date_start)
+            takes_over = self._is_primary_listing(concert, source, listing)
             source.lastSeenAt = now
             source.eventUrl = event_url
             if takes_over:
@@ -573,19 +588,13 @@ class ConcertDatabaseWriter:
         if concert is not None:
             self._apply_changes(concert, self._keep_known(concert, new_values, city_mapping), event_url)
             if sid:
-                self.session.add(ConcertSource(sourceId=sid, concertId=concert.id,
-                                               eventUrl=event_url, lastSeenAt=now))
-                self.session.flush()
+                self._attach(sid, concert, event_url, now)
             return concert
 
         # c. a show we already have under another number
-        listing = Show.of(date_start, date_start if date_end is None else date_end, city_mapping.cityNormalizedId,
-                          new_values['venue'], new_values['performers'], sid)
         concert = self._find_show(listing) if sid else None
         if concert is not None:
-            self.session.add(ConcertSource(sourceId=sid, concertId=concert.id,
-                                           eventUrl=event_url, lastSeenAt=now))
-            self.session.flush()
+            self._attach(sid, concert, event_url, now)
             self.stats['concerts_matched_repost'] += 1
             self.last_owns_content = knows_better(listing, self._show_of(concert))
             logger.info(f"Listing {sid} is concert {concert.id} posted again"
@@ -604,36 +613,76 @@ class ConcertDatabaseWriter:
         self.session.add(concert)
         self.session.flush()
         if sid:
-            self.session.add(ConcertSource(sourceId=sid, concertId=concert.id,
-                                           eventUrl=event_url, lastSeenAt=now))
-            self.session.flush()
+            self._attach(sid, concert, event_url, now)
         self._outcome = (['concerts_created'],
                          f"New concert {concert.id} '{concert.eventName}': {concert_data.get('date_start')}, "
                          f"{concert.venue or 'no venue'}, {original_city}, {country_name}")
         return concert
 
-    def _is_primary_listing(self, concert: Concert, source: ConcertSource, venue: Optional[str],
-                            date_start: int) -> bool:
+    def _attach(self, sid: str, concert: Concert, event_url: str, now: int) -> None:
+        """This listing is one of the concert's from now on, wherever it was before."""
+        source = self.session.get(ConcertSource, sid) or ConcertSource(sourceId=sid)
+        source.concert, source.eventUrl, source.lastSeenAt = concert, event_url, now
+        self.session.add(source)
+        self.session.flush()
+
+    def _left_the_bill(self, source: ConcertSource, listing: Show) -> bool:
+        """Is this a second listing that isn't a part of the concert's bill (any more)? (#135)
+
+        A band's own evening is a listing of the festival's concert only while the festival
+        names everybody it names: else their followers would find neither. The other way
+        round, a festival that named only that band at first may name everybody now: looked
+        up again, it takes over. Under one headliner both stay one show, and another day or
+        venue is no reason either: one of the two may only be late with it (#89).
+        """
+        if self._primary_source(source.concert) in (None, source):
+            return False
+        bill = lineup_of(source.concert.performers)
+        return bool(listing.lineup and bill) and listing.lineup[0] != bill[0] and not set(listing.lineup) <= set(bill)
+
+    def _may_agree_yet(self, source: ConcertSource, now: int) -> bool:
+        """Has the concert's own listing not been seen since this one said something else?
+
+        A name changes on both, and the crawl may reach this one first: two concerts then,
+        which nobody merges. So until the next crawl the concert stays as it is, or for as
+        long as it takes the other listing to count as gone.
+        """
+        return (self._primary_source(source.concert).lastSeenAt <= source.lastSeenAt + ONE_CRAWL_SECONDS
+                and now - source.lastSeenAt <= PRIMARY_STALE_SECONDS)
+
+    def _primary_source(self, concert: Concert) -> Optional[ConcertSource]:
+        """The listing the concert's eventUrl belongs to."""
+        sid = source_id_from_url(concert.eventUrl)
+        return self.session.get(ConcertSource, sid) if sid else None
+
+    def _is_primary_listing(self, concert: Concert, source: ConcertSource, listing: Show) -> bool:
         """Whether this listing is the one that owns the concert's content.
 
         It is when the concert's eventUrl is this listing's. It takes over when it knows
         the venue and the concert has none, or when the listing the eventUrl belongs to
         was last seen 7 days before this one (or has no ConcertSource row at all); but
-        never without a venue from one that knew it for the same day.
+        never without a venue from one that knew it for the same day. Nor does a band's own
+        listing of a festival's evening (#135) only because it knows the venue. Of one bill in
+        two orders the later listing takes over, whichever of the two named a new band first.
         `source` still says when this one was seen before today: after a break in the
         crawls the old listing of a moved show may only come first, not alone.
 
         Another venue is no reason: whether this listing has just learned it, or missed
         that the other one changed, can't be told. It is logged (_disagreements).
         """
-        primary_sid = source_id_from_url(concert.eventUrl)
-        if primary_sid == source.sourceId:
+        primary = self._primary_source(concert)
+        if primary is source:
             return True
-        if no_venue(concert.venue) and not no_venue(venue):
+        stored = self._show_of(concert)
+        if (listing.lineup and set(listing.lineup) == set(stored.lineup) and listing.start == stored.start
+                and fold(listing.venue) == fold(stored.venue) and knows_better(listing, stored)):
             return True
-        if no_venue(venue) and not no_venue(concert.venue) and concert.dateStart == date_start:
+        bands_own = (bool(listing.lineup) and set(listing.lineup) < set(stored.lineup)
+                     and listing.lineup[0] != stored.lineup[0])
+        if no_venue(stored.venue) and not no_venue(listing.venue) and not bands_own:
+            return True
+        if no_venue(listing.venue) and not no_venue(stored.venue) and stored.start == listing.start:
             return False
-        primary = self.session.get(ConcertSource, primary_sid) if primary_sid else None
         return primary is None or primary.lastSeenAt < source.lastSeenAt - PRIMARY_STALE_SECONDS
 
     def _in_city(self, concert: Concert, city_mapping: CityMapping) -> bool:
@@ -645,7 +694,8 @@ class ConcertDatabaseWriter:
         """The record's values, with the stored one wherever the record doesn't say (None) (#68).
 
         Unless what it belongs to has changed: the old hall isn't in the new city, nor the
-        old postal code at the new hall, and the old last day doesn't end the new date.
+        old postal code at the new hall, and the old last day doesn't end the new date. Nor does
+        the organizer of a band's own evening organize the festival it is a part of (#135).
         """
         out = {field: getattr(concert, field) if value is None else value for field, value in new_values.items()}
         moved = not self._in_city(concert, city_mapping)
@@ -653,6 +703,8 @@ class ConcertDatabaseWriter:
             out['venue'] = ''
         if new_values['postalCode'] is None and (moved or not self._same_venue(concert.venue, out['venue'])):
             out['postalCode'] = None
+        if new_values['organizer'] is None and lineup_of(out['performers'])[:1] != lineup_of(concert.performers)[:1]:
+            out['organizer'] = None
         if new_values['organizerUrl'] is None and out['organizer'] != concert.organizer:
             out['organizerUrl'] = None
         if new_values['dateEnd'] is None and out['dateStart'] != concert.dateStart:

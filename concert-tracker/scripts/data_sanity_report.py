@@ -9,9 +9,10 @@ The ingest worker runs it once a crawl is over; run it by hand the same way:
 
 It looks for:
   - countries whose code isn't ISO 3166-1 alpha-2;
-  - likely duplicates: same day, same headliner, same city or same venue. Two known
-    venues in one city count only as a move (database/same_show.py): an artist may
-    play twice a day. merge_duplicates.py merges those in one city;
+  - likely duplicates: same day, same city or same venue, and the same headliner or
+    one lineup inside the other. Two known venues in one city count only as a move
+    (database/same_show.py): an artist may play twice a day. merge_duplicates.py
+    merges those in one city;
   - concerts the map can't show: their city has no coordinates;
   - concerts without any linked artist;
   - dates over before the concert was stored, or more than two years ahead;
@@ -26,12 +27,14 @@ vanished from the source: the app marks it (#92), and the first line counts them
 Exit codes: 0 nothing found, 5 (EXIT_FINDINGS) something is, 1 the report itself failed.
 """
 import argparse
+import itertools
 import json
 import os
 import sys
 import time
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import cached_property
 from urllib.parse import urljoin, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -41,7 +44,7 @@ from sqlalchemy import and_, select
 from database.config import get_engine
 from database.models import Artist, ArtistConcert, CityMapping, Concert, ConcertSource, Country
 from database.normalizers.country import lookup_country_by_code
-from database.same_show import Show, fold, no_venue, same_place
+from database.same_show import Show, fold, no_venue, part_of, same_place
 from database.writer import source_id_from_url
 from utils import get_logger, setup_logging
 
@@ -68,6 +71,7 @@ class Row:
     venue: str
     created: int
     ticket_links: str
+    performers: str
     delisted: bool
     city: str
     city_id: int
@@ -80,8 +84,9 @@ class Row:
     listings: list
     listed_at: int | None
 
+    @cached_property
     def show(self):
-        return Show.of(self.start, self.end, self.city_id, self.venue, None, source_id_from_url(self.url), self.listings, self.listed_at)
+        return Show.of(self.start, self.end, self.city_id, self.venue, self.performers, source_id_from_url(self.url), self.listings, self.listed_at)
 
     def __str__(self):
         day = time.strftime('%Y-%m-%d', time.gmtime(self.start))
@@ -96,7 +101,7 @@ def load_concerts(db):
         listed_at[concert_id] = max(at or 0, listed_at.get(concert_id, 0))
     rows = db.execute(
         select(Concert.id, Concert.eventName, Concert.eventUrl, Concert.dateStart, Concert.dateEnd, Concert.venue,
-               Concert.createdAt, Concert.ticketLinks, Concert.delistedAt.is_not(None),
+               Concert.createdAt, Concert.ticketLinks, Concert.performers, Concert.delistedAt.is_not(None),
                CityMapping.originalCity, CityMapping.cityNormalizedId,
                and_(CityMapping.latitude.is_not(None), CityMapping.longitude.is_not(None)),
                CityMapping.coordsCheckedAt.is_not(None), CityMapping.createdAt, Concert.countryId,
@@ -115,20 +120,37 @@ def bad_country_codes(db):
             if len(code) != 2 or code != code.lower() or lookup_country_by_code(code) is None]
 
 
+def look_alike(a, b):
+    """Two concerts of one day, in one city or at one venue: are they one show?"""
+    if a.headliner_id is not None and a.headliner_id == b.headliner_id:
+        return same_place(a.show, b.show)
+    return a.end == b.end and (part_of(a.show, b.show) or part_of(b.show, a.show))
+
+
 def likely_duplicates(concerts):
     groups = defaultdict(list)
     for c in concerts:
-        if c.headliner_id is None:
-            continue
-        groups[c.start, c.headliner_id, 'city', c.city_id].append(c)
+        groups[c.start, 'city', c.city_id].append(c)
         if not no_venue(c.venue):
-            groups[c.start, c.headliner_id, 'venue', c.country_id, fold(c.venue)].append(c)
-    found = {}
+            groups[c.start, 'venue', c.country_id, fold(c.venue)].append(c)
+    alike = defaultdict(dict)
     for g in groups.values():
-        g = [c for c in g if any(o is not c and same_place(o.show(), c.show()) for o in g)]
-        if g:
-            found[tuple(c.id for c in g)] = g
-    return [f'{g[0].headliner}: ' + ' | '.join(map(str, g)) for g in found.values()]
+        for a, b in itertools.combinations(g, 2):
+            if look_alike(a, b):
+                alike[a.id][b.id], alike[b.id][a.id] = b, a
+    lines, listed = [], set()
+    for c in concerts:
+        if c.id in listed or c.id not in alike:
+            continue
+        show = {c.id: c}
+        todo = [c]
+        while todo:  # and what is like one of those
+            more = {i: o for i, o in alike[todo.pop().id].items() if i not in show}
+            show |= more
+            todo += more.values()
+        listed |= show.keys()
+        lines.append(f'{c.headliner}: ' + ' | '.join(str(show[i]) for i in sorted(show)))
+    return lines
 
 
 def no_coordinates(concerts, now):
@@ -195,7 +217,7 @@ def find_problems(db, now):
                 f'{sum(c.delisted for c in upcoming)} of those no longer listed by the source')
     return {
         'country codes that are not ISO 3166-1 alpha-2': bad_country_codes(db),
-        'likely duplicates (same day and headliner, same city or venue)': likely_duplicates(upcoming),
+        'likely duplicates (same day, same city or venue, same headliner or one lineup inside the other)': likely_duplicates(upcoming),
         'cities without coordinates': no_coordinates(upcoming, now),
         'concerts without an artist': no_artist(db, upcoming),
         'concerts over before they were stored': over_before_stored(concerts, now),

@@ -35,7 +35,7 @@ SOON = TODAY + 30 * DAY
 
 CODES, DUPLICATES, NO_COORDS, NO_ARTIST, OVER, FAR, LINKS = (
     'country codes that are not ISO 3166-1 alpha-2',
-    'likely duplicates (same day and headliner, same city or venue)',
+    'likely duplicates (same day, same city or venue, same headliner or one lineup inside the other)',
     'cities without coordinates',
     'concerts without an artist',
     'concerts over before they were stored',
@@ -46,17 +46,17 @@ fx = testenv.Fixtures('sanity')
 db = fx.session
 known = fx.city(P + 'Known')
 other = fx.city(P + 'Other')
-band, support = fx.artist(P + 'Band'), fx.artist(P + 'Support')
+band, support, guest = fx.artist(P + 'Band'), fx.artist(P + 'Support'), fx.artist(P + 'Guest')
 made = 0
 
 
-def add(city=known, artist=band, start=SOON, end=None, created=NOW, links='[]', venue=None):
+def add(city=known, artist=band, start=SOON, end=None, created=NOW, links='[]', venue=None, lineup=()):
     """A stored concert; by default nothing about it is wrong, each at a venue of its own."""
     global made
     made += 1
     c = Concert(eventName=f'{P}{made}', eventUrl=f'https://en.concerts-metal.com/concert_-_{P}{made}-{made}.html',
                 dateStart=start, dateEnd=end or start, venue=venue if venue is not None else f'Venue {made}',
-                cityMappingId=city.id, countryId=city.countryId, performers='[]', ticketLinks=links,
+                cityMappingId=city.id, countryId=city.countryId, performers=json.dumps(list(lineup)), ticketLinks=links,
                 createdAt=created, updatedAt=created)
     db.add(c)
     db.flush()
@@ -170,6 +170,33 @@ a.dateStart = a.dateEnd = b.dateStart = b.dateEnd = TODAY - 3 * DAY
 a.createdAt = b.createdAt = TODAY - 9 * DAY
 db.commit()
 check(problems() == {}, 'no finding once they are over')
+
+print('likely duplicates under different headliners (#135)')
+FEST_DAY = SOON + 20 * DAY
+own = add(start=FEST_DAY, venue='Hall', artist=support, lineup=['Support'])
+fest = add(start=FEST_DAY, venue='Hall', lineup=['Band', 'Other', 'Support'])
+add(start=FEST_DAY, venue='Hall', artist=guest, lineup=['Guest', 'Other'])
+lines = problems().get(DUPLICATES, [])
+check(len(lines) == 1 and f'#{own.id} ' in lines[0] and f'#{fest.id} ' in lines[0] and lines[0].count(' | ') == 1,
+      f'a band at its festival, once; not another evening with one of its bands: {lines}')
+third = add(start=FEST_DAY, venue='TBD', artist=support, lineup=['Support'])
+lines = problems().get(DUPLICATES, [])
+check(len(lines) == 1 and lines[0].count(' | ') == 2, f'three listings of one show are one finding: {lines}')
+db.query(ArtistConcert).filter_by(concertId=third.id).delete()
+db.delete(third)
+own.cityMappingId = other.id
+db.commit()
+check(len(problems().get(DUPLICATES, [])) == 1, 'the same venue in a city spelled in another way')
+own.cityMappingId, own.dateEnd = known.id, FEST_DAY + DAY
+db.commit()
+check(problems() == {}, 'other days: no finding, as for the script that merges')
+own.dateEnd, own.venue = FEST_DAY, 'Club'
+db.commit()
+check(problems() == {}, 'the band at another venue, posted together: it may play twice')
+for c in (own, fest):
+    c.dateStart = c.dateEnd = TODAY - 3 * DAY
+    c.createdAt = TODAY - 9 * DAY
+db.commit()
 
 print('country codes')
 for code in ('xx', 'cz_1', 'IS'):  # Iceland is "is"

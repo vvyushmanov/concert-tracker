@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-merge_duplicates.py (#89): concerts stored before the writer knew that two listings are one show.
+merge_duplicates.py (#89, #135): concerts stored before the writer knew that two listings are one show.
 
 Needs a test database (tools/test-db.sh).
 
@@ -8,6 +8,7 @@ Needs a test database (tools/test-db.sh).
 """
 import contextlib
 import io
+import itertools
 import json
 import sys
 import time
@@ -116,7 +117,7 @@ r1, r2 = stored(reposted, 9105050, 'Hall', (head, sup)), stored(reposted, 910004
 db.add(ConcertSource(sourceId='cm:9100046', concertId=r1, eventUrl=url(9100046), lastSeenAt=NOW))
 db.commit()
 other_head = day()
-stored(other_head, 9100050, 'TBD'), stored(other_head, 9100051, 'Hall', (sup, head))
+stored(other_head, 9100050, 'TBD', (head, guest)), stored(other_head, 9100051, 'Hall', (sup, head))
 past = (NOW // DAY - 20) * DAY
 p1 = stored(past, 9100060, 'TBC', createdAt=NOW - 90 * DAY)
 stored(past, 9100061, 'Hall', createdAt=NOW - 90 * DAY)
@@ -129,7 +130,7 @@ check(code == 0 and everything() == before, 'the dry run changes nothing')
 check('4 show(s) stored more than once' in log and '--apply' in log, 'it finds four')
 lines = {i: next((line for line in log.splitlines() if f'City: {i} ' in line), '') for i in (u1, m1, g1, p1)}
 check(all(lines.values()), 'the unknown venue, the later posting, the listing that is gone, and a past one')
-check(f'{u2} ' in lines[u1] and f'→ {u1} at Hall' in lines[u1], f'it says which stays and where: {lines[u1]}')
+check(f'{u2} ' in lines[u1] and f'→ {u1} "{P}9100002" at Hall' in lines[u1], f'it says which stays, its name and where: {lines[u1]}')
 
 print('--apply')
 code, log = run('--apply')
@@ -146,7 +147,7 @@ check(links(m1) == {'Head': True, 'Support': False}, f'who left the lineup is no
 c, = concerts(gone)
 check((c.id, c.venue, c.delistedAt) == (g1, 'Club', None), 'the old listing is gone: the new venue, and it is listed')
 check([len(concerts(d)) for d in (two, latest_gone, down_again, other_head, other_site)] == [2] * 5,
-      'untouched: two venues posted together, the later one gone (posted together, or weeks later), another headliner, another site')
+      'untouched: two venues posted together, the later one gone (posted together, or weeks later), another headliner and bill, another site')
 check([c.id for c in concerts(reposted)] == [r1, r2], 'untouched: two shows posted together, one of them again weeks later')
 check({s.sourceId for s in db.query(ConcertSource).filter_by(concertId=u1)} == {'cm:9100001', 'cm:9100002'}, 'both listings are its own')
 check(db.get(ConcertAlias, u2).concertId == u1 and db.get(ConcertAlias, m2).concertId == m1 and db.get(ConcertAlias, g2).concertId == g1,
@@ -196,6 +197,67 @@ run('--apply')
 check(links(f1) == {'Head': True, 'Support': False, 'Guest': False}, f'the headliner is the first of the lineup: {links(f1)}')
 joined = db.query(ArtistConcert.createdAt).filter_by(concertId=f1, artistId=guest.id).scalar()
 check(joined == NOW - 3 * DAY, f'who comes from the other copy keeps the day they joined, or they would be news: {joined}')
+
+print('one show under different headliners (#135)')
+stranger_too = (head, sup, guest, stranger)
+fest = day()
+o1 = stored(fest, 9100200, 'Hall', (guest,), organizer='The band', organizerUrl='https://band.example', postalCode='10115')
+o2 = stored(fest, 9100201, 'Hall', stranger_too)
+mark(anna, o1, 'GOING', 'With the band')
+mark(ben, o2, 'INTERESTED')
+two_fests = day()
+stored(two_fests, 9100210, 'Hall', (head, sup)), stored(two_fests, 9100211, 'Hall', (guest, sup))
+swapped = day()
+stored(swapped, 9100220, 'Hall', (head, sup)), stored(swapped, 9100221, 'Hall', (sup, head), ticketLinks='["https://t.example"]')
+before = everything()
+code, log = run()
+check(everything() == before and '2 show(s) stored more than once' in log and f'{o1} "' in log and f'{o2} "' in log,
+      'the dry run lists the band at its festival, and one bill in two orders')
+code, log = run('--apply')
+c, = concerts(fest)
+check((c.id, c.eventName, c.eventUrl, c.organizer, c.organizerUrl, c.postalCode) == (o1, f'{P}9100201', url(9100201), None, None, '10115'),
+      f'the festival, under the older id; the band does not organize it: {c.eventName}, {c.organizer}')
+check(links(o1) == {'Head': True, 'Support': False, 'Guest': False, 'Stranger': False}, f'with everybody on its bill: {links(o1)}')
+rows = {r.userId: (r.concertId, r.status, r.notes) for r in db.query(UserConcert).filter(UserConcert.concertId.in_([o1, o2]))}
+check(rows == {anna.id: (o1, 'GOING', 'With the band'), ben.id: (o1, 'INTERESTED', None)}, f'marks on either copy stay: {rows}')
+check(db.get(ConcertAlias, o2).concertId == o1, 'the merged id leads to it')
+c, = concerts(swapped)
+check((c.eventUrl, c.ticketLinks) == (url(9100221), '["https://t.example"]'), 'the same bill in another order: the later listing')
+check(len(concerts(two_fests)) == 2, 'untouched: two bills with one band in common')
+
+chains = []
+for order in itertools.permutations(range(3)):  # the three in every order of their ids
+    chain, n = day(), 9200000 + 10 * len(chains)
+    a_bands_own = [lambda: stored(chain, n, 'Hall', (guest,)), lambda: stored(chain, n + 1, 'Hall', (sup,)),
+                   lambda: stored(chain, n + 2, 'Hall', (head, sup, guest))]
+    chains.append((chain, n, [a_bands_own[i]() for i in order]))
+    # the bill's other listing knows no venue, one of its bands was announced elsewhere before
+    chain, n = day(), 9300000 + 10 * len(chains)
+    elsewhere = [lambda: stored(chain, n, 'TBD', (head,)), lambda: stored(chain, n + 1, 'Club', (sup,)),
+                 lambda: stored(chain, n + 20000, 'Hall', (head, sup))]
+    chains.append((chain, n, [elsewhere[i]() for i in order]))
+code, log = run('--apply')
+left = [[(c.id, c.venue, len(json.loads(c.performers)), len(links(c.id))) for c in concerts(d)] for d, _, _ in chains]
+wanted = [[(min(ids), 'Hall', k, k)] for (_, _, ids), k in zip(chains, itertools.cycle((3, 2)))]
+check(code == 0 and left == wanted, f'two bands and the evening they share are one, whichever came first: {left if left != wanted else "12 of 12"}')
+before = everything()
+code, log = run('--apply')
+check('Merged 0 show(s)' in log and everything() == before, 'a second run finds nothing')
+
+
+def says(start):
+    return [(c.id, c.eventUrl, c.venue, c.performers, links(c.id)) for c in concerts(start)]
+
+
+chain, n, _ = chains[0]
+settled = [says(d) for d in (fest, swapped, chain)]
+crawl = [record(9100200, fest, 'Hall', (guest,)), record(9100201, fest, 'Hall', stranger_too),
+         record(9100220, swapped, 'Hall', (head, sup)), record(9100221, swapped, 'Hall', (sup, head)),
+         record(n, chain, 'Hall', (guest,)), record(n + 1, chain, 'Hall', (sup,)), record(n + 2, chain, 'Hall', (head, sup, guest))]
+for page in (crawl, crawl[::-1], crawl):
+    with ConcertDatabaseWriter(geocode=False) as writer:
+        writer.write_concerts(page)
+    check([says(d) for d in (fest, swapped, chain)] == settled, 'a crawl brings nothing back and changes nothing')
 
 print("the users' marks and notes")
 both = day()
