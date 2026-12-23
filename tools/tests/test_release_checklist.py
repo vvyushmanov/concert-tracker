@@ -105,10 +105,30 @@ class Write(Case):
         self.assertEqual([(done, t) for _, done, t in issues.boxes(issue["body"])],
                          [(True, "Maps"), (False, "Music, on a phone"), (True, "Keys")])
 
+    def rebuild(self, body, commit):
+        """The list as it was, written again for a build. What is under "Before the release" then."""
+        self.found, self.sent = [{**checklist(), "body": body}], []
+        lists.write("v1.6.0", commit, ITEMS)
+        body = self.sent[0][1]["body"]
+        self.assertEqual(lists.BUILD.search(body)[1], commit)
+        return body, [(done, t.split("compare/")[-1][:83] if t.startswith("**Another") else t) for _, done, t in lists.before(body)]
+
+    def test_another_build_wants_another_look(self):
+        first, second, third = SHA, "c" * 40, "d" * 40
+        ticked = [(True, "Maps"), (True, "Music")]
+        body, todo = self.rebuild(checklist(ITEMS.replace("[ ]", "[x]"))["body"], second)
+        self.assertEqual(todo, [(False, f"{first}...{second}"), *ticked])
+        self.assertEqual(self.rebuild(body, second)[1], todo)  # written again: the box stays
+        self.assertEqual(self.rebuild(body.replace("\n", "\r\n"), third)[1][0], (False, f"{first}...{third}"))  # never looked at the second
+        looked = body.replace("- [ ] **Another", "- [x] **Another")
+        self.assertEqual(self.rebuild(looked, second)[1], [(True, f"{first}...{second}"), *ticked])
+        self.assertEqual(self.rebuild(looked, third)[1], [(False, f"{second}...{third}"), *ticked])
+        self.assertEqual(len(self.rebuild(checklist()["body"], second)[1]), 2)  # nothing ticked yet: nothing to ask
+
     def test_refused(self):
         for tag, commit, items, said in [("1.6", SHA, ITEMS, "vX.Y.Z"), ("v1.6.0", SHA, "- [ ] a", "heading"),
                                          ("v1.6.0", SHA, ITEMS.replace("[ ] Maps", "[x] Maps"), "Only the user"),
-                                         ("v1.6.0", OTHER, ITEMS, "not on main")]:
+                                         ("v1.6.0", SHA, ITEMS.replace("Keys", "Maps"), "same text"), ("v1.6.0", OTHER, ITEMS, "not on main")]:
             self.assertIn(said, self.problem(lambda: lists.write(tag, commit, items)))
         self.assertEqual(self.sent, [])
 
@@ -126,7 +146,7 @@ class Hook(Case):
     def test_release(self):
         publish = [f"gh release create v1.6.0 --target {SHA} --title v1.6.0 --notes-file x.md",
                    f"cd / && gh release create --target={SHA[:7]} v1.6.0", "gh release edit v1.6.0 --draft=false",
-                   f"bash -c 'gh release create v1.6.0 --target {SHA}'", f"gh -R {issues.REPO} release create v1.6.0 --target {SHA}"]
+                   f"(cd /tmp && ls); gh release create v1.6.0 --target {SHA}", f"bash -c 'gh release create v1.6.0 --target {SHA}'", f"gh -R {issues.REPO} release create v1.6.0 --target {SHA}"]
         for command in publish:
             self.found = [checklist()]
             self.assertIn("2 of 2", self.problem(lambda: self.allowed(command)))
@@ -140,17 +160,21 @@ class Hook(Case):
 
     def test_not_a_release(self):
         for command in [f"gh release create v1.6.0 --draft --target {SHA}", "gh release edit v1.6.0 --notes-file x.md",
-                        "gh release view v1.6.0", "gh release list", "echo 'gh release create v1.6.0'",
+                        'gh release create v1.6.0-rc.1 --prerelease --target main --notes "$(cat x.md)"', "gh release view v1.6.0", "gh release list", "echo 'gh release create v1.6.0'",
                         "git commit -m 'docs: gh release create v1.6.0'", "cat <<'EOF'\ngh release create v1.6.0\nEOF",
                         "cd /tmp && gh release create v1.6.0", "gh release create v1.6.0 -R someone/else"]:
             self.allowed(command)
 
     def test_only_the_user_ticks(self):
         api = f"repos/{issues.REPO}/issues/5"
-        for command in ["gh issue edit 5 --body-file x.md", "gh issue edit --body x https://github.com/a/b/issues/5",
-                        f"gh api -X PATCH {api} -F body=@x.md", f"gh api {api} --input x.json"]:
-            self.assertIn("only the user", self.problem(lambda: self.allowed(command)))
-        for command in ["gh issue edit 6 --body-file x.md", "gh issue edit 5 --add-label bug", f"gh api {api}",
+        for command in ["gh issue edit 5 --body-file x.md", f"cd /tmp && gh issue edit --body x https://github.com/{issues.REPO}/issues/5",
+                        "gh issue edit 6 5 --body x", f"cd /tmp; gh api -X PATCH {api} -F body=@x.md", f"gh api {api} --input x.json",
+                        "gh api -X PATCH repos/{owner}/{repo}/issues/5 --raw-field=body=x"]:
+            self.assertIn("only the user", self.problem(lambda: self.allowed(command)), command)
+        for command in ['gh issue edit "$n" --body-file x.md', f'gh api -X PATCH "repos/{issues.REPO}/issues/$n" -F body=@x.md']:
+            self.assertIn("number out", self.problem(lambda: self.allowed(command)), command)
+        for command in ["gh issue edit 6 --body-file x.md", "gh issue edit 5 --add-label bug", 'gh issue edit "$n" --add-label bug', f"gh api {api}",
+                        "gh issue edit 5 --body x -R someone/else", "gh api -X PATCH repos/a/b/issues/5 -F body=@x.md", f"gh api -X PATCH {api}/labels -f name=5",
                         "gh issue comment 5 --body-file x.md", "gh issue view 5"]:
             self.allowed(command)
 

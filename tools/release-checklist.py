@@ -7,7 +7,9 @@ release" can wait. The user ticks the boxes, on the phone or anywhere else, and 
 
   release-checklist.py write v1.6.0 --commit <sha> --items <file>
                           Makes the issue, or changes it. The file has the two headings and their boxes. A
-                          box the user has ticked stays ticked as long as its text is the same.
+                          box the user has ticked stays ticked as long as its text is the same. For another
+                          build one more box asks whether what has changed since needs another look; write
+                          anew what it surely does, so that it is open again.
   release-checklist.py check v1.6.0 --commit <sha>
                           Exit 0 if the user is through with the list of exactly this build. release.yml
                           asks before it gives an image to production.
@@ -32,7 +34,11 @@ from issues import CHECKLIST as LABEL, REPO, boxes, gh
 BEFORE, AFTER = "## Before the release", "## After the release"
 TAG = re.compile(r"v\d+\.\d+\.\d+")
 BUILD = re.compile(r"^Build: `([0-9a-f]{40})`", re.M)
-ISSUE_API = re.compile(r"/?repos/[^/]+/[^/]+/issues/(\d+)$")
+# The box for a build that isn't the one the user began with: whether it is ticked, from which build, to which.
+REBUILT = re.compile(r"^- \[([ xX])\] \*\*Another build\.\*\*.*/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})\).*$", re.M)
+ISSUE = re.compile(r"(?:(?:https://github\.com/|/?repos/)([^/]+/[^/]+)/issues/|#)?(\d+)")
+# The flags of gh release create and edit that have no value.
+SWITCHES = {"-d", "--draft", "-p", "--prerelease", "--generate-notes", "--latest", "--verify-tag", "--notes-from-tag", "--fail-on-no-commits"}
 
 
 class Problem(Exception):
@@ -93,16 +99,30 @@ def write(tag: str, commit: str, items: str) -> str:
         raise Problem(f"The items need the heading \"{BEFORE}\" with boxes under it")
     if any(ticked for _, ticked, _ in boxes(items)):
         raise Problem("Only the user ticks a box: write them all as `- [ ]`")
+    texts = [text for _, _, text in boxes(items)]
+    if len(set(texts)) < len(texts):
+        raise Problem("Two boxes have the same text, so a tick of one would count for both")
     commit = full(commit)
     if gh("api", f"repos/{REPO}/compare/{commit}...main", "-q", ".status").strip() not in ("ahead", "identical"):
         raise Problem(f"{commit} is not on main")
     last = gh("release", "view", "--repo", REPO, "--json", "tagName", "-q", ".tagName").strip()
     issue = find(tag)
-    done = {t for _, ticked, t in boxes(issue["body"] if issue else "") if ticked}
+    old = (issue["body"] or "").replace("\r\n", "\n") if issue else ""
+    done = {t for _, ticked, t in boxes(old) if ticked}
     lines = items.strip().splitlines()
     for i, _, text in boxes(items.strip()):
         if text in done:
             lines[i] = lines[i].replace("[ ]", "[x]", 1)
+    build, rebuilt = BUILD.search(old), REBUILT.search(old)
+    if build and build[1] != commit and any(ticked for _, ticked, _ in before(old)):
+        since = rebuilt[2] if rebuilt and rebuilt[1] == " " else build[1]  # the last one the user has looked at
+        again = (f"- [ ] **Another build.** Nothing in [what has changed](https://github.com/{REPO}/compare/{since}...{commit}) "
+                 "since you ticked the others needs another look, or you have looked again.")
+    else:
+        again = rebuilt[0] if rebuilt and rebuilt[3] == commit else None
+    if again:
+        start = next(i for i, line in enumerate(lines) if line.strip() == BEFORE)
+        lines[start + 1:start + 1] = ["", again]
     body = "\n".join([
         f"Build: `{commit}` ([what changed since {last}](https://github.com/{REPO}/compare/{last}...{commit}))", "",
         f"{tag} goes to production when every box under \"{BEFORE[3:]}\" is ticked; `release.yml` checks it. Look at "
@@ -125,8 +145,13 @@ def write(tag: str, commit: str, items: str) -> str:
 def gh_calls(gate, command: str, cwd: str, depth: int = 0) -> Iterator[tuple[list[str], list[bool], str]]:
     """The arguments of every `gh` a Bash command runs, which of them the shell computes, and where it runs."""
     def look(tokens, place):
+        outside = []  # where the shell was before each open "("
         for kind, cmd in gate.commands(tokens):
             if kind != "cmd":
+                if cmd == "(":
+                    outside.append(place)
+                elif cmd == ")" and outside:
+                    place = outside.pop()
                 continue
             for sub in cmd.subs:
                 yield from look(sub, place)
@@ -154,17 +179,34 @@ def value(args: list[str], *flags: str) -> str | None:
     return None
 
 
-def look_at(args: list[str], dynamic: list[bool]) -> None:
+def positional(args: list[str], switches: set[str] = frozenset()) -> list[int]:
+    """Which arguments are neither a flag nor its value."""
+    found, k = [], 0
+    while k < len(args):
+        if not args[k].startswith("-"):
+            found.append(k)
+        elif "=" not in args[k] and args[k] not in switches:
+            k += 1
+        k += 1
+    return found
+
+
+def look_at(args: list[str], dynamic: list[bool], place: str) -> None:
     """One call of gh. Raises a Problem if it may not run."""
+    repo = value(args, "-R", "--repo")
+    if args[:1] in (["-R"], ["--repo"]):
+        args, dynamic = args[2:], dynamic[2:]
+    here = repo == REPO or (repo is None and issues.is_ours(place))
     if args[:1] == ["release"] and args[1:2] and args[1] in ("create", "new", "edit"):
         draft = next((a for a in reversed(args) if a in ("-d", "--draft") or a.startswith("--draft=")), None)
         publishes = draft == "--draft=false" or (draft is None and args[1] != "edit")
-        if not publishes:
+        at = positional(args, SWITCHES)[2:]
+        if not here or not publishes or not at:
             return
-        tag = next((a for a in args[2:] if TAG.fullmatch(a)), None)
-        if not tag:
-            if any(dynamic[2:]):
-                raise Problem("write the release's tag out: the hook can't tell which checklist to look at")
+        tag = args[at[0]]
+        if dynamic[at[0]]:
+            raise Problem("write the release's tag out: the hook can't tell which checklist to look at")
+        if not TAG.fullmatch(tag):
             return  # release.yml gives production vX.Y.Z only
         target = value(args, "--target")
         if not target and args[1] == "edit":
@@ -173,14 +215,21 @@ def look_at(args: list[str], dynamic: list[bool]) -> None:
             raise Problem(f"name the build: --target <the whole SHA of the checklist of {tag}>")
         check(tag, full(target))
         return
-    number = None
     if args[:2] == ["issue", "edit"] and any(a.partition("=")[0] in ("-b", "--body", "-F", "--body-file") for a in args):
-        number = next((m[1] for a in args[2:] if (m := re.fullmatch(r"(?:.*/issues/|#)?(\d+)", a))), None)
-    elif args[:1] == ["api"] and any(a.partition("=")[0] in ("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input") for a in args):
-        number = next((m[1] for a in args if (m := ISSUE_API.fullmatch(a))), None)
-    if number and LABEL in gh("api", f"repos/{REPO}/issues/{number}", "-q", "[.labels[]?.name] | join(\" \")").split():
-        raise Problem(f"{number} is the checklist of a release: only the user ticks it. To change its items: "
-                      "tools/release-checklist.py write")
+        edited = positional(args, {"--remove-milestone"})[2:]
+    elif args[:1] == ["api"] and any(a.partition("=")[0] == "--input" or re.match(r"(-[fF]|--(raw-)?field=)?body=", a) for a in args):
+        edited = [k for k, a in enumerate(args) if re.match(r"/?repos/.*/issues/[^/]+$", a)]
+    else:
+        return
+    for k in edited:
+        if dynamic[k]:
+            raise Problem("write the issue's number out: the hook can't tell whether it is the checklist of a release")
+        issue = ISSUE.fullmatch(args[k])
+        if not issue or (issue[1] != REPO if issue[1] and "{" not in issue[1] else not here):
+            continue
+        if LABEL in gh("api", f"repos/{REPO}/issues/{issue[2]}", "-q", "[.labels[]?.name] | join(\" \")").split():
+            raise Problem(f"{issue[2]} is the checklist of a release: only the user ticks it. To change its items: "
+                          "tools/release-checklist.py write")
 
 
 def before_command(command: str, cwd: str) -> None:
@@ -193,12 +242,8 @@ def before_command(command: str, cwd: str) -> None:
         if re.search(r"\bgh\s+release\s+(create|new|edit)\b", command):
             raise Problem(f"can't read this command ({e}). Run a plain `gh release create vX.Y.Z --target <sha> …`.")
         return
-    for args, dynamic, place in calls:
-        repo = value(args, "-R", "--repo")
-        if args[:1] in (["-R"], ["--repo"]):
-            args, dynamic = args[2:], dynamic[2:]
-        if repo == REPO or (repo is None and issues.is_ours(place)):
-            look_at(args, dynamic)
+    for call in calls:
+        look_at(*call)
 
 
 def main() -> int:
