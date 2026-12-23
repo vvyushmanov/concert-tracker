@@ -346,7 +346,6 @@ async function main() {
 
   console.log('— a click at the same moment —');
   const lost: string[] = [];
-  let waited = 0;
   for (let i = 0; i < 48; i++) {
     const d = day();
     const ids = [await stored(d, 9400000 + 2 * i, 'TBD'), await stored(d, 9400001 + 2 * i, 'Hall')];
@@ -355,11 +354,22 @@ async function main() {
     const click = new Promise((r) => setTimeout(r, i / 2)).then(() => saveMark(anna, clicked, { status: 'GOING' })).catch(String);
     const [{ result: ended }, at] = await Promise.all([run([ids]), click]);
     const rows = await prisma.userConcert.findMany({ where: { userId: anna, concertId: { in: ids } } });
-    if (at !== clicked) waited++;
     if (ended?.summary !== '1 of 1 show(s) merged' || rows.length !== 1 || rows[0].concertId !== ids[0] || rows[0].status !== 'GOING') lost.push(`${i}: ${JSON.stringify(ended)}, ${at}, ${JSON.stringify(rows)}`);
   }
   same(lost, [], 'it is not lost, in 48 tries');
-  check(waited > 0, `some came while their concert went away (${waited})`);
+  same(await saveMark(anna, 2_000_000_000, { status: 'GOING' }), null, 'a concert that never was: no mark');
+  const d = day();
+  const pair = [await stored(d, 9400100, 'TBD'), await stored(d, 9400101, 'Hall')];
+  const { userConcert } = prisma;
+  let merges = 0;
+  // The merge runs right between the look-up of the concert and the write
+  Object.assign(prisma, { userConcert: new Proxy(userConcert, { get: (t, method) => (method !== 'upsert' ? Reflect.get(t, method) : async (args: Prisma.UserConcertUpsertArgs) => {
+    if (merges++ === 0) await run([pair]);
+    return userConcert.upsert(args);
+  }) }) });
+  const at = await saveMark(anna, pair[1], { status: 'GOING' }).finally(() => Object.assign(prisma, { userConcert }));
+  same([at, merges, (await prisma.userConcert.findMany({ where: { userId: anna, concertId: { in: pair } } })).map((x) => [x.concertId, x.status])], [pair[0], 2, [[pair[0], 'GOING']]],
+    'its concert goes away after it was looked up: the mark is on the one that stays');
 
   console.log('— the end of a crawl —');
   const crawled = day();

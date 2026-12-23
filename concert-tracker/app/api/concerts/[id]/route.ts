@@ -121,6 +121,7 @@ export async function PATCH(
     if (requestedId === null) {
       return NextResponse.json({ error: 'Invalid concert ID' }, { status: 400 });
     }
+
     let body: any;
     try {
       body = await request.json();
@@ -146,12 +147,10 @@ export async function PATCH(
     // An empty or blank note is no note: store NULL.
     if (typeof notes === 'string' && notes.trim() === '') notes = null;
 
-    const exists = await prisma.concert.findUnique({ where: { id: await resolveConcertId(requestedId) }, select: { id: true } });
-    if (!exists) {
+    const concertId = await saveMark(userId, requestedId, { status, notes, isPrivate });
+    if (concertId === null) {
       return NextResponse.json({ error: 'Concert not found' }, { status: 404 });
     }
-
-    const concertId = await saveMark(userId, requestedId, { status, notes, isPrivate });
 
     // A saved concert gets a live flight price.
     if (status !== undefined && isSaved(status)) kickFlights();

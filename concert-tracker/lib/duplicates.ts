@@ -12,7 +12,7 @@
  */
 import { Prisma, type ConcertStatus } from '@prisma/client';
 import { concertDayKey, utcDayStart } from '@/lib/concertDates';
-import { isMissing, type Coverage } from '@/lib/crawlCoverage';
+import { mayBeListed, type Coverage } from '@/lib/crawlCoverage';
 import { crawlsByCountry } from '@/lib/delisted';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
@@ -69,13 +69,20 @@ function joined(a: Duplicates, b: Duplicates): Duplicates {
   };
 }
 
-/**
- * Has it vanished from the source? As for the users' warning (lib/delisted.ts), several crawls must have
- * looked where it should be: the page with it may be one that the crawl hasn't come to yet, and then two
- * shows at two venues would become one. Only crawls before its day: a past concert is on no page.
- */
-const vanished = (crawls: Map<string, Coverage[]>, c: Stored, listedAt: number): boolean =>
-  isMissing((crawls.get(c.countryObj.code) ?? []).filter((crawl) => crawl.startedAt < c.dateStart), { dateStart: c.dateStart, lastSeenAt: listedAt });
+/** What a stored concert says about its show, and `crawls` about its listings. */
+export function storedShow(
+  c: Pick<Stored, 'dateStart' | 'dateEnd' | 'venue' | 'performers' | 'eventUrl' | 'countryObj' | 'sources'> & { cityMapping: { cityNormalizedId: number } },
+  crawls: Map<string, Coverage[]>,
+): Show {
+  const listedAt = Math.max(0, ...c.sources.map((s) => s.listedAt ?? 0));
+  return {
+    ...showOf({
+      start: c.dateStart, end: c.dateEnd, cityId: c.cityMapping.cityNormalizedId, venue: c.venue, performers: c.performers,
+      sourceId: sourceIdFromUrl(c.eventUrl), listings: c.sources.map((s) => s.sourceId), listedAt,
+    }),
+    mayBeListed: mayBeListed(crawls.get(c.countryObj.code), { dateStart: c.dateStart, lastSeenAt: listedAt }),
+  };
+}
 
 /** Every group of concerts that are one show. */
 export async function findDuplicates(
@@ -85,16 +92,8 @@ export async function findDuplicates(
   const byDay = new Map<string, Duplicates[]>();
   for (const c of await db.concert.findMany({ where, orderBy: { id: 'asc' }, select: FIELDS })) {
     if (!canBeMerged(c)) continue;
-    const { cityNormalizedId: cityId } = c.cityMapping;
-    const listedAt = Math.max(0, ...c.sources.map((s) => s.listedAt ?? 0));
-    const show: Show = {
-      ...showOf({
-        start: c.dateStart, end: c.dateEnd, cityId, venue: c.venue, performers: c.performers, sourceId: sourceIdFromUrl(c.eventUrl),
-        listings: c.sources.map((s) => s.sourceId), listedAt,
-      }),
-      mayBeListed: !vanished(crawls, c, listedAt),
-    };
-    const key = `${c.dateStart} ${c.dateEnd} ${cityId}`;
+    const show = storedShow(c, crawls);
+    const key = `${c.dateStart} ${c.dateEnd} ${show.cityId}`;
     const shows = byDay.get(key) ?? [];
     byDay.set(key, shows);
     let one: Duplicates = { keep: c, others: [], content: c, show };
@@ -256,7 +255,7 @@ export function mergeDuplicates(shown?: number[][]): Promise<RunResult | null> {
     return {
       outcome: left === 0 && !signal.aborted ? 'DONE' : 'PARTIAL',
       summary: found.length === 0 && left === 0 ? 'no show is stored more than once' : `${merged} of ${all} show(s) merged`,
-      error: failed[0] ?? (left > 0 ? `${left} have changed since the list was made, or are new` : null),
+      error: failed[0] ?? (left === 0 ? null : signal.aborted ? `It took too long: ${left} are left` : `${left} have changed since the list was made, or are new`),
     };
   });
 }
