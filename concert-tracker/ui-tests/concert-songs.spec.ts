@@ -35,11 +35,19 @@ async function concertOf(user: { id: number; username: string }) {
   return { id, artist: band, band: band.name, support: support.name };
 }
 
+/** On the settings page, as a user does it. */
+async function connect(page: Page, name: string) {
+  await page.goto('/settings?tab=spotify');
+  await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
+  await page.getByLabel('Account').fill(name);
+  await page.getByRole('button', { name: 'Agree' }).click();
+  await expect(page).toHaveURL(/\/settings/);
+}
+
 for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], ['the page', (id: number) => `/concerts/${id}`]] as const) {
-  test(`${where}: songs to expect, and a playlist of them`, async ({ page, user }) => {
-    const { id, artist, band, support } = await concertOf(user);
+  test(`${where}: songs to expect`, async ({ page, user }) => {
+    const { id, artist, band } = await concertOf(user);
     await played(artist);
-    await has({ name: user.username, catalog: [`${band}: Opener`, `${band}: Closer`, `${band}: Now and Then`, `${support}: Hit`] });
     await page.goto(open(id));
     const songs = page.getByRole('region', { name: 'Songs to expect' });
     await expect(songs.getByText(new RegExp(`2 songs on ${last} \\d+ in Riga, Latvia`))).toBeVisible();
@@ -48,15 +56,17 @@ for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], [
     await expect(songs.getByRole('listitem')).toHaveText(['Opener (5 of 5 shows)', 'Closer (4 of 5 shows)', 'Now and Then (2 of 5 shows)']);
     await expect(songs.getByRole('link', { name: `${band} on setlist.fm` })).toHaveAttribute('href', 'https://www.setlist.fm/setlist/a-band.html');
     await fine(page);
-
-    // Not connected yet
     await songs.getByRole('link', { name: 'Connect Spotify to make a playlist' }).click();
     await expect(page).toHaveURL(/\/settings\?tab=spotify/);
-    await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
-    await page.getByLabel('Account').fill(user.username);
-    await page.getByRole('button', { name: 'Agree' }).click();
-    await expect(page).toHaveURL(/\/settings/);
+  });
+
+  test(`${where}: a playlist of them`, async ({ page, user }) => {
+    const { id, artist, band, support } = await concertOf(user);
+    await played(artist);
+    await has({ name: user.username, catalog: [`${band}: Opener`, `${band}: Closer`, `${band}: Now and Then`, `${support}: Hit`] });
+    await connect(page, user.username);
     await page.goto(open(id));
+    const songs = page.getByRole('region', { name: 'Songs to expect' });
     await songs.getByRole('button', { name: 'Make a playlist on Spotify' }).click();
     await expect(songs.getByText(/^3 songs in your playlist, last changed on .*\. When they start to play other songs, it follows\.$/)).toBeVisible();
     await expect(songs.getByRole('link', { name: 'Open the playlist' })).toHaveAttribute('href', /^https:\/\/open\.spotify\.com\/playlist\/made/);
@@ -64,18 +74,25 @@ for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], [
     await songs.getByRole('button', { name: 'Update it now' }).click();
     await expect(songs.getByText(/^4 songs in your playlist/)).toBeVisible();
     await fine(page);
-
-    // It is still there on the next visit; one deleted on Spotify can be made anew
-    await page.reload();
+    await page.reload(); // it is still there on the next visit
     await expect(songs.getByRole('checkbox')).toBeChecked();
-    await prisma.concertPlaylist.updateMany({ where: { userId: user.id }, data: { gone: true, nextAt: null } });
-    await page.reload();
-    await expect(songs.getByText('You deleted the playlist of this concert on Spotify.')).toBeVisible();
-    await expect(songs.getByRole('link', { name: 'Open the playlist' })).toHaveCount(0);
-    await songs.getByRole('button', { name: 'Make a new one' }).click();
-    await expect(songs.getByText(/^4 songs in your playlist/)).toBeVisible();
   });
 }
+
+test('a playlist that was deleted on Spotify can be made anew', async ({ page, user }) => {
+  const { id, artist, band, support } = await concertOf(user);
+  await played(artist);
+  await has({ name: user.username, catalog: [`${band}: Opener`, `${support}: Hit`] });
+  await connect(page, user.username);
+  const at = now();
+  await prisma.concertPlaylist.create({ data: { userId: user.id, concertId: id, spotifyId: 'x', everybody: true, songs: 4, basis: 'x', gone: true, createdAt: at, updatedAt: at } });
+  await page.goto(`/concerts/${id}`);
+  const songs = page.getByRole('region', { name: 'Songs to expect' });
+  await expect(songs.getByText('You deleted the playlist of this concert on Spotify.')).toBeVisible();
+  await expect(songs.getByRole('link', { name: 'Open the playlist' })).toHaveCount(0);
+  await songs.getByRole('button', { name: 'Make a new one' }).click();
+  await expect(songs.getByText(/^2 songs in your playlist/)).toBeVisible();
+});
 
 test('a concert opened from the list has them, and says so while they are looked up', async ({ page, user }) => {
   const { id, artist, band } = await concertOf(user);
@@ -127,11 +144,7 @@ test('a playlist that can not be made says why', async ({ page, user, allowError
   const { id, artist } = await concertOf(user);
   await played(artist);
   await has({ name: user.username });
-  await page.goto('/settings?tab=spotify');
-  await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
-  await page.getByLabel('Account').fill(user.username);
-  await page.getByRole('button', { name: 'Agree' }).click();
-  await expect(page).toHaveURL(/\/settings/);
+  await connect(page, user.username);
   await page.goto(`/concerts/${id}`);
   await page.getByRole('button', { name: 'Make a playlist on Spotify' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Spotify has none of their songs.' })).toBeVisible();
