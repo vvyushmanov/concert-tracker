@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
+import { ReloadBadges } from './BadgesContext';
 import BottomBar from './BottomBar';
 import TopBar from './TopBar';
 import { useFilterQuery } from '@/app/useFilterQuery';
@@ -19,44 +20,46 @@ export interface ShellProps {
   unread: number;
   /** Friend requests waiting for an answer. */
   requests: number;
-  onUnreadChange: () => void;
   onLogout: () => void;
 }
 
-/** Counts for the badges, polled every 30 seconds while signed in. */
-function useCounts(signedIn: boolean) {
-  const [unread, setUnread] = useState(0);
-  const [requests, setRequests] = useState(0);
+/** A count from the server. An answer that a later question has overtaken is dropped. */
+function useCount(url: string, read: (answer: any) => number) {
+  const [count, setCount] = useState(0);
+  const asked = useRef(0);
+  const reading = useRef(read);
+  const load = useCallback(async () => {
+    const mine = ++asked.current;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const now = reading.current(await res.json());
+      if (mine === asked.current) setCount(now);
+    } catch (error) {
+      console.error(`Failed to fetch ${url}:`, error);
+    }
+  }, [url]);
+  return [count, load] as const;
+}
 
-  const loadUnread = useCallback(async () => {
-    try {
-      const res = await fetch('/api/notifications');
-      if (res.ok) setUnread((await res.json()).unreadCount);
-    } catch (error) {
-      console.error('Failed to fetch notifications:', error);
-    }
-  }, []);
-  const loadRequests = useCallback(async () => {
-    try {
-      const res = await fetch('/api/friends/requests');
-      if (res.ok) setRequests((await res.json()).incoming.length);
-    } catch (error) {
-      console.error('Failed to fetch friend requests:', error);
-    }
-  }, []);
+/** Counts for the badges, polled every 30 seconds while signed in. `reload`: at once, after a change. */
+function useCounts(signedIn: boolean) {
+  const [unread, loadUnread] = useCount('/api/notifications', (answer) => answer.unreadCount);
+  const [requests, loadRequests] = useCount('/api/friends/requests', (answer) => answer.incoming.length);
+
+  const reload = useCallback(() => {
+    loadUnread();
+    loadRequests();
+  }, [loadUnread, loadRequests]);
 
   useEffect(() => {
     if (!signedIn) return;
-    const load = () => {
-      loadUnread();
-      loadRequests();
-    };
-    load();
-    const interval = setInterval(load, 30000);
+    reload();
+    const interval = setInterval(reload, 30000);
     return () => clearInterval(interval);
-  }, [signedIn, loadUnread, loadRequests]);
+  }, [signedIn, reload]);
 
-  return { unread, requests, loadUnread };
+  return { unread, requests, reload };
 }
 
 /** Clicks a button again that was clicked before it worked. */
@@ -81,7 +84,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const user = useSession().data?.user;
   const bars = pathname !== '/login';
-  const { unread, requests, loadUnread } = useCounts(bars && !!user);
+  const { unread, requests, reload } = useCounts(bars && !!user);
 
   const logout = async () => {
     // Relative client-side redirect: the server-built URL is the container's
@@ -97,12 +100,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     isAdmin: user?.role === 'ADMIN',
     unread,
     requests,
-    onUnreadChange: loadUnread,
     onLogout: logout,
   };
 
   return (
-    <>
+    <ReloadBadges.Provider value={reload}>
       {bars && (
         <a
           href="#main-content"
@@ -116,6 +118,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       {bars && <BottomBar {...props} />}
-    </>
+    </ReloadBadges.Provider>
   );
 }

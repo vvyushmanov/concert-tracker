@@ -17,7 +17,7 @@ const PANEL =
 const PANEL_ITEM = 'flex w-full items-center gap-3 px-4 py-2.5 text-sm text-left hover:bg-gray-100 dark:hover:bg-gray-700';
 
 /** The app's top bar: the main navigation from 1024 px up; below that, BottomBar has it. */
-export default function TopBar({ pathname, filters, user, isAdmin, unread, requests, onUnreadChange, onLogout }: ShellProps) {
+export default function TopBar({ pathname, filters, user, isAdmin, unread, requests, onLogout }: ShellProps) {
   const adminHere = ADMIN_NAV.some(({ href }) => isActive(href, pathname));
 
   return (
@@ -98,7 +98,7 @@ export default function TopBar({ pathname, filters, user, isAdmin, unread, reque
               </>
             }
           >
-            {(close) => <NotificationPanel onClose={close} onUpdate={onUnreadChange} />}
+            {(close) => <NotificationPanel onClose={close} />}
           </Dropdown>
 
           {user && (
