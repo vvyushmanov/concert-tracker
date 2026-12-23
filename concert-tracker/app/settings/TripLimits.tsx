@@ -9,7 +9,8 @@ const field = 'mt-1.5 min-h-[44px] w-full rounded-md border border-gray-300 bg-w
 const label = 'block text-sm font-semibold text-gray-700 dark:text-gray-300';
 const DAYS_TEXT: Record<number, string> = { 9: '9 days, two weekends', 16: '16 days, three weekends' };
 
-export default function TripLimits() {
+/** `settled`: what is above this section has its full height. */
+export default function TripLimits({ settled }: { settled: boolean }) {
   const router = useRouter();
   const [limits, setLimits] = useState<Limits | null>(null);
   const [night, setNight] = useState('');
@@ -26,8 +27,8 @@ export default function TripLimits() {
       })
       .catch(() => setMessage({ error: true, text: "Couldn't load your limits. Reload the page." }));
   }, []);
-  // The link on a plan leads here, and the section comes later than the page
-  const there = limits !== null;
+  // The link on a plan leads here. Both sections load on their own, so it is scrolled to once neither moves it any more
+  const there = limits !== null && settled;
   useEffect(() => {
     if (there && window.location.hash === '#trips') document.getElementById('trips')?.scrollIntoView();
   }, [there]);

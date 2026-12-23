@@ -1,5 +1,6 @@
 'use client';
 
+import { useCallback, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
@@ -22,6 +23,8 @@ const TABS: { id: Tab; label: string; about: string }[] = [
 export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
   // The URL says which tab (`/settings?tab=notifications`): a link to one works on this page too.
   const params = useSearchParams();
+  const [homeLoaded, setHomeLoaded] = useState(false);
+  const onHomeLoaded = useCallback(() => setHomeLoaded(true), []);
   const activeTab = TABS.find((t) => t.id === params.get('tab'))?.id ?? 'user';
   const setActiveTab = (tab: Tab) => window.history.replaceState(null, '', tab === 'user' ? '/settings' : `/settings?tab=${tab}`);
 
@@ -67,8 +70,8 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
         <SpotifyTab isAdmin={isAdmin} ended={params.get('spotify')} />
       ) : (
         <>
-          <HomeCitySection />
-          <TripLimits />
+          <HomeCitySection onLoaded={onHomeLoaded} />
+          <TripLimits settled={homeLoaded} />
         </>
       )}
     </div>

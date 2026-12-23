@@ -253,8 +253,20 @@ test('a concert no trip can hold says why', async ({ page, user }) => {
   await expect(panel(page).getByRole('link', { name: 'Your limits' })).toBeHidden();
   await page.goto(`/?concert=${Birch.id}`);
   await expect(panel(page).getByText('The concert doesn’t fit into two weeks.')).toBeVisible();
+
+  // The home city above the limits answers last, and moves them down
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route('**/api/settings/home', async (route) => {
+    await held;
+    await route.continue();
+  });
   await panel(page).getByRole('link', { name: 'Your limits' }).click();
-  await expect(page.getByRole('region', { name: 'Trips' }).getByLabel('The longest trip')).toBeInViewport();
+  const limit = page.getByRole('region', { name: 'Trips' }).getByLabel('The longest trip');
+  await expect(limit).toBeVisible();
+  answer();
+  await expect(page.getByRole('region', { name: 'Home city' }).getByText('Lisbon, Portugal')).toBeVisible();
+  await expect(limit).toBeInViewport();
 });
 
 test('without a home city it says what is missing', async ({ page, user }) => {

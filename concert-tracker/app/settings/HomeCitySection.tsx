@@ -29,8 +29,8 @@ const buttonClass =
 /** "4 h (about 2,300 km)" */
 const hoursLabel = (h: number) => `${h} h (about ${formatKmForHours(h)})`;
 
-/** `brief`: only the city, for the setup of the first sign-in (#198). */
-export default function HomeCitySection({ brief = false }: { brief?: boolean }) {
+/** `brief`: only the city, for the setup of the first sign-in (#198). `onLoaded`: the section has its full height. */
+export default function HomeCitySection({ brief = false, onLoaded }: { brief?: boolean; onLoaded?: () => void }) {
   const router = useRouter();
   const [info, setInfo] = useState<HomeInfo | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -54,6 +54,11 @@ export default function HomeCitySection({ brief = false }: { brief?: boolean }) 
       .then(setInfo)
       .catch(() => setLoadFailed(true));
   }, []);
+
+  const loaded = info !== null || loadFailed;
+  useEffect(() => {
+    if (loaded) onLoaded?.();
+  }, [loaded, onLoaded]);
 
   useEffect(() => {
     if (editing) inputRef.current?.focus();
