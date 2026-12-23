@@ -25,6 +25,8 @@ export interface Way {
   airportKm: number;
   /** The days that fare was for. */
   fareDays: TripDays | null;
+  /** How many hours earlier evening comes there than at home; less than 0 to the west. */
+  ahead: number;
 }
 
 /** An artist on the bill whom the user follows. */
@@ -109,6 +111,8 @@ export interface Plan extends TripDays {
 const SHORT_RIDE_HOURS = 2;
 /** Leaving in the morning of a free day, one is there for the evening. */
 const SAME_DAY_HOURS = 5;
+/** On a work day one leaves this much later. */
+const AFTER_WORK = 10;
 
 const range = (from: number, to: number): number[] => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
 
@@ -140,11 +144,15 @@ const GROUND_KM_PER_HOUR = 80;
 /** To the city itself, not to its airport. */
 const doorHours = (w: Way): number => w.hours + w.airportKm / GROUND_KM_PER_HOUR;
 
-/** Is one there for its first evening, leaving home on this day? */
-function inTime(c: TripConcert, out: number): boolean {
-  const sameDay = isWeekend(out) ? doorHours(c.way) <= SAME_DAY_HOURS : c.way.by === 'land' && c.way.hours <= SHORT_RIDE_HOURS;
-  return c.day >= out + (sameDay ? 0 : DAY);
+/** The first evening one has there, leaving home on this day: the next one, unless the way is very short or very long. */
+function firstEvening(way: Way, out: number): number {
+  const hours = doorHours(way);
+  if (isWeekend(out) ? hours <= SAME_DAY_HOURS : way.by === 'land' && hours <= SHORT_RIDE_HOURS) return out;
+  const late = hours + way.ahead + (isWeekend(out) ? 0 : AFTER_WORK) - SAME_DAY_HOURS;
+  return out + Math.max(1, Math.ceil(late / 24)) * DAY;
 }
+/** Is one there for its first evening, leaving home on this day? */
+const inTime = (c: TripConcert, out: number): boolean => c.day >= firstEvening(c.way, out);
 /** Can one be there from its first day to its last, between these two flights? */
 export const fitsDays = (c: TripConcert, { out, back }: TripDays): boolean => inTime(c, out) && c.last < back;
 
@@ -152,7 +160,7 @@ export const fitsDays = (c: TripConcert, { out, back }: TripDays): boolean => in
 export function wayProblems({ out, back, picks }: Plan): { there: string; back: string } {
   const [first, last] = [picks[0], picks[picks.length - 1]];
   return {
-    there: first && !inTime(first, out) ? 'Too late for the concert that evening' : '',
+    there: first && !inTime(first, out) ? 'Too late for the first concert' : '',
     back: last && last.last >= back ? 'The last concert is that evening' : '',
   };
 }

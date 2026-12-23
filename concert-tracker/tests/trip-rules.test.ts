@@ -31,7 +31,7 @@ const STOCKHOLM = place(8, 'Stockholm', 'se', 59.3293, 18.0686);
 const TURKU = place(9, 'Turku', 'fi', 60.4518, 22.2666);
 
 const d = (key: string) => parseDayKey(key)!;
-const fly = (hours = 3.5, euros = 70, more: Partial<Way> = {}): Way => ({ by: 'air', hours, euros, basis: 'fare', from: 'LIS', to: 'VIE', airportKm: 18, fareDays: null, ...more });
+const fly = (hours = 3.5, euros = 70, more: Partial<Way> = {}): Way => ({ by: 'air', hours, euros, basis: 'fare', from: 'LIS', to: 'VIE', airportKm: 18, fareDays: null, ahead: 0, ...more });
 const RULES: TripRules = { ...DEFAULT_LIMITS, nearHours: 4, today: d('2027-01-04'), going: [] };
 
 let n = 0;
@@ -101,6 +101,18 @@ eq(fitsDays({ ...sat, way: fly(6) }, on('2027-02-06', '2027-02-14')), false, 'no
 eq(fitsDays({ ...sat, way: fly(4.5, 70, { airportKm: 200 }) }, on('2027-02-06', '2027-02-14')), false, 'nor one to an airport 200 km away');
 eq(fitsDays(show('2027-02-09', WIEN), on('2027-02-09', '2027-02-11')), false, 'nor one after work');
 eq(fitsDays(show('2027-02-09', WIEN, { way: fly(1.5, 15, { by: 'land' }) }), on('2027-02-09', '2027-02-11')), true, 'but a train of 1.5 h is');
+{
+  // 26 h, and the evening there is ten hours earlier
+  const far = (day: string, more = {}) => show(day, WIEN, { way: fly(26, 600, { airportKm: 0, ahead: 10 }), ...more });
+  const there = (day: string, out: string) => fitsDays(far(day), on(out, '2027-02-28'));
+  eq([there('2027-02-07', '2027-02-06'), there('2027-02-08', '2027-02-06')], [false, true], 'to the other side of the world on a Saturday: there on Monday evening, not on Sunday');
+  eq([there('2027-02-12', '2027-02-11'), there('2027-02-13', '2027-02-11')], [false, true], 'after work on a Thursday: on Saturday');
+  eq(fitsDays(show('2027-02-07', WIEN, { way: fly(26, 600, { ahead: -8 }) }), on('2027-02-06', '2027-02-28')), true, 'to the west the evening comes later');
+  const sunday = far('2027-02-07');
+  eq(days(versions([sunday], RULES, [sunday])[1].plan), '2027-02-05 2027-02-13', 'so a week around a Sunday starts on Friday after work');
+  const festival = far('2027-02-12', { days: 3 });
+  eq(days(versions([festival], RULES, [festival])[1].plan), '2027-02-10 2027-02-17', 'and one with a festival from Friday on Wednesday: its first day is not missed');
+}
 eq(fitsDays(sat, on('2027-01-30', '2027-02-06')), false, 'one is back the day after the last concert at the earliest');
 
 console.log('\nwhat a concert is worth');
@@ -248,7 +260,7 @@ console.log('\nthe address');
   const slow = { ...a, day: d('2027-02-06'), last: d('2027-02-06'), way: fly(6.2) };
   const kept = openPlan(readAddress(new URLSearchParams(`must=${slow.id}&out=2027-02-06&back=2027-02-14&with=${slow.id}`)), [slow], RULES);
   eq([names(kept.plan?.picks), names(kept.must)], [names([slow]), names([slow])], 'a flight that takes longer now: still in the plan');
-  eq(wayProblems(kept.plan!), { there: 'Too late for the concert that evening', back: '' }, 'with the problem named');
+  eq(wayProblems(kept.plan!), { there: 'Too late for the first concert', back: '' }, 'with the problem named');
   const under = openPlan(readAddress(new URLSearchParams(`must=${a.id}&out=2027-02-06&back=2027-02-14&with=${a.id}`)), [a, b], { ...RULES, today: d('2027-02-10') });
   eq([days(under.plan), names(under.plan?.picks)], ['2027-02-06 2027-02-14', names([a])], 'a trip that has begun: as it was');
   const later = openPlan(readAddress(new URLSearchParams(`must=${a.id}&out=2027-02-06&back=2027-02-14&with=${a.id},${b.id}`)), [a, { ...b, day: d('2027-03-11'), last: d('2027-03-11') }], RULES);

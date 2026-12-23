@@ -227,7 +227,7 @@ test('many concerts on one day, one that vanished, and flights on the day of a c
   });
   await prisma.concert.update({ where: { id: Birch.id }, data: { delistedAt: Math.floor(Date.now() / 1000) } });
   await page.goto(`/trips/plan?must=${Alder.id}&out=${concertDayKey(on(4))}&back=${concertDayKey(on(7))}&with=${Alder.id},${Birch.id},${Hazel.id}`);
-  await expect(dayRow(page, 0)).toContainText('Too late for the concert that evening');
+  await expect(dayRow(page, 0)).toContainText('Too late for the first concert');
   await expect(dayRow(page, 3)).toContainText('The last concert is that evening');
   await expect(dayRow(page, 2)).toContainText('No longer listed at the source');
 
@@ -302,4 +302,22 @@ test('the same ride twice: its search goes with it', async ({ page, user }) => {
   await expect(link).toHaveCount(2);
   await page.getByRole('button', { name: `Take out ${Alder.name}` }).click();
   await expect(link).toHaveCount(1);
+});
+
+test('the only concert is taken out and comes back', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  const costs = page.getByRole('region', { name: 'What it costs' });
+  const empty = page.getByText('No concert is left in this trip. Add one below, or undo.');
+  await expect(costs).toBeVisible();
+  await page.getByRole('button', { name: `Take out ${Alder.name}` }).click();
+  await expect(empty).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: `Trip ${span(0, 8)}` })).toBeVisible();
+  await expect(costs).toHaveCount(0);
+  await expect(page.getByRole('region', { name: /^Map of the route/ })).toHaveCount(0);
+  await fine(page);
+
+  await dayRow(page, 4).getByRole('button', { name: `Add ${Alder.name}` }).click();
+  await expect(empty).toHaveCount(0);
+  await expect(costs).toBeVisible();
 });
