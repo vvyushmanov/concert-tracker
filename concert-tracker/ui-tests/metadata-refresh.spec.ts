@@ -1,8 +1,9 @@
 /**
  * How far the refresh of all artists' metadata is, in Global settings (#192). What the server says is made up here:
- * there is one refresh for everybody, and tests/job-runs.test.ts has a real one.
+ * there is one refresh for everybody, and tests/metadata-jobs.test.ts has a real one.
  */
 import type { Page } from '@playwright/test';
+import type { JobProgress } from '../lib/jobProgress';
 import type { RefreshState } from '../lib/metadataJobs';
 import { expect, noSeriousProblems, sideways, test } from './fixtures';
 
@@ -11,7 +12,7 @@ test.use({ role: 'ADMIN' });
 const NOW = 1_800_000_000;
 const MIN = 60;
 const RUN = { startedAt: NOW - 50 * MIN, startedBy: 'user', stopsAt: NOW + 130 * MIN, all: true };
-const images = { step: 'images', n: 4, steps: 4, done: 1200, of: 5200, found: 312, since: NOW - 30 * MIN };
+const images: JobProgress = { step: 'images', n: 4, steps: 4, done: 1200, of: 5200, found: 312, since: NOW - 30 * MIN };
 const LAST = { startedAt: NOW - 200 * MIN, finishedAt: NOW - 70 * MIN, outcome: 'PARTIAL' as const, summary: '12 MBID(s) found', error: 'MusicBrainz: 4 call(s) failed' };
 
 /** The server says this from now on. */

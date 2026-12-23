@@ -1,29 +1,26 @@
 #!/usr/bin/env python3
 """
-Provider replies → outcome (#63, #64). No network, no database.
+Last.fm's replies → outcome (#63, #64). The other providers: tests/metadata-providers.test.ts.
+No network, no database.
 
 Every external lookup must tell "the provider answered: nothing there"
 (NOT_FOUND, the only result that may be cached) from "the provider did not
 answer properly" (RETRYABLE / CONFIG_ERROR: nothing may be stored). HTTP is
-canned (tests/fake_http.py): 5xx, 429 with Retry-After, timeouts, connection
-errors, empty and malformed replies, Last.fm's error envelope, broken paging.
+canned (tests/fake_http.py): 5xx, timeouts, empty and malformed replies,
+Last.fm's error envelope, broken paging.
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_provider_outcomes.py
 """
 import sys
-import time
 
 import testenv  # noqa: F401  (first: no real database, no network)
 
-from fake_http import FakeHTTP, conn_error, reply, timeout  # noqa: E402
+from fake_http import FakeHTTP, reply, timeout  # noqa: E402
 from utils import setup_logging  # noqa: E402
 
 setup_logging(verbose=False)
 
-from services.fanart_service import FanartService  # noqa: E402
 from services.lastfm_service import LastFMService  # noqa: E402
-from services.musicbrainz_service import MusicBrainzService  # noqa: E402
-from services.provider_guard import BUSY_TRIP_AFTER, ProviderGuard  # noqa: E402
 from services.provider_result import (  # noqa: E402
     MAX_INLINE_WAIT, Outcome, call_with_retries, parse_retry_after, retryable)
 
@@ -36,133 +33,7 @@ def check(cond, msg):
         failures.append(msg)
 
 
-def outcome_is(result, outcome, msg):
-    check(result.outcome is outcome, f"{msg} → {outcome.value} (got {result.outcome.value}: {result.detail})")
-
-
 MBID_A = '39a31de6-763d-48b6-a45c-f7cfad58ffd8'
-MBID_B = '11111111-2222-3333-4444-555555555555'
-
-
-# -- MusicBrainz ---------------------------------------------------------------
-
-def mb_artist(name, score=100, mbid=MBID_A, aliases=None):
-    a = {'id': mbid, 'name': name, 'score': score}
-    if aliases is not None:
-        a['aliases'] = [{'name': n} for n in aliases]
-    return a
-
-
-def mb(*replies, name='Sabaton'):
-    with FakeHTTP() as http:
-        http.on('musicbrainz.org', *replies)
-        result = MusicBrainzService().lookup_artist(name)
-    return result, http
-
-
-print('MusicBrainz')
-r, _ = mb(reply(200, {'artists': [mb_artist('Sabaton')]}))
-outcome_is(r, Outcome.FOUND, 'exact name, score 100')
-check(r.found and r.value['id'] == MBID_A, 'the MBID is the candidate\'s')
-r, _ = mb(reply(200, {'artists': [mb_artist('Sabaton', score='100')]}))
-outcome_is(r, Outcome.FOUND, 'score sent as a string')
-r, _ = mb(reply(200, {'artists': [mb_artist('Motley Crue')]}), name='Mötley  Crüe')
-outcome_is(r, Outcome.FOUND, 'diacritics and spacing ignored')
-for alias_score in (100, 95):
-    r, _ = mb(reply(200, {'artists': [mb_artist('James Vader', aliases=['Vader']),
-                                      mb_artist('Vader', score=alias_score, mbid=MBID_B)]}), name='Vader')
-    check(r.found and r.value['id'] == MBID_B, f'the name itself (score {alias_score}) before an alias (score 100)')
-for theirs, ours in (('Maple’s Pet Dinosaur', "Maple's Pet Dinosaur"), ('Jay‐Z', 'Jay-Z'), ('“Weird” Band', '"Weird" Band')):
-    r, _ = mb(reply(200, {'artists': [mb_artist(theirs)]}), name=ours)
-    outcome_is(r, Outcome.FOUND, f'typographic punctuation: {theirs} is {ours}')
-r, _ = mb(reply(200, {'artists': [mb_artist('Maples Pet Dinosaur')]}), name="Maple's Pet Dinosaur")
-outcome_is(r, Outcome.NOT_FOUND, 'an apostrophe that is not there is another name')
-r, _ = mb(reply(200, {'artists': [mb_artist('Vader (PL)', aliases=['Vader'])]}), name='Vader')
-outcome_is(r, Outcome.FOUND, 'matched on an alias')
-r, _ = mb(reply(200, {'artists': []}))
-outcome_is(r, Outcome.NOT_FOUND, 'empty result')
-r, _ = mb(reply(200, {'artists': [mb_artist('Sabaton Tribute', score=100)]}))
-outcome_is(r, Outcome.NOT_FOUND, 'top hit with another name (fuzzy) is not taken')
-r, _ = mb(reply(200, {'artists': [mb_artist('Sabaton', score=70)]}))
-outcome_is(r, Outcome.NOT_FOUND, 'same name below the score threshold')
-r, _ = mb(reply(200, {'artists': [mb_artist('Sabaton'), mb_artist('Sabaton', mbid=MBID_B)]}))
-outcome_is(r, Outcome.NOT_FOUND, 'two artists of that name at the top score (ambiguous)')
-r, _ = mb(reply(200, {'artists': [mb_artist('Sabaton'), mb_artist('Sabaton', score=95, mbid=MBID_B)]}))
-check(r.found and r.value['id'] == MBID_A, 'same name, different scores: the higher wins')
-
-r, http = mb(reply(503, text='<html>Service Unavailable</html>'))
-outcome_is(r, Outcome.RETRYABLE, '503 every time')
-check(http.count('musicbrainz.org') == 3, f'503 retried 3 times in all (got {http.count("musicbrainz.org")})')
-r, http = mb(reply(503), reply(200, {'artists': [mb_artist('Sabaton')]}))
-outcome_is(r, Outcome.FOUND, '503 then a good reply')
-r, http = mb(reply(429, headers={'Retry-After': '120'}))
-outcome_is(r, Outcome.RETRYABLE, '429 with a long Retry-After')
-check(r.retry_after == 120, f'Retry-After kept (got {r.retry_after})')
-check(http.count('musicbrainz.org') == 1, 'a Retry-After longer than we wait inline is not retried in place')
-r, http = mb(reply(429, headers={'Retry-After': '5'}), reply(200, {'artists': [mb_artist('Sabaton')]}))
-outcome_is(r, Outcome.FOUND, '429 with a short Retry-After, then ok')
-check(any(s >= 5 for s in http.sleeps), f'waited the Retry-After (sleeps {http.sleeps})')
-r, _ = mb(timeout())
-outcome_is(r, Outcome.RETRYABLE, 'timeout')
-r, _ = mb(conn_error())
-outcome_is(r, Outcome.RETRYABLE, 'connection error')
-r, _ = mb(reply(200, text='<html>maintenance</html>'))
-outcome_is(r, Outcome.RETRYABLE, '200 with HTML (malformed JSON)')
-r, _ = mb(reply(200, []))
-outcome_is(r, Outcome.RETRYABLE, '200 [] (not an object)')
-r, _ = mb(reply(200, {'count': 0}))
-outcome_is(r, Outcome.RETRYABLE, "200 without an 'artists' list")
-r, _ = mb(reply(200, {'artists': [{'name': 'Sabaton', 'score': 100}]}))
-outcome_is(r, Outcome.RETRYABLE, 'candidate without an id')
-r, _ = mb(reply(200, {'artists': [mb_artist('Sabaton', score=None)]}))
-outcome_is(r, Outcome.RETRYABLE, 'candidate without a score')
-r, _ = mb(reply(200, {'artists': [dict(mb_artist('Other Band'), aliases=[{'name': 42}])]}))
-outcome_is(r, Outcome.RETRYABLE, 'an alias without a text name (no crash)')
-
-
-# -- fanart.tv -----------------------------------------------------------------
-
-def fanart(*replies):
-    with FakeHTTP() as http:
-        http.on('fanart.tv', *replies)
-        result = FanartService('key').lookup_image(MBID_A)
-    return result, http
-
-
-print('fanart.tv')
-thumbs = {'artistthumb': [{'url': 'https://a/1.jpg', 'likes': '1'}, {'url': 'https://a/2.jpg', 'likes': '7'}]}
-r, _ = fanart(reply(200, thumbs))
-check(r.found and r.value == ('https://a/2.jpg', 'artistthumb'), f'the most-liked artistthumb (got {r.value})')
-r, _ = fanart(reply(200, {'albums': {'x': {'albumcover': [{'url': 'https://c/1.jpg', 'id': '3'}]},
-                                     'y': {'albumcover': [{'url': 'https://c/2.jpg', 'id': '9'}]}}}))
-check(r.found and r.value == ('https://c/2.jpg', 'albumcover'), 'no artist image: the newest album cover')
-r, _ = fanart(reply(200, {}))
-outcome_is(r, Outcome.NOT_FOUND, 'v3 200 {} for an unknown MBID')
-r, _ = fanart(reply(200, {'name': 'Sabaton', 'mbid_id': MBID_A}))
-outcome_is(r, Outcome.NOT_FOUND, 'an entry without image lists')
-r, _ = fanart(reply(404, {'status': 'error', 'error message': 'Not found'}))
-outcome_is(r, Outcome.NOT_FOUND, "404 with fanart.tv's not-found body")
-r, _ = fanart(reply(404, text='<html>404</html>'))
-outcome_is(r, Outcome.RETRYABLE, 'a bare 404 page (proxy, wrong URL)')
-r, _ = fanart(reply(200, {'status': 'error', 'error message': 'Something broke'}))
-outcome_is(r, Outcome.RETRYABLE, '200 with an error body')
-r, http = fanart(reply(401, {'status': 'error', 'error message': 'Invalid API key'}))
-outcome_is(r, Outcome.CONFIG_ERROR, '401 (bad key)')
-check(http.count('fanart.tv') == 1, 'a refused key is not retried')
-r, _ = fanart(reply(429))
-outcome_is(r, Outcome.RETRYABLE, '429')
-r, _ = fanart(reply(500))
-outcome_is(r, Outcome.RETRYABLE, '500')
-r, _ = fanart(timeout())
-outcome_is(r, Outcome.RETRYABLE, 'timeout')
-r, _ = fanart(reply(200, text='not json'))
-outcome_is(r, Outcome.RETRYABLE, 'malformed JSON')
-r, _ = fanart(reply(200, {'artistthumb': 'https://a/1.jpg'}))
-outcome_is(r, Outcome.RETRYABLE, 'artistthumb is not a list')
-r, _ = fanart(reply(200, {'artistthumb': [{'likes': '3'}]}))
-outcome_is(r, Outcome.RETRYABLE, 'image entry without a url')
-r, _ = fanart(reply(200, {'message': 'temporarily unavailable'}))
-outcome_is(r, Outcome.RETRYABLE, 'an object that is not a fanart.tv entry (not cached as "no image")')
 
 
 # -- Last.fm -------------------------------------------------------------------
@@ -283,93 +154,7 @@ check(mbid == MBID_A, 'no stored MBID: the one Last.fm reports')
 check(LastFMService.lookup_artist_playcounts('Z', None, overall, month12)[:2] == (0, 0), 'absent → 0')
 
 
-# -- the per-run breaker and retry helpers -------------------------------------
-
-print('ProviderGuard (no database)')
-g = ProviderGuard('test')
-for _ in range(2):
-    g.record(retryable('503', status=503))
-check(not g.blocked(), 'two failures: still open')
-g.record(retryable('503', status=503))
-check(g.blocked() and g.had_problems, 'three in a row: blocked, a problem')
-g = ProviderGuard('test')
-g.record(retryable('503'))
-g.record(retryable('503'))
-from services.provider_result import found, config_error, not_found  # noqa: E402
-g.record(not_found())
-g.record(retryable('503'))
-check(not g.blocked(), 'an answer in between resets the count')
-with FakeHTTP() as http:
-    g = ProviderGuard('test')
-    g.until = int(time.time()) + 20
-    check(not g.blocked() and len(http.sleeps) == 1 and 15 < http.sleeps[0] <= 20, f'a pause that is about to end is waited out (got {http.sleeps})')
-    http.sleeps.clear()
-    g = ProviderGuard('test')
-    g.record(retryable('429', status=429, retry_after=20))
-    check(http.sleeps == [20], 'by default the next lookup waits for it')
-g = ProviderGuard('test')
-g.record(retryable('429', status=429, retry_after=MAX_INLINE_WAIT + 600))
-check(g.blocked(), 'a long Retry-After blocks at once')
-g = ProviderGuard('test')
-g.record(config_error('HTTP 401', status=401))
-check(g.blocked(), 'a refused key (401) stops the provider for the run')
-g = ProviderGuard('test')
-g.record(config_error('HTTP 400', status=400))
-check(not g.blocked() and g.had_problems, 'another 4xx: this lookup failed, the rest go on')
-g = ProviderGuard('test')
-g.record(found('x'))
-g.record(not_found())
-check(not g.had_problems, 'answers only: no problem')
-
-with FakeHTTP() as http:
-    g = ProviderGuard('test')
-    g.record(retryable('429', status=429, retry_after=20))
-check(not g.blocked() and http.sleeps == [20], f'a short Retry-After is waited out before the next lookup ({http.sleeps})')
-
-print('a provider that is only busy (503 with a short Retry-After)')
-BUSY = retryable('HTTP 503 (server error)', status=503, retry_after=1)
-with FakeHTTP() as http:
-    g = ProviderGuard('test')
-    for _ in range(2):
-        for _ in range(BUSY_TRIP_AFTER - 1):
-            g.record(BUSY)
-        check(not g.blocked(), f'{BUSY_TRIP_AFTER - 1} lookups in a row turned away: still asked')
-        g.record(found('x'))  # starts the count again
-    check(http.sleeps == [1] * 2 * (BUSY_TRIP_AFTER - 1), 'a second apart, as it asks')
-    check(g.had_problems, 'the lookups it lost are a problem all the same')
-    for _ in range(BUSY_TRIP_AFTER):
-        g.record(BUSY)
-    check(g.blocked() and (g.until or 0) - time.time() > 800, f'{BUSY_TRIP_AFTER} in a row: paused like an outage')
-    g.until = int(time.time()) - 1
-    check(not g.blocked(), 'the pause is over')
-    g.record(BUSY)
-    check(not g.blocked(), 'one more refusal does not start the next one')
-    g = ProviderGuard('test')
-    for failure in (BUSY, retryable('timeout'), BUSY, retryable('timeout'), BUSY, retryable('timeout')):
-        g.record(failure)
-    check(g.blocked(), 'three timeouts with refusals in between: paused')
-for other, what in ((retryable('503', status=503), 'a 503 that does not say when to come back'),
-                    (retryable('429', status=429, retry_after=1), 'a 429: we are too fast'),
-                    (retryable('503', status=503, retry_after=MAX_INLINE_WAIT + 1), 'a 503 with a long Retry-After'),
-                    (found('x'), 'an answer')):
-    check(not other.busy, f'not "busy": {what}')
-
-print('MusicBrainz sheds load')
-refused = reply(503, {'error': 'The MusicBrainz web server is currently busy. Please try again later.'},
-                headers={'Retry-After': '1', 'X-RateLimit-Zone': 'global'})
-r, http = mb(*[refused] * 7, reply(200, {'artists': [mb_artist('Sabaton')]}))
-outcome_is(r, Outcome.FOUND, 'refused seven times, answered the eighth')
-check(max(http.sleeps) <= 4, f'asked again within 4 s each time (sleeps {http.sleeps})')
-r, http = mb(refused)
-outcome_is(r, Outcome.RETRYABLE, 'refused every time')
-check(http.count('musicbrainz.org') == 8, f'gives up after 8 (got {http.count("musicbrainz.org")})')
-r, http = mb(refused, refused, timeout(), refused, timeout(), reply(200, {'artists': [mb_artist('Sabaton')]}))
-outcome_is(r, Outcome.FOUND, 'timeouts between the refusals')
-r, http = mb(refused, refused, timeout())
-check(r.failed and not r.busy and http.count('musicbrainz.org') == 5,
-      f'three timeouts end it, whatever came before (got {http.count("musicbrainz.org")})')
-r, http = mb(reply(503))
-check(http.count('musicbrainz.org') == 3, f'a 503 without Retry-After: 3 tries as before (got {http.count("musicbrainz.org")})')
+# -- the retry helpers --------------------------------------------------------
 
 print('retry helpers')
 check(parse_retry_after('120') == 120, 'Retry-After in seconds')
@@ -380,6 +165,13 @@ with FakeHTTP() as http:
     res = call_with_retries(lambda: calls.append(1) or retryable('x'), attempts=3, backoff=2.0)
 check(len(calls) == 3 and res.failed, 'call_with_retries gives up after its attempts')
 check(http.sleeps == [1.0, 2.0], f'with backoff 1s, 2s (got {http.sleeps})')
+with FakeHTTP() as http:
+    call_with_retries(lambda: retryable('429', status=429, retry_after=20), attempts=2)
+check(http.sleeps == [20], f'or as long as it is told to wait (got {http.sleeps})')
+calls.clear()
+with FakeHTTP() as http:
+    call_with_retries(lambda: calls.append(1) or retryable('429', status=429, retry_after=MAX_INLINE_WAIT + 600))
+check(len(calls) == 1 and http.sleeps == [], 'a Retry-After longer than we wait inline is not retried in place')
 
 print()
 if failures:

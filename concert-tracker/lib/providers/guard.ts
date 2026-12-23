@@ -1,7 +1,6 @@
 /**
  * When a provider is left alone: one ProviderGuard per provider and job run, its pause kept in
- * ProviderCooldown, so that the next run and the other jobs keep to it too. The same rules and the
- * same rows as scripts/services/provider_guard.py, for the jobs that are still in Python.
+ * ProviderCooldown, so that the next run and the other jobs keep to it too.
  *
  *     const guard = await ProviderGuard.load('nominatim', 'Nominatim', tag);
  *     for (const city of cities) {

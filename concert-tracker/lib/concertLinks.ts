@@ -3,8 +3,8 @@ import { concertDay, monthKey } from './concertDates';
 import { DEFAULT_FILTERS, filtersToParams, type ConcertFilters } from './concertFilters';
 import { normalizeText } from './concertList';
 
-/** No place: empty, TBD, TBC, "Venue TBA". The same rule as no_venue() in scripts/database/same_show.py. */
-const NO_VENUE = /^((venue |location )?(t\.?b\.?[acd]\.?|to be (announced|confirmed|determined|defined)))?$/;
+/** No place: empty, TBD, TBC, "Venue TBA". For a name without case and accents (lib/sameShow.ts has it, too). */
+export const NO_VENUE = /^((venue |location )?(t\.?b\.?[acd]\.?|to be (announced|confirmed|determined|defined)))?$/;
 
 export interface ConcertPlaceFacts {
   venue: string;

@@ -17,8 +17,7 @@ const MIN = 60;
 /** How long a script may run, in seconds. A new script needs its line here. The tests set shorter ones. */
 export const DEADLINE_S = {
   'ingest_json.py': 2 * MIN, // a page takes 1 s, at most 3 s
-  'fetch_metadata.py': 180 * MIN, // 733 artists took 36 min
-  'data_sanity_report.py': 5 * MIN, // 1 s
+  'refresh_playcounts.py': 10 * MIN, // asks Last.fm for the same library as the next one
   'sync_user_artists.py': 10 * MIN, // 10,000 artists take about 2 min. A Last.fm that is down ends it after 93 s
 };
 export type Script = keyof typeof DEADLINE_S;
@@ -44,8 +43,6 @@ export interface ScriptOptions {
   tag: string;
   /** Beginnings of the lines that are its answer (`INGEST_RESULT `): returned, not logged. */
   answers?: string[];
-  /** Lines that begin with `prefix` are handed over as they come, without it, and not logged. */
-  hear?: { prefix: string; line: (rest: string) => void };
   /** Shorter than the script's own deadline, for a run that does less. */
   deadlineS?: number;
 }
@@ -54,7 +51,7 @@ export const span = (s: number) => (s >= MIN ? `${Math.round(s / MIN)} min` : `$
 
 /** Run a script to its end, its output forwarded to the server log at its own level (lib/jobLog.ts). */
 export function runScript(script: Script, args: string[], opts: ScriptOptions): Promise<ScriptRun> {
-  const { tag, answers = [], hear, deadlineS = DEADLINE_S[script] } = opts;
+  const { tag, answers = [], deadlineS = DEADLINE_S[script] } = opts;
   return new Promise((resolve) => {
     const answer: string[] = [];
     let stderrTail = '';
@@ -81,14 +78,6 @@ export function runScript(script: Script, args: string[], opts: ScriptOptions): 
 
     const out = createLineForwarder(tag, {
       skip: (line) => {
-        if (hear && line.startsWith(hear.prefix)) {
-          try {
-            hear.line(line.slice(hear.prefix.length));
-          } catch (e) {
-            console.error(`${tag} ${e}`); // thrown here it would end the whole server
-          }
-          return true;
-        }
         if (!answers.some((a) => line.startsWith(a))) return false;
         answer.push(line);
         return true;

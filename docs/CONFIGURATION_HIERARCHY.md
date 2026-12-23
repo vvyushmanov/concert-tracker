@@ -28,14 +28,13 @@ doesn't count against the shared key's limits, and works when there is no shared
 is a `UserSetting` like the other two. `load_credentials(user_id=…)` takes it first and
 falls back to the global key; an empty value counts as not set. The settings have no field
 for it: the user sends it, signed in, to `PATCH /api/settings/user` as
-`[{"key": "LASTFM_API_KEY", "value": "…", "valueType": "string"}]`. The jobs that serve
-everybody (the metadata run after a crawl) always use the global key.
+`[{"key": "LASTFM_API_KEY", "value": "…", "valueType": "string"}]`.
 
 ## In code
 
-- Python: `load_credentials(user_id=None)` in `scripts/utils/credentials.py`. With a user it
-  returns that user's settings with the fallback above, without one the global keys. Don't
-  read a user's setting through `ConfigManager`: it only knows the global ones.
+- Python: `load_credentials(user_id)` in `scripts/utils/credentials.py` returns that user's
+  settings with the fallback above. Don't read a user's setting through `ConfigManager`: it
+  only knows the global ones.
 - The web app: `app/api/settings/user/route.ts` and `app/api/settings/global/route.ts`. The
   global route shows and saves only the keys in its `KEYS`.
 - Tests: `scripts/tests/test_credentials.py`, `scripts/tests/test_sync_user_artists.py`.

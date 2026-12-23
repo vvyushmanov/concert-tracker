@@ -95,7 +95,7 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
-    # Covers Node plus the Python scripts it spawns (ingest, metadata, geocoding)
+    # Covers Node plus the Python scripts it spawns (ingest, artist sync)
     mem_limit: 512m
     logging: *logging
     depends_on:

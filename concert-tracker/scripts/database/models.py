@@ -43,7 +43,7 @@ class Artist(TimestampMixin, Base):
     # Unix ts of the last MBID lookup that found nothing; null = never checked.
     # Throttles re-querying MusicBrainz for artists it has no entry for.
     mbidCheckedAt = Column(Integer, nullable=True)
-    imageUrl = Column(String(500), nullable=True)  # Artist image (services/artist_images.py)
+    imageUrl = Column(String(500), nullable=True)  # Artist image (lib/metadata/images.ts)
     # Where the image came from: 'fanart' | 'spotify' | 'coverart'. Any but the first is a
     # fallback, replaced once a better source has an image.
     imageSource = Column(String(20), nullable=True)
@@ -51,7 +51,7 @@ class Artist(TimestampMixin, Base):
     # one) last answered that it has nothing; null = ask them. Throttles asking
     # again for artists they have no image for (mirror of mbidCheckedAt).
     imageCheckedAt = Column(Integer, nullable=True)
-    # The artist on Spotify (services/spotify_ids.py), who says so, and when MusicBrainz
+    # The artist on Spotify (lib/metadata/spotifyIds.ts), who says so, and when MusicBrainz
     # last answered that it has no link.
     spotifyId = Column(String(22), nullable=True)
     spotifyIdSource = Column(String(12), nullable=True)
@@ -179,21 +179,6 @@ class ConcertSource(Base):
     listedAt = Column(Integer, nullable=True)  # last on a crawled page, written or not (#92)
 
     concert = relationship('Concert', back_populates='sources')
-
-
-class ProviderCooldown(Base):
-    """No call to this provider before nextAttemptAt (#64).
-
-    Written when a job's breaker trips on repeated provider failures (429, 5xx,
-    timeouts), read by every job before it calls the provider, so the pause
-    holds across processes. Mirrors prisma ProviderCooldown.
-    """
-    __tablename__ = 'ProviderCooldown'
-
-    provider = Column(String(32), primary_key=True)  # 'musicbrainz' | 'fanart' | 'spotify' | 'coverartarchive' | 'nominatim'
-    nextAttemptAt = Column(Integer, nullable=False)
-    reason = Column(String(255), nullable=False)
-    updatedAt = Column(Integer, nullable=False)
 
 
 class ConcertAlias(Base):

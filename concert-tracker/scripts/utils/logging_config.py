@@ -140,7 +140,7 @@ def setup_logging(
         root_logger.addHandler(file_handler)
 
     # Third-party loggers that echo full request URLs (with query strings) at DEBUG.
-    for noisy in ('urllib3', 'requests', 'musicbrainzngs'):
+    for noisy in ('urllib3', 'requests'):
         logging.getLogger(noisy).setLevel(max(level, logging.INFO))
 
 

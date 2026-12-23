@@ -48,7 +48,7 @@ const saveApp = (app: typeof FAKE_APP | null) => prisma.$transaction(async (tx) 
   if (app) await tx.setting.createMany({ data: [app.clientId, app.clientSecret].map((value, i) => ({ key: APP_KEYS[i], value, valueType: 'string', createdAt: now, updatedAt: now })) });
 });
 async function cleanup() {
-  await prisma.jobRun.deleteMany({ where: { job: 'spotify' } });
+  await prisma.jobRun.deleteMany({ where: { job: { in: ['spotify', 'metadata'] } } });
   await saveApp(null);
   await prisma.user.deleteMany({ where: { username: { startsWith: P } } }); // follows, plays, accounts and notifications too
   await prisma.artist.deleteMany({ where: { name: { startsWith: P } } });
@@ -60,9 +60,10 @@ async function main() {
   const { checkSpotifyNow, runSpotify, spotifyRound } = await import('@/lib/spotify/job');
   const { syncArtists } = await import('@/lib/artistSync');
   const { refreshPlaycounts } = await import('@/lib/metadataJobs');
+  const { runsHere } = await import('@/lib/jobRuns');
   await cleanup();
   process.env.AUTH_SECRET = 'test-secret';
-  process.env.SPOTIFY_ACCOUNTS_URL = process.env.SPOTIFY_API_URL = await spotify.listen();
+  await spotify.playAll();
 
   const A = `${P}Alpha`;
   const B = `${P}Beta`;
@@ -161,7 +162,7 @@ async function main() {
   log('\nLast.fm is read again');
   // Scripts that wait for the numbers this test writes, and end as they are told
   const script = "import os, sys, time\nwhile not os.path.exists('end'): time.sleep(0.02)\ntime.sleep(0.05)\nsys.exit(int(open('end').read()))\n";
-  for (const name of ['sync_user_artists.py', 'fetch_metadata.py']) writeFileSync(path(dir, name), script);
+  for (const name of ['sync_user_artists.py', 'refresh_playcounts.py']) writeFileSync(path(dir, name), script);
   const ivy = await join('ivy', [{ artist: A, at: now - 3 * HOUR }, { artist: A, at: now - HOUR }], { [A]: { playcount: 10, playcountAt: may } });
   const lastfm = async (read: () => Promise<unknown>, playcount: number, playcountAt: number, exit: number) => {
     rmSync(path(dir, 'end'), { force: true });
@@ -180,6 +181,7 @@ async function main() {
   eq(await lastfm(() => syncArtists(ivy), 12, now, 1), 12, 'one that breaks off, but has written this');
   await prisma.userArtist.updateMany({ where: { userId: ivy }, data: { extraPlays: 2 } });
   eq(await lastfm(() => refreshPlaycounts(ivy), 12, now, 0), 12, 'a refresh');
+  while (runsHere('metadata').length > 0) await new Promise((r) => setTimeout(r, 20)); // what ivy's artists lack
 
   log('\na hole');
   const cat = await join('cat', [{ artist: A, at: now - 10 * HOUR }]);

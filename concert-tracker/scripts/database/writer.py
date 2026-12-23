@@ -171,14 +171,12 @@ class ConcertDatabaseWriter:
     def __exit__(self, exc_type: Optional[type], exc_val: Optional[BaseException], exc_tb: Optional[Any]) -> None:
         self.close()
     
-    def get_or_create_artist(self, name: str, mbid: Optional[str] = None,
-                             mbid_source: str = SOURCE_LASTFM) -> Artist:
+    def get_or_create_artist(self, name: str, mbid: Optional[str] = None) -> Artist:
         """Get existing artist or create new one (shared data only)
 
         Args:
             name: Artist name
-            mbid: MusicBrainz ID for fetching images later
-            mbid_source: where ``mbid`` came from (the callers pass Last.fm's)
+            mbid: the MusicBrainz ID that Last.fm has for it
 
         Returns:
             Artist object
@@ -187,12 +185,12 @@ class ConcertDatabaseWriter:
         
         if artist:
             # Fill a missing MBID (never replaces a stored one)
-            if set_artist_mbid(self.session, artist, mbid, mbid_source):
+            if set_artist_mbid(self.session, artist, mbid):
                 self.stats['artists_updated'] += 1
         else:
             # Create new artist (shared data only)
             mbid = clean_mbid(mbid)
-            artist = Artist(name=name, mbid=mbid, mbidSource=mbid_source if mbid else None)
+            artist = Artist(name=name, mbid=mbid, mbidSource=SOURCE_LASTFM if mbid else None)
             self.session.add(artist)
             self.session.flush()  # Flush to populate artist.id
             self.stats['artists_created'] += 1

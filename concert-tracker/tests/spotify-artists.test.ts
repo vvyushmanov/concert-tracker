@@ -4,10 +4,8 @@
  *   DATABASE_URL=… npx tsx tests/spotify-artists.test.ts
  */
 import './require-test-db';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join as path } from 'node:path';
 import { serverToday } from '@/lib/concertDates';
+import { runsHere } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 import { APP_KEYS, disconnect, getSpotifyState, SCOPES } from '@/lib/spotify/account';
 import { followFromSpotify, standing } from '@/lib/spotify/artists';
@@ -22,10 +20,6 @@ import { FAKE_APP, FakeSpotify, idOf } from './fake-spotify';
 const P = '__test_spartists_';
 const DAY = 86_400;
 const now = Math.floor(Date.now() / 1000);
-
-const dir = mkdtempSync(path(tmpdir(), 'spotify-artists-'));
-writeFileSync(path(dir, 'fetch_metadata.py'), "open('ran', 'a').write('x')\n");
-process.env.SCRIPTS_DIR = dir; // read when lib/runScript.ts is imported
 
 const log = console.log;
 console.log = (...line) => { if (!/^\[job/.test(String(line[0]))) log(...line); };
@@ -58,7 +52,7 @@ async function main() {
   const { runSpotify } = await import('@/lib/spotify/job');
   await cleanup();
   process.env.AUTH_SECRET = 'test-secret';
-  process.env.SPOTIFY_ACCOUNTS_URL = process.env.SPOTIFY_API_URL = await spotify.listen();
+  await spotify.playAll();
   await prisma.setting.createMany({ data: APP_KEYS.map((key, i) => ({ key, value: [FAKE_APP.clientId, FAKE_APP.clientSecret][i], valueType: 'string', createdAt: now, updatedAt: now })) });
 
   const join = async (name: string, has: object = {}) => {
@@ -162,6 +156,8 @@ async function main() {
   there.follows.push(n('Newcomer'), n('Second'));
   eq(await compareFollows(bob, now + DAY - 1), null, 'once a day');
   eq((await runSpotify(now + DAY)).summary, 'follows of 1 compared', 'the round does it');
+  while (runsHere('metadata').length > 0) await new Promise((r) => setTimeout(r, 20));
+  eq((await prisma.jobRun.findMany({ where: { job: 'metadata' } })).map((r) => [r.scope, r.outcome]), [[`u${bob}`, 'DONE']], 'and has the new artists looked up');
   eq(await follows(bob), ['Newcomer', 'Second'], 'whom they follow since then');
   eq((await prisma.notification.findMany({ where: { userId: bob } })).map((m) => m.message), [`You follow 2 more artists here now, as on Spotify: ${n('Newcomer')}, ${n('Second')}.`], 'and they hear of it');
   await prisma.userArtist.deleteMany({ where: { userId: bob, artist: { name: n('Second') } } });
@@ -256,9 +252,7 @@ async function main() {
 main()
   .catch((e) => { console.error(e); failed++; })
   .finally(async () => {
-    await new Promise((r) => setTimeout(r, 300)); // the metadata run of the round
     await cleanup();
-    rmSync(dir, { recursive: true });
     spotify.close();
     await prisma.$disconnect();
     process.exit(failed ? 1 : 0);

@@ -5,7 +5,10 @@ The source posts a show again under a new number: once the venue is known, when 
 moves, or because somebody else adds it too. The old listing usually stays up beside the
 new one, so its disappearance can't be waited for. And a band posts its own evening at a
 festival, or two bands of one bill post it each. The writer asks this about a listing it
-sees for the first time, merge_duplicates.py and data_sanity_report.py about stored concerts.
+sees for the first time, merge_duplicates.py about stored concerts.
+
+The web app has the same rules in lib/sameShow.ts: a change goes into both, and
+tests/same-show-cases.json holds them together.
 """
 import json
 import re
