@@ -69,8 +69,8 @@ export interface Asker {
 interface AskOptions<T> {
   signal?: AbortSignal;
   init?: RequestInit;
-  /** What a status other than 2xx means, if this provider says more about it in its body. undefined: that was no JSON. */
-  explain?: (status: number, body: any) => Lookup<T> | null;
+  /** What a status other than 2xx means, if this provider says more about it in its body. undefined: that was no JSON. `plain`: what it means else. */
+  explain?: (status: number, body: any, plain: Failure) => Lookup<T> | null;
 }
 
 /** A JSON object: not a list, and not null. */
@@ -98,7 +98,7 @@ export async function ask<T>(url: URL, timeoutS: number, read: (body: any) => Lo
   }
   const { status } = response;
   const bad = readStatus(status, parseRetryAfter(response.headers.get('Retry-After')));
-  if (bad) return explain?.(status, parse(text)) ?? bad;
+  if (bad) return explain?.(status, parse(text), bad) ?? bad;
   try {
     return read(JSON.parse(text));
   } catch (e) {

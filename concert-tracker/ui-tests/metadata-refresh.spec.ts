@@ -17,10 +17,11 @@ const LAST = { startedAt: NOW - 200 * MIN, finishedAt: NOW - 70 * MIN, outcome: 
 
 /** The server says this from now on. */
 async function server(page: Page, state: Partial<RefreshState>, onPost = () => 202) {
-  const said = { current: { now: NOW, running: null, last: null, ...state } as RefreshState };
+  const nothing: RefreshState = { now: NOW, running: null, last: null, paused: [] };
+  const said = { current: { ...nothing, ...state } };
   await page.route('**/api/admin/metadata/refresh', (route) =>
     route.request().method() === 'POST' ? route.fulfill({ status: onPost(), json: {} }) : route.fulfill({ json: said.current }));
-  return (next: Partial<RefreshState>) => { said.current = { now: NOW, running: null, last: null, ...next }; };
+  return (next: Partial<RefreshState>) => { said.current = { ...nothing, ...next }; };
 }
 const section = (page: Page) => page.getByRole('region', { name: 'Maintenance' });
 const fine = async (page: Page) => {
@@ -104,4 +105,43 @@ test('a refresh that can not be started says so, and one at work is shown', asyn
   await it.getByRole('button').click();
   await expect(it.getByText('Step 4 of 4, looking for images')).toBeVisible();
   await expect(it.getByRole('alert')).toHaveCount(0);
+});
+
+test('it says who is paused and until when', async ({ page }) => {
+  await page.clock.install();
+  const paused = [{ name: 'Spotify', until: Date.UTC(2027, 0, 15, 12, 30) / 1000, reason: '1 failure(s) in a row, last: its quota is used up' }];
+  const says = await server(page, { last: LAST, paused });
+  await page.goto('/admin/settings');
+  const it = section(page);
+  const when = await page.evaluate((until) => new Date(until * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), paused[0].until);
+  expect(when).toContain('15 Jan');
+  const text = `Spotify is paused until ${when} (1 failure(s) in a row, last: its quota is used up). What only Spotify has comes with a refresh after that.`;
+  await expect(it.getByText(text)).toBeVisible();
+  await expect(it.getByRole('button')).toBeEnabled(); // the others can be asked
+  await fine(page);
+  says({ running: { ...RUN, progress: images }, paused });
+  await page.clock.runFor(30_000);
+  await expect(it.getByText('Step 4 of 4, looking for images')).toBeVisible();
+  await expect(it.getByText(text)).toBeVisible();
+  says({ last: LAST });
+  await page.clock.runFor(5_000);
+  await expect(it.getByText('is paused until')).toHaveCount(0);
+});
+
+test('newer photos from Spotify are asked for only when somebody wants them', async ({ page }) => {
+  const sent: unknown[] = [];
+  await server(page, { last: LAST });
+  page.on('request', (request) => { if (request.method() === 'POST' && request.url().endsWith('/api/admin/metadata/refresh')) sent.push(request.postDataJSON()); });
+  await page.goto('/admin/settings');
+  const it = section(page);
+  const newer = it.getByRole('checkbox', { name: /^Also ask for newer versions of the photos from Spotify/ });
+  await expect(newer).not.toBeChecked();
+  await it.getByRole('button').click();
+  await expect.poll(() => sent).toEqual([{ newerPhotos: false }]);
+  await expect(it.getByRole('button')).toBeEnabled();
+  await newer.check();
+  await it.getByRole('button').click();
+  await expect.poll(() => sent).toEqual([{ newerPhotos: false }, { newerPhotos: true }]);
+  await expect(newer).not.toBeChecked(); // once
+  await fine(page);
 });

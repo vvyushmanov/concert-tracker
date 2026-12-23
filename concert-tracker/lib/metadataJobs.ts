@@ -13,8 +13,13 @@ import type { JobOutcome, Prisma } from '@prisma/client';
 import { jobTag } from '@/lib/jobLog';
 import type { JobProgress } from '@/lib/jobProgress';
 import { runJob, runsHere, runTask, type OwnRun, type RunOf, type RunResult } from '@/lib/jobRuns';
+import { ASK_AGAIN } from '@/lib/metadata/askAgain';
 import { fetchMetadata } from '@/lib/metadata/job';
 import { prisma } from '@/lib/prisma';
+import { COVER_ART } from '@/lib/providers/coverArt';
+import { FANART } from '@/lib/providers/fanart';
+import { MUSICBRAINZ } from '@/lib/providers/musicbrainz';
+import { SPOTIFY } from '@/lib/providers/spotifyPhotos';
 import { recountPlays } from '@/lib/spotify/count';
 
 /** 733 artists took 36 min. A run that is stopped has stored what it found, and the next one goes on from there. */
@@ -30,6 +35,34 @@ const run = (artists: Prisma.ArtistWhereInput, scope: string | undefined, starte
 /** What a newly followed artist lacks. */
 export function enrichArtistMetadata(artistId: number): void {
   void run({ id: artistId }, `artist-${artistId}`, 'user', ONE_ARTIST_S);
+}
+
+/** How long an admin waits for it on the artist's page. MusicBrainz can take longer: the run goes on. */
+const WAIT_MS = 20_000;
+
+export interface NewImage {
+  /** What came of it. 'searching': nobody knows yet. 'unanswered': see `problem`; what there was stays. */
+  outcome: 'new' | 'same' | 'none' | 'unanswered' | 'searching';
+  problem: string | null;
+}
+
+/** Ask every source about an artist again, also the one of the image there is. null: no such artist. */
+export async function lookForImageAgain(artistId: number, waitMs = WAIT_MS): Promise<NewImage | null> {
+  const imageOf = () => prisma.artist.findUnique({ where: { id: artistId }, select: { imageUrl: true } });
+  const before = await imageOf();
+  if (!before) return null;
+  await prisma.artist.updateMany({ where: { id: artistId }, data: { imageCheckedAt: ASK_AGAIN } });
+  let timer: NodeJS.Timeout | undefined;
+  const result = await Promise.race([
+    run({ id: artistId }, `artist-${artistId}`, 'user', ONE_ARTIST_S),
+    new Promise<'searching'>((resolve) => { timer = setTimeout(resolve, waitMs, 'searching'); }),
+  ]);
+  clearTimeout(timer);
+  if (result === 'searching' || result === null) return { outcome: 'searching', problem: null }; // null: pressed twice
+  const after = await imageOf();
+  if (after?.imageUrl && after.imageUrl !== before.imageUrl) return { outcome: 'new', problem: null };
+  if (result.outcome !== 'DONE') return { outcome: 'unanswered', problem: result.error ?? null };
+  return { outcome: after?.imageUrl ? 'same' : 'none', problem: null };
 }
 
 /** The runs over many artists that wait for their turn, by scope. On globalThis: the start-up hook and the routes are separate bundles. */
@@ -74,7 +107,11 @@ export interface RefreshState {
   running: { startedAt: number; startedBy: string; stopsAt: number | null; all: boolean; progress: JobProgress | null } | null;
   /** The last one of all artists. INTERRUPTED: the server was restarted, and nobody saw when it ended. */
   last: { startedAt: number; finishedAt: number | null; outcome: JobOutcome; summary: string | null; error: string | null } | null;
+  /** Whom no run asks before `until` (ProviderCooldown). */
+  paused: { name: string; until: number; reason: string }[];
 }
+
+const PROVIDER: Record<string, string> = { [MUSICBRAINZ]: 'MusicBrainz', [FANART]: 'fanart.tv', [SPOTIFY]: 'Spotify', [COVER_ART]: 'Cover Art Archive' };
 
 /** All artists, or all of a user's. */
 const ofMany = ({ scope }: OwnRun) => scope === undefined || /^u\d+$/.test(scope);
@@ -88,16 +125,20 @@ export function refreshAllMetadata(): boolean {
 
 export async function metadataRefreshState(now = Math.floor(Date.now() / 1000)): Promise<RefreshState> {
   const here = runsHere('metadata');
-  const last = await prisma.jobRun.findFirst({
-    where: { job: 'metadata', scope: null, id: { notIn: here.flatMap(({ id }) => id ?? []) } },
-    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
-    select: { startedAt: true, finishedAt: true, outcome: true, summary: true, error: true },
-  });
+  const [last, pauses] = await Promise.all([
+    prisma.jobRun.findFirst({
+      where: { job: 'metadata', scope: null, id: { notIn: here.flatMap(({ id }) => id ?? []) } },
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+      select: { startedAt: true, finishedAt: true, outcome: true, summary: true, error: true },
+    }),
+    prisma.providerCooldown.findMany({ where: { provider: { in: Object.keys(PROVIDER) }, nextAttemptAt: { gt: now } }, orderBy: { nextAttemptAt: 'asc' } }),
+  ]);
   const at = here.find(ofMany);
   return {
     now,
     running: at ? { startedAt: at.startedAt, startedBy: at.startedBy, stopsAt: at.stopsAt, all: at.scope === undefined, progress: at.progress } : null,
     // A run of a process that is gone, before sweep() has found it
     last: last && (last.outcome === 'RUNNING' || last.outcome === 'INTERRUPTED' ? { ...last, outcome: 'INTERRUPTED', finishedAt: null } : last),
+    paused: pauses.map(({ provider, nextAttemptAt, reason }) => ({ name: PROVIDER[provider], until: nextAttemptAt, reason })),
   };
 }
