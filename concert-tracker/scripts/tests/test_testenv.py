@@ -43,10 +43,9 @@ for url, expected in {
 }.items():
     check(testenv.is_test_database(url) is expected, f'{"test" if expected else "real"}: {url}')
 
-print('every test, and every smoke script, refuses a real database')
-FILES = sorted(glob.glob(os.path.join(testenv.TESTS, 'test_*.py'))
-               + glob.glob(os.path.join(testenv.TESTS, 'smoke', '*.py')))
-check(os.path.abspath(__file__) in map(os.path.abspath, FILES) and any('smoke' in f for f in FILES), f'{len(FILES)} files found')
+print('every test refuses a real database')
+FILES = sorted(glob.glob(os.path.join(testenv.TESTS, 'test_*.py')))
+check(os.path.abspath(__file__) in map(os.path.abspath, FILES), f'{len(FILES)} files found')
 PROJECT = {os.path.splitext(n)[0] for n in os.listdir(testenv.SCRIPTS)}
 
 
@@ -61,7 +60,7 @@ def imports_before_guard(path):
         for name in names:
             if name == 'testenv':
                 return before
-            if name.split('.')[0] in PROJECT | {'dotenv', 'fake_http'}:
+            if name.split('.')[0] in PROJECT | {'dotenv'}:
                 before.append(name)
     return None
 
@@ -98,30 +97,25 @@ done = run('from database.config import get_engine\n'
 check(done.stdout == 'no engine\n' and done.returncode == 1 and 'tools/test-db.sh' in done.stderr,
       'no engine, and Fixtures says how to start one')
 with tempfile.NamedTemporaryFile('w', suffix='.env') as f:
-    f.write(f'DATABASE_URL={REAL}\nLASTFM_API_KEY=k\n')
+    f.write(f'DATABASE_URL={REAL}\nLOG_LEVEL=DEBUG\n')
     f.flush()
     done = run(f'import dotenv, os\nfrom dotenv import load_dotenv\ndotenv.load_dotenv({f.name!r})\nload_dotenv({f.name!r})\n'
-               'print(os.environ.get("DATABASE_URL"), os.environ.get("LASTFM_API_KEY"))', DATABASE_URL=None)
-check(done.stdout == ' None\n', f'and a .env brings in neither a database nor keys (got {done.stdout!r})')
+               'print(os.environ.get("DATABASE_URL"), os.environ.get("LOG_LEVEL"))', DATABASE_URL=None)
+check(done.stdout == ' None\n', f'and a .env brings in neither a database nor settings (got {done.stdout!r})')
 
 print('the network')
-done = run('try:\n    import requests\n    requests.get("https://example.com", timeout=5)\nexcept Exception as e:\n'
+done = run('try:\n    import urllib.request\n    urllib.request.urlopen("http://example.com", timeout=5)\nexcept Exception as e:\n'
            '    print(type(e).__name__)')
 check(done.stdout == 'NetworkBlocked\n', f'a request is blocked (got {done.stdout!r})')
 check(done.returncode == 1 and 'example.com' in done.stderr, 'and fails the test although the error was swallowed')
 done = run('import socket\ntry:\n    socket.create_connection(("192.0.2.1", 80), timeout=5)\nexcept Exception as e:\n'
            '    print(type(e).__name__)')
 check(done.stdout == 'NetworkBlocked\n' and done.returncode == 1, 'an address without a name is blocked too')
-done = run('import requests\nfrom fake_http import FakeHTTP, reply\nwith FakeHTTP() as http:\n'
-           '    http.on("known.example", reply(200))\n    print(requests.get("https://known.example/").status_code)\n'
-           '    try:\n        requests.get("https://other.example/x")\n    except Exception as e:\n        print(type(e).__name__)')
-check(done.stdout == '200\nUnroutedRequest\n' and done.returncode == 1 and 'other.example/x' in done.stderr,
-      'a request FakeHTTP has no reply for fails the test too, swallowed or not')
 
 print('subprocesses')
 with tempfile.NamedTemporaryFile('w', suffix='.py', dir=testenv.TESTS, prefix='tmp_', delete=False) as f:
-    f.write('import sys, requests\nprint(__name__, sys.argv[1:])\n'
-            'try:\n    requests.get("https://example.com", timeout=5)\nexcept Exception:\n    pass\n')
+    f.write('import sys, urllib.request\nprint(__name__, sys.argv[1:])\n'
+            'try:\n    urllib.request.urlopen("http://example.com", timeout=5)\nexcept Exception:\n    pass\n')
 try:
     done = testenv.run_script(os.path.relpath(f.name, testenv.SCRIPTS), '--a', 'b')
 finally:
@@ -130,9 +124,9 @@ check(done.stdout == "__main__ ['--a', 'b']\n", f'run_script runs a script with 
 check(done.returncode == 1 and 'example.com' in done.stderr, 'behind the same network guard')
 
 print('settings of the shell, and lock files')
-done = run('import os\nprint([k for k in ("LASTFM_API_KEY", "HTTPS_PROXY", "LOG_LEVEL") if k in os.environ])',
-           LASTFM_API_KEY='k', HTTPS_PROXY='http://127.0.0.1:9', LOG_LEVEL='DEBUG')
-check(done.stdout == '[]\n', 'keys, proxies and switches are dropped')
+done = run('import os\nprint([k for k in ("HTTPS_PROXY", "LOG_LEVEL") if k in os.environ])',
+           HTTPS_PROXY='http://127.0.0.1:9', LOG_LEVEL='DEBUG')
+check(done.stdout == '[]\n', 'proxies and switches are dropped')
 done = run('import os, tempfile\nprint(tempfile.gettempdir(), os.environ["TMPDIR"])')
 mine, inherited = done.stdout.split()
 check(mine == inherited != tempfile.gettempdir() and not os.path.exists(mine),

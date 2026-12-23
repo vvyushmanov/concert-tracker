@@ -315,7 +315,6 @@ export default function GlobalSettings() {
                     {setting.key === 'GOOGLE_CLIENT_ID' && 'Client ID of your app at console.cloud.google.com: users can sign in with Google then. docs/SIGN_IN.md says how to make one'}
                     {setting.key === 'GOOGLE_CLIENT_SECRET' && 'Client secret of the same app'}
                     {setting.key === 'SETLISTFM_API_KEY' && 'setlist.fm API key (free at setlist.fm/settings/api): concert pages show what the bands have played lately'}
-                    {setting.key === 'LASTFM_API_KEY' && 'Global Last.fm API key - used as fallback when users don\'t have their own API key configured'}
                   </span>
                 </label>
                 {renderInput(setting)}

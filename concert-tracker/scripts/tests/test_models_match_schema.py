@@ -16,7 +16,6 @@ import testenv
 
 from sqlalchemy import Enum, MetaData, inspect, text  # noqa: E402
 
-from config import ConfigManager  # noqa: E402
 from database.models import Artist, Base, get_session  # noqa: E402
 
 # In the database only: the web app's own columns. A new one belongs here or in the model.
@@ -115,8 +114,7 @@ created = []
 real_create_all = MetaData.create_all
 MetaData.create_all = lambda self, bind, **_: created.append(bind.dialect.name)
 get_session().close()
-ConfigManager()
-check(created == [], f'get_session() and ConfigManager() create tables in {created}')
+check(created == [], f'get_session() creates tables in {created}')
 MetaData.create_all = real_create_all
 with tempfile.TemporaryDirectory() as folder:
     scratch = get_session(os.path.join(folder, 'scratch.db'))

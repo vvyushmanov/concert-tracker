@@ -13,11 +13,10 @@ A test that needs the database also takes its fixtures from here:
 Importing it:
   - ends the run unless DATABASE_URL is unset or names a test database (its name
     ends in "_test": CI's, or the one from tools/test-db.sh);
-  - ignores .env files, provider keys and proxies of the shell: a test sees the
+  - ignores .env files, and the proxies and log level of the shell: a test sees the
     same settings everywhere, and .env can't bring a real DATABASE_URL in;
   - blocks every connection except to this machine and the test database. An
-    attempt fails the test even when the code under test swallows the error.
-    Providers are faked with fake_http.py;
+    attempt fails the test even when the code under test swallows the error;
   - gives the test its own temporary directory;
   - makes create_all() fail on a missing table instead of creating it: that is a
     missing migration.
@@ -25,8 +24,6 @@ Importing it:
 Fixtures puts the database back, when the process ends, to what it was when it
 was made: rows added since are deleted, changed ones restored. So a test needs no
 cleanup of its own. One test at a time uses the database: a second one waits.
-
-Live-provider scripts are in smoke/ and call testenv.allow_network().
 """
 import atexit
 import ipaddress
@@ -73,15 +70,14 @@ def _check_database():
 
 # -- settings and temporary files: none from outside the test --------------------
 
-_SHELL_ONLY = ('LASTFM_API_KEY', 'LASTFM_USER', 'LOG_LEVEL',
+_SHELL_ONLY = ('LOG_LEVEL',
                *(v for p in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY') for v in (p, p.lower())))
-_real_load_dotenv = dotenv.load_dotenv
-_removed_env = {}
 
 
 def _isolate_settings():
     dotenv.load_dotenv = lambda *args, **kwargs: False
-    _removed_env.update({k: os.environ.pop(k) for k in _SHELL_ONLY if k in os.environ})
+    for name in _SHELL_ONLY:
+        os.environ.pop(name, None)
     own = tempfile.mkdtemp(prefix='ct-test-')
     atexit.register(shutil.rmtree, own, ignore_errors=True)
     os.environ['TMPDIR'] = tempfile.tempdir = own  # subprocesses too
@@ -93,7 +89,7 @@ class NetworkBlocked(RuntimeError):
     """A test tried to reach the network."""
 
 
-network_attempts = []  # any entry fails the test at exit; fake_http adds to it too
+network_attempts = []  # any entry fails the test at exit
 _real_sockets = {'getaddrinfo': socket.getaddrinfo, 'connect': socket.socket.connect,
                  'connect_ex': socket.socket.connect_ex}
 
@@ -109,7 +105,7 @@ def _block_network():
             local = name in (None, '', 'localhost')
         if not local and name not in allowed:
             network_attempts.append(str(name))
-            raise NetworkBlocked(f'a test tried to reach {name}: fake it with fake_http.py')
+            raise NetworkBlocked(f'a test tried to reach {name}')
 
     def getaddrinfo(host, *args, **kwargs):
         check(host)
@@ -136,21 +132,6 @@ def _fail_if_network_was_tried():
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(1)  # an exit handler can't change the exit code any other way
-
-
-def allow_network():
-    """For smoke/ only: real network, .env and the shell's keys. Never a real database."""
-    socket.getaddrinfo = _real_sockets['getaddrinfo']
-    socket.socket.connect = _real_sockets['connect']
-    socket.socket.connect_ex = _real_sockets['connect_ex']
-    os.environ.update(_removed_env)
-    dotenv.load_dotenv = _real_load_dotenv
-    # The nearest .env, then the repo's own for what is still missing: Docker leaves an empty
-    # concert-tracker/.env behind. DATABASE_URL is set already, if only to nothing, so it stays.
-    dotenv.load_dotenv()
-    dotenv.load_dotenv(os.path.join(SCRIPTS, '..', '..', '.env'))
-    if os.environ['DATABASE_URL']:
-        Fixtures('smoke')  # ConfigManager copies the keys into Setting: they go again at exit
 
 
 # -- the schema: migrations only -----------------------------------------------

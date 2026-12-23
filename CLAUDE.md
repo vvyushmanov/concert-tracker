@@ -1,6 +1,6 @@
 # Concert Tracker - Architecture Guide for Claude Code
 
-A full-stack concert tracking application that discovers upcoming concerts based on Last.fm music taste, with social features, interactive maps, and metadata enrichment.
+A full-stack concert tracking application that finds the upcoming concerts of the artists you follow, with social features, interactive maps, and metadata enrichment.
 
 ## Rule number one: automate it, don't write a rule
 
@@ -12,7 +12,7 @@ When something has to happen every time, make it happen by itself, or make it im
 
 ```bash
 # Correct way to run Python scripts:
-~/lastfm-parser/venv/bin/python concert-tracker/scripts/sync_user_artists.py --user-id 1
+~/lastfm-parser/venv/bin/python concert-tracker/scripts/ingest_json.py --input-json page.json
 
 # Correct way to run tests:
 ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py
@@ -27,7 +27,7 @@ When something has to happen every time, make it happen by itself, or make it im
 **Purpose**: Monitor upcoming metal/rock concerts for artists you listen to across specified countries.
 
 **Key Features**:
-- **Flexible artist sources**: followed by hand, synced from Last.fm (optional), or both
+- **Flexible artist sources**: followed by hand, taken from Spotify (optional), or both
 - A desktop agent (`agent/`, Electron) crawls concerts-metal.com and delivers its pages to the app
 - Every concert is stored once for everybody; each user sees those of their artists and countries
 - Interactive concert map with friend features
@@ -50,8 +50,7 @@ lastfm-parser/
 │   │   │   ├── map/                # Map data endpoints
 │   │   │   ├── stats/              # User statistics
 │   │   │   ├── admin/              # Admin panel endpoints
-│   │   │   ├── artists/, user-artists/ # Search, follow, Last.fm sync
-│   │   │   ├── metadata/           # A user's playcounts: refresh, status
+│   │   │   ├── artists/, user-artists/ # Search, follow
 │   │   │   └── ingest/             # The agent's pages: queue, worker, retry, metrics
 │   │   ├── components/             # Shared React components
 │   │   │   ├── AppShell.tsx        # The bars around every page (not /login)
@@ -80,24 +79,13 @@ lastfm-parser/
 │   │   └── types/                  # TypeScript interfaces
 │   ├── scripts/                    # Python CLI tools
 │   │   ├── ingest_json.py          # Stores one delivered page (the ingest worker runs it, or lib/ingest/ with INGEST_WRITER=typescript)
-│   │   ├── sync_user_artists.py    # A user's Last.fm library → UserArtist
-│   │   ├── refresh_playcounts.py   # Their play counts from Last.fm again, for whom they follow
-│   │   ├── config/                 # Configuration management
-│   │   │   ├── manager.py          # DB-first config (singleton)
-│   │   │   └── user.py             # User-specific config
 │   │   ├── database/               # Database layer
 │   │   │   ├── models.py           # SQLAlchemy ORM models
 │   │   │   ├── writer.py           # Concert data insertion
 │   │   │   ├── config.py           # DB engine setup
 │   │   │   └── normalizers/        # Data normalization
-│   │   ├── services/               # Last.fm; the web app asks everybody else (lib/providers/)
-│   │   │   ├── lastfm_service.py   # Last.fm API client
-│   │   │   └── provider_result.py  # What a reply of Last.fm means
 │   │   ├── utils/                  # Shared utilities
-│   │   │   ├── credentials.py      # Centralized credential loading
-│   │   │   ├── validation.py       # ValidationResult, MBID format
-│   │   │   ├── user_agent.py       # The one User-Agent for outside APIs
-│   │   │   ├── job_result.py       # The JOB_RESULT line: what a job tells the web app about its run
+│   │   │   ├── validation.py       # MBID format
 │   │   │   └── logging_config.py   # Structured logging setup
 │   │   ├── tests/                  # Integration tests
 │   │   ├── requirements.txt        # Python dependencies
@@ -109,7 +97,7 @@ lastfm-parser/
 │   │   ├── addCountry.ts           # Adds a country, and puts it on a user's list
 │   │   ├── ingest/                 # Stores one delivered page, as ingest_json.py does (#71): page.ts, one concert.ts per record, city.ts, record.ts
 │   │   ├── ingestHealth.ts         # What the Deliveries page shows of the queue
-│   │   ├── jobRuns.ts              # A JobRun row for every background run: runJob() for a script, runTask() for code (a deadline, one run at a time)
+│   │   ├── jobRuns.ts              # A JobRun row for every background run: runTask() (a deadline, one run at a time)
 │   │   ├── jobSchedule.ts          # Which job is due, looked up once a minute in those rows and the pages: a new job's rule goes into RULES
 │   │   ├── jobHealth.ts            # What the Deliveries page and the metrics make of those rows
 │   │   ├── dataSanity.ts           # Records that look wrong; read-only, runs after each crawl
@@ -141,7 +129,7 @@ lastfm-parser/
 │   │   ├── google/api.ts           # Who somebody is at Google
 │   │   ├── identities.ts           # Which account signs in as whom; invites.ts, account.ts, users.ts: joining, passwords, a new user
 │   │   ├── setlists/               # What bands have played lately, from setlist.fm (docs/SETLISTS.md)
-│   │   ├── plays.ts                # Play counts to show: Last.fm's plus Spotify's. Pages read them through here only
+│   │   ├── plays.ts                # Play counts to show: Spotify's, on top of what Last.fm had counted until December 2026. Pages read them through here only
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
@@ -276,17 +264,16 @@ ProviderCooldown (#64)
     provider until nextAttemptAt. A 503 with a short Retry-After is no failure of
     this kind: MusicBrainz sheds load at random, so it is asked again at once, and
     paused only after ten lookups in a row were turned away (#157). A provider lookup is FOUND / NOT_FOUND /
-    RETRYABLE / CONFIG_ERROR (lib/providers/lookup.ts; services/provider_result.py for Last.fm): only NOT_FOUND
+    RETRYABLE / CONFIG_ERROR (lib/providers/lookup.ts): only NOT_FOUND
     may be cached (mbidCheckedAt, imageCheckedAt, coordsCheckedAt), at once and
     each in its own transaction: a run that is killed loses nothing (#65). A failure
     stores nothing and the run ends as PARTIAL, or FAILED if a write failed
 
 JobRun (#65, lib/jobRuns.ts)
 ├── one row per run of a background job: job (metadata | coords | delisted | duplicates | news | data-sanity | flights | spotify),
-│   scope ("artist-12", "u1", "u1-playcounts"; NULL: everything that is due), startedBy (schedule | user)
-├── outcome: RUNNING, then DONE | PARTIAL | FAILED, written only while it is still RUNNING; exitCode,
-│   summary and error, the last two in the script's own words (its JOB_RESULT line)
-├── of a script: exit 0 is DONE; 2 PARTIAL, if the script said so itself; the rest, a kill and a deadline FAILED
+│   scope ("artist-12", "u1"; NULL: everything that is due), startedBy (schedule | user)
+├── outcome: RUNNING, then DONE | PARTIAL | FAILED, written only while it is still RUNNING; summary and error
+│   in the job's own words. One that throws or runs into its deadline has FAILED
 ├── INTERRUPTED: its process is gone. A process that has run for 5 minutes, longer than two overlap in
 │   a rollout, says so of RUNNING rows older than that which aren't its own
 ├── how far a run is (#192) is only in the memory of the process that runs it (runsHere()); a run that was
@@ -318,10 +305,10 @@ UserConcert
 UserArtist
 ├── userId (FK)
 ├── artistId (FK)
-├── playcount, playcount12month (Last.fm's numbers), playcountAt (when they were read)
+├── playcount, playcount12month (Last.fm's numbers, never changed since December 2026: #77), playcountAt (when they were read)
 ├── viaSpotify (followed from the user's Spotify and not touched since, #179)
 ├── extraPlays, extraPlays12 (what Spotify adds to them, #165: docs/SPOTIFY.md; show the sum, lib/plays.ts)
-├── favorite (Boolean, the user's own mark, #15: a filter on Concerts, Calendar and Map; a Last.fm sync never touches it)
+├── favorite (Boolean, the user's own mark, #15: a filter on Concerts, Calendar and Map)
 └── tracks user's artist listening stats
 
 SpotifyAccount (#165, docs/SPOTIFY.md)
@@ -430,8 +417,7 @@ UserActiveCountry
    ├── Images, by MBID or Spotify ID (docs/ARTIST_IMAGES.md)
    │   ├── Fanart.tv (OPTIONAL), then Spotify (OPTIONAL), then a Cover Art Archive front cover
    │   └── Updates Artist.imageUrl + imageSource
-   ├── each answer is stored at once; "nothing found" is asked again after 30 days, a failure by the next run
-   └── play counts are Last.fm's: refresh_playcounts.py, for one user, when they press the button
+   └── each answer is stored at once; "nothing found" is asked again after 30 days, a failure by the next run
 
 4. PRESENTATION
    Frontend (Next.js)
@@ -443,14 +429,9 @@ UserActiveCountry
 ### User-Specific Data Flow
 
 ```
-Last.fm library (optional)
-├── POST /api/artists/sync → sync_user_artists.py --user-id {userId}
-│   └── The artists above the user's MIN_PLAYCOUNT → UserArtist
-└── POST /api/metadata/refresh → refresh_playcounts.py --user-id {userId}, then the metadata of their artists
-    └── GET /api/metadata/status says whether it still runs
-
-Following by hand
-└── POST /api/user-artists
+Following artists
+├── by hand: POST /api/user-artists
+└── from Spotify (optional): POST /api/spotify/artists, and the daily comparison of both lists (docs/SPOTIFY.md)
 
 User Views Concerts
 └── GET / (app/page.tsx)
@@ -567,25 +548,15 @@ Notifications
 - Prod: the image runs `migrate deploy` + seed before the server starts (on k3s in the pod's init container)
 - Python tests can still pass `--db-path` for a throwaway SQLite scratch DB
 
-### 2. Configuration Management (Python)
+### 2. Configuration Management
 ```
-Priority: Database Setting table > .env > Hardcoded defaults
-
-ConfigManager (Singleton, config/manager.py): get(key), cached for 60 s
-└── LASTFM_API_KEY - Last.fm API key
-The web app reads the other keys from the Setting table itself: FANART_API_KEY, the flight keys
+The global keys are in the Setting table, and the web app reads them there: FANART_API_KEY, the flight keys
 (TRAVELPAYOUTS_TOKEN, IGNAV_API_KEY), Spotify's (SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET),
 Google's (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET). The seed fills an empty one from the environment.
 A new global key also goes into KEYS of app/api/settings/global/route.ts, or the
 settings page neither shows nor saves it.
 
-Credential Loading (utils/credentials.py)
-├── load_credentials(user_id, db_path, require_lastfm)
-├── Returns: (UserCredentials, ValidationResult)
-└── docs/CONFIGURATION_HIERARCHY.md: which setting is whose
-    ├── LASTFM_USER, MIN_PLAYCOUNT: ALWAYS user-specific
-    ├── LASTFM_API_KEY: the user's own if set, otherwise the global one
-    └── FANART_API_KEY: ALWAYS global (shared resource)
+docs/CONFIGURATION_HIERARCHY.md: which setting is whose
 
 Countries are not a setting: UserActiveCountry has each user's, and the agent's
 own settings say which ones it crawls. COUNTRY_CODES (env) is read once, by the
@@ -620,8 +591,8 @@ IngestBatch, one row per delivered page: PENDING → PROCESSING → DONE | PARTI
 ```
 
 A Python script is started by `lib/runScript.ts` and nowhere else (`tests/run-script.test.ts` checks).
-Each has a deadline there (`DEADLINE_S`), then gets SIGTERM and 10 s later SIGKILL, so one that hangs can't
-stop the queue. A Last.fm sync runs once at a time per user (`lib/artistSync.ts`): a second one gets a 409.
+It has a deadline there (`DEADLINE_S`), then gets SIGTERM and 10 s later SIGKILL, so one that hangs can't
+stop the queue. There is one left, and it goes with #71.
 
 ### 5. Authentication (NextAuth)
 ```
@@ -673,25 +644,7 @@ logger.error("Database connection failed", exc_info=True)
 logger.debug("Detailed debug info")
 ```
 
-### 8. Validation Result Logging
-```
-ValidationResult.log() auto-selects appropriate log level:
-
-from utils.credentials import load_credentials
-
-credentials, validation = load_credentials(user_id=1, db_path=db)
-if validation.is_error():
-    validation.log(logger)  # Logs at ERROR level
-    return 1
-validation.log(logger)      # Logs at INFO level for success
-
-Log levels:
-├── ERROR: Validation failures
-├── WARNING: Degraded conditions
-└── INFO: Successful validations
-```
-
-### 9. Asking an Outside Provider (lib/providers/)
+### 8. Asking an Outside Provider (lib/providers/)
 ```
 const answer = await askAgain(() => ask(url, timeoutS, read), what, { tag, signal })   # musicbrainz.ts is a whole one
 
@@ -703,15 +656,14 @@ const answer = await askAgain(() => ask(url, timeoutS, read), what, { tag, signa
     the UI tests with tests/fake-spotify.ts. With require-test-db.ts a test that asks a real one fails
 ```
 
-### 10. Writing to the Database from Python (database/transaction.py)
+### 9. Writing to the Database from Python (database/transaction.py)
 ```
-The ingest, a Last.fm sync and a manual follow write at the same time, and each looks for
+The ingest and a manual follow write at the same time, and each looks for
 a row before it inserts it. MariaDB refuses the slower one (1062, 1020, 1213), and nothing
 repairs that inside the same transaction: its snapshot is too old to see the other's row.
 
 run_in_transaction(session, work)       # writer.in_transaction(work): the counters too
-├── one piece of work, one transaction: a record with its city, artists and links;
-│   50 artists of a sync; a country with its place on a user's list
+├── one piece of work, one transaction: a record with its city, artists and links
 ├── a conflict → rollback and the whole work again, up to 4 times
 └── work() may run more than once: it changes nothing outside the database
 
@@ -722,7 +674,7 @@ transaction: the writer asks no provider, coordinates come later (lib/cityCoords
 The same in TypeScript: retryWrite(() => prisma.$transaction(…)) (lib/retryWrite.ts), one per record in lib/ingest/page.ts.
 ```
 
-### 11. What a Crawled Record May Overwrite (database/writer.py, lib/ingest/concert.ts)
+### 10. What a Crawled Record May Overwrite (database/writer.py, lib/ingest/concert.ts)
 ```
 ├── a field the source left out (null or blank) keeps the stored value; `ticket_links: []`
 │   is an answer (no offers) and clears it
@@ -759,11 +711,11 @@ docker compose -f docker-compose.dev.yml up
 ### First-Time Setup
 1. Database initializes via `startup.sh` → migrations → seed (user `admin`, README "First sign-in")
 2. Create further users on the Users page (`/admin/users`)
-3. Follow artists by hand, or enter a Last.fm user in the settings and sync
+3. Follow artists by hand, or connect Spotify in the settings and pick them there
 4. Start the agent (`agent/README.md`) with this app's URL and `INGEST_TOKEN`; `/admin/ingest` shows its pages arrive
 
 ### Python Script Usage
-The web process starts these itself; run one by hand to debug it.
+The web process starts it itself; run it by hand to debug it.
 
 ```bash
 # Inside container or with venv
@@ -772,12 +724,6 @@ cd concert-tracker/scripts
 # === ingest_json.py ===
 # Stores one page of concerts, as the ingest worker does. The last line is INGEST_RESULT {...}.
 python ingest_json.py --input-json page.json
-
-# === sync_user_artists.py ===
-python sync_user_artists.py --user-id 1     # that user's Last.fm library → UserArtist
-
-# === refresh_playcounts.py ===
-python refresh_playcounts.py --user-id 1    # their play counts, for the artists they follow
 ```
 
 ### Schema changes
@@ -815,7 +761,6 @@ every column it knows.
 ### Environment Variables
 See `.env.example` for all options:
 - Database credentials (`MYSQL_*` names, used for MariaDB too)
-- Last.fm API key (optional)
 - Fanart.tv API key (optional)
 - Flight sources (optional)
 - `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` (optional)
@@ -851,13 +796,12 @@ See `.env.example` for all options:
 - Settings stored in Setting table (per-app)
 - UserSetting for per-user overrides
 - ENV fallback for missing keys
-- ConfigManager singleton caches (60s)
 
-### 6. Last.fm Optional Architecture
-- **Last.fm is optional** - system works with UserArtist table alone
-- **MusicBrainz priority** - MBIDs come from MusicBrainz; Last.fm only fills empty ones, and a refresh of play counts only those MusicBrainz doesn't know
-- **Artist sources** - followed by hand or synced from Last.fm, both end up in `UserArtist`
-- **Graceful degradation** - without a key the Last.fm steps are skipped, with a clear message
+### 6. No Last.fm (#77)
+- Reading from its API needs Last.fm Pro since December 2026, so the app doesn't ask it any more
+- Followed artists are in `UserArtist`, whatever they came from: by hand, from Spotify, or from Last.fm back then
+- The play counts it left stay, and Spotify's are added to them (`docs/SPOTIFY.md`, "Counting"). Without either the app works the same
+- MBIDs come from MusicBrainz
 
 ## Testing
 
@@ -866,8 +810,6 @@ Located in: `concert-tracker/scripts/tests/`
 
 - `run_tests.py` - runs every `test_*.py` in random order; CI runs exactly this, so a new test needs no list. It fails a test that leaves the database other than it found it.
 - `testenv.py` - the first import of every test (`import testenv`). It refuses a database whose name doesn't end in `_test`, blocks the network, ignores `.env`, and never lets a missing table be created. Its `Fixtures` makes users, cities, artists and follows, and puts the database back afterwards.
-- `fake_http.py` - canned replies of Last.fm. An unexpected request fails the test.
-- `smoke/` - what calls Last.fm for real. Run it by hand; nothing else does.
 
 **Test database:** `eval "$(tools/test-db.sh up)"` starts a throwaway MariaDB for this checkout (CI's version, grants, migrations and seed, on a free port) and exports `DATABASE_URL`; `tools/test-db.sh down` removes it. Each worktree gets its own. The TypeScript database tests have the same `_test` rule (`concert-tracker/tests/require-test-db.ts`, their first import). `npm run test:unit` and `npm run test:db` find every `concert-tracker/tests/*.test.ts` themselves (`tests/run.ts`): one that imports `./require-test-db` belongs to the second.
 
@@ -893,7 +835,6 @@ tools/ts-tests.sh ingest -v
 import sys
 
 import testenv  # first: refuses a real database, blocks the network
-from fake_http import FakeHTTP, reply
 
 from database.models import Concert
 from database.writer import ConcertDatabaseWriter
@@ -908,10 +849,6 @@ with ConcertDatabaseWriter(user_id=user.id) as writer:
 concert = fx.fresh().query(Concert)...   # fresh(): see what the writer's session committed
 
 done = testenv.run_script('ingest_json.py', '--input-json', path)   # a script, behind the same guard
-
-with FakeHTTP() as http:                 # Last.fm's answer
-    http.on('audioscrobbler.com', reply(503))
-    ...
 
 sys.exit(1 if failures else 0)
 ```
@@ -959,15 +896,9 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 
 ### Add Python Script Feature
 1. Create in `scripts/feature.py`
-2. Import from library modules: `from config import ConfigManager`, `from database import ...`
-3. For user-specific scripts:
-   - Use `from utils.credentials import load_credentials`
-   - Call `credentials, validation = load_credentials(user_id, db_path, ...)`
-   - Check validation errors before proceeding
-4. For global settings: Use ConfigManager
-5. Return exit code 0 (success) or 1 (failure)
-6. Started by the web app: through `lib/runScript.ts`, with a deadline in `DEADLINE_S`. It can be killed at any moment, so save as you go
-7. A background job: through `runJob()` (`lib/jobRuns.ts`), which stores how it ended. The script says what it did with `job_result()` before it returns, and starts with `run_job(main)` (`utils/job_result.py`)
+2. Import from library modules: `from database import ...`
+3. Return exit code 0 (success) or 1 (failure)
+4. Started by the web app: through `lib/runScript.ts`, with a deadline in `DEADLINE_S`. It can be killed at any moment, so save as you go
 
 ### Schema Changes
 1. Edit `prisma/schema.prisma`

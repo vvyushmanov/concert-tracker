@@ -7,8 +7,9 @@ const PAGES = ['Concerts', 'Calendar', 'Map'] as const;
 type PageName = (typeof PAGES)[number];
 
 /** By the main navigation: at the top on a computer, at the bottom on a phone. */
-const go = (page: Page, to: PageName | 'Artists') =>
-  page.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).getByRole('link', { name: to }).click();
+const link = (page: Page, to: PageName | 'Artists') =>
+  page.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).getByRole('link', { name: to });
+const go = (page: Page, to: PageName | 'Artists') => link(page, to).click();
 
 /** The page is there, and shows this many upcoming concerts. */
 async function shows(page: Page, where: PageName, count: number) {
@@ -186,7 +187,8 @@ test('the filters are still there after an artist or a concert', async ({ page, 
   await shows(page, 'Concerts', 3);
 
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(link(page, 'Concerts')).toHaveAttribute('href', '/?cc=tr'); // the server doesn't know the filters
+  await go(page, 'Concerts');
   await expect(page).toHaveURL('/?cc=tr');
 });
 

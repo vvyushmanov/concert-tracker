@@ -160,7 +160,6 @@ async function main() {
     ['PARTIAL', 'artist-5', ['metadata'], 'nobody could say anything: the next run of all artists comes soon'],
     ['INTERRUPTED', 'u5', ['metadata'], 'so it does when the artists of a user were cut off'],
     ['DONE', 'artist-5', [], 'not when all went well'],
-    ['FAILED', 'u5-playcounts', [], 'not for play counts, they are not its business'],
   ] as const) {
     await allRan(2 * HOUR);
     await ran('metadata', outcome, HOUR, scope);

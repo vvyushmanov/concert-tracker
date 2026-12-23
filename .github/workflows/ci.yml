@@ -84,7 +84,7 @@ jobs:
 
   # Integration tests against a real MariaDB, the same version as production.
   # They need nothing but the database: the Python ones fail if they try to reach
-  # Last.fm, MusicBrainz, Nominatim or concerts-metal (scripts/tests/testenv.py).
+  # anything else (scripts/tests/testenv.py).
   # The database's name ends in _test: the tests refuse to run against any other.
   test:
     runs-on: ubuntu-latest

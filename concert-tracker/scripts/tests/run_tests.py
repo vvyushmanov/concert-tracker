@@ -9,7 +9,7 @@ Run the Python tests: every tests/test_*.py, each in its own process.
 The order is random (--seed repeats one) and doesn't matter: a test that leaves
 the database other than it found it fails here, so none can lean on another's
 leftovers. One at a time, because some checks count whole tables; all of them
-take well under a minute. smoke/ (live providers) is never run from here.
+take well under a minute.
 """
 import argparse
 import glob

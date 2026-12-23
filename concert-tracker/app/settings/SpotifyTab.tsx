@@ -81,7 +81,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
       {said}
       <h2 id="spotify-title" className="text-lg font-semibold">What you listen to on Spotify</h2>
       <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-        Counted for the artists you follow, on top of what Last.fm knew: your list is sorted by it. Spotify remembers only
+        Counted for the artists you follow: your list is sorted by it. Spotify remembers only
         your last 50 plays, so this counts from the day you connect it, or from the start with your history file.
         {(!account || account.signsIn) && ' Once connected, you can also sign in with it.'}
       </p>
@@ -147,7 +147,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
       {leaving ? (
         <div role="group" aria-label="Disconnect Spotify" className="mt-4 rounded-md border border-gray-300 p-4 text-sm dark:border-gray-600">
           <p className="font-semibold">Disconnect Spotify?</p>
-          <p className="mt-1 text-gray-600 dark:text-gray-400">{stored ? `${stored} can stay and be counted, or go too: then the numbers are Last.fm's again.` : 'Nothing was counted yet.'}</p>
+          <p className="mt-1 text-gray-600 dark:text-gray-400">{stored ? `${stored} can stay and be counted, or go too.` : 'Nothing was counted yet.'}</p>
           {onlyFromSpotify > 0 && checkbox(`With the plays, also unfollow the ${onlyFromSpotify === 1 ? 'artist' : `${onlyFromSpotify} artists`} I took from Spotify`, 'Not your favorites, and not whom you have followed here yourself since.', unfollow, setUnfollow)}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={() => disconnect(false)} disabled={busy} className={plain}>{stored ? 'Keep the plays' : 'Disconnect'}</button>

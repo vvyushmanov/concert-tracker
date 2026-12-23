@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { open, seal } from '@/lib/secretBox';
 import { exchangeCode, profile, type SpotifyAnswer, type SpotifyApp } from './api';
+import { recountPlays } from './count';
 
 /** What the user is asked to allow: all of it at once, so that they are asked once (#179). */
 const PLAYS = 'user-read-recently-played';
@@ -171,7 +172,7 @@ export async function renew(userId: number, login: SpotifyLogin, now: number = n
 }
 
 /**
- * Forget the login. `plays`: and what came from Spotify, so that the numbers are Last.fm's again.
+ * Forget the login. `plays`: and what came from Spotify, so that only Last.fm's numbers of old are left (count.ts).
  * `follows`: and the artists that are followed only because of it. False, and nothing changes:
  * they have no other way to sign in (#196).
  */
@@ -187,11 +188,11 @@ export async function disconnect(userId: number, { plays, follows = false }: { p
     // In parts: years of plays in one transaction would hold the table for long.
     while ((await retryWrite(() => prisma.$executeRaw`DELETE FROM SpotifyPlay WHERE userId = ${userId} LIMIT 10000`)) > 0);
     await retryWrite(() => prisma.$transaction([
-      prisma.userArtist.updateMany({ where: { userId }, data: { extraPlays: 0, extraPlays12: 0 } }),
       prisma.spotifyFollow.deleteMany({ where: { userId } }),
       prisma.spotifyFileRange.deleteMany({ where: { userId } }),
       prisma.concertPlaylist.deleteMany({ where: { userId } }), // the playlists themselves are the user's
     ]));
+    await recountPlays(userId);
   }
   if (follows) await retryWrite(() => prisma.userArtist.deleteMany({ where: onlyFromSpotify(userId) }));
   console.log(`[job=spotify] user ${userId}: disconnected${plays ? ', plays deleted' : ''}${follows ? ', their artists unfollowed' : ''}`);
