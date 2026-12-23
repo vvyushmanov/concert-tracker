@@ -5,3 +5,8 @@
 export const seenHints = new Set<number>();
 /** Followed, or not interested. */
 export const answeredHints = new Set<number>();
+/** On the sign-in page: signing out doesn't load the tab anew, and the next user has answers of their own. */
+export function forgetHints() {
+  seenHints.clear();
+  answeredHints.clear();
+}

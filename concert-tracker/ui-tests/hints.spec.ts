@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, noSeriousProblems, prisma, row, sideways, test, type Account } from './fixtures';
 
 /** What they have played in the last days, by artist. */
-async function plays(user: Account, times: Record<string, number>) {
+async function plays(user: { id: number }, times: Record<string, number>) {
   // One a second at most: before those that are there already
   const { _min } = await prisma.spotifyPlay.aggregate({ where: { userId: user.id }, _min: { playedAt: true } });
   let playedAt = _min.playedAt ?? Math.floor(Date.now() / 1000) - 3600;
@@ -104,6 +104,25 @@ test('closed, the line comes back only for somebody new', async ({ page, user })
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Concerts', exact: true })).toBeVisible();
   await expect(line(page)).toHaveCount(0);
+});
+
+test('the next user of the tab has answers of their own', async ({ page, user, isMobile }) => {
+  const next = await prisma.user.create({ data: { username: `${user.username}-next`, hashedPassword: user.hashedPassword, createdAt: user.createdAt, updatedAt: user.updatedAt } });
+  for (const who of [user, next]) await plays(who, { 'Moth Parade': 20, 'Fever Atlas': 15 });
+  await page.goto('/');
+  await line(page).getByRole('link', { name: 'See them' }).click();
+  await hint(page, 'Moth Parade').getByRole('button', { name: 'Not interested in Moth Parade' }).click();
+  await expect(hint(page, 'Moth Parade')).toContainText('Not suggested again.');
+
+  // Without loading the tab anew
+  await page.getByRole('button', { name: isMobile ? 'More' : /^Account: / }).click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await page.getByLabel('Username').fill(next.username);
+  await page.getByLabel('Password').fill(user.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(line(page)).toContainText('Moth Parade and Fever Atlas have concerts in your countries.');
+  await line(page).getByRole('link', { name: 'See them' }).click();
+  await expect(hint(page, 'Moth Parade').getByRole('button', { name: 'Follow Moth Parade' })).toBeVisible();
 });
 
 test('an answer that is not saved says so', async ({ page, user, allowErrors }) => {
