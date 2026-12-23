@@ -96,7 +96,7 @@ export async function collectPlays(userId: number, now: number = nowSec()): Prom
 export async function remindOfEnd(now: number = nowSec()): Promise<void> {
   const due = {
     remindedAt: null, state: { not: 'ended' }, connectedAt: { lte: now - LASTS + REMIND_BEFORE },
-    OR: [{ collectPlays: true }, { pullFollows: true }, { pushFollows: true }],
+    OR: [{ collectPlays: true }, { pullFollows: true }, { pushFollows: true }, { user: { playlists: { some: { nextAt: { not: null } } } } }],
   };
   for (const account of await prisma.spotifyAccount.findMany({ where: due })) {
     const day = format((account.connectedAt + LASTS) * 1000, 'd MMMM yyyy');
@@ -104,14 +104,15 @@ export async function remindOfEnd(now: number = nowSec()): Promise<void> {
   }
 }
 
-/** When somebody is due next, for their plays or their follows. Null: nobody is. */
+/** When somebody is due next, for their plays, their follows or their playlists. Null: nobody is. */
 export async function nextCollection(): Promise<number | null> {
   if (!(await spotifyApp())) return null;
   const state = { not: 'ended' };
-  const [plays, follows] = await Promise.all([
+  const [plays, follows, playlists] = await Promise.all([
     prisma.spotifyAccount.aggregate({ where: { collectPlays: true, state }, _min: { nextAt: true } }),
     prisma.spotifyAccount.aggregate({ where: { state }, _min: { followsNextAt: true } }), // the daily comparison (follows.ts)
+    prisma.concertPlaylist.aggregate({ where: { user: { spotifyAccount: { state } } }, _min: { nextAt: true } }), // and the look at the playlists (playlist.ts)
   ]);
-  const due = [plays._min.nextAt, follows._min.followsNextAt].filter((at) => at !== null);
+  const due = [plays._min.nextAt, follows._min.followsNextAt, playlists._min.nextAt].filter((at) => at !== null);
   return due.length > 0 ? Math.min(...due) : null;
 }

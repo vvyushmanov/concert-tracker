@@ -129,6 +129,8 @@ lastfm-parser/
 │   │   ├── spotify/                # A user's Spotify (docs/SPOTIFY.md): account.ts connects, collect.ts gets plays, count.ts counts them,
 │   │   │                           #   token.ts gives everybody access, sources.ts + artists.ts import artists, follows.ts keeps two lists in step,
 │   │   │                           #   historyFile.ts reads the history file in the browser, history.ts stores it
+│   │   │                           #   playlist.ts + concertSongs.ts: a concert's songs, also as a playlist
+│   │   ├── setlists/               # What bands have played lately, from setlist.fm (docs/SETLISTS.md)
 │   │   ├── plays.ts                # Play counts to show: Last.fm's plus Spotify's. Pages read them through here only
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
@@ -252,7 +254,7 @@ ConcertAlias
 └── old links (/?concert=<oldId>, /concerts/<oldId>) resolve to the survivor
 
 ProviderCooldown (#64)
-├── provider (PK: musicbrainz | fanart | spotify | coverartarchive | nominatim | aviasales | ignav), nextAttemptAt, reason
+├── provider (PK: musicbrainz | fanart | spotify | coverartarchive | nominatim | aviasales | ignav | setlistfm), nextAttemptAt, reason
 └── written by ProviderGuard after repeated failures; every job skips the
     provider until nextAttemptAt. A 503 with a short Retry-After is no failure of
     this kind: MusicBrainz sheds load at random, so it is asked again at once, and
@@ -277,6 +279,11 @@ FlightOffer (#39, docs/FLIGHTS.md)
 ├── concertId + origin (departure airport) + kind (month: Aviasales | live: Ignav) (PK)
 ├── nextAt: set before asking, so nothing is asked twice; price NULL = asked, no flight
 └── ProviderUsage (provider, day, requests): what the paid source's limits are checked against
+
+ArtistSetlist (#17, docs/SETLISTS.md)
+├── artistId (PK), nextAt (not asked again before), songs (JSON: [name, at how many of the last shows])
+└── ConcertPlaylist (userId, concertId): the playlist on Spotify (#182); basis: what it was made from
+    SpotifySong (Spotify's artist ID, name): which track a song is
 
 UserConcert
 ├── userId (FK)
@@ -490,6 +497,8 @@ Notifications
 ### Concert Management
 - `GET /api/concerts/past?before=` - The user's past concerts, a page at a time (the list); with `from=` too, all of those days (a month of the calendar, #140)
 - `GET /api/concerts/{id}` - Concert detail
+- `GET /api/concerts/{id}/songs` - What will probably be played, and the user's playlist of it
+- `POST /api/concerts/{id}/playlist` - Make that playlist on Spotify, or bring it up to date (`{ everybody }`)
 - `PATCH /api/concerts/{id}` - Update user interest/notes
 
 ### Map & Visualization
@@ -816,6 +825,7 @@ See `.env.example` for all options:
 - Fanart.tv API key (optional)
 - Flight sources (optional)
 - `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` (optional)
+- `SETLISTFM_API_KEY` (optional)
 - `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL` (optional)
 - `INGEST_TOKEN`: what the agent signs its pages with
 
@@ -980,6 +990,7 @@ Key docs in `/docs/`:
 - `FLIGHTS.md` - Flight times and prices
 - `TELEGRAM.md` - Messages in Telegram: setting up the bot, how a chat is connected
 - `SPOTIFY.md` - Connecting Spotify, how plays are collected and counted
+- `SETLISTS.md` - What bands have played lately, from setlist.fm
 - `ARTIST_IMAGES.md` - Where artist images come from
 - `BACKEND_CHANGES_SUMMARY.md` - Artist-Concert M2M implementation
 - `CITY_RESTRUCTURING_SUMMARY.md` - City normalization design

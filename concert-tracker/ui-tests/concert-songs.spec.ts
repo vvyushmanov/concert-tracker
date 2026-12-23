@@ -1,0 +1,124 @@
+/** The songs of a concert (#17) and the playlist of them (#182). Spotify is tests/fake-spotify.ts; what setlist.fm said is stored here. */
+import type { Page } from '@playwright/test';
+import { concertDay, serverToday } from '../lib/concertDates';
+import { SCOPES } from '../lib/spotify/account';
+import { idOf } from '../tests/fake-spotify';
+import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
+
+const DAY = 86_400;
+const now = () => Math.floor(Date.now() / 1000);
+const has = (what: object) => fetch(`${process.env.SPOTIFY_API_URL}/account`, { method: 'POST', body: JSON.stringify(what) });
+const fine = async (page: Page) => {
+  await noSeriousProblems(page);
+  expect(await sideways(page)).toBe(0);
+};
+
+/** A concert in ten days of an artist the user follows, with a setlist, and one they don't. */
+async function concertOf(user: { id: number; username: string }) {
+  const at = now();
+  const like = await prisma.concert.findFirstOrThrow({ select: { cityMappingId: true, countryId: true } });
+  const make = (name: string) => prisma.artist.create({ data: { name: `${user.username} ${name}`, mbid: `${user.username} ${name}`, spotifyId: idOf(`${user.username} ${name}`), createdAt: at, updatedAt: at } });
+  const [band, support] = [await make('Band'), await make('Support')];
+  await prisma.userArtist.create({ data: { userId: user.id, artistId: band.id, playcount: 1, createdAt: at, updatedAt: at } });
+  const day = serverToday() + 10 * DAY;
+  const { id } = await prisma.concert.create({ data: {
+    ...like, eventName: `${user.username} Night`, eventUrl: `https://example.org/${user.username}`, dateStart: day, dateEnd: day, venue: 'A Hall', performers: JSON.stringify([band.name, support.name]), ticketLinks: '[]', createdAt: at, updatedAt: at,
+    artists: { create: [band, support].map((a, i) => ({ artistId: a.id, isPrimary: i === 0, createdAt: at })) },
+  } });
+  const lastAt = serverToday() - 3 * DAY;
+  await prisma.artistSetlist.create({ data: {
+    artistId: band.id, mbid: band.mbid!, nextAt: at + 7 * DAY, checkedAt: at, shows: 5, lastSongs: 2, lastAt, lastPlace: 'Riga, Latvia', lastUrl: 'https://www.setlist.fm/setlist/a-band.html', songs: JSON.stringify([['Opener', 5], ['Closer', 4], ['Now and Then', 2]]),
+  } });
+  return { id, band: band.name, support: support.name, last: concertDay(lastAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) };
+}
+
+test('songs to expect, and a playlist of them', async ({ page, user }) => {
+  const { id, band, support, last } = await concertOf(user);
+  await has({ name: user.username, catalog: [`${band}: Opener`, `${band}: Closer`, `${band}: Now and Then`, `${support}: Hit`] });
+  await page.goto(`/concerts/${id}`);
+  const songs = page.getByRole('region', { name: 'Songs to expect' });
+  await expect(songs.getByText(new RegExp(`2 songs on ${last} \\d+ in Riga, Latvia`))).toBeVisible();
+  await expect(songs.getByText('Opener')).toBeHidden();
+  await songs.getByText(band, { exact: true }).click();
+  await expect(songs.getByRole('listitem')).toHaveText(['Opener (5 of 5 shows)', 'Closer (4 of 5 shows)', 'Now and Then (2 of 5 shows)']);
+  await expect(songs.getByRole('link', { name: `${band} on setlist.fm` })).toHaveAttribute('href', 'https://www.setlist.fm/setlist/a-band.html');
+  await fine(page);
+
+  // Not connected yet
+  await songs.getByRole('link', { name: 'Connect Spotify to make a playlist' }).click();
+  await expect(page).toHaveURL(/\/settings\?tab=spotify/);
+  await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
+  await page.getByLabel('Account').fill(user.username);
+  await page.getByRole('button', { name: 'Agree' }).click();
+  await expect(page).toHaveURL(/\/settings/);
+  await page.goto(`/concerts/${id}`);
+  await songs.getByRole('button', { name: 'Make a playlist on Spotify' }).click();
+  await expect(songs.getByText(/^3 songs in your playlist, last changed on .*\. When they start to play other songs, it follows\.$/)).toBeVisible();
+  await expect(songs.getByRole('link', { name: 'Open the playlist' })).toHaveAttribute('href', /^https:\/\/open\.spotify\.com\/playlist\/made/);
+  await songs.getByRole('checkbox', { name: 'Of all 2 performers, not only the one I follow' }).check();
+  await songs.getByRole('button', { name: 'Update it now' }).click();
+  await expect(songs.getByText(/^4 songs in your playlist/)).toBeVisible();
+  await fine(page);
+
+  // It is still there on the next visit; one deleted on Spotify can be made anew
+  await page.reload();
+  await expect(songs.getByRole('checkbox')).toBeChecked();
+  await prisma.concertPlaylist.updateMany({ where: { userId: user.id }, data: { gone: true, nextAt: null } });
+  await page.reload();
+  await expect(songs.getByText('You deleted the playlist of this concert on Spotify.')).toBeVisible();
+  await expect(songs.getByRole('link', { name: 'Open the playlist' })).toHaveCount(0);
+  await songs.getByRole('button', { name: 'Make a new one' }).click();
+  await expect(songs.getByText(/^4 songs in your playlist/)).toBeVisible();
+});
+
+test('a playlist that can not be made says why', async ({ page, user, allowErrors }) => {
+  allowErrors(/422|Failed to load resource/);
+  const { id } = await concertOf(user);
+  await has({ name: user.username });
+  await page.goto('/settings?tab=spotify');
+  await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
+  await page.getByLabel('Account').fill(user.username);
+  await page.getByRole('button', { name: 'Agree' }).click();
+  await expect(page).toHaveURL(/\/settings/);
+  await page.goto(`/concerts/${id}`);
+  await page.getByRole('button', { name: 'Make a playlist on Spotify' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Spotify has none of their songs.' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the playlist' })).toHaveCount(0);
+
+  // Over: nothing to prepare for
+  await prisma.concert.update({ where: { id }, data: { dateStart: serverToday() - DAY, dateEnd: serverToday() - DAY } });
+  const songs = page.waitForResponse(`**/api/concerts/${id}/songs`);
+  await page.reload();
+  expect((await (await songs).json()).setlists).toEqual([]);
+  await expect(page.getByText('Personal Notes')).toBeVisible();
+  await expect(page.getByText('Songs to expect')).toHaveCount(0);
+});
+
+test('an older connection, and a playlist that could not be looked at', async ({ page, user }) => {
+  const { id } = await concertOf(user);
+  const at = now();
+  await prisma.spotifyAccount.create({ data: { userId: user.id, name: user.username, refreshToken: 'x', scopes: 'user-read-recently-played', connectedAt: at, nextAt: at + DAY, checkedAt: at, createdAt: at, updatedAt: at } });
+  await prisma.concertPlaylist.create({ data: { userId: user.id, concertId: id, spotifyId: 'x', everybody: false, songs: 3, basis: 'x', problem: 'HTTP 503', nextAt: at + DAY, createdAt: at, updatedAt: at } });
+  await page.goto(`/concerts/${id}`);
+  await expect(page.getByText('The last look at it failed: HTTP 503. It stays as it is until you connect again.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the playlist' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Update it now' })).toHaveCount(0);
+  await fine(page);
+  await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { scopes: SCOPES } });
+  await page.reload();
+  await expect(page.getByText('The last look at it failed: HTTP 503. The app tries again by itself.')).toBeVisible();
+  await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { state: 'ended' } });
+  await page.reload();
+  await expect(page.getByText('It stays as it is until you connect again.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Connect Spotify to make a playlist' })).toBeVisible();
+  await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { state: 'ok', scopes: 'user-read-recently-played' } });
+  await page.reload();
+  await page.getByRole('link', { name: 'Connect Spotify again to make a playlist' }).click();
+  await expect(page).toHaveURL(/\/settings\?tab=spotify/);
+
+  // Over: the playlist stays, and what failed is no news
+  await prisma.concert.update({ where: { id }, data: { dateStart: serverToday() - DAY, dateEnd: serverToday() - DAY } });
+  await page.goto(`/concerts/${id}`);
+  await expect(page.getByRole('link', { name: 'Open the playlist' })).toBeVisible();
+  await expect(page.getByText('The last look at it failed')).toHaveCount(0);
+});

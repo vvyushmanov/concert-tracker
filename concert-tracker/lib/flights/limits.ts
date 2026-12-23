@@ -23,6 +23,9 @@ const REFUSED = 'refused: ';
 
 const now = () => Math.floor(Date.now() / 1000);
 
+/** setlist.fm's (lib/setlists/) are kept the same way. */
+type Provider = Source | 'setlistfm';
+
 /** One source during one run: stops asking after a refusal, a long wait, or three failures in a row. */
 export class Guard {
   until = 0;
@@ -30,11 +33,12 @@ export class Guard {
   reason = '';
   /** The source said no to the key, and nothing has gone through since. */
   refused = false;
-  private failures = 0;
+  /** In a row. A run starts with none, unless it goes on with those of the one before. */
+  failures = 0;
 
-  private constructor(readonly source: Source) {}
+  private constructor(readonly source: Provider) {}
 
-  static async load(source: Source): Promise<Guard> {
+  static async load(source: Provider): Promise<Guard> {
     const guard = new Guard(source);
     const row = await prisma.providerCooldown.findUnique({ where: { provider: source } });
     guard.until = row?.nextAttemptAt ?? 0;
@@ -73,12 +77,12 @@ export class Guard {
     this.reason = reason;
     const data = { nextAttemptAt: until, reason: reason.slice(0, 255), updatedAt: now() };
     await prisma.providerCooldown.upsert({ where: { provider: this.source }, update: data, create: { provider: this.source, ...data } });
-    console.warn(`[job=flights] ${this.source}: ${reason}; paused until ${new Date(until * 1000).toISOString()}`);
+    console.warn(`${this.source === 'setlistfm' ? '[setlists]' : '[job=flights]'} ${this.source}: ${reason}; paused until ${new Date(until * 1000).toISOString()}`);
   }
 }
 
 /** After a new key: ask again at once. */
-export async function endPause(source: Source): Promise<void> {
+export async function endPause(source: Provider): Promise<void> {
   await prisma.providerCooldown.deleteMany({ where: { provider: source } });
 }
 

@@ -7,8 +7,8 @@ import { FAKE_APP } from '../tests/fake-spotify';
 export default async function globalSetup() {
   const prisma = new PrismaClient();
   await prisma.user.deleteMany({ where: { username: { startsWith: 'ui-' } } });
-  // Every connection the settings offer goes to the fake one (#165).
-  for (const [key, value] of [['SPOTIFY_CLIENT_ID', FAKE_APP.clientId], ['SPOTIFY_CLIENT_SECRET', FAKE_APP.clientSecret]]) {
+  // Every connection the settings offer goes to the fake one (#165). setlist.fm is never asked: no made-up artist has an MBID (#17).
+  for (const [key, value] of [['SPOTIFY_CLIENT_ID', FAKE_APP.clientId], ['SPOTIFY_CLIENT_SECRET', FAKE_APP.clientSecret], ['SETLISTFM_API_KEY', 'fake']]) {
     await prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value, valueType: 'string', createdAt: 0, updatedAt: 0 } });
   }
   await prisma.$disconnect();

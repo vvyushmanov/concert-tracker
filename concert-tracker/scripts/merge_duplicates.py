@@ -27,6 +27,7 @@ from dataclasses import dataclass, replace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
 from database.models import (ArtistConcert, CityMapping, Concert, ConcertAlias, ConcertSource, UserConcert,
@@ -126,6 +127,14 @@ def merge_user_rows(session, keep_id: int, other_ids: list[int]) -> int:
     return marked
 
 
+def merge_playlists(session, keep_id: int, other_ids: list[int]) -> None:
+    """Playlists on Spotify (#182), a table only the web app knows: one per user, the kept concert's own if there is one."""
+    for i in other_ids:
+        session.execute(text('UPDATE ConcertPlaylist p LEFT JOIN ConcertPlaylist own ON own.userId = p.userId AND own.concertId = :keep '
+                             'SET p.concertId = :keep WHERE p.concertId = :other AND own.userId IS NULL'),
+                        {'keep': keep_id, 'other': i})
+
+
 def merge_links(session, m: Merge) -> None:
     """The kept concert's artists are those of the listing it follows from now on."""
     ids = [m.keep.id, *(c.id for c in m.others)]
@@ -156,8 +165,10 @@ def merge(session, m: Merge) -> str:
     """The work of one merge, inside the caller's transaction. Returns what it did."""
     keep, others = m.keep, m.others
     ids = [c.id for c in others]
-    text = str(m)
+    line = str(m)
     marked = merge_user_rows(session, keep.id, ids)
+    if session.bind.dialect.name != 'sqlite':  # a scratch run has only the tables Python knows
+        merge_playlists(session, keep.id, ids)
     merge_links(session, m)
     for model in (ConcertSource, ConcertAlias):
         session.query(model).filter(model.concertId.in_(ids)).update({'concertId': keep.id}, synchronize_session=False)
@@ -184,7 +195,7 @@ def merge(session, m: Merge) -> str:
         setattr(keep, field, value)
     keep.updatedAt = now
     session.flush()
-    return text + (f'; {marked} user(s) had marked it' if marked else '')
+    return line + (f'; {marked} user(s) had marked it' if marked else '')
 
 
 def main(argv=None):

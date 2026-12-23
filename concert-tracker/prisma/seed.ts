@@ -119,6 +119,7 @@ async function main() {
     { key: 'IGNAV_API_KEY', envVar: process.env.IGNAV_API_KEY, valueType: 'string', description: 'Ignav API key for live flight prices' },
     { key: 'SPOTIFY_CLIENT_ID', envVar: process.env.SPOTIFY_CLIENT_ID, valueType: 'string', description: 'Client ID of the Spotify app' },
     { key: 'SPOTIFY_CLIENT_SECRET', envVar: process.env.SPOTIFY_CLIENT_SECRET, valueType: 'string', description: 'Client secret of the Spotify app' },
+    { key: 'SETLISTFM_API_KEY', envVar: process.env.SETLISTFM_API_KEY, valueType: 'string', description: 'setlist.fm API key for the songs to expect' },
   ]
 
   let seededSettings = 0

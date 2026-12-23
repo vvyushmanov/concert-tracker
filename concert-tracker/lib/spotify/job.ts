@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { collectPlays, EVERY, nextCollection, remindOfEnd } from './collect';
 import { recountPlays } from './count';
 import { compareFollows } from './follows';
+import { refreshPlaylists } from './playlist';
 import { askForPhotosAgain } from './photos';
 
 const AFTER_START_MS = 60_000;
@@ -59,12 +60,19 @@ export async function runSpotify(now?: number): Promise<RunResult> {
     if (done.pulled.length + done.pushed > 0) console.log(`[job=spotify] user ${userId}: ${done.pulled.length} artist(s) followed here, ${done.pushed} there`);
     if (done.created > 0) enrichUserMetadata(userId);
   });
+  let playlists = 0;
+  const connected = await prisma.spotifyAccount.findMany({ where: { state: { not: 'ended' } }, select: { userId: true } });
+  await each(connected.map((a) => a.userId), async (userId) => {
+    const done = await refreshPlaylists(userId, now);
+    playlists += done.changed;
+    troubles.push(...done.troubles.map((trouble) => `user ${userId}: ${trouble}`));
+  });
   await remindOfEnd(now);
   // Everybody with plays, also without a connection: 12 months move on, and Last.fm may have been read.
   await each((await prisma.spotifyPlay.groupBy({ by: ['userId'] })).map((p) => p.userId), (id) => recountPlays(id, now));
   return {
     outcome: failed ? 'FAILED' : troubles.length > 0 ? 'PARTIAL' : 'DONE',
-    summary: [asked > 0 && `${asked} user(s) asked for, ${stored} new play(s)`, compared > 0 && `follows of ${compared} compared`].filter(Boolean).join(', ') || 'nobody was due',
+    summary: [asked > 0 && `${asked} user(s) asked for, ${stored} new play(s)`, compared > 0 && `follows of ${compared} compared`, playlists > 0 && `${playlists} playlist(s) changed`].filter(Boolean).join(', ') || 'nobody was due',
     error: troubles.join('. ') || null,
   };
 }
