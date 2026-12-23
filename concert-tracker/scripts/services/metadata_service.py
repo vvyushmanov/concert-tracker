@@ -30,6 +30,7 @@ from services.provider_guard import ProviderGuard
 from services.provider_result import not_found
 from services.spotify_service import SpotifyService
 from utils import get_logger
+from utils.job_result import NO_PROGRESS, JobProgress
 
 logger = get_logger(__name__)
 
@@ -174,7 +175,8 @@ class ArtistMetadataService:
             report.mb_not_found.append(artist_id)
 
     def lookup_mbids_on_musicbrainz(self, artists: List[Artist], guard: ProviderGuard,
-                                    report: MbidRepairReport, session: Session) -> None:
+                                    report: MbidRepairReport, session: Session,
+                                    progress: JobProgress = NO_PROGRESS) -> None:
         """MusicBrainz lookups for artists without an MBID, into ``report``.
 
         Commits each answer it stores, and once before asking: MariaDB refuses an
@@ -188,9 +190,11 @@ class ArtistMetadataService:
             return
         session.commit()
         logger.info(f"Looking up {len(todo)} MBIDs on MusicBrainz...")
+        progress.start('mbids', len(todo))
         # Taken from somebody's Spotify (#179): the exact ID says who it is, the name doesn't.
         by_spotify, unanswered = self._mbids_by_spotify_id([s for *_, s in todo if s], guard)
         for idx, (artist, artist_id, name, mbid_source, spotify_id) in enumerate(todo, 1):
+            progress.at(idx - 1, report.repaired)
             if spotify_id in by_spotify:
                 if self._store_mbid(session, artist, artist_id, name, by_spotify[spotify_id], SOURCE_MUSICBRAINZ, report):
                     logger.info(f"Found MBID for {name} by its Spotify link: {by_spotify[spotify_id]}")

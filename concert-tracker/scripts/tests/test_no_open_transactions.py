@@ -11,9 +11,7 @@ Needs a test database (tools/test-db.sh).
 
     ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/test_no_open_transactions.py
 """
-import os
 import sys
-import tempfile
 import time
 from unittest import mock
 
@@ -29,7 +27,6 @@ from sqlalchemy.exc import OperationalError  # noqa: E402
 
 import backfill_city_coords  # noqa: E402
 import fetch_metadata  # noqa: E402
-import recheck_mbids  # noqa: E402
 import search_place  # noqa: E402
 import sync_user_artists  # noqa: E402
 from database.models import Artist, CityMapping, Concert, UserArtist, UserSetting  # noqa: E402
@@ -111,18 +108,6 @@ fx.session.query(Artist).first(), fx.session.query(Concert).first()
 check(blocked_tables() == ['Artist', 'Concert'], 'a migration of both waits')
 let_go()
 check(blocked_tables() == [], 'and not once it has ended')
-
-print('recheck_mbids.py')
-fx.artist(P + 'Old', mbid=uuid(1), mbidSource='lastfm')
-fx.artist(P + 'Older', mbid=uuid(2), mbidSource='lastfm')
-let_go()
-with SlowProviders() as http, tempfile.TemporaryDirectory() as tmp:
-    http.on('musicbrainz.org', reply(200, {'artists': [], 'count': 0}))
-    http.on(f'musicbrainz.org/ws/2/artist/{uuid(1)}', reply(200, {'id': uuid(1), 'name': 'Somebody'}))
-    http.on(f'musicbrainz.org/ws/2/artist/{uuid(2)}', reply(200, {'id': uuid(2), 'name': 'Somebody'}))
-    code = recheck_mbids.main(['--report', os.path.join(tmp, 'report.jsonl'), '--no-color-log'])
-check(code == 0, f'exit 0 (got {code})')
-http.report('musicbrainz.org')
 
 print('fetch_metadata.py: MBIDs, images and playcounts')
 user = fx.user('metadata')

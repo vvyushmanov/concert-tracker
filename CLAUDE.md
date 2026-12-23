@@ -109,7 +109,7 @@ lastfm-parser/
 │   │   │   ├── validation.py       # ValidationResult, MBID format
 │   │   │   ├── user_agent.py       # The one User-Agent for outside APIs
 │   │   │   ├── job_lock.py         # One run of a job at a time (flock)
-│   │   │   ├── job_result.py       # The JOB_RESULT line: what a job tells the web app about its run
+│   │   │   ├── job_result.py       # The JOB_RESULT line: what a job tells the web app about its run; JOB_PROGRESS: how far it is
 │   │   │   └── logging_config.py   # Structured logging setup
 │   │   ├── tests/                  # Integration tests
 │   │   ├── requirements.txt        # Python dependencies
@@ -122,6 +122,7 @@ lastfm-parser/
 │   │   ├── ingestHealth.ts         # What the Deliveries page shows of the queue
 │   │   ├── jobRuns.ts              # A JobRun row for every background run: runJob() for a script, recordRun() for code
 │   │   ├── jobHealth.ts            # What the Deliveries page and the metrics make of those rows
+│   │   ├── jobProgress.ts          # How far a run is (#192), and its words: a new step of fetch_metadata.py goes here
 │   │   ├── pageConcert.ts          # What the browser gets of a concert on the concerts page: a new field of a row goes here (#12)
 │   │   ├── news.ts                 # Which concerts are new to a user
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
@@ -285,6 +286,8 @@ JobRun (#65, lib/jobRuns.ts)
 │   work) PARTIAL, if the script said so itself; the rest, a kill and a deadline FAILED
 ├── INTERRUPTED: its process is gone. A process that has run for 5 minutes, longer than two overlap in
 │   a rollout, says so of RUNNING rows older than that which aren't its own
+├── how far a run is (#192) is only in the memory of the process that runs it (runsHere()); a run that was
+│   stopped has its last position in the summary
 └── kept for 30 days, the last good run of each job for longer. Nothing starts a job by these rows yet
 
 FlightOffer (#39, docs/FLIGHTS.md)

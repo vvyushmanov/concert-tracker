@@ -54,7 +54,7 @@ model Artist {
   // Where the MBID came from: 'musicbrainz' (an exact-name match) | 'lastfm'.
   // null = set before #64, when MusicBrainz's top-scored artist was taken even
   // without a name match. 'rejected' = no MBID: it was a stranger's and was
-  // dropped (recheck_mbids.py); only an exact MusicBrainz name match refills it.
+  // dropped (#78); only an exact MusicBrainz name match refills it.
   mbidSource String?  @db.VarChar(20)
   // Unix ts of the most recent MBID lookup that found NOTHING (MusicBrainz +
   // Last.fm). null = never looked up. Lets the metadata pass skip artists it has

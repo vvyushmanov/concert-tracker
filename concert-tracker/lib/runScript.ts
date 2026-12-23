@@ -46,6 +46,8 @@ export interface ScriptOptions {
   tag: string;
   /** Beginnings of the lines that are its answer (`INGEST_RESULT `): returned, not logged. */
   answers?: string[];
+  /** Lines that begin with `prefix` are handed over as they come, without it, and not logged. */
+  hear?: { prefix: string; line: (rest: string) => void };
   /** Shorter than the script's own deadline, for a run that does less. */
   deadlineS?: number;
 }
@@ -54,7 +56,7 @@ const span = (s: number) => (s >= MIN ? `${Math.round(s / MIN)} min` : `${s} s`)
 
 /** Run a script to its end, its output forwarded to the server log at its own level (lib/jobLog.ts). */
 export function runScript(script: Script, args: string[], opts: ScriptOptions): Promise<ScriptRun> {
-  const { tag, answers = [], deadlineS = DEADLINE_S[script] } = opts;
+  const { tag, answers = [], hear, deadlineS = DEADLINE_S[script] } = opts;
   return new Promise((resolve) => {
     const answer: string[] = [];
     let stderrTail = '';
@@ -81,6 +83,14 @@ export function runScript(script: Script, args: string[], opts: ScriptOptions): 
 
     const out = createLineForwarder(tag, {
       skip: (line) => {
+        if (hear && line.startsWith(hear.prefix)) {
+          try {
+            hear.line(line.slice(hear.prefix.length));
+          } catch (e) {
+            console.error(`${tag} ${e}`); // thrown here it would end the whole server
+          }
+          return true;
+        }
         if (!answers.some((a) => line.startsWith(a))) return false;
         answer.push(line);
         return true;

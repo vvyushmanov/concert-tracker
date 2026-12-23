@@ -1,5 +1,6 @@
 import type { JobOutcome, JobRun } from '@prisma/client';
 import type { JobStatus } from '@/lib/jobHealth';
+import { duration, positionOf } from '@/lib/jobProgress';
 import type { Job } from '@/lib/jobRuns';
 import Ago from './Ago';
 
@@ -22,13 +23,6 @@ const WAITING: Partial<Record<Job, (n: number) => string>> = {
   metadata: (n) => `${n} ${n === 1 ? 'artist' : 'artists'} not looked up yet`,
   coords: (n) => `${n} ${n === 1 ? 'city' : 'cities'} not looked up yet`,
 };
-
-/** 45 → "45 s", 2160 → "36 min", 4500 → "1 h 15 min" */
-function duration(seconds: number): string {
-  if (seconds < 60) return `${seconds} s`;
-  const minutes = Math.round(seconds / 60);
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
 
 function LastRun({ run, now }: { run: JobRun; now: number }) {
   const { text, color } = OUTCOME[run.outcome];
@@ -64,7 +58,10 @@ export default function BackgroundJobs({ jobs, now }: { jobs: JobStatus[]; now: 
             </p>
           )}
           {running && (
-            <p className="mt-1 text-sm font-medium text-gray-900">Running now, started <Ago unix={running.startedAt} now={now} /></p>
+            <p className="mt-1 text-sm font-medium text-gray-900">
+              {running.here ? 'Running now, started' : 'The server was restarted during a run that started'} <Ago unix={running.startedAt} now={now} />
+              {running.progress && `: ${positionOf(running.progress)}`}
+            </p>
           )}
           {waiting !== null && waiting > 0 && <p className="mt-1 text-sm text-gray-600">{WAITING[job]?.(waiting)}</p>}
         </li>

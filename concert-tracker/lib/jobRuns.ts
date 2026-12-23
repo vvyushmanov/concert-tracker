@@ -9,9 +9,10 @@
  */
 import type { JobOutcome } from '@prisma/client';
 import { EXIT_BUSY, EXIT_PARTIAL, endedWell, logJobExit, redact, stripAnsi } from '@/lib/jobLog';
+import { positionOf, readProgress, type JobProgress } from '@/lib/jobProgress';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import { runScript, type Script, type ScriptOptions, type ScriptRun } from '@/lib/runScript';
+import { DEADLINE_S, runScript, type Script, type ScriptOptions, type ScriptRun } from '@/lib/runScript';
 
 export const JOBS = ['metadata', 'coords', 'delisted', 'data-sanity', 'flights', 'spotify'] as const;
 export type Job = (typeof JOBS)[number];
@@ -46,8 +47,22 @@ const SWEEP_EVERY_MS = 60_000;
 /** When the database doesn't take the end of a run, it is tried again after these. */
 const TRY_AGAIN_S = [1, 10, 60, 300];
 
-/** The unfinished runs of this process. On globalThis: the start-up hook and the routes are separate bundles, each with its own copy of this module. */
-const state = ((globalThis as { __jobRuns?: { own: Set<number>; timer: NodeJS.Timeout | null } }).__jobRuns ??= { own: new Set(), timer: null });
+/** A run of this process, from its first moment until its end is written down. */
+export interface OwnRun extends RunOf {
+  /** Of its row. null: it has none, not yet or because the database didn't take it. */
+  id: number | null;
+  startedAt: number;
+  /** When it will be stopped. null: never. */
+  stopsAt: number | null;
+  /** How far it is, if its script says so. Only here: a restart ends the run, and this with it. */
+  progress: JobProgress | null;
+}
+
+/** On globalThis: the start-up hook and the routes are separate bundles, each with its own copy of this module. */
+const state = ((globalThis as { __jobRuns?: { own: Set<OwnRun>; timer: NodeJS.Timeout | null } }).__jobRuns ??= { own: new Set(), timer: null });
+const ownIds = () => [...state.own].flatMap(({ id }) => id ?? []);
+/** The runs of a job in this process, the oldest first. */
+export const runsHere = (job: Job): OwnRun[] => [...state.own].filter((run) => run.job === job);
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 /** What an error says, in one line. Prisma's begin with the call that failed: that is in the log. */
@@ -64,27 +79,29 @@ function clean(text: string | null | undefined, max: number): string | null {
  * Do `work` and write down what came of it. Never rejects: a job that throws has FAILED. It also
  * runs when the database can't take the row. The caller goes on as soon as the work is over.
  */
-export async function recordRun({ job, scope, startedBy }: RunOf, work: () => Promise<RunResult>): Promise<void> {
+export async function recordRun({ job, scope, startedBy }: RunOf, work: (own: OwnRun) => Promise<RunResult>): Promise<void> {
   const start = { job, scope: scope ?? null, startedBy, startedAt: nowSec() };
-  let id: number | null = null;
+  const own: OwnRun = { job, scope, startedBy, startedAt: start.startedAt, id: null, stopsAt: null, progress: null };
+  state.own.add(own); // before anything is awaited: who looks now finds it
   try {
-    ({ id } = await prisma.jobRun.create({ data: start, select: { id: true } }));
-    state.own.add(id);
+    ({ id: own.id } = await prisma.jobRun.create({ data: start, select: { id: true } }));
   } catch (e) {
     console.error(`[job-runs] ${job}: could not note its start: ${reason(e)}`);
   }
   let result: RunResult;
   try {
-    result = await work();
+    result = await work(own);
   } catch (e) {
     console.error(`[job=${job}] failed:`, e);
     result = { outcome: 'FAILED', error: reason(e) };
   }
-  void writeEnd(id, start, {
+  // Stopped or crashed: it couldn't say what it had done
+  const got = result.outcome !== 'DONE' && own.progress ? `Stopped at ${positionOf(own.progress)}` : null;
+  void writeEnd(own, start, {
     outcome: result.outcome,
     exitCode: result.exitCode ?? null,
     finishedAt: nowSec(),
-    summary: clean(result.summary, 500),
+    summary: clean(result.summary ?? got, 500),
     error: clean(result.error, 1000),
   });
 }
@@ -93,14 +110,14 @@ type Start = { job: Job; scope: string | null; startedBy: string; startedAt: num
 type End = { outcome: JobOutcome; exitCode: number | null; finishedAt: number; summary: string | null; error: string | null };
 
 /** The end of a run, also when the database is away for a moment. After the last try the row is one for sweep(). */
-async function writeEnd(id: number | null, start: Start, end: End): Promise<void> {
+async function writeEnd(own: OwnRun, start: Start, end: End): Promise<void> {
+  const { id } = own;
   for (let attempt = 0; ; attempt++) {
     try {
       if (id === null) {
         await prisma.jobRun.create({ data: { ...start, ...end } });
       } else {
-        const own = id;
-        const { count } = await retryWrite(() => prisma.jobRun.updateMany({ where: { id: own, outcome: 'RUNNING' }, data: end }));
+        const { count } = await retryWrite(() => prisma.jobRun.updateMany({ where: { id, outcome: 'RUNNING' }, data: end }));
         if (count === 0) console.warn(`[job-runs] ${start.job}: run ${id} counts as interrupted already, though it ended as ${end.outcome}`);
       }
       break;
@@ -111,7 +128,7 @@ async function writeEnd(id: number | null, start: Start, end: End): Promise<void
       await new Promise<void>((resolve) => { setTimeout(resolve, wait * 1000).unref(); });
     }
   }
-  if (id !== null) state.own.delete(id);
+  state.own.delete(own);
   await deleteOld(start.job).catch((e) => console.error(`[job-runs] ${start.job}: could not delete old rows: ${reason(e)}`));
 }
 
@@ -138,7 +155,7 @@ export async function sweep(now = nowSec(), uptime = process.uptime()): Promise<
     where: {
       outcome: 'RUNNING',
       OR: [
-        { startedAt: { lt: now - ALONE_AFTER_S }, id: { notIn: [...state.own] } },
+        { startedAt: { lt: now - ALONE_AFTER_S }, id: { notIn: ownIds() } },
         { startedAt: { lt: now - LONGEST_S } },
       ],
     },
@@ -159,6 +176,8 @@ export function startSweeping(): void {
 
 /** The line in which a script says what it did (scripts/utils/job_result.py). */
 const RESULT = 'JOB_RESULT ';
+/** And those in which it says how far it is. */
+const PROGRESS = 'JOB_PROGRESS ';
 
 /** What the row of a script's run says. `okCodes`: exit codes of its own that are no failure. */
 export function resultOf(run: ScriptRun, okCodes: Record<number, string> = {}): RunResult {
@@ -183,11 +202,13 @@ export function resultOf(run: ScriptRun, okCodes: Record<number, string> = {}): 
 export async function runJob(
   script: Script,
   args: string[],
-  { okCodes, job, scope, startedBy, ...opts }: RunOf & Omit<ScriptOptions, 'answers'> & { okCodes?: Record<number, string> },
+  { okCodes, job, scope, startedBy, ...opts }: RunOf & Omit<ScriptOptions, 'answers' | 'hear'> & { okCodes?: Record<number, string> },
 ): Promise<ScriptRun> {
   let run!: ScriptRun; // runScript() never rejects
-  await recordRun({ job, scope, startedBy }, async () => {
-    run = await runScript(script, args, { ...opts, answers: [RESULT] });
+  await recordRun({ job, scope, startedBy }, async (own) => {
+    own.stopsAt = nowSec() + (opts.deadlineS ?? DEADLINE_S[script]);
+    const line = (said: string) => { own.progress = readProgress(said, own.progress, nowSec()) ?? own.progress; };
+    run = await runScript(script, args, { ...opts, answers: [RESULT], hear: { prefix: PROGRESS, line } });
     if (run.code === null) console.error(`${opts.tag} failed (${run.ended})`);
     else logJobExit(opts.tag, run.code, console, okCodes);
     return resultOf(run, okCodes);

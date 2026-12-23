@@ -38,7 +38,7 @@ class Artist(TimestampMixin, Base):
     name = Column(String(255), unique=True, nullable=False, index=True)
     mbid = Column(String(255), nullable=True)  # MusicBrainz ID
     # Where the MBID came from: 'musicbrainz' | 'lastfm'; null = set before #64.
-    # 'rejected': it was a stranger's and was dropped (recheck_mbids.py).
+    # 'rejected': it was a stranger's and was dropped (#78).
     mbidSource = Column(String(20), nullable=True)
     # Unix ts of the last MBID lookup that found nothing; null = never checked.
     # Throttles re-querying MusicBrainz for artists it has no entry for.
