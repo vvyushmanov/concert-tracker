@@ -24,7 +24,7 @@ interface FriendRequest {
 
 type Tab = 'friends' | 'incoming' | 'outgoing';
 
-export default function FriendsClient({ canInvite }: { canInvite: boolean }) {
+export default function FriendsClient({ isAdmin }: { isAdmin: boolean }) {
   const [activeTab, setActiveTab] = useState<Tab>('friends');
   const [friends, setFriends] = useState<Friend[]>([]);
   const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>([]);
@@ -205,7 +205,8 @@ export default function FriendsClient({ canInvite }: { canInvite: boolean }) {
           </div>
         )}
 
-        <div className={`mb-6 grid gap-6 ${canInvite ? 'lg:grid-cols-2' : ''}`}>
+        {/* Side by side, or the first alone over the whole width */}
+        <div className="mb-6 grid items-start gap-6 lg:auto-cols-fr lg:grid-flow-col">
         {/* Add Friend Form */}
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
@@ -227,7 +228,7 @@ export default function FriendsClient({ canInvite }: { canInvite: boolean }) {
             </button>
           </form>
         </div>
-        {canInvite && <Invites />}
+        <Invites isAdmin={isAdmin} />
         </div>
 
         {/* Tabs */}

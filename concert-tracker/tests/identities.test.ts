@@ -12,7 +12,7 @@ import { encode } from 'next-auth/jwt';
 import { getAccountState, setPassword } from '@/lib/account';
 import { APP_KEYS as GOOGLE_KEYS, authorizeUrl, googleApp, newSecrets, whoIsIt } from '@/lib/google/api';
 import { availableProviders, linkAccount, unlinkAccount, whose } from '@/lib/identities';
-import { createInvite, INVITE_LASTS, join, openInvite, openInvites } from '@/lib/invites';
+import { createInvite, INVITE_LASTS, join, MAX_OPEN_INVITES, openInvite, openInvites, TooManyInvites } from '@/lib/invites';
 import { ticketFor, userOf } from '@/lib/oauth/ticket';
 import { prisma } from '@/lib/prisma';
 import { checkSignIn } from '@/lib/signIn';
@@ -137,6 +137,9 @@ async function inviting() {
   const list = async (whose: number | null, at = now) => (await openInvites(whose, at)).filter((i) => i.by.startsWith(P)).map((i) => [i.id, i.by]);
   eq([await list(host), await list(user.id)], [[[second.id, `${P}host`]], [[guest.id, `${P}eve`]]], 'everybody has a list of their own links');
   eq([await list(null), await list(null, now + INVITE_LASTS)], [[[guest.id, `${P}eve`], [second.id, `${P}host`]], []], "an admin sees everybody's, the newest first, as long as they work");
+  await prisma.invite.delete({ where: { id: guest.id } });
+  const many = await Promise.allSettled(Array.from({ length: MAX_OPEN_INVITES + 5 }, () => createInvite(user.id, now)));
+  eq([many.filter((i) => i.status === 'fulfilled').length, many.filter((i) => i.status === 'rejected' && i.reason instanceof TooManyInvites).length, (await list(user.id)).length], [MAX_OPEN_INVITES, 5, MAX_OPEN_INVITES], 'of many at once only ten are made');
   const two = await Promise.all(['one', 'two'].map((name) => join(second.token, P + name, 'google', account(name), now)));
   eq([two.map((j) => j.kind).sort(), await prisma.user.count({ where: { username: { in: [`${P}one`, `${P}two`] } } })], [['gone', 'joined'], 1], 'of two at once one joins');
   const links = await Promise.all([createInvite(host, now), createInvite(host, now)]);

@@ -24,7 +24,7 @@ export default async function AdminUsersPage() {
           </p>
         </div>
 
-        <div className="mb-8"><Invites everybody /></div>
+        <div className="mb-8"><Invites isAdmin everybody /></div>
         <UsersManagement />
       </div>
     </div>

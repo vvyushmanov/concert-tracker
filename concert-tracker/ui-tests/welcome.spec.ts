@@ -1,18 +1,20 @@
 /** The setup of the first sign-in (#198): each step does something, each can be skipped, and it opens once. */
 import type { Page } from '@playwright/test';
+import { retryWrite } from '../lib/retryWrite';
 import { expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 
 const stamps = { createdAt: 0, updatedAt: 0 };
 /** As a new user begins: nothing chosen yet. */
 async function begin(user: Account) {
   const where = { userId: user.id };
-  await prisma.$transaction([
+  // Tests beside this one write to the same tables, and the database may refuse one of them
+  await retryWrite(() => prisma.$transaction([
     prisma.userSetting.deleteMany({ where }),
     prisma.userActiveCountry.deleteMany({ where }),
     prisma.userArtist.deleteMany({ where }),
     prisma.userConcert.deleteMany({ where }),
     prisma.userSetting.create({ data: { ...where, key: 'SETUP', value: 'city', valueType: 'string', ...stamps } }),
-  ]);
+  ]));
 }
 const step = (page: Page, title: string) => expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 const CITY = 'Where do you live?';

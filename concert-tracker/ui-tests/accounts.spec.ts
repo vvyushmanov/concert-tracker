@@ -26,6 +26,8 @@ async function withPassword(page: Page, user: Account) {
   await page.getByLabel('Password').fill(user.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
+/** What people could join with on another server. */
+const serverWith = (page: Page, providers: string[]) => page.route(/\/api\/invites/, (route) => route.fulfill({ json: { invites: [], providers } }));
 const whoIsHere = async (page: Page) => (await (await page.request.get('/api/auth/session')).json())?.user?.username;
 const connect = (user: Account, provider: 'google' | 'spotify', name = user.username) =>
   prisma.identity.create({ data: { userId: user.id, provider, subject: `${provider === 'google' ? 'sub' : 'acc'}-${name}`, name, createdAt: now() } });
@@ -316,11 +318,27 @@ test.describe('an admin', () => {
   });
 
   test('invites nobody to a server without Google and Spotify', async ({ page }) => {
-    await page.route('**/api/invites?*', (route) => route.fulfill({ json: { invites: [], ready: false } }));
-    await page.goto('/admin/users');
-    await expect(page.getByText('This server has no app at Google or Spotify yet, so nobody could join.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Create an invitation link' })).toHaveCount(0);
+    await serverWith(page, []);
+    for (const path of ['/admin/users', '/friends']) {
+      await page.goto(path);
+      await expect(page.getByText('This server has no app at Google or Spotify yet, so nobody could join.')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Create an invitation link' })).toHaveCount(0);
+    }
   });
+});
+
+test('who can be invited depends on what the server has', async ({ page }) => {
+  const card = page.getByRole('region', { name: 'Invite somebody' });
+  await serverWith(page, ['spotify']);
+  await page.goto('/friends');
+  await expect(card).toContainText('They join with their Spotify account');
+  await expect(card).toContainText('only the few people whom this server’s owner has put on a list there');
+  await serverWith(page, []); // nobody could join, and this user can't change that
+  const asked = page.waitForResponse(/\/api\/invites/);
+  await page.reload();
+  await asked;
+  await expect(page.getByRole('heading', { name: 'Add Friend' })).toBeVisible();
+  await expect(card).toHaveCount(0);
 });
 
 test('everybody invites from the Friends page, and has only their own links', async ({ page, user, allowErrors }) => {

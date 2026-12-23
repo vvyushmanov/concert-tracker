@@ -12,12 +12,19 @@ export const INVITE_LASTS = 7 * 86_400;
 export const MAX_OPEN_INVITES = 10;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
-/** The token is only here: the table has its hash. */
+export class TooManyInvites extends Error {}
+
+/** The token is only here: the table has its hash. Throws TooManyInvites when all of the user's are open. */
 export async function createInvite(createdById: number, now: number): Promise<{ id: number; token: string; expiresAt: number }> {
   const token = randomBytes(32).toString('base64url');
   const expiresAt = now + INVITE_LASTS;
-  await prisma.invite.deleteMany({ where: { expiresAt: { lte: now } } });
-  const { id } = await prisma.invite.create({ data: { tokenHash: hash(token), createdById, createdAt: now, expiresAt } });
+  await retryWrite(() => prisma.invite.deleteMany({ where: { expiresAt: { lte: now } } }));
+  const { id } = await retryWrite(() => prisma.$transaction(async (tx) => {
+    // One at a time for each user: of many at once every one would count the same few links
+    await tx.$queryRaw`SELECT id FROM User WHERE id = ${createdById} FOR UPDATE`;
+    if ((await tx.invite.count({ where: { createdById, expiresAt: { gt: now } } })) >= MAX_OPEN_INVITES) throw new TooManyInvites();
+    return tx.invite.create({ data: { tokenHash: hash(token), createdById, createdAt: now, expiresAt } });
+  }));
   return { id, token, expiresAt };
 }
 
