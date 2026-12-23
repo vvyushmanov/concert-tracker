@@ -16,6 +16,7 @@ import { useFilterQuery } from '@/app/useFilterQuery';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
 import { OnlyMarkedNotice } from '@/app/components/OnlyMarked';
+import PlanButtons from '@/app/components/PlanButtons';
 import { Lineup } from '@/app/components/SpotifyPlayer';
 import { DateLink, PlaceLinks } from '@/app/components/ConcertLinks';
 import ConcertSongs from '@/app/components/ConcertSongs';
@@ -269,6 +270,7 @@ export default function ConcertDetailPage() {
 
             {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} className="mb-4" />}
             {onlyMarked(concert) && isUpcoming(concert, today) && <OnlyMarkedNotice className="mb-4" />}
+            {isUpcoming(concert, today) && <PlanButtons concert={concert} className="mb-6 max-w-md" />}
 
             {/* Two-column grid for event details */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-4 mb-6">

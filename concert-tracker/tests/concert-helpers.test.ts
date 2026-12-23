@@ -17,7 +17,7 @@ import {
   parseMonthKey,
   viewerToday,
 } from '@/lib/concertDates';
-import { calendarHref, inItsCity, inItsCountry, listHref, venueMapUrl } from '@/lib/concertLinks';
+import { calendarHref, hotelsUrl, inItsCity, inItsCountry, listHref, routeUrl, venueMapUrl } from '@/lib/concertLinks';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
 import {
   followedArtistOptions,
@@ -281,6 +281,10 @@ console.log('\nWhere the facts of a concert lead (#191)');
   eq(asked(venueMapUrl({ ...c, postalCode: null, countryObj: null })), 'Große Halle & Café, München', 'or what is known of it');
   for (const venue of ['', ' ', 'TBD', 'tbc', 'T.B.A.', 'Venue TBA', 'To be announced']) eq(venueMapUrl({ ...c, venue }), null, `"${venue}" is no place`);
   for (const venue of ['TBD Bar', 'LUX', 'P8']) check(venueMapUrl({ ...c, venue }) !== null, `"${venue}" is one`);
+  eq(routeUrl(c), `https://www.google.com/maps/dir/?${new URLSearchParams({ api: '1', destination: 'Große Halle & Café, 80639 München, Germany' })}`, 'the way there (#232)');
+  eq(routeUrl({ ...c, venue: 'TBD' }), null, 'no way to a venue nobody knows');
+  eq(asked(hotelsUrl(c)), 'hotels near Große Halle & Café, 80639 München, Germany', 'hotels near the venue');
+  eq(asked(hotelsUrl({ ...c, venue: 'TBD', postalCode: null })), 'hotels in München, Germany', 'or in the city');
   eq(listHref(inItsCity(c)), '/?city=M%C3%BCnchen&cc=de', 'the city, in its country');
   eq(listHref(inItsCountry(c)), '/?cc=de', 'the country');
   eq(listHref(inItsCity({ ...c, countryObj: null })), '/?city=M%C3%BCnchen', 'a city without a country');
