@@ -109,7 +109,7 @@ print('refresh_playcounts.py')
 user = fx.user('metadata')
 for key, value in (('LASTFM_USER', 'someone'), ('LASTFM_API_KEY', 'k')):
     fx._add(UserSetting(userId=user.id, key=key, value=value, valueType='string'))
-both = fx.artist(P + 'Both')
+both = fx.artist(P + 'Both', mbidCheckedAt=5)  # MusicBrainz doesn't know them
 fx.follow(user, both)
 uid, both = user.id, both.id
 let_go()

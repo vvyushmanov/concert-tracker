@@ -9,7 +9,8 @@ HTTP (tests/fake_http.py), and the test checks what landed in the database:
   - a Last.fm failure (500, timeout, 429, error envelope on 200, a failed page)
     leaves every stored playcount as it was, and the job exits 2;
   - MBIDs are fill-only: a Last.fm MBID never replaces one already stored, nor fills
-    one that was rejected or an artist somebody took from Spotify;
+    one that was rejected or an artist somebody took from Spotify; a refresh leaves those
+    MusicBrainz wasn't asked about to it;
   - a playcount refresh never creates a follow.
 
 Needs a test database (tools/test-db.sh).
@@ -185,7 +186,8 @@ with mock.patch.object(LastFMService, 'fetch_all_user_artists', fetch_long_ago):
 check(code == 0, f'exit 0 (got {code})')
 g = artist('Gamma')
 check(g.mbid == MBID_G and g.mbidSource == 'lastfm' and g.mbidCheckedAt is None,
-      'Gamma: Last.fm fills its MBID (and clears the stamp)')
+      'Gamma, whom MusicBrainz does not know: Last.fm fills its MBID (and clears the stamp)')
+check(artist('Alpha').mbid is None, f"Alpha, whom it was not asked about yet: not Last.fm's (got {artist('Alpha').mbid})")
 check(artist('Beta').mbid == MBID_B, "Beta: Last.fm's different MBID does not replace the stored one")
 p = plays(uid)
 check(p['Alpha'] == (900, 90, True), f"Alpha playcounts refreshed (got {p['Alpha']})")
@@ -201,7 +203,7 @@ for whose, fields in {
     'whom a user took from Spotify (#179)': {'spotifyId': '3o2dn2O0FCVsWDFSh8qxgG', 'spotifyIdSource': 'user'},
 }.items():
     uid = seed()
-    session.query(Artist).filter_by(name=NAMES['Gamma']).update(fields)
+    session.query(Artist).filter_by(name=NAMES['Gamma']).update({'mbidCheckedAt': 5, **fields})
     session.commit()
     code = refresh(uid, [GOOD_LIBRARY])
     check(code == 0 and artist('Gamma').mbid is None and plays(uid)['Gamma'][0] == 700,

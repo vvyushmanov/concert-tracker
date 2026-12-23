@@ -35,13 +35,17 @@ EXIT_PARTIAL = 2
 
 
 def write_playcounts(session: Session, user_id: int, library: LastfmLibrary) -> int:
-    """The numbers of every artist the user follows now → how many. An empty MBID is filled, too."""
+    """The numbers of every artist the user follows now → how many.
+
+    Last.fm's MBID is taken only for whom MusicBrainz doesn't know: it goes by the name alone, and
+    MusicBrainz isn't asked about them any more once they have one.
+    """
     followed = (session.query(UserArtist, Artist).join(Artist, UserArtist.artistId == Artist.id)
                 .filter(UserArtist.userId == user_id).all())
     for follow, artist in followed:
         plays, recent, mbid = LastFMService.lookup_artist_playcounts(
             artist.name, artist.mbid, library.overall, library.month12)
-        if mbid and not artist.mbid:
+        if mbid and not artist.mbid and artist.mbidCheckedAt is not None:
             set_artist_mbid(session, artist, mbid)
         follow.playcount, follow.playcount12month, follow.recent = plays, recent, recent > 0
         follow.playcountAt = library.asked_at or int(time.time())

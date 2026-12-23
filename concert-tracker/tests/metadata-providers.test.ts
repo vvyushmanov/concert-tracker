@@ -67,6 +67,9 @@ async function names() {
   ];
   for (const [what, all, want, name = 'Sabaton'] of cases) eq(short(await byName(name, artists(...all))), want, what);
 
+  await byName('The "Weird" AC\\DC', artists());
+  eq(http.asked[0].url.searchParams.get('query'), 'artist:"The \\"Weird\\" AC\\\\DC"', 'quotes and backslashes in a name do not end the phrase');
+
   const why = (name: string, candidates: { id: string; name: string; score: number; aliases: string[] }[]) => {
     const r = pickMatch(name, candidates);
     return r.kind === 'not_found' ? r.detail : r.kind;

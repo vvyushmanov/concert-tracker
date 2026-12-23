@@ -823,7 +823,7 @@ See `.env.example` for all options:
 
 ### 6. Last.fm Optional Architecture
 - **Last.fm is optional** - system works with UserArtist table alone
-- **MusicBrainz priority** - MBIDs come from MusicBrainz; a sync with Last.fm only fills empty ones
+- **MusicBrainz priority** - MBIDs come from MusicBrainz; Last.fm only fills empty ones, and a refresh of play counts only those MusicBrainz doesn't know
 - **Artist sources** - followed by hand or synced from Last.fm, both end up in `UserArtist`
 - **Graceful degradation** - without a key the Last.fm steps are skipped, with a clear message
 

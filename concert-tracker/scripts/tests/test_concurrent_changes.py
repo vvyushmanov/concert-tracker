@@ -71,7 +71,7 @@ def artist(artist_id):
 
 
 print('Last.fm: artists and follows change while the library is fetched')
-uid, ids = followed('lf', ('One', 'Two'))
+uid, ids = followed('lf', ('One', 'Two'), mbidCheckedAt=5)  # MusicBrainz doesn't know them
 library = lastfm_library([{'name': f'{P}lf_{n}', 'playcount': '70', 'mbid': uuid(m)} for n, m in (('One', 21), ('Two', 22))], [])
 
 
