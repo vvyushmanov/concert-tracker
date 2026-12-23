@@ -29,10 +29,12 @@ export default function Hints({ hints: loaded, leastPlays }: { hints: Hint[]; le
   const [failed, setFailed] = useState<number | null>(null);
   const list = useRef<HTMLUListElement>(null);
 
+  // Everything that is saved refreshes: the way back leads to pages the browser has kept, and this list or the line
+  // over the concerts would be there as before. It also puts a followed one into the list below.
   useEffect(() => {
     const seen = hints.filter((h) => h.isNew).map((h) => h.artistId);
-    if (seen.length > 0) void send('/api/hints', 'PATCH', { seen });
-  }, [hints]);
+    if (seen.length > 0) void send('/api/hints', 'PATCH', { seen }).then((ok) => ok && router.refresh());
+  }, [hints, router]);
 
   if (hints.length === 0) return null;
 
@@ -50,7 +52,7 @@ export default function Hints({ hints: loaded, leastPlays }: { hints: Hint[]; le
       else now.delete(artistId);
       return now;
     });
-    if (to === 'followed') router.refresh(); // the list below has them now
+    router.refresh();
   };
 
   return (

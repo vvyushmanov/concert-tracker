@@ -117,6 +117,10 @@ async function main() {
   await play(bob, 'Björk', 4);
   await play(bob, 'Various Artists', 90, { spotifyId: null });
   eq((await getHints(bob, now)).map((h) => [h.name.slice(P.length), h.plays]), [['Renamed', 30], ['Bjork', LEAST_PLAYS]], 'the exact ID decides, else the name; plays from the file and from Spotify add up; no "Various Artists"');
+  // The history file has names only: their other plays say who that is
+  await play(bob, 'Twin', 200, { spotifyId: null });
+  await play(bob, 'Its new name', 200, { spotifyId: null });
+  eq((await getHints(bob, now)).map((h) => [h.name.slice(P.length), h.plays]), [['Renamed', 230], ['Bjork', LEAST_PLAYS]], "from the file: not somebody else's plays, and theirs whatever we call them");
 
   log("\nSpotify's own list");
   const cat = await makeUser();
@@ -170,9 +174,17 @@ async function main() {
   eq(asked(), quiet, 'and is not asked for');
   await setCollecting(cat, true, now);
   spotify.account('cat').scopes = 'user-top-read';
-  spotify.meanwhile = async (path) => { if (path === '/v1/me/top/artists') { spotify.meanwhile = null; await disconnect(cat, { plays: false }); } };
-  await prisma.user.update({ where: { id: cat }, data: { hashedPassword: 'x' } });
+  /** While the last request is answered: after it nothing is asked any more, only stored. */
+  const atTheLast = (what: () => Promise<unknown>) => {
+    let left = 2;
+    spotify.meanwhile = async (path) => { if (path === '/v1/me/top/artists' && --left === 0) { spotify.meanwhile = null; await what(); } };
+  };
+  atTheLast(() => connect(cat, FAKE_APP, 'cat-two', 'https://x.example/', now + 1));
   await readTop(cat, now + 10 * DAY);
+  const second = await prisma.spotifyAccount.findUniqueOrThrow({ where: { userId: cat } });
+  eq([second.connectedAt, second.topNextAt, await stored()], [now + 1, null, []], 'another account was connected while it was asked: the first one\'s list is not stored for it, and it is asked next');
+  atTheLast(() => disconnect(cat, { plays: false }));
+  await readTop(cat, now + 11 * DAY);
   eq([await prisma.spotifyAccount.count({ where: { userId: cat } }), await stored(), await names(cat)], [0, [], ['Loud']], 'disconnected while it was asked: nothing comes back, and the plays that stay still count');
   await sawHints(cat, [loud]);
   await connect(cat, FAKE_APP, 'cat', 'https://x.example/', now);

@@ -3,12 +3,14 @@
 /** Over the concerts: artists the user plays a lot on Spotify and doesn't follow are coming (#243). Until they have seen who, or close it. */
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Headphones, X } from 'lucide-react';
 
 /** How many are named. */
 const NAMED = 2;
 
 export default function HintStrip({ hints }: { hints: { artistId: number; name: string }[] }) {
+  const router = useRouter();
   const [closed, setClosed] = useState(false);
   if (closed || hints.length === 0) return null;
   const names = hints.slice(0, NAMED).map((h) => h.name);
@@ -17,8 +19,8 @@ export default function HintStrip({ hints }: { hints: { artistId: number; name: 
 
   const close = () => {
     setClosed(true);
-    // Not saved: it is there again the next time.
-    void fetch('/api/hints', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seen: hints.map((h) => h.artistId) }) }).catch(() => {});
+    // Not saved: it is there again the next time. The refresh: else it is, too, on the way back from a concert.
+    void fetch('/api/hints', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seen: hints.map((h) => h.artistId) }) }).then((r) => r.ok && router.refresh(), () => {});
   };
 
   return (

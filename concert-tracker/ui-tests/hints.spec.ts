@@ -51,7 +51,13 @@ test('from the line over the concerts to following one of them', async ({ page, 
   await hint(page, 'Kilometre Zero').getByRole('link', { name: 'Their concerts' }).click();
   await expect(page.getByRole('heading', { name: 'Kilometre Zero', level: 1 })).toBeVisible();
 
-  // Their answers stay, and the line doesn't come back for those they have seen
+  // Their answers stay, and the line doesn't come back for those they have seen. Nor in what the browser has kept
+  await page.goBack();
+  await expect(list(page).getByRole('listitem')).toHaveCount(2);
+  await expect(hint(page, 'Fever Atlas')).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Concerts', exact: true })).toBeVisible();
+  await expect(line(page)).toHaveCount(0);
   await page.goto('/artists');
   await expect(list(page).getByRole('listitem')).toHaveCount(2);
   await expect(hint(page, 'Fever Atlas')).toHaveCount(0);
@@ -84,6 +90,11 @@ test('closed, the line comes back only for somebody new', async ({ page, user })
   await line(page).getByRole('button', { name: 'Close' }).click();
   await expect(line(page)).toHaveCount(0);
   expect((await saved).ok()).toBe(true);
+  await page.getByRole('link', { name: 'Artists', exact: true }).filter({ visible: true }).click();
+  await expect(page.getByRole('heading', { name: 'Artists', level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Concerts', exact: true })).toBeVisible();
+  await expect(line(page)).toHaveCount(0);
   await plays(user, { 'Fever Atlas': 15 });
   await page.reload();
   await expect(line(page)).toContainText('Fever Atlas has concerts in your countries.');
