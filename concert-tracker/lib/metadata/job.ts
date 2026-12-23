@@ -18,8 +18,8 @@ import { findMbids } from './mbids';
 import { nowSec, STEPS, type Run } from './run';
 import { findSpotifyIds } from './spotifyIds';
 
-/** Look up what is missing for `artists`. `own`: where it says how far it is. */
-export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: string, signal?: AbortSignal, own?: Pick<OwnRun, 'progress'>): Promise<RunResult> {
+/** Look up what is missing for `artists`. `own`: where it says how far it is, and whose artists they are (`scope`). */
+export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: string, signal?: AbortSignal, own?: Pick<OwnRun, 'progress' | 'scope'>): Promise<RunResult> {
   if ((await prisma.artist.count({ where: artists })) === 0) return { outcome: 'DONE', summary: 'no such artists' };
 
   const musicbrainz = await ProviderGuard.load(MUSICBRAINZ, 'MusicBrainz', tag);
@@ -46,11 +46,14 @@ export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: strin
     stopped = true;
   }
 
+  // One of many lookups that failed can wait for the next day's run. For an artist somebody has just
+  // followed, or looks at, it can't: the run hasn't done its work.
   const guards = [...run.guards];
-  did.push(...guards.flatMap((guard) => (guard.down ? [] : guard.problem() ?? [])));
+  const matters = (guard: ProviderGuard) => guard.down || own?.scope !== undefined;
+  did.push(...guards.flatMap((guard) => (matters(guard) ? [] : guard.problem() ?? [])));
   const problems = [
     run.unsaved > 0 && `${run.unsaved} answer(s) could not be saved`,
-    ...guards.map((guard) => guard.down && guard.problem()),
+    ...guards.map((guard) => matters(guard) && guard.problem()),
     stopped && `stopped at its deadline${own?.progress ? `, at ${positionOf(own.progress)}` : ''}`,
   ].filter(Boolean);
   return {

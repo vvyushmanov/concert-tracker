@@ -45,6 +45,8 @@ interface Rule {
   left?: (since: number) => Promise<boolean>;
   /** It did its work if it ended like this. Without: DONE only. */
   good?: JobOutcome[];
+  /** A run that somebody has started doesn't count: it does only a part of the work. */
+  scheduledOnly?: boolean;
   /** It can take hours: the others don't wait for it. */
   long?: boolean;
   /** false: it couldn't begin, a page has just come. */
@@ -56,21 +58,21 @@ const RULES: Rule[] = [
   { job: 'coords', quiet: SETTLED, daily: true, long: true, run: fillCityCoords },
   { job: 'metadata', quiet: SETTLED, daily: true, long: true, left: unfinishedSince, run: () => enrichAllArtists('schedule') },
   // The end of a crawl, in this order: nobody is told about a concert twice, and the check sees what is left.
-  // What couldn't be merged waits for the next crawl, or for an admin.
-  { job: 'duplicates', quiet: CRAWL_OVER, good: ['DONE', 'PARTIAL'], run: () => betweenBatches(mergeDuplicates) },
+  // What couldn't be merged waits for the next crawl, or for an admin, who merges what they have seen.
+  { job: 'duplicates', quiet: CRAWL_OVER, good: ['DONE', 'PARTIAL'], scheduledOnly: true, run: () => betweenBatches(mergeDuplicates) },
   { job: 'news', quiet: CRAWL_OVER, run: () => announceNewConcerts().then(() => sendDue()) },
   { job: 'data-sanity', quiet: CRAWL_OVER, run: runDataCheck },
 ];
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-async function isDue({ job, quiet, daily = false, left, good = ['DONE'] }: Rule): Promise<boolean> {
+async function isDue({ job, quiet, daily = false, left, good = ['DONE'], scheduledOnly = false }: Rule): Promise<boolean> {
   if (runsHere(job).some(({ scope }) => scope === undefined)) return false;
   const [waiting, { _max: { finishedAt: lastPage } }, runs] = await Promise.all([
     prisma.ingestBatch.count({ where: { status: { in: ['PENDING', 'PROCESSING'] } } }),
     prisma.ingestBatch.aggregate({ _max: { finishedAt: true } }),
     prisma.jobRun.findMany({
-      where: { job, scope: null },
+      where: { job, scope: null, ...(scheduledOnly && { startedBy: 'schedule' }) },
       orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
       take: WAITS.length,
       select: { outcome: true, startedAt: true, finishedAt: true },
