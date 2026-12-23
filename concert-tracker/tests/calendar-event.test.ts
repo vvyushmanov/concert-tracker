@@ -37,6 +37,8 @@ test('a festival covers all of its days, has its own name and says who of it is 
   assert.deepEqual([fest.firstDay, fest.endsBefore], ['20261231', '20270103']);
   assert.equal(fest.title, 'Mud Fest, München');
   assert.match(fest.details, /^Your artists: Small Fry\n/);
+  const strangers = calendarEvent({ ...concert, dateEnd: at(2027, 1, 2), artists: [act('Big Head', false, true), act('Small Fry')] }, '');
+  assert.ok(!strangers.details.includes('Your artists'), 'nobody on it is followed');
 });
 
 test('it says who, where, and where to read more', () => {
@@ -44,6 +46,14 @@ test('it says who, where, and where to read more', () => {
   assert.equal(event.location, 'Große Halle; Saal 2, 80639 München, Germany');
   for (const line of ['Line-up: Big Head, Small Fry', 'Tickets and start time: https://example.com/big-head-7.html', 'In Concert Tracker: https://app.example/concerts/7'])
     assert.ok(event.details.split('\n').includes(line), line);
+});
+
+test('a headliner the title has no room for is named below it', () => {
+  const artists = [act('Big Head', true, true), ...['A', 'Bb', 'Ccc'].map((name) => act(name, true))];
+  artists.forEach((a, i) => (a.artist.playcount = i));
+  const four = calendarEvent({ ...concert, artists }, '');
+  assert.equal(four.title, 'Ccc · Bb · A +1, München');
+  assert.match(four.details, /^with headliner Big Head · Long Tour\n/);
 });
 
 test('nobody knows the venue: the city is the place', () => {

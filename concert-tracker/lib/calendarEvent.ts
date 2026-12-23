@@ -1,7 +1,7 @@
 /** A concert as an entry of somebody's calendar (#232): for Google's page with everything filled in, and as a file for the others. Pure functions. */
 import { concertDayKey, DAY_SECONDS, lastDay, utcDayStart } from './concertDates';
 import { placeText, type ConcertPlaceFacts } from './concertLinks';
-import { artistsLabel, eventLine, isFestival, rowArtists, type RowConcert } from './concertRow';
+import { artistsLabel, eventLine, isFestival, ROW_MAX_ARTISTS, rowArtists, type RowConcert } from './concertRow';
 
 /** A festival can have a hundred: the link to Google has to stay short enough for a browser. */
 const MAX_LINEUP = 40;
@@ -28,19 +28,20 @@ export interface CalendarEvent {
 export function calendarEvent(concert: CalendarConcert, origin: string): CalendarEvent {
   const { id, performers, eventName, eventUrl, dateStart, cityMapping } = concert;
   const row: RowConcert = { ...concert, performers: JSON.stringify(performers) };
-  const yours = rowArtists(row);
+  const names = rowArtists(row); // the headliner's, when the user follows nobody on the bill
+  const yours = (concert.artists ?? []).some((a) => a.artist.followed) ? names : [];
   const festival = isFestival(row);
   const lineup = performers.length > 0 ? performers : (concert.artists ?? []).map((a) => a.artist.name);
   const url = `${origin}/concerts/${id}`;
   const day = (seconds: number) => concertDayKey(seconds).replaceAll('-', '');
   return {
     id,
-    title: `${festival ? eventName : artistsLabel(yours) || eventName}, ${cityMapping.originalCity}`,
+    title: `${festival ? eventName : artistsLabel(names) || eventName}, ${cityMapping.originalCity}`,
     firstDay: day(dateStart),
     endsBefore: day(utcDayStart(lastDay(concert)) + DAY_SECONDS),
     location: placeText(concert),
     details: [
-      festival ? yours.length > 0 && `Your artists: ${yours.join(', ')}` : eventLine(row, yours),
+      festival ? yours.length > 0 && `Your artists: ${yours.join(', ')}` : eventLine(row, names.slice(0, ROW_MAX_ARTISTS)),
       lineup.length > 0 && `Line-up: ${lineup.slice(0, MAX_LINEUP).join(', ')}${lineup.length > MAX_LINEUP ? ` +${lineup.length - MAX_LINEUP}` : ''}`,
       `Tickets and start time: ${eventUrl}`,
       `In Concert Tracker: ${url}`,
