@@ -47,6 +47,7 @@ from database.normalizers.country import lookup_country_by_code
 from database.same_show import Show, fold, no_venue, part_of, same_place
 from database.writer import source_id_from_url
 from utils import get_logger, setup_logging
+from utils.job_result import describe, job_result, run_job
 
 logger = get_logger(__name__)
 
@@ -238,6 +239,7 @@ def main(argv=None):
             problems = find_problems(db, int(time.time()))
     except Exception as e:
         logger.error(f'Data sanity report failed: {e}', exc_info=True)
+        job_result(error=describe(e))
         return 1
 
     for check, findings in problems.items():
@@ -249,10 +251,13 @@ def main(argv=None):
         if len(findings) > args.examples:
             logger.warning(f'  ... and {len(findings) - args.examples} more')
     if any(problems.values()):
+        # Without what a check's name says in brackets: there is room for it in the log only
+        job_result(', '.join(f"{len(findings)} {check.split(' (')[0]}" for check, findings in problems.items() if findings))
         return EXIT_FINDINGS
     logger.info('Nothing looks wrong')
+    job_result('nothing looks wrong')
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(run_job(main))

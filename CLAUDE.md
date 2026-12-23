@@ -100,6 +100,7 @@ lastfm-parser/
 │   │   │   ├── validation.py       # ValidationResult, MBID format
 │   │   │   ├── user_agent.py       # The one User-Agent for outside APIs
 │   │   │   ├── job_lock.py         # One run of a job at a time (flock)
+│   │   │   ├── job_result.py       # The JOB_RESULT line: what a job tells the web app about its run
 │   │   │   └── logging_config.py   # Structured logging setup
 │   │   ├── tests/                  # Integration tests
 │   │   ├── requirements.txt        # Python dependencies
@@ -109,7 +110,9 @@ lastfm-parser/
 │   │   └── migrations/             # Database migrations
 │   ├── lib/                        # Shared utilities
 │   │   ├── addCountry.ts           # Adds a country, and puts it on a user's list
-│   │   ├── ingestHealth.ts         # What the Deliveries page shows
+│   │   ├── ingestHealth.ts         # What the Deliveries page shows of the queue
+│   │   ├── jobRuns.ts              # A JobRun row for every background run: runJob() for a script, recordRun() for code
+│   │   ├── jobHealth.ts            # What the Deliveries page and the metrics make of those rows
 │   │   ├── pageConcert.ts          # What the browser gets of a concert on the concerts page: a new field of a row goes here (#12)
 │   │   ├── news.ts                 # Which concerts are new to a user
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
@@ -247,6 +250,17 @@ ProviderCooldown (#64)
     each in its own transaction: a run that is killed loses nothing (#65). A failure
     stores nothing and the job exits 2 (EXIT_PARTIAL), or 1 if a write failed
 
+JobRun (#65, lib/jobRuns.ts)
+├── one row per run of a background job: job (metadata | coords | delisted | data-sanity | flights),
+│   scope ("artist-12", "u1", "u1-playcounts"; NULL: everything that is due), startedBy (schedule | user)
+├── outcome: RUNNING, then DONE | PARTIAL | FAILED, written only while it is still RUNNING; exitCode,
+│   summary and error, the last two in the script's own words (its JOB_RESULT line)
+├── exit 0, 5 (data check: findings) and 10 (coordinates: more left) are DONE; 2 and 3 (another run at
+│   work) PARTIAL, if the script said so itself; the rest, a kill and a deadline FAILED
+├── INTERRUPTED: its process is gone. A process that has run for 5 minutes, longer than two overlap in
+│   a rollout, says so of RUNNING rows older than that which aren't its own
+└── kept for 30 days, the last good run of each job for longer. Nothing starts a job by these rows yet
+
 FlightOffer (#39, docs/FLIGHTS.md)
 ├── concertId + origin (departure airport) + kind (month: Aviasales | live: Ignav) (PK)
 ├── nextAt: set before asking, so nothing is asked twice; price NULL = asked, no flight
@@ -354,7 +368,8 @@ UserActiveCountry
    ├── 15 minutes after the last batch: the message about new concerts (below), then
    │   data_sanity_report.py
    └── /admin/ingest shows the queue, the last page and each country's last crawl
-       (lib/ingestHealth.ts); "Retry all" there puts PARTIAL and ERROR back
+       (lib/ingestHealth.ts); "Retry all" there puts PARTIAL and ERROR back. Below: how each
+       background job last ended, and how much waits for it (lib/jobHealth.ts)
 
 3. METADATA ENRICHMENT
    fetch_metadata.py
@@ -483,7 +498,7 @@ Notifications
 - `POST /api/ingest` - One page of a crawl, from the agent (Bearer `INGEST_TOKEN`)
 - `GET /api/ingest/status` - The queue's counts and recent batches (Bearer `INGEST_TOKEN`)
 - `POST /api/ingest/retry` - Put failed batches back in the queue
-- `GET /api/ingest/metrics` - Prometheus metrics (Bearer `METRICS_TOKEN`)
+- `GET /api/ingest/metrics` - Prometheus metrics of the queue and the background jobs (Bearer `METRICS_TOKEN`)
 
 ### Statistics
 - `GET /api/stats` - User statistics
@@ -912,6 +927,7 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 4. For global settings: Use ConfigManager
 5. Return exit code 0 (success) or 1 (failure)
 6. Started by the web app: through `lib/runScript.ts`, with a deadline in `DEADLINE_S`. It can be killed at any moment, so save as you go
+7. A background job: through `runJob()` (`lib/jobRuns.ts`), which stores how it ended. The script says what it did with `job_result()` before it returns, and starts with `run_job(main)` (`utils/job_result.py`)
 
 ### Schema Changes
 1. Edit `prisma/schema.prisma`

@@ -73,6 +73,9 @@ const ADMIN: Record<string, Record<string, Url>> = {
       });
       // deliveries.spec.ts may have put it back in the queue
       await prisma.ingestBatch.update({ where: { batchId: 'pages-spec-fr-p2' }, data: failed });
+      const run = { job: 'coords', startedBy: 'schedule', startedAt: createdAt, finishedAt: createdAt + 60, summary: '0 of 12 cities got coordinates' };
+      await prisma.jobRun.deleteMany({ where: { job: 'coords' } });
+      await prisma.jobRun.create({ data: { ...run, outcome: 'FAILED', error: `OperationalError: ${'x'.repeat(200)}` } });
       return '/admin/ingest';
     },
   },

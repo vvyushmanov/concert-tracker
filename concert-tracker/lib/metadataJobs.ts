@@ -1,16 +1,18 @@
 import { jobTag } from '@/lib/jobLog';
-import { runJob } from '@/lib/runScript';
+import { runJob } from '@/lib/jobRuns';
 
 /**
- * Fire-and-forget metadata enrichment (MBID via MusicBrainz + image via Fanart.tv)
- * by running scripts/fetch_metadata.py in the background, its output forwarded
- * to the server log (lib/jobLog.ts). Used to auto-enrich newly added
+ * Metadata enrichment (MBID via MusicBrainz + image via Fanart.tv) for somebody who
+ * is not waiting for it: scripts/fetch_metadata.py in the background, its output in
+ * the server log and its outcome in a JobRun row. Used to auto-enrich newly added
  * artists so they don't sit in the DB without an MBID/image.
  *
  * Server-only (starts a process) — import from route handlers only.
  */
-function fireAndForget(args: string[], id: string, deadlineS?: number) {
-  void runJob('fetch_metadata.py', [...args, '--no-color-log'], { tag: jobTag('metadata', id), deadlineS });
+function fireAndForget(args: string[], scope: string, deadlineS?: number) {
+  void runJob('fetch_metadata.py', [...args, '--no-color-log'], {
+    job: 'metadata', scope, startedBy: 'user', tag: jobTag('metadata', scope), deadlineS,
+  });
 }
 
 /** One artist takes seconds. While it runs, no other metadata run can: a hung one must not hold them up for hours. */

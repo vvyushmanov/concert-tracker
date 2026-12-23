@@ -30,7 +30,8 @@ import { announceNewConcerts } from '@/lib/newsDigest';
 import { sendDue } from '@/lib/telegramOutbox';
 import { planBatchUpdate } from './outcome';
 import { endedWell, jobTag } from '@/lib/jobLog';
-import { runJob, runScript, type Script } from '@/lib/runScript';
+import { runJob, type Job } from '@/lib/jobRuns';
+import { runScript, type Script } from '@/lib/runScript';
 
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
 const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed; its script has 2 min (lib/runScript.ts)
@@ -84,18 +85,19 @@ async function runIngest(inputPath: string, tag: string, observedAt: number): Pr
 
 /**
  * Start a Python enrichment pass with its output forwarded, so its progress and
- * failures are visible at their level. Fire-and-forget: it never blocks the
- * drain, and if the server restarts the child dies, which is fine because these
- * passes are idempotent/resumable (they re-select the work that still needs
- * doing on the next run).
+ * failures are visible at their level, and a JobRun row that says how it ended.
+ * Fire-and-forget: it never blocks the drain, and if the server restarts the child
+ * dies, which is fine because these passes are idempotent/resumable (they re-select
+ * the work that still needs doing on the next run). `tag`: its name in the log.
  */
 function startPass(
   script: Script,
-  job: string,
+  job: Job,
+  tag: string,
   onEnd?: (code: number | null) => void,
   okCodes: Record<number, string> = {},
 ): void {
-  void runJob(script, [], { tag: jobTag(job), okCodes }).then((run) => onEnd?.(run.code));
+  void runJob(script, [], { job, startedBy: 'schedule', tag: jobTag(tag), okCodes }).then((run) => onEnd?.(run.code));
 }
 
 const BACKFILL_MORE_REMAIN = 10; // backfill exit code: hit --limit, more rows still need coords
@@ -131,7 +133,7 @@ function retryUnlessDone(job: string, code: number | null, run: () => void, okCo
 /** Global metadata enrichment (MBID repair + images, via MusicBrainz/Fanart). */
 export function spawnMetadataRefresh(): void {
   console.log('[ingest-worker] queue drained — running fetch_metadata.py (MBID repair + images)');
-  startPass('fetch_metadata.py', 'metadata', (code) => retryUnlessDone('metadata', code, spawnMetadataRefresh));
+  startPass('fetch_metadata.py', 'metadata', 'metadata', (code) => retryUnlessDone('metadata', code, spawnMetadataRefresh));
 }
 
 /**
@@ -145,7 +147,7 @@ export function spawnMetadataRefresh(): void {
 export function spawnCoordBackfill(): void {
   const okCodes = { [BACKFILL_MORE_REMAIN]: 'more rows remain, next pass starts' };
   console.log('[ingest-worker] queue settled — running coordinate backfill');
-  startPass('backfill_city_coords.py', 'coord-backfill', (code) => {
+  startPass('backfill_city_coords.py', 'coords', 'coord-backfill', (code) => {
     if (code === BACKFILL_MORE_REMAIN) spawnCoordBackfill();
     retryUnlessDone('coord-backfill', code, spawnCoordBackfill, okCodes);
   }, okCodes);
@@ -285,7 +287,7 @@ function scheduleCrawlEnd(restarted = false): void {
     state.sanityTimer = null;
     void announceNewConcerts().then(sendInTelegram);
     if (restarted) return;
-    startPass('data_sanity_report.py', 'data-sanity', undefined, { [SANITY_FINDINGS]: 'some records look wrong, listed above' });
+    startPass('data_sanity_report.py', 'data-sanity', 'data-sanity', undefined, { [SANITY_FINDINGS]: 'some records look wrong, listed above' });
   }, SANITY_QUIET_MS);
   state.sanityTimer.unref?.();
 }

@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { concertDay, serverToday } from '@/lib/concertDates';
 import { artistsLabel } from '@/lib/concertRow';
 import { coverageOf, isMissing, parsePageBatchId, type Coverage } from '@/lib/crawlCoverage';
+import { recordRun } from '@/lib/jobRuns';
 import { trimNotifications } from '@/lib/notifications';
 
 const DAY = 24 * 3600;
@@ -160,27 +161,27 @@ export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)
   return reports;
 }
 
-/** updateDelisted() with its result in the log. Never throws: it must not stop the queue. */
-export async function checkDelisted(): Promise<void> {
-  try {
-    const reports = await updateDelisted();
-    if (reports.length === 0) return; // no crawled page yet
+/** updateDelisted() with its result in the log and in a JobRun row, an error too. Never throws: it must not stop the queue. */
+export const checkDelisted = (now?: number): Promise<void> =>
+  recordRun({ job: 'delisted', startedBy: 'schedule' }, async () => {
+    const reports = await updateDelisted(now);
+    if (reports.length === 0) return { outcome: 'DONE', summary: 'no crawled page yet' };
+    const held: string[] = [];
     for (const r of reports) {
       for (const c of r.gone) console.log(`[delisted] no longer on the source: concert ${c}`);
       for (const c of r.back) console.log(`[delisted] on the source again: concert ${c}`);
       if (r.held) {
-        console.error(`[delisted] ${r.country}: ${r.held} of ${r.upcoming} upcoming concerts vanished at once; `
-          + 'not marked. Is the page parser broken?');
+        held.push(`${r.country}: ${r.held} of ${r.upcoming} upcoming concerts vanished at once; not marked. Is the page parser broken?`);
+        console.error(`[delisted] ${held.at(-1)}`);
       }
     }
     const count = (f: (r: DelistedReport) => number) => reports.reduce((n, r) => n + f(r), 0);
     const relisted = reports.flatMap((r) => r.relisted);
     const partly = reports.filter((r) => r.until !== Infinity).map((r) => `${r.country} (before ${isoDay(r.until)})`);
-    console.log(`[delisted] ${count((r) => r.upcoming)} upcoming concerts in ${reports.length} countries: `
-      + `${count((r) => r.gone.length)} newly gone, ${count((r) => r.back.length)} back`
+    const summary = `${count((r) => r.upcoming)} upcoming concerts in ${reports.length} countries: `
+      + `${count((r) => r.gone.length)} newly gone, ${count((r) => r.back.length)} back`;
+    console.log(`[delisted] ${summary}`
       + (relisted.length ? `; listed under another number: ${relisted.join(', ')}` : '')
       + (partly.length ? `; not crawled to the end: ${partly.join(', ')}` : ''));
-  } catch (e) {
-    console.error('[delisted] check failed:', e);
-  }
-}
+    return { outcome: 'DONE', summary, error: held.join(' ') || null };
+  });

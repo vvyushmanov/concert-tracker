@@ -38,6 +38,7 @@ from services.provider_guard import ProviderGuard
 from utils import get_logger, setup_logging
 from utils.credentials import load_credentials
 from utils.job_lock import release_lock, take_lock
+from utils.job_result import job_result, run_job
 
 logger = get_logger(__name__)
 
@@ -364,6 +365,20 @@ class MetadataProcessor:
         if self.lastfm_failed:
             logger.warning("Last.fm failed: what depends on it was left unchanged")
 
+    def report_result(self) -> None:
+        """The same for the admin page, in one line."""
+        s = self.stats
+        did = [f"{s['mbid_fetched']} MBID(s) found", f"{s['mbid_not_found']} artist(s) not on MusicBrainz",
+               f"{s['images_found']} image(s) found, {s['images_not_found']} without one"]
+        if s['playcounts_updated']:
+            did.append(f"{s['playcounts_updated']} playcount(s) updated")
+        problems = [g.problem() for g in self.guards if g.had_problems]
+        if s['errors']:
+            problems.insert(0, f"{s['errors']} artist update(s) failed and were rolled back")
+        if self.lastfm_failed:
+            problems.append('Last.fm failed: what depends on it was left unchanged')
+        job_result(', '.join(did), '. '.join(problems) or None)
+
     def exit_code(self) -> int:
         if self.stats['errors']:
             logger.error(f"{self.stats['errors']} artist update(s) failed and were rolled back")
@@ -438,6 +453,7 @@ def main(argv: Optional[List[str]] = None):
     lock_fd = acquire_lock()
     if lock_fd is None:
         logger.info("Another metadata pass is already running — exiting.")
+        job_result(error='not done: another run was at work')
         return EXIT_BUSY
     try:
         return run(args)
@@ -458,6 +474,7 @@ def run(args) -> int:
 
     if validation.is_error():
         validation.log(logger)
+        job_result(error=validation.message)
         return 1
 
     # Extract credentials
@@ -512,6 +529,7 @@ def run(args) -> int:
         engine = get_engine(args.db_path)
     except ValueError as e:
         logger.error(f"Error: {e}")
+        job_result(error=str(e))
         return 1
 
     Session = sessionmaker(bind=engine)
@@ -522,6 +540,7 @@ def run(args) -> int:
         all_artists = session.query(Artist).filter(Artist.id == args.artist_id).all()
         if not all_artists:
             logger.info(f"No artist found with ID {args.artist_id}")
+            job_result('the artist is gone')
             return 0
         logger.info(f"Processing single artist ID {args.artist_id} ({all_artists[0].name})")
     elif args.user_id:
@@ -530,6 +549,7 @@ def run(args) -> int:
 
         if not user_artist_ids:
             logger.info(f"No artists found for user ID {args.user_id}")
+            job_result('the user follows nobody')
             return 0
 
         all_artists = session.query(Artist).filter(Artist.id.in_(user_artist_ids)).all()
@@ -570,7 +590,8 @@ def run(args) -> int:
         session.close()
 
     processor.print_summary()
+    processor.report_result()
     return processor.exit_code()
 
 if __name__ == '__main__':
-    exit(main())
+    exit(run_job(main))

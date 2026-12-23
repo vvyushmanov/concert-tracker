@@ -8,7 +8,7 @@
  *
  * Runs in the web process: after start-up, every six hours, and shortly after a
  * change that needs it (kickFlights). Without a key a source is off, without
- * both the job does nothing.
+ * both the job does nothing. Each run has its row in JobRun (lib/jobRuns.ts).
  *
  * Each concert and departure airport has a row with the time of its next
  * search. It is moved ahead before asking: a failure, a crash or a second
@@ -18,6 +18,7 @@ import { prisma } from '@/lib/prisma';
 import { serverToday } from '@/lib/concertDates';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { distanceKm, NO_FLIGHT_KM } from '@/lib/distance';
+import { recordRun, type RunResult } from '@/lib/jobRuns';
 import { isSaved } from '@/lib/concertStatus';
 import { airport, arrivalAirports, type NearAirport } from './airports';
 import { countPaidRequest, endPause, Guard, PAID_PER_DAY, PAID_PER_MONTH, paidRequests } from './limits';
@@ -129,6 +130,15 @@ const kmOf = (to: NearAirport[]) => {
   return (code: string) => km.get(code) ?? 0;
 };
 
+/** What came of one source in one run. */
+interface SourceRun {
+  guard: Guard;
+  /** Searches that were due. */
+  due: number;
+  /** What it did, if it did anything. */
+  summary?: string;
+}
+
 // -- month ----------------------------------------------------------------------
 
 /** Before a paid search is tried a second time. */
@@ -137,11 +147,11 @@ const RETRY_WAIT_MS = 2_000;
 /** Aviasales takes 600 requests a minute. */
 const SPACING_MS = 125;
 
-async function searchMonths(token: string, trips: Trip[]): Promise<Guard> {
+async function searchMonths(token: string, trips: Trip[]): Promise<SourceRun> {
   const guard = await Guard.load('aviasales');
   const rows = await rowsOf(trips, 'month');
   const due = trips.filter((t) => isDue(t, rows.get(`${t.concertId} ${t.origin}`)));
-  if (due.length === 0 || guard.paused) return guard;
+  if (due.length === 0 || guard.paused) return { guard, due: due.length };
 
   const started = Date.now();
   const today = dayOf(serverToday());
@@ -181,8 +191,9 @@ async function searchMonths(token: string, trips: Trip[]): Promise<Guard> {
     else empty++;
     await store(t, 'month', best, MONTH_EVERY);
   });
-  console.log(`[job=flights] aviasales: ${found} trip(s) with an offer, ${empty} without, ${failed} not answered; ${asked.size} request(s) in ${Math.round((Date.now() - started) / 1000)} s`);
-  return guard;
+  const summary = `aviasales: ${found} trip(s) with an offer, ${empty} without, ${failed} not answered; ${asked.size} request(s)`;
+  console.log(`[job=flights] ${summary} in ${Math.round((Date.now() - started) / 1000)} s`);
+  return { guard, due: due.length, summary };
 }
 
 // -- live -----------------------------------------------------------------------
@@ -190,14 +201,14 @@ async function searchMonths(token: string, trips: Trip[]): Promise<Guard> {
 /** The most one trip takes: exact days, two lengths of stay, and a second try for each and for the days they found. */
 const PAID_PER_TRIP = 8;
 
-async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promise<Guard> {
+async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promise<SourceRun> {
   const guard = await Guard.load('ignav');
   const [rows, months] = await Promise.all([rowsOf(trips, 'live'), rowsOf(trips, 'month')]);
   const today = serverToday();
   const due = trips
     .filter((t) => isDue(t, rows.get(`${t.concertId} ${t.origin}`)))
     .sort((a, b) => a.dateStart - b.dateStart);
-  if (due.length === 0 || guard.paused) return guard;
+  if (due.length === 0 || guard.paused) return { guard, due: due.length };
 
   const month = (t: Trip) => {
     const row = months.get(`${t.concertId} ${t.origin}`);
@@ -212,6 +223,7 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
   let found = 0;
   let requests = 0;
   let searched = 0;
+  let limit = '';
   const ask = async <T>(send: () => Promise<Answer<T>>): Promise<Answer<T>> => {
     for (let attempt = 1; ; attempt++) {
       await countPaidRequest();
@@ -235,7 +247,8 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
     if (!to) continue;
     const used = await paidRequests();
     if (used.today + PAID_PER_TRIP > PAID_PER_DAY || used.month + PAID_PER_TRIP > PAID_PER_MONTH) {
-      console.warn(`[job=flights] ignav: enough for now, ${used.today} request(s) today and ${used.month} in 30 days; the rest waits`);
+      limit = `enough for now, ${used.today} request(s) today and ${used.month} in 30 days; the rest waits`;
+      console.warn(`[job=flights] ignav: ${limit}`);
       break;
     }
     if (!(await claim(t, 'live', rows.has(`${t.concertId} ${t.origin}`)))) continue;
@@ -273,8 +286,10 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
     // An unfinished search is stored for its flights, but "nothing" is not believed.
     if (best || complete) await store(t, 'live', best, complete ? liveEvery((t.dateStart - today) / DAY) : RETRY.live, searchedDays);
   }
-  if (searched > 0) console.log(`[job=flights] ignav: ${searched} trip(s) searched, ${found} with an offer; ${requests} request(s)`);
-  return guard;
+  const did = searched > 0 ? `${searched} trip(s) searched, ${found} with an offer; ${requests} request(s)` : '';
+  if (did) console.log(`[job=flights] ignav: ${did}`);
+  const summary = [did, limit].filter(Boolean).join('; ');
+  return { guard, due: due.length, summary: summary && `ignav: ${summary}` };
 }
 
 // -- when -----------------------------------------------------------------------
@@ -289,20 +304,29 @@ interface JobState {
   running: boolean;
   again: boolean;
   timer: NodeJS.Timeout | null;
+  /** The next run is for a change somebody made. */
+  kicked?: boolean;
 }
 const state = ((globalThis as { __flightsJob?: JobState }).__flightsJob ??= { scheduled: false, running: false, again: false, timer: null });
 
-/** One pass over everything that is due. Returns when a paused source may be asked again (unix seconds), or null. */
-export async function runFlights(): Promise<number | null> {
-  const keys = await flightKeys();
-  if (!keys.aviasales && !keys.ignav) return null;
+type Keys = Awaited<ReturnType<typeof flightKeys>>;
+
+/** One pass over everything that is due. `pausedUntil`: when a paused source may be asked again (unix seconds), or null. */
+export async function runFlights(keys: Keys): Promise<RunResult & { pausedUntil: number | null }> {
   const trips = await wantedTrips();
   const months = keys.aviasales ? await searchMonths(keys.aviasales, trips) : null;
   // A refused key is no key: the paid source doesn't wait for it.
-  const live = keys.ignav ? await searchLive(keys.ignav, trips.filter((t) => t.saved), months !== null && !months.refused) : null;
-  const guards = [months, live].filter((g) => g !== null);
-  const pauses = guards.filter((g) => g.paused).map((g) => g.until);
-  return pauses.length > 0 ? Math.min(...pauses) : null;
+  const live = keys.ignav ? await searchLive(keys.ignav, trips.filter((t) => t.saved), months !== null && !months.guard.refused) : null;
+  const sources = [months, live].filter((s) => s !== null);
+  const paused = sources.filter((s) => s.guard.paused);
+  // A pause while nothing is due keeps nobody waiting
+  const missed = paused.filter((s) => s.due > 0);
+  return {
+    outcome: missed.length > 0 ? 'PARTIAL' : 'DONE',
+    summary: sources.map((s) => s.summary).filter(Boolean).join('. ') || (missed.length > 0 ? null : 'nothing was due'),
+    error: missed.map((s) => `${s.guard.source} is paused: ${s.guard.reason}`).join('. ') || null,
+    pausedUntil: paused.length > 0 ? Math.min(...paused.map((s) => s.guard.until)) : null,
+  };
 }
 
 function schedule(ms: number): void {
@@ -318,10 +342,18 @@ async function run(): Promise<void> {
   }
   state.running = true;
   state.again = false;
+  const startedBy = state.kicked ? 'user' : 'schedule';
+  state.kicked = false;
   let next = EVERY_MS;
   try {
-    const pausedUntil = await runFlights();
-    if (pausedUntil !== null) next = Math.min(next, Math.max(pausedUntil * 1000 - Date.now(), 0) + 1000);
+    const keys = await flightKeys();
+    if (!keys.aviasales && !keys.ignav) return;
+    await recordRun({ job: 'flights', startedBy }, async () => {
+      const result = await runFlights(keys);
+      const { pausedUntil } = result;
+      if (pausedUntil !== null) next = Math.min(next, Math.max(pausedUntil * 1000 - Date.now(), 0) + 1000);
+      return result;
+    });
   } catch (e) {
     console.error('[job=flights] failed:', e);
   } finally {
@@ -333,6 +365,7 @@ async function run(): Promise<void> {
 /** Something changed that may need a search: a saved concert, an airport, a key. Several changes in a row are one run. */
 export function kickFlights(): void {
   if (!state.scheduled) return; // tests, scripts
+  state.kicked = true;
   if (state.running) state.again = true;
   else schedule(AFTER_CHANGE_MS);
 }
