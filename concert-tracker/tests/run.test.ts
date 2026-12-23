@@ -3,8 +3,8 @@
  * with tests that pass, fail and leave something behind. Pure:
  *   npx tsx tests/run.test.ts
  */
-import { spawnSync } from 'child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { spawn, spawnSync } from 'child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -33,7 +33,7 @@ const run = (args: string[], env = {}) => {
   return { status, files: [...stdout.matchAll(/^(✅|❌) (\S+)/gm)].map((m) => m[1] + m[2]).sort(), said: stdout + stderr };
 };
 
-try {
+async function main() {
   let r = run(['unit']);
   eq([r.status, r.files], [0, ['✅deep/leaves.test.ts', '✅good.test.ts']], 'finds the tests, also one that leaves a process behind; helpers are none');
   eq(r.said.includes('all well'), false, 'a test that passes says nothing');
@@ -42,6 +42,27 @@ try {
   eq([r.status, r.files], [0, ['✅stored.test.ts']], 'those of the database apart');
   eq(run(['db', '-v'], { DATABASE_URL: 'one', TEST_DATABASES: 'two ' }).said.includes('database two'), true, 'on a database of its own');
 
+  // Two at a time, and the one that measures the server only when both are done
+  const note = (name: string, ms: number) => `import './require-test-db';\nconst say = (what: string) => require('fs').appendFileSync('order', what + ' ');\nsay('${name}');\nsetTimeout(() => say('/${name}'), ${ms});`;
+  file('alone.test.ts', `${note('alone', 0)}\n// SHOW GLOBAL STATUS`);
+  file('slow.test.ts', note('slow', 1500));
+  file('stored.test.ts', note('stored', 0));
+  run(['db'], { TEST_DATABASES: 'one two' });
+  eq(readFileSync(join(root, 'order'), 'utf8').trim().split(' ').slice(-3), ['/slow', 'alone', '/alone'], 'one that measures the server runs when the others are done');
+
+  // Stopped while a test runs: that test is gone too
+  file('endless.test.ts', "require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000);");
+  const stopped = spawn(join(root, 'node_modules/.bin/tsx'), ['tests/run.ts', 'unit', 'endless'], { cwd: root, stdio: 'ignore' });
+  const ended = new Promise<number | null>((resolve) => stopped.on('exit', resolve));
+  const until = async (what: () => boolean) => { for (let i = 0; i < 1000 && !what(); i++) await new Promise((r) => setTimeout(r, 10)); return what(); };
+  const pidFile = join(root, 'pid');
+  await until(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '');
+  const alive = () => { try { process.kill(Number(readFileSync(pidFile, 'utf8')), 0); return true; } catch { return false; } };
+  const before = alive();
+  stopped.kill('SIGTERM');
+  eq([before, await ended, await until(() => !alive())], [true, 130, true], 'stopped, it takes the test at work with it');
+  rmSync(join(root, 'tests/endless.test.ts'));
+
   file('bad.test.ts', "console.log('what went wrong'); process.exitCode = 1;");
   file('broken.test.ts', "throw new Error('no such thing');");
   r = run(['unit']);
@@ -49,8 +70,12 @@ try {
   eq([r.said.includes('what went wrong'), r.said.includes('no such thing'), r.said.includes('2 of 4 unit test files passed. Failed: bad.test.ts, broken.test.ts')], [true, true, true], 'it says why');
   eq(run(['unit', 'good']).status, 0, 'only the one it is asked for');
   eq([run(['unit', 'nothing']).status, run(['all']).status, run(['unit', '--fast']).status], [3, 2, 2], 'nothing found, or not understood: no success');
-} finally {
-  rmSync(root, { recursive: true, force: true });
 }
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+
+main()
+  .catch((e) => { console.error(e); failed++; })
+  .finally(() => {
+    rmSync(root, { recursive: true, force: true });
+    console.log(`\n${passed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+  });

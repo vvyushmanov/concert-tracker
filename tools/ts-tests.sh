@@ -24,10 +24,14 @@ done
 export TEST_DATABASES
 
 cd concert-tracker
-out="$(mktemp)"; trap 'rm -f "$out"' EXIT
-npx --no-install tsx tests/run.ts unit "$@" >"$out" 2>&1 & unit=$!
+out="$(mktemp)"
+# Whatever ends this script ends the tests too: they would go on in the databases of the next run
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -f "$out"' EXIT
+trap 'exit 130' INT TERM HUP
 db_rc=0; unit_rc=0
-npx --no-install tsx tests/run.ts db "$@" || db_rc=$?
+node_modules/.bin/tsx tests/run.ts unit "$@" >"$out" 2>&1 & unit=$!
+node_modules/.bin/tsx tests/run.ts db "$@" & db=$!
+wait "$db" || db_rc=$?
 wait "$unit" || unit_rc=$?
 cat "$out"
 # 3: none of that kind has such a name. Then the other kind decides
