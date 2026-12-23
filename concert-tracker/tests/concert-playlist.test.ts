@@ -46,6 +46,7 @@ async function cleanup() {
 
 const spotify = new FakeSpotify();
 const n = (name: string) => P + name;
+const hit = (i: number) => (i === 1 ? 'Live Wire' : `Hit ${i}`);
 const track = (name: string, song: string) => idOf(`${n(name)}: ${song}`);
 
 /** setlist.fm: shows by MBID, or how it answers instead. */
@@ -136,7 +137,7 @@ async function main() {
   await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { collectPlays: false } });
   spotify.catalog = [
     ...['One - Live', 'One', 'Two', 'Three', 'Don’t', 'Four', 'Five'].map((song) => `${n('Head')}: ${song}`), `Somebody Like ${n('Head')}: Nowhere to Find`,
-    ...Array.from({ length: 14 }, (_, i) => `${n('Guest')}: Hit ${i}`), `${n('Guest')}: Hit 0 - Live`,
+    ...Array.from({ length: 14 }, (_, i) => `${n('Guest')}: ${hit(i)}`), `${n('Guest')}: Hit 0 - Live`,
   ];
   account.answers.library.push({ status: 503 });
   eq([(await makePlaylist(user.id, soon, false, now)).kind, account.made.length], ['retry', 0], 'Spotify is out: no empty playlist is left behind');
@@ -153,7 +154,7 @@ async function main() {
   eq([(await makePlaylist(user.id, soon, false, now + 60)).kind, searches() - before, account.made.length], ['ok', 0, 1], 'nothing has changed: nothing is asked for');
   await makePlaylist(user.id, soon, true, now + 120);
   eq([account.made.length, account.made[0].tracks.length, searches() - before], [1, 16, 2], 'of everybody: the known songs, and ten of whom nobody has written a setlist; one has no songs there');
-  eq(account.made[0].tracks.slice(6), Array.from({ length: 10 }, (_, i) => track('Guest', `Hit ${i}`)), 'their best-known ones, without live versions');
+  eq(account.made[0].tracks.slice(6), Array.from({ length: 10 }, (_, i) => track('Guest', hit(i))), 'their best-known ones, without live versions');
 
   console.log('\nThe daily look');
   await makePlaylist(user.id, soon, false, now + 180);
@@ -194,6 +195,9 @@ async function main() {
   await prisma.concertPlaylist.deleteMany({ where: { userId: user.id, concertId: { not: soon } } });
   await refreshPlaylists(user.id, now);
   eq([(await prisma.concertPlaylist.findFirstOrThrow({ where: { concertId: soon } })).nextAt, spotify.calls.length - before], [null, 0], 'after the concert nobody looks at the playlist any more');
+  await prisma.concert.update({ where: { id: soon }, data: { dateStart: today + 30 * DAY, dateEnd: today + 30 * DAY } });
+  await makePlaylist(user.id, soon, false, now);
+  eq((await prisma.concertPlaylist.findFirstOrThrow({ where: { concertId: soon } })).nextAt, now + DAY, 'it was put off, and the user presses again: it is looked at again');
 
   const crowd = await Promise.all(Array.from({ length: 40 }, (_, i) => artist(`Crowd ${i}`)));
   spotify.catalog.push(...crowd.flatMap((a) => Array.from({ length: 6 }, (_, i) => `${a.name}: Hit ${i}`)));

@@ -85,13 +85,15 @@ async function wishes(all: Performer[], everybody: boolean, now: number): Promis
 /** Two spellings of one name: "Don't" and "Don’t". One of signs only stays as it is. */
 const plain = (name: string) => normalizeText(name).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || normalizeText(name);
 /** What comes after a dash or in brackets says which recording it is. */
-const base = (name: string) => plain(name.replace(/\s+[-–—(\[].*$/, ''));
-const LIVE = /\b(live|demo|instrumental|karaoke|commentary)\b/i;
+const VERSION = /\s+[-–—(\[].*$/;
+const base = (name: string) => plain(name.replace(VERSION, ''));
+/** "Song - Live at Wacken", but not "Live Wire". */
+const notTheRecord = (name: string) => /\b(live|demo|instrumental|karaoke|commentary)\b/i.test(VERSION.exec(name)?.[0] ?? '');
 
 /** The recording of a song among the found ones: by this very artist, the one that was on the record first. */
 export function pickTrack(found: Track[], artistId: string, song: string): string | null {
   const theirs = found.filter((track) => track.artists.includes(artistId) && (plain(track.name) === plain(song) || base(track.name) === base(song)));
-  const exact = (track: Track) => (plain(track.name) === plain(song) ? 0 : LIVE.test(track.name) ? 2 : 1);
+  const exact = (track: Track) => (plain(track.name) === plain(song) ? 0 : notTheRecord(track.name) ? 2 : 1);
   return theirs.sort((a, b) => exact(a) - exact(b))[0]?.id ?? null;
 }
 
@@ -107,7 +109,7 @@ async function tracksOf(wish: Wish, asking: Asking, now: number): Promise<Spotif
       if (found.kind !== 'ok') return found;
       for (const track of found.value) {
         const name = base(track.name);
-        if (track.artists[0] === artist.spotifyId && !LIVE.test(track.name) && !best.has(name) && best.size < Math.min(most, 10)) best.set(name, track.id);
+        if (track.artists[0] === artist.spotifyId && !notTheRecord(track.name) && !best.has(name) && best.size < Math.min(most, 10)) best.set(name, track.id);
       }
       if (found.value.length === 0 || best.size >= 10) break;
     }
@@ -131,7 +133,7 @@ async function tracksOf(wish: Wish, asking: Asking, now: number): Promise<Spotif
 
 // -- the playlist ---------------------------------------------------------------------
 
-/** What it is made from. The same again needs no request to Spotify. */
+/** What it is made from. The same again needs no other songs. */
 const basisOf = (all: Wish[]) => createHash('sha1').update(JSON.stringify(all.map((w) => [w.artist.spotifyId, w.names, w.most]))).digest('hex');
 
 export type Made = SpotifyAnswer<null> | { kind: 'nobody' | 'nothing' | 'past' | 'reconnect' };
@@ -175,7 +177,8 @@ async function make(userId: number, concertId: number, everybody: boolean, now: 
         return { kind: 'ok', value: null };
       }
     } else if (before.basis === basis) {
-      await prisma.concertPlaylist.updateMany({ where: { userId, concertId }, data: { everybody, problem: null } });
+      // Looked at again from now on, also when the concert was over and has got a new date
+      await prisma.concertPlaylist.updateMany({ where: { userId, concertId }, data: { everybody, problem: null, nextAt: now + DAY } });
       return { kind: 'ok', value: null };
     } else return fill(before.spotifyId);
   }
