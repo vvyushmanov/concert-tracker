@@ -31,10 +31,13 @@ from sqlalchemy import text  # noqa: E402
 
 import fetch_metadata  # noqa: E402
 from database.models import Artist, get_session  # noqa: E402
-from services.artist_images import RECHECK_SECONDS  # noqa: E402
+from services.artist_images import RECHECK_SECONDS, spotify_source  # noqa: E402
 from services.cover_art_service import CoverArtService  # noqa: E402
 from services.musicbrainz_service import MusicBrainzService  # noqa: E402
+from services.provider_guard import ProviderGuard  # noqa: E402
 from services.provider_result import Outcome  # noqa: E402
+from services.spotify_ids import look_up  # noqa: E402
+from services.spotify_service import SpotifyService  # noqa: E402
 from utils.credentials import UserCredentials  # noqa: E402
 from utils.validation import ValidationResult, ValidationStatus  # noqa: E402
 
@@ -201,10 +204,11 @@ def seed(**columns):
     return a.id
 
 
-def run(artist_id, fanart, cover, *flags, fanart_key='fa-key'):
+def run(artist_id, fanart, cover, *flags, fanart_key='fa-key', spotify=None):
     """fetch_metadata.py for one artist → (artist, exit code, http)."""
     creds = UserCredentials(user_id=None, username=None, lastfm_api_key=None, lastfm_user=None,
-                            fanart_api_key=fanart_key, min_playcount=40, settings={})
+                            fanart_api_key=fanart_key, min_playcount=40, settings={},
+                            spotify_app=('client', 'secret') if spotify else None)
     with FakeHTTP() as http, mock.patch.object(
             fetch_metadata, 'load_credentials',
             return_value=(creds, ValidationResult(ValidationStatus.VALID, 'test'))):
@@ -213,6 +217,8 @@ def run(artist_id, fanart, cover, *flags, fanart_key='fa-key'):
         http.on('musicbrainz.org/ws/2/release', mb_reply)
         if archive_reply:
             http.on('archive.org', archive_reply)
+        if spotify:
+            http.on('accounts.spotify.com', TOKEN).on('api.spotify.com', spotify)
         code = fetch_metadata.main(['--artist-id', str(artist_id), '--no-color-log', *flags])
     session.commit()  # end our snapshot: the job committed in its own session
     session.expire_all()
@@ -302,6 +308,82 @@ for source in ('fanart', None):
           f'--force (imageSource {source}): never replaced by a cover')
     a, code, _ = run(seed(**stored), FANART_HAS, COVER_HAS, '--force')
     check(state(a) == (FANART_URL, 'fanart', False), f'--force (imageSource {source}): the new fanart.tv image')
+
+print("Spotify's photos (#181)")
+ID, ID2 = '3o2dn2O0FCVsWDFSh8qxgG', '1cvBhXDDg27LGvbC3SAzoK'
+PHOTO = 'https://i.scdn.co/image/wide'
+TOKEN = reply(200, {'access_token': 'token', 'token_type': 'Bearer', 'expires_in': 3600})
+
+
+def photo(*urls):
+    return reply(200, {'artists': [url and {'id': 'x', 'images': [{'url': url, 'width': 640}, {'url': url + '-small', 'width': 160}]} for url in urls]})
+
+
+PHOTO_HAS, PHOTO_NONE = photo(PHOTO), reply(200, {'artists': [{'id': ID, 'images': []}]})
+now = int(time.time())
+a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS, spotify=PHOTO_HAS)
+check(state(a) == (PHOTO, 'spotify', True) and code == 0 and http.count('musicbrainz.org') == 0,
+      f'before a cover: the widest one (got {state(a)}, exit {code})')
+a, code, http = run(seed(spotifyId=ID), FANART_HAS, COVER_HAS, spotify=PHOTO_HAS)
+check(state(a)[:2] == (FANART_URL, 'fanart') and http.count('spotify') == 0, 'after fanart.tv')
+a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS, spotify=PHOTO_NONE)
+check(state(a) == (COVER_URL, 'coverart', True), f'none there: the cover (got {state(a)})')
+a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS, spotify=reply(200, {'artists': [None]}))
+check(state(a) == (COVER_URL, 'coverart', True), 'an artist Spotify does not have any more: the same')
+a, code, http = run(seed(), FANART_NONE, COVER_HAS, spotify=PHOTO_HAS)
+check(state(a) == (COVER_URL, 'coverart', True) and http.count('spotify') == 0, 'no ID: not asked, and that is an answer')
+a, code, http = run(seed(mbid=None, mbidCheckedAt=now, spotifyId=ID, spotifyIdSource='user'), FANART_HAS, COVER_HAS, spotify=PHOTO_HAS)
+check(state(a) == (PHOTO, 'spotify', True) and http.count('fanart.tv') == 0, f'an ID and no MBID: only Spotify is asked (got {state(a)})')
+a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS, spotify=PHOTO_HAS, fanart_key=None)
+check(state(a) == (PHOTO, 'spotify', True), 'no fanart.tv key: the photo, and it is settled')
+a, code, http = run(seed(spotifyId=ID, **cover, imageCheckedAt=old), FANART_NONE, COVER_HAS, spotify=PHOTO_HAS)
+check(state(a) == (PHOTO, 'spotify', True), 'replaces a cover')
+stored = {'spotifyId': ID, 'imageUrl': 'https://i.scdn.co/image/old', 'imageSource': 'spotify'}
+a, code, http = run(seed(**stored, imageCheckedAt=now), FANART_HAS, COVER_HAS, spotify=PHOTO_HAS)
+check(not http.calls, 'one of this month: left alone')
+a, code, http = run(seed(**stored, imageCheckedAt=old), FANART_NONE, COVER_HAS, spotify=PHOTO_HAS)
+check(state(a) == (PHOTO, 'spotify', True), 'a month later: the photo of today, the old address may be dead')
+a, code, http = run(seed(**stored, imageCheckedAt=old), FANART_HAS, COVER_HAS, spotify=PHOTO_HAS)
+check(a.imageSource == 'fanart', "or fanart.tv's")
+a, code, http = run(seed(**stored, imageCheckedAt=old), FANART_NONE, COVER_HAS)
+check(a.imageUrl == stored['imageUrl'] and a.imageCheckedAt > old, 'the key is gone: the photo stays')
+
+for answer, paused, what in ((reply(500), set(), 'down'), (reply(429, headers={'Retry-After': '7200'}), {'spotify'}, 'enough of us'),
+                             (reply(200, {'error': 'x'}), set(), 'talking nonsense'), (reply(403), set(), 'refusing')):
+    a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS, spotify=answer)
+    check(state(a) == (COVER_URL, 'coverart', False) and code == 2 and cooldowns() == paused,
+          f'{what}: the cover, and Spotify is asked again (got {state(a)}, exit {code}, {cooldowns()})')
+TOKEN = reply(400, {'error': 'invalid_client'})
+a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS, spotify=PHOTO_HAS)
+check(state(a) == (COVER_URL, 'coverart', False) and code == 2 and http.count('api.spotify.com') == 0, 'a wrong key: the same, and nobody is asked for')
+
+asked = []
+
+
+def answer_all(params):
+    asked.append(params['ids'].split(','))
+    return photo(*(None if i.endswith('7') else f'https://i.scdn.co/image/{i}' for i in asked[-1]))
+
+
+many = [f'{i:022d}' for i in range(120)]
+with FakeHTTP() as http:
+    http.on('accounts.spotify.com', reply(200, {'access_token': 'token', 'expires_in': 3600})).on('api.spotify.com', answer_all)
+    source = spotify_source(SpotifyService('client', 'secret'), ProviderGuard('spotify', session))
+    source.expect(many)
+    got = [source.lookup(i) for i in many]
+check([len(ids) for ids in asked] == [50, 50, 20] and sorted(sum(asked, [])) == many, f'50 at once, each asked once (got {[len(i) for i in asked]})')
+check([r.value[0][-22:] if r.found else None for r in got] == [None if i.endswith('7') else i for i in many], 'and each gets their own')
+check(http.count('accounts.spotify.com') == 1, 'one access token for all')
+
+session.execute(text('DELETE FROM ProviderCooldown'))
+aid = seed(imageCheckedAt=now)
+with FakeHTTP(links=True) as http:
+    http.on('musicbrainz.org/ws/2/url', lambda p: reply(200, {'urls': [
+        {'resource': 'https://open.spotify.com/artist/' + ID, 'relations': [{'artist': {'id': ARTIST_MBID}}]}]}))
+    look_up(session, [session.get(Artist, aid)], MusicBrainzService(), ProviderGuard('musicbrainz', session))
+session.commit()
+a = session.get(Artist, aid)
+check(a.spotifyId == ID and a.imageCheckedAt is None, 'who gets an ID is asked about again')
 
 print('A change while the providers answer')
 aid = seed()

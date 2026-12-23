@@ -133,7 +133,7 @@ class MetadataProcessor:
         }
 
         self.images_by_source: Dict[str, int] = {}
-        self.artists_with_mbid: List[Artist] = []
+        self.artists_to_ask: List[Artist] = []
         self.current_index = 0
         self.total_count = 0
 
@@ -227,57 +227,58 @@ class MetadataProcessor:
         Pick the artists that need an image.
 
         Returns:
-            Artists with an MBID to ask the image sources about
+            Artists to ask the image sources about: with an MBID, or an ID on Spotify
         """
         now = int(time.time())
         recheck_days = IMAGE_RECHECK_SECONDS // 86400
         throttled_images = (
             0 if force
             else sum(1 for a in all_artists
-                     if a.mbid and not a.imageUrl and not self.image_finder.needs_lookup(a, now))
+                     if (a.mbid or a.spotifyId) and not a.imageUrl and not self.image_finder.needs_lookup(a, now))
         )
 
         if force:
-            logger.info("Force mode: Will re-fetch images for all artists with an MBID")
-        unresolved = sum(1 for a in all_artists if not a.mbid)
+            logger.info("Force mode: Will re-fetch images for all artists with an MBID or a Spotify ID")
+        unresolved = sum(1 for a in all_artists if not a.mbid and not a.spotifyId)
         if unresolved:
             logger.info(f"{unresolved} artists still have no MBID: no image lookup for them")
-        artists_with_mbid = [a for a in all_artists if a.mbid and (force or self.image_finder.needs_lookup(a, now))]
+        to_ask = [a for a in all_artists if (a.mbid or a.spotifyId) and (force or self.image_finder.needs_lookup(a, now))]
         if limit and not refresh_playcounts:
-            artists_with_mbid = artists_with_mbid[:limit]
+            to_ask = to_ask[:limit]
             logger.info(f"Limiting to {limit} artists")
 
         if throttled_images:
             logger.info(
-                f"  Skipping {throttled_images} artists with MBID but no image — "
+                f"  Skipping {throttled_images} artists without an image — "
                 f"no source had one within the last {recheck_days}d (will retry after)"
             )
 
-        self.artists_with_mbid = artists_with_mbid
-        self.total_count = len(artists_with_mbid)
+        self.artists_to_ask = to_ask
+        self.total_count = len(to_ask)
         if self.total_count:
-            fallbacks = sum(1 for a in artists_with_mbid if a.imageUrl)
-            logger.info(f"Found {self.total_count} artists with MBID to look up images for"
+            fallbacks = sum(1 for a in to_ask if a.imageUrl)
+            logger.info(f"Found {self.total_count} artists to look up images for"
                         + (f" ({fallbacks} have one a better source may replace)" if fallbacks else "") + "\n")
-        return artists_with_mbid
+        return to_ask
 
     def phase_2_fetch_images(self, force: bool = False) -> None:
         """
         Phase 2: Look up images for the artists categorize_artists picked.
         """
-        if not self.artists_with_mbid:
+        if not self.artists_to_ask:
             return
 
         logger.info("=" * 60)
         logger.info(f"PHASE 2: Fetching images ({self.image_finder.names})")
         logger.info("=" * 60 + "\n")
 
+        self.image_finder.expect(self.artists_to_ask)
         # Picking the artists has read them all, and a source may start with a pause to sit
         # out: no transaction stays open meanwhile (#130). refresh_artist_image() ends the next ones.
         self.session.commit()
-        for n, artist in enumerate(self.artists_with_mbid):
+        for n, artist in enumerate(self.artists_to_ask):
             if self.image_finder.all_blocked():
-                self.image_finder.skip(len(self.artists_with_mbid) - n)
+                self.image_finder.skip(len(self.artists_to_ask) - n)
                 break
             self.current_index += 1
             logger.info(f"[{self.current_index}/{self.total_count}] Processing: {artist.name}")
@@ -512,7 +513,8 @@ def run(args) -> int:
     metadata_service = ArtistMetadataService(
         lastfm_api_key=lastfm_api_key,
         fanart_api_key=fanart_api_key,
-        lastfm_user=lastfm_user
+        lastfm_user=lastfm_user,
+        spotify_app=credentials.spotify_app,
     )
 
     # Display metadata sources status
@@ -521,6 +523,7 @@ def run(args) -> int:
     logger.info("=" * 60)
     logger.info(f"Last.fm: {'✓ Configured' if lastfm_available else '✗ Not configured'}")
     logger.info(f"Fanart.tv: {'✓ Configured' if fanart_available else '✗ Not configured'}")
+    logger.info(f"Spotify photos: {'✓ Configured' if credentials.spotify_app else '✗ Not configured'}")
     logger.info(f"MusicBrainz: ✓ Available (no auth required)")
     logger.info(f"Cover Art Archive: ✓ Available (no auth required)")
     logger.info("=" * 60 + "\n")

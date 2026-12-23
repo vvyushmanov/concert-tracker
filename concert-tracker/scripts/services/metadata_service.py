@@ -29,6 +29,7 @@ from services.fanart_service import FanartService
 from services.provider_guard import ProviderGuard
 from services.provider_result import not_found
 from services.spotify_ids import SOURCE_USER
+from services.spotify_service import SpotifyService
 from utils import get_logger
 
 logger = get_logger(__name__)
@@ -59,16 +60,18 @@ class ArtistMetadataService:
     """Service for fetching and updating artist metadata"""
 
     def __init__(self, lastfm_api_key: Optional[str] = None, fanart_api_key: Optional[str] = None,
-                 lastfm_user: Optional[str] = None) -> None:
+                 lastfm_user: Optional[str] = None, spotify_app: Optional[Tuple[str, str]] = None) -> None:
         """Initialize metadata service
 
         Args:
             lastfm_api_key: Last.fm API key (optional)
             fanart_api_key: Fanart.tv API key (optional)
             lastfm_user: Last.fm username (optional, for playcount fetching)
+            spotify_app: client ID and secret of this server's app at Spotify (optional, for photos)
         """
         self.lastfm_service = LastFMService(lastfm_api_key) if lastfm_api_key else None
         self.fanart_service = FanartService(fanart_api_key) if fanart_api_key else None
+        self.spotify_service = SpotifyService(*spotify_app) if spotify_app else None
         self.lastfm_user = lastfm_user
         self.musicbrainz_service = None  # Lazy initialization
         self._library: Optional[LastfmLibrary] = None
@@ -99,7 +102,8 @@ class ArtistMetadataService:
     def image_finder(self, session: Session, mb_guard: ProviderGuard) -> ImageFinder:
         """The image sources of one run, sharing its MusicBrainz client (one rate
         limit) and guard (one cooldown) with the MBID lookups."""
-        return build_image_finder(session, self.fanart_service, self._get_musicbrainz_service(), mb_guard)
+        return build_image_finder(session, self.fanart_service, self._get_musicbrainz_service(), mb_guard,
+                                  self.spotify_service)
 
     def update_user_artist_stats(self, session: Session, user_id: int, artist: Artist,
                                  library: Optional[LastfmLibrary]) -> Optional[Tuple[int, int]]:

@@ -113,6 +113,11 @@ export function scheduleSpotify(): void {
  */
 export async function checkSpotifyNow(): Promise<void> {
   await prisma.spotifyAccount.updateMany({ data: { state: 'ok', problem: null, troubleSince: null, nextAt: 0 } });
+  // Its photos (#181): the next metadata run asks for those who have a release cover or nothing.
+  await prisma.artist.updateMany({
+    where: { spotifyId: { not: null }, imageCheckedAt: { not: null }, OR: [{ imageUrl: null }, { imageSource: 'coverart' }] },
+    data: { imageCheckedAt: null },
+  });
   state.kicked = true;
   if (state.timer && !state.running) schedule(SOON_MS);
 }
