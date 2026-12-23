@@ -89,6 +89,8 @@ export const test = base.extend<Options & Fixtures>({
         const url = new URL(route.request().url());
         if (url.hostname.endsWith('.tile.openstreetmap.org')) return route.fulfill({ contentType: 'image/png', body: DOT });
         if (url.origin === process.env.SPOTIFY_API_URL) return route.continue(); // tests/fake-spotify.ts
+        // Spotify's player, as an empty page
+        if (url.href.startsWith('https://open.spotify.com/embed/')) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><title>Player</title><p>Player</p></html>' });
         if (url.hostname === 'www.aviasales.com') return route.fulfill({ contentType: 'text/html', body: '<title>Aviasales</title>' });
         outside.push(url.href);
         return route.abort();

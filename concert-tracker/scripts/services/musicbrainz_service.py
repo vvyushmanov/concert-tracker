@@ -2,6 +2,7 @@
 MusicBrainz service for fetching artist data
 """
 
+import re
 import time
 import unicodedata
 from typing import Callable, List, Dict
@@ -121,6 +122,11 @@ class MusicBrainzService:
         return self._lookup(f"artist/{mbid}", {"inc": "aliases"}, mbid,
                             lambda data: found(validate_candidate({**data, 'score': 100})))
 
+    def lookup_spotify_id(self, mbid: str) -> LookupResult:
+        """FOUND: value = the artist's ID on Spotify, from their links. NOT_FOUND: no
+        such link, or MusicBrainz has no artist with this MBID."""
+        return self._lookup(f"artist/{mbid}", {"inc": "url-rels"}, f"links of {mbid}", read_spotify_id)
+
     COVER_PAGE = 100       # releases per page, MusicBrainz's maximum
     COVER_MAX_PAGES = 5    # pages to choose from; past that, the best so far will do
     COVER_CANDIDATES = 3   # releases to try, should the archive lack the best one's cover
@@ -172,6 +178,21 @@ def _is_not_found_body(response) -> bool:
     except ValueError:
         return False
     return isinstance(data, dict) and data.get('error') == 'Not Found'
+
+
+_SPOTIFY_ARTIST = re.compile(r'https?://open\.spotify\.com/(?:intl-[a-z]+/)?artist/([0-9A-Za-z]{22})(?![0-9A-Za-z])')
+
+
+def read_spotify_id(data: Dict) -> LookupResult:
+    """The first link to an artist on Spotify that is still good."""
+    relations = data.get('relations')
+    if not isinstance(relations, list):
+        raise ValueError("no 'relations' list")
+    for relation in relations:
+        link = _SPOTIFY_ARTIST.match((relation.get('url') or {}).get('resource') or '')
+        if link and not relation.get('ended'):
+            return found(link.group(1))
+    return not_found(f'{len(relations)} link(s), none to an artist on Spotify')
 
 
 def validate_release(r) -> Dict:

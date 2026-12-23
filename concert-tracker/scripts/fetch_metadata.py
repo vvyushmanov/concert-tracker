@@ -35,6 +35,7 @@ from services import ArtistMetadataService
 from services.artist_images import (
     RECHECK_SECONDS as IMAGE_RECHECK_SECONDS, refresh_artist_image)
 from services.provider_guard import ProviderGuard
+from services.spotify_ids import SpotifyIdReport, look_up as look_up_spotify_ids
 from utils import get_logger, setup_logging
 from utils.credentials import load_credentials
 from utils.job_lock import release_lock, take_lock
@@ -88,6 +89,8 @@ class MetadataProcessor:
         0: MBIDs - MusicBrainz for artists without one (negative-cached for
            MBID_RECHECK_SECONDS only on a real "no such artist"), then the
            user's Last.fm library for any still without one
+        1: Spotify links - which artist it is on Spotify, from MusicBrainz's links
+           (services/spotify_ids.py), some hundred artists per run
         2: Images - for artists with an MBID but no image: fanart.tv, then a
            Cover Art Archive front cover (services/artist_images.py)
         3: Playcounts (--refresh-playcounts) - every followed artist, with or
@@ -117,6 +120,7 @@ class MetadataProcessor:
         self.mb_guard = ProviderGuard('musicbrainz', session, label='MusicBrainz')
         self.image_finder = metadata_service.image_finder(session, self.mb_guard)
         self.lastfm_failed = False
+        self.spotify_ids = SpotifyIdReport()
 
         self.stats = {
             'processed': 0,
@@ -205,6 +209,12 @@ class MetadataProcessor:
         self.stats['mbid_not_found'] = len(report.mb_not_found)
         self.stats['mbid_fetched'] = report.repaired
         return report.repaired
+
+    def phase_1_spotify_links(self, all_artists: List[Artist], limit: Optional[int] = None) -> None:
+        """Phase 1: the artists' IDs on Spotify, for the player on the pages."""
+        self.spotify_ids = look_up_spotify_ids(
+            self.session, all_artists, self.metadata_service._get_musicbrainz_service(), self.mb_guard, limit)
+        self.stats['errors'] += self.spotify_ids.store_errors
 
     def categorize_artists(
         self,
@@ -354,6 +364,8 @@ class MetadataProcessor:
         logger.info(f"Artists processed: {self.stats['processed']}")
         logger.info(f"MBIDs fetched: {self.stats['mbid_fetched']}")
         logger.info(f"MBIDs not on MusicBrainz: {self.stats['mbid_not_found']}")
+        logger.info(f"Spotify links found: {self.spotify_ids.found} ({self.spotify_ids.without} without, "
+                    f"{self.spotify_ids.waiting} wait for a later run)")
         logger.info(f"Playcounts updated: {self.stats['playcounts_updated']}")
         by_source = ', '.join(f'{k} {v}' for k, v in self.images_by_source.items())
         logger.info(f"Images found: {self.stats['images_found']}{f' ({by_source})' if by_source else ''}")
@@ -370,6 +382,9 @@ class MetadataProcessor:
         s = self.stats
         did = [f"{s['mbid_fetched']} MBID(s) found", f"{s['mbid_not_found']} artist(s) not on MusicBrainz",
                f"{s['images_found']} image(s) found, {s['images_not_found']} without one"]
+        ids = self.spotify_ids
+        if ids.found or ids.without:
+            did.append(f"{ids.found} Spotify link(s) found, {ids.without} artist(s) without one")
         if s['playcounts_updated']:
             did.append(f"{s['playcounts_updated']} playcount(s) updated")
         problems = [g.problem() for g in self.guards if g.had_problems]
@@ -570,6 +585,9 @@ def run(args) -> int:
     try:
         # Phase 0: MBIDs (always runs)
         processor.phase_0_mbid_repair(all_artists, limit=args.limit)
+
+        # Phase 1: their IDs on Spotify
+        processor.phase_1_spotify_links(all_artists, limit=args.limit)
 
         # Phase 2: images for artists with an MBID
         processor.categorize_artists(

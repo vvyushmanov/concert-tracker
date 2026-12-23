@@ -11,7 +11,6 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { format } from 'date-fns';
 import { concertDay, DAY_SECONDS, isSingleDay, isUpcoming } from '@/lib/concertDates';
-import { normalizeText } from '@/lib/concertList';
 import { artistsLabel, eventLine, formatPrice, isFestival, parsePrice, rowArtists } from '@/lib/concertRow';
 import { isSaved, onlyMarked, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
 import { formatFlight, formatKm } from '@/lib/distance';
@@ -22,6 +21,7 @@ import type { FlightBrief, FlightInfo } from '@/lib/flights/view';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
 import { DelistedNotice } from './Delisted';
 import { OnlyMarkedNotice } from './OnlyMarked';
+import { Lineup } from './SpotifyPlayer';
 import DistanceFromHome, { distanceColor, FlightDetails, FlightTime, hasFlightDetails, looksNear } from './DistanceFromHome';
 
 interface Concert {
@@ -51,7 +51,7 @@ interface Concert {
     id: number;
     artistId: number;
     isPrimary: boolean;
-    artist: { id: number; name: string; playcount?: number; followed?: boolean; favorite?: boolean };
+    artist: { id: number; name: string; playcount?: number; followed?: boolean; favorite?: boolean; spotifyId?: string | null };
   }[];
 }
 
@@ -280,7 +280,6 @@ export default function ConcertDrawer({
   const names = asRow ? rowArtists(asRow) : [];
   const title = artistsLabel(names, 6);
   const what = asRow ? (isFestival(asRow) ? `Festival · ${asRow.eventName}` : eventLine(asRow, names.slice(0, 6))) : null;
-  const followed = new Set((concert?.artists ?? []).filter((a) => a.artist.followed).map((a) => normalizeText(a.artist.name)));
   const lineup = concert ? (concert.performers.length ? concert.performers : concert.artists.map((a) => a.artist.name)) : [];
   const otherDates = concert && tourDates.length > 1 && tourDates.some((t) => t.id === concert.id) ? tourDates : [];
 
@@ -420,22 +419,7 @@ export default function ConcertDrawer({
                 {lineup.length > 0 && (
                   <section aria-labelledby="lineup-h">
                     <h3 id="lineup-h" className={sectionTitle}>Line-up · your artists highlighted</h3>
-                    <ul className="flex flex-wrap gap-1.5 list-none p-0 m-0">
-                      {lineup.map((name, i) => {
-                        const mine = followed.has(normalizeText(name));
-                        return (
-                          <li
-                            key={`${name}-${i}`}
-                            className={`rounded-full px-2.5 py-1 text-sm ${
-                              mine ? 'bg-gray-900 text-white font-semibold dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800'
-                            }`}
-                          >
-                            {name}
-                            {mine && <span className="sr-only"> (you follow)</span>}
-                          </li>
-                        );
-                      })}
-                    </ul>
+                    <Lineup key={concert.id} names={lineup} artists={concert.artists} />
                   </section>
                 )}
 

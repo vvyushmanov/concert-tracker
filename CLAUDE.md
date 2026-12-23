@@ -59,6 +59,7 @@ lastfm-parser/
 │   │   │   ├── TopBar.tsx          # Main nav from 1024 px, notifications, account
 │   │   │   ├── BottomBar.tsx       # Main nav below 1024 px, "More" menu
 │   │   │   ├── ConcertDrawer.tsx
+│   │   │   ├── SpotifyPlayer.tsx   # Spotify's player, and a line-up whose performers open it
 │   │   │   ├── Sheet.tsx           # Filters or a list: a bottom sheet on narrow screens
 │   │   │   └── NotificationPanel.tsx
 │   │   ├── [page routes]/          # Feature pages
@@ -97,6 +98,7 @@ lastfm-parser/
 │   │   │   ├── artist_images.py    # Image sources in order, storing the image
 │   │   │   ├── fanart_service.py   # Artist images (first choice)
 │   │   │   ├── cover_art_service.py # Release covers (fallback image)
+│   │   │   ├── spotify_ids.py      # Artist.spotifyId, from MusicBrainz's links (docs/SPOTIFY.md)
 │   │   │   ├── provider_guard.py   # Pauses a provider that keeps failing (ProviderCooldown)
 │   │   │   └── http_client.py      # HTTP with retries
 │   │   ├── utils/                  # Shared utilities
@@ -191,6 +193,7 @@ Artist
 ├── mbid (MusicBrainz ID)
 ├── imageUrl
 ├── imageSource (fanart | coverart; coverart is a fallback, docs/ARTIST_IMAGES.md)
+├── spotifyId (from MusicBrainz's link for the MBID, #178), spotifyCheckedAt (it has none)
 └── relationships: concerts (via ArtistConcert junction)
 
 Concert
@@ -400,6 +403,8 @@ UserActiveCountry
    │   ├── Updates UserArtist stats
    │   ├── Fallback MBID source if MusicBrainz fails
    │   └── Skipped entirely if not configured
+   │
+   ├── Spotify IDs: MusicBrainz's links by MBID, 500 artists per run (docs/SPOTIFY.md)
    │
    └── Images, by MBID (docs/ARTIST_IMAGES.md)
        ├── Fanart.tv (OPTIONAL), then a Cover Art Archive front cover

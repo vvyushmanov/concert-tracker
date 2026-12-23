@@ -52,7 +52,8 @@ def set_artist_mbid(session, artist: Artist, mbid: Optional[str], source: str) -
     if source == SOURCE_LASTFM:
         empty = and_(empty, or_(Artist.mbidSource.is_(None), Artist.mbidSource != SOURCE_REJECTED))
     now = int(datetime.now(timezone.utc).timestamp())
-    values = {'mbid': mbid, 'mbidSource': source, 'mbidCheckedAt': None, 'updatedAt': now}
+    values = {'mbid': mbid, 'mbidSource': source, 'mbidCheckedAt': None,
+              'spotifyCheckedAt': None, 'updatedAt': now}
     result = session.execute(
         update(Artist)
         .where(Artist.id == artist.id, empty)
