@@ -39,7 +39,8 @@ Everything but the tickets is an estimate, and the page says so.
   open-jaw tickets come with #220: Ignav, the paid source, has them (`/api/fares/one-way`, `/api/fares/search`);
   the documentation of Aviasales' price data doesn't say how to get them.
 - **Trains and buses** (`rides.ts`): from the distance over land, slower in the Balkans and the Caucasus. Bridges and
-  tunnels are known (Channel Tunnel, Øresund, Sicily), ferries are not: across a sea there is "no train or bus".
+  tunnels are known (Channel Tunnel, Øresund, Sicily), ferries are not: across a sea there is
+  "no train or bus". Outside Europe rides stay within a country, or a group of neighbours the file lists.
 - **Housing:** the user's usual price of a night. **Tickets:** the lowest known price in euros. One in another currency, or
   none, is named and not counted.
 

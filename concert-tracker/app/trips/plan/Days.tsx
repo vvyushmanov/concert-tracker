@@ -54,7 +54,7 @@ export default function Days({ plan, must, concerts, rules, home, onDrop, onAdd,
                 <b className="block font-head text-2xl tabular-nums">{format(concertDay(day), 'd')}</b>
                 <span className="text-xs text-gray-700 dark:text-gray-300">{format(concertDay(day), 'EEE')}</span>
               </div>
-              <div className="grid min-w-0 content-center gap-3">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-center gap-3">
                 {day === plan.out && ways && <WayRow from={from} to={first.city.name} way={ways.there} problem={problems.there} when={!isWeekend(day) ? 'after work' : first.day === day ? 'in the morning' : 'during the day'} />}
                 {before}
                 {today && <Concert concert={today} day={day} must={must.includes(today)} onDrop={() => onDrop(today)} onPin={() => onPin(today)} />}
@@ -104,7 +104,8 @@ function Concert({ concert: c, day, must, onDrop, onPin }: { concert: TripConcer
       <Music aria-hidden="true" className="mt-0.5 h-5 w-5 flex-none text-red-700 dark:text-red-400" />
       <div className="min-w-0 flex-1 break-words">
         <Link href={`/concerts/${c.id}`} prefetch={false} className="font-semibold underline decoration-gray-400 decoration-1 underline-offset-4 hover:decoration-current">{c.who}</Link>
-        {c.acts.some((a) => a.favorite) && <span className="ml-2 whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-800 dark:bg-red-900/60 dark:text-red-200">Favorite</span>}
+        {' '}
+        {c.acts.some((a) => a.favorite) && <span className="ml-1 whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-800 dark:bg-red-900/60 dark:text-red-200">Favorite</span>}
         <p className={quiet}>{c.city.name} · {c.venue}{days > 1 && ` · day ${(day - c.day) / DAY + 1} of ${days}`}</p>
         {c.what && day === c.day && <p className={quiet}>{c.what}</p>}
         {c.delisted && <p className="text-sm text-red-700 dark:text-red-400">No longer listed at the source, it may be cancelled</p>}

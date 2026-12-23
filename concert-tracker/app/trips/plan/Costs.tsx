@@ -43,8 +43,8 @@ export default function Costs({ plan, rules, home }: { plan: Plan } & Pick<TripD
       )}
       <h3 className="mt-4 text-sm font-semibold">Look it up</h3>
       <ul className="mt-1 grid">
-        {searchLinks(plan, home.name, rules).map((l) => (
-          <li key={l.text}>
+        {searchLinks(plan, home.name, rules).map((l, i) => (
+          <li key={`${i} ${l.text}`}>
             <a href={l.href} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-[44px] items-center gap-1.5 text-sm ${link}`}>{l.text}<ExternalLink aria-hidden="true" className="h-3.5 w-3.5 flex-none" /></a>
           </li>
         ))}

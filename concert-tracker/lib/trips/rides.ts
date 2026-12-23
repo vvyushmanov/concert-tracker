@@ -34,11 +34,20 @@ const SLOW_KM_PER_HOUR = 60;
 
 type Point = { lat: number; lon: number };
 
-/** Where the straight line may cross water. A country as a whole… */
-const ZONES: Record<string, string> = {
-  cy: 'cyprus', is: 'iceland', mt: 'malta', ie: 'ireland', fi: 'finland', gb: 'britain', se: 'scandinavia', no: 'scandinavia', dk: 'jutland',
+/** Countries one can go between without crossing the sea. One that is in no group is by itself: rides stay within it. */
+const NEIGHBOURS: Record<string, string> = {
+  mainland: 'ad al am at az ba be bg by ch cz de ee es fr ge gi gr hr hu it kz li lt lu lv mc md me mk nl pl pt ro rs ru si sk sm tr ua va xk',
+  scandinavia: 'no se',
+  jutland: 'dk',
+  britain: 'gb im',
+  ireland: 'ie',
+  'north america': 'ca mx us',
+  'south america': 'ar bo br cl co ec pe py uy ve',
+  indochina: 'kh la my sg th vn',
+  china: 'cn hk mo',
 };
-/** …or a part of one: country, zone, south, north, west, east. The first that holds a city counts. */
+const ZONES = new Map(Object.entries(NEIGHBOURS).flatMap(([zone, codes]) => codes.split(' ').map((code): [string, string] => [code, zone])));
+/** A part of a country that is across water from the rest: country, zone, south, north, west, east. The first that holds a city counts. */
 const PARTS: [string, string, number, number, number, number][] = [
   ['gb', 'ireland', 54, 55.35, -8.3, -5.4],
   ['dk', 'zealand', 54.5, 56.2, 10.9, 12.8],
@@ -52,6 +61,13 @@ const PARTS: [string, string, number, number, number, number][] = [
   ['gr', 'crete', 34.7, 35.8, 23.4, 26.5],
   ['gr', 'aegean', 35.2, 39.5, 24.7, 30],
   ['gr', 'corfu', 39.3, 39.9, 19.3, 20.15],
+  ['nz', 'south island', -47.5, -40.4, 166, 174.5],
+  ['jp', 'okinawa', 24, 29, 122, 131],
+  ['kr', 'jeju', 33, 33.7, 126, 127],
+  ['au', 'tasmania', -44, -39.5, 143.5, 149],
+  ['us', 'hawaii', 18, 23, -161, -154],
+  ['my', 'borneo', 0.8, 7.5, 109, 120],
+  ['id', 'java', -8.9, -5.8, 105, 114.6],
 ];
 /** The bridges, tunnels and train ferries out of a zone, and where each leads. A zone without one is reached by ship or plane only. */
 const EXITS: Record<string, { to: string; at: Point; hours?: number }> = {
@@ -62,7 +78,7 @@ const EXITS: Record<string, { to: string; at: Point; hours?: number }> = {
   jutland: { to: 'mainland', at: { lat: 54.82, lon: 9.36 } },
 };
 /** Several islands each: no ride between two of them. */
-const ARCHIPELAGOS = new Set(['aegean', 'azores', 'balearics', 'canaries']);
+const ARCHIPELAGOS = new Set(['aegean', 'azores', 'balearics', 'canaries', 'hawaii', 'id', 'ph']);
 const ONE_ISLAND_KM = 60;
 /** Around the Adriatic, by Trieste. */
 const ACROSS_ADRIATIC = new Set(['al', 'ba', 'gr', 'hr', 'me', 'mk', 'rs', 'xk']);
@@ -70,7 +86,7 @@ const TRIESTE: Point = { lat: 45.65, lon: 13.77 };
 const CLOSED_BORDERS = new Set(['am-az', 'am-tr', 'by-ua', 'ru-ua']);
 
 const zoneOf = ({ country, lat, lon }: City): string =>
-  PARTS.find(([c, , south, north, west, east]) => c === country && lat >= south && lat <= north && lon >= west && lon <= east)?.[1] ?? ZONES[country] ?? 'mainland';
+  PARTS.find(([c, , south, north, west, east]) => c === country && lat >= south && lat <= north && lon >= west && lon <= east)?.[1] ?? ZONES.get(country) ?? country;
 /** The zones on the way to the mainland, its own first. */
 const wayOut = (zone: string): string[] => [zone, ...(EXITS[zone] ? wayOut(EXITS[zone].to) : [])];
 

@@ -11,6 +11,7 @@ import DayStrip from './DayStrip';
 
 /** How many of the other concerts are named. */
 const NAMED = 3;
+const link = 'text-blue-700 underline underline-offset-2 dark:text-blue-400';
 
 interface TripCardProps {
   concert: { id: number; dateStart: number; distanceKm: number | null; homeCity: string | null };
@@ -40,20 +41,24 @@ export default function TripCard({ concert, today, heading: Heading, headingClas
     return () => controller.abort();
   }, [id, ask]);
 
-  if (!away || failed || (trip?.problem && trip.problem !== 'late' && trip.problem !== 'home')) return null;
+  if (!away || failed || (trip?.problem && !trip.why && trip.problem !== 'home')) return null;
 
   let content;
   if (!ask || trip?.problem === 'home') {
     content = (
       <p className="text-sm">
-        <Link href="/settings" className="text-blue-700 underline underline-offset-2 dark:text-blue-400">Set your home city</Link> to see what a trip there takes and which of your other concerts fit in.
+        <Link href="/settings" className={link}>Set your home city</Link> to see what a trip there takes and which of your other concerts fit in.
       </p>
     );
   } else if (!trip) {
     // As tall as what comes, so the tickets below stay where they are
     content = <div role="status" aria-label="Looking for concerts nearby" className="h-[11.5rem] max-w-xl animate-pulse rounded-lg bg-gray-100 dark:bg-gray-700/50 motion-reduce:animate-none" />;
   } else if (trip.problem) {
-    content = <p className="text-sm">There is not enough time left before this concert.</p>;
+    content = (
+      <p className="text-sm">
+        {trip.why}.{trip.problem === 'unfit' && <> <Link href="/settings#trips" className={link}>Your limits</Link></>}
+      </p>
+    );
   } else {
     const { others } = trip;
     const more = others.length - NAMED;

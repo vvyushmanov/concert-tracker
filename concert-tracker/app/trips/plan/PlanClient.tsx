@@ -4,7 +4,7 @@
  * A trip in the making (#216): how long, day by day, on a map, and what it costs. The plan is in the
  * address, so a reload and Back keep it; each change is written there and can be undone once.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -31,6 +31,8 @@ export default function PlanClient({ trip }: { trip: TripData }) {
   /** What the last change did, and the plan before it. */
   const [undo, setUndo] = useState<{ text: string; before: Address } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  /** The concerts around a new must are on their way: until then a version may lack the best of them. */
+  const [loading, startLoading] = useTransition();
 
   /** The versions around the same concerts are worked out once: a phone needs a moment for them. */
   const around = useMemo(() => {
@@ -50,8 +52,9 @@ export default function PlanClient({ trip }: { trip: TripData }) {
     const url = planHref(next);
     const wanted = concerts.filter((c) => next.must.includes(c.id));
     const need = daysNeeded(wanted, next.days, rules.today);
-    // Days nobody has loaded yet: from the server. Otherwise the address alone changes.
-    if (need.out < loaded.out || need.back > loaded.back) router.replace(url, { scroll: false });
+    // Days nobody has loaded yet: from the server. Otherwise the address alone changes, unless an
+    // answer is on its way: that one would put its own address back.
+    if (loading || need.out < loaded.out || need.back > loaded.back) startLoading(() => router.replace(url, { scroll: false }));
     else window.history.replaceState(null, '', url);
   };
   // Next.js begins to follow window.history a moment after the page takes taps: a change made in
@@ -100,8 +103,8 @@ export default function PlanClient({ trip }: { trip: TripData }) {
         {must.length > 0 && <p className="mt-1 text-gray-600 dark:text-gray-400">{must.map((c) => `${c.city.name}, ${dayText(c.day)}`).join(' · ')}</p>}
 
         {list.length > 0 && (
-          <div role="group" aria-label="How long" className="mt-4 grid gap-3 md:grid-cols-3">
-            {list.map((v) => <VersionCard key={v.length} version={v} chosen={plan && v.length === length ? plan : null} rules={rules} onPick={() => pick(v)} />)}
+          <div role="group" aria-label="How long" aria-busy={loading} className="mt-4 grid gap-3 md:grid-cols-3">
+            {list.map((v) => <VersionCard key={v.length} version={v} chosen={plan && v.length === length ? plan : null} rules={rules} loading={loading} onPick={() => pick(v)} />)}
           </div>
         )}
         {!plan && list.length === 0 && <p className="mt-4">Nothing is left of this plan: its concerts are over, or the source doesn’t have them any more.</p>}
@@ -164,7 +167,7 @@ function Stepper({ name, day, earlier, later, onStep }: { name: string; day: num
 const card = 'grid content-start gap-2 rounded-xl border-2 bg-white p-4 text-left dark:bg-gray-800';
 
 /** `chosen`: the plan as it is now, if it is this version, changed by hand or not. Pressing it again takes the changes back. */
-function VersionCard({ version, chosen, rules, onPick }: { version: Version; chosen: Plan | null; rules: TripData['rules']; onPick: () => void }) {
+function VersionCard({ version, chosen, rules, loading, onPick }: { version: Version; chosen: Plan | null; rules: TripData['rules']; loading: boolean; onPick: () => void }) {
   const shown = chosen ?? version.plan;
   const name = <b className="font-semibold">{LENGTH_NAME[version.length]}</b>;
   if (!shown) {
@@ -179,9 +182,9 @@ function VersionCard({ version, chosen, rules, onPick }: { version: Version; cho
     <button
       type="button"
       onClick={onPick}
-      disabled={!version.plan}
+      disabled={loading || !version.plan}
       aria-pressed={chosen !== null}
-      className={`${card} ${chosen ? 'border-blue-700 dark:border-blue-400' : 'border-transparent hover:border-gray-300 dark:hover:border-gray-600'}`}
+      className={`${card} ${chosen ? 'border-blue-700 dark:border-blue-400' : 'border-transparent hover:border-gray-300 dark:hover:border-gray-600'} ${loading ? 'animate-pulse motion-reduce:animate-none' : ''}`}
     >
       <span>{name}<span className="text-sm text-gray-600 dark:text-gray-400"> · {daysText(shown)}</span></span>
       <DayStrip out={shown.out} back={shown.back} busy={shown.picks.flatMap(daysOf)} />

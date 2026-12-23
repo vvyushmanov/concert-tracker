@@ -1,7 +1,8 @@
 'use client';
 
 /** Settings: what a trip may be like (#216). Saved as soon as it is chosen, as the home city above it. */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { DAYS_OPTIONS, MAX_NIGHT_EUROS, RIDE_OPTIONS, type TripLimits as Limits } from '@/lib/trips/rules';
 
 const field = 'mt-1.5 min-h-[44px] w-full rounded-md border border-gray-300 bg-white px-3 text-base text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 sm:w-auto';
@@ -9,9 +10,12 @@ const label = 'block text-sm font-semibold text-gray-700 dark:text-gray-300';
 const DAYS_TEXT: Record<number, string> = { 9: '9 days, two weekends', 16: '16 days, three weekends' };
 
 export default function TripLimits() {
+  const router = useRouter();
   const [limits, setLimits] = useState<Limits | null>(null);
   const [night, setNight] = useState('');
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
+  /** Back to a plan shows it with the new limits. "Saved." waits for that: Next.js drops a refresh when one goes back during it. */
+  const [refreshing, startRefresh] = useTransition();
 
   useEffect(() => {
     fetch('/api/settings/trips')
@@ -34,7 +38,10 @@ export default function TripLimits() {
     setLimits(next);
     setMessage(null);
     const r = await fetch('/api/settings/trips', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) }).catch(() => null);
-    if (r?.ok) return setMessage({ error: false, text: 'Saved.' });
+    if (r?.ok) {
+      setMessage({ error: false, text: 'Saved.' });
+      return startRefresh(() => router.refresh());
+    }
     setLimits(before);
     setNight(String(before.nightEuros));
     setMessage({ error: true, text: "Couldn't save. Try again." });
@@ -76,7 +83,7 @@ export default function TripLimits() {
           </div>
         </div>
       )}
-      <p role="status" className={`text-sm ${message ? 'mt-3' : ''} ${message?.error ? 'text-red-700 dark:text-red-400' : 'text-gray-700 dark:text-gray-300'}`}>{message?.text}</p>
+      <p role="status" className={`text-sm ${message ? 'mt-3' : ''} ${message?.error ? 'text-red-700 dark:text-red-400' : 'text-gray-700 dark:text-gray-300'}`}>{!refreshing && message?.text}</p>
     </section>
   );
 }

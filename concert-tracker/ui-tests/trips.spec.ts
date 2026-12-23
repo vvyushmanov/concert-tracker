@@ -49,6 +49,9 @@ async function shows<K extends string>(user: Account, list: Record<K, Show>) {
 const fine = async (page: Page) => {
   await noSeriousProblems(page);
   expect(await sideways(page), 'scrolls sideways').toBe(0);
+  const wide = await page.getByRole('list', { name: 'Day by day' }).locator('> li').evaluateAll((rows) =>
+    rows.filter((r) => [...r.querySelectorAll('button')].some((b) => b.getBoundingClientRect().right > r.getBoundingClientRect().right - 11)).map((r) => r.textContent));
+  expect(wide, 'days whose buttons stick out').toEqual([]);
 };
 const dayRow = (page: Page, n: number) => page.getByRole('list', { name: 'Day by day' }).locator('> li').nth(n);
 const version = (page: Page, name: string) => page.getByRole('group', { name: 'How long' }).getByRole('button', { name: new RegExp(`^${name}`) });
@@ -72,8 +75,8 @@ for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], [
 }
 
 test('the plan: versions, days, costs and searches', async ({ page, user }) => {
-  const { Alder, Birch, Cedar } = await shows(user, {
-    Alder: { city: 'Wien', day: 4, ticket: '30.50 EUR', favorite: true }, Birch: { city: 'Praha', day: 6, ticket: '900 CZK' }, Cedar: { city: 'Berlin', day: 7 },
+  const { Thunderlings: Alder, Birch, Cedar } = await shows(user, {
+    Thunderlings: { city: 'Wien', day: 4, ticket: '30.50 EUR', favorite: true }, Birch: { city: 'Praha', day: 6, ticket: '900 CZK' }, Cedar: { city: 'Berlin', day: 7 },
   });
   await page.goto(`/trips/plan?must=${Alder.id}`);
   await expect(version(page, 'One week')).toHaveAttribute('aria-pressed', 'true');
@@ -166,9 +169,8 @@ test('a must at the edge asks for the concerts around it', async ({ page, user }
   await page.getByRole('button', { name: `Must see ${Birch.name}` }).click();
   await page.getByRole('button', { name: `Must see ${Alder.name}` }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Trip around ${Birch.name}`);
-  // Cedar is 17 days after the concert the page was opened for
+  // Cedar is 17 days after the concert the page was opened for: no version can be picked before it is there
   await expect(version(page, 'Two weeks')).toHaveAttribute('aria-pressed', 'true');
-  await expect(version(page, 'One week')).toContainText('1 concert · Wien');
   await version(page, 'Two weeks').click();
   await expect(page.getByRole('button', { name: `Take out ${Cedar.name}` })).toBeVisible();
 });
@@ -211,6 +213,48 @@ test('limits in the settings change the plan', async ({ page, user }) => {
   await expect(page.getByRole('button', { name: `Take out ${Birch.name}` })).toBeHidden(); // 3.8 h
   await page.getByRole('link', { name: 'Change' }).click();
   await expect(trips.getByLabel('a night')).toHaveValue('50');
+  await trips.getByLabel('a night').fill('20');
+  await trips.getByLabel('a night').press('Enter');
+  await expect(trips.getByText('Saved.')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText('~€160', { exact: true })).toBeVisible(); // 8 nights of €20
+});
+
+test('many concerts on one day, one that vanished, and flights on the day of a concert', async ({ page, user }) => {
+  const { Alder, Birch, Hazel } = await shows(user, {
+    Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 6 }, Cedar: { city: 'Wien', day: 5, plays: 9 }, Dogwood: { city: 'Praha', day: 5, plays: 8 }, Elm: { city: 'Wien', day: 5, plays: 7 }, Fir: { city: 'Wien', day: 5, plays: 6 },
+    Hazel: { city: 'Wien', day: 7 },
+  });
+  await prisma.concert.update({ where: { id: Birch.id }, data: { delistedAt: Math.floor(Date.now() / 1000) } });
+  await page.goto(`/trips/plan?must=${Alder.id}&out=${concertDayKey(on(4))}&back=${concertDayKey(on(7))}&with=${Alder.id},${Birch.id},${Hazel.id}`);
+  await expect(dayRow(page, 0)).toContainText('Too late for the concert that evening');
+  await expect(dayRow(page, 3)).toContainText('The last concert is that evening');
+  await expect(dayRow(page, 2)).toContainText('No longer listed at the source');
+
+  const others = dayRow(page, 1).getByRole('list', { name: 'Other concerts of yours' }).getByRole('listitem');
+  await expect(others).toHaveCount(2);
+  await dayRow(page, 1).getByRole('button', { name: '2 more on this day' }).click();
+  await expect(others).toHaveCount(4);
+  await expect(dayRow(page, 1).getByRole('button', { name: 'more on this day' })).toBeHidden();
+  await fine(page);
+
+  // One end moves: what was tight at the other stays
+  await page.getByRole('button', { name: 'Return a day later' }).click();
+  await expect(dayRow(page, 3)).not.toContainText('The last concert is that evening');
+  await expect(page.getByRole('button', { name: `Take out ${Alder.name}` })).toBeVisible();
+});
+
+test('a concert no trip can hold says why', async ({ page, user }) => {
+  const tomorrow = (serverToday() + DAY - SAT) / DAY;
+  // İstanbul is too far from Lisbon to leave on the day itself, whatever weekday it is
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'İstanbul', day: tomorrow }, Birch: { city: 'Wien', day: 0, days: 20 } });
+  await page.goto(`/?concert=${Alder.id}`);
+  await expect(panel(page).getByText('There is not enough time left before the concert.')).toBeVisible();
+  await expect(panel(page).getByRole('link', { name: 'Your limits' })).toBeHidden();
+  await page.goto(`/?concert=${Birch.id}`);
+  await expect(panel(page).getByText('The concert doesn’t fit into two weeks.')).toBeVisible();
+  await panel(page).getByRole('link', { name: 'Your limits' }).click();
+  await expect(page.getByRole('region', { name: 'Trips' }).getByLabel('The longest trip')).toBeInViewport();
 });
 
 test('without a home city it says what is missing', async ({ page, user }) => {
@@ -221,11 +265,31 @@ test('without a home city it says what is missing', async ({ page, user }) => {
   await page.goto(`/trips/plan?must=${Alder.id}`);
   await expect(page.getByText('Set your home city first')).toBeVisible();
   await fine(page);
+
+  await page.getByRole('link', { name: 'Set your home city' }).click();
+  const home = page.getByRole('region', { name: 'Home city' });
+  await home.getByLabel('City name').fill('lisbon');
+  await home.getByRole('button', { name: 'Search' }).click();
+  await home.getByRole('button', { name: 'Lisbon, Portugal' }).click();
+  await expect(home.getByText('Saved: Lisbon, Portugal.')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Trip around ${Alder.name}`);
 });
 
-test('a concert that is gone, or a wrong address', async ({ page }) => {
-  for (const address of ['/trips/plan', '/trips/plan?must=999999999', '/trips/plan?must=x&out=2020-01-01&back=2020-01-09&with=1']) {
-    await page.goto(address);
+test('what can’t be planned says why: gone, over, at home, nowhere, a wrong address', async ({ page, user }) => {
+  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Praha', day: (serverToday() - SAT) / DAY }, Birch: { city: 'Wien', day: 4 }, Cedar: { city: 'Graz', day: 4 } });
+  await prisma.userSetting.updateMany({ where: { userId: user.id, key: 'HOME_CITY' }, data: { value: JSON.stringify({ name: 'Vienna, Austria', lat: 48.2082, lon: 16.3738 }) } });
+  for (const [address, text] of [
+    ['', 'There is no concert to plan it around.'],
+    ['?must=999999999', 'There is no concert to plan it around.'],
+    ['?must=x', 'There is no concert to plan it around.'],
+    ['?out=2020-01-01&back=2020-01-09&with=1', 'Nothing is left of this plan'],
+    [`?must=${Alder.id}`, 'This concert is over, or it is today.'],
+    [`?must=${Birch.id}`, 'This concert is in your home city, or an evening away from it.'],
+    [`?must=${Cedar.id}`, 'We don’t know yet where the city of this concert is.'],
+  ]) {
+    await page.goto(`/trips/plan${address}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Plan a trip' })).toBeVisible();
+    await expect(page.getByText(text)).toBeVisible();
   }
 });

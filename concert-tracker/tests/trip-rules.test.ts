@@ -52,6 +52,13 @@ eq(weekday(d('2027-02-06')), 6, '6 February 2027 is a Saturday');
 eq(rideHours(WIEN, WIEN), 0, 'within a city: nothing');
 eq([rideHours(WIEN, PRAHA), rideEuros(WIEN, PRAHA)], [3.8, 39], 'Wien to Praha: ~3.8 h, ~€39');
 eq(rideHours(SOFIA, BUCHAREST) > 6, true, 'Sofia to Bucureşti is over 6 h: slow roads');
+for (const [a, b] of [
+  [place(20, 'Wellington', 'nz', -41.29, 174.78), place(21, 'Christchurch', 'nz', -43.53, 172.64)],
+  [place(22, 'Fukuoka', 'jp', 33.59, 130.4), place(23, 'Busan', 'kr', 35.18, 129.08)],
+  [place(24, 'Tanger', 'ma', 35.77, -5.8), place(25, 'Málaga', 'es', 36.72, -4.42)],
+]) eq(rideHours(a, b), Infinity, `${a.name} to ${b.name}: a sea in between`);
+eq(rideHours(place(26, 'Tokyo', 'jp', 35.68, 139.77), place(27, 'Osaka', 'jp', 34.69, 135.5)) < 7, true, 'Tokyo to Osaka: within one country');
+eq(rideHours(place(28, 'Seattle', 'us', 47.61, -122.33), place(29, 'Vancouver', 'ca', 49.28, -123.12)) < 4, true, 'Seattle to Vancouver: neighbours');
 eq(rideHours(STOCKHOLM, TURKU), Infinity, 'Stockholm to Turku: a sea in between');
 {
   const DUBLIN = place(10, 'Dublin', 'ie', 53.35, -6.26), BELFAST = place(11, 'Belfast', 'gb', 54.6, -5.93), GLASGOW = place(12, 'Glasgow', 'gb', 55.86, -4.25);
@@ -187,6 +194,12 @@ console.log('\nchanges by hand');
   eq(swap(free), [[], ''], 'nothing has to go');
   eq(names(otherConcerts([a, b, same, workday, free, show('2027-02-12', PARIS)], plan, RULES).map((s) => s.concert))?.length, 3, 'only what can be reached');
   eq(names(moveDays(plan, on('2027-02-10', '2027-02-14')).picks), [b.who], 'later days: without the first concert');
+  const tight = show('2027-02-06', WIEN, { way: fly(6.2) });
+  const late = { ...on('2027-02-06', '2027-02-14'), picks: [tight, b] };
+  eq(wayProblems(late).there !== '', true, 'its flight takes longer by now');
+  eq(names(moveDays(late, on('2027-02-06', '2027-02-15')).picks), names([tight, b]), 'the other end moves: it stays, as it was made');
+  eq(names(moveDays(late, on('2027-02-07', '2027-02-14')).picks), [b.who], 'leaving even later: it goes');
+  eq(names(moveDays({ ...plan, back: d('2027-02-12') }, on('2027-02-05', '2027-02-12')).picks), names([a, b]), 'and so does one on the evening of the way back');
   const long = ridesOf([a, show('2027-02-13', PARIS)], RULES)[0];
   eq([long.problem !== '', long.when], [true, 'during the day'], 'a ride that is too long is named, not hidden');
   eq(ridesOf([a, b], RULES).map((r) => [concertDayKey(r.day), r.when]), [['2027-02-10', 'after work']], 'the evening before');

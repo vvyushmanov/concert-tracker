@@ -16,7 +16,8 @@ import { DEFAULT_LIMITS } from '@/lib/trips/rules';
 import { getTripTeaser } from '@/lib/trips/teaser';
 
 const P = '__test_trip_';
-const now = Math.floor(Date.now() / 1000);
+/** A Wednesday, always: which days a trip has depends on the weekday. */
+const now = Date.UTC(2027, 0, 6, 12) / 1000;
 const today = serverToday(now);
 const stamps = { createdAt: now, updatedAt: now };
 let failed = 0;
@@ -39,7 +40,7 @@ async function run() {
     made.countries.push(c.id);
     return c.id;
   };
-  const [here, abroad] = [await country('Here', 'x1'), await country('Abroad', 'x2')];
+  const [here, abroad] = [await country('Here', 'pt'), await country('Abroad', 'x2')];
   await prisma.userActiveCountry.create({ data: { userId: me, countryId: here, createdAt: now } });
   const city = async (name: string, countryId: number, lat: number | null, lon: number | null, spellings = [name]) => {
     const { id } = await prisma.cityNormalized.create({ data: { normalizedCity: P + name, countryId, ...stamps } });
@@ -117,7 +118,7 @@ async function run() {
   const busy = (await load(`must=${main.id}`)) as TripData;
   eq(busy.rules.going.map((g) => [g.id, g.atHome]), [[elsewhere.id, false], [atHome.id, true]], 'wherever it is, of whatever artist, also at home');
   eq([busy.concerts.some((c) => c.id === elsewhere.id), busy.concerts.some((c) => c.id === atHome.id)], [true, false], 'one away can be a part of the trip');
-  const over = await getTripTeaser(me, main.id);
+  const over = await getTripTeaser(me, main.id, now);
   eq(over.problem ?? over.missed.includes(`${P}Mine in ${P}Lisbon`), true, 'the concert says what the trip would miss');
   await prisma.userConcert.deleteMany({ where: { userId: me } });
 
@@ -147,11 +148,16 @@ async function run() {
   eq(await getTripLimits(me), DEFAULT_LIMITS, 'a broken value: the usual ones');
 
   console.log('\nwhat a concert says');
-  const teaser = await getTripTeaser(me, 2_000_000_001);
+  const teaser = await getTripTeaser(me, 2_000_000_001, now);
   eq(teaser.problem ?? teaser.href, `/trips/plan?must=${main.id}`, 'the way to the plan');
   eq(teaser.problem ?? (teaser.busy.includes(main.dateStart) && teaser.euros > 0), true, 'its days and a price');
-  eq((await getTripTeaser(me, (await show('tomorrow', wien, 1)).id)).problem, 'late', 'tomorrow is too late');
-  eq((await getTripTeaser(me, 0)).problem, 'gone', 'no concert');
+  eq((await getTripTeaser(me, (await show('tomorrow', wien, 1)).id, now)).problem, 'late', 'tomorrow is too late');
+  const long = await show('long', wien, 100, mine, { days: 20 });
+  eq(await getTripTeaser(me, long.id, now), { problem: 'unfit', why: 'The concert doesn’t fit into two weeks' }, 'a festival that is longer than any trip');
+  await setTripLimits(me, { rideHours: 6, maxDays: 9, nightEuros: 70 });
+  const eight = await show('eight-days', wien, 130, mine, { days: 9 });
+  eq(await getTripTeaser(me, eight.id, now), { problem: 'unfit', why: 'The concert doesn’t fit into one week' }, 'or than the user’s limit');
+  eq((await getTripTeaser(me, 0, now)).problem, 'gone', 'no concert');
 }
 
 run()

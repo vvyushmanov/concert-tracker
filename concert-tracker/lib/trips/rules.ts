@@ -260,7 +260,7 @@ export const LENGTH_NAME: Record<Length, string> = { short: 'Short', week: 'One 
 export type Version = { length: Length; plan: Plan; no?: undefined } | { length: Length; plan: null; no: string };
 
 const WEEK_DAYS = 9;
-const TWO_WEEKS_DAYS = 16;
+export const TWO_WEEKS_DAYS = 16;
 
 /** One of the versions around the concerts one must see; or why there is no such trip. */
 export function versionOf(length: Length, concerts: TripConcert[], rules: TripRules, must: TripConcert[]): Version {
@@ -350,8 +350,11 @@ export function otherConcerts(concerts: TripConcert[], plan: Plan, rules: TripRu
     .map((c) => swapIn(c, plan.picks, rules));
 }
 
-/** The plan on other days: without the concerts that no longer fit. */
-export const moveDays = (plan: Plan, days: TripDays): Plan => ({ ...days, picks: plan.picks.filter((c) => fitsDays(c, days)) });
+/** The plan on other days: without the concerts that no longer fit. One that didn't fit before (wayProblems) goes only when its end of the trip gets worse. */
+export const moveDays = (plan: Plan, days: TripDays): Plan => ({
+  ...days,
+  picks: plan.picks.filter((c) => (inTime(c, days.out) || days.out <= plan.out) && (c.last < days.back || days.back >= plan.back)),
+});
 
 export interface Ride {
   from: City;

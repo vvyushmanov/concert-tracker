@@ -1,12 +1,15 @@
 /** What a concert says about a trip around it (#216). Server only. */
+import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { planHref } from './address';
 import { costsOf } from './costs';
 import { currentIds, loadTrip, type Problem } from './load';
-import { daysOf, firstVersion, missed, versionOf, type TripDays } from './rules';
+import { daysOf, firstVersion, missed, TWO_WEEKS_DAYS, versionOf, type Length, type TripDays } from './rules';
 import { missedText } from './view';
 
 export type TripTeaser =
-  | { problem: Problem | 'late' }
+  | { problem: Problem; why?: undefined }
+  /** No trip can hold it. */
+  | { problem: 'late' | 'unfit'; why: string }
   | (TripDays & {
       problem?: undefined;
       href: string;
@@ -19,14 +22,15 @@ export type TripTeaser =
       missed: string;
     });
 
-export async function getTripTeaser(userId: number, concertId: number): Promise<TripTeaser> {
+export async function getTripTeaser(userId: number, concertId: number, now?: number): Promise<TripTeaser> {
   const address = { must: await currentIds([concertId]), length: null, days: null, picks: [] };
-  const trip = await loadTrip(userId, address);
+  const trip = await loadTrip(userId, address, now);
   if ('problem' in trip) return { problem: trip.problem };
   const { concerts, rules } = trip;
   const must = concerts.filter((c) => address.must.includes(c.id));
-  const plan = firstVersion((length) => versionOf(length, concerts, rules, must))?.plan;
-  if (!plan) return { problem: 'late' };
+  const version = (length: Length) => versionOf(length, concerts, rules, must);
+  const plan = firstVersion(version)?.plan;
+  if (!plan) return { problem: must[0].day <= rules.today + DAY ? 'late' : 'unfit', why: version(rules.maxDays >= TWO_WEEKS_DAYS ? 'two' : 'week').no! };
   const gone = missed(plan, rules.going);
   return {
     out: plan.out,
