@@ -131,11 +131,6 @@ export async function PATCH(
     const { status, isPrivate } = body ?? {};
     let { notes } = body ?? {};
 
-    // A tab opened before #35 still sends `interested`: fail it loudly, so its
-    // star doesn't look saved.
-    if (body?.interested !== undefined) {
-      return NextResponse.json({ error: 'interested was replaced by status; reload the page' }, { status: 400 });
-    }
     if (status !== undefined && !isConcertStatus(status)) {
       return NextResponse.json({ error: `status must be one of ${CONCERT_STATUSES.join(', ')}` }, { status: 400 });
     }
@@ -158,7 +153,7 @@ export async function PATCH(
       prisma.userConcert.upsert({
         where: { userId_concertId: { userId, concertId } },
         update: {
-          ...(status !== undefined && { status, interested: isSaved(status) }),
+          ...(status !== undefined && { status }),
           ...(notes !== undefined && { notes }),
           ...(isPrivate !== undefined && { isPrivate }),
           updatedAt: now,
@@ -167,7 +162,6 @@ export async function PATCH(
           userId,
           concertId,
           status: status ?? 'NONE',
-          interested: isSaved(status ?? 'NONE'), // for a rollback, see schema.prisma
           notes: notes ?? null,
           isPrivate: isPrivate ?? false,
           createdAt: now,
