@@ -16,6 +16,7 @@ import { useFilterQuery } from '@/app/useFilterQuery';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
 import { OnlyMarkedNotice } from '@/app/components/OnlyMarked';
+import { Lineup } from '@/app/components/SpotifyPlayer';
 import DistanceFromHome, { FlightDetails, hasFlightDetails } from '@/app/components/DistanceFromHome';
 import type { FlightInfo } from '@/lib/flights/view';
 
@@ -69,6 +70,7 @@ interface Concert {
       imageUrl: string | null;
       playcount?: number;
       followed?: boolean;
+      spotifyId?: string | null;
     };
   }[];
 }
@@ -310,9 +312,7 @@ export default function ConcertDetailPage() {
                 {concert.performers.length > 0 && (
                   <div>
                     <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Performers</div>
-                    <div className="text-gray-900 dark:text-gray-100">
-                      {concert.performers.join(', ')}
-                    </div>
+                    <Lineup names={concert.performers} artists={concert.artists} />
                   </div>
                 )}
               </div>

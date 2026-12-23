@@ -14,6 +14,9 @@ swallows the error. Each route answers its
 replies in order and repeats the last one. A reply may be an exception (raised,
 like a timeout) or a function of the request params returning a reply.
 time.sleep is replaced too: http.sleeps lists the waits that were asked for.
+
+The metadata job also asks MusicBrainz for each artist's links (services/spotify_ids.py). Unless a
+test is about those, FakeHTTP(links=True), the answer is "none", and they are not in http.calls.
 """
 import json as jsonlib
 from unittest import mock
@@ -64,7 +67,8 @@ class UnroutedRequest(AssertionError):
 
 
 class FakeHTTP:
-    def __init__(self):
+    def __init__(self, links=False):
+        self.links = links
         self.routes = []   # [host substring, replies, index]
         self.calls = []
         self.user_agents = []
@@ -85,6 +89,8 @@ class FakeHTTP:
     def _request(self, _session, method, url, params=None, **kwargs):
         parts = urlsplit(url)
         params = dict(params or {})
+        if not self.links and (params.get('inc') == 'url-rels' or parts.path == '/ws/2/url'):
+            return _response(method, url, reply(200, {'relations': [], 'urls': []}))
         self.calls.append((parts.netloc, parts.path, params))
         headers = kwargs.get('headers') or {}
         self.user_agents.append(headers.get('User-Agent'))

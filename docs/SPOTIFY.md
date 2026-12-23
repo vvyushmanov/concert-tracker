@@ -4,6 +4,20 @@ A user can connect their Spotify account (#165, part of #16). What they listen t
 for the artists they follow, on top of what Last.fm knew. Without it, or after it has gone, the
 app works as before with the numbers it has.
 
+## Listening on the page (#178)
+
+`Artist.spotifyId` is the artist on Spotify. The metadata job takes it from the link MusicBrainz has
+for the artist's MBID (`scripts/services/spotify_ids.py`), never from a search by name. MusicBrainz's search gives the links
+of 50 artists at once, and a second request says which of them are still good. Those it has none for
+are asked about one by one, 100 per run: whom somebody follows first, then who has an upcoming concert. "No link" is asked again after 30 days, a
+failure with the next run. When the MBID turns out to be a stranger's, the ID goes
+with it.
+
+With an ID, the artist's page has Spotify's embedded player, and a performer in a concert's line-up is
+a button that opens it (`app/components/SpotifyPlayer.tsx`). It needs no account here and none of the
+setup below: who is signed in to Spotify in that browser hears whole songs, others previews. Before
+the button is pressed nothing is loaded from Spotify.
+
 ## Setting it up
 
 1. The owner of the server needs Spotify Premium. On

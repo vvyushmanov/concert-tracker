@@ -6,10 +6,11 @@ import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Globe, Headphones, Music, Volume2 } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Globe, Headphones, Music, Volume2 } from 'lucide-react';
 import ArtistConcerts from './ArtistConcerts';
 import FollowButton from './FollowButton';
 import { ArtistFavorite } from '../FavoriteButton';
+import { SpotifyPlayer } from '@/app/components/SpotifyPlayer';
 
 export const dynamic = 'force-dynamic';
 
@@ -134,8 +135,8 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
                 </div>
               </div>
               
-              {/* Last.fm Link */}
-              <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+              {/* The artist elsewhere */}
+              <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 border-t border-gray-200 pt-4 dark:border-gray-700">
                 <a
                   href={`https://www.last.fm/music/${encodeURIComponent(artist.name)}`}
                   target="_blank"
@@ -151,10 +152,25 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
                   />
                   <span>View on Last.fm</span>
                 </a>
+                <a
+                  href={artist.spotifyId ? `https://open.spotify.com/artist/${artist.spotifyId}` : `https://open.spotify.com/search/${encodeURIComponent(artist.name)}/artists`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 text-blue-600 dark:text-blue-400 hover:underline"
+                >
+                  <ExternalLink aria-hidden="true" className="h-4 w-4 flex-none" />
+                  <span>{artist.spotifyId ? 'Open in Spotify' : 'Search on Spotify'}</span>
+                </a>
               </div>
             </div>
           </div>
         </div>
+
+        {artist.spotifyId && (
+          <section aria-label="Listen" className="mb-6">
+            <SpotifyPlayer id={artist.spotifyId} name={artist.name} />
+          </section>
+        )}
 
         {/* Concerts */}
         <ArtistConcerts concerts={concerts} serverToday={serverToday()} />

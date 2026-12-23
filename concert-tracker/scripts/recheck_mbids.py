@@ -332,13 +332,15 @@ def apply_report(session: Session, rows: List[Dict], clear_mismatches: bool = Fa
             values = {'mbidSource': SOURCE_MUSICBRAINZ}
         else:
             # The image stamp says that nobody had an image for the old MBID.
-            values = {'imageCheckedAt': None, 'updatedAt': now}
+            # So does the one that nobody links to Spotify.
+            values = {'imageCheckedAt': None, 'spotifyCheckedAt': None, 'updatedAt': now}
             if verdict == MISMATCH:  # MusicBrainz was just asked: not again for a while
                 values.update(mbid=None, mbidSource=SOURCE_REJECTED, mbidCheckedAt=now)
             else:
                 values.update(mbid=clean_mbid(row['new_mbid']), mbidSource=SOURCE_MUSICBRAINZ, mbidCheckedAt=None)
             if verdict != MERGED:
-                values.update(imageUrl=None, imageSource=None)
+                # The Spotify link of the old MBID is the stranger's, like the image
+                values.update(imageUrl=None, imageSource=None, spotifyId=None, spotifyIdSource=None)
         changed = session.execute(
             update(Artist)
             .where(Artist.id == row['id'], Artist.name == row['name'], Artist.mbid == row['mbid'], UNCHECKED)

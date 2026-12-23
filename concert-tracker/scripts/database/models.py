@@ -51,6 +51,11 @@ class Artist(TimestampMixin, Base):
     # one) last answered that it has nothing; null = ask them. Throttles asking
     # again for artists they have no image for (mirror of mbidCheckedAt).
     imageCheckedAt = Column(Integer, nullable=True)
+    # The artist on Spotify (services/spotify_ids.py), who says so, and when MusicBrainz
+    # last answered that it has no link.
+    spotifyId = Column(String(22), nullable=True)
+    spotifyIdSource = Column(String(12), nullable=True)
+    spotifyCheckedAt = Column(Integer, nullable=True)
 
     # Relationship
     concerts = relationship('ArtistConcert', back_populates='artist', cascade='all, delete-orphan', passive_deletes=True)

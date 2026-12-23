@@ -2,6 +2,7 @@
 MusicBrainz service for fetching artist data
 """
 
+import re
 import time
 import unicodedata
 from typing import Callable, List, Dict
@@ -121,6 +122,59 @@ class MusicBrainzService:
         return self._lookup(f"artist/{mbid}", {"inc": "aliases"}, mbid,
                             lambda data: found(validate_candidate({**data, 'score': 100})))
 
+    def spotify_ids(self, mbids: List[str]) -> LookupResult:
+        """The IDs on Spotify of up to MBIDS_PER_REQUEST artists in two requests. FOUND:
+        value = {MBID: ID}. An artist that is not in it may have a link all the same, that
+        the search doesn't know yet: ``lookup_spotify_id`` tells."""
+        if len(mbids) > self.MBIDS_PER_REQUEST:
+            raise ValueError(f'{len(mbids)} MBIDs in one request')
+
+        def read(data: Dict) -> LookupResult:
+            if not isinstance(data.get('urls'), list):
+                raise ValueError("no 'urls' list")
+            links = [_SPOTIFY_ARTIST.match(url['resource']) for url in data['urls']]
+            return found(list(dict.fromkeys(link.group(1) for link in links if link)))
+        ids = self._lookup("url", {"query": f"targetid:({' OR '.join(mbids)}) AND url:*open.spotify.com*", "limit": 100},
+                           f"links of {len(mbids)} artists", read)
+        if not ids.found:
+            return ids
+        # The search doesn't say that a link has ended
+        artists = self.artists_on_spotify(ids.value)
+        if not artists.found:
+            return artists
+        good: Dict[str, str] = {}
+        for spotify_id in ids.value:
+            for mbid in artists.value.get(spotify_id, []):
+                if mbid in mbids:
+                    good.setdefault(mbid, spotify_id)
+        return found(good)
+
+    def artists_on_spotify(self, spotify_ids: List[str]) -> LookupResult:
+        """Whose they are, up to 100 in one request. FOUND: value = {ID: [MBID, ...]}, only
+        links that are still good. One MusicBrainz doesn't have is not in it."""
+        if not spotify_ids:
+            return found({})
+
+        def read(data: Dict) -> LookupResult:
+            urls = data.get('urls', [data] if 'resource' in data else None)  # one link comes alone
+            if not isinstance(urls, list):
+                raise ValueError("no 'urls' list")
+            artists: Dict[str, List[str]] = {}
+            for url in urls:
+                link = _SPOTIFY_ARTIST.match(url['resource'])
+                owners = [r['artist']['id'] for r in url['relations'] if r.get('artist') and not r.get('ended')]
+                if link and owners:
+                    artists[link.group(1)] = owners
+            return found(artists)
+        result = self._lookup("url", {"resource": [f"https://open.spotify.com/artist/{i}" for i in spotify_ids[:100]],
+                                      "inc": "artist-rels"}, f"{len(spotify_ids)} links", read)
+        return found({}) if result.not_found else result
+
+    def lookup_spotify_id(self, mbid: str) -> LookupResult:
+        """FOUND: value = the artist's ID on Spotify, from their links. NOT_FOUND: no
+        such link, or MusicBrainz has no artist with this MBID."""
+        return self._lookup(f"artist/{mbid}", {"inc": "url-rels"}, f"links of {mbid}", read_spotify_id)
+
     COVER_PAGE = 100       # releases per page, MusicBrainz's maximum
     COVER_MAX_PAGES = 5    # pages to choose from; past that, the best so far will do
     COVER_CANDIDATES = 3   # releases to try, should the archive lack the best one's cover
@@ -172,6 +226,21 @@ def _is_not_found_body(response) -> bool:
     except ValueError:
         return False
     return isinstance(data, dict) and data.get('error') == 'Not Found'
+
+
+_SPOTIFY_ARTIST = re.compile(r'https?://open\.spotify\.com/(?:intl-[a-z]+/)?artist/([0-9A-Za-z]{22})(?![0-9A-Za-z])')
+
+
+def read_spotify_id(data: Dict) -> LookupResult:
+    """The first link to an artist on Spotify that is still good."""
+    relations = data.get('relations')
+    if not isinstance(relations, list):
+        raise ValueError("no 'relations' list")
+    for relation in relations:
+        link = _SPOTIFY_ARTIST.match((relation.get('url') or {}).get('resource') or '')
+        if link and not relation.get('ended'):
+            return found(link.group(1))
+    return not_found(f'{len(relations)} link(s), none to an artist on Spotify')
 
 
 def validate_release(r) -> Dict:

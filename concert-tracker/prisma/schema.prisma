@@ -69,6 +69,11 @@ model Artist {
   // one) last answered that it has NOTHING. Mirror of mbidCheckedAt for images:
   // they're asked again only after a recheck window. null = ask them.
   imageCheckedAt Int?
+  // The artist on Spotify (#178), and who says so: 'musicbrainz' (its link for the MBID).
+  spotifyId       String? @db.VarChar(22)
+  spotifyIdSource String? @db.VarChar(12)
+  // Unix ts when MusicBrainz last answered that it has no link. Mirror of mbidCheckedAt.
+  spotifyCheckedAt Int?
   createdAt Int       @default(0)
   updatedAt Int       @default(0)
   

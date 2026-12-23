@@ -55,6 +55,8 @@ const CITIES: Record<string, [string, number | null, number | null, string]> = {
   Tbilisi: ['ge', 41.7151, 44.8271, 'Mtkvari Hall'],
 };
 
+/** Who can be listened to on the page (#178). The IDs are made up: the UI tests answer for Spotify's player. */
+const SPOTIFY = ['Ashen Meridian', 'Iron Lullaby', 'Black Orchard'];
 /** Followed artists with their playcounts; the ones at 0 only support. */
 const ARTISTS: Record<string, number> = {
   'Ashen Meridian': 1840, 'Glass Cathedral': 1210, 'Vow of Salt': 960, 'Northlane Ghosts': 720,
@@ -245,7 +247,8 @@ async function main() {
 
   const artistId = new Map<string, number>();
   for (const [name, playcount] of Object.entries(ARTISTS)) {
-    const a = await prisma.artist.create({ data: { name, ...stamps } });
+    const spotifyId = SPOTIFY.includes(name) ? Buffer.from(name).toString('hex').padEnd(22, '0').slice(0, 22) : null;
+    const a = await prisma.artist.create({ data: { name, spotifyId, ...stamps } });
     artistId.set(name, a.id);
     if (playcount) {
       await prisma.userArtist.create({
