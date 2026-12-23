@@ -22,6 +22,7 @@ from database.models import Artist, ArtistConcert, Concert, UserArtist
 from services.musicbrainz_service import MusicBrainzService
 from services.provider_guard import ProviderGuard
 from utils import get_logger
+from utils.job_result import NO_PROGRESS, JobProgress
 
 logger = get_logger(__name__)
 
@@ -58,7 +59,7 @@ def pick(session: Session, artists: Iterable[Artist], now: int) -> List[Artist]:
 
 
 def look_up(session: Session, artists: List[Artist], musicbrainz: MusicBrainzService, guard: ProviderGuard,
-            limit: Optional[int] = None) -> SpotifyIdReport:
+            limit: Optional[int] = None, progress: JobProgress = NO_PROGRESS) -> SpotifyIdReport:
     """Ask MusicBrainz and store each answer in a transaction of its own. Holds plain values:
     no transaction stays open while MusicBrainz is asked (as in lookup_mbids_on_musicbrainz)."""
     report = SpotifyIdReport()
@@ -66,9 +67,11 @@ def look_up(session: Session, artists: List[Artist], musicbrainz: MusicBrainzSer
     session.commit()
     if todo:
         logger.info(f"Looking up {len(todo)} artist(s) on Spotify via MusicBrainz")
+        progress.start('spotify', len(todo))
 
     alone = []
     for start in range(0, len(todo), musicbrainz.MBIDS_PER_REQUEST):
+        progress.at(start, report.found)
         batch = todo[start:start + musicbrainz.MBIDS_PER_REQUEST]
         if guard.blocked():
             break
@@ -84,7 +87,11 @@ def look_up(session: Session, artists: List[Artist], musicbrainz: MusicBrainzSer
                 alone.append(artist)
 
     report.waiting = max(0, len(alone) - ALONE_PER_RUN)
-    for artist in alone[:ALONE_PER_RUN]:
+    if alone:
+        progress.start('spotify-alone', min(len(alone), ALONE_PER_RUN))  # each takes as long as 50 did before
+    before = report.found
+    for n, artist in enumerate(alone[:ALONE_PER_RUN]):
+        progress.at(n, report.found - before)
         if guard.blocked():
             break
         result = musicbrainz.lookup_spotify_id(artist[2])

@@ -1,0 +1,102 @@
+/**
+ * How far the refresh of all artists' metadata is, in Global settings (#192). What the server says is made up here:
+ * there is one refresh for everybody, and tests/job-runs.test.ts has a real one.
+ */
+import type { Page } from '@playwright/test';
+import type { RefreshState } from '../lib/metadataJobs';
+import { expect, noSeriousProblems, sideways, test } from './fixtures';
+
+test.use({ role: 'ADMIN' });
+
+const NOW = 1_800_000_000;
+const MIN = 60;
+const RUN = { startedAt: NOW - 50 * MIN, startedBy: 'user', stopsAt: NOW + 130 * MIN, all: true };
+const images = { step: 'images', n: 4, steps: 4, done: 1200, of: 5200, found: 312, since: NOW - 30 * MIN };
+const LAST = { startedAt: NOW - 200 * MIN, finishedAt: NOW - 70 * MIN, outcome: 'PARTIAL' as const, summary: '12 MBID(s) found', error: 'MusicBrainz: 4 call(s) failed' };
+
+/** The server says this from now on. */
+async function server(page: Page, state: Partial<RefreshState>, onPost = () => 202) {
+  const said = { current: { now: NOW, running: null, last: null, ...state } as RefreshState };
+  await page.route('**/api/admin/metadata/refresh', (route) =>
+    route.request().method() === 'POST' ? route.fulfill({ status: onPost(), json: {} }) : route.fulfill({ json: said.current }));
+  return (next: Partial<RefreshState>) => { said.current = { now: NOW, running: null, last: null, ...next }; };
+}
+const section = (page: Page) => page.getByRole('region', { name: 'Maintenance' });
+const fine = async (page: Page) => {
+  await noSeriousProblems(page);
+  expect(await sideways(page)).toBe(0);
+};
+
+test('a refresh is started, and says how far it is and how it ended', async ({ page }) => {
+  await page.clock.install();
+  const says = await server(page, {}, () => {
+    says({ running: { ...RUN, startedAt: NOW, progress: null } });
+    return 202;
+  });
+  await page.goto('/admin/settings');
+  const it = section(page);
+  const button = it.getByRole('button');
+  await expect(it.getByText('Last refresh')).toHaveCount(0);
+  await button.click();
+  await expect(it.getByText('Getting ready')).toBeVisible();
+  await expect(it.getByText('Started just now. You can leave this page.')).toBeVisible();
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveText('Refreshing…');
+
+  says({ running: { ...RUN, progress: images } });
+  await page.clock.runFor(5_000);
+  await expect(it.getByText('Step 4 of 4, looking for images')).toBeVisible();
+  await expect(it.getByRole('progressbar', { name: 'This step' })).toHaveAttribute('value', '1200');
+  await expect(it.getByText('1,200 of 5,200 artists, 312 found. About 1 h 40 min left.', { exact: true })).toBeVisible();
+  await expect(it.getByText('Started 50 min ago.')).toBeVisible();
+  await fine(page);
+
+  says({ last: { ...LAST, finishedAt: NOW - 10, startedAt: NOW - 36 * MIN - 10 } });
+  await page.clock.runFor(5_000);
+  await expect(it.getByText('Last refresh: Partly done just now, took 36 min')).toBeVisible();
+  await expect(it.getByText('12 MBID(s) found')).toBeVisible();
+  await expect(it.getByText('MusicBrainz: 4 call(s) failed')).toBeVisible();
+  await expect(button).toBeEnabled();
+  await fine(page);
+});
+
+test('it shows one that the server has started, and what a restart has ended', async ({ page }) => {
+  await page.clock.install();
+  const says = await server(page, { last: { ...LAST, outcome: 'INTERRUPTED', finishedAt: null, summary: null, error: null } });
+  await page.goto('/admin/settings');
+  const it = section(page);
+  await expect(it.getByText('Last refresh: Interrupted by a restart of the server, started 3 h 20 min ago. What it found is kept: the next one goes on from there.')).toBeVisible();
+  await fine(page);
+
+  // Nobody has touched the page: it asks now and then
+  says({ running: { ...RUN, startedBy: 'schedule', progress: { ...images, step: 'mbids', n: 1, done: 0, of: 0, found: 0 } } });
+  await page.clock.runFor(30_000);
+  await expect(it.getByText('Step 1 of 4, looking for artists on MusicBrainz')).toBeVisible();
+  await expect(it.getByRole('progressbar')).not.toHaveAttribute('value');
+  await expect(it.getByText('Started by the server 50 min ago.')).toBeVisible();
+  await expect(it.getByRole('button')).toBeDisabled();
+
+  // More than it can do before its deadline
+  says({ running: { ...RUN, all: false, progress: { ...images, n: 3, done: 400 } } });
+  await page.clock.runFor(5_000);
+  await expect(it.getByText('About 6 h left in this step. It will be stopped in 2 h 10 min, and the next one goes on from there.')).toBeVisible();
+  await expect(it.getByText('For one artist or one user only.')).toBeVisible();
+  await fine(page);
+});
+
+test('a refresh that can not be started says so, and one at work is shown', async ({ page, allowErrors }) => {
+  allowErrors(/Failed to load resource/);
+  let status = 500;
+  const says = await server(page, { last: LAST }, () => {
+    if (status === 409) says({ running: { ...RUN, startedBy: 'schedule', progress: images } });
+    return status;
+  });
+  await page.goto('/admin/settings');
+  const it = section(page);
+  await it.getByRole('button').click();
+  await expect(it.getByRole('alert')).toHaveText("The refresh couldn't be started. Try again.");
+  status = 409;
+  await it.getByRole('button').click();
+  await expect(it.getByText('Step 4 of 4, looking for images')).toBeVisible();
+  await expect(it.getByRole('alert')).toHaveCount(0);
+});

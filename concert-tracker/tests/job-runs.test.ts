@@ -66,6 +66,7 @@ async function cleanup() {
 async function main() {
   const { recordRun, resultOf, runJob, sweep } = await import('@/lib/jobRuns');
   const { jobHealth } = await import('@/lib/jobHealth');
+  const { metadataRefreshState, refreshAllMetadata } = await import('@/lib/metadataJobs');
   const { checkDelisted } = await import('@/lib/delisted');
   await cleanup(); // of a run that was cut off
   const real = { log: console.log, warn: console.warn, error: console.error };
@@ -99,7 +100,8 @@ async function main() {
   eq(resultOf(run(1, 'JOB_RESULT {"summ')).error, 'exit 1; last line: ERROR [x]: b', 'also when the word was cut off');
 
   console.log('— a run and its row —');
-  play('fetch_metadata.py', `touch running; while [ ! -e go ]; do sleep 0.02; done; echo '${said}'; exit 2\n`);
+  const untilGo = `touch running; while [ ! -e go ]; do sleep 0.02; done; echo '${said}'; exit 2\n`;
+  play('fetch_metadata.py', untilGo);
   await quiet(async () => {
     const going = runJob('fetch_metadata.py', [], { job: 'metadata', scope: 'artist-7', startedBy: 'user', tag: '[t]' });
     await until(() => existsSync(join(dir, 'running')));
@@ -132,6 +134,47 @@ async function main() {
   row = await ended();
   eq([row?.job, row?.outcome, row?.error], ['flights', 'FAILED', 'The table `X` does not exist'], 'a job that throws has failed, and its caller goes on');
 
+  console.log('— how far it is —');
+  await clear();
+  const at = (done: number, step = 'images') => `echo 'JOB_PROGRESS {"step": "${step}", "n": 4, "steps": 4, "done": ${done}, "of": 400, "found": 7}'`;
+  const go = (file: string) => `touch ${file}.here; while [ ! -e ${file} ]; do sleep 0.02; done`;
+  const here = (file: string) => until(() => existsSync(join(dir, `${file}.here`)));
+  play('fetch_metadata.py', `${at(0)}; echo 'JOB_PROGRESS {"st'; ${at(120)}; echo 'INFO [x]: a line'; ${go('one')}; exec sleep 30\n`);
+  await quiet(async () => {
+    const idle = await metadataRefreshState();
+    const started = [refreshAllMetadata(), refreshAllMetadata()];
+    const atOnce = (await metadataRefreshState()).running;
+    await here('one');
+    await until(async () => (await metadataRefreshState()).running?.progress?.done === 120);
+    const during = await metadataRefreshState();
+    const page = (await jobHealth()).find((j) => j.job === 'metadata' && !j.limited)!.running;
+    return { idle, started, atOnce, during, page, rows: await prisma.jobRun.count() };
+  }).then(({ idle, started, atOnce, during, page, rows }) => {
+    eq([idle.running, idle.last], [null, null], 'nothing has run yet');
+    eq([started, atOnce !== null, rows], [[true, false], true, 1], 'pressed twice it is started once, and is there at once');
+    eq([during.running?.all, during.running?.startedBy, during.running?.progress?.step, during.running?.progress?.of, during.last], [true, 'user', 'images', 400, null], 'its script says how far it is; a line cut off changes nothing');
+    check(Math.abs(during.running!.stopsAt! - during.now - 3 * 3600) < 10, 'and it is known when it will be stopped');
+    eq([page?.here, page?.progress?.done], [true, 120], 'the Deliveries page knows it, too');
+    check(log.some((l) => l.includes('a line')) && !log.some((l) => l.includes('JOB_PROGRESS')), 'these lines are not in the log');
+  });
+  // Stopped from outside, as at its deadline: nothing it could say
+  await quiet(async () => {
+    play('one', '');
+    await until(async () => { try { execFileSync('pkill', ['-f', 'sleep 30$', '-P', String(process.pid)]); } catch { /* not yet */ } return (await newest())?.outcome !== 'RUNNING'; });
+  });
+  row = await ended();
+  eq([row?.outcome, row?.summary], ['FAILED', 'Stopped at step 4 of 4, looking for images: 120 of 400 artists, 7 found'], 'a run that was stopped: how far it had come');
+  let seen = await metadataRefreshState();
+  eq([seen.running, seen.last?.outcome], [null, 'FAILED'], 'and it is the last one now');
+  await add('metadata', now + 10, 'PARTIAL', { exitCode: 3 });
+  eq((await metadataRefreshState()).last?.outcome, 'FAILED', "the server's own try while another was at work is not");
+  await prisma.jobRun.create({ data: { job: 'metadata', startedAt: now + 20, finishedAt: now + 21, startedBy: 'user', outcome: 'PARTIAL', exitCode: 3, error: 'another run' } });
+  eq((await metadataRefreshState()).last?.error, 'another run', 'who pressed the button is told of it');
+  await add('metadata', now + 30, 'RUNNING');
+  seen = await metadataRefreshState();
+  eq([seen.running, seen.last?.outcome, seen.last?.finishedAt], [null, 'INTERRUPTED', null], 'one of a process that is gone was interrupted');
+  eq((await jobHealth()).find((j) => j.job === 'metadata' && !j.limited)!.running?.here, false, 'also on the Deliveries page');
+
   console.log('— the database is away —');
   await clear();
   await rename('JobRun', 'JobRun_away');
@@ -150,6 +193,7 @@ async function main() {
   await clear();
   rmSync(join(dir, 'go'));
   rmSync(join(dir, 'running'));
+  play('fetch_metadata.py', untilGo);
   const [dead, young] = [await add('coords', now - 6 * 60, 'RUNNING'), await add('flights', now - 4 * 60, 'RUNNING')];
   const outcomes = async (...ids: number[]) => {
     const rows = new Map((await prisma.jobRun.findMany({ where: { id: { in: ids } } })).map((r) => [r.id, r.outcome]));

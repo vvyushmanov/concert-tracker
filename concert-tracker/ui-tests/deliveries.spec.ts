@@ -109,7 +109,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     await expect(job('Data check')).toHaveText('Data checkDone about 3 hours ago, took 2 s2 likely duplicates');
     await expect(job('Vanished concerts')).toHaveText('Vanished concertsFailed about 3 hours ago, took 1 h 15 minno such tableNo good run yet');
     await expect(job('Flights')).toContainText('Interrupted, started about 6 hours ago');
-    await expect(job('Flights')).toContainText('Running now, started 10 minutes ago');
+    await expect(job('Flights')).toContainText('The server was restarted during a run that started 10 minutes ago'); // not one of this server
   } finally {
     await prisma.jobRun.deleteMany({ where: { job: { in: jobs }, OR: [{ scope: null }, { scope }] } });
     await prisma.artist.delete({ where: { id: artist.id } });
