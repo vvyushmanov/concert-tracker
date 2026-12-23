@@ -69,7 +69,7 @@ export async function calendarSwitch(userId: number): Promise<'on' | 'off' | nul
 export async function connectCalendar(userId: number, account: Account, grant: Grant | undefined, origin: string, now = nowSec()): Promise<'connected' | 'taken' | 'other' | 'unticked' | 'failed'> {
   if (!grant) return 'failed';
   if (!grant.scopes.split(' ').includes(CALENDAR_SCOPE)) return 'unticked';
-  const data = { refreshToken: sealToken(grant.refresh), origin: origin.slice(0, 255), state: 'ok', problem: null, told: null, updatedAt: now };
+  const data = { refreshToken: sealToken(grant.refresh), origin: origin.slice(0, 255), state: 'ok', problem: null, told: null, nextAt: null, updatedAt: now };
   const ended = await retryWrite(() => prisma.$transaction(async (tx) => {
     const known = await tx.identity.findUnique({ where: { userId_provider: { userId, provider: 'google' } }, select: { subject: true } });
     if (known && known.subject !== account.subject) return 'other';

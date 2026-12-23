@@ -21,6 +21,8 @@ export const NAME = 'Concerts';
 const ABOUT = 'The concerts you marked as Going. Concert Tracker keeps it up to date: what you add here yourself, it leaves alone.';
 /** This long without an answer, and the user hears of it: what they see there may be old. */
 const SILENCE = 2 * 86_400;
+/** After trouble, a round leaves this calendar alone for so long. The others don't wait for it. */
+const WAIT = { retry: 3600, refused: 6 * 3600 };
 /** Of the whole round. A first one with a hundred concerts takes less than a minute for each user. */
 const DEADLINE_S = 30 * 60;
 
@@ -136,7 +138,18 @@ async function sync(userId: number, { check = false, signal, now = nowSec() }: H
       signal?.throwIfAborted();
       const eventId = known?.eventId ?? randomBytes(16).toString('hex'); // Google takes 0-9 and a-v
       if (!known) await prisma.calendarEntry.create({ data: { userId, eventId, concertId } });
-      const reply = await send(as, id, eventId, entry, known?.sent ? JSON.parse(known.sent) : null);
+      let reply: Reply<true>;
+      if (known?.sent) reply = await patchEvent(as, id, eventId, eventFor(entry, JSON.parse(known.sent))!);
+      else {
+        reply = await insertEvent(as, id, eventId, eventFor(entry, null)!);
+        // Nobody can have deleted what was never there: Google doesn't know a new calendar everywhere yet.
+        if (reply.kind === 'missing') {
+          await calendarIsThere();
+          throw new Stop('retry', reply.detail);
+        }
+        // The last time it did arrive, and only the answer was lost.
+        if (reply.kind === 'exists') reply = await patchEvent(as, id, eventId, eventFor(entry, null)!);
+      }
       // They have deleted this entry there: then it stays away, until they take the mark off and set it again.
       if (reply.kind === 'missing') await calendarIsThere();
       else if (reply.kind === 'bad') {
@@ -152,7 +165,7 @@ async function sync(userId: number, { check = false, signal, now = nowSec() }: H
     await trouble(calendar, e, now);
     return { trouble: e.detail };
   }
-  await prisma.googleCalendar.updateMany({ where: same(calendar), data: { state: 'ok', problem: null, told: null, checkedAt: now, updatedAt: now } });
+  await prisma.googleCalendar.updateMany({ where: same(calendar), data: { state: 'ok', problem: null, told: null, checkedAt: now, nextAt: null, updatedAt: now } });
   if (changed > 0) console.log(`[job=calendar] user ${userId}: ${changed} concert(s) changed there`);
   return { changed };
 }
@@ -168,13 +181,6 @@ async function make(as: As, userId: number): Promise<string> {
   throw new Stop('retry', 'the calendar was being made twice');
 }
 
-async function send(as: As, calendarId: string, eventId: string, entry: Entry, before: Entry | null): Promise<Reply<true>> {
-  if (before) return patchEvent(as, calendarId, eventId, eventFor(entry, before)!);
-  const reply = await insertEvent(as, calendarId, eventId, eventFor(entry, null)!);
-  // The last time it did arrive, and only the answer was lost.
-  return reply.kind === 'exists' ? patchEvent(as, calendarId, eventId, eventFor(entry, null)!) : reply;
-}
-
 /** Keep why, and tell the user once if their calendar isn't kept up to date any more. */
 async function trouble(calendar: GoogleCalendar, { state: kind, detail }: Stop, now: number): Promise<void> {
   const { userId, checkedAt, told } = calendar;
@@ -187,8 +193,9 @@ async function trouble(calendar: GoogleCalendar, { state: kind, detail }: Stop, 
     : state === 'refused' ? `Google doesn't let the app into your calendar “${NAME}” any more: ${detail}. The app goes on trying. Until then the calendar may be out of date.`
     : state === 'retry' && now - checkedAt >= SILENCE ? `Your calendar “${NAME}” couldn't be brought up to date for two days: ${detail}. The app goes on trying.`
     : null;
+  const nextAt = state === 'retry' || state === 'refused' ? now + WAIT[state] : null;
   const done = await retryWrite(() => prisma.$transaction(async (tx) => {
-    const { count } = await tx.googleCalendar.updateMany({ where: same(calendar), data: { state, problem: detail.slice(0, 255), ...(message && { told: state }), updatedAt: now } });
+    const { count } = await tx.googleCalendar.updateMany({ where: same(calendar), data: { state, problem: detail.slice(0, 255), nextAt, ...(message && { told: state }), updatedAt: now } });
     if (count > 0 && message) await tx.notification.create({ data: { userId, type: NotificationType.CALENDAR, message, createdAt: now } });
     return count > 0;
   }));
@@ -199,16 +206,17 @@ async function trouble(calendar: GoogleCalendar, { state: kind, detail }: Stop, 
 export const kickCalendar = (userId: number): void =>
   void syncCalendar(userId).catch((e) => console.error(`[job=calendar] user ${userId} failed:`, e));
 
-/** For lib/jobSchedule.ts: after a click somebody's calendar couldn't be changed, and waits for the next round. */
-export const someCalendarWaits = async () => (await prisma.googleCalendar.count({ where: { state: { in: ['retry', 'refused'] } } })) > 0;
+/** For lib/jobSchedule.ts: somebody's calendar couldn't be changed the last time, and it is time to try again. */
+export const someCalendarWaits = async (now = nowSec()) =>
+  (await googleApp()) !== null && (await prisma.googleCalendar.count({ where: { state: { notIn: RESTS }, nextAt: { lte: now } } })) > 0;
 
-/** Everybody's calendar. One user's trouble doesn't stop the rest. null: another round is at work. */
-export function syncCalendars(now?: number): Promise<RunResult | null> {
+/** Everybody's calendar. One user's trouble neither stops nor delays the rest. null: another round is at work. */
+export function syncCalendars(now = nowSec()): Promise<RunResult | null> {
   const tag = jobTag('calendar');
   return runTask({ job: 'calendar', startedBy: 'schedule', deadlineS: DEADLINE_S, tag }, async (signal) => {
     let [looked, changed, failed] = [0, 0, false];
     const troubles: string[] = [];
-    for (const { userId } of await prisma.googleCalendar.findMany({ where: { state: { notIn: RESTS } }, select: { userId: true }, orderBy: { userId: 'asc' } })) {
+    for (const { userId } of await prisma.googleCalendar.findMany({ where: { state: { notIn: RESTS }, OR: [{ nextAt: null }, { nextAt: { lte: now } }] }, select: { userId: true }, orderBy: { userId: 'asc' } })) {
       signal.throwIfAborted();
       const done = await syncCalendar(userId, { check: true, signal, now }).catch((e) => {
         signal.throwIfAborted();

@@ -196,7 +196,7 @@ Identity (#196, docs/SIGN_IN.md)
 └── signs in as this user. Never found by an email address; the last way in can't be disconnected (lib/identities.ts)
 
 GoogleCalendar (#237, docs/GOOGLE_CALENDAR.md)
-├── userId (PK), refreshToken (encrypted), calendarId (there), state (ok | retry | refused | gone | ended | off)
+├── userId (PK), refreshToken (encrypted), calendarId (there), state (ok | retry | refused | gone | ended | off), nextAt (after trouble: not tried again before)
 └── CalendarEntry (userId, eventId): one concert in it, and what was sent of it last. concertId NULL: it has to go
 
 Invite (#196)

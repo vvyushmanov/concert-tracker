@@ -14,6 +14,7 @@ CREATE TABLE `GoogleCalendar` (
     `problem` VARCHAR(255) NULL,
     `told` VARCHAR(8) NULL,
     `checkedAt` INTEGER NULL,
+    `nextAt` INTEGER NULL,
     `createdAt` INTEGER NOT NULL,
     `updatedAt` INTEGER NOT NULL,
 

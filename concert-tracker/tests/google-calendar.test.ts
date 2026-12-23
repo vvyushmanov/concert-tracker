@@ -26,6 +26,7 @@ const P = '__test_calendar_';
 const TWIN = `https://en.concerts-metal.com/concert_-_${P}twin-`;
 const now = Math.floor(Date.now() / 1000);
 const DAY = 86_400;
+const HOUR = 3600;
 const HERE = 'https://concerts.example';
 const log = console.log;
 const said: string[] = [];
@@ -200,7 +201,7 @@ async function trouble() {
   google.trouble.set('ann', 'down');
   await mark(ann, lost, 'NONE');
   eq(await syncCalendar(ann), { trouble: 'HTTP 503 (Service unavailable)' }, 'Google is down');
-  eq([(await row(ann)).state, await someCalendarWaits(), await messages(ann)], ['retry', true, []], 'it is tried again, and nobody is bothered yet');
+  eq([(await row(ann)).state, await someCalendarWaits(), await someCalendarWaits(now + HOUR + 60), await messages(ann)], ['retry', false, true, []], 'it is tried again in an hour, and nobody is bothered yet');
   await syncCalendar(ann, { check: true, now: now + 3 * DAY });
   await syncCalendar(ann, { check: true, now: now + 4 * DAY });
   eq((await messages(ann)).length, 1, 'after two days they hear of it, once');
@@ -213,17 +214,26 @@ async function trouble() {
   eq([done?.outcome, done?.summary], ['PARTIAL', '1 calendar(s) looked at, 0 concert(s) changed there'], 'the API is switched off: the round says it is not all done');
   const [, off] = await messages(ann);
   eq(off?.includes('the Google Calendar API is not switched on'), true, 'and the user what is wrong');
+  eq([await asking(() => syncCalendars(now + 5 * HOUR)), await someCalendarWaits(now + 5 * HOUR)], [[], false], 'it is left alone for a while');
+  eq(await someCalendarWaits(now + 6 * HOUR), true, 'then it is time again');
+  await prisma.setting.deleteMany({ where: { key: { in: APP_KEYS } } });
+  eq(await someCalendarWaits(now + 6 * HOUR), false, 'but not without an app at Google: nothing could be done');
+  await saveApp();
   google.trouble.set('ann', 'down');
-  await syncCalendars(now);
+  await syncCalendars(now + 6 * HOUR);
   eq([(await row(ann)).state, (await messages(ann)).length], ['refused', 2], 'one that happens in between is nothing new');
   google.trouble.delete('ann');
 
   google.calendars.delete(calendarId);
-  eq((await syncCalendars(now))?.outcome, 'PARTIAL', 'they have deleted the calendar there: the round finds out');
+  eq((await syncCalendars(now + 12 * HOUR))?.outcome, 'PARTIAL', 'they have deleted the calendar there: the round finds out');
   eq([(await getCalendarState(ann)).calendar?.trouble, (await messages(ann)).length, await calendarSwitch(ann)], ['gone', 2, 'off'], 'the settings say so, no message does');
-  eq(await asking(() => syncCalendars(now)), [], 'and it is left at that');
+  eq(await asking(() => syncCalendars(now + 24 * HOUR)), [], 'and it is left at that');
+  google.trouble.set('ann', 'early');
   await lookAgain(ann, now);
-  eq([google.of('ann').length, names('ann').length > 0, (await row(ann)).state], [1, true, 'ok'], 'until they want it again');
+  eq([google.of('ann').length, names('ann').length, (await row(ann)).state, (await getCalendarState(ann)).calendar?.entries], [1, 0, 'retry', 0], 'until they want it again. Google does not know the new one everywhere yet: nothing counts as being there');
+  google.trouble.delete('ann');
+  await syncCalendar(ann);
+  eq([google.of('ann').length, names('ann').length > 0, (await row(ann)).state], [1, true, 'ok'], 'the next try puts it all there');
 
   google.end('ann');
   await syncCalendar(ann, { check: true });
@@ -242,6 +252,14 @@ async function trouble() {
   eq([names('ann').filter((n) => n?.startsWith('Many')).length, isBusy(ann)], [3, false], 'nothing gets there twice');
   await connect(bob, 'bob');
   eq([names('bob'), google.of('bob').length], [[], 1], 'somebody else has a calendar of their own');
+  google.trouble.set('ann', 'off');
+  eq((await syncCalendars(now))?.outcome, 'PARTIAL', 'Google refuses one of the two');
+  await mark(bob, many[0], 'GOING');
+  eq([(await syncCalendars(now + HOUR))?.outcome, names('bob')], ['DONE', ['Many 1, City']], 'the other one goes on as if nothing were');
+  await mark(bob, many[0], 'NONE');
+  google.trouble.delete('ann');
+  await syncCalendars(now + 6 * HOUR);
+  eq([names('bob'), (await row(ann)).state, (await row(ann)).nextAt], [[], 'ok', null], 'and both are good again');
 }
 
 async function switchingOff() {

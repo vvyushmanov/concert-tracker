@@ -251,6 +251,7 @@ model GoogleCalendar {
   problem      String? @db.VarChar(255) // what Google said, unless 'ok'
   told         String? @db.VarChar(8) // the state the user was told of; null again once all is well
   checkedAt    Int? // Unix ts: the last time everything in it was as it should be
+  nextAt       Int? // 'retry' and 'refused': no round tries it again before this; null: every round looks at it
   createdAt    Int
   updatedAt    Int
 

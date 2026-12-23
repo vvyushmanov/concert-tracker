@@ -150,6 +150,11 @@ async function main() {
   eq(await look(), [], 'duplicates that wait for an admin are no reason to try again');
   await page(20 * MIN);
   check((await look()).includes('duplicates'), 'a new crawl is');
+  await allRan(12 * HOUR);
+  await ran('calendar', 'PARTIAL', HOUR);
+  eq(await look(), [], 'nor is one calendar that Google refuses: it has a time of its own');
+  await page(16 * MIN);
+  check((await look()).includes('calendar'), 'and the others follow the next crawl at once');
   await allRan(2 * HOUR);
   await page(16 * MIN);
   await ran('duplicates', 'PARTIAL', 11 * MIN, null, 'user');

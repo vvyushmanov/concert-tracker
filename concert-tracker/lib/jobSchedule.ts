@@ -61,7 +61,8 @@ const RULES: Rule[] = [
   // The end of a crawl, in this order: nobody is told about a concert twice, and the check sees what is left.
   // What couldn't be merged waits for the next crawl, or for an admin, who merges what they have seen.
   { job: 'duplicates', quiet: CRAWL_OVER, good: ['DONE', 'PARTIAL'], scheduledOnly: true, run: () => betweenBatches(mergeDuplicates) },
-  { job: 'calendar', quiet: CRAWL_OVER, daily: true, left: someCalendarWaits, run: () => syncCalendars() },
+  // One that Google refuses has a time of its own (GoogleCalendar.nextAt): the others follow each crawl.
+  { job: 'calendar', quiet: CRAWL_OVER, daily: true, good: ['DONE', 'PARTIAL'], left: () => someCalendarWaits(), run: () => syncCalendars() },
   { job: 'news', quiet: CRAWL_OVER, run: () => announceNewConcerts().then(() => sendDue()) },
   { job: 'data-sanity', quiet: CRAWL_OVER, run: runDataCheck },
 ];

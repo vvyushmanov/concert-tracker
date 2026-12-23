@@ -46,8 +46,8 @@ interface FakeCalendar {
   /** The IDs of deleted events stay taken. */
   deleted: Set<string>;
 }
-/** off: the API isn't switched on in the app's project. down: an error on Google's side. */
-type Trouble = 'off' | 'down';
+/** off: the API isn't switched on in the app's project. down: an error on Google's side. early: it doesn't know the new calendar everywhere yet, so nothing can be put there. */
+type Trouble = 'off' | 'down' | 'early';
 type Answer = [status: number, body?: unknown];
 const no = (status: number, reason: string, message = reason): Answer => [status, { error: { code: status, message, errors: [{ reason, message }] } }];
 
@@ -178,6 +178,7 @@ export class FakeGoogle {
     /** One day or one time each, and the end after the start. */
     const right = ({ start, end }: FakeEvent) => [start, end].every((at) => at && !at.date !== !at.dateTime) && (start.date ?? start.dateTime)! < (end.date ?? end.dateTime)!;
     if (method === 'POST') {
+      if (trouble === 'early') return no(404, 'notFound', 'Not Found');
       if (!/^[a-v0-9]{5,1024}$/.test(body.id) || !right(body)) return no(400, 'invalid', 'Bad Request');
       if (calendar.events.has(body.id) || calendar.deleted.has(body.id)) return no(409, 'duplicate', 'The requested identifier already exists.');
       calendar.events.set(body.id, body);

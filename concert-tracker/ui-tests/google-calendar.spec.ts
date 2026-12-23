@@ -51,6 +51,7 @@ test('it is switched on, and from then on follows the marks', async ({ page, use
   await expect(page).toHaveURL(TAB); // it isn't said again
   await expect(page.getByText(/^1 concert in it\. Last look: /)).toBeVisible();
   await expect(page.getByText(`On: ${user.username}@example.com`)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open Google Calendar' })).toHaveAttribute('href', `https://calendar.google.com/calendar/r?authuser=${user.username}%40example.com`);
   await fine(page);
   expect((await there(page, user.username)).map((c) => c.summary)).toEqual(['Concerts']);
   expect(await titles(page, user.username)).toEqual(['Pale Harbour, München']);
@@ -70,6 +71,20 @@ test('it is switched on, and from then on follows the marks', async ({ page, use
   await page.goto(`/concerts/${first}`);
   await pressMark(page, mark(page, 'Going'));
   await expect.poll(() => titles(page, user.username)).toEqual([expect.stringMatching(/^Ashen Meridian.*, Wien$/)]);
+});
+
+test('allowed, but Google does not let the app in: no word of success', async ({ page, user }) => {
+  await going(user, await concertId('Pale Harbour', 'München'));
+  await trouble(page, user.username, 'off');
+  await page.goto(TAB);
+  await page.getByRole('link', { name: 'Switch it on' }).click();
+  await agree(page, user.username);
+  await expect(page.getByRole('alert').filter({ hasText: 'the Google Calendar API is not switched on in the Google project of this server' })).toBeVisible();
+  await expect(page.getByText(/^Nothing in it yet\./)).toBeVisible();
+  await expect(page.getByText('“Concerts” is in your Google Calendar now.')).toHaveCount(0);
+  await trouble(page, user.username, '');
+  await page.getByRole('button', { name: 'Look now' }).click();
+  await expect(page.getByText(/^1 concert in it\./)).toBeVisible();
 });
 
 test('a permission left out or refused at Google changes nothing', async ({ page, user }) => {
@@ -136,6 +151,10 @@ test('it is switched off, and the calendar stays or goes', async ({ page, user, 
   const off = page.getByRole('button', { name: 'Switch it off' });
   await off.click();
   await fine(page);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Switch it off?')).toHaveCount(0);
+  await expect(page.getByText(/^1 concert in it\./)).toBeVisible();
+  await off.click();
   await page.getByRole('button', { name: 'Keep the calendar there' }).click();
   await expect(page.getByRole('link', { name: 'Switch it on' })).toBeVisible();
   expect(await titles(page, user.username)).toEqual(['Pale Harbour, München']);
@@ -172,4 +191,28 @@ test('in the dark, too', async ({ page, user }) => {
   await page.getByRole('button', { name: 'Switch it off' }).click();
   await fine(page);
   expect(await lightInTheDark(page)).toEqual([]);
+});
+
+test.describe('for an admin', () => {
+  test.use({ role: 'ADMIN' });
+  test('a server without an app at Google says so, and offers nothing', async ({ page }) => {
+    const id = await concertId('Pale Harbour', 'München');
+    await page.route('**/api/settings/calendar', async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, json: { ...(await answer.json()), available: false } });
+    });
+    await page.route(`**/api/concerts/${id}`, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, json: { ...(await answer.json()), googleCalendar: null } });
+    });
+    await page.goto(TAB);
+    await expect(page.getByText("Google isn't set up on this server.")).toBeVisible();
+    await expect(page.getByRole('link', { name: "Enter the app's ID and secret" })).toHaveAttribute('href', '/admin/settings');
+    await expect(page.getByRole('link', { name: 'Switch it on' })).toHaveCount(0);
+    await fine(page);
+    await page.goto(`/?concert=${id}`);
+    await panel(page).getByRole('button', { name: /^Calendar: / }).click();
+    await expect(page.getByRole('link', { name: 'Google Calendar', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Add them automatically/ })).toHaveCount(0);
+  });
 });

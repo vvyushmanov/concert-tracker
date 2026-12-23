@@ -53,13 +53,14 @@ nothing is different, Google isn't asked. It runs
 An entry's ID is made here and stored before it is sent. So if the answer gets lost, the next try finds
 the entry there (409) and doesn't make a second one. One user's calendar is worked on by one run at a time.
 
-`GoogleCalendar.state` says how it stands:
+`GoogleCalendar.state` says how it stands, and `nextAt` when a round tries it again after trouble. The
+other calendars don't wait for that one. A click on a mark and "Look now" always try at once.
 
 | State | Why | Then |
 |---|---|---|
 | `ok` | | |
-| `retry` | no answer, too many requests, an error at Google | again after 30 minutes, 1, 2, 4, then 6 hours; after two days the user is told |
-| `refused` | the API isn't switched on, or the app's secret is wrong | the same, and the user is told at once |
+| `retry` | no answer, too many requests, an error at Google | again every hour; after two days the user is told |
+| `refused` | the API isn't switched on, or the app's secret is wrong again every six hours, and the user is told at once |
 | `gone` | the user deleted the calendar there | left at that; the settings offer to make it again |
 | `off` | switched off, and the calendar left there | switched on again, it goes on with the same one |
 | `ended` | the permission was taken back or ran out | the user is told, and has to allow it again; the calendar goes on where it was |
