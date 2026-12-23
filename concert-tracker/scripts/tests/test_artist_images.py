@@ -358,12 +358,13 @@ check(state(a) == (COVER_URL, 'coverart', True) and http.count('spotify') == 0 a
 check(is_spotify_id('7N42dgm5tFLK9N8MT7fHC7') and not is_spotify_id('7N42dgm5tFLK9N8MT7fHC8') and is_spotify_id(ID), 'the largest one there is')
 a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS)
 check(state(a) == (COVER_URL, 'coverart', True), 'no key: the cover, and it is settled')
-session.execute(text("INSERT INTO Setting (`key`, value, valueType, createdAt, updatedAt) VALUES ('SPOTIFY_CLIENT_SECRET', 'secret', 'string', 0, 0) "
-                     "ON DUPLICATE KEY UPDATE value = 'secret'"))
-session.commit()
-a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS)
-check(state(a) == (COVER_URL, 'coverart', False), 'a key that was saved while the run was at work: the next one asks')
-session.execute(text("DELETE FROM Setting WHERE `key` = 'SPOTIFY_CLIENT_SECRET'"))
+for key, wanted, what in (('SPOTIFY_CLIENT_SECRET', True, 'half a key is none'),
+                          ('SPOTIFY_CLIENT_ID', False, 'a key that was saved while the run was at work: the next one asks')):
+    session.execute(text("INSERT INTO Setting (`key`, value, valueType, createdAt, updatedAt) VALUES (:key, 'x', 'string', 0, 0)"), {'key': key})
+    session.commit()
+    a, code, http = run(seed(spotifyId=ID), FANART_NONE, COVER_HAS)
+    check(state(a) == (COVER_URL, 'coverart', wanted), what)
+session.execute(text("DELETE FROM Setting WHERE `key` LIKE 'SPOTIFY_CLIENT_%'"))
 session.commit()
 
 for answer, paused, what in ((reply(500), set(), 'down'), (reply(429, headers={'Retry-After': '7200'}), {'spotify'}, 'enough of us'),

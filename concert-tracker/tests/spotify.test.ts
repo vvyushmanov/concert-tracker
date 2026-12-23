@@ -6,6 +6,7 @@
  *   npx tsx tests/spotify.test.ts
  */
 import './require-test-db';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as path } from 'node:path';
@@ -276,6 +277,13 @@ async function main() {
   await checkSpotifyNow();
   eq(await prisma.providerCooldown.count({ where: { provider: 'spotify' } }), 0, "another app's key: the pause of the old one is over");
   eq((await prisma.artist.findMany({ where: { id: { in: [artists[A], artists[B]] } }, orderBy: { name: 'asc' } })).map((a) => a.imageCheckedAt), [null, now], 'and who has only a cover is asked about again');
+  // From the environment, when the server starts
+  await saveApp(null);
+  await prisma.artist.update({ where: { id: artists[A] }, data: stamped });
+  await prisma.providerCooldown.create({ data: { provider: 'spotify', nextAttemptAt: now + DAY, reason: 'too many requests', updatedAt: now } });
+  const none = { LASTFM_API_KEY: '', FANART_API_KEY: '', TRAVELPAYOUTS_TOKEN: '', IGNAV_API_KEY: '', SETLISTFM_API_KEY: '' };
+  execFileSync('npx', ['tsx', 'prisma/seed.ts'], { env: { ...process.env, ...none, SPOTIFY_CLIENT_ID: 'another typo', SPOTIFY_CLIENT_SECRET: FAKE_APP.clientSecret }, stdio: 'ignore' });
+  eq([(await spotifyApp())?.clientId, await prisma.providerCooldown.count({ where: { provider: 'spotify' } }), (await prisma.artist.findUniqueOrThrow({ where: { id: artists[A] } })).imageCheckedAt], ['another typo', 0, null], 'a key from the environment does the same');
   await collectPlays(eve, now + 11 * DAY);
   eq([(await row(eve)).state, (await told(eve)).length], ['ended', 2], 'the next wrong one too, but they were told');
   await saveApp({ ...FAKE_APP, clientSecret: 'typo' });

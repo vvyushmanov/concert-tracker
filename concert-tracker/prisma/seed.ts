@@ -142,7 +142,7 @@ async function main() {
         create: { key, value: envVar, valueType, description, createdAt: now, updatedAt: now }
       })
       seededSettings++
-      if (key === 'SPOTIFY_CLIENT_SECRET') await askForPhotosAgain(prisma)
+      if (key.startsWith('SPOTIFY_')) await askForPhotosAgain(prisma)
       console.log(`   ✓ ${key}: Seeded from environment`)
     } else {
       console.log(`   ⊘ ${key}: Already set in database`)
