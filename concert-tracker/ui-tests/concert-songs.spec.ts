@@ -1,6 +1,7 @@
 /** The songs of a concert (#17) and the playlist of them (#182). Spotify is tests/fake-spotify.ts; what setlist.fm said is stored here. */
 import type { Page } from '@playwright/test';
 import { concertDay, serverToday } from '../lib/concertDates';
+import { SCOPES } from '../lib/spotify/account';
 import { idOf } from '../tests/fake-spotify';
 import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 
@@ -99,10 +100,19 @@ test('an older connection, and a playlist that could not be looked at', async ({
   await prisma.spotifyAccount.create({ data: { userId: user.id, name: user.username, refreshToken: 'x', scopes: 'user-read-recently-played', connectedAt: at, nextAt: at + DAY, checkedAt: at, createdAt: at, updatedAt: at } });
   await prisma.concertPlaylist.create({ data: { userId: user.id, concertId: id, spotifyId: 'x', everybody: false, songs: 3, basis: 'x', problem: 'HTTP 503', nextAt: at + DAY, createdAt: at, updatedAt: at } });
   await page.goto(`/concerts/${id}`);
-  await expect(page.getByText('The last look at it failed: HTTP 503. The app tries again by itself.')).toBeVisible();
+  await expect(page.getByText('The last look at it failed: HTTP 503. It stays as it is until you connect again.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open the playlist' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Update it now' })).toHaveCount(0);
   await fine(page);
+  await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { scopes: SCOPES } });
+  await page.reload();
+  await expect(page.getByText('The last look at it failed: HTTP 503. The app tries again by itself.')).toBeVisible();
+  await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { state: 'ended' } });
+  await page.reload();
+  await expect(page.getByText('It stays as it is until you connect again.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Connect Spotify to make a playlist' })).toBeVisible();
+  await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { state: 'ok', scopes: 'user-read-recently-played' } });
+  await page.reload();
   await page.getByRole('link', { name: 'Connect Spotify again to make a playlist' }).click();
   await expect(page).toHaveURL(/\/settings\?tab=spotify/);
 });

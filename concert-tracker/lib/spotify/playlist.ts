@@ -232,9 +232,9 @@ async function sayEnded(userId: number, detail: string, now: number): Promise<vo
 
 /** The daily look at a user's playlists that are due. How many changed, and what went wrong. */
 export async function refreshPlaylists(userId: number, now: number = nowSec()): Promise<{ changed: number; troubles: string[] }> {
-  const due = await prisma.concertPlaylist.findMany({ where: { userId, nextAt: { lte: now } }, include: { concert: { select: { dateStart: true, dateEnd: true } } } });
+  const due = await prisma.concertPlaylist.findMany({ where: { userId, nextAt: { lte: now } }, orderBy: { nextAt: 'asc' }, include: { concert: { select: { dateStart: true, dateEnd: true } } } });
   const done = { changed: 0, troubles: [] as string[] };
-  for (const { concertId, concert, basis } of due) {
+  for (const { concertId, concert, basis, problem: before } of due) {
     const mine = { userId, concertId };
     if (lastDay(concert) < serverToday(now)) {
       await prisma.concertPlaylist.updateMany({ where: mine, data: { nextAt: null } });
@@ -251,10 +251,14 @@ export async function refreshPlaylists(userId: number, now: number = nowSec()): 
       if (made.kind === 'refused') continue; // it may be this one only
       // The others would get the same answer. All of them together, once Spotify is there again
       const wait = Math.max(EVERY, (made.kind === 'retry' && made.afterSeconds) || 0);
-      await prisma.concertPlaylist.updateMany({ where: { userId, OR: [{ concertId }, { nextAt: { lte: now } }] }, data: { nextAt: now + wait } });
+      await prisma.concertPlaylist.updateMany({ where: { userId, nextAt: { lte: now } }, data: { nextAt: now + wait } });
+      // This one after them, and for the second time tomorrow: it may be the only one that fails
+      await prisma.concertPlaylist.updateMany({ where: mine, data: { nextAt: now + (before ? DAY : wait + 1) } });
       if (made.kind === 'ended') await sayEnded(userId, made.detail, now);
       break;
     }
+    // It works again, as after a wrong key of the app: the next end is news
+    if (made.kind === 'ok') await prisma.spotifyAccount.updateMany({ where: { userId, told: 'ended', collectPlays: false }, data: { told: null } });
     if ((await prisma.concertPlaylist.findUnique({ where: { userId_concertId: mine }, select: { basis: true } }))?.basis !== basis) done.changed++;
   }
   return done;

@@ -88,7 +88,7 @@ export default function ConcertSongs({ concertId }: { concertId: number }) {
           {playlist.gone ? 'You deleted the playlist of this concert on Spotify.'
             : playlist.songs === 0 ? 'The playlist is empty yet.'
             : `${playlist.songs} ${playlist.songs === 1 ? 'song' : 'songs'} in your playlist, last changed on ${format(playlist.updatedAt * 1000, 'd MMMM')}.${can === 'make' ? ' When they start to play other songs, it follows.' : ''}`}
-          {there && playlist.problem && ` The last look at it failed: ${playlist.problem}. The app tries again by itself.`}
+          {there && playlist.problem && can !== 'no' && ` The last look at it failed: ${playlist.problem}. ${can === 'make' ? 'The app tries again by itself.' : 'It stays as it is until you connect again.'}`}
         </p>
       )}
       {(there || can !== 'no') && (

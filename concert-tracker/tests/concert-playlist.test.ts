@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { serverToday } from '@/lib/concertDates';
 import { prisma } from '@/lib/prisma';
 import { checkSetlistsNow, SETLIST_KEY, setlists } from '@/lib/setlists/store';
-import { APP_KEYS, connect, disconnect, LASTS, SCOPES } from '@/lib/spotify/account';
+import { APP_KEYS, connect, disconnect, LASTS, SCOPES, sealToken } from '@/lib/spotify/account';
 import { nextCollection, remindOfEnd } from '@/lib/spotify/collect';
 import { getConcertSongs } from '@/lib/spotify/concertSongs';
 import { getPlaylist, makePlaylist, pickTrack, refreshPlaylists } from '@/lib/spotify/playlist';
@@ -188,7 +188,12 @@ async function main() {
   await prisma.concertPlaylist.create({ data: { userId: user.id, concertId: second, spotifyId: 'x', everybody: false, nextAt: now + 4 * DAY, createdAt: now, updatedAt: now } });
   account.answers.library.push({ status: 503, retryAfter: 3600 });
   const out = await refreshPlaylists(user.id, now + 4 * DAY);
-  eq([out.changed, out.troubles.length, (await getPlaylist(user.id, soon))!.problem, account.made[0].tracks.length, await dueAt()], [0, 1, 'HTTP 503', 6, [3600, 3600]], 'no answer: said, the songs stay, and both wait for as long as Spotify says');
+  eq([out.changed, out.troubles.length, (await getPlaylist(user.id, soon))!.problem, account.made[0].tracks.length, await dueAt()], [0, 1, 'HTTP 503', 6, [3601, 3600]], 'no answer: said, the songs stay, and both wait for as long as Spotify says');
+  await prisma.concertPlaylist.updateMany({ where: { userId: user.id }, data: { nextAt: now + 4 * DAY } });
+  await prisma.concertPlaylist.update({ where: { userId_concertId: { userId: user.id, concertId: soon } }, data: { nextAt: now + 4 * DAY - 1 } });
+  account.answers.library.push({ status: 400 });
+  await refreshPlaylists(user.id, now + 4 * DAY);
+  eq(await dueAt(), [DAY, 1800], 'one that fails again waits for a day, and keeps nobody else from their turn');
   await prisma.concertPlaylist.update({ where: { userId_concertId: { userId: user.id, concertId: second } }, data: { nextAt: null } });
   const round = await runSpotify(now + 6 * DAY);
   playlist = (await getPlaylist(user.id, soon))!;
@@ -199,7 +204,18 @@ async function main() {
   await makePlaylist(user.id, soon, false, now + 9 * DAY);
   eq([(await getPlaylist(user.id, soon))!.gone, account.made.length, account.made[1].tracks.length], [false, 2, 2], 'only when the user says so');
 
-  const [, pressed] = await Promise.all([prisma.concertPlaylist.updateMany({ where: { userId: user.id, concertId: soon }, data: { nextAt: now, basis: null } }).then(() => refreshPlaylists(user.id, now + 9 * DAY)), new Promise((resolve) => setTimeout(resolve, 20)).then(() => makePlaylist(user.id, soon, true, now + 9 * DAY))]);
+  await prisma.artistSetlist.updateMany({ data: { nextAt: now + 90 * DAY } });
+  await prisma.concertPlaylist.update({ where: { userId_concertId: { userId: user.id, concertId: soon } }, data: { nextAt: now, basis: null } });
+  let press: ReturnType<typeof makePlaylist> | null = null;
+  spotify.meanwhile = async (path) => {
+    if (press || !path.endsWith('/contains')) return;
+    // Spotify takes its time for the daily look: whatever is not in line behind it is done by then
+    press = makePlaylist(user.id, soon, true, now + 9 * DAY);
+    await Promise.race([press, new Promise((resolve) => setTimeout(resolve, 1000))]);
+  };
+  await refreshPlaylists(user.id, now + 9 * DAY);
+  spotify.meanwhile = null;
+  const pressed = await press!;
   eq([pressed.kind, (await getPlaylist(user.id, soon))!.everybody, account.made[1].tracks.length], ['ok', true, 12], 'pressed during the daily look: what the user wants holds');
   const [mine, all] = await Promise.all([makePlaylist(user.id, soon, false, now + 9 * DAY), makePlaylist(user.id, soon, true, now + 9 * DAY)]);
   eq([mine.kind, all.kind, (await getPlaylist(user.id, soon))!.everybody], ['ok', 'ok', true], 'two different presses: the later one');
@@ -251,6 +267,15 @@ async function main() {
   await refreshPlaylists(user.id, now + 3 * DAY);
   eq([(await prisma.spotifyAccount.findUniqueOrThrow({ where: { userId: user.id } })).state, (await said()).length, await nextCollection()], ['ended', 2, null], 'when it is over they are told, and Spotify is not asked any more');
   eq((await getConcertSongs(user.id, festival))!.can, 'connect', 'and the page offers to connect');
+  account.refresh = 'refresh:anna:99';
+  await prisma.spotifyAccount.update({ where: { userId: user.id }, data: { state: 'ok', refreshToken: sealToken('refresh:anna:99') } });
+  const due = () => prisma.concertPlaylist.updateMany({ where: { userId: user.id, concertId: festival }, data: { nextAt: now } });
+  await due();
+  await refreshPlaylists(user.id, now + 4 * DAY);
+  account.refresh = null;
+  await due();
+  await refreshPlaylists(user.id, now + 5 * DAY);
+  eq((await said()).length, 3, 'it worked in between, as after a wrong key of the app: the next end is news');
 
   await disconnect(user.id, { plays: true });
   eq(await prisma.concertPlaylist.count({ where: { userId: user.id } }), 0, 'whoever has everything deleted is forgotten here too');
