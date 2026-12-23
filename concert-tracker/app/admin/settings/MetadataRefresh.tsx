@@ -67,7 +67,7 @@ function Last({ run, now }: { run: NonNullable<RefreshState['last']>; now: numbe
 function Paused({ name, until, reason }: RefreshState['paused'][number]) {
   const when = new Date(until * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   return (
-    <p className="mt-3 break-words text-sm text-amber-800">
+    <p className="mt-3 break-words text-sm text-amber-800 dark:text-amber-200">
       <span className="font-medium">{name} is paused until {when}</span> ({reason}). What only {name} has comes with a refresh after that.
     </p>
   );
@@ -111,11 +111,11 @@ export default function MetadataRefresh() {
         itself after a crawl that brought new concerts, and for artists somebody has just followed. It can take hours: MusicBrainz
         answers about one question a second.
       </p>
-      <label className="mb-4 flex items-start gap-2 text-sm text-gray-700">
+      <label className="mb-4 flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
         <input type="checkbox" checked={newerPhotos} onChange={(e) => setNewerPhotos(e.target.checked)} disabled={running || starting} className="mt-0.5 h-4 w-4 flex-none" />
         <span>
           Also ask for newer versions of the photos from Spotify
-          <span className="block text-gray-600">Spotify answers for some 650 artists a day, so this takes days. Artists without a photo come first.</span>
+          <span className="block text-gray-600 dark:text-gray-400">Spotify answers for some 650 artists a day, so this takes days. Artists without a photo come first.</span>
         </span>
       </label>
       <button
