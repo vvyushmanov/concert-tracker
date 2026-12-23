@@ -3,6 +3,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { CalendarDays, MicVocal, Music } from 'lucide-react';
 import { ReloadBadges } from '@/app/components/BadgesContext';
+import Invites from '@/app/components/Invites';
 
 interface Friend {
   id: number;
@@ -23,7 +24,7 @@ interface FriendRequest {
 
 type Tab = 'friends' | 'incoming' | 'outgoing';
 
-export default function FriendsClient() {
+export default function FriendsClient({ canInvite }: { canInvite: boolean }) {
   const [activeTab, setActiveTab] = useState<Tab>('friends');
   const [friends, setFriends] = useState<Friend[]>([]);
   const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>([]);
@@ -204,8 +205,9 @@ export default function FriendsClient() {
           </div>
         )}
 
+        <div className={`mb-6 grid gap-6 ${canInvite ? 'lg:grid-cols-2' : ''}`}>
         {/* Add Friend Form */}
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 mb-6">
+        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
             Add Friend
           </h2>
@@ -224,6 +226,8 @@ export default function FriendsClient() {
               Send Request
             </button>
           </form>
+        </div>
+        {canInvite && <Invites />}
         </div>
 
         {/* Tabs */}

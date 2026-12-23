@@ -8,6 +8,8 @@ import { retryWrite } from '@/lib/retryWrite';
 import { addUser } from '@/lib/users';
 
 export const INVITE_LASTS = 7 * 86_400;
+/** Of one user at a time (#227): enough for a round of friends, and nobody fills the table. */
+export const MAX_OPEN_INVITES = 10;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /** The token is only here: the table has its hash. */
@@ -17,6 +19,16 @@ export async function createInvite(createdById: number, now: number): Promise<{ 
   await prisma.invite.deleteMany({ where: { expiresAt: { lte: now } } });
   const { id } = await prisma.invite.create({ data: { tokenHash: hash(token), createdById, createdAt: now, expiresAt } });
   return { id, token, expiresAt };
+}
+
+/** The links that still work, the newest first: of one user, or of everybody (null). */
+export async function openInvites(createdById: number | null, now: number): Promise<{ id: number; expiresAt: number; by: string }[]> {
+  const found = await prisma.invite.findMany({
+    where: { expiresAt: { gt: now }, ...(createdById === null ? {} : { createdById }) },
+    include: { createdBy: { select: { username: true } } },
+    orderBy: { id: 'desc' },
+  });
+  return found.map(({ id, expiresAt, createdBy }) => ({ id, expiresAt, by: createdBy.username }));
 }
 
 /** Whose invitation it is; null: used, taken back, too old or made up. */

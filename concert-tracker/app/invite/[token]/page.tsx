@@ -56,7 +56,7 @@ export default async function InvitePage({ params, searchParams }: { params: Pro
                   className="block min-h-[44px] w-full rounded-md border border-gray-400 bg-white px-3 text-base text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-gray-500 dark:bg-gray-700 dark:text-gray-100"
                 />
                 {providers.map((id) => <ProviderSubmit key={id} id={id} />)}
-                {providers.includes('spotify') && <p className="text-sm text-gray-600 dark:text-gray-400">Spotify works only for people {invite.by.username} has put on a list there.{providers.includes('google') && ' Google works for everybody.'}</p>}
+                {providers.includes('spotify') && <p className="text-sm text-gray-600 dark:text-gray-400">Spotify works only for the few people this server&apos;s owner has put on a list there.{providers.includes('google') && ' Google works for everybody.'}</p>}
               </form>
             )}
             <p className="text-center text-sm text-gray-600 dark:text-gray-400">

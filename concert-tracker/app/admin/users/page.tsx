@@ -1,6 +1,6 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
-import Invites from './Invites';
+import Invites from '@/app/components/Invites';
 import UsersManagement from './UsersManagement';
 
 export default async function AdminUsersPage() {
@@ -24,7 +24,7 @@ export default async function AdminUsersPage() {
           </p>
         </div>
 
-        <Invites />
+        <div className="mb-8"><Invites everybody /></div>
         <UsersManagement />
       </div>
     </div>

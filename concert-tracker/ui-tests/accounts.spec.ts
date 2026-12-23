@@ -3,9 +3,9 @@
  * providers, with the pages where people agree, are tests/fake-google.ts and tests/fake-spotify.ts.
  */
 import type { Page } from '@playwright/test';
-import { createInvite } from '../lib/invites';
+import { createInvite, MAX_OPEN_INVITES } from '../lib/invites';
 import { SCOPES } from '../lib/spotify/account';
-import { concertId, expect, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
+import { concertId, expect, lightInTheDark, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
 
 const now = () => Math.floor(Date.now() / 1000);
 type Provider = 'Google' | 'Spotify';
@@ -316,13 +316,55 @@ test.describe('an admin', () => {
   });
 
   test('invites nobody to a server without Google and Spotify', async ({ page }) => {
-    await page.route('**/api/admin/invites', (route) => route.fulfill({ json: { invites: [], ready: false } }));
+    await page.route('**/api/invites?*', (route) => route.fulfill({ json: { invites: [], ready: false } }));
     await page.goto('/admin/users');
     await expect(page.getByText('This server has no app at Google or Spotify yet, so nobody could join.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create an invitation link' })).toHaveCount(0);
   });
 });
 
-test('only an admin makes invitations', async ({ page }) => {
-  expect((await page.request.post('/api/admin/invites')).status()).toBe(403);
+test('everybody invites from the Friends page, and has only their own links', async ({ page, user, allowErrors }) => {
+  allowErrors(/409/);
+  const other = await prisma.user.create({ data: { username: `${user.username}-other`, hashedPassword: '', createdAt: now(), updatedAt: now() } });
+  const theirs = await createInvite(other.id, now());
+  await page.goto('/friends');
+  const card = page.getByRole('region', { name: 'Invite somebody' });
+  await card.getByRole('button', { name: 'Create an invitation link' }).click();
+  const url = await card.getByLabel('Your new link').inputValue();
+  const mine = card.getByRole('listitem');
+  await expect(mine).toHaveCount(1);
+  await expect(mine).toContainText(/^Works until/);
+  await fine(page);
+  expect(await lightInTheDark(page)).toEqual([]);
+
+  // Everybody's are for an admin, and nobody takes back somebody else's
+  expect((await page.request.get('/api/invites?all=1')).status()).toBe(403);
+  expect((await page.request.delete(`/api/invites?id=${theirs.id}`)).status()).toBe(200);
+  expect(await prisma.invite.count({ where: { id: theirs.id } })).toBe(1);
+
+  // Ten at a time
+  for (let i = 1; i < MAX_OPEN_INVITES; i++) await createInvite(user.id, now());
+  await card.getByRole('button', { name: 'Create another link' }).click();
+  await expect(card.getByRole('alert')).toHaveText('You have 10 links that nobody has used yet. Take one back first.');
+  await expect(card.getByLabel('Your new link')).toHaveValue(url); // still good
+
+  await prisma.invite.deleteMany({ where: { createdById: user.id } });
+  await page.reload();
+  await card.getByRole('button', { name: 'Create an invitation link' }).click();
+  await mine.getByRole('button', { name: 'Take back' }).click();
+  await expect(mine).toHaveCount(0);
+  await expect(card.getByLabel('Your new link')).toHaveCount(0);
+
+  // The guest is a friend at once
+  await card.getByRole('button', { name: 'Create an invitation link' }).click();
+  const invitation = new URL(await card.getByLabel('Your new link').inputValue()).pathname;
+  await signOut(page);
+  await page.goto(invitation);
+  await expect(page.getByRole('heading', { name: `${user.username} invites you` })).toBeVisible();
+  await page.getByLabel('What should others call you?').fill(`${user.username}-guest`);
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await agree(page, 'Google', `${user.username}-guest`);
+  await expect(page).toHaveURL('/welcome');
+  await page.goto('/friends');
+  await expect(page.getByRole('heading', { level: 3, name: user.username, exact: true })).toBeVisible();
 });

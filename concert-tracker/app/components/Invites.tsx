@@ -1,6 +1,9 @@
 'use client';
 
-/** Invitation links (#196), docs/SIGN_IN.md: whoever opens one joins with their Google or Spotify account. */
+/**
+ * Invitation links (#196), docs/SIGN_IN.md: whoever opens one joins with their Google or Spotify account.
+ * On the Friends page everybody has their own (#227), on the Users page an admin has `everybody`'s.
+ */
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -14,7 +17,7 @@ interface State {
 const button = 'inline-flex min-h-[44px] items-center gap-2 rounded-md px-4 text-sm font-semibold disabled:opacity-60';
 const plain = `${button} border border-gray-300 bg-white text-gray-900 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600`;
 
-export default function Invites() {
+export default function Invites({ everybody = false }: { everybody?: boolean }) {
   const [state, setState] = useState<State | null>(null);
   /** The new one. Its link is nowhere else, so it stays until another one is made or it stops working. */
   const [made, setMade] = useState<{ id: number; url: string } | null>(null);
@@ -23,11 +26,13 @@ export default function Invites() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const send = async (method: 'GET' | 'POST' | 'DELETE', query = '') => {
+  const send = async (method: 'GET' | 'POST' | 'DELETE', id?: number) => {
     setBusy(true);
     setError(null);
     try {
-      const r = await fetch(`/api/admin/invites${query}`, { method });
+      const query = new URLSearchParams({ ...(everybody && { all: '1' }), ...(id !== undefined && { id: String(id) }) });
+      const r = await fetch(`/api/invites?${query}`, { method });
+      if (r.status === 409) return setError((await r.json()).error);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const { made: created, ...answer } = await r.json();
       setState(answer);
@@ -44,6 +49,7 @@ export default function Invites() {
   useEffect(() => {
     setCanShare(typeof navigator.share === 'function');
     send('GET');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at the start
   }, []);
 
   const url = made?.url;
@@ -59,11 +65,11 @@ export default function Invites() {
   };
 
   return (
-    <section aria-labelledby="invites-title" className="mb-8 rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100">
+    <section aria-labelledby="invites-title" className="rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100">
       <h2 id="invites-title" className="text-lg font-semibold">Invite somebody</h2>
       <p className="mt-1 max-w-2xl text-sm text-gray-600 dark:text-gray-300">
-        Send them a link. They join with their Google account and are your friend here at once, with your countries.
-        Spotify works too, for the few people on the list of your Spotify app.
+        Not here yet? Send them a link. They join with their Google account and are your friend at once.
+        {everybody && ' Spotify works too, for the few people on the list of your Spotify app.'}
       </p>
       {state && !state.ready ? (
         <p className="mt-4 text-sm">
@@ -104,8 +110,8 @@ export default function Invites() {
           <ul className="mt-1 divide-y divide-gray-200 dark:divide-gray-700">
             {state.invites.map(({ id, expiresAt, by }) => (
               <li key={id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1 text-sm">
-                <span className="min-w-0 break-words text-gray-600 dark:text-gray-300">By {by}, works until {format(expiresAt * 1000, 'd MMMM, HH:mm')}</span>
-                <button type="button" disabled={busy} onClick={() => send('DELETE', `?id=${id}`)} className={`${button} -ml-4 text-red-700 hover:bg-red-50 sm:ml-0 dark:text-red-300 dark:hover:bg-gray-700`}>Take back</button>
+                <span className="min-w-0 break-words text-gray-600 dark:text-gray-300">{everybody ? `By ${by}, works` : 'Works'} until {format(expiresAt * 1000, 'd MMMM, HH:mm')}</span>
+                <button type="button" disabled={busy} onClick={() => send('DELETE', id)} className={`${button} -ml-4 text-red-700 hover:bg-red-50 sm:ml-0 dark:text-red-300 dark:hover:bg-gray-700`}>Take back</button>
               </li>
             ))}
           </ul>
