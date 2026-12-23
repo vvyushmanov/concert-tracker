@@ -96,26 +96,42 @@ test('a source that fails says so, keeps what it has, and goes on from there', a
   await expect(page.getByRole('listitem').filter({ hasText: 'Moth Parade' })).toContainText('50 liked songs'); // not read twice
 });
 
-for (const [first, second] of [['Liked songs', 'Saved albums'], ['Saved albums', 'Liked songs']]) {
-  test(`of two artists with one name the one we have can be followed: ${first} before ${second}`, async ({ page, user }) => {
+for (const order of [['Liked songs', 'Saved albums', 'Whom I listened to'], ['Whom I listened to', 'Saved albums', 'Liked songs']]) {
+  test(`two artists with one name are two rows: ${order.join(', ')}`, async ({ page, user }) => {
     const name = `${user.username} Ghost`;
-    // Spotify has both under the same name; ours is the one of the saved albums
-    const [ours, other] = ['a', 'b'].map((c) => user.username.replace(/\W/g, '').padStart(22, c).slice(-22));
-    await prisma.artist.create({ data: { name, spotifyId: ours } });
+    const both = `${user.username} Twin`;
+    const id = (what: string) => `${what}${user.username}`.replace(/\W/g, '').padStart(22, '0').slice(-22);
+    // One Ghost is ours, on Spotify there is another. Of the Twins we have neither.
+    await prisma.artist.create({ data: { name, spotifyId: id('a') } });
+    await prisma.spotifyPlay.create({ data: { userId: user.id, playedAt: 1_700_000_000, trackId: 'local', artistName: name, source: 'api' } });
     await connect(page, user.username);
     await page.goto('/artists/spotify');
-    await page.route(/\/api\/spotify\/artists\?source=(liked|albums)/, async (route) => {
-      const mine = route.request().url().includes('albums');
-      await route.fulfill({ json: { items: [{ id: mine ? ours : other, name, image: null, count: 1, standing: mine ? 'new' : 'namesake', concerts: 0 }], next: null, total: 1 } });
+    const image = 'https://i.scdn.co/image/other';
+    const item = (what: string, called: string, standing = 'new') => ({ id: what && id(what), name: called, image: what === 'b' ? image : null, count: 1, standing, concerts: 0 });
+    await page.route(/\/api\/spotify\/artists\?source=(liked|albums|plays)/, async (route) => {
+      const source = new URL(route.request().url()).searchParams.get('source');
+      const items = source === 'liked' ? [item('b', name, 'namesake'), item('c', both)] : source === 'albums' ? [item('a', name), item('d', both)] : [item('', name)];
+      await route.fulfill({ json: { items, next: null, total: items.length } });
     });
-    await page.getByRole('button', { name: first }).click();
-    await expect(page.getByRole('button', { name: first })).toBeDisabled();
-    await page.getByRole('button', { name: second }).click();
-    await expect(page.getByRole('heading', { name: "1 artist you don't follow yet" })).toBeVisible();
-    await expect(page.getByText(/Can't be followed here/)).toHaveCount(0);
-    await page.getByRole('listitem').filter({ hasText: name }).getByRole('checkbox').check();
-    await page.getByRole('button', { name: 'Follow 1 artist' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'You follow 1 more artist now.' })).toBeVisible();
+    for (const source of order) {
+      await page.getByRole('button', { name: source }).click();
+      await expect(page.getByRole('button', { name: source })).toBeDisabled();
+    }
+    await expect(page.getByText(`Can't be followed here, because another artist has the same name: ${name}.`)).toBeVisible();
+    const rows = page.getByRole('listitem').filter({ has: page.getByRole('checkbox') });
+    const ghost = rows.filter({ hasText: name });
+    await expect(ghost).toHaveCount(1);
+    await expect(ghost).toContainText('1 saved album');
+    await expect(ghost).not.toContainText('liked');
+    await expect(ghost.locator('img')).toHaveCount(0); // the other one's
+    await expect(rows.filter({ hasText: both })).toHaveCount(2);
+    await ghost.getByRole('checkbox').check();
+    await rows.filter({ hasText: both }).filter({ hasText: 'saved album' }).getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Follow 2 artists' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'You follow 2 more artists now.' })).toBeVisible();
+    await expect(rows).toHaveCount(0);
+    await expect(page.getByText(`the same name: ${[name, both].join(', ')}.`)).toBeVisible();
+    expect((await prisma.artist.findUniqueOrThrow({ where: { name: both } })).spotifyId).toBe(id('d'));
   });
 }
 
