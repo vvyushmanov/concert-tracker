@@ -177,9 +177,11 @@ test('an admin merges the concerts that are one show, after a look at them', asy
     await expect(show).toHaveCount(1);
     await expect(show).toContainText('Late Comer');
     await expect(button).toHaveText('Merge all (1)');
+    await noSeriousProblems(page); // the answer in red
     await button.click();
     await expect(section.getByRole('status')).toHaveText('1 of 1 show(s) merged');
     await expect(section).toContainText('Nothing waits for a merge.');
+    await noSeriousProblems(page); // and in green
 
     await page.goto(`/concerts/${later.id}`); // an old link
     await expect(page).toHaveURL(new RegExp(`/concerts/${old.id}$`));
