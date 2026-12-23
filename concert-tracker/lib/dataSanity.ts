@@ -20,8 +20,8 @@
  */
 import { concertDayKey, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { resolveCountry } from '@/lib/countryNames';
-import { redact } from '@/lib/jobLog';
-import type { RunResult } from '@/lib/jobRuns';
+import { jobTag, redact } from '@/lib/jobLog';
+import { runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 import { fold, noVenue, partOf, samePlace, showOf, sourceIdFromUrl } from '@/lib/sameShow';
 import { hostOf, urlParts } from '@/lib/urlParts';
@@ -33,6 +33,8 @@ const NEWLY_STORED = 7 * DAY;
  * long: that job runs after the crawl too, and waits out a failing geocoder.
  */
 const BACKFILL_GRACE = DAY;
+/** It takes a second. */
+const DEADLINE_S = 5 * 60;
 
 /** Every concert a check can have something to say about, with what it needs of its city and headliner. */
 async function loadConcerts(now: number) {
@@ -243,7 +245,7 @@ export async function findProblems(tag: string, now: number, signal?: AbortSigna
 
 /**
  * One run of the report: a warning per finding in the log, and what the JobRun row says
- * of it. Throws when the database can't be read, or `signal` says to stop: recordRun()
+ * of it. Throws when the database can't be read, or `signal` says to stop: runTask()
  * makes a FAILED run of that. `examples`: findings to list per check.
  */
 export async function checkData(
@@ -262,4 +264,10 @@ export async function checkData(
   }
   // Without what a check's name says in brackets: there is room for it in the log only
   return { outcome: 'DONE', summary: found.map(([name, lines]) => `${lines.length} ${name.split(' (')[0]}`).join(', ') };
+}
+
+/** Check what is stored now. null: a run is at it already. */
+export function runDataCheck(): Promise<RunResult | null> {
+  const tag = jobTag('data-sanity');
+  return runTask({ job: 'data-sanity', startedBy: 'schedule', deadlineS: DEADLINE_S, tag }, (signal) => checkData(tag, signal));
 }

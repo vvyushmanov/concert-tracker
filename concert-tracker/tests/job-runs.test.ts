@@ -68,6 +68,7 @@ async function main() {
   const { jobHealth } = await import('@/lib/jobHealth');
   const { metadataRefreshState, refreshAllMetadata } = await import('@/lib/metadataJobs');
   const { checkDelisted } = await import('@/lib/delisted');
+  const { runDataCheck } = await import('@/lib/dataSanity');
   await cleanup(); // of a run that was cut off
   const real = { log: console.log, warn: console.warn, error: console.error };
   let log: string[] = [];
@@ -92,8 +93,6 @@ async function main() {
   eq([outcomeOf(run(1)), outcomeOf(run(1, said))], ['FAILED', 'FAILED'], '1: failed');
   eq([outcomeOf(run(2, said)), outcomeOf(run(3, said))], ['PARTIAL', 'PARTIAL'], '2, some lookups failed, and 3, another run is at work: partly');
   eq([outcomeOf(run(2)), outcomeOf(run(3))], ['FAILED', 'FAILED'], 'but failed without a word from the script: Python exits with 2 when it can\'t open it');
-  eq([outcomeOf(run(5), { 5: 'findings' }), outcomeOf(run(10), { 10: 'more' })], ['DONE', 'DONE'], '5 of the data check, and any other code that a script calls its own: done');
-  eq([outcomeOf(run(5)), outcomeOf(run(10, said)), outcomeOf(run(4, said))], ['FAILED', 'FAILED', 'FAILED'], 'any other: failed');
   eq([outcomeOf(run(null)), outcomeOf(run(2, said, { timedOut: true }))], ['FAILED', 'FAILED'], 'killed or stopped: failed');
   eq(resultOf(run(2, said)), { outcome: 'PARTIAL', exitCode: 2, summary: '3 found', error: 'one source is down' }, 'the script\'s own words are kept');
   eq(resultOf(run(1)).error, 'exit 1; last line: ERROR [x]: b', 'without any: how it ended and its last line');
@@ -297,6 +296,12 @@ async function main() {
   await quiet(checkDelisted).finally(() => rename('IngestBatch_away', 'IngestBatch'));
   row = await ended();
   check(row?.outcome === 'FAILED' && !!row.error?.includes('IngestBatch'), `and an error is in it (${row?.error})`);
+
+  console.log('— the data check —');
+  await clear();
+  await quiet(runDataCheck);
+  row = await ended();
+  check(row?.job === 'data-sanity' && row.startedBy === 'schedule' && row.outcome === 'DONE' && !!row.summary && row.error === null, `has a row that says what it found (${row?.summary})`);
 
   console.log('— how the jobs are doing —');
   await clear();
