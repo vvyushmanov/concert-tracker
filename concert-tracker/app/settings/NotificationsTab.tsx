@@ -21,9 +21,9 @@ const OTHERS: [NewsRules['others'], string, string][] = [
 const FIRST_KM = 1000;
 const kmLabel = (km: number) => `${km.toLocaleString('en-US')} km`;
 
-const choice = 'flex min-h-[44px] cursor-pointer items-start gap-3 rounded-md px-2 py-2.5 hover:bg-gray-50';
+const choice = 'flex min-h-[44px] cursor-pointer items-start gap-3 rounded-md px-2 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-700/50';
 const box = 'mt-0.5 h-5 w-5 flex-none accent-blue-600';
-const link = 'font-medium text-blue-700 underline underline-offset-2';
+const link = 'font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400';
 
 /** `brief`: only where the message comes, for the setup of the first sign-in (#198). */
 export default function NotificationsTab({ onHomeCity, brief = false }: { onHomeCity?: () => void; brief?: boolean }) {
@@ -77,10 +77,10 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
   const counted = { ...rules, countries: rules.countries.filter((c) => info.countries.some((o) => o.code === c)), km: info.homeCity ? rules.km : null };
 
   return (
-    <div className="space-y-6 text-gray-900">
-      <section aria-labelledby="news-title" className="bg-white rounded-lg shadow-md p-6">
+    <div className="space-y-6 text-gray-900 dark:text-gray-100">
+      <section aria-labelledby="news-title" className="bg-white rounded-lg shadow-md p-6 dark:bg-gray-800">
         <h2 id="news-title" className="text-lg font-semibold">New concerts</h2>
-        <p className="mt-1 text-sm text-gray-600">
+        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
           After each search for new concerts you get one message about all it found for you. If nothing fits, there is no message.
           The Concerts page shows everything either way.
         </p>
@@ -88,18 +88,18 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
           <input type="checkbox" checked={rules.bell} onChange={(e) => change({ bell: e.target.checked })} className={box} />
           <span className="text-sm">
             <span className="block font-semibold">Tell me in the app</span>
-            <span className="block text-gray-600">Under the bell at the top.</span>
+            <span className="block text-gray-600 dark:text-gray-400">Under the bell at the top.</span>
           </span>
         </label>
         <TelegramSwitch on={rules.telegram} onSwitch={(telegram) => change({ telegram })} onConnection={load} />
       </section>
 
       {!brief && (rules.bell || rules.telegram) && (
-        <section aria-labelledby="news-what" className="bg-white rounded-lg shadow-md p-6">
+        <section aria-labelledby="news-what" className="bg-white rounded-lg shadow-md p-6 dark:bg-gray-800">
           <h2 id="news-what" className="text-lg font-semibold">What I hear about</h2>
 
           <h3 className="mt-4 text-sm font-semibold">Favorite artists</h3>
-          <p className="mt-1 text-sm text-gray-600">
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
             Always, in any of your countries.{' '}
             <Link href="/artists?show=favorites" className={link}>
               {info.hasFavorites ? 'See your favorites' : 'You have none yet: choose them'}
@@ -114,7 +114,7 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
                   <input type="radio" name="news-others" checked={rules.others === value} onChange={() => change({ others: value })} className={box} />
                   <span className="text-sm">
                     <span className="block">{label}</span>
-                    <span className="block text-gray-600">{about}</span>
+                    <span className="block text-gray-600 dark:text-gray-400">{about}</span>
                   </span>
                 </label>
               ))}
@@ -122,7 +122,7 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
           </fieldset>
 
           {some && (
-            <div className="mt-2 border-l-2 border-gray-200 pl-4 sm:ml-2.5 sm:pl-6">
+            <div className="mt-2 border-l-2 border-gray-200 pl-4 sm:ml-2.5 sm:pl-6 dark:border-gray-700">
               <fieldset>
                 <legend className="text-sm font-semibold">In these countries</legend>
                 {info.countries.length > 0 ? (
@@ -135,7 +135,7 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-1 text-sm text-gray-600">Your countries appear here once you have chosen them.</p>
+                  <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Your countries appear here once you have chosen them.</p>
                 )}
               </fieldset>
 
@@ -152,7 +152,7 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
                       value={rules.km ?? FIRST_KM}
                       disabled={rules.km === null}
                       onChange={(e) => change({ km: Number(e.target.value) })}
-                      className="min-h-[44px] rounded-md border border-gray-300 bg-white px-3 text-base text-gray-900 disabled:bg-gray-100 disabled:text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="min-h-[44px] rounded-md border border-gray-300 bg-white px-3 text-base text-gray-900 disabled:bg-gray-100 disabled:text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 dark:disabled:bg-gray-800 dark:disabled:text-gray-300"
                     >
                       {KM_OPTIONS.map((km) => (
                         <option key={km} value={km}>{kmLabel(km)}</option>
@@ -160,7 +160,7 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
                     </select>
                   </div>
                 ) : (
-                  <p className="mt-1 text-sm text-gray-600">
+                  <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
                     This needs your home city.{' '}
                     <button type="button" onClick={onHomeCity} className={link}>Set your home city</button>
                   </p>
@@ -169,12 +169,12 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
             </div>
           )}
 
-          <div role="status" className="mt-5 border-t border-gray-200 pt-4 text-sm">
+          <div role="status" className="mt-5 border-t border-gray-200 pt-4 text-sm dark:border-gray-700">
             <p>
               Of the <b>{info.total}</b> {info.total === 1 ? 'concert' : 'concerts'} on your list now, <b>{info.fits}</b> {info.fits === 1 ? 'fits' : 'fit'}.
             </p>
             {onlyFavorites(counted) && (
-              <p className="mt-1 text-gray-700">
+              <p className="mt-1 text-gray-700 dark:text-gray-300">
                 {some ? 'No country and no distance is chosen, so you hear about your favorites only.' : null}
                 {!info.hasFavorites && ' You have no favorites yet, so there will be no messages.'}
               </p>

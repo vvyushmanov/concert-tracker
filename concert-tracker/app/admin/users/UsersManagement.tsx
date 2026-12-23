@@ -348,7 +348,7 @@ export default function UsersManagement() {
                     <>
                       <button
                         onClick={() => setResettingUserId(user.id)}
-                        className="block text-blue-600 hover:text-blue-800 dark:text-blue-400"
+                        className="block text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
                       >
                         Reset Password
                       </button>
@@ -362,7 +362,7 @@ export default function UsersManagement() {
                       </button>
                       <button
                         onClick={() => handleDeleteUser(user.id, user.username)}
-                        className="block text-red-600 hover:text-red-800 dark:text-red-400"
+                        className="block text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                       >
                         Delete
                       </button>

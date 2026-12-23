@@ -8,9 +8,9 @@ import { ProviderLogo } from '@/app/components/ProviderButtons';
 import type { AccountState } from '@/lib/account';
 
 const button = 'inline-flex min-h-[44px] items-center rounded-md px-4 text-sm font-semibold';
-const plain = `${button} border border-gray-300 bg-white hover:bg-gray-50`;
-const danger = `${button} text-red-700 hover:bg-red-50`;
-const input = 'mt-1 block min-h-[44px] w-full max-w-sm rounded-md border border-gray-400 px-3 text-base text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500';
+const plain = `${button} border border-gray-300 bg-white hover:bg-gray-50 dark:border-gray-500 dark:bg-gray-700 dark:hover:bg-gray-600`;
+const danger = `${button} text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-gray-700`;
+const input = 'mt-1 block min-h-[44px] w-full max-w-sm rounded-md border border-gray-400 bg-white px-3 text-base text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-gray-500 dark:bg-gray-700 dark:text-gray-100';
 
 /** What the way back from Google says (lib/oauth/flow.ts). */
 const ENDED: Record<string, { ok: boolean; text: string }> = {
@@ -61,24 +61,24 @@ export default function AccountTab({ ended }: { ended: string | null }) {
   };
 
   const said = end && (
-    <p role={end.ok ? 'status' : 'alert'} className={`mb-4 rounded-md border p-4 text-sm ${end.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{end.text}</p>
+    <p role={end.ok ? 'status' : 'alert'} className={`mb-4 rounded-md border p-4 text-sm ${end.ok ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200' : 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200'}`}>{end.text}</p>
   );
-  if (!state) return <div className="rounded-lg bg-white p-6 text-gray-900 shadow-md">{said || <p className="text-sm text-gray-600">Loading…</p>}</div>;
+  if (!state) return <div className="rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100">{said || <p className="text-sm text-gray-600 dark:text-gray-400">Loading…</p>}</div>;
 
   const { username, password, google, spotify } = state;
   const line = 'flex flex-wrap items-center gap-x-3 gap-y-2 py-4';
   const text = (title: string, about: string) => (
     <span className="min-w-0 flex-1 basis-48 text-sm">
       <span className="block font-semibold">{title}</span>
-      <span className="block break-words text-gray-600">{about}</span>
+      <span className="block break-words text-gray-600 dark:text-gray-400">{about}</span>
     </span>
   );
   return (
-    <section aria-labelledby="account-title" className="rounded-lg bg-white p-6 text-gray-900 shadow-md">
+    <section aria-labelledby="account-title" className="rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100">
       {said}
       <h2 id="account-title" className="text-lg font-semibold">How you sign in</h2>
-      <p className="mt-1 text-sm text-gray-600">As {username}. Any of these opens the same profile.</p>
-      <ul className="mt-2 divide-y divide-gray-200">
+      <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">As {username}. Any of these opens the same profile.</p>
+      <ul className="mt-2 divide-y divide-gray-200 dark:divide-gray-700">
         <li className="py-4">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             {text('Password', password ? 'You have one.' : 'You have none, and need none as long as one of the others is connected.')}
@@ -98,7 +98,7 @@ export default function AccountTab({ ended }: { ended: string | null }) {
                 New password
                 <input type="password" name="password" required minLength={8} autoComplete="new-password" aria-describedby="password-rule" className={input} />
               </label>
-              <p id="password-rule" className="text-sm text-gray-600">At least 8 characters.</p>
+              <p id="password-rule" className="text-sm text-gray-600 dark:text-gray-400">At least 8 characters.</p>
               <div className="flex flex-wrap gap-2">
                 <button type="submit" disabled={busy} className={`${button} bg-blue-700 text-white hover:bg-blue-800`}>Save password</button>
                 <button type="button" disabled={busy} onClick={() => { setEnd(null); setEditing(false); }} className={plain}>Cancel</button>
