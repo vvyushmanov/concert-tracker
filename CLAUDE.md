@@ -119,6 +119,9 @@ lastfm-parser/
 │   │   ├── sameShow.ts             # Which listings are one show; the writer's same_show.py has the same rules
 │   │   ├── jobProgress.ts          # How far a run is (#192), and its words: a new step of lib/metadata/run.ts goes here too
 │   │   ├── pageConcert.ts          # What the browser gets of a concert on the concerts page: a new field of a row goes here (#12)
+│   │   ├── concertDetail.ts        # One concert as its panel, its page and its calendar file need it
+│   │   ├── concertLinks.ts         # Where the facts of a concert lead: the list, the calendar, Google Maps (venue, route, hotels)
+│   │   ├── calendarEvent.ts        # A concert as a calendar entry: Google's link and the .ics file. All day: no start time is known
 │   │   ├── news.ts                 # Which concerts are new to a user
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
 │   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
@@ -506,6 +509,7 @@ Notifications
 - `GET /api/concerts/past?before=` - The user's past concerts, a page at a time (the list); with `from=` too, all of those days (a month of the calendar, #140)
 - `GET /api/concerts/{id}` - Concert detail
 - `GET /api/concerts/{id}/songs` - What will probably be played, as far as it is known, and the user's playlist of it; `?ask=1` asks setlist.fm first
+- `GET /api/concerts/{id}/calendar` - The concert as an `.ics` file (#232)
 - `POST /api/concerts/{id}/playlist` - Make that playlist on Spotify, or bring it up to date (`{ everybody }`)
 - `GET /api/concerts/{id}/trip` - What else of the user's list fits into a trip there, and what it costs
 - `PATCH /api/concerts/{id}` - Update user interest/notes

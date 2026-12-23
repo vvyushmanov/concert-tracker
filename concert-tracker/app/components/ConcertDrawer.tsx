@@ -23,6 +23,7 @@ import { StatusButtons, StatusIcon } from './ConcertStatus';
 import ConcertSongs from './ConcertSongs';
 import { DelistedNotice } from './Delisted';
 import { OnlyMarkedNotice } from './OnlyMarked';
+import PlanButtons from './PlanButtons';
 import { Lineup } from './SpotifyPlayer';
 import TripCard from './TripCard';
 import DistanceFromHome, { distanceColor, FlightDetails, FlightTime, hasFlightDetails, looksNear } from './DistanceFromHome';
@@ -402,6 +403,8 @@ export default function ConcertDrawer({
                 {(saveError || statusError) && (
                   <p role="alert" className="-mt-2 text-sm text-red-600 dark:text-red-400">{saveError || statusError}</p>
                 )}
+
+                {isUpcoming(concert, today) && <PlanButtons key={`plan-${concert.id}`} concert={concert} className="-mt-2.5" />}
 
                 <TripCard key={`trip-${concert.id}`} concert={concert} today={today} heading="h3" headingClass={sectionTitle} />
 
