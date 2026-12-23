@@ -23,6 +23,7 @@ import { StatusButtons, StatusIcon } from './ConcertStatus';
 import ConcertSongs from './ConcertSongs';
 import { DelistedNotice } from './Delisted';
 import { OnlyMarkedNotice } from './OnlyMarked';
+import PlanButtons from './PlanButtons';
 import { Lineup } from './SpotifyPlayer';
 import DistanceFromHome, { distanceColor, FlightDetails, FlightTime, hasFlightDetails, looksNear } from './DistanceFromHome';
 
@@ -401,6 +402,8 @@ export default function ConcertDrawer({
                 {(saveError || statusError) && (
                   <p role="alert" className="-mt-2 text-sm text-red-600 dark:text-red-400">{saveError || statusError}</p>
                 )}
+
+                {isUpcoming(concert, today) && <PlanButtons key={`plan-${concert.id}`} concert={concert} className="-mt-2.5" />}
 
                 <section aria-labelledby="links-h">
                   <h3 id="links-h" className={sectionTitle}>{concert.ticketLinks.length > 0 ? 'Tickets' : 'More about it'}</h3>

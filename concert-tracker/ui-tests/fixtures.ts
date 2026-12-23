@@ -5,7 +5,7 @@
  *          countries, the home city, the marks. Tests run at the same time, so one that changes
  *          the shared user would break another.
  * `page`   Signed in as that user. The test fails on an error in the browser's console and on a
- *          request that leaves this machine. Map tiles, Google Maps and Aviasales get an answer from here.
+ *          request that leaves this machine. Map tiles, Google Maps, Google Calendar and Aviasales get an answer from here.
  */
 import AxeBuilder from '@axe-core/playwright';
 import { test as base, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
@@ -92,6 +92,7 @@ export const test = base.extend<Options & Fixtures>({
         // Spotify's player, as an empty page
         if (url.href.startsWith('https://open.spotify.com/embed/')) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><title>Player</title><p>Player</p></html>' });
         if (url.href.startsWith('https://www.google.com/maps/')) return route.fulfill({ contentType: 'text/html', body: '<title>Google Maps</title>' });
+        if (url.href.startsWith('https://calendar.google.com/calendar/')) return route.fulfill({ contentType: 'text/html', body: '<title>Google Calendar</title>' });
         if (url.hostname === 'www.aviasales.com') return route.fulfill({ contentType: 'text/html', body: '<title>Aviasales</title>' });
         outside.push(url.href);
         return route.abort();
