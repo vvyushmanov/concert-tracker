@@ -12,7 +12,7 @@ setlists, and playlists have the artists' best-known songs.
 
 ## How it works (`lib/setlists/`)
 
-- **Asked when somebody opens the page** or a playlist is looked at, by `Artist.mbid`: nothing else is
+- **Asked when somebody opens a concert** (its page, or its panel over the list) or a playlist is looked at, by `Artist.mbid`: nothing else is
   sent. One request gives an artist's 20 newest shows. The answer is kept for a week in
   `ArtistSetlist`, also "nothing known". No answer: again after an hour, and what was known stays.
   When the artist gets another MBID, the old one's songs go at once: they were somebody else's.
@@ -21,7 +21,7 @@ setlists, and playlists have the artists' best-known songs.
 - **What counts** (`expected.ts`): the ten newest shows of the same tour (none more than 400 days before
   the newest one) with at least four songs. Fewer means that nobody wrote the rest down. Music from tape
   is no song.
-- **The page** has the newest show's songs in order, with how many of the shows had each, then what was
+- **The concert** shows the newest show's songs in order, with how many of the shows had each, then what was
   played at the others. The user's followed performers, eight at most; if they follow nobody of the bill,
   the headliner. With the link to setlist.fm its terms ask for.
 

@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { concertDay, serverToday } from '../lib/concertDates';
 import { SCOPES } from '../lib/spotify/account';
 import { idOf } from '../tests/fake-spotify';
-import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
+import { expect, noSeriousProblems, opener, panel, prisma, sideways, test } from './fixtures';
 
 const DAY = 86_400;
 const now = () => Math.floor(Date.now() / 1000);
@@ -32,43 +32,64 @@ async function concertOf(user: { id: number; username: string }) {
   return { id, band: band.name, support: support.name, last: concertDay(lastAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) };
 }
 
-test('songs to expect, and a playlist of them', async ({ page, user }) => {
-  const { id, band, support, last } = await concertOf(user);
-  await has({ name: user.username, catalog: [`${band}: Opener`, `${band}: Closer`, `${band}: Now and Then`, `${support}: Hit`] });
-  await page.goto(`/concerts/${id}`);
-  const songs = page.getByRole('region', { name: 'Songs to expect' });
-  await expect(songs.getByText(new RegExp(`2 songs on ${last} \\d+ in Riga, Latvia`))).toBeVisible();
-  await expect(songs.getByText('Opener')).toBeHidden();
-  await songs.getByText(band, { exact: true }).click();
-  await expect(songs.getByRole('listitem')).toHaveText(['Opener (5 of 5 shows)', 'Closer (4 of 5 shows)', 'Now and Then (2 of 5 shows)']);
-  await expect(songs.getByRole('link', { name: `${band} on setlist.fm` })).toHaveAttribute('href', 'https://www.setlist.fm/setlist/a-band.html');
-  await fine(page);
+for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], ['the page', (id: number) => `/concerts/${id}`]] as const) {
+  test(`${where}: songs to expect, and a playlist of them`, async ({ page, user }) => {
+    const { id, band, support, last } = await concertOf(user);
+    await has({ name: user.username, catalog: [`${band}: Opener`, `${band}: Closer`, `${band}: Now and Then`, `${support}: Hit`] });
+    await page.goto(open(id));
+    const songs = page.getByRole('region', { name: 'Songs to expect' });
+    await expect(songs.getByText(new RegExp(`2 songs on ${last} \\d+ in Riga, Latvia`))).toBeVisible();
+    await expect(songs.getByText('Opener')).toBeHidden();
+    await songs.getByText(band, { exact: true }).click();
+    await expect(songs.getByRole('listitem')).toHaveText(['Opener (5 of 5 shows)', 'Closer (4 of 5 shows)', 'Now and Then (2 of 5 shows)']);
+    await expect(songs.getByRole('link', { name: `${band} on setlist.fm` })).toHaveAttribute('href', 'https://www.setlist.fm/setlist/a-band.html');
+    await fine(page);
 
-  // Not connected yet
-  await songs.getByRole('link', { name: 'Connect Spotify to make a playlist' }).click();
-  await expect(page).toHaveURL(/\/settings\?tab=spotify/);
-  await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
-  await page.getByLabel('Account').fill(user.username);
-  await page.getByRole('button', { name: 'Agree' }).click();
-  await expect(page).toHaveURL(/\/settings/);
-  await page.goto(`/concerts/${id}`);
-  await songs.getByRole('button', { name: 'Make a playlist on Spotify' }).click();
-  await expect(songs.getByText(/^3 songs in your playlist, last changed on .*\. When they start to play other songs, it follows\.$/)).toBeVisible();
-  await expect(songs.getByRole('link', { name: 'Open the playlist' })).toHaveAttribute('href', /^https:\/\/open\.spotify\.com\/playlist\/made/);
-  await songs.getByRole('checkbox', { name: 'Of all 2 performers, not only the one I follow' }).check();
-  await songs.getByRole('button', { name: 'Update it now' }).click();
-  await expect(songs.getByText(/^4 songs in your playlist/)).toBeVisible();
-  await fine(page);
+    // Not connected yet
+    await songs.getByRole('link', { name: 'Connect Spotify to make a playlist' }).click();
+    await expect(page).toHaveURL(/\/settings\?tab=spotify/);
+    await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
+    await page.getByLabel('Account').fill(user.username);
+    await page.getByRole('button', { name: 'Agree' }).click();
+    await expect(page).toHaveURL(/\/settings/);
+    await page.goto(open(id));
+    await songs.getByRole('button', { name: 'Make a playlist on Spotify' }).click();
+    await expect(songs.getByText(/^3 songs in your playlist, last changed on .*\. When they start to play other songs, it follows\.$/)).toBeVisible();
+    await expect(songs.getByRole('link', { name: 'Open the playlist' })).toHaveAttribute('href', /^https:\/\/open\.spotify\.com\/playlist\/made/);
+    await songs.getByRole('checkbox', { name: 'Of all 2 performers, not only the one I follow' }).check();
+    await songs.getByRole('button', { name: 'Update it now' }).click();
+    await expect(songs.getByText(/^4 songs in your playlist/)).toBeVisible();
+    await fine(page);
 
-  // It is still there on the next visit; one deleted on Spotify can be made anew
-  await page.reload();
-  await expect(songs.getByRole('checkbox')).toBeChecked();
-  await prisma.concertPlaylist.updateMany({ where: { userId: user.id }, data: { gone: true, nextAt: null } });
-  await page.reload();
-  await expect(songs.getByText('You deleted the playlist of this concert on Spotify.')).toBeVisible();
-  await expect(songs.getByRole('link', { name: 'Open the playlist' })).toHaveCount(0);
-  await songs.getByRole('button', { name: 'Make a new one' }).click();
-  await expect(songs.getByText(/^4 songs in your playlist/)).toBeVisible();
+    // It is still there on the next visit; one deleted on Spotify can be made anew
+    await page.reload();
+    await expect(songs.getByRole('checkbox')).toBeChecked();
+    await prisma.concertPlaylist.updateMany({ where: { userId: user.id }, data: { gone: true, nextAt: null } });
+    await page.reload();
+    await expect(songs.getByText('You deleted the playlist of this concert on Spotify.')).toBeVisible();
+    await expect(songs.getByRole('link', { name: 'Open the playlist' })).toHaveCount(0);
+    await songs.getByRole('button', { name: 'Make a new one' }).click();
+    await expect(songs.getByText(/^4 songs in your playlist/)).toBeVisible();
+  });
+}
+
+test('a concert opened from the list has them, and says so while they are looked up', async ({ page, user }) => {
+  const { id, band } = await concertOf(user);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`**/api/concerts/${id}/songs`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/?q=${encodeURIComponent(band)}`);
+  await opener(page.getByRole('main')).click();
+  const songs = panel(page).getByRole('region', { name: 'Songs to expect' });
+  await expect(songs.getByRole('status')).toHaveText('Looking up what they have played lately…');
+  await fine(page);
+  answer();
+  await expect(songs.getByText(band, { exact: true })).toBeVisible();
+  await expect(songs.getByRole('status')).toHaveCount(0);
+  await expect(songs.getByRole('link', { name: 'Connect Spotify to make a playlist' })).toBeVisible();
 });
 
 test('a playlist that can not be made says why', async ({ page, user, allowErrors }) => {

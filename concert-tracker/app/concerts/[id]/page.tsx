@@ -17,9 +17,9 @@ import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
 import { OnlyMarkedNotice } from '@/app/components/OnlyMarked';
 import { Lineup } from '@/app/components/SpotifyPlayer';
+import ConcertSongs from '@/app/components/ConcertSongs';
 import DistanceFromHome, { FlightDetails, hasFlightDetails } from '@/app/components/DistanceFromHome';
 import type { FlightInfo } from '@/lib/flights/view';
-import ConcertSongs from './ConcertSongs';
 
 interface Concert {
   id: number;
@@ -395,7 +395,13 @@ export default function ConcertDetailPage() {
               </div>
             </div>
 
-            <ConcertSongs concertId={concert.id} />
+            <ConcertSongs
+              concertId={concert.id}
+              upcoming={isUpcoming(concert, today)}
+              heading="h2"
+              headingClass="text-lg font-semibold"
+              className="mb-6 border-t border-gray-200 pt-6 dark:border-gray-700"
+            />
 
             {/* Personal Notes */}
             <div>
