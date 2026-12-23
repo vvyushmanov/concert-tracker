@@ -20,7 +20,8 @@ import { usernameProblem } from '@/lib/users';
 import { ticketFor } from './ticket';
 
 type Purpose =
-  | { kind: 'connect'; userId: number }
+  /** `setup`: from the setup of the first sign-in (#198), and back to it. */
+  | { kind: 'connect'; userId: number; setup?: boolean }
   /** `ask`: Spotify shows whose account it is, also when it would wave them through. */
   | { kind: 'sign-in'; callbackUrl: string; ask: boolean }
   | { kind: 'join'; invite: string; username: string };
@@ -93,6 +94,7 @@ const goTo = (location: string) => new NextResponse(null, { status: 303, headers
 
 /** Back to where they came from, which says how it ended, if it says anything. */
 function sayIt(id: ProviderId, purpose: Purpose, ending?: Ending): NextResponse {
+  if (purpose.kind === 'connect' && purpose.setup) return goTo(`/welcome?${new URLSearchParams({ step: 'artists', ...(ending && { [id]: ending }) })}`);
   if (purpose.kind === 'connect') return goTo(`/settings?${new URLSearchParams({ tab: PROVIDERS[id].tab, ...(ending && { [id]: ending }) })}`);
   const said = new URLSearchParams(ending && { problem: ending, with: id });
   if (purpose.kind === 'join') {
@@ -115,7 +117,7 @@ async function nameProblem(username: string): Promise<Ending | null> {
   return (await prisma.user.findUnique({ where: { username }, select: { id: true } })) ? 'name' : null;
 }
 
-/** GET /api/<provider>/connect: `?to=sign-in&callbackUrl=`, `?invite=&username=`, or neither: connect it to whoever is signed in. */
+/** GET /api/<provider>/connect: `?to=sign-in&callbackUrl=`, `?invite=&username=`, or neither: connect it to whoever is signed in (`?to=setup`: who is in the middle of the setup). */
 export async function begin(id: ProviderId, request: NextRequest): Promise<NextResponse> {
   const query = new URL(request.url).searchParams;
   const invite = query.get('invite');
@@ -133,7 +135,7 @@ export async function begin(id: ProviderId, request: NextRequest): Promise<NextR
   } else {
     const userId = await session();
     if (userId === null) return goTo(`/login?${new URLSearchParams({ callbackUrl: `/settings?tab=${PROVIDERS[id].tab}` })}`);
-    purpose = { kind: 'connect', userId };
+    purpose = { kind: 'connect', userId, setup: query.get('to') === 'setup' };
   }
 
   // Only our own pages begin it: another site could sign somebody in without their asking for it.
@@ -193,7 +195,7 @@ async function end(id: ProviderId, request: NextRequest, purpose: Purpose, secre
     const joined = await join(purpose.invite, purpose.username, id, account, nowSec());
     if (joined.kind !== 'joined') return sayIt(id, purpose, joined.kind === 'name' ? 'name' : undefined);
     userId = joined.userId;
-    to = id === 'spotify' ? '/artists/spotify' : '/artists';
+    to = '/welcome';
   }
   try {
     await signIn('identity', { ticket: await ticketFor(userId), redirect: false, redirectTo: '/' });

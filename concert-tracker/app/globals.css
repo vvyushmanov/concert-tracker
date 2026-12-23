@@ -33,6 +33,12 @@
   }
 }
 
+/* The setup of the first visit (app/welcome/SetupFrame.tsx) has one bar of its own, at every width. */
+:root:has([data-setup]) {
+  --bar-top: 0px;
+  --bar-bottom: calc(4.25rem + 1px + env(safe-area-inset-bottom)); /* 1px: its border */
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --shell: #08090b;

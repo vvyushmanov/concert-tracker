@@ -158,8 +158,21 @@ test.describe('signed out', () => {
     await page.getByLabel('What should others call you?').fill(name);
     await page.getByRole('button', { name: 'Continue with Google' }).click();
     await agree(page, 'Google', name);
-    await expect(page).toHaveURL('/artists');
+    await expect(page).toHaveURL('/welcome');
     expect(await whoIsHere(page)).toBe(name);
+
+    // They begin with their friend's countries, and take off what they don't want
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    const countries = page.getByRole('region', { name: 'Countries' });
+    const listed = (username: string) => prisma.userActiveCountry.count({ where: { user: { username } } });
+    const before = await listed(user.username);
+    await expect(countries.getByRole('button', { pressed: true })).toHaveCount(before);
+    const germany = countries.getByRole('button', { name: 'Germany' });
+    await germany.click();
+    await expect(page.getByText('Germany is off your list.')).toBeVisible();
+    await expect(germany).toHaveAttribute('aria-pressed', 'false');
+    expect([await listed(name), await listed(user.username)]).toEqual([before - 1, before]);
+
     await page.goto('/friends');
     await expect(page.getByText(user.username, { exact: true }).first()).toBeVisible();
 
@@ -190,9 +203,14 @@ test.describe('signed out', () => {
     await page.getByLabel('What should others call you?').fill(name);
     await page.getByRole('button', { name: 'Continue with Spotify' }).click();
     await agree(page, 'Spotify', name);
-    await expect(page).toHaveURL('/artists/spotify');
-    await page.getByRole('button', { name: 'Artists I follow' }).click();
-    await expect(page.getByRole('listitem').filter({ hasText: 'Glass Cathedral' })).toBeVisible();
+    await expect(page).toHaveURL('/welcome');
+    // The setup has them there already
+    for (const title of ['Where do you live?', 'Where would you go to a concert?']) {
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+      await page.getByRole('button', { name: /^(Skip|Next)$/ }).click();
+    }
+    const theirs = page.getByRole('region', { name: /you don't follow yet$/ });
+    await expect(theirs.getByRole('listitem').filter({ hasText: 'Glass Cathedral' })).toBeVisible();
     await page.goto('/settings?tab=spotify');
     await expect(page.getByText(`Connected: ${name}`)).toBeVisible();
 

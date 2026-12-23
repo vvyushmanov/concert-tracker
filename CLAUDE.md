@@ -75,6 +75,7 @@ lastfm-parser/
 │   │   │   ├── settings/           # User settings
 │   │   │   ├── admin/              # Admin tools: users, deliveries, global settings, audit log
 │   │   │   ├── invite/[token]/     # Joining by an invitation (#196)
+│   │   │   ├── welcome/            # The setup of a new user's first visit (#198)
 │   │   │   └── login/              # Authentication
 │   │   └── types/                  # TypeScript interfaces
 │   ├── scripts/                    # Python CLI tools
@@ -368,7 +369,7 @@ Setting (Global config)
 UserSetting (Per-user config)
 ├── userId, key (unique pair)
 ├── value, valueType
-└── includes: MAP_PRIVACY_GLOBAL, HOME_CITY, NEWS_RULES (docs/CONFIGURATION_HIERARCHY.md)
+└── includes: MAP_PRIVACY_GLOBAL, HOME_CITY, NEWS_RULES, SETUP (docs/CONFIGURATION_HIERARCHY.md)
 
 UserActiveCountry
 ├── userId, countryId (unique pair)
@@ -522,6 +523,7 @@ Notifications
 - `GET /api/settings/spotify`, `PATCH`, `DELETE` - The Spotify connection, the switches (`{ collectPlays, pullFollows, pushFollows }`), disconnect (`?data=1`: delete the plays too, `&follows=1`: and the follows from there)
 - `POST /api/spotify/history` - One part of the user's history file, read by their browser; `?end=1`: count them
 - `GET /api/spotify/connect`, `GET /api/spotify/callback`, `GET /api/google/connect`, `GET /api/google/callback` - To the provider's page and back: to connect it, to sign in (`?to=sign-in`), to join (`?invite=`)
+- `PATCH /api/settings/setup`, `DELETE` - Where a new user is in the setup of their first visit; it is over
 - `GET /api/settings/account`, `PATCH`, `DELETE` - How the user can sign in; a new password (`{ password, current }`), disconnect Google
 - `GET /api/settings/audit` - Audit log (admin)
 - `GET /api/settings/global` - Global settings (admin)
