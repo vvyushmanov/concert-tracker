@@ -12,7 +12,8 @@ fills a global key the database doesn't have yet.
 | `NEWS_RULES` | the user's | a message about every new concert on their list (`lib/newsRules.ts`) |
 | `FANART_API_KEY` | global | artists get a release cover at best |
 | `TRAVELPAYOUTS_TOKEN`, `IGNAV_API_KEY` | global | that flight source is off ([FLIGHTS.md](FLIGHTS.md)) |
-| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | global | nobody can connect Spotify ([SPOTIFY.md](SPOTIFY.md)) |
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | global | nobody can connect Spotify ([SPOTIFY.md](SPOTIFY.md)) or sign in with it |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | global | nobody can sign in with Google ([SIGN_IN.md](SIGN_IN.md)) |
 | `SETLISTFM_API_KEY` | global | no songs to expect on a concert's page; playlists have the best-known songs ([SETLISTS.md](SETLISTS.md)) |
 | `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL` | the environment's, never in the database | no messages in Telegram; messages without a link ([TELEGRAM.md](TELEGRAM.md)) |
 

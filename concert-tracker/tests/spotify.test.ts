@@ -14,9 +14,10 @@ import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
 import { publicOrigin } from '@/lib/publicUrl';
 import { open, seal } from '@/lib/secretBox';
-import { APP_KEYS, connect, disconnect, getSpotifyState, LASTS, setCollecting, spotifyApp } from '@/lib/spotify/account';
+import { APP_KEYS, disconnect, getSpotifyState, LASTS, setCollecting, spotifyApp } from '@/lib/spotify/account';
 import { collectPlays, EVERY, nextCollection } from '@/lib/spotify/collect';
 import { recountPlays } from '@/lib/spotify/count';
+import { connect } from './connect-spotify';
 import { FAKE_APP, FakeSpotify } from './fake-spotify';
 
 const P = '__test_spotify_';
@@ -354,9 +355,10 @@ async function main() {
   eq(await connect(hal, FAKE_APP, 'hal', BACK, now), { kind: 'refused', detail: 'HTTP 403 (not on the list)' }, 'refused by Spotify');
   eq((await getSpotifyState(hal)).account, null, 'then nothing is connected');
   spotify.account('hal').answers.me.push({ status: 500 });
-  eq([(await connect(hal, FAKE_APP, 'hal', BACK, now)).kind, (await row(hal)).name], ['ok', 'Spotify'], 'without a name it is connected all the same');
+  eq([(await connect(hal, FAKE_APP, 'hal', BACK, now)).kind, (await getSpotifyState(hal)).account], ['retry', null], 'and without knowing whose account it is, neither');
 
   log('\nbefore the 180 days are over');
+  await connect(hal, FAKE_APP, 'hal', BACK, now);
   const end = now + LASTS;
   await prisma.spotifyAccount.updateMany({ where: { userId: { not: hal } }, data: { state: 'ended' } });
   await runSpotify(end - 8 * DAY);

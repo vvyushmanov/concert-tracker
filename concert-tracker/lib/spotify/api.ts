@@ -83,9 +83,12 @@ const token = (app: SpotifyApp, form: Record<string, string>) =>
     return access ? { access, refresh: text(body?.refresh_token), scopes: text(body?.scope) ?? '' } : null;
   });
 
-/** Where the user allows it. They always see the page: a login that is waved through may not start the 180 days anew. */
-export const authorizeUrl = (app: SpotifyApp, scopes: string, redirectUri: string, state: string) =>
-  `${accounts()}/authorize?${new URLSearchParams({ client_id: app.clientId, response_type: 'code', redirect_uri: redirectUri, scope: scopes, state, show_dialog: 'true' })}`;
+/**
+ * Where the user allows it. `ask`: they see the page also when they have allowed it before: a login that
+ * is waved through may not start the 180 days anew. No PKCE: Spotify has it for apps without a secret.
+ */
+export const authorizeUrl = (app: SpotifyApp, scopes: string, redirectUri: string, state: string, ask: boolean) =>
+  `${accounts()}/authorize?${new URLSearchParams({ client_id: app.clientId, response_type: 'code', redirect_uri: redirectUri, scope: scopes, state, show_dialog: String(ask) })}`;
 
 export const exchangeCode = (app: SpotifyApp, code: string, redirectUri: string) =>
   token(app, { grant_type: 'authorization_code', code, redirect_uri: redirectUri });
@@ -96,8 +99,12 @@ export const refreshTokens = (app: SpotifyApp, refresh: string) => token(app, { 
 const get = <T>(access: string, path: string, read: (body: Body) => T | null) =>
   ask(`${api()}/v1/${path}`, { headers: { Authorization: `Bearer ${access}` } }, read);
 
-/** The name on the user's profile, so that they see which account it is. */
-export const profileName = (access: string) => get(access, 'me', (body) => text(body?.display_name) ?? text(body?.id));
+/** Whose account it is. The name is for them to see; `accountId` never changes, and is what Spotify wants accounts linked by, not `id` (#196). */
+export const profile = (access: string) =>
+  get(access, 'me', (body) => {
+    const accountId = text(body?.account_id);
+    return accountId ? { accountId, name: text(body?.display_name) ?? text(body?.id) ?? 'Spotify' } : null;
+  });
 
 /** Null: not a play we can read. */
 export function readPlay(item: any): PlayRecord | null {

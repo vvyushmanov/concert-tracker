@@ -1,0 +1,76 @@
+# Signing in
+
+Three ways lead to the same profile (#196, part of #195): a username with a password, a Google
+account, a Spotify account. Without an app at Google or Spotify there is only the password, as before.
+
+What a user sees:
+
+- **Settings → Account** has all three. An account connected there signs in from then on, whichever
+  way they came in first. The last way in can't be taken away; "Set a password" makes another.
+- **Spotify** is one connection for both: signing in with it connects it, so plays, follows and
+  playlists work at once ([SPOTIFY.md](SPOTIFY.md)), and connecting it in the settings is enough to sign in with it.
+- **An account nobody has connected** signs nobody in and makes no profile. The page says to sign in
+  the usual way, and opens the settings then.
+- **New people** need an invitation link.
+
+## Setting up Google
+
+Once, by the owner of the server. It costs nothing.
+
+1. On [console.cloud.google.com](https://console.cloud.google.com) create a project, then open
+   [Google Auth Platform](https://console.cloud.google.com/auth/overview) and press **Get started**.
+   Name of the app, your address, audience **External**.
+2. **Audience → Publish app**, so that it is "In production". In "Testing" only people on a list get in.
+   Google checks nothing: the app asks only who somebody is (`openid email`). Leave the logo out, for
+   a logo it would.
+3. **Clients → Create client**, type **Web application**. Under **Authorized redirect URIs** put
+   `<where users open this app>/api/google/callback`. It must match to the letter. An app can have
+   several, such as one for staging. `https` and a real domain are a must; only `http://localhost:3000`
+   works without.
+4. Copy the client ID and the client secret into **Global settings**. Google shows the secret only
+   once. (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the environment fill them on the first start.)
+
+The address is `PUBLIC_URL`. Without it, it is the one the browser asked for.
+
+Spotify's app is set up as in [SPOTIFY.md](SPOTIFY.md). It lets in its owner and five more people, each
+put on its list by hand. So for most people an invitation means Google.
+
+Google refuses to sign anybody in inside another app's own browser, such as Telegram's. The link has
+to be opened in the phone's real one.
+
+## Invitations (`lib/invites.ts`)
+
+An admin makes a link on the **Users** page. It is for one person, works for seven days and can be
+taken back. Whoever opens it picks a name and continues with Google or Spotify. They get a profile
+without a password, the countries of whoever invited them, and are friends with them. The link is
+shown once: the table has only its hash.
+
+Somebody whose account is known already is signed in, and the invitation stays good. Who is signed in
+gets no second profile.
+
+## How it works (`lib/oauth/flow.ts`)
+
+`GET /api/<provider>/connect` sends the browser there, `GET /api/<provider>/callback` takes it back. What
+it is for (connect, sign in, join) and the attempt's secrets are in an encrypted cookie, for ten minutes:
+only the browser that began it can finish it. Another site can't begin it.
+
+| Came back | Then |
+|---|---|
+| to connect, the account is free or theirs | `Identity` row; Spotify: `SpotifyAccount` too, in the same transaction |
+| to connect, it is another user's here | nothing changes, the settings say so |
+| to sign in, it is known | a session; Spotify: the connection gets the newer login, or is made anew if it was over |
+| to sign in, it isn't | back to the sign-in page |
+| with an invitation, it isn't | the new user, in one transaction with the used invitation |
+
+- **Whose account it is** says the ID there (`Identity.subject`: Google's `sub`, Spotify's `account_id`),
+  never an email address. Two profiles are never merged.
+- **Google** is asked with PKCE, `state` and `nonce` (`lib/google/api.ts`, with `oauth4webapi`). No token
+  of theirs is kept. The email address is stored only to show which account it is.
+- **The session** is Auth.js's, the same as with a password. `flow.ts` gives the provider `identity` in
+  `auth.ts` a ticket that never leaves the server and is good for a minute.
+- **No password** is an empty `User.hashedPassword`. The sign-in refuses it like a wrong one.
+- **Spotify asks again** ("Allow…?") when somebody connects or joins, so that a shared computer doesn't
+  take the last person's account without a word. To sign in it doesn't, unless the last try went wrong.
+
+Tests: `tests/identities.test.ts`, `ui-tests/accounts.spec.ts`. The providers there are
+`tests/fake-google.ts` and `tests/fake-spotify.ts`.

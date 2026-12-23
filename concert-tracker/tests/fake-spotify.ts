@@ -108,7 +108,7 @@ export class FakeSpotify {
     const account = name === undefined ? undefined : this.accounts.get(name);
     if (!account) return { status: 401, body: { error: { status: 401, message: 'Invalid access token' } } };
     this.calls.push(`${url.pathname}${url.search}`);
-    if (url.pathname === '/v1/me') return account.answers.me.shift() ?? { status: 200, body: { id: `id-${name}`, display_name: name } };
+    if (url.pathname === '/v1/me') return account.answers.me.shift() ?? { status: 200, body: { id: `id-${name}`, account_id: `acc-${name}`, display_name: name } };
     if (url.pathname === '/v1/me/player/recently-played') {
       const newest = [...account.plays].sort((a, b) => b.at - a.at).slice(0, Number(url.searchParams.get('limit') ?? 20));
       return account.answers.recent.shift() ?? { status: 200, body: { items: newest.map(played), next: null, cursors: null } };

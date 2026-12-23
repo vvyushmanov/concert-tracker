@@ -17,6 +17,9 @@ process.env.TELEGRAM_API_URL = `http://localhost:${telegramPort}`;
 /** tests/fake-spotify.ts, instead of Spotify (#165). */
 const spotifyPort = port + 2;
 process.env.SPOTIFY_API_URL = `http://localhost:${spotifyPort}`;
+/** tests/fake-google.ts, instead of Google (#196). */
+const googlePort = port + 3;
+process.env.GOOGLE_ACCOUNTS_URL = `http://localhost:${googlePort}`;
 
 export default defineConfig({
   testDir: 'ui-tests',
@@ -50,6 +53,10 @@ export default defineConfig({
     url: process.env.SPOTIFY_API_URL,
     reuseExistingServer: false,
   }, {
+    command: `npx tsx tests/fake-google.ts ${googlePort}`,
+    url: process.env.GOOGLE_ACCOUNTS_URL,
+    reuseExistingServer: false,
+  }, {
     // What the image runs (Dockerfile): the standalone server, with the static files beside it.
     command: 'rm -rf .next/standalone/.next/static && cp -r .next/static .next/standalone/.next/static && node .next/standalone/server.js',
     url: `${baseURL}/login`,
@@ -75,6 +82,7 @@ export default defineConfig({
       TELEGRAM_API_URL: process.env.TELEGRAM_API_URL,
       SPOTIFY_API_URL: process.env.SPOTIFY_API_URL,
       SPOTIFY_ACCOUNTS_URL: process.env.SPOTIFY_API_URL,
+      GOOGLE_ACCOUNTS_URL: process.env.GOOGLE_ACCOUNTS_URL,
       SETLISTFM_API_URL: process.env.SPOTIFY_API_URL, // knows nobody: the tests store what was played
       // As behind a proxy: the tests send the address (ui-tests/fixtures.ts).
       SIGN_IN_LIMIT_BY_ADDRESS: 'true',
