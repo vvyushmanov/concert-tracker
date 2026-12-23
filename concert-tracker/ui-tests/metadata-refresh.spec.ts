@@ -51,6 +51,10 @@ test('a refresh is started, and says how far it is and how it ended', async ({ p
   await expect(it.getByText('Started 50 min ago.')).toBeVisible();
   await fine(page);
 
+  says({ running: { ...RUN, progress: { ...images, done: 5199 } } });
+  await page.clock.runFor(5_000);
+  await expect(it.getByText('5,199 of 5,200 artists, 312 found. About 1 s left.', { exact: true })).toBeVisible();
+
   says({ last: { ...LAST, finishedAt: NOW - 10, startedAt: NOW - 36 * MIN - 10 } });
   await page.clock.runFor(5_000);
   await expect(it.getByText('Last refresh: Partly done just now, took 36 min')).toBeVisible();
