@@ -25,7 +25,7 @@ export interface JobStatus {
   last: JobRun | null;
   /** The newest that did its work; not told of limited ones, each of them is about something else. */
   lastGood: JobRun | null;
-  /** The oldest one that hasn't ended. */
+  /** The oldest one at work here. Without any: one that a restart has left behind. */
   running: Running | null;
   /** What is due and not looked up yet. null: this job has no such count. */
   waiting: number | null;
@@ -56,7 +56,7 @@ export async function jobHealth(now = Math.floor(Date.now() / 1000)): Promise<Jo
   const running = rows.map((row): Running => {
     const own = runsHere(row.job as Job).find((run) => run.id === row.id);
     return { ...row, here: own !== undefined, progress: own?.progress ?? null };
-  });
+  }).sort((a, b) => Number(b.here) - Number(a.here));
   const [jobs, lastLimited] = await Promise.all([
     Promise.all(JOBS.map(async (job): Promise<JobStatus> => {
       const [last, lastGood, waiting] = await Promise.all([lastRun({ job, scope: null, ...notBusy }), lastGoodRun(job), waitingFor(job, now)]);

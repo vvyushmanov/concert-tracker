@@ -27,7 +27,7 @@ const ago = (seconds: number) => (seconds < 60 ? 'just now' : `${duration(second
 function Running({ run, now }: { run: NonNullable<RefreshState['running']>; now: number }) {
   const { progress: p, stopsAt } = run;
   const left = p && secondsLeft(p, now);
-  const tooLong = left && stopsAt !== null && now + left > stopsAt;
+  const tooLong = left !== null && stopsAt !== null && now + left > stopsAt;
   return (
     <div className="mt-4 rounded-md border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
       <p className="font-medium text-gray-900">{p ? upper(stepOf(p)) : 'Getting ready'}</p>
@@ -36,7 +36,7 @@ function Running({ run, now }: { run: NonNullable<RefreshState['running']>; now:
       {p && countOf(p) && (
         <p className="mt-2">
           {countOf(p)}.
-          {left && ` About ${duration(left)} left${p.n < p.steps ? ' in this step' : ''}.`}
+          {left !== null && ` About ${duration(left)} left${p.n < p.steps ? ' in this step' : ''}.`}
           {tooLong && ` It will be stopped in ${duration(Math.max(0, stopsAt - now))}, and the next one goes on from there.`}
         </p>
       )}

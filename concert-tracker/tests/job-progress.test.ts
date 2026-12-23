@@ -20,7 +20,7 @@ eq(positionOf(library), 'step 4 of 4, reading play counts from Last.fm', 'nobody
 eq(readProgress(said({ step: 'playcounts', done: 0 }), library, 120)!.since, 120, 'what comes before the first one says nothing about the pace');
 eq(['', '{"step":', 'null', '7', said({ of: 'x' }), said({ done: -1 }), said({ step: 5 })].map((s) => readProgress(s, p, 1)), Array(7).fill(null), 'nonsense is nothing');
 
-eq(secondsLeft(p, 1600), 1951, 'at the pace of the step so far');
+eq([secondsLeft(p, 1600), secondsLeft({ ...p, done: 5119 }, 1600)], [1952, 1], 'at the pace of the step so far');
 eq([secondsLeft(p, 1059), secondsLeft(first, 2000), secondsLeft({ ...p, done: 5120 }, 2000)], [null, null, null], 'not in the first minute, not before the first one, not after the last');
 eq([45, 2160, 4500, 7200].map(duration), ['45 s', '36 min', '1 h 15 min', '2 h'], 'how long');
 

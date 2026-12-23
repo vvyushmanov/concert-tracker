@@ -1,9 +1,13 @@
+import { mkdirSync, rmSync, writeFileSync } from 'fs';
+import { join } from 'path';
 import type { JobOutcome } from '@prisma/client';
 import { expect, prisma, test } from './fixtures';
 
 test.use({ role: 'ADMIN' });
 
 const HOUR = 3600;
+/** Lets the played refresh of all metadata end. */
+const go = join(__dirname, 'out/refresh/go');
 
 // One queue for everybody: a copy of this test at the same time would deliver Germany too.
 test('an admin sees what the agent delivered and retries what was not written', async ({ page, user }, info) => {
@@ -110,7 +114,27 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     await expect(job('Vanished concerts')).toHaveText('Vanished concertsFailed about 3 hours ago, took 1 h 15 minno such tableNo good run yet');
     await expect(job('Flights')).toContainText('Interrupted, started about 6 hours ago');
     await expect(job('Flights')).toContainText('The server was restarted during a run that started 10 minutes ago'); // not one of this server
+
+    // One that is: ui-tests/scripts/fetch_metadata.py plays it. A row that a restart has left behind doesn't hide it
+    await prisma.jobRun.create({ data: run('metadata', 'RUNNING', 0, HOUR) });
+    rmSync(go, { force: true });
+    await expect(async () => { // 409 while another test's run for one artist is at work
+      expect((await page.request.post('/api/admin/metadata/refresh')).status()).toBe(202);
+    }).toPass();
+    await expect(async () => {
+      await page.reload();
+      await expect(metadata).toContainText('Running now, started less than a minute ago: step 4 of 4, looking for images: 1,204 of 5,120 artists, 312 found', { timeout: 500 });
+    }).toPass();
+    await page.goto('/admin/settings');
+    const maintenance = page.getByRole('region', { name: 'Maintenance' });
+    await expect(maintenance.getByText('1,204 of 5,120 artists, 312 found.')).toBeVisible();
+    mkdirSync(join(go, '..'), { recursive: true });
+    writeFileSync(go, '');
+    await expect(maintenance.getByText('Last refresh: Done just now')).toBeVisible({ timeout: 10_000 }); // it asks every 5 s
+    await expect(maintenance.getByText('5 image(s) found')).toBeVisible();
   } finally {
+    mkdirSync(join(go, '..'), { recursive: true });
+    writeFileSync(go, ''); // it doesn't outlive the test
     await prisma.jobRun.deleteMany({ where: { job: { in: jobs }, OR: [{ scope: null }, { scope }] } });
     await prisma.artist.delete({ where: { id: artist.id } });
   }

@@ -43,10 +43,10 @@ export const countOf = (p: JobProgress) => (p.of > 0 ? `${number(p.done)} of ${n
 /** Both in a line. */
 export const positionOf = (p: JobProgress) => [stepOf(p), countOf(p)].filter(Boolean).join(': ');
 
-/** Seconds the step will still take at its own pace. Null: too early to say. */
+/** Seconds the step will still take at its own pace, at least one. Null: too early to say, or done. */
 export function secondsLeft(p: JobProgress, now: number): number | null {
   const spent = now - p.since;
-  return spent < 60 || p.done === 0 || p.done >= p.of ? null : Math.round((spent / p.done) * (p.of - p.done));
+  return spent < 60 || p.done === 0 || p.done >= p.of ? null : Math.ceil((spent / p.done) * (p.of - p.done));
 }
 
 /** 45 → "45 s", 2160 → "36 min", 4500 → "1 h 15 min", 7200 → "2 h" */

@@ -147,14 +147,16 @@ async function main() {
     await here('one');
     await until(async () => (await metadataRefreshState()).running?.progress?.done === 120);
     const during = await metadataRefreshState();
+    const dead = await add('metadata', now - 3600, 'RUNNING'); // of the process before a restart
     const page = (await jobHealth()).find((j) => j.job === 'metadata' && !j.limited)!.running;
+    await prisma.jobRun.delete({ where: { id: dead.id } });
     return { idle, started, atOnce, during, page, rows: await prisma.jobRun.count() };
   }).then(({ idle, started, atOnce, during, page, rows }) => {
     eq([idle.running, idle.last], [null, null], 'nothing has run yet');
     eq([started, atOnce !== null, rows], [[true, false], true, 1], 'pressed twice it is started once, and is there at once');
     eq([during.running?.all, during.running?.startedBy, during.running?.progress?.step, during.running?.progress?.of, during.last], [true, 'user', 'images', 400, null], 'its script says how far it is; a line cut off changes nothing');
     check(Math.abs(during.running!.stopsAt! - during.now - 3 * 3600) < 10, 'and it is known when it will be stopped');
-    eq([page?.here, page?.progress?.done], [true, 120], 'the Deliveries page knows it, too');
+    eq([page?.here, page?.progress?.done], [true, 120], 'the Deliveries page knows it, too, and not the dead one instead');
     check(log.some((l) => l.includes('a line')) && !log.some((l) => l.includes('JOB_PROGRESS')), 'these lines are not in the log');
   });
   // Stopped from outside, as at its deadline: nothing it could say
