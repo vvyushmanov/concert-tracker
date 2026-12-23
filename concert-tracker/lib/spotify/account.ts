@@ -140,11 +140,12 @@ export async function connect(userId: number, { accountId, name, refresh, scopes
   const data = {
     name: name.slice(0, 255), refreshToken: sealToken(refresh), scopes: scopes.slice(0, 500),
     connectedAt: now, nextAt: now, state: 'ok', problem: null, troubleSince: null, told: null, remindedAt: null, updatedAt: now,
-    followsSeen: false, followsProblem: null, // it may be another account of theirs
+    followsSeen: false, followsProblem: null, topNextAt: null, // it may be another account of theirs
   };
   const connected = await retryWrite(() => prisma.$transaction(async (tx) => {
     if (!(await link(tx, userId, 'spotify', { subject: accountId, name }, now))) return false;
     await tx.spotifyAccount.upsert({ where: { userId }, update: data, create: { userId, createdAt: now, ...data } });
+    await tx.spotifyTop.deleteMany({ where: { userId } });
     return true;
   }));
   if (!connected) return false;
@@ -191,6 +192,7 @@ export async function disconnect(userId: number, { plays, follows = false }: { p
       prisma.spotifyFollow.deleteMany({ where: { userId } }),
       prisma.spotifyFileRange.deleteMany({ where: { userId } }),
       prisma.concertPlaylist.deleteMany({ where: { userId } }), // the playlists themselves are the user's
+      prisma.artistHint.deleteMany({ where: { userId } }), // they say whom the user has played
     ]));
     await recountPlays(userId);
   }

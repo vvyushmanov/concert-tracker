@@ -23,14 +23,14 @@ export interface Standing {
   concerts: number;
 }
 
-interface Ours {
+export interface Ours {
   id: number;
   name: string;
   spotifyId: string | null;
 }
 
 /** Which of our artists each one is. `null`: we have nobody of that name. */
-async function match(wanted: Wanted[]): Promise<(Ours | 'namesake' | null)[]> {
+export async function match(wanted: Wanted[]): Promise<(Ours | 'namesake' | null)[]> {
   const select = { id: true, name: true, spotifyId: true } as const;
   const ours: Ours[] = [];
   for (let i = 0; i < wanted.length; i += 500) {

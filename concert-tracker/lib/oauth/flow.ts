@@ -17,6 +17,7 @@ import { CALLBACK as SPOTIFY_CALLBACK, connect, logIn, renew, SCOPES, spotifyApp
 import { authorizeUrl as spotifyUrl } from '@/lib/spotify/api';
 import { collectPlays } from '@/lib/spotify/collect';
 import { recountPlays } from '@/lib/spotify/count';
+import { readTop } from '@/lib/spotify/top';
 import { usernameProblem } from '@/lib/users';
 import { ticketFor } from './ticket';
 
@@ -230,5 +231,5 @@ async function keep(userId: number, id: ProviderId, account: Account, spotify?: 
   return true;
 }
 
-/** The first look at what they have played. The connection stands, whatever comes of it. */
-const look = (userId: number) => collectPlays(userId).then(() => recountPlays(userId)).catch((e) => console.error(`[job=spotify] user ${userId} failed:`, e));
+/** The first look at what they play. The connection stands, whatever comes of it. */
+const look = (userId: number) => collectPlays(userId).then(() => recountPlays(userId)).then(() => readTop(userId)).catch((e) => console.error(`[job=spotify] user ${userId} failed:`, e));

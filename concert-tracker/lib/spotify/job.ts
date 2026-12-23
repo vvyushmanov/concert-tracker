@@ -11,6 +11,7 @@ import { recountPlays } from './count';
 import { compareFollows } from './follows';
 import { refreshPlaylists } from './playlist';
 import { askForPhotosAgain } from './photos';
+import { readTop } from './top';
 
 const AFTER_START_MS = 60_000;
 const SOON_MS = 1_000;
@@ -53,6 +54,7 @@ export async function runSpotify(now?: number): Promise<RunResult> {
     if ('trouble' in got) troubles.push(`user ${userId}: ${got.trouble}`);
     else stored += got.stored;
   });
+  await each(accounts.map((a) => a.userId), (userId) => readTop(userId, now));
   let compared = 0;
   await each(accounts.map((a) => a.userId), async (userId) => {
     const done = await compareFollows(userId, now);

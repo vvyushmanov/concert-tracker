@@ -125,7 +125,8 @@ lastfm-parser/
 │   │   ├── spotify/                # A user's Spotify (docs/SPOTIFY.md): account.ts connects, collect.ts gets plays, count.ts counts them,
 │   │   │                           #   token.ts gives everybody access, sources.ts + artists.ts import artists, follows.ts keeps two lists in step,
 │   │   │                           #   historyFile.ts reads the history file in the browser, history.ts stores it
-│   │   │                           #   playlist.ts + concertSongs.ts: a concert's songs, also as a playlist
+│   │   │                           #   playlist.ts + concertSongs.ts: a concert's songs, also as a playlist; top.ts: whom they listen to most
+│   │   ├── hints.ts                # Artists a user plays a lot and doesn't follow, with concerts in their countries (docs/SPOTIFY.md)
 │   │   ├── oauth/                  # To Google or Spotify and back (docs/SIGN_IN.md): flow.ts for both, ticket.ts opens the session
 │   │   ├── google/api.ts           # Who somebody is at Google
 │   │   ├── googleCalendar/         # The calendar "Concerts" in a user's Google Calendar (docs/GOOGLE_CALENDAR.md): sync.ts keeps it as it should be, account.ts switches it on and off
@@ -323,6 +324,7 @@ SpotifyAccount (#165, docs/SPOTIFY.md)
 ├── state (ok | retry | refused | ended), problem, nextAt (set before asking)
 ├── pullFollows, pushFollows, followsNextAt (#179: compare both lists of followed artists once a day)
 ├── SpotifyFollow (userId, spotifyId): whom the comparison has seen there; it only ever adds
+├── SpotifyTop (userId, spotifyId): their top artists there, read once a day (#243). ArtistHint (userId, artistId): a suggested artist they have seen, or don't want (dismissed)
 ├── SpotifyFileRange (userId, fromAt, toAt): the time the user's own history file covers (#180); no collected play in it
 └── SpotifyPlay (userId, playedAt, trackId): one row per play, collected every half hour or from the file;
     stays when the user disconnects, unless they delete it
@@ -518,6 +520,7 @@ Notifications
 - `POST /api/user-artists` - Follow an artist, by id or by name
 - `PATCH /api/user-artists` - Mark followed artists as favorites, or take the mark off (`{ artistIds, favorite }`)
 - `DELETE /api/user-artists?artistId=` - Unfollow; the mark goes with it
+- `PATCH /api/hints` - What the user did about suggested artists: seen (`{ seen: [id, …] }`), not interested or that taken back (`{ artistId, dismissed }`)
 
 ### Settings & Configuration
 - `GET /api/settings/user` - User settings

@@ -84,6 +84,7 @@ model Artist {
   concerts  ArtistConcert[]  // Many-to-many through junction
   userStats UserArtist[]
   setlist   ArtistSetlist?
+  hints     ArtistHint[]
 
   @@index([spotifyId])
 }
@@ -224,6 +225,7 @@ model User {
   identities      Identity[]
   invites         Invite[]
   googleCalendar  GoogleCalendar?
+  artistHints     ArtistHint[]
 }
 
 // A Google or Spotify account that signs in as this user (#196), docs/SIGN_IN.md.
@@ -460,10 +462,40 @@ model SpotifyAccount {
   followsNextAt  Int? // Unix ts; null: neither
   followsAt      Int? // the last one that worked
   followsProblem String? @db.VarChar(255) // why the last one didn't
+  topNextAt    Int? // Unix ts: whom they listen to most isn't asked for again before (lib/spotify/top.ts); null: at once
   createdAt    Int
   updatedAt    Int
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  top  SpotifyTop[]
+}
+
+// Whom a user listens to most, as Spotify itself says (#243): its lists of the last half year and of
+// the last year in one. Read anew once a day; gone with the connection.
+model SpotifyTop {
+  userId    Int
+  spotifyId String @db.VarChar(22)
+  name      String @db.VarChar(255)
+  place     Int // the better one of the two lists; 1 is the first
+
+  account SpotifyAccount @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([userId, spotifyId])
+}
+
+// An artist the app has suggested to a user, and what they did about it (#243, lib/hints.ts). Seen: not
+// announced again. `dismissed`: not suggested again, because they said no or unfollowed the artist.
+model ArtistHint {
+  userId    Int
+  artistId  Int
+  dismissed Boolean @default(false)
+  createdAt Int
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([userId, artistId])
+  @@index([artistId])
 }
 
 // An artist the daily comparison has seen among the user's follows on Spotify, or put there
