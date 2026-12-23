@@ -34,7 +34,8 @@ import { releasesWithCover } from '@/lib/providers/musicbrainz';
 import { PHOTOS_AT_ONCE, SPOTIFY, spotifyPhotos } from '@/lib/providers/spotifyPhotos';
 import { spotifyApp } from '@/lib/spotify/account';
 import type { SpotifyApp } from '@/lib/spotify/api';
-import { ASK_AGAIN, isDue, nowSec, RECHECK_S, seenFirst, store, type Run } from './run';
+import { ASK_AGAIN } from './askAgain';
+import { isDue, nowSec, RECHECK_S, seenFirst, store, type Run } from './run';
 
 /** Best first. */
 const RANKING = ['fanart', 'spotify', 'coverart'] as const;

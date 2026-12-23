@@ -5,9 +5,9 @@
  */
 import './require-test-db';
 import type { Prisma } from '@prisma/client';
+import { ASK_AGAIN } from '@/lib/metadata/askAgain';
 import { isSpotifyId } from '@/lib/metadata/images';
 import { fetchMetadata } from '@/lib/metadata/job';
-import { ASK_AGAIN } from '@/lib/metadata/run';
 import { lookForImageAgain } from '@/lib/metadataJobs';
 import { prisma } from '@/lib/prisma';
 import { askForNewerPhotos } from '@/lib/spotify/photos';
@@ -311,6 +311,11 @@ async function spotify() {
   await seed({ spotifyId: ID });
   await gives({ fanart: async () => { for (const key of KEYS.slice(1)) await setKey(key); return FANART_NONE; } }, COVER_OPEN,
     'a key saved while the run was at work: the next one asks');
+  await keys();
+  await seed(wanted(PHOTO_OLD, 'spotify'));
+  await gives({ fanart: async () => { for (const key of KEYS.slice(1)) await setKey(key); return FANART_NONE; } }, [PHOTO_OLD, 'spotify', true], 'the same for somebody who wants another image');
+  eq((await row()).imageCheckedAt, ASK_AGAIN, 'that is not forgotten');
+  await gives({ spotify: photo(PHOTO) }, SPOTIFY, 'the next one asks');
 
   title('Spotify does not answer');
   await keys(true, true);

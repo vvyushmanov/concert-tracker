@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as path } from 'node:path';
+import { ASK_AGAIN } from '@/lib/metadata/askAgain';
 import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
 import { publicOrigin } from '@/lib/publicUrl';
@@ -279,6 +280,10 @@ async function main() {
   await checkSpotifyNow();
   eq(await prisma.providerCooldown.count({ where: { provider: 'spotify' } }), 0, "another app's key: the pause of the old one is over");
   eq((await prisma.artist.findMany({ where: { id: { in: [artists[A], artists[B]] } }, orderBy: { name: 'asc' } })).map((a) => a.imageCheckedAt), [null, now], 'and who has only a cover is asked about again');
+  await prisma.artist.update({ where: { id: artists[A] }, data: { imageCheckedAt: ASK_AGAIN } });
+  await saveApp({ ...FAKE_APP, clientId: 'a third typo' });
+  await checkSpotifyNow();
+  eq((await prisma.artist.findUniqueOrThrow({ where: { id: artists[A] } })).imageCheckedAt, ASK_AGAIN, 'but an admin who wants another image of them is not forgotten');
   // From the environment, when the server starts
   await saveApp({ ...FAKE_APP, clientId: '' }); // half of it was there: the rest makes it a key
   await prisma.artist.update({ where: { id: artists[A] }, data: stamped });

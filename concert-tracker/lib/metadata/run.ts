@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import type { ProviderGuard } from '@/lib/providers/guard';
 import type { Asker } from '@/lib/providers/lookup';
 import { retryWrite } from '@/lib/retryWrite';
+import { ASK_AGAIN } from './askAgain';
 
 /** In their order. Their words: lib/jobProgress.ts. */
 export const STEPS = ['mbids', 'spotify', 'spotify-alone', 'images'] as const;
@@ -26,12 +27,6 @@ export const RECHECK_S = 30 * 24 * 3600;
 export const nowSec = () => Math.floor(Date.now() / 1000);
 /** Not asked yet, or long ago. */
 export const isDue = (checkedAt: number | null, now: number) => checkedAt === null || checkedAt < now - RECHECK_S;
-
-/**
- * `imageCheckedAt` of an artist somebody wants to be asked about again, whatever image there is: an
- * admin, on the artist's page or for all of Spotify's photos. It stays until every source has answered.
- */
-export const ASK_AGAIN = 0;
 
 /** The ones people will see first: followed by somebody, then on an upcoming concert, then the newest. */
 export async function seenFirst<A extends { id: number }>(artists: A[]): Promise<A[]> {
