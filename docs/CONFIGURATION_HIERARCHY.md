@@ -10,6 +10,7 @@ fills a global key the database doesn't have yet.
 | `MIN_PLAYCOUNT` | the user's, never global | 1: every artist with a play is imported |
 | `LASTFM_API_KEY` | the user's own, otherwise the global one | the Last.fm steps are skipped |
 | `NEWS_RULES` | the user's | a message about every new concert on their list (`lib/newsRules.ts`) |
+| `SETUP` | the user's | none: the setup of the first visit is over (`lib/setup.ts`). No setting to choose, only where a new user is in it |
 | `FANART_API_KEY` | global | artists get a release cover at best |
 | `TRAVELPAYOUTS_TOKEN`, `IGNAV_API_KEY` | global | that flight source is off ([FLIGHTS.md](FLIGHTS.md)) |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | global | nobody can connect Spotify ([SPOTIFY.md](SPOTIFY.md)) or sign in with it |

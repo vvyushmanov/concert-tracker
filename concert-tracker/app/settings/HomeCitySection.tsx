@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import DepartureAirports from './DepartureAirports';
 import {
   DEFAULT_NEAR_HOURS,
@@ -28,7 +29,9 @@ const buttonClass =
 /** "4 h (about 2,300 km)" */
 const hoursLabel = (h: number) => `${h} h (about ${formatKmForHours(h)})`;
 
-export default function HomeCitySection() {
+/** `brief`: only the city, for the setup of the first sign-in (#198). */
+export default function HomeCitySection({ brief = false }: { brief?: boolean }) {
+  const router = useRouter();
   const [info, setInfo] = useState<HomeInfo | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -105,6 +108,7 @@ export default function HomeCitySection() {
         setEditing(false);
         setPlaces(null);
         setQuery('');
+        if (brief) router.refresh(); // the setup goes on by it
       }
     } catch {
       setMessage({ error: true, text: "Couldn't save. Try again." });
@@ -121,7 +125,7 @@ export default function HomeCitySection() {
       <h2 id="home-city-title" className="text-lg font-semibold">
         Home city
       </h2>
-      <p className="mt-1 text-sm text-gray-600">Concerts show how far they are from here, how long the flight takes and what it costs. Only you see it.</p>
+      {!brief && <p className="mt-1 text-sm text-gray-600">Concerts show how far they are from here, how long the flight takes and what it costs. Only you see it.</p>}
 
       {loadFailed && <p className="mt-4 text-sm text-red-700">Couldn&apos;t load your home city. Reload the page.</p>}
 
@@ -205,11 +209,11 @@ export default function HomeCitySection() {
         </ul>
       )}
 
-      {home && info && !editing && (
+      {home && info && !editing && !brief && (
         <DepartureAirports departures={info.departures} suggested={info.departuresSuggested} disabled={saving} onChange={(codes, done) => save({ departures: codes }, done)} />
       )}
 
-      {home && info && (
+      {home && info && !brief && (
         <div className="mt-5 border-t border-gray-200 pt-5">
           <label htmlFor="near-hours" className="block text-sm font-semibold text-gray-700">
             &ldquo;Closer to home&rdquo; means a non-stop flight of up to

@@ -9,6 +9,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft, ExternalLink, Globe, Headphones, Music, Volume2 } from 'lucide-react';
 import ArtistConcerts from './ArtistConcerts';
 import FollowButton from './FollowButton';
+import NewImageButton from './NewImageButton';
 import { ArtistFavorite } from '../FavoriteButton';
 import { SpotifyPlayer } from '@/app/components/SpotifyPlayer';
 
@@ -161,6 +162,7 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
                   <ExternalLink aria-hidden="true" className="h-4 w-4 flex-none" />
                   <span>{artist.spotifyId ? 'Open in Spotify' : 'Search on Spotify'}</span>
                 </a>
+                {session.user.role === 'ADMIN' && <NewImageButton artistId={artistId} hasImage={!!artist.imageUrl} />}
               </div>
             </div>
           </div>

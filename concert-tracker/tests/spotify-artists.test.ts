@@ -132,6 +132,12 @@ async function main() {
   }
   eq((await standing(ann, wanted('Known', 'Spelled', 'Ghost', 'Plain', 'Nobody'))).map((s) => s.standing), ['following', 'new', 'namesake', 'new', 'new'], 'followed; another spelling; somebody else of that name; only the name; not here');
   eq((await standing(ann, wanted('Spelled')))[0].concerts, 1, 'the concerts to come in their countries');
+  const elsewhere = await prisma.country.findFirstOrThrow({ where: { id: { not: country.id } } });
+  await prisma.userActiveCountry.updateMany({ where: { userId: ann }, data: { countryId: elsewhere.id } });
+  eq((await standing(ann, wanted('Spelled')))[0].concerts, 0, 'none in another country');
+  await prisma.userActiveCountry.deleteMany({ where: { userId: ann } });
+  eq((await standing(ann, wanted('Spelled')))[0].concerts, 1, 'who has chosen no country sees all of them');
+  await prisma.userActiveCountry.create({ data: { userId: ann, countryId: country.id, createdAt: now, updatedAt: now } });
 
   await make('Weisskreuz', { spotifyId: id('another Weisskreuz') });
   eq((await standing(ann, wanted('Weißkreuz')))[0].standing, 'namesake', 'also when only the database takes the names for the same');
