@@ -14,7 +14,7 @@ import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { DEADLINE_S, runScript, span, type Script, type ScriptOptions, type ScriptRun } from '@/lib/runScript';
 
-export const JOBS = ['metadata', 'coords', 'delisted', 'data-sanity', 'flights', 'spotify'] as const;
+export const JOBS = ['metadata', 'coords', 'delisted', 'duplicates', 'data-sanity', 'flights', 'spotify'] as const;
 export type Job = (typeof JOBS)[number];
 
 export interface RunOf {

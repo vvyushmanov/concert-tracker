@@ -5,8 +5,8 @@
  *   - countries whose code isn't ISO 3166-1 alpha-2;
  *   - likely duplicates: same day, same city or same venue, and the same headliner or
  *     one lineup inside the other. Two known venues in one city count only as a move
- *     (lib/sameShow.ts): an artist may play twice a day. scripts/merge_duplicates.py
- *     merges those in one city;
+ *     (lib/sameShow.ts): an artist may play twice a day. lib/duplicates.ts has merged
+ *     those in one city before;
  *   - concerts the map can't show: their city has no coordinates;
  *   - concerts without any linked artist;
  *   - dates over before the concert was stored, or more than two years ahead;

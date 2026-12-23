@@ -136,3 +136,47 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     await prisma.artist.delete({ where: { id: artist.id } });
   }
 });
+
+test('an admin merges the concerts that are one show, after a look at them', async ({ page, user }, info) => {
+  test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
+  const now = Math.floor(Date.now() / 1000);
+  const { cityMappingId, countryId } = await prisma.concert.findFirstOrThrow({ select: { cityMappingId: true, countryId: true } });
+  const number = 700_000_000 + user.id * 10;
+  const concert = (n: number, venue: string, performers: string[]) => prisma.concert.create({
+    data: {
+      eventName: `${performers.join(' + ')} ${user.username}`, eventUrl: `https://en.concerts-metal.com/concert_-_ui-${number + n}.html`,
+      dateStart: 2_145_916_800, dateEnd: 2_145_916_800, venue, cityMappingId, countryId, performers: JSON.stringify(performers),
+      ticketLinks: '[]', createdAt: now, updatedAt: now,
+      sources: { create: { sourceId: `cm:${number + n}`, eventUrl: `https://en.concerts-metal.com/concert_-_ui-${number + n}.html`, lastSeenAt: now } },
+    },
+  });
+  const [old, later] = [await concert(1, 'TBD', ['Rusty Anvil']), await concert(2, 'Anvil Hall', ['Rusty Anvil', 'Ember'])];
+  await prisma.userConcert.create({ data: { userId: user.id, concertId: later.id, status: 'GOING', createdAt: now, updatedAt: now } });
+  await prisma.jobRun.deleteMany({ where: { job: 'duplicates' } });
+  try {
+    await page.goto('/admin/ingest');
+    const section = page.getByRole('region', { name: 'Stored more than once' });
+    await expect(section).toContainText('Nothing waits for a merge.');
+
+    // The run after a crawl has found too many
+    await prisma.jobRun.create({ data: { job: 'duplicates', outcome: 'PARTIAL', startedBy: 'schedule', startedAt: now - 60, finishedAt: now - 59, error: 'None was merged' } });
+    await page.reload();
+    const show = section.getByRole('listitem').filter({ has: page.getByRole('listitem') }).filter({ hasText: user.username });
+    await expect(show).toContainText(`2038-01-01, Anvil Hall`);
+    await expect(show.getByRole('link', { name: old.eventName })).toHaveAttribute('href', old.eventUrl);
+    await expect(show.getByRole('listitem')).toHaveText([`${old.eventName} at TBD (#${old.id})`, `${later.eventName} at Anvil Hall (#${later.id})`]);
+    await section.getByRole('button', { name: /^Merge all \(\d+\)$/ }).click();
+    await expect(section.getByRole('status')).toHaveText(/^(\d+) of \1 show\(s\) merged$/);
+    await expect(show).toHaveCount(0);
+
+    await page.goto(`/concerts/${later.id}`); // an old link
+    await expect(page).toHaveURL(new RegExp(`/concerts/${old.id}$`));
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Rusty Anvil + Ember');
+    await expect(page.getByRole('button', { name: /^Going: / })).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    const ids = { in: [old.id, later.id] };
+    await prisma.userConcert.deleteMany({ where: { concertId: ids } });
+    await prisma.concert.deleteMany({ where: { id: ids } });
+    await prisma.jobRun.deleteMany({ where: { job: 'duplicates' } });
+  }
+});

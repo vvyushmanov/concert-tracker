@@ -79,7 +79,6 @@ lastfm-parser/
 │   │   ├── ingest_json.py          # Stores one delivered page (the ingest worker runs it)
 │   │   ├── sync_user_artists.py    # A user's Last.fm library → UserArtist
 │   │   ├── refresh_playcounts.py   # Their play counts from Last.fm again, for whom they follow
-│   │   ├── merge_duplicates.py     # Stored concerts that are one show; dry run without --apply
 │   │   ├── config/                 # Configuration management
 │   │   │   ├── manager.py          # DB-first config (singleton)
 │   │   │   └── user.py             # User-specific config
@@ -109,6 +108,7 @@ lastfm-parser/
 │   │   ├── jobRuns.ts              # A JobRun row for every background run: runJob() for a script, runTask() for code (a deadline, one run at a time)
 │   │   ├── jobHealth.ts            # What the Deliveries page and the metrics make of those rows
 │   │   ├── dataSanity.ts           # Records that look wrong; read-only, runs after each crawl
+│   │   ├── duplicates.ts           # Merges stored concerts that are one show, after each crawl; more than 10 wait for an admin
 │   │   ├── sameShow.ts             # Which listings are one show; the writer's same_show.py has the same rules
 │   │   ├── jobProgress.ts          # How far a run is (#192), and its words: a new step of lib/metadata/run.ts goes here too
 │   │   ├── pageConcert.ts          # What the browser gets of a concert on the concerts page: a new field of a row goes here (#12)
@@ -246,7 +246,7 @@ Concert.delistedAt (#92): vanished from the source, probably cancelled or moved
 └── a page limit, a stopped crawl or a lost page never marks anything
 
 ConcertAlias
-├── oldId (PK, id of a duplicate merged away: scripts/merge_duplicates.py), concertId (FK)
+├── oldId (PK, id of a duplicate merged away: lib/duplicates.ts), concertId (FK)
 └── old links (/?concert=<oldId>, /concerts/<oldId>) resolve to the survivor
 
 ProviderCooldown (#64)
@@ -261,7 +261,7 @@ ProviderCooldown (#64)
     stores nothing and the run ends as PARTIAL, or FAILED if a write failed
 
 JobRun (#65, lib/jobRuns.ts)
-├── one row per run of a background job: job (metadata | coords | delisted | data-sanity | flights | spotify),
+├── one row per run of a background job: job (metadata | coords | delisted | duplicates | data-sanity | flights | spotify),
 │   scope ("artist-12", "u1", "u1-playcounts"; NULL: everything that is due), startedBy (schedule | user)
 ├── outcome: RUNNING, then DONE | PARTIAL | FAILED, written only while it is still RUNNING; exitCode,
 │   summary and error, the last two in the script's own words (its JOB_RESULT line)
@@ -390,8 +390,9 @@ UserActiveCountry
    ├── a record that can't be stored stays in the batch and is retried; what never
    │   works ends as PARTIAL (some records) or ERROR (the whole page)
    ├── after a queue with new concerts: the coordinates (lib/cityCoords.ts) and the metadata (below)
-   ├── 15 minutes after the last batch: the message about new concerts (below), then
-   │   the data check (lib/dataSanity.ts)
+   ├── 15 minutes after the last batch: stored concerts that are one show are merged (lib/duplicates.ts;
+   │   more than 10 at once wait for an admin, on /admin/ingest), then the message about new
+   │   concerts (below) and the data check (lib/dataSanity.ts)
    └── /admin/ingest shows the queue, the last page and each country's last crawl
        (lib/ingestHealth.ts); "Retry all" there puts PARTIAL and ERROR back. Below: how each
        background job last ended, and how much waits for it (lib/jobHealth.ts)
@@ -525,6 +526,7 @@ Notifications
 ### Admin
 - `GET /api/admin/users` - List all users
 - `PATCH /api/admin/users/{id}` - Manage user roles
+- `POST /api/admin/duplicates` - Merge the shows an admin has seen on the Deliveries page (`{ shows: [[id, …], …] }`)
 
 ## Key Implementation Patterns
 
@@ -739,14 +741,6 @@ python sync_user_artists.py --user-id 1     # that user's Last.fm library → Us
 
 # === refresh_playcounts.py ===
 python refresh_playcounts.py --user-id 1    # their play counts, for the artists they follow
-
-# === merge_duplicates.py ===
-# The likely duplicates in one city, merged: listings, marks and notes move to the oldest concert.
-# The ingest attaches new listings by the same rule, but never merges two stored concerts:
-# this does, also when only a later listing shows that they are one.
-python merge_duplicates.py                  # what it would merge; changes nothing
-python merge_duplicates.py --apply          # merge, all or nothing. Back the database up first
-
 ```
 
 ### Schema changes
