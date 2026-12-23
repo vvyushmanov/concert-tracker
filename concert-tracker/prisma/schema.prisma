@@ -81,6 +81,7 @@ model Artist {
   
   concerts  ArtistConcert[]  // Many-to-many through junction
   userStats UserArtist[]
+  setlist   ArtistSetlist?
 
   @@index([spotifyId])
 }
@@ -168,6 +169,7 @@ model Concert {
   sources          ConcertSource[]  // The source listings this concert is (#33)
   aliases          ConcertAlias[]   // Ids of duplicates merged into it (#33)
   flights          FlightOffer[]    // Per departure airport (#39)
+  playlists    ConcertPlaylist[]
 
   @@index([countryId])
   @@index([dateStart])
@@ -214,6 +216,7 @@ model User {
   spotifyPlays    SpotifyPlay[]
   spotifyFollows  SpotifyFollow[]
   spotifyRanges   SpotifyFileRange[]
+  playlists       ConcertPlaylist[]
   notificationsSent Notification[]  @relation("NotificationsFrom")
 }
 
@@ -491,6 +494,52 @@ model ProviderUsage {
   requests Int    @default(0)
 
   @@id([provider, day])
+}
+
+// What an artist has played lately, from setlist.fm (#17, lib/setlists/, docs/SETLISTS.md).
+model ArtistSetlist {
+  artistId  Int     @id
+  nextAt    Int // Unix ts: not asked again before; set before asking
+  checkedAt Int? // of the last answer
+  shows     Int     @default(0) // how many of the latest shows `songs` counts; 0: none known
+  lastSongs Int     @default(0) // how many of them the newest one had: the first ones
+  lastAt    Int? // the newest one: its day, midnight UTC
+  lastPlace String? @db.VarChar(255)
+  lastUrl   String? @db.VarChar(500) // setlist.fm asks for a link to it wherever its data is shown
+  songs     String  @db.Text // JSON: [name, in how many of the shows][], in the order of the newest one, then the others
+
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+}
+
+// Which track a song is, by the artist's exact ID (#182). Case and accents are gone from `name`.
+model SpotifySong {
+  artistId String  @db.VarChar(22) // Spotify's
+  name     String  @db.VarChar(191)
+  trackId  String? @db.VarChar(22) // null: they have none of that name
+  askedAt  Int
+
+  @@id([artistId, name])
+}
+
+// A concert's songs as a private playlist in the user's Spotify (#182, lib/spotify/playlist.ts).
+model ConcertPlaylist {
+  userId    Int
+  concertId Int
+  spotifyId String  @db.VarChar(40)
+  everybody Boolean // of all performers, not only those the user follows
+  songs     Int     @default(0)
+  basis     String? @db.Char(40) // what it was made from: the same again needs no update. null: it isn't filled yet
+  gone      Boolean @default(false) // deleted on Spotify: made anew only when the user says so
+  problem   String? @db.VarChar(255) // why the last update failed
+  nextAt    Int? // when to look for changes; null: never again
+  createdAt Int
+  updatedAt Int
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concert Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
+
+  @@id([userId, concertId])
+  @@index([concertId])
 }
 
 // The best flight to a concert from one departure airport (#39, lib/flights/job.ts,

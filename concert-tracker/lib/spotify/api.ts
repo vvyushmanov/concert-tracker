@@ -198,3 +198,32 @@ export const songArtists = (access: string, ids: string[]) =>
       return artist ? [[ids[i], artist] as const] : [];
     }));
   });
+
+// -- playlists (#182) -------------------------------------------------------------
+
+export interface Track {
+  id: string;
+  name: string;
+  /** Spotify's IDs of everybody on it. */
+  artists: string[];
+}
+
+/** A search gives ten at most. */
+export const searchTracks = (access: string, q: string, offset = 0) =>
+  get<Track[]>(access, `search?${new URLSearchParams({ q: q.slice(0, 250), type: 'track', limit: '10', offset: String(offset) })}`, (body) => {
+    if (!Array.isArray(body?.tracks?.items)) return null;
+    return body.tracks.items.flatMap((track: any) => (text(track?.id) && text(track.name) && Array.isArray(track.artists)
+      ? [{ id: track.id, name: track.name, artists: track.artists.map((artist: any) => text(artist?.id)).filter((id: string | null): id is string => id !== null) }] : []));
+  });
+
+const send = <T>(access: string, method: 'POST' | 'PUT', path: string, body: object, read: (body: Body) => T | null) =>
+  ask(`${api()}/v1/${path}`, { method, headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, read);
+
+/** A new private one, empty. Its ID. */
+export const createPlaylist = (access: string, name: string, description: string) => send(access, 'POST', 'me/playlists', { name, description, public: false }, (body) => text(body?.id));
+/** These songs instead of what is in it, a hundred at most. */
+export const fillPlaylist = (access: string, id: string, tracks: string[]) =>
+  send(access, 'PUT', `playlists/${id}/items`, { uris: tracks.map((track) => `spotify:track:${track}`) }, () => true);
+/** False: the user has deleted it. Spotify keeps it, without them. */
+export const hasPlaylist = (access: string, id: string) =>
+  get(access, `me/library/contains?${new URLSearchParams({ uris: `spotify:playlist:${id}` })}`, (body) => (typeof (body as unknown as unknown[])?.[0] === 'boolean' ? { there: (body as unknown as boolean[])[0] } : null));
