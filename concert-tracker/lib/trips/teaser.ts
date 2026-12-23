@@ -1,0 +1,40 @@
+/** What a concert says about a trip around it (#216). Server only. */
+import { planHref } from './address';
+import { costsOf } from './costs';
+import { currentIds, loadTrip, type Problem } from './load';
+import { daysOf, firstVersion, missed, versionOf, type TripDays } from './rules';
+import { missedText } from './view';
+
+export type TripTeaser =
+  | { problem: Problem | 'late' }
+  | (TripDays & {
+      problem?: undefined;
+      href: string;
+      /** The days with a concert on them. */
+      busy: number[];
+      /** The other concerts, by day. */
+      others: { who: string; city: string }[];
+      euros: number;
+      /** What the user is going to on these days, elsewhere; '' if nothing. */
+      missed: string;
+    });
+
+export async function getTripTeaser(userId: number, concertId: number): Promise<TripTeaser> {
+  const address = { must: await currentIds([concertId]), length: null, days: null, picks: [] };
+  const trip = await loadTrip(userId, address);
+  if ('problem' in trip) return { problem: trip.problem };
+  const { concerts, rules } = trip;
+  const must = concerts.filter((c) => address.must.includes(c.id));
+  const plan = firstVersion((length) => versionOf(length, concerts, rules, must))?.plan;
+  if (!plan) return { problem: 'late' };
+  const gone = missed(plan, rules.going);
+  return {
+    out: plan.out,
+    back: plan.back,
+    href: planHref(address),
+    busy: plan.picks.flatMap(daysOf),
+    others: plan.picks.filter((c) => !must.includes(c)).map((c) => ({ who: c.who, city: c.city.name })),
+    euros: costsOf(plan, rules).total,
+    missed: gone.length > 0 ? missedText(gone) : '',
+  };
+}

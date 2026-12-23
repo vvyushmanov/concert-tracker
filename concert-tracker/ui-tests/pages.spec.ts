@@ -37,6 +37,10 @@ const USER: Record<string, Record<string, Url>> = {
   '/countries': { countries: () => '/countries' },
   '/countries/[country]': { country: () => '/countries/Germany' },
   '/friends': { friends: () => '/friends' },
+  '/trips/plan': {
+    'a trip': async () => `/trips/plan?must=${await concertId('Ashen Meridian', 'Wien')}`,
+    'a trip that can\'t be': () => '/trips/plan',
+  },
   '/welcome': Object.fromEntries(STEPS.map((step) => [`setup: ${step}`, async (user: Account) => {
     await prisma.userSetting.create({ data: { userId: user.id, key: 'SETUP', value: step, valueType: 'string', createdAt: 0, updatedAt: 0 } });
     return '/welcome';

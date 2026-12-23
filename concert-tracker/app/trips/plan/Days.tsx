@@ -1,0 +1,167 @@
+'use client';
+
+/** The plan, day by day (#216): the ways, the concerts, and what else one could see on each day. */
+import { useMemo, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { Music, Pin, Plane, TrainFront, X } from 'lucide-react';
+import { format } from 'date-fns';
+import { concertDay, DAY_SECONDS as DAY } from '@/lib/concertDates';
+import { shortPlace } from '@/lib/distance';
+import { euros } from '@/lib/flights/view';
+import { costsOf } from '@/lib/trips/costs';
+import type { TripData } from '@/lib/trips/load';
+import { isWeekend, otherConcerts, ridesOf, wayProblems, waysOf, type Plan, type Ride, type Swap, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
+import { about, listed, rideText, wayText } from '@/lib/trips/view';
+
+/** Of the other concerts of a day, so many are shown at first. */
+const SHOWN = 2;
+const iconButton = 'grid h-11 w-11 flex-none place-items-center rounded-lg border';
+const quiet = 'text-sm text-gray-600 dark:text-gray-400';
+
+interface DaysProps extends Pick<TripData, 'concerts' | 'rules' | 'home'> {
+  plan: Plan;
+  must: TripConcert[];
+  onDrop: (c: TripConcert) => void;
+  onAdd: (swap: Swap) => void;
+  onPin: (c: TripConcert) => void;
+}
+
+export default function Days({ plan, must, concerts, rules, home, onDrop, onAdd, onPin }: DaysProps) {
+  const others = useMemo(() => {
+    const byDay = new Map<number, Swap[]>();
+    for (const o of otherConcerts(concerts, plan, rules)) byDay.set(o.concert.day, [...(byDay.get(o.concert.day) ?? []), o]);
+    return byDay;
+  }, [concerts, plan, rules]);
+  const rides = ridesOf(plan.picks, rules);
+  const [first, last] = [plan.picks[0], plan.picks[plan.picks.length - 1]];
+  const ways = waysOf(plan);
+  const problems = wayProblems(plan);
+  const from = shortPlace(home);
+
+  return (
+    <>
+      {plan.picks.length === 0 && <p className="mt-4 rounded-xl bg-white p-4 dark:bg-gray-800">No concert is left in this trip. Add one below, or undo.</p>}
+      <ol aria-label="Day by day" className="mt-3 grid gap-2">
+        {Array.from({ length: (plan.back - plan.out) / DAY + 1 }, (_, i) => plan.out + i * DAY).map((day) => {
+          const today = plan.picks.find((c) => c.day <= day && day <= c.last);
+          const rideOn = (first: boolean) => rides.filter((r) => r.day === day && r.first === first).map((r) => <RideRow key={r.to.key} ride={r} />);
+          const [before, after] = [rideOn(true), rideOn(false)];
+          const more = others.get(day);
+          const free = !today && after.length === 0 && day !== plan.out && day !== plan.back;
+          return (
+            <li key={day} className={`grid grid-cols-[2.75rem_minmax(0,1fr)] gap-3 rounded-xl p-3 ${isWeekend(day) ? 'bg-gray-200/70 dark:bg-gray-800' : 'bg-white dark:bg-gray-800/50'}`}>
+              <div className="text-center leading-tight">
+                <b className="block font-head text-2xl tabular-nums">{format(concertDay(day), 'd')}</b>
+                <span className="text-xs text-gray-700 dark:text-gray-300">{format(concertDay(day), 'EEE')}</span>
+              </div>
+              <div className="grid min-w-0 content-center gap-3">
+                {day === plan.out && ways && <WayRow from={from} to={first.city.name} way={ways.there} problem={problems.there} when={!isWeekend(day) ? 'after work' : first.day === day ? 'in the morning' : 'during the day'} />}
+                {before}
+                {today && <Concert concert={today} day={day} must={must.includes(today)} onDrop={() => onDrop(today)} onPin={() => onPin(today)} />}
+                {free && <p className={quiet}>{isWeekend(day) ? 'Free day' : 'Work day, free evening'}</p>}
+                {more && <Others key={plan.out} list={more} plan={plan} rules={rules} onAdd={onAdd} />}
+                {after}
+                {day === plan.back && ways && <WayRow from={last.city.name} to={from} way={ways.back} problem={problems.back} when={isWeekend(day) ? 'during the day' : 'after work'} />}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
+
+function Move({ icon, from, to, children }: { icon: ReactNode; from: string; to: string; children: ReactNode }) {
+  return (
+    <div className="flex gap-2.5">
+      <span className="mt-0.5 text-gray-600 dark:text-gray-400">{icon}</span>
+      <div className="min-w-0">
+        <b className="font-semibold">{from} → {to}</b>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const WayRow = ({ from, to, way, when, problem }: { from: string; to: string; way: Way; when: string; problem: string }) => (
+  <Move icon={way.by === 'air' ? <Plane aria-hidden="true" className="h-5 w-5" /> : <TrainFront aria-hidden="true" className="h-5 w-5" />} from={from} to={to}>
+    <p className={quiet}>{wayText(way)}, {when} · {about(way.euros)}</p>
+    {problem && <p className="text-sm text-red-700 dark:text-red-400">{problem}</p>}
+  </Move>
+);
+
+const RideRow = ({ ride }: { ride: Ride }) => (
+  <Move icon={<TrainFront aria-hidden="true" className="h-5 w-5" />} from={ride.from.name} to={ride.to.name}>
+    {ride.hours !== Infinity && <p className={quiet}>{rideText(ride.hours)} by train or bus, {ride.when} · {about(ride.euros)}</p>}
+    {ride.problem && <p className="text-sm text-red-700 dark:text-red-400">{ride.problem}</p>}
+  </Move>
+);
+
+function Concert({ concert: c, day, must, onDrop, onPin }: { concert: TripConcert; day: number; must: boolean; onDrop: () => void; onPin: () => void }) {
+  const days = (c.last - c.day) / DAY + 1;
+  return (
+    <div className="flex items-start gap-2.5">
+      <Music aria-hidden="true" className="mt-0.5 h-5 w-5 flex-none text-red-700 dark:text-red-400" />
+      <div className="min-w-0 flex-1 break-words">
+        <Link href={`/concerts/${c.id}`} prefetch={false} className="font-semibold underline decoration-gray-400 decoration-1 underline-offset-4 hover:decoration-current">{c.who}</Link>
+        {c.acts.some((a) => a.favorite) && <span className="ml-2 whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-800 dark:bg-red-900/60 dark:text-red-200">Favorite</span>}
+        <p className={quiet}>{c.city.name} · {c.venue}{days > 1 && ` · day ${(day - c.day) / DAY + 1} of ${days}`}</p>
+        {c.what && day === c.day && <p className={quiet}>{c.what}</p>}
+        {c.delisted && <p className="text-sm text-red-700 dark:text-red-400">No longer listed at the source, it may be cancelled</p>}
+      </div>
+      {day === c.day && (
+        <>
+          <button
+            type="button" onClick={onPin} aria-pressed={must} aria-label={`Must see ${c.who}, ${c.city.name}`} title="Must see"
+            className={`${iconButton} ${must ? 'border-red-700 bg-red-700 text-white' : 'border-gray-300 bg-white hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:hover:bg-gray-700'}`}
+          >
+            <Pin aria-hidden="true" className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={onDrop} aria-label={`Take out ${c.who}, ${c.city.name}`} title="Take out" className={`${iconButton} border-gray-300 bg-white hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:hover:bg-gray-700`}>
+            <X aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The other concerts of a day, each with what it would change. */
+function Others({ list, plan, rules, onAdd }: { list: Swap[]; plan: Plan; rules: TripRules; onAdd: (swap: Swap) => void }) {
+  const [all, setAll] = useState(false);
+  const seen = new Set(plan.picks.flatMap((c) => c.acts.map((a) => a.id)));
+  const travel = (p: Plan) => {
+    const c = costsOf(p, rules);
+    return c.ways + c.rides;
+  };
+  const now = travel(plan);
+  return (
+    <div className="grid gap-1.5">
+      <ul className="grid gap-1.5" aria-label="Other concerts of yours">
+        {(all ? list : list.slice(0, SHOWN)).map((swap) => {
+          const { concert: c, gone, why } = swap;
+          const again = c.acts.length > 0 && c.acts.every((a) => seen.has(a.id));
+          const extra = travel({ ...plan, picks: swap.picks }) - now;
+          return (
+            <li key={c.id} className="flex items-center gap-3 rounded-lg border border-dashed border-gray-400 px-3 py-1.5 text-sm dark:border-gray-500">
+              <div className="min-w-0 flex-1 break-words">
+                <span className="font-medium">{c.who}</span>
+                <p className="text-gray-700 dark:text-gray-300">
+                  {c.city.name}
+                  {again && gone.length === 0 && ' · again'}
+                  {gone.length > 0 ? ` · instead of ${listed(gone.map((g) => g.who))}: ${why}` : plan.picks.length > 0 && ` · ${extra === 0 ? 'nothing more to travel' : `travel ${extra > 0 ? '+' : '−'}${euros(Math.abs(extra))}`}`}
+                </p>
+              </div>
+              <button type="button" onClick={() => onAdd(swap)} aria-label={`${gone.length > 0 ? 'Swap in' : 'Add'} ${c.who}, ${c.city.name}`} className="min-h-[44px] flex-none rounded-lg border border-gray-300 bg-white px-3 font-medium hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:hover:bg-gray-700">
+                {gone.length > 0 ? 'Swap' : 'Add'}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {!all && list.length > SHOWN && (
+        <button type="button" onClick={() => setAll(true)} className="min-h-[44px] justify-self-start text-sm font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400">{list.length - SHOWN} more on this day</button>
+      )}
+    </div>
+  );
+}

@@ -8,6 +8,7 @@ import NotificationsTab from './NotificationsTab';
 import SpotifyTab from './SpotifyTab';
 import AccountTab from './AccountTab';
 import HomeCitySection from './HomeCitySection';
+import TripLimits from './TripLimits';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { filterPageHref } from '@/lib/concertFilters';
 
@@ -200,6 +201,7 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
       ) : (
         <>
           <HomeCitySection />
+          <TripLimits />
 
           {message && (
             <div

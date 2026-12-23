@@ -21,6 +21,7 @@ check(NAV.every(({ href }) => !href.startsWith('/admin')), 'no admin tool among 
 
 check(activeFor('/') === 'Concerts', '/ is under Concerts');
 check(activeFor('/concerts/33') === 'Concerts', 'a concert is under Concerts');
+check(activeFor('/trips/plan') === 'Concerts', 'a trip around a concert is under Concerts');
 check(activeFor('/artists/7') === 'Artists', 'an artist is under Artists');
 check(activeFor('/countries/Germany') === 'Countries', 'a country is under Countries');
 check(activeFor('/admin/audit') === 'Audit log', 'an admin tool is under itself');

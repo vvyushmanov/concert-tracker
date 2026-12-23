@@ -1,0 +1,380 @@
+/**
+ * How a trip around a concert is put together (#216): which concerts can follow each other, the
+ * best ones for given days, and a short, a one-week and a two-week version. docs/TRIPS.md has the
+ * rules in words. Days are midnight UTC, like a concert's (lib/concertDates.ts). Pure functions,
+ * for server and browser.
+ */
+import { DAY_SECONDS as DAY } from '@/lib/concertDates';
+import type { Price } from '@/lib/concertRow';
+import { isSaved, type ConcertStatus } from '@/lib/concertStatus';
+import { rideEuros, rideHours, type City } from './rides';
+
+/** From home to a concert's city, one way. The way back is the same. */
+export interface Way {
+  by: 'air' | 'land';
+  /** The longer of there and back, waits included. */
+  hours: number;
+  /** Half a return fare, or a guess. */
+  euros: number;
+  /** fare: seen on sale for this city; guess: worked out from the distance. */
+  basis: 'fare' | 'guess';
+  /** Airports; null by land, or where none is near. */
+  from: string | null;
+  to: string | null;
+  /** From that airport to the city. */
+  airportKm: number;
+  /** The days that fare was for. */
+  fareDays: TripDays | null;
+}
+
+/** An artist on the bill whom the user follows. */
+export interface Act {
+  id: number;
+  favorite: boolean;
+  plays: number;
+}
+
+export interface TripConcert {
+  id: number;
+  /** "Ashen Meridian · Vow of Salt". */
+  who: string;
+  /** The festival's or the tour's name, if it says more than `who`. */
+  what: string | null;
+  day: number;
+  /** Its last day: a festival has several. */
+  last: number;
+  city: City;
+  venue: string;
+  status: ConcertStatus;
+  delisted: boolean;
+  acts: Act[];
+  ticket: Price | null;
+  way: Way;
+}
+
+/** The user's own, in the settings. */
+export interface TripLimits {
+  /** The longest ride by train or bus. */
+  rideHours: number;
+  /** The longest trip, the days of both flights included. */
+  maxDays: number;
+  /** What they usually pay for a night. */
+  nightEuros: number;
+}
+export const DEFAULT_LIMITS: TripLimits = { rideHours: 6, maxDays: 16, nightEuros: 70 };
+export const RIDE_OPTIONS = [2, 3, 4, 5, 6, 8, 10] as const;
+/** Weekend to weekend: one week, or two. */
+export const DAYS_OPTIONS = [9, 16] as const;
+export const MAX_NIGHT_EUROS = 1000;
+
+/** Limits as sent by the browser or stored; null when they are none. */
+export function parseLimits(v: unknown): TripLimits | null {
+  if (!v || typeof v !== 'object') return null;
+  const { rideHours, maxDays, nightEuros } = v as Record<keyof TripLimits, unknown>;
+  if (!(RIDE_OPTIONS as readonly unknown[]).includes(rideHours) || !(DAYS_OPTIONS as readonly unknown[]).includes(maxDays)) return null;
+  if (!Number.isInteger(nightEuros) || (nightEuros as number) < 0 || (nightEuros as number) > MAX_NIGHT_EUROS) return null;
+  return { rideHours, maxDays, nightEuros } as TripLimits;
+}
+
+/** A concert the user is going to, wherever it is. */
+export interface Going {
+  id: number;
+  who: string;
+  city: string;
+  day: number;
+  last: number;
+  /** An evening out from home: one can be back for it on the last day of a trip. */
+  atHome: boolean;
+}
+
+export interface TripRules extends TripLimits {
+  /** "Closer to home" (lib/distance.ts): a longer flight isn't worth a few days. */
+  nearHours: number;
+  /** The first day one can leave is the next. */
+  today: number;
+  going: Going[];
+}
+
+export interface TripDays {
+  /** The day one leaves home, and the day one is back. */
+  out: number;
+  back: number;
+}
+export interface Plan extends TripDays {
+  /** By day. */
+  picks: TripConcert[];
+}
+
+/** Before work, on a day whose evening before had a concert, or after work on the day one leaves. */
+const SHORT_RIDE_HOURS = 2;
+/** Leaving in the morning of a free day, one is there for the evening. */
+const SAME_DAY_HOURS = 5;
+
+const range = (from: number, to: number): number[] => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+
+/** 0 is Sunday. */
+export const weekday = (day: number): number => (day / DAY + 4) % 7;
+export const isWeekend = (day: number): boolean => weekday(day) === 0 || weekday(day) === 6;
+export const dayCount = ({ out, back }: TripDays): number => (back - out) / DAY + 1;
+export const byDay = (list: TripConcert[]): TripConcert[] => [...list].sort((a, b) => a.day - b.day || a.last - b.last || a.id - b.id);
+
+/** Every day it is on. */
+export const daysOf = (c: Pick<TripConcert, 'day' | 'last'>): number[] => range(0, (c.last - c.day) / DAY).map((n) => c.day + n * DAY);
+
+const hoursText = (h: number): string => `~${Number(h.toFixed(1))} h`;
+
+/** Why one can't see `b` after `a`, or ''. */
+export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'rideHours'>): string {
+  if (b.day <= a.last) return 'the same evening';
+  const hours = rideHours(a.city, b.city);
+  if (hours === Infinity) return `no train or bus between ${a.city.name} and ${b.city.name}`;
+  const between = `${hoursText(hours)} from ${a.city.name} to ${b.city.name}`;
+  if (hours > rules.rideHours) return `${between}, over your ${rules.rideHours} h`;
+  // A free day in between, or a weekend, has time for any ride.
+  if (hours <= SHORT_RIDE_HOURS || isWeekend(b.day) || b.day - a.last > DAY) return '';
+  return `${between} on a work day`;
+}
+
+/** From the airport to the city. */
+const GROUND_KM_PER_HOUR = 80;
+/** To the city itself, not to its airport. */
+const doorHours = (w: Way): number => w.hours + w.airportKm / GROUND_KM_PER_HOUR;
+
+/** Is one there for its first evening, leaving home on this day? */
+function inTime(c: TripConcert, out: number): boolean {
+  const sameDay = isWeekend(out) ? doorHours(c.way) <= SAME_DAY_HOURS : c.way.by === 'land' && c.way.hours <= SHORT_RIDE_HOURS;
+  return c.day >= out + (sameDay ? 0 : DAY);
+}
+/** Can one be there from its first day to its last, between these two flights? */
+export const fitsDays = (c: TripConcert, { out, back }: TripDays): boolean => inTime(c, out) && c.last < back;
+
+/** What is wrong with the way there and the way back: a plan stays as it was made, also when a flight or a concert moved since. */
+export function wayProblems({ out, back, picks }: Plan): { there: string; back: string } {
+  const [first, last] = [picks[0], picks[picks.length - 1]];
+  return {
+    there: first && !inTime(first, out) ? 'Too late for the concert that evening' : '',
+    back: last && last.last >= back ? 'The last concert is that evening' : '',
+  };
+}
+
+/**
+ * The ways of a plan. Two concerts in one city may have been seen at two prices: then one return
+ * fare counts for both ways, the one for the nearest days.
+ */
+export function waysOf({ out, back, picks }: Plan): { there: Way; back: Way } | null {
+  if (picks.length === 0) return null;
+  const [first, last] = [picks[0], picks[picks.length - 1]];
+  if (first.city.key !== last.city.key) return { there: first.way, back: last.way };
+  const off = (d: TripDays) => Math.abs(d.out - out) + Math.abs(d.back - back);
+  const fares = picks.filter((c) => c.city.key === first.city.key && c.way.fareDays).map((c) => c.way);
+  const way = fares.sort((a, b) => off(a.fareDays!) - off(b.fareDays!))[0] ?? first.way;
+  return { there: way, back: way };
+}
+
+/** What the user is going to on these days, but not on this trip. */
+export const missed = ({ out, back, picks }: Plan, going: Going[]): Going[] =>
+  going.filter((g) => g.last >= out && (g.atHome ? g.day < back : g.day <= back) && !picks.some((c) => c.id === g.id));
+
+/**
+ * How much a concert is worth, in the same units as euros. By the artists not seen yet on this
+ * trip: a tour's next date is worth nothing, unless the user marked it.
+ */
+export function worth(c: TripConcert, seen?: ReadonlySet<number>): number {
+  const fresh = seen ? c.acts.filter((a) => !seen.has(a.id)) : c.acts;
+  if (c.acts.length > 0 && fresh.length === 0 && !isSaved(c.status)) return 0;
+  const mark = c.status === 'GOING' ? 150 : c.status === 'INTERESTED' ? 25 : 0;
+  // The best one counts in full, the second half, the third a third: a festival is worth more than a club show, not ten times more
+  const acts = fresh.map((a) => (a.favorite ? 50 : 0) + Math.min(50, 14 * Math.log10(1 + a.plays))).sort((a, b) => b - a);
+  return 40 + acts.reduce((sum, v, i) => sum + v / (i + 1), 0) + mark;
+}
+
+const EURO_PER_HOUR = 15;
+/** How much of a cost counts against what the concerts are worth. */
+const TRAVEL_WEIGHT = 0.6;
+const HOUSING_WEIGHT = 0.2;
+/** A trip over the days of a concert the user is going to. */
+const MISSED = 150;
+/** On a work day one leaves after work, but the way back takes a part of it. */
+const LEAVE_ON_WORKDAY = 10;
+const RETURN_ON_WORKDAY = 20;
+
+const wayCost = (w: Way): number => w.euros + EURO_PER_HOUR * doorHours(w);
+
+interface Chain {
+  value: number;
+  concert: TripConcert;
+  before: Chain | null;
+  seen: ReadonlySet<number>;
+}
+/** What a concert is worth depends on the ones before it, so the best chain so far may not stay the best: a few are kept. */
+const CHAINS = 100;
+
+/** The best concerts for these days, all of `must` among them; null when that can't be done. */
+export function solve(concerts: TripConcert[], rules: TripRules, days: TripDays, must: TripConcert[] = []): (Plan & { score: number }) | null {
+  if (days.out <= rules.today || days.back <= days.out || must.some((c) => !fitsDays(c, days))) return null;
+  const needed = new Set(must.map((c) => c.id));
+  const list = byDay(concerts.filter((c) => fitsDays(c, days) && (!c.delisted || needed.has(c.id))));
+  /** The chains that end with each concert, the best first. None leaves out a must: one that was passed is lost. */
+  const ends: Chain[][] = [];
+  let lastMust = -1;
+  list.forEach((concert, i) => {
+    const full = worth(concert);
+    const found: Chain[] = [];
+    if (lastMust === -1) found.push({ value: full - TRAVEL_WEIGHT * wayCost(concert.way), concert, before: null, seen: new Set(concert.acts.map((a) => a.id)) });
+    for (let j = Math.max(0, lastMust); j < i; j++) {
+      if (ends[j].length === 0 || clash(list[j], concert, rules)) continue;
+      const ride = TRAVEL_WEIGHT * (rideEuros(list[j].city, concert.city) + EURO_PER_HOUR * rideHours(list[j].city, concert.city));
+      for (const before of ends[j]) {
+        const least = found.length < CHAINS ? -Infinity : found[found.length - 1].value;
+        if (before.value + full - ride <= least) break; // nor do the ones after it
+        const own = worth(concert, before.seen);
+        const value = before.value + own - ride;
+        if ((own <= 0 && !needed.has(concert.id)) || value <= least) continue;
+        let at = found.length;
+        while (at > 0 && found[at - 1].value < value) at--;
+        found.splice(at, 0, { value, concert, before, seen: new Set([...Array.from(before.seen), ...concert.acts.map((a) => a.id)]) });
+        if (found.length > CHAINS) found.pop();
+      }
+    }
+    ends.push(found);
+    if (needed.has(concert.id)) lastMust = i;
+  });
+
+  let best: { chain: Chain; value: number } | null = null;
+  for (const [chain] of ends.slice(Math.max(0, lastMust))) {
+    if (!chain) continue;
+    const value = chain.value - TRAVEL_WEIGHT * wayCost(chain.concert.way);
+    if (!best || value > best.value) best = { chain, value };
+  }
+  if (!best) return null;
+  const picks: TripConcert[] = [];
+  for (let c: Chain | null = best.chain; c; c = c.before) picks.unshift(c.concert);
+  const plan = { ...days, picks };
+  return { ...plan, score: best.value - (dayCount(days) - 1) * rules.nightEuros * HOUSING_WEIGHT - missed(plan, rules.going).length * MISSED };
+}
+
+export const LENGTHS = ['short', 'week', 'two'] as const;
+export type Length = (typeof LENGTHS)[number];
+export const LENGTH_NAME: Record<Length, string> = { short: 'Short', week: 'One week', two: 'Two weeks' };
+
+export type Version = { length: Length; plan: Plan; no?: undefined } | { length: Length; plan: null; no: string };
+
+const WEEK_DAYS = 9;
+const TWO_WEEKS_DAYS = 16;
+
+/** One of the versions around the concerts one must see; or why there is no such trip. */
+export function versionOf(length: Length, concerts: TripConcert[], rules: TripRules, must: TripConcert[]): Version {
+  const first = Math.min(...must.map((c) => c.day));
+  const last = Math.max(...must.map((c) => c.last));
+  const span = (last - first) / DAY + 1;
+  const best = (list: [out: number, days: number][], cost: (d: TripDays) => number = () => 0): Plan | null => {
+    let top: (Plan & { score: number }) | null = null;
+    for (const [out, days] of list) {
+      const plan = days <= rules.maxDays ? solve(concerts, rules, { out, back: out + (days - 1) * DAY }, must) : null;
+      if (plan && (!top || plan.score - cost(plan) > top.score)) top = { ...plan, score: plan.score - cost(plan) };
+    }
+    return top && { out: top.out, back: top.back, picks: top.picks };
+  };
+  // Two that can't follow each other may still have one in between that helps, but not two on one evening.
+  const pairs = byDay(must).slice(1).map((b, i) => ({ a: byDay(must)[i], b }));
+  const apart = pairs.find(({ a, b }) => clash(a, b, rules));
+  const never = pairs.some(({ a, b }) => b.day <= a.last);
+  const answer = (plan: Plan | null, no: string): Version =>
+    plan ? { length, plan } : { length, plan: null, no: first <= rules.today + DAY ? 'There is not enough time left before the concert' : no };
+  const unfit = (days: string) =>
+    apart ? `${apart.a.who} and ${apart.b.who} don’t go together: ${clash(apart.a, apart.b, rules)}` : `${must.length > 1 ? 'Your must-see concerts don’t' : 'The concert doesn’t'} fit into ${days}`;
+  const workdays = (d: TripDays) => (isWeekend(d.out) ? 0 : LEAVE_ON_WORKDAY) + (isWeekend(d.back) ? 0 : RETURN_ON_WORKDAY);
+
+  if (length === 'short') {
+    const hours = Number(Math.max(...must.map((c) => c.way.hours)).toFixed(1)); // as shown, like isNear()
+    if (hours > rules.nearHours) return answer(null, `The way there takes ${hours} h, over your ${rules.nearHours} h for a short trip`);
+    // Three or four days; one more for a festival that takes three itself.
+    const nights = span > 2 ? [span + 1] : [2, 3];
+    // Of two that are as good, the one that arrives the evening before
+    return answer(span > 3 || never ? null : best([1, 0, 2].flatMap((n) => nights.map((k): [number, number] => [first - n * DAY, k + 1])), workdays), unfit('a few days'));
+  }
+
+  const days = length === 'week' ? WEEK_DAYS : TWO_WEEKS_DAYS;
+  if (days > rules.maxDays) return answer(null, `Longer than your ${rules.maxDays} days`);
+  // From weekend to weekend. Where no such days hold the concerts, a festival that ends on a Sunday say, any others about as long.
+  const saturday = first - ((weekday(first) + 1) % 7) * DAY;
+  const weekends = range(0, Math.ceil(days / 7)).map((n): [number, number] => [saturday - n * 7 * DAY, days]);
+  const others = range(0, days).flatMap((n) => [days - 1, days, days + 1].map((k): [number, number] => [first - n * DAY, k]));
+  return answer(never ? null : best(weekends) ?? best(others, workdays), unfit(length === 'week' ? 'one week' : 'two weeks'));
+}
+
+/** All three, for the user to choose from. */
+export const versions = (concerts: TripConcert[], rules: TripRules, must: TripConcert[]): Version[] => LENGTHS.map((l) => versionOf(l, concerts, rules, must));
+
+/** The one to start with: a week, else what there is. */
+export function firstVersion(of: (length: Length) => Version): (Version & { plan: Plan }) | null {
+  for (const length of ['week', 'short', 'two'] as const) {
+    const v = of(length);
+    if (v.plan) return v;
+  }
+  return null;
+}
+
+export interface Swap {
+  concert: TripConcert;
+  /** The picks with it. */
+  picks: TripConcert[];
+  /** What has to go for it, and why. */
+  gone: TripConcert[];
+  why: string;
+}
+
+/** The picks with one more concert, without those it can't go with. */
+export function swapIn(concert: TripConcert, picks: TripConcert[], rules: Pick<TripRules, 'rideHours'>): Swap {
+  let list = byDay([...picks, concert]);
+  const gone: TripConcert[] = [];
+  let why = '';
+  for (;;) {
+    const at = list.indexOf(concert);
+    const bad = [list[at - 1], list[at + 1]].find((c, i) => c && (i === 0 ? clash(c, concert, rules) : clash(concert, c, rules)));
+    if (!bad) return { concert, picks: list, gone, why };
+    why ||= bad.day < concert.day ? clash(bad, concert, rules) : clash(concert, bad, rules);
+    gone.push(bad);
+    list = list.filter((c) => c !== bad);
+  }
+}
+
+/** The other concerts of these days one could see from a city of the trip, the best first. */
+export function otherConcerts(concerts: TripConcert[], plan: Plan, rules: TripRules): Swap[] {
+  const ids = new Set(plan.picks.map((c) => c.id));
+  const seen = new Set(plan.picks.flatMap((c) => c.acts.map((a) => a.id)));
+  return concerts
+    .filter((c) => !ids.has(c.id) && !c.delisted && fitsDays(c, plan))
+    .filter((c) => plan.picks.length === 0 || plan.picks.some((p) => rideHours(p.city, c.city) <= rules.rideHours))
+    .sort((a, b) => worth(b, seen) - worth(a, seen) || worth(b) - worth(a) || a.id - b.id)
+    .map((c) => swapIn(c, plan.picks, rules));
+}
+
+/** The plan on other days: without the concerts that no longer fit. */
+export const moveDays = (plan: Plan, days: TripDays): Plan => ({ ...days, picks: plan.picks.filter((c) => fitsDays(c, days)) });
+
+export interface Ride {
+  from: City;
+  to: City;
+  hours: number;
+  euros: number;
+  day: number;
+  when: 'during the day' | 'after work' | 'early, before work';
+  /** Before that day's concert; false: in the evening of a day without one. */
+  first: boolean;
+  /** Over a limit: only when the user made the plan so. */
+  problem: string;
+}
+
+/** The rides between the cities, each with its day. */
+export function ridesOf(picks: TripConcert[], rules: Pick<TripRules, 'rideHours'>): Ride[] {
+  return picks.slice(1).flatMap((b, i): Ride[] => {
+    const a = picks[i];
+    const hours = rideHours(a.city, b.city);
+    if (hours === 0) return [];
+    const base = { from: a.city, to: b.city, hours, euros: rideEuros(a.city, b.city), problem: clash(a, b, rules) };
+    if (isWeekend(b.day)) return [{ ...base, day: b.day, when: 'during the day', first: true }];
+    if (b.day - a.last <= DAY) return [{ ...base, day: b.day, when: 'early, before work', first: true }];
+    return [{ ...base, day: b.day - DAY, when: isWeekend(b.day - DAY) ? 'during the day' : 'after work', first: false }];
+  });
+}

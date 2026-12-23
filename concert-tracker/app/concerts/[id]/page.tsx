@@ -19,6 +19,7 @@ import { OnlyMarkedNotice } from '@/app/components/OnlyMarked';
 import { Lineup } from '@/app/components/SpotifyPlayer';
 import { DateLink, PlaceLinks } from '@/app/components/ConcertLinks';
 import ConcertSongs from '@/app/components/ConcertSongs';
+import TripCard from '@/app/components/TripCard';
 import DistanceFromHome, { FlightDetails, hasFlightDetails } from '@/app/components/DistanceFromHome';
 import type { FlightInfo } from '@/lib/flights/view';
 
@@ -390,6 +391,15 @@ export default function ConcertDetailPage() {
                 </div>
               </div>
             </div>
+
+            <TripCard
+              key={concert.id}
+              concert={concert}
+              today={today}
+              heading="h2"
+              headingClass="mb-2 text-lg font-semibold"
+              className="mb-6 border-t border-gray-200 pt-6 dark:border-gray-700"
+            />
 
             <ConcertSongs
               concertId={concert.id}

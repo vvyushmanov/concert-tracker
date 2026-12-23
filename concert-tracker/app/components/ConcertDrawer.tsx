@@ -24,6 +24,7 @@ import ConcertSongs from './ConcertSongs';
 import { DelistedNotice } from './Delisted';
 import { OnlyMarkedNotice } from './OnlyMarked';
 import { Lineup } from './SpotifyPlayer';
+import TripCard from './TripCard';
 import DistanceFromHome, { distanceColor, FlightDetails, FlightTime, hasFlightDetails, looksNear } from './DistanceFromHome';
 
 interface Concert {
@@ -401,6 +402,8 @@ export default function ConcertDrawer({
                 {(saveError || statusError) && (
                   <p role="alert" className="-mt-2 text-sm text-red-600 dark:text-red-400">{saveError || statusError}</p>
                 )}
+
+                <TripCard key={`trip-${concert.id}`} concert={concert} today={today} heading="h3" headingClass={sectionTitle} />
 
                 <section aria-labelledby="links-h">
                   <h3 id="links-h" className={sectionTitle}>{concert.ticketLinks.length > 0 ? 'Tickets' : 'More about it'}</h3>

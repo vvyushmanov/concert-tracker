@@ -67,6 +67,7 @@ lastfm-parser/
 │   │   │   ├── page.tsx            # Home/concerts list
 │   │   │   ├── map/                # Interactive map
 │   │   │   ├── concerts/[id]/      # Concert detail page
+│   │   │   ├── trips/plan/         # A trip around a concert (#216)
 │   │   │   ├── artists/            # Artist browse pages
 │   │   │   ├── calendar/           # Calendar view
 │   │   │   ├── countries/          # Country filters
@@ -139,6 +140,7 @@ lastfm-parser/
 │   │   ├── identities.ts           # Which account signs in as whom; invites.ts, account.ts, users.ts: joining, passwords, a new user
 │   │   ├── setlists/               # What bands have played lately, from setlist.fm (docs/SETLISTS.md)
 │   │   ├── plays.ts                # Play counts to show: Last.fm's plus Spotify's. Pages read them through here only
+│   │   ├── trips/                  # A trip around a concert (docs/TRIPS.md): load.ts what it is made of, rules.ts the plan, costs.ts, address.ts
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
@@ -378,7 +380,7 @@ Setting (Global config)
 UserSetting (Per-user config)
 ├── userId, key (unique pair)
 ├── value, valueType
-└── includes: MAP_PRIVACY_GLOBAL, HOME_CITY, NEWS_RULES, SETUP (docs/CONFIGURATION_HIERARCHY.md)
+└── includes: MAP_PRIVACY_GLOBAL, HOME_CITY, NEWS_RULES, TRIP_LIMITS, SETUP (docs/CONFIGURATION_HIERARCHY.md)
 
 UserActiveCountry
 ├── userId, countryId (unique pair)
@@ -505,6 +507,7 @@ Notifications
 - `GET /api/concerts/{id}` - Concert detail
 - `GET /api/concerts/{id}/songs` - What will probably be played, as far as it is known, and the user's playlist of it; `?ask=1` asks setlist.fm first
 - `POST /api/concerts/{id}/playlist` - Make that playlist on Spotify, or bring it up to date (`{ everybody }`)
+- `GET /api/concerts/{id}/trip` - What else of the user's list fits into a trip there, and what it costs
 - `PATCH /api/concerts/{id}` - Update user interest/notes
 
 ### Map & Visualization
@@ -531,6 +534,7 @@ Notifications
 - `GET /api/settings/countries` - Available countries
 - `POST /api/settings/user-countries` - Set active countries
 - `GET /api/settings/news`, `PATCH /api/settings/news` - Which new concerts the user is told about
+- `GET /api/settings/trips`, `PUT` - The user's limits for a trip (`{ rideHours, maxDays, nightEuros }`)
 - `GET /api/settings/telegram`, `POST`, `DELETE` - Whether a chat is connected (and look for its code), a link to connect one, forget it
 - `GET /api/settings/spotify`, `PATCH`, `DELETE` - The Spotify connection, the switches (`{ collectPlays, pullFollows, pushFollows }`), disconnect (`?data=1`: delete the plays too, `&follows=1`: and the follows from there)
 - `POST /api/spotify/history` - One part of the user's history file, read by their browser; `?end=1`: count them
@@ -987,6 +991,7 @@ Key docs in `/docs/`:
 - `SIGN_IN.md` - Signing in with Google and Spotify, invitations, setting up the Google app
 - `SPOTIFY.md` - Connecting Spotify, how plays are collected and counted
 - `SETLISTS.md` - What bands have played lately, from setlist.fm
+- `TRIPS.md` - Planning a trip around a concert: the rules, what it costs
 - `ARTIST_IMAGES.md` - Where artist images come from
 - `BACKEND_CHANGES_SUMMARY.md` - Artist-Concert M2M implementation
 - `CITY_RESTRUCTURING_SUMMARY.md` - City normalization design
