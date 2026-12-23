@@ -102,7 +102,7 @@ def main():
         ua.playcountAt = 1
     writer.session.commit()
     overall[name_a.lower()]["playcount"] = 150
-    synced2 = upsert_lastfm_artists(writer, overall, month12, min_playcount=40)
+    synced2 = upsert_lastfm_artists(writer, overall, month12, min_playcount=40, asked_at=1000)
     check(synced2 == 2, "re-sync processes the same 2 artists")
     ua_count = writer.session.query(UserArtist).filter_by(userId=user_id).count()
     check(ua_count == 2, f"still exactly 2 UserArtist rows after re-sync (got {ua_count}) — no duplicates")
@@ -115,8 +115,8 @@ def main():
     )
     check(aurora_ua.playcount == 150, f"Aurora playcount updated to 150 (got {aurora_ua.playcount})")
     check(aurora_ua.favorite is True, "Aurora is still a favorite after the sync")
-    check(min(ua.playcountAt for ua in writer.session.query(UserArtist).filter_by(userId=user_id)) > 1,
-          "the time is new for both, also for the one with the same number")
+    check([ua.playcountAt for ua in writer.session.query(UserArtist).filter_by(userId=user_id)] == [1000, 1000],
+          "with the time Last.fm was asked, also for the one with the same number")
     writer.get_or_create_user_artist(writer.get_or_create_artist(PREFIX + "ByHand"))
     writer.session.flush()
     check(writer.session.query(UserArtist).filter_by(userId=user_id, playcountAt=None).count() == 1,

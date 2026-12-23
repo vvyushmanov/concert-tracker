@@ -122,7 +122,7 @@ class ArtistMetadataService:
             update(UserArtist)
             .where(UserArtist.userId == user_id, UserArtist.artistId == artist.id)
             .values(playcount=playcount, playcount12month=playcount12month,
-                    playcountAt=now, recent=playcount12month > 0, updatedAt=now)
+                    playcountAt=library.asked_at or now, recent=playcount12month > 0, updatedAt=now)
             .execution_options(synchronize_session=False)
         ).rowcount
         return (playcount, playcount12month) if updated else None

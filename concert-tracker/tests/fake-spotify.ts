@@ -5,7 +5,7 @@
  *   npx tsx tests/fake-spotify.ts 3121
  *
  * GET  /authorize               the page where a person agrees, or doesn't. They say who they are
- * POST /account {name, plays?}  what that person listened to: [{artist, at, track?}]
+ * POST /account {name, plays?, refused?}  what that person listened to: [{artist, at, track?}]; not one of the app's people
  */
 import { createServer, type Server } from 'node:http';
 
@@ -76,8 +76,9 @@ export class FakeSpotify {
   private answer(url: URL, raw: string, authorization: string): FakeAnswer {
     if (url.pathname === '/') return { status: 200, body: 'ready' };
     if (url.pathname === '/account') {
-      const { name, plays } = JSON.parse(raw);
+      const { name, plays, refused } = JSON.parse(raw);
       this.account(name).plays = plays ?? [];
+      if (refused) this.account(name).answers.me.push({ status: 403, body: { error: { status: 403, message: 'User not registered' } } });
       return { status: 200 };
     }
     if (url.pathname === '/api/token') return this.token(new URLSearchParams(raw), authorization);

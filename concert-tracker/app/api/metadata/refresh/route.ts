@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { refreshingUsers } from '../../state';
-import { jobTag } from '@/lib/jobLog';
-import { runJob } from '@/lib/runScript';
-import { recountPlays } from '@/lib/spotify/count';
+import { refreshPlaycounts } from '@/lib/metadataJobs';
 
 export async function POST() {
   const session = await auth();
@@ -21,11 +19,7 @@ export async function POST() {
   }
 
   refreshingUsers.add(userId);
-  void runJob('fetch_metadata.py', ['--user-id', String(userId), '--refresh-playcounts'], { tag: jobTag('metadata-user', `u${userId}`) })
-    // Last.fm's new numbers may hold what Spotify had added to the old ones.
-    .then(() => recountPlays(userId))
-    .catch((e) => console.error(`[job=spotify] user ${userId}: not counted:`, e))
-    .finally(() => refreshingUsers.delete(userId));
+  void refreshPlaycounts(userId).finally(() => refreshingUsers.delete(userId));
 
   return NextResponse.json({ 
     success: true, 

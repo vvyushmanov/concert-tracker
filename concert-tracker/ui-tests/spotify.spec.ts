@@ -1,13 +1,13 @@
 /** Spotify in the settings (#165). Its server, with the page where people agree, is tests/fake-spotify.ts. */
 import type { Page } from '@playwright/test';
-import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
+import { concertId, expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 
 const now = () => Math.floor(Date.now() / 1000);
 const HOUR = 3_600;
 const DAY = 24 * HOUR;
 const settings = (page: Page) => page.goto('/settings?tab=spotify');
-const listened = (name: string, artists: string[]) =>
-  fetch(`${process.env.SPOTIFY_API_URL}/account`, { method: 'POST', body: JSON.stringify({ name, plays: artists.map((artist, i) => ({ artist, at: now() - (i + 1) * HOUR })) }) });
+const listened = (name: string, artists: string[], more: object = {}) =>
+  fetch(`${process.env.SPOTIFY_API_URL}/account`, { method: 'POST', body: JSON.stringify({ name, ...more, plays: artists.map((artist, i) => ({ artist, at: now() - (i + 1) * HOUR })) }) });
 const plays = async (page: Page, artist: string) => {
   await page.goto(`/artists/${(await prisma.artist.findUniqueOrThrow({ where: { name: artist } })).id}`);
   return page.getByText(/all-time plays$/);
@@ -70,8 +70,12 @@ test('Spotify is connected, its plays are counted, and it is disconnected with o
   await expect(await plays(page, 'Saint Voltage')).toHaveText('410 all-time plays');
 });
 
-test('the list is sorted by the sum, and who is followed later brings their plays along', async ({ page, user }) => {
-  // 75 and 120 plays from before
+test('every list is sorted by the sum, and who is followed later brings their plays along', async ({ page, user }) => {
+  // The first of them has 1840 plays from before.
+  const lullaby = await prisma.artist.findUniqueOrThrow({ where: { name: 'Iron Lullaby' } });
+  await prisma.userArtist.update({ where: { userId_artistId: { userId: user.id, artistId: lullaby.id } }, data: { playcount: 1830 } });
+  await page.goto('/?sort=playcount');
+  await expect(page.getByRole('article').first()).toContainText('Ashen Meridian');
   await listened(user.username, [...Array(48).fill('Iron Lullaby'), 'Copper Teeth', 'Copper Teeth']);
   await settings(page);
   await page.getByRole('link', { name: 'Connect Spotify' }).click();
@@ -81,13 +85,29 @@ test('the list is sorted by the sum, and who is followed later brings their play
 
   await page.goto('/artists');
   await page.getByLabel('Sort By').selectOption('playcount');
-  await expect(page.getByText('123 all-time plays')).toBeVisible();
+  await expect(page.getByText('1,878 all-time plays')).toBeVisible();
   const names = await page.getByRole('heading', { level: 2 }).allTextContents();
-  expect(names.filter((name) => ['Iron Lullaby', 'Lanterns at Sea'].includes(name))).toEqual(['Iron Lullaby', 'Lanterns at Sea']);
+  expect(names.filter((name) => ['Iron Lullaby', 'Ashen Meridian'].includes(name))).toEqual(['Iron Lullaby', 'Ashen Meridian']);
+
+  await page.goto('/?sort=playcount');
+  await expect(page.getByRole('article').first()).toContainText('Iron Lullaby');
+  const concert = await (await page.request.get(`/api/concerts/${await concertId('Kilometre Zero', 'Sofia')}`)).json();
+  expect(concert.artists.find((a: { artistId: number }) => a.artistId === lullaby.id).artist.playcount).toBe(1878);
 
   await expect(await plays(page, 'Copper Teeth')).toHaveText('0 all-time plays');
   await page.getByRole('button', { name: 'Follow', exact: true }).click();
   await expect(page.getByText('2 all-time plays')).toBeVisible();
+});
+
+test('an account the app may not use is refused, and that is said', async ({ page, user }) => {
+  await listened(user.username, [], { refused: true });
+  await settings(page);
+  await page.getByRole('link', { name: 'Connect Spotify' }).click();
+  await page.getByLabel('Account').fill(user.username);
+  await page.getByRole('button', { name: 'Agree' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Spotify refused the connection.' })).toBeVisible();
+  await fine(page);
+  expect(await prisma.spotifyAccount.count({ where: { userId: user.id } })).toBe(0);
 });
 
 test('a no on their page, and an answer nobody asked for, connect nothing', async ({ page, user }) => {

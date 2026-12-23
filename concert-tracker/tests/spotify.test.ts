@@ -6,6 +6,9 @@
  *   npx tsx tests/spotify.test.ts
  */
 import './require-test-db';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as path } from 'node:path';
 import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
 import { publicOrigin } from '@/lib/publicUrl';
@@ -141,6 +144,31 @@ async function main() {
   eq(await shown(bob, A), [122, 1, true], "Last.fm's 12 months are over: only what Spotify has of the last ones");
   await recountPlays(bob, now + 366 * DAY);
   eq(await shown(bob, A), [122, 0, false], 'nothing in a year');
+
+  log('\nLast.fm is read again');
+  // Scripts that wait for the numbers this test writes, and end as they are told
+  const dir = mkdtempSync(path(tmpdir(), 'spotify-test-'));
+  process.env.SCRIPTS_DIR = dir; // read when lib/runScript.ts is imported
+  const script = "import os, sys, time\nwhile not os.path.exists('end'): time.sleep(0.02)\ntime.sleep(0.05)\nsys.exit(int(open('end').read()))\n";
+  for (const name of ['sync_user_artists.py', 'fetch_metadata.py']) writeFileSync(path(dir, name), script);
+  const { syncArtists } = await import('@/lib/artistSync');
+  const { refreshPlaycounts } = await import('@/lib/metadataJobs');
+  const ivy = await join('ivy', [{ artist: A, at: now - 3 * HOUR }, { artist: A, at: now - HOUR }], { [A]: { playcount: 10, playcountAt: may } });
+  const lastfm = async (read: () => Promise<unknown>, playcount: number, playcountAt: number, exit: number) => {
+    rmSync(path(dir, 'end'), { force: true });
+    const done = read();
+    await prisma.userArtist.updateMany({ where: { userId: ivy }, data: { playcount, playcountAt } });
+    writeFileSync(path(dir, 'end'), String(exit));
+    await done;
+    return (await shown(ivy, A))[0];
+  };
+  await runSpotify(now);
+  eq((await shown(ivy, A))[0], 12, 'before');
+  eq(await lastfm(() => syncArtists(ivy), 11, now - 2 * HOUR, 0), 12, 'a sync: it has one of the two plays by now');
+  eq(await lastfm(() => syncArtists(ivy), 12, now, 1), 12, 'one that breaks off, but has written this');
+  await prisma.userArtist.updateMany({ where: { userId: ivy }, data: { extraPlays: 2 } });
+  eq(await lastfm(() => refreshPlaycounts(ivy), 12, now, 0), 12, 'a refresh');
+  rmSync(dir, { recursive: true });
 
   log('\na hole');
   const cat = await join('cat', [{ artist: A, at: now - 10 * HOUR }]);
@@ -300,7 +328,7 @@ async function main() {
   eq((await told(hal)).map((m) => m.replace(/on \d+ \w+ \d{4}/, 'on <day>')), ['The connection to Spotify ends on <day>. Connect it again in the settings before that, and nothing you listen to is missed.'], 'a week before, once');
 
   eq(said.filter((line) => /refresh:|access:|fake-secret/.test(line)), [], 'no token or secret in the log');
-  eq(said.filter((line) => /failed/.test(line)), [], 'nothing failed on the way');
+  eq(said.filter((line) => /^\[job=spotify\].* failed|not counted/.test(line)), [], 'nothing failed on the way');
 }
 
 main()

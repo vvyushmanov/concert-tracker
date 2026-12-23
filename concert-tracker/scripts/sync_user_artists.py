@@ -25,7 +25,7 @@ import sys
 import os
 import json
 import argparse
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 from dotenv import load_dotenv
 
 from utils import setup_logging, get_logger
@@ -55,6 +55,7 @@ def upsert_lastfm_artists(
     overall_dict: Dict[str, dict],
     month12_dict: Dict[str, dict],
     min_playcount: int,
+    asked_at: Optional[int] = None,
 ) -> int:
     """Upsert Last.fm artists into UserArtist for writer.user_id.
 
@@ -68,6 +69,7 @@ def upsert_lastfm_artists(
         month12_dict: 12-month artists, same keys. Must be complete: an artist
                       absent from it gets 0 plays for the last 12 months.
         min_playcount: only sync artists at/above this overall playcount.
+        asked_at: Unix ts when Last.fm was asked (default: now).
 
     Returns:
         Number of artists synced (created or updated).
@@ -99,7 +101,7 @@ def upsert_lastfm_artists(
 
         artist = writer.get_or_create_artist(name, mbid=mbid)
         writer.get_or_create_user_artist(
-            artist, playcount=playcount, playcount12month=pc12, recent=recent
+            artist, playcount=playcount, playcount12month=pc12, recent=recent, playcount_at=asked_at
         )
 
     for i in range(0, len(artists), BATCH):
@@ -121,7 +123,7 @@ def sync_user_artists(
     library = lastfm_service.fetch_all_user_artists(lastfm_user, min_playcount=min_playcount)
     if not library.ok:
         raise LastfmUnavailable(library)
-    return upsert_lastfm_artists(writer, library.overall, library.month12, min_playcount)
+    return upsert_lastfm_artists(writer, library.overall, library.month12, min_playcount, library.asked_at)
 
 
 def main(argv=None) -> int:
