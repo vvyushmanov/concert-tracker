@@ -18,11 +18,12 @@ namesake's picture can't be attached.
 Spotify answers for 50 artists at once (`services/spotify_service.py`), so a run asks for many while
 it gets to the first. It needs no user to be connected. An artist without an ID there, or a server
 without a key, counts as "nothing": the covers are looked up as before. Who gets an ID later is asked
-about again, and so is everybody who has one when an admin saves another key.
+about again, and so is everybody who has one when an admin saves another key (`lib/spotify/photos.ts`).
 
 A `spotify` or `coverart` image is a fallback. The better sources are asked again once
 `Artist.imageCheckedAt` is 30 days old, and their image replaces it. Spotify is asked about its own
-photos then, too: one that was replaced there may be gone. `imageCheckedAt` is set only when every
+photos then, too: one that was replaced there may be gone. If it has none any more, the artist gets
+a cover, or no image rather than a dead address. `imageCheckedAt` is set only when every
 better source answered "nothing"; a source that failed or was paused leaves it empty, so
 the next run asks again (`services/provider_result.py`). Without a fanart.tv key, an artist
 with no cover either is asked about once a day, and a key added later takes effect within a
