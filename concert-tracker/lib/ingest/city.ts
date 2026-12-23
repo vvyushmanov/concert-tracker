@@ -12,6 +12,8 @@ const ABBREVIATIONS = [['St.', 'Saint'], ['St ', 'Saint '], ['Ste.', 'Sainte'], 
 /**
  * What "Düsseldorf", "Dusseldorf" and "DÜSSELDORF" have in common: no diacritics, abbreviations or part in
  * brackets at the end, in title case. "Lyon (Décines-Charpieu)" → "Lyon", "St. Pölten" → "Saint Polten".
+ * Chinese, Hebrew and the like stay as they are, where the Python writer spells them out ("Bei Jing"): the
+ * source writes its cities in Latin letters, all 1330 spellings it had sent by December 2026.
  */
 export function normalizeCity(city: string): string {
   const full = ABBREVIATIONS.reduce((name, [short, long]) => name.replaceAll(short, long), city);
