@@ -152,6 +152,10 @@ class Hook(Case):
             self.assertIn("2 of 2", self.problem(lambda: self.allowed(command)))
             self.found = [checklist(ITEMS.replace("[ ] M", "[x] M"))]
             self.allowed(command)
+        self.found = []
+        for command in ["gh release edit v1.6.0-rc.1 --tag v1.6.0 --draft=false", f"gh release create -F- v1.6.0 --target {SHA}"]:
+            self.assertIn("no checklist", self.problem(lambda: self.allowed(command)), command)
+        self.found = [checklist(ITEMS.replace("[ ] M", "[x] M"))]
         self.draft_target = "main"  # the draft is for whatever main is by then
         self.assertIn("not for " + OTHER, self.problem(lambda: self.allowed("gh release edit v1.6.0 --draft=false")))
         self.assertIn("--target", self.problem(lambda: self.allowed("gh release create v1.6.0 --generate-notes")))
@@ -168,13 +172,15 @@ class Hook(Case):
     def test_only_the_user_ticks(self):
         api = f"repos/{issues.REPO}/issues/5"
         for command in ["gh issue edit 5 --body-file x.md", f"cd /tmp && gh issue edit --body x https://github.com/{issues.REPO}/issues/5",
-                        "gh issue edit 6 5 --body x", f"cd /tmp; gh api -X PATCH {api} -F body=@x.md", f"gh api {api} --input x.json",
+                        "gh issue edit 6 5 --body x", "gh issue edit -tTitle 5 --body x", f"cd /tmp; gh api -X PATCH {api} -F body=@x.md", f"gh api {api} --input x.json",
                         "gh api -X PATCH repos/{owner}/{repo}/issues/5 --raw-field=body=x"]:
             self.assertIn("only the user", self.problem(lambda: self.allowed(command)), command)
-        for command in ['gh issue edit "$n" --body-file x.md', f'gh api -X PATCH "repos/{issues.REPO}/issues/$n" -F body=@x.md']:
+        for command in ['gh issue edit "$n" --body-file x.md', f'gh api -X PATCH "repos/{issues.REPO}/issues/$n" -F body=@x.md',
+                        'cd /tmp && gh api -X PATCH "repos/$REPO/issues/5" -F body=@x.md']:
             self.assertIn("number out", self.problem(lambda: self.allowed(command)), command)
         for command in ["gh issue edit 6 --body-file x.md", "gh issue edit 5 --add-label bug", 'gh issue edit "$n" --add-label bug', f"gh api {api}",
-                        "gh issue edit 5 --body x -R someone/else", "gh api -X PATCH repos/a/b/issues/5 -F body=@x.md", f"gh api -X PATCH {api}/labels -f name=5",
+                        "gh issue edit 5 --body x -R someone/else", 'gh issue edit "$n" --body x -R someone/else', 'cd /tmp && gh issue edit "$n" --body x',
+                        'gh api -X PATCH "repos/a/b/issues/$n" -F body=@x.md', "gh api -X PATCH repos/a/b/issues/5 -F body=@x.md", f"gh api -X PATCH {api}/labels -f name=5",
                         "gh issue comment 5 --body-file x.md", "gh issue view 5"]:
             self.allowed(command)
 

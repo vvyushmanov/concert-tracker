@@ -36,7 +36,6 @@ TAG = re.compile(r"v\d+\.\d+\.\d+")
 BUILD = re.compile(r"^Build: `([0-9a-f]{40})`", re.M)
 # The box for a build that isn't the one the user began with: whether it is ticked, from which build, to which.
 REBUILT = re.compile(r"^- \[([ xX])\] \*\*Another build\.\*\*.*/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})\).*$", re.M)
-ISSUE = re.compile(r"(?:(?:https://github\.com/|/?repos/)([^/]+/[^/]+)/issues/|#)?(\d+)")
 # The flags of gh release create and edit that have no value.
 SWITCHES = {"-d", "--draft", "-p", "--prerelease", "--generate-notes", "--latest", "--verify-tag", "--notes-from-tag", "--fail-on-no-commits"}
 
@@ -185,8 +184,8 @@ def positional(args: list[str], switches: set[str] = frozenset()) -> list[int]:
     while k < len(args):
         if not args[k].startswith("-"):
             found.append(k)
-        elif "=" not in args[k] and args[k] not in switches:
-            k += 1
+        elif "=" not in args[k] and args[k] not in switches and (args[k].startswith("--") or len(args[k]) == 2):
+            k += 1  # else it is -tTitle
         k += 1
     return found
 
@@ -203,14 +202,15 @@ def look_at(args: list[str], dynamic: list[bool], place: str) -> None:
         at = positional(args, SWITCHES)[2:]
         if not here or not publishes or not at:
             return
-        tag = args[at[0]]
-        if dynamic[at[0]]:
+        name = args[at[0]]
+        tag = value(args, "--tag") or name
+        if dynamic[at[0]] or "$" in tag or "`" in tag:
             raise Problem("write the release's tag out: the hook can't tell which checklist to look at")
         if not TAG.fullmatch(tag):
             return  # release.yml gives production vX.Y.Z only
         target = value(args, "--target")
         if not target and args[1] == "edit":
-            target = gh("release", "view", tag, "--repo", REPO, "--json", "targetCommitish", "-q", ".targetCommitish").strip()
+            target = gh("release", "view", name, "--repo", REPO, "--json", "targetCommitish", "-q", ".targetCommitish").strip()
         if not target or "$" in target or "`" in target:
             raise Problem(f"name the build: --target <the whole SHA of the checklist of {tag}>")
         check(tag, full(target))
@@ -221,14 +221,18 @@ def look_at(args: list[str], dynamic: list[bool], place: str) -> None:
         edited = [k for k, a in enumerate(args) if re.match(r"/?repos/.*/issues/[^/]+$", a)]
     else:
         return
-    for k in edited:
-        if dynamic[k]:
-            raise Problem("write the issue's number out: the hook can't tell whether it is the checklist of a release")
-        issue = ISSUE.fullmatch(args[k])
-        if not issue or (issue[1] != REPO if issue[1] and "{" not in issue[1] else not here):
+    for issue in (args[k] for k in edited):
+        named = re.match(r"(?:https://github\.com/|/?repos/)(.+)/issues/", issue)
+        if named and named[1] != "{owner}/{repo}":
+            if named[1] != REPO and not re.search(r"[$`]", named[1]):
+                continue
+        elif not here:
             continue
-        if LABEL in gh("api", f"repos/{REPO}/issues/{issue[2]}", "-q", "[.labels[]?.name] | join(\" \")").split():
-            raise Problem(f"{issue[2]} is the checklist of a release: only the user ticks it. To change its items: "
+        if re.search(r"[$`]", issue):
+            raise Problem("write the repository and the issue's number out: the hook can't tell whether it is the checklist of a release")
+        number = issue.rpartition("/")[2].lstrip("#")
+        if number.isdigit() and LABEL in gh("api", f"repos/{REPO}/issues/{number}", "-q", "[.labels[]?.name] | join(\" \")").split():
+            raise Problem(f"{number} is the checklist of a release: only the user ticks it. To change its items: "
                           "tools/release-checklist.py write")
 
 
