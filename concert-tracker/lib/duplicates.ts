@@ -12,6 +12,8 @@
  */
 import { Prisma, type ConcertStatus } from '@prisma/client';
 import { concertDayKey } from '@/lib/concertDates';
+import { mayBeListed, type Coverage } from '@/lib/crawlCoverage';
+import { crawlsByCountry } from '@/lib/delisted';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
@@ -28,6 +30,7 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 
 const FIELDS = {
   id: true, eventName: true, eventUrl: true, dateStart: true, dateEnd: true, venue: true, performers: true, createdAt: true,
+  countryObj: { select: { code: true } },
   cityMapping: { select: { originalCity: true, cityNormalizedId: true } },
   sources: { select: { sourceId: true, listedAt: true } },
 } satisfies Prisma.ConcertSelect;
@@ -55,21 +58,36 @@ function joined(a: Duplicates, b: Duplicates): Duplicates {
       ...best.show,
       numbers: [...new Set([...old.show.numbers, ...later.show.numbers])],
       listedAt: Math.max(old.show.listedAt ?? 0, later.show.listedAt ?? 0),
+      mayBeListed: old.show.mayBeListed || later.show.mayBeListed,
     },
   };
 }
 
+/** What a stored concert says about its show, and `crawls` about its listings. */
+export function storedShow(
+  c: Pick<Stored, 'dateStart' | 'dateEnd' | 'venue' | 'performers' | 'eventUrl' | 'countryObj' | 'sources'> & { cityMapping: { cityNormalizedId: number } },
+  crawls: Map<string, Coverage[]>,
+): Show {
+  const listedAt = Math.max(0, ...c.sources.map((s) => s.listedAt ?? 0));
+  return {
+    ...showOf({
+      start: c.dateStart, end: c.dateEnd, cityId: c.cityMapping.cityNormalizedId, venue: c.venue, performers: c.performers,
+      sourceId: sourceIdFromUrl(c.eventUrl), listings: c.sources.map((s) => s.sourceId), listedAt,
+    }),
+    mayBeListed: mayBeListed(crawls.get(c.countryObj.code), { dateStart: c.dateStart, lastSeenAt: listedAt }),
+  };
+}
+
 /** Every group of concerts that are one show. */
-export async function findDuplicates(db: Prisma.TransactionClient = prisma, where: Prisma.ConcertWhereInput = {}): Promise<Duplicates[]> {
+export async function findDuplicates(
+  db: Prisma.TransactionClient = prisma, where: Prisma.ConcertWhereInput = {}, crawls?: Map<string, Coverage[]>,
+): Promise<Duplicates[]> {
+  crawls ??= await crawlsByCountry(nowSec());
   const byDay = new Map<string, Duplicates[]>();
   for (const c of await db.concert.findMany({ where, orderBy: { id: 'asc' }, select: FIELDS })) {
     if (!canBeMerged(c)) continue;
-    const { cityNormalizedId: cityId } = c.cityMapping;
-    const show = showOf({
-      start: c.dateStart, end: c.dateEnd, cityId, venue: c.venue, performers: c.performers, sourceId: sourceIdFromUrl(c.eventUrl),
-      listings: c.sources.map((s) => s.sourceId), listedAt: Math.max(0, ...c.sources.map((s) => s.listedAt ?? 0)),
-    });
-    const key = `${c.dateStart} ${c.dateEnd} ${cityId}`;
+    const show = storedShow(c, crawls);
+    const key = `${c.dateStart} ${c.dateEnd} ${show.cityId}`;
     const shows = byDay.get(key) ?? [];
     byDay.set(key, shows);
     let one: Duplicates = { keep: c, others: [], content: c, show };
@@ -152,13 +170,13 @@ async function mergeLinks(tx: Prisma.TransactionClient, { keep, content, show: {
 }
 
 /** One transaction → what it did. null: they have changed since they were found, and aren't one show any more. */
-const merge = (found: Duplicates): Promise<string | null> => retryWrite(() => prisma.$transaction(async (tx) => {
+const merge = (found: Duplicates, crawls: Map<string, Coverage[]>): Promise<string | null> => retryWrite(() => prisma.$transaction(async (tx) => {
   const ids = idsOf(found);
   const [keepId, ...others] = ids;
   // A click on one of them waits meanwhile, and isn't lost. Before anything is read: what is read then is the latest
   await tx.$queryRaw`SELECT id FROM Concert WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
   await tx.$queryRaw`SELECT id FROM UserConcert WHERE concertId IN (${Prisma.join(ids)}) FOR UPDATE`;
-  const [d] = await findDuplicates(tx, { id: { in: ids } });
+  const [d] = await findDuplicates(tx, { id: { in: ids } }, crawls);
   if (!d || idsOf(d).join() !== ids.join()) return null;
 
   const now = nowSec();
@@ -202,7 +220,8 @@ const merge = (found: Duplicates): Promise<string | null> => retryWrite(() => pr
 export function mergeDuplicates(shown?: number[][]): Promise<RunResult | null> {
   const tag = jobTag('duplicates');
   return runTask({ job: 'duplicates', startedBy: shown ? 'user' : 'schedule', deadlineS: DEADLINE_S, tag }, async (signal) => {
-    let found = await findDuplicates();
+    const crawls = await crawlsByCountry(nowSec());
+    let found = await findDuplicates(prisma, {}, crawls);
     if (shown) {
       const keys = new Set(shown.map(String));
       found = found.filter((d) => keys.has(String(idsOf(d))));
@@ -215,7 +234,7 @@ export function mergeDuplicates(shown?: number[][]): Promise<RunResult | null> {
     for (const d of found) {
       if (signal.aborted) break;
       try {
-        const line = await merge(d);
+        const line = await merge(d, crawls);
         if (!line) continue;
         merged++;
         console.log(`${tag} ${line}`);
@@ -224,10 +243,13 @@ export function mergeDuplicates(shown?: number[][]): Promise<RunResult | null> {
         console.error(`${tag} not merged: ${lineOf(d)}:`, e);
       }
     }
+    // What the admin hasn't seen still waits for them: with DONE it would be off the page
+    const left = shown ? (await findDuplicates(prisma, {}, crawls)).length : failed.length;
+    const all = shown?.length ?? found.length;
     return {
-      outcome: failed.length === 0 && !signal.aborted ? 'DONE' : 'PARTIAL',
-      summary: found.length === 0 ? 'no show is stored more than once' : `${merged} of ${found.length} show(s) merged`,
-      error: failed[0] ?? null,
+      outcome: left === 0 && !signal.aborted ? 'DONE' : 'PARTIAL',
+      summary: found.length === 0 && left === 0 ? 'no show is stored more than once' : `${merged} of ${all} show(s) merged`,
+      error: failed[0] ?? (left === 0 ? null : signal.aborted ? `It took too long: ${left} are left` : `${left} have changed since the list was made, or are new`),
     };
   });
 }

@@ -206,7 +206,12 @@ async function main() {
   });
   await listing(moved, NOW - 5 * DAY);
   await listing(gone, NOW);
-  check((await lines(DUPLICATES)).length === 1, 'the earlier listing is gone: it moved');
+  await nothing('the earlier listing was not on a page, but no crawl has looked for it');
+  await prisma.ingestBatch.createMany({
+    data: [3, 2, 1].map((n) => ({ batchId: `${P}${n}-de-p1`, status: 'DONE', payload: '', listings: 3, createdAt: NOW - n * DAY })),
+  });
+  check((await lines(DUPLICATES)).length === 1, 'three have: it is gone, the show moved');
+  await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
   await remove(moved, gone);
   // From another site, so the script that merges leaves it: a person has to look
   const elsewhere = await add({ start: day, venue: 'TBD', url: `https://other.example/${P}` });

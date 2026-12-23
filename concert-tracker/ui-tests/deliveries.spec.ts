@@ -151,6 +151,7 @@ test('an admin merges the concerts that are one show, after a look at them', asy
     },
   });
   const [old, later] = [await concert(1, 'TBD', ['Rusty Anvil']), await concert(2, 'Anvil Hall', ['Rusty Anvil', 'Ember'])];
+  const newer: number[] = [];
   await prisma.userConcert.create({ data: { userId: user.id, concertId: later.id, status: 'GOING', createdAt: now, updatedAt: now } });
   await prisma.jobRun.deleteMany({ where: { job: 'duplicates' } });
   try {
@@ -165,16 +166,25 @@ test('an admin merges the concerts that are one show, after a look at them', asy
     await expect(show).toContainText(`2038-01-01, Anvil Hall`);
     await expect(show.getByRole('link', { name: old.eventName })).toHaveAttribute('href', old.eventUrl);
     await expect(show.getByRole('listitem')).toHaveText([`${old.eventName} at TBD (#${old.id})`, `${later.eventName} at Anvil Hall (#${later.id})`]);
-    await section.getByRole('button', { name: /^Merge all \(\d+\)$/ }).click();
-    await expect(section.getByRole('status')).toHaveText(/^(\d+) of \1 show\(s\) merged$/);
-    await expect(show).toHaveCount(0);
+
+    // Meanwhile a crawl brings another one: it isn't merged before somebody has seen it
+    for (const [n, venue] of [[3, 'TBD'], [4, 'Cellar']] as const) newer.push((await concert(n, venue, ['Late Comer'])).id);
+    const button = section.getByRole('button', { name: /^Merge all \(\d+\)$/ });
+    await button.click();
+    await expect(section.getByRole('status')).toHaveText(/^(\d+) of \1 show\(s\) merged\. 1 have changed since the list was made, or are new$/);
+    await expect(show).toHaveCount(1);
+    await expect(show).toContainText('Late Comer');
+    await expect(button).toHaveText('Merge all (1)');
+    await button.click();
+    await expect(section.getByRole('status')).toHaveText('1 of 1 show(s) merged');
+    await expect(section).toContainText('Nothing waits for a merge.');
 
     await page.goto(`/concerts/${later.id}`); // an old link
     await expect(page).toHaveURL(new RegExp(`/concerts/${old.id}$`));
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Rusty Anvil + Ember');
     await expect(page.getByRole('button', { name: /^Going: / })).toHaveAttribute('aria-pressed', 'true');
   } finally {
-    const ids = { in: [old.id, later.id] };
+    const ids = { in: [old.id, later.id, ...newer] };
     await prisma.userConcert.deleteMany({ where: { concertId: ids } });
     await prisma.concert.deleteMany({ where: { id: ids } });
     await prisma.jobRun.deleteMany({ where: { job: 'duplicates' } });

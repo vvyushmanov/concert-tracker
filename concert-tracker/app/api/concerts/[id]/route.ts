@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { retryWrite } from '@/lib/retryWrite';
 import { auth } from '@/auth';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
 import { resolveConcertId } from '@/lib/concertAlias';
 import { CONCERT_STATUSES, isConcertStatus, isSaved } from '@/lib/concertStatus';
 import { distanceFromHome, isNear, shortPlace } from '@/lib/distance';
 import { getHome } from '@/lib/homeCity';
+import { saveMark } from '@/lib/marks';
 import { kickFlights } from '@/lib/flights/job';
 import { flightsFor } from '@/lib/flights/read';
 import { isSlow } from '@/lib/flights/view';
@@ -121,7 +121,6 @@ export async function PATCH(
     if (requestedId === null) {
       return NextResponse.json({ error: 'Invalid concert ID' }, { status: 400 });
     }
-    const concertId = await resolveConcertId(requestedId);
 
     let body: any;
     try {
@@ -148,32 +147,10 @@ export async function PATCH(
     // An empty or blank note is no note: store NULL.
     if (typeof notes === 'string' && notes.trim() === '') notes = null;
 
-    const exists = await prisma.concert.findUnique({ where: { id: concertId }, select: { id: true } });
-    if (!exists) {
+    const concertId = await saveMark(userId, requestedId, { status, notes, isPrivate });
+    if (concertId === null) {
       return NextResponse.json({ error: 'Concert not found' }, { status: 404 });
     }
-
-    const now = Math.floor(Date.now() / 1000);
-    await retryWrite(() =>
-      prisma.userConcert.upsert({
-        where: { userId_concertId: { userId, concertId } },
-        update: {
-          ...(status !== undefined && { status }),
-          ...(notes !== undefined && { notes }),
-          ...(isPrivate !== undefined && { isPrivate }),
-          updatedAt: now,
-        },
-        create: {
-          userId,
-          concertId,
-          status: status ?? 'NONE',
-          notes: notes ?? null,
-          isPrivate: isPrivate ?? false,
-          createdAt: now,
-          updatedAt: now,
-        },
-      })
-    );
 
     // A saved concert gets a live flight price.
     if (status !== undefined && isSaved(status)) kickFlights();

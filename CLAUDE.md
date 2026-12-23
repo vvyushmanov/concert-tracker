@@ -110,6 +110,7 @@ lastfm-parser/
 │   │   ├── jobHealth.ts            # What the Deliveries page and the metrics make of those rows
 │   │   ├── dataSanity.ts           # Records that look wrong; read-only, runs after each crawl
 │   │   ├── duplicates.ts           # Merges stored concerts that are one show, after each crawl; more than 10 wait for an admin
+│   │   ├── marks.ts                # Stores a user's mark, notes and privacy of a concert (UserConcert)
 │   │   ├── sameShow.ts             # Which listings are one show; the writer's same_show.py has the same rules
 │   │   ├── jobProgress.ts          # How far a run is (#192), and its words: a new step of lib/metadata/run.ts goes here too
 │   │   ├── pageConcert.ts          # What the browser gets of a concert on the concerts page: a new field of a row goes here (#12)

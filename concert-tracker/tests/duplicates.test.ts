@@ -31,7 +31,7 @@ const same = (got: unknown, want: unknown, m: string) => {
 const stamp = { createdAt: NOW, updatedAt: NOW };
 type Named = { id: number; name: string };
 let city = { id: 0, countryId: 0 };
-let countryName = '';
+let [countryName, countryCode] = ['', ''];
 let [head, support, guest, stranger]: Named[] = [];
 let [anna, ben, cleo]: number[] = [];
 
@@ -100,8 +100,8 @@ async function cleanup() {
 }
 
 async function setUp() {
-  const { id: countryId, name } = await prisma.country.findFirstOrThrow();
-  countryName = name;
+  const { id: countryId, name, code } = await prisma.country.findFirstOrThrow();
+  [countryName, countryCode] = [name, code];
   const { id: cityNormalizedId } = await prisma.cityNormalized.create({ data: { normalizedCity: `${P}city`, countryId, ...stamp } });
   city = await prisma.cityMapping.create({ data: { originalCity: `${P}City`, cityNormalizedId, countryId, source: 'manual', latitude: 1, longitude: 1, ...stamp } });
   const artist = (name: string) => prisma.artist.create({ data: { name: P + name, ...stamp } });
@@ -113,6 +113,7 @@ async function setUp() {
 async function main() {
   const { betweenBatches, crawlEnded, drainLoop } = await import('@/app/api/ingest/worker');
   const { findDuplicates, idsOf, LIMIT, waitingDuplicates } = await import('@/lib/duplicates');
+  const { saveMark } = await import('@/lib/marks');
   await cleanup(); // of a run that was cut off
   await setUp();
 
@@ -145,6 +146,14 @@ async function main() {
   const past = TODAY - 20 * DAY;
   const p1 = await stored(past, 9100060, 'TBC', [head], { createdAt: NOW - 90 * DAY });
   const p2 = await stored(past, 9100061, 'Hall', [head], { createdAt: NOW - 90 * DAY });
+  // The last crawls read one full page: up to the day it begins with, nothing more
+  const notRead = day();
+  const r1 = await stored(notRead, 9100035, 'Hall', [head], { listed: NOW - 5 * DAY });
+  const r2 = await stored(notRead, 9100036, 'Club', [head], { listed: NOW });
+  const crawls = (listings: number) => prisma.ingestBatch.createMany({
+    data: [3, 2, 1].map((n) => ({ batchId: `${P}${n}-${listings}-${countryCode}-p1`, status: 'DONE', payload: '', listings, firstDay: notRead, createdAt: NOW - n * DAY })),
+  });
+  await crawls(25);
 
   const two: [string, number][] = [];
   const apart = async (what: string, make: (start: number) => Promise<unknown>) => {
@@ -195,6 +204,12 @@ async function main() {
   let before = await everything();
   ({ result } = await run());
   check(result?.outcome === 'DONE' && result.summary === 'no show is stored more than once' && await everything() === before, 'a second run finds nothing');
+  same((await concerts(notRead)).map((x) => x.id), [r1, r2], 'nobody has looked yet whether the older listing is gone: two shows');
+  await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
+  await crawls(24); // to the end
+  await run();
+  same((await concerts(notRead)).map((x) => [x.id, x.venue]), [[r1, 'Club']], 'the next crawls did, and it is: one');
+  await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
 
   console.log('— three listings, and an id merged before —');
   const three = day();
@@ -259,18 +274,26 @@ async function main() {
   check(result?.outcome === 'PARTIAL' && result.summary === '12 shows are stored more than once' && !!result.error?.includes(String(LIMIT)) && await everything() === before,
     `12 at once: nothing is merged (${result?.outcome}: ${result?.summary}. ${result?.error})`);
   same(log.filter((l) => l.includes('] not merged: ')).length, 12, 'the log lists them');
-  for (let i = 0; i < 200 && (await prisma.jobRun.count({ where: { job: 'duplicates', outcome: 'RUNNING' } })) > 0; i++) await new Promise((r) => setTimeout(r, 10));
-  const shown = (await waitingDuplicates()).map(idsOf);
+  /** What the page lists once the run's row is written. */
+  const listed = async () => {
+    for (let i = 0; i < 200 && (await prisma.jobRun.count({ where: { job: 'duplicates', outcome: 'RUNNING' } })) > 0; i++) await new Promise((r) => setTimeout(r, 10));
+    return (await waitingDuplicates()).map(idsOf);
+  };
+  const shown = await listed();
   same(shown, chains.map(([, ids]) => ids), 'the admin sees all of them');
   ({ result } = await run([shown[0], [shown[1][0], shown[1][1]], [u1, m1]]));
-  same(result?.summary, '1 of 1 show(s) merged', 'only what they have seen is merged: not a show that has another concert by now, nor what is none');
+  same(result, { outcome: 'PARTIAL', summary: '1 of 3 show(s) merged', error: '11 have changed since the list was made, or are new' },
+    'only what they have seen is merged: not a show that has another concert by now, nor what is none');
+  same(await listed(), shown.slice(1), 'the page lists the rest');
+  before = await everything();
+  ({ result } = await run([[u1, m1]]));
+  check(result?.outcome === 'PARTIAL' && result.summary === '0 of 1 show(s) merged' && await everything() === before, `none of them is the same any more: it does not say that all is well (${result?.summary})`);
   ({ result } = await run(shown));
-  same(result, { outcome: 'DONE', summary: '11 of 11 show(s) merged', error: null }, 'the others');
+  same(result, { outcome: 'DONE', summary: '11 of 12 show(s) merged', error: null }, 'the others');
   const left = [];
   for (const [d] of chains) left.push(await Promise.all((await concerts(d)).map(async (x) => [x.id, x.venue, JSON.parse(x.performers).length, (await links(x.id)).split(' ').length])));
   same(left, chains.map(([, ids, k]) => [[ids[0], 'Hall', k, k]]), 'two bands and the evening they share are one, whichever came first');
-  for (let i = 0; i < 200 && (await waitingDuplicates()).length + (await prisma.jobRun.count({ where: { job: 'duplicates', outcome: 'RUNNING' } })) > 0; i++) await new Promise((r) => setTimeout(r, 10));
-  same(await waitingDuplicates(), [], 'nothing waits for them any more');
+  same(await listed(), [], 'nothing waits for them any more');
 
   console.log('— the next crawl brings nothing back —');
   const settled = [unknown, moved, fest, swapped, chains[0][0]];
@@ -323,16 +346,30 @@ async function main() {
 
   console.log('— a click at the same moment —');
   const lost: string[] = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 48; i++) {
     const d = day();
-    const [k1, k2] = [await stored(d, 9400000 + 2 * i, 'TBD'), await stored(d, 9400001 + 2 * i, 'Hall')];
-    await mark(anna, k1, 'NONE');
-    const click = prisma.userConcert.updateMany({ where: { userId: anna, concertId: k1 }, data: { status: 'GOING', updatedAt: NOW } });
-    const [{ result: ended }, { count }] = await Promise.all([run([[k1, k2]]), click]);
-    const status = (await marks([k1, k2])).get(anna)?.status;
-    if (ended?.outcome !== 'DONE' || count !== 1 || status !== 'GOING') lost.push(`${JSON.stringify(ended)}, ${count} row(s) clicked, now ${status}`);
+    const ids = [await stored(d, 9400000 + 2 * i, 'TBD'), await stored(d, 9400001 + 2 * i, 'Hall')];
+    const clicked = ids[i % 2]; // the one that stays, or the one that goes
+    for (const [n, id] of ids.entries()) if ((i >> 1) & (n + 1)) await mark(anna, id, 'NONE'); // marked before: neither, one, the other, both
+    const click = new Promise((r) => setTimeout(r, i / 2)).then(() => saveMark(anna, clicked, { status: 'GOING' })).catch(String);
+    const [{ result: ended }, at] = await Promise.all([run([ids]), click]);
+    const rows = await prisma.userConcert.findMany({ where: { userId: anna, concertId: { in: ids } } });
+    if (ended?.summary !== '1 of 1 show(s) merged' || rows.length !== 1 || rows[0].concertId !== ids[0] || rows[0].status !== 'GOING') lost.push(`${i}: ${JSON.stringify(ended)}, ${at}, ${JSON.stringify(rows)}`);
   }
-  same(lost, [], 'it is not lost, in 8 tries');
+  same(lost, [], 'it is not lost, in 48 tries');
+  same(await saveMark(anna, 2_000_000_000, { status: 'GOING' }), null, 'a concert that never was: no mark');
+  const d = day();
+  const pair = [await stored(d, 9400100, 'TBD'), await stored(d, 9400101, 'Hall')];
+  const { userConcert } = prisma;
+  let merges = 0;
+  // The merge runs right between the look-up of the concert and the write
+  Object.assign(prisma, { userConcert: new Proxy(userConcert, { get: (t, method) => (method !== 'upsert' ? Reflect.get(t, method) : async (args: Prisma.UserConcertUpsertArgs) => {
+    if (merges++ === 0) await run([pair]);
+    return userConcert.upsert(args);
+  }) }) });
+  const at = await saveMark(anna, pair[1], { status: 'GOING' }).finally(() => Object.assign(prisma, { userConcert }));
+  same([at, merges, (await prisma.userConcert.findMany({ where: { userId: anna, concertId: { in: pair } } })).map((x) => [x.concertId, x.status])], [pair[0], 2, [[pair[0], 'GOING']]],
+    'its concert goes away after it was looked up: the mark is on the one that stays');
 
   console.log('— the end of a crawl —');
   const crawled = day();
