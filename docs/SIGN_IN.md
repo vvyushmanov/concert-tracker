@@ -48,6 +48,18 @@ shown once: the table has only its hash.
 Somebody whose account is known already is signed in, and the invitation stays good. Who is signed in
 gets no second profile.
 
+## The first visit (`lib/setup.ts`, #198)
+
+A new user, invited or made by an admin, is taken through four questions at `/welcome`: home city,
+countries, artists, messages. Each can be skipped, and so can all of them: the answers are ordinary
+settings, saved at once, and stay where they always were. Somebody who joined with Spotify picks from
+the artists they follow there; the others can connect it on the way, pick from who plays soon in their
+countries, or search.
+
+The row `SETUP` of `UserSetting` says at which question they are, so a closed tab goes on there. It is
+made with the user and deleted at the end: whoever has none never sees the setup. Until then `/` leads
+to it, and every other page and a link to a concert open as usual.
+
 ## How it works (`lib/oauth/flow.ts`)
 
 `GET /api/<provider>/connect` sends the browser there, `GET /api/<provider>/callback` takes it back. What
@@ -72,5 +84,5 @@ only the browser that began it can finish it. Another site can't begin it.
 - **Spotify asks again** ("Allow…?") when somebody connects or joins, so that a shared computer doesn't
   take the last person's account without a word. To sign in it doesn't, unless the last try went wrong.
 
-Tests: `tests/identities.test.ts`, `ui-tests/accounts.spec.ts`. The providers there are
+Tests: `tests/identities.test.ts`, `tests/setup.test.ts`, `ui-tests/accounts.spec.ts`, `ui-tests/welcome.spec.ts`. The providers there are
 `tests/fake-google.ts` and `tests/fake-spotify.ts`.

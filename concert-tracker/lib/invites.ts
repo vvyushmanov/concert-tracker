@@ -39,7 +39,7 @@ export async function join(token: string, username: string, provider: ProviderId
     const stamps = { createdAt: now, updatedAt: now };
     const { id: userId } = await addUser(tx, { username, hashedPassword: '', role: 'USER' }, now);
     if (!(await link(tx, userId, provider, account, now))) throw new Error('the account has just become somebody else’s');
-    // A start. They change them in the settings.
+    // A start: the setup shows them next (#198), and they change what they like.
     await tx.userActiveCountry.createMany({ data: by.activeCountries.map(({ countryId }) => ({ userId, countryId, createdAt: now })) });
     await tx.friendship.create({ data: { userId: by.id, friendId: userId, status: FriendshipStatus.ACCEPTED, ...stamps } });
     await tx.notification.create({ data: { userId: by.id, type: NotificationType.FRIEND_ACCEPTED, fromUserId: userId, message: `${username} has joined by your invitation`, createdAt: now } });

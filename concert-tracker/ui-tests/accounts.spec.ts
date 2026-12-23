@@ -158,7 +158,7 @@ test.describe('signed out', () => {
     await page.getByLabel('What should others call you?').fill(name);
     await page.getByRole('button', { name: 'Continue with Google' }).click();
     await agree(page, 'Google', name);
-    await expect(page).toHaveURL('/artists');
+    await expect(page).toHaveURL('/welcome');
     expect(await whoIsHere(page)).toBe(name);
     await page.goto('/friends');
     await expect(page.getByText(user.username, { exact: true }).first()).toBeVisible();
@@ -190,8 +190,12 @@ test.describe('signed out', () => {
     await page.getByLabel('What should others call you?').fill(name);
     await page.getByRole('button', { name: 'Continue with Spotify' }).click();
     await agree(page, 'Spotify', name);
-    await expect(page).toHaveURL('/artists/spotify');
-    await page.getByRole('button', { name: 'Artists I follow' }).click();
+    await expect(page).toHaveURL('/welcome');
+    // The setup has them there already
+    for (const title of ['Where do you live?', 'Where would you go to a concert?']) {
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+      await page.getByRole('button', { name: /^(Skip|Next)$/ }).click();
+    }
     await expect(page.getByRole('listitem').filter({ hasText: 'Glass Cathedral' })).toBeVisible();
     await page.goto('/settings?tab=spotify');
     await expect(page.getByText(`Connected: ${name}`)).toBeVisible();

@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation';
 import { Check, Loader2, Plus, RotateCcw } from 'lucide-react';
 import { normalizeText } from '@/lib/concertList';
 import type { Playlist } from '@/lib/spotify/api';
+import { useBeforeNext } from '@/app/welcome/beforeNext';
 
 const SOURCES: { id: string; label: string; unit?: [string, string]; ours?: boolean }[] = [
   { id: 'followed', label: 'Artists I follow' },
@@ -58,7 +59,25 @@ async function ask(source: string, cursor: string | null) {
   throw new Failed("That didn't work. Try again.");
 }
 
-export default function SpotifyArtists({ available, connected, lacks, hasPlays }: { available: boolean; connected: boolean; lacks: boolean; hasPlays: boolean }) {
+/** How connecting ended, on the way back to the setup (lib/oauth/flow.ts). */
+const ENDED: Record<string, string> = {
+  taken: 'This Spotify account signs in as somebody else here.',
+  denied: "You didn't allow it on Spotify's page, so nothing was connected.",
+  refused: "Spotify refused it. It works only for the people on this server's list there.",
+  failed: "Connecting didn't work. Try again.",
+};
+/** What the setup looks through by itself. */
+const FIRST = ['followed', 'top-half'];
+
+export default function SpotifyArtists({ available, connected, lacks, hasPlays, setup = false, ended = null }: {
+  available: boolean;
+  connected: boolean;
+  lacks: boolean;
+  hasPlays: boolean;
+  /** Part of the setup of the first sign-in (#198), not a page of its own. */
+  setup?: boolean;
+  ended?: string | null;
+}) {
   const router = useRouter();
   const [rows, setRows] = useState<Map<string, Row>>(new Map());
   const [progress, setProgress] = useState<Record<string, Progress>>({});
@@ -189,26 +208,39 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays }
     const said = `You follow ${followed.toLocaleString('en-US')} more ${followed === 1 ? 'artist' : 'artists'} now.`;
     setMessage(failed ? { ok: false, text: `${followed > 0 ? `${said} ` : ''}The others didn't work. Try again.` } : { ok: true, text: `${said} New ones get their pictures in the next minutes.` });
     router.refresh();
+    return !failed;
   };
+  useBeforeNext(setup && chosen.length > 0 ? follow : null);
 
-  const card = 'mt-6 rounded-lg bg-white p-6 shadow-md dark:bg-gray-800';
+  const began = useRef(false);
+  useEffect(() => {
+    if (!setup || !connected || lacks || began.current) return;
+    began.current = true;
+    for (const source of FIRST) void load(source);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, with what the page began with
+  }, []);
+
+  const card = `${setup ? 'mt-6 first:mt-0' : 'mt-6'} rounded-lg bg-white p-6 shadow-md dark:bg-gray-800`;
   const usable = SOURCES.filter((s) => (s.ours ? hasPlays : connected));
   return (
-    <>
-      <p className="mt-2 text-gray-600 dark:text-gray-400">Pick whom you want to follow here. Nobody is followed before you say so.</p>
+    <div>
+      {!setup && <p className="mt-2 text-gray-600 dark:text-gray-400">Pick whom you want to follow here. Nobody is followed before you say so.</p>}
       {(!connected || lacks) && (
         <div className={card}>
+          {setup && <h2 className="mb-1 text-lg font-semibold">From your Spotify</h2>}
+          {setup && ended && ENDED[ended] && <p role="alert" className="mb-2 text-sm text-red-700 dark:text-red-400">{ENDED[ended]}</p>}
           <p className="text-sm">
-            {!connected ? (available ? 'Your Spotify is not connected.' : "Spotify isn't set up on this server.") : 'You connected Spotify before this page existed: it needs your permission to read whom you follow, like and listen to.'}
+            {setup && !connected ? "Whom you follow and listen to there, to pick from. It works for the few people on this server's list at Spotify." : !connected ? (available ? 'Your Spotify is not connected.' : "Spotify isn't set up on this server.") : 'You connected Spotify before this page existed: it needs your permission to read whom you follow, like and listen to.'}
           </p>
           {/* Not a Link: it leaves the site */}
-          {available && <a href="/api/spotify/connect" className={`${button} mt-3 bg-blue-700 text-white hover:bg-blue-800`}>{connected ? 'Connect again' : 'Connect Spotify'}</a>}
+          {available && <a href={`/api/spotify/connect${setup ? '?to=setup' : ''}`} className={`${button} mt-3 bg-blue-700 text-white hover:bg-blue-800`}>{connected ? 'Connect again' : 'Connect Spotify'}</a>}
         </div>
       )}
 
       {usable.length > 0 && (
         <section aria-labelledby="sources" className={card}>
-          <h2 id="sources" className="text-lg font-semibold">Where to look</h2>
+          <h2 id="sources" className="text-lg font-semibold">{setup ? 'From your Spotify' : 'Where to look'}</h2>
+          {setup && <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Pick from the list below. Nobody is followed before you say so.</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {[...usable, ...(playlists ?? []).filter((p) => progress[`playlist-${p.id}`]).map((p) => ({ id: `playlist-${p.id}`, label: p.name }))].map(({ id, label }) => {
               const p = progress[id];
@@ -238,7 +270,7 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays }
         </section>
       )}
 
-      {message && <p role={message.ok ? 'status' : 'alert'} className={`mt-6 rounded-md border p-4 text-sm ${message.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{message.text}{message.ok && <> <Link href="/" className="font-medium underline underline-offset-2">See your concerts</Link></>}</p>}
+      {message && <p role={message.ok ? 'status' : 'alert'} className={`mt-6 rounded-md border p-4 text-sm ${message.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{message.text}{message.ok && !setup && <> <Link href="/" className="font-medium underline underline-offset-2">See your concerts</Link></>}</p>}
 
       {all.length > 0 && (
         <section aria-labelledby="found" className={card}>
@@ -289,6 +321,6 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays }
           </div>
         </section>
       )}
-    </>
+    </div>
   );
 }

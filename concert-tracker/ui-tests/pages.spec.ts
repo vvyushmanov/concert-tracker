@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { createInvite } from '../lib/invites';
+import { STEPS } from '../lib/setupSteps';
 import { concertId, expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 
 type Url = (user: Account) => string | Promise<string>;
@@ -36,6 +37,10 @@ const USER: Record<string, Record<string, Url>> = {
   '/countries': { countries: () => '/countries' },
   '/countries/[country]': { country: () => '/countries/Germany' },
   '/friends': { friends: () => '/friends' },
+  '/welcome': Object.fromEntries(STEPS.map((step) => [`setup: ${step}`, async (user: Account) => {
+    await prisma.userSetting.create({ data: { userId: user.id, key: 'SETUP', value: step, valueType: 'string', createdAt: 0, updatedAt: 0 } });
+    return '/welcome';
+  }])),
   '/notifications': {
     notifications: async (user) => {
       const types = ['NEW_CONCERTS', 'CONCERT_GONE', 'CONCERT_BACK', 'SPOTIFY'] as const;
