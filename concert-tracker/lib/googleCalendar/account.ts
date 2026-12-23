@@ -33,6 +33,8 @@ export interface CalendarState {
 }
 
 export async function getCalendarState(userId: number): Promise<CalendarState> {
+  // Asked first: once it isn't, what is read after this is the finished result.
+  const busy = isBusy(userId);
   const [app, identity, going, calendar, entries] = await Promise.all([
     googleApp(),
     prisma.identity.findUnique({ where: { userId_provider: { userId, provider: 'google' } }, select: { name: true } }),
@@ -49,7 +51,7 @@ export async function getCalendarState(userId: number): Promise<CalendarState> {
       checkedAt: calendar.checkedAt,
       trouble: calendar.state === 'ok' ? null : (calendar.state as NonNullable<CalendarState['calendar']>['trouble']),
       problem: calendar.problem,
-      busy: isBusy(userId),
+      busy,
     } : null,
   };
 }
