@@ -25,12 +25,9 @@ setup_logging(verbose=False)
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-import backfill_city_coords  # noqa: E402
 import fetch_metadata  # noqa: E402
-import search_place  # noqa: E402
 import sync_user_artists  # noqa: E402
-from database.models import Artist, CityMapping, Concert, UserArtist, UserSetting  # noqa: E402
-from database.writer import ConcertDatabaseWriter  # noqa: E402
+from database.models import Artist, Concert, UserArtist, UserSetting  # noqa: E402
 
 TABLES = ('User', 'UserSetting', 'UserArtist', 'Artist', 'ArtistConcert', 'Concert', 'ConcertSource', 'CityMapping',
           'CityNormalized', 'Country', 'Setting', 'ProviderCooldown')
@@ -153,45 +150,6 @@ with SlowProviders() as http:
     code = sync_user_artists.main(['--user-id', str(uid), '--no-color-log'])
 check(code == 0 and fx.fresh().query(Artist).filter_by(name=P + 'Synced').count() == 1, f'the artist is there, exit 0 (got {code})')
 http.report('ws.audioscrobbler.com')
-
-PLACE = {'lat': '52.5', 'lon': '13.4', 'name': 'Testburg', 'addresstype': 'city', 'address': {'country': 'Germany'}}
-print('backfill_city_coords.py')
-for name in ('Here', 'There'):
-    fx.city(P + name, latitude=None, longitude=None)
-let_go()
-with SlowProviders() as http:
-    http.on('nominatim.openstreetmap.org', reply(200, [PLACE]))
-    code = backfill_city_coords.main([])
-left = fx.fresh().query(CityMapping).filter(CityMapping.originalCity.in_([P + 'Here', P + 'There']), CityMapping.latitude.is_(None)).count()
-check(code == 0 and left == 0, f'coordinates stored, exit 0 (got {code})')
-http.report('nominatim.openstreetmap.org')
-
-print('search_place.py')
-let_go()
-with SlowProviders() as http:
-    http.on('nominatim.openstreetmap.org', reply(200, [PLACE]))
-    code = search_place.main(['--query', 'Testburg'])
-check(code == 0, f'exit 0 (got {code})')
-http.report('nominatim.openstreetmap.org')
-
-print('the writer, when it looks new cities up itself (INGEST_GEOCODE=1)')
-let_go()
-with SlowProviders() as http:
-    http.on('nominatim.openstreetmap.org', lambda params: reply(200, [
-        {**PLACE, 'lat': '60.1' if 'North' in params['q'] else '40.1'}]))
-    http.on('overpass-api.de', reply(200, {'elements': []}))
-    with ConcertDatabaseWriter(geocode=True) as writer:
-        writer.write_concerts([
-            {'event_name': P + city, 'event_url': f'https://test.example/{P}{city}', 'date_start': '2027-06-15', 'venue': 'Hall',
-             'city': P + city, 'country': 'Germany', 'performers': [P + 'Band']} for city in ('North', 'South')])
-        http.report('nominatim.openstreetmap.org', 'overpass-api.de')
-        check(blocked_tables() == [], 'nothing stays open after the last record')
-        check(writer.stats['concerts_created'] == 2, 'both concerts stored')
-        # A filtered crawl saves an empty list until it meets a followed artist
-        writer.session.query(Artist).count()
-        check(blocked_tables() == ['Artist'], 'a read of the caller holds its table')
-        writer.write_concerts([])
-        check(blocked_tables() == [], 'and ends with the next save, also of nothing')
 
 migrations.close()
 print()

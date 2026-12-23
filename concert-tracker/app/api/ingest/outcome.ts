@@ -81,6 +81,8 @@ export function summarizeRejections(rejected: Rejection[], total: number): strin
 /**
  * The row update for a batch whose ingest_json.py run finished with `result`.
  * `payload` is the JSON array that run was given; `attempts` the tries before it.
+ * `keepPage`: once all of it is written, the payload stays (lib/ingestSwitch.ts). Only for a
+ * payload that is still the page as it came.
  */
 export function planBatchUpdate(args: {
   result: Record<string, unknown>;
@@ -88,8 +90,9 @@ export function planBatchUpdate(args: {
   attempts: number;
   maxAttempts: number;
   now: number;
+  keepPage?: boolean;
 }): BatchUpdate {
-  const { result, payload, attempts, maxAttempts, now } = args;
+  const { result, payload, attempts, maxAttempts, now, keepPage = false } = args;
   const records: unknown = JSON.parse(payload);
   if (!Array.isArray(records)) throw new Error('batch payload is not a JSON array');
   // In input order, so the kept payload below keeps the scraped order.
@@ -114,7 +117,7 @@ export function planBatchUpdate(args: {
   if (rejected.length === 0) {
     // Everything written: the payload is dead weight (~25 KB a page).
     return {
-      status: 'DONE', payload: '', received: records.length, attempts,
+      status: 'DONE', payload: keepPage ? payload : '', received: records.length, attempts,
       result: resultJson, error: null, startedAt: null, finishedAt: now,
     };
   }

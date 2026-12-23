@@ -96,6 +96,11 @@ export class FakeSpotify {
     if (url.pathname === '/') return { status: 200, body: 'ready' };
     // The UI tests' setlist.fm, too: it knows nobody
     if (url.pathname.startsWith('/rest/1.0/')) return { status: 404, body: { code: 404, status: 'Not Found', message: 'not found' } };
+    // And their Nominatim: it knows Lisbon
+    if (url.pathname === '/search') {
+      const lisbon = { lat: '38.7077507', lon: '-9.1365919', name: 'Lisbon', addresstype: 'city', address: { state: 'Lisbon', country: 'Portugal' } };
+      return { status: 200, body: /^lisbon/i.test(url.searchParams.get('q') ?? '') ? [lisbon] : [] };
+    }
     if (url.pathname === '/account') {
       const { name, refused, catalog, ...has } = JSON.parse(raw);
       Object.assign(this.account(name), { plays: [] }, has);

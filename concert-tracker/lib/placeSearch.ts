@@ -1,13 +1,14 @@
 /**
- * Look a city up by name (#38) through scripts/search_place.py: the same
- * rate-limited Nominatim client the other geocoding jobs use. Server only.
+ * Look a city up by name (#38). A search shares Nominatim's one request a second, and its pause,
+ * with the job that looks up new cities, so it never adds to a block that is already on. Server only.
  */
+import type { Place } from '@/lib/distance';
 import { jobTag } from '@/lib/jobLog';
-import { runScript } from '@/lib/runScript';
-import { parsePlace, type Place } from '@/lib/distance';
+import { ProviderGuard } from '@/lib/providers/guard';
+import { NOMINATIM, searchNominatim } from '@/lib/providers/nominatim';
 
-/** Each search is a Python process: a few at a time, the rest are told to wait. */
-const MAX_RUNNING = 2;
+/** They wait for each other: the last of these does so for 5 s. The rest are told to try again. */
+const MAX_AT_ONCE = 5;
 
 export interface PlaceSearchResult {
   /** `busy`: too many searches at once. `paused`: Nominatim refuses requests for a while. */
@@ -17,28 +18,19 @@ export interface PlaceSearchResult {
 
 let running = 0;
 
-/** The answer line of search_place.py, wherever it is in the output; null when there is none. */
-export function parsePlacesResult(stdout: string): PlaceSearchResult | null {
-  const line = stdout.split('\n').find((l) => l.startsWith('PLACES_RESULT '));
-  if (!line) return null;
-  try {
-    const { outcome, places } = JSON.parse(line.slice('PLACES_RESULT '.length));
-    if (!['found', 'not_found', 'paused', 'failed'].includes(outcome) || !Array.isArray(places)) return null;
-    return { outcome, places: places.map(parsePlace).filter((p): p is Place => p !== null) };
-  } catch {
-    return null;
-  }
-}
-
 export async function searchPlaces(query: string): Promise<PlaceSearchResult> {
-  if (running >= MAX_RUNNING) return { outcome: 'busy', places: [] };
+  if (running >= MAX_AT_ONCE) return { outcome: 'busy', places: [] };
   running += 1;
   try {
-    // `--query=` keeps a name that starts with a dash from being read as an option.
-    const run = await runScript('search_place.py', [`--query=${query}`], { tag: jobTag('place-search'), answers: ['PLACES_RESULT '] });
-    const found = parsePlacesResult(run.answer);
-    if (!found) console.error(`[place-search] no answer (${run.ended})`);
-    return found ?? { outcome: 'failed', places: [] };
+    const tag = jobTag('place-search');
+    const guard = await ProviderGuard.load(NOMINATIM, 'Nominatim', tag);
+    if (await guard.blocked(undefined, false)) return { outcome: 'paused', places: [] };
+    const result = await searchNominatim(query);
+    await guard.record(result, undefined, false);
+    if (result.kind === 'found') return { outcome: 'found', places: result.value };
+    if (result.kind === 'not_found') return { outcome: 'not_found', places: [] };
+    console.warn(`${tag} failed: ${result.detail}`);
+    return { outcome: guard.until === null ? 'failed' : 'paused', places: [] };
   } finally {
     running -= 1;
   }

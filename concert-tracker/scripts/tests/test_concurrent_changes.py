@@ -5,7 +5,7 @@ Another job changes a row while a provider is being asked about it (#90). No net
 MariaDB refuses to update a row that changed after the transaction's first read (error
 1020), and a provider may take seconds to answer. So the jobs end their transaction before
 they ask. The canned replies (tests/fake_http.py) make the change here, in a session of
-their own, and the test checks what fetch_metadata.py and backfill_city_coords.py stored:
+their own, and the test checks what fetch_metadata.py stored:
 
   - the changed artist gets what was found, and the ones after it too;
   - what the other job wrote stays;
@@ -26,11 +26,10 @@ from utils import setup_logging  # noqa: E402
 
 setup_logging(verbose=False)
 
-from sqlalchemy import and_, text  # noqa: E402
+from sqlalchemy import text  # noqa: E402
 
-import backfill_city_coords  # noqa: E402
 import fetch_metadata  # noqa: E402
-from database.models import Artist, CityMapping, UserArtist  # noqa: E402
+from database.models import Artist, UserArtist  # noqa: E402
 from services import metadata_service  # noqa: E402
 from utils.credentials import UserCredentials  # noqa: E402
 from utils.validation import ValidationResult, ValidationStatus  # noqa: E402
@@ -158,43 +157,6 @@ code = run_metadata(uid, musicbrainz('plays', {}, {}),
                     lastfm_meanwhile('UPDATE UserArtist SET updatedAt = updatedAt + 1 WHERE userId = :u', u=uid), '--refresh-playcounts')
 plays = fx.fresh().query(UserArtist).filter_by(userId=uid).one().playcount
 check(plays == 70 and code == 0, f'the playcounts are refreshed, exit 0 (got {plays}, {code})')
-
-# -- backfill_city_coords.py -----------------------------------------------------------
-
-print('Nominatim: cities change while it is asked')
-KEYS = ('changed', 'pinned', 'moved', 'nowhere', 'last')
-city = {k: fx.city(f'{P}{k}', latitude=None, longitude=None) for k in KEYS}
-mid = {k: m.id for k, m in city.items()}
-elsewhere = fx.city(f'{P}elsewhere').cityNormalizedId
-meanwhile = {
-    'changed': ('UPDATE CityMapping SET updatedAt = updatedAt + 1 WHERE id = :i', {}),
-    'pinned': ('UPDATE CityMapping SET latitude = 1, longitude = 2 WHERE id = :i', {}),
-    'moved': ('UPDATE CityMapping SET cityNormalizedId = :c WHERE id = :i', {'c': elsewhere}),
-    'nowhere': ('UPDATE CityMapping SET updatedAt = updatedAt + 1 WHERE id = :i', {}),
-}
-
-
-def nominatim(params):
-    key = params['q'].split(',')[0].removeprefix(P)
-    if key in meanwhile:
-        sql, values = meanwhile[key]
-        other_job(sql, i=mid[key], **values)
-    return reply(200, [] if key == 'nowhere' else [{'lat': '52.5', 'lon': '13.4', 'address': {'city': 'x'}}])
-
-
-pending = backfill_city_coords.pending_coords_filter
-with FakeHTTP() as http, mock.patch.object(backfill_city_coords, 'pending_coords_filter',
-                                           lambda now: and_(pending(now), CityMapping.id.in_(list(mid.values())))):
-    http.on('nominatim.openstreetmap.org', nominatim)
-    code = backfill_city_coords.main([])
-session = fx.fresh()
-now = {k: session.get(CityMapping, i) for k, i in mid.items()}
-check(now['changed'].latitude == 52.5 and now['changed'].source == 'geocoded', 'the changed city gets its coordinates')
-check(now['last'].latitude == 52.5, 'so does the last one')
-check((now['pinned'].latitude, now['pinned'].longitude) == (1, 2) and now['pinned'].source == 'manual', 'coordinates set meanwhile stay')
-check(now['moved'].latitude is None, "a name that belongs to another city now doesn't get this one's")
-check(now['nowhere'].coordsCheckedAt is not None, 'a city Nominatim does not have is stamped, changed or not')
-check(code == 0, f'exit 0 (got {code})')
 
 print()
 if failures:

@@ -14,7 +14,6 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import testenv
-from fake_http import FakeHTTP, reply
 
 from database.models import (
     Concert, CityMapping, CityNormalized, Country, Artist,
@@ -37,7 +36,7 @@ class TestPhase3DatabaseFixes:
 
     def __init__(self):
         self.fx = testenv.Fixtures('phase3')
-        # Known cities, so the writer doesn't geocode them. Test 7 covers a new one.
+        # Known cities. Test 7 covers a new one.
         for city in ('Berlin', 'Munich', 'Hamburg'):
             self.fx.city(city, 'Germany')
         self.engine = self.fx.engine
@@ -712,13 +711,7 @@ class TestPhase3DatabaseFixes:
             self.test_4_retry_logic_details()
             self.test_5_partial_artist_matching()
             self.test_6_global_mode_no_filter()
-            with FakeHTTP() as http:  # Frankfurt is new: the writer geocodes it, once
-                http.on('nominatim.openstreetmap.org', reply(200, [{
-                    'lat': '50.11', 'lon': '8.68', 'address': {'city': 'Frankfurt'},
-                    'extratags': {'population': '753056'}}]))
-                self.test_7_city_mapping_creation_and_reuse()
-                self.assert_equal(http.count('nominatim.openstreetmap.org'), 1,
-                                  "Geocoded once: the second concert reused the mapping")
+            self.test_7_city_mapping_creation_and_reuse()
 
             # Print summary
             return self.print_summary()

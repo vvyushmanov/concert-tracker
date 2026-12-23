@@ -130,8 +130,8 @@ check(done.stdout == "__main__ ['--a', 'b']\n", f'run_script runs a script with 
 check(done.returncode == 1 and 'example.com' in done.stderr, 'behind the same network guard')
 
 print('settings of the shell, and lock files')
-done = run('import os\nprint([k for k in ("LASTFM_API_KEY", "HTTPS_PROXY", "INGEST_GEOCODE") if k in os.environ])',
-           LASTFM_API_KEY='k', HTTPS_PROXY='http://127.0.0.1:9', INGEST_GEOCODE='1')
+done = run('import os\nprint([k for k in ("LASTFM_API_KEY", "HTTPS_PROXY", "LOG_LEVEL") if k in os.environ])',
+           LASTFM_API_KEY='k', HTTPS_PROXY='http://127.0.0.1:9', LOG_LEVEL='DEBUG')
 check(done.stdout == '[]\n', 'keys, proxies and switches are dropped')
 done = run('import os, tempfile\nprint(tempfile.gettempdir(), os.environ["TMPDIR"])')
 mine, inherited = done.stdout.split()
