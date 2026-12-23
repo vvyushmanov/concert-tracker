@@ -28,6 +28,12 @@ const nextConfig = {
         pathname: '/download/mbid-*/**',
       },
       {
+        // Artists on Spotify
+        protocol: 'https',
+        hostname: 'i.scdn.co',
+        pathname: '/image/**',
+      },
+      {
         protocol: 'https',
         hostname: 'lastfm.freetls.fastly.net',
         pathname: '/i/u/**',

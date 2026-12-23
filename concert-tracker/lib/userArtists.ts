@@ -50,7 +50,7 @@ export async function followArtist(
   await retryWrite(() =>
     prisma.userArtist.upsert({
       where: { userId_artistId: { userId, artistId: artist.id } },
-      update: { updatedAt: now },
+      update: { updatedAt: now, viaSpotify: false }, // their own now, wherever it came from (#179)
       create: { userId, artistId: artist.id, playcount: 0, playcount12month: 0, recent: false, createdAt: now, updatedAt: now },
     })
   );

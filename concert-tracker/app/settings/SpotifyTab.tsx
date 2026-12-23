@@ -28,6 +28,8 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [unfollow, setUnfollow] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [end, setEnd] = useState(ended && Object.hasOwn(ENDED, ended) ? ENDED[ended] : null);
 
   const send = async (method: 'GET' | 'PATCH' | 'DELETE', query = '', body?: object) => {
@@ -48,9 +50,9 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
     await what().catch(() => setError(failed));
     setBusy(false);
   };
-  const collect = (on: boolean) => act(() => send('PATCH', '', { collectPlays: on }), "Couldn't save that. Try again.");
-  const disconnect = (data: boolean) => act(async () => {
-    await send('DELETE', data ? '?data=1' : '');
+  const set = (what: object) => act(() => send('PATCH', '', what), "Couldn't save that. Try again.");
+  const disconnect = (data: boolean, follows = false) => act(async () => {
+    await send('DELETE', data ? `?data=1${follows ? '&follows=1' : ''}` : '');
     setLeaving(false);
   }, "Couldn't disconnect. Try again.");
 
@@ -59,7 +61,17 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
   );
   if (!state) return <div className="rounded-lg bg-white p-6 text-gray-900 shadow-md">{error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <p className="text-sm text-gray-600">Loading…</p>}</div>;
 
-  const { available, account, plays } = state;
+  const { available, account, plays, onlyFromSpotify } = state;
+  const switches = account && account.trouble !== 'ended' && !account.lacks;
+  const checkbox = (label: string, about: string, checked: boolean, change: (on: boolean) => void) => (
+    <label className="-mx-2 mt-2 flex min-h-[44px] cursor-pointer items-start gap-3 rounded-md px-2 py-2.5 hover:bg-gray-50">
+      <input type="checkbox" checked={checked} disabled={busy} onChange={(e) => change(e.target.checked)} className="mt-0.5 h-5 w-5 flex-none accent-blue-600" />
+      <span className="text-sm">
+        <span className="block font-semibold">{label}</span>
+        <span className="block text-gray-600">{about}</span>
+      </span>
+    </label>
+  );
   const stored = plays && `${plays.count.toLocaleString('en-US')} ${plays.count === 1 ? 'play' : 'plays'} since ${day(plays.from)}`;
   return (
     <section aria-labelledby="spotify-title" className="rounded-lg bg-white p-6 text-gray-900 shadow-md">
@@ -91,15 +103,27 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
           {account.gap && (
             <p className="mt-3 text-sm text-gray-600">Some plays between {moment(account.gap.from)} and {moment(account.gap.to)} may be missing: there were more of them than Spotify remembers.</p>
           )}
-          {account.trouble !== 'ended' && (
-            <label className="-mx-2 mt-2 flex min-h-[44px] cursor-pointer items-start gap-3 rounded-md px-2 py-2.5 hover:bg-gray-50">
-              <input type="checkbox" checked={account.collectPlays} disabled={busy} onChange={(e) => collect(e.target.checked)} className="mt-0.5 h-5 w-5 flex-none accent-blue-600" />
-              <span className="text-sm">
-                <span className="block font-semibold">Count what I listen to</span>
-                <span className="block text-gray-600">Looks every half hour. The connection lasts until {day(account.until)}; connecting again makes it longer.</span>
-              </span>
-            </label>
+          {account.lacks && account.trouble !== 'ended' && (
+            <p className="mt-3 rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+              Connect again to add artists from Spotify and to keep both lists in step: when you connected, the app didn&apos;t ask for that yet.
+            </p>
           )}
+          {account.trouble !== 'ended' && checkbox('Count what I listen to', `Looks every half hour. The connection lasts until ${day(account.until)}; connecting again makes it longer.`, account.collectPlays, (on) => set({ collectPlays: on }))}
+          {switches && checkbox('Follow here whom I start to follow on Spotify', 'Looks once a day. Whom you follow there already you pick yourself.', account.follows.pull, (on) => set({ pullFollows: on }))}
+          {switches && checkbox('Follow on Spotify whom I follow here', 'New ones once a day. Nobody is ever unfollowed there.', account.follows.push, (on) => (on && account.follows.toPush > 0 ? setAsking(true) : set({ pushFollows: on })))}
+          {asking && (
+            <div role="group" aria-label="Follow them on Spotify" className="mt-2 rounded-md border border-gray-300 p-4 text-sm">
+              <p className="font-semibold">Follow up to {account.follows.toPush.toLocaleString('en-US')} {account.follows.toPush === 1 ? 'artist' : 'artists'} on Spotify now?</p>
+              <p className="mt-1 text-gray-600">Everybody you follow here and not there yet. The app can&apos;t take that back: on Spotify you would unfollow them one by one.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" disabled={busy} onClick={() => set({ pushFollows: true }).then(() => setAsking(false))} className={plain}>{busy ? 'Following…' : 'Follow them there'}</button>
+                <button type="button" disabled={busy} onClick={() => setAsking(false)} className={plain}>Cancel</button>
+              </div>
+            </div>
+          )}
+          {switches && (account.follows.pull || account.follows.push) && (account.follows.problem
+            ? <p role="alert" className="mt-2 text-sm text-amber-900">The two lists couldn&apos;t be compared: {account.follows.problem}. The app tries again tomorrow.</p>
+            : account.follows.checkedAt !== null && <p className="mt-2 text-sm text-gray-600">Lists compared: {moment(account.follows.checkedAt)}.</p>)}
         </>
       )}
 
@@ -115,9 +139,10 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
         <div role="group" aria-label="Disconnect Spotify" className="mt-4 rounded-md border border-gray-300 p-4 text-sm">
           <p className="font-semibold">Disconnect Spotify?</p>
           <p className="mt-1 text-gray-600">{stored ? `${stored} can stay and be counted, or go too: then the numbers are Last.fm's again.` : 'Nothing was counted yet.'}</p>
+          {onlyFromSpotify > 0 && checkbox(`With the plays, also unfollow the ${onlyFromSpotify === 1 ? 'artist' : `${onlyFromSpotify} artists`} I took from Spotify`, 'Not your favorites, and not whom you have followed here yourself since.', unfollow, setUnfollow)}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={() => disconnect(false)} disabled={busy} className={plain}>{stored ? 'Keep the plays' : 'Disconnect'}</button>
-            {stored && <button type="button" onClick={() => disconnect(true)} disabled={busy} className={danger}>Delete the plays</button>}
+            {(stored || onlyFromSpotify > 0) && <button type="button" onClick={() => disconnect(true, unfollow)} disabled={busy || (!stored && !unfollow)} className={danger}>{unfollow ? 'Delete and unfollow' : 'Delete the plays'}</button>}
             <button type="button" onClick={() => setLeaving(false)} disabled={busy} className={plain}>Cancel</button>
           </div>
         </div>
@@ -125,7 +150,8 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
         <div className="mt-4 flex flex-wrap gap-2">
           {/* Not a Link: it leaves the site, and looking ahead at it would start connecting. */}
           {available && <a href={CONNECT} className={account && account.trouble !== 'ended' ? plain : `${button} bg-blue-700 text-white hover:bg-blue-800`}>{account ? 'Connect again' : 'Connect Spotify'}</a>}
-          {account && <button type="button" onClick={() => setLeaving(true)} disabled={busy} className={danger}>Disconnect</button>}
+          {account && account.trouble !== 'ended' && <Link href="/artists/spotify" className={plain}>Add artists from Spotify</Link>}
+          {account && <button type="button" onClick={() => { setUnfollow(false); setLeaving(true); }} disabled={busy} className={danger}>Disconnect</button>}
           {!account && stored && <button type="button" onClick={() => disconnect(true)} disabled={busy} className={danger}>Delete the plays</button>}
         </div>
       )}

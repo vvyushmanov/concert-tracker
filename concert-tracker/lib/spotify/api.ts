@@ -1,5 +1,5 @@
 /**
- * The few calls of Spotify's API this app makes (#165), docs/SPOTIFY.md. Server only.
+ * The calls of Spotify's API this app makes (#165), docs/SPOTIFY.md. Server only.
  * Never log a token, a code or the client secret.
  */
 
@@ -122,3 +122,68 @@ export const recentPlays = (access: string) =>
     // Plays, and not one of them readable: they have changed the format.
     return body.items.length > 0 && plays.length === 0 ? null : { plays, full: body.items.length >= REMEMBERED };
   });
+
+// -- artists (#179) ---------------------------------------------------------------
+
+export interface SpotifyArtist {
+  id: string;
+  name: string;
+  image: string | null;
+}
+export interface Playlist {
+  id: string;
+  name: string;
+  songs: number;
+}
+/** One page of a list. `next`: what to ask for the page after it; null: this was the last one. */
+export interface Page<T> {
+  items: T[];
+  next: string | null;
+  total: number | null;
+}
+
+const PAGE = 50;
+
+/** Null for what has no ID: a file of the user's own, an episode, a song Spotify has taken down. */
+export function readArtist(artist: any): SpotifyArtist | null {
+  const id = text(artist?.id);
+  const name = text(artist?.name)?.trim();
+  if (!id || !name) return null;
+  // The smallest one that is large enough for a list
+  const images: { url?: unknown; width?: unknown }[] = Array.isArray(artist.images) ? artist.images : [];
+  const small = [...images].reverse().find((i) => Number(i?.width) >= 100) ?? images[0];
+  return { id, name: name.slice(0, 255), image: text(small?.url) };
+}
+
+/** A list with an offset. `read`: the artist of one entry; one without is left out. */
+const list = (access: string, path: string, offset: number, size: number, read: (item: any) => any) =>
+  get<Page<SpotifyArtist>>(access, `${path}${path.includes('?') ? '&' : '?'}limit=${size}&offset=${offset}`, (body) => {
+    if (!Array.isArray(body?.items)) return null;
+    const items = body.items.map((item) => readArtist(read(item))).filter((a): a is SpotifyArtist => a !== null);
+    return { items, next: body.next ? String(offset + size) : null, total: Number.isInteger(body.total) ? body.total : null };
+  });
+
+export const followedArtists = (access: string, after: string | null) =>
+  get<Page<SpotifyArtist>>(access, `me/following?type=artist&limit=${PAGE}${after ? `&after=${encodeURIComponent(after)}` : ''}`, (body) => {
+    const { items, next, cursors, total } = body?.artists ?? {};
+    if (!Array.isArray(items)) return null;
+    const artists = items.map(readArtist).filter((a): a is SpotifyArtist => a !== null);
+    return { items: artists, next: next ? text(cursors?.after) : null, total: Number.isInteger(total) ? total : null };
+  });
+export const topArtists = (access: string, range: string, offset: number) => list(access, `me/top/artists?time_range=${range}`, offset, PAGE, (artist) => artist);
+/** A song or an album counts for its first artist, as a play does. */
+export const likedSongs = (access: string, offset: number) => list(access, 'me/tracks', offset, PAGE, (item) => item?.track?.artists?.[0]);
+export const savedAlbums = (access: string, offset: number) => list(access, 'me/albums', offset, PAGE, (item) => item?.album?.artists?.[0]);
+export const playlistSongs = (access: string, id: string, offset: number) => list(access, `playlists/${id}/items`, offset, 100, (entry) => (entry?.item ?? entry?.track)?.artists?.[0]);
+
+export const myPlaylists = (access: string, offset: number) =>
+  get<Page<Playlist>>(access, `me/playlists?limit=${PAGE}&offset=${offset}`, (body) => {
+    if (!Array.isArray(body?.items)) return null;
+    const items = body.items.flatMap((p: any) => (text(p?.id) ? [{ id: p.id, name: text(p.name) ?? 'Playlist', songs: Number((p.items ?? p.tracks)?.total) || 0 }] : []));
+    return { items, next: body.next ? String(offset + PAGE) : null, total: Number.isInteger(body.total) ? body.total : null };
+  });
+
+/** How many artists one request can follow. */
+export const FOLLOW_AT_ONCE = 40;
+export const followOnSpotify = (access: string, ids: string[]) =>
+  ask(`${api()}/v1/me/library?${new URLSearchParams({ uris: ids.map((id) => `spotify:artist:${id}`).join(',') })}`, { method: 'PUT', headers: { Authorization: `Bearer ${access}` } }, () => true);

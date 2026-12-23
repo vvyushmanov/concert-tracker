@@ -30,7 +30,7 @@ test('Spotify is connected, its plays are counted, and it is disconnected with o
   await expect(page.getByRole('button', { name: 'Privacy' })).toBeInViewport({ ratio: 1 });
   await page.getByRole('link', { name: 'Connect Spotify' }).click();
   // Over there
-  await expect(page.getByRole('heading', { name: 'Allow user-read-recently-played?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Allow user-read-recently-played .*playlist-modify-private\?$/ })).toBeVisible();
   await page.getByLabel('Account').fill(user.username);
   await page.getByRole('button', { name: 'Agree' }).click();
   // And back

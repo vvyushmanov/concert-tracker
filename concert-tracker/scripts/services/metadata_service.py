@@ -6,7 +6,7 @@ Handles MBID repair and playcount updates; images are services/artist_images.py.
 """
 
 from dataclasses import dataclass, field
-from typing import Optional, Set, Tuple, List, Any
+from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ from services.artist_images import ImageFinder, build_image_finder
 from services.lastfm_service import LastFMService, LastfmLibrary
 from services.fanart_service import FanartService
 from services.provider_guard import ProviderGuard
+from services.provider_result import not_found
 from utils import get_logger
 
 logger = get_logger(__name__)
@@ -178,12 +179,21 @@ class ArtistMetadataService:
         plain values: reading an artist would begin a transaction again.
         """
         mb_service = self._get_musicbrainz_service()
-        todo = [(a, a.id, a.name, a.mbidSource) for a in artists if not a.mbid]
+        todo = [(a, a.id, a.name, a.mbidSource, a.spotifyId) for a in artists if not a.mbid]
         if not todo:
             return
         session.commit()
         logger.info(f"Looking up {len(todo)} MBIDs on MusicBrainz...")
-        for idx, (artist, artist_id, name, mbid_source) in enumerate(todo, 1):
+        # Taken from somebody's Spotify (#179): the exact ID says who it is, the name doesn't.
+        by_spotify, unanswered = self._mbids_by_spotify_id([s for *_, s in todo if s], guard)
+        for idx, (artist, artist_id, name, mbid_source, spotify_id) in enumerate(todo, 1):
+            if spotify_id in by_spotify:
+                if self._store_mbid(session, artist, artist_id, name, by_spotify[spotify_id], SOURCE_MUSICBRAINZ, report):
+                    logger.info(f"Found MBID for {name} by its Spotify link: {by_spotify[spotify_id]}")
+                continue
+            if spotify_id in unanswered:
+                report.failed_ids.add(artist_id)  # the name alone might be a stranger's
+                continue
             if guard.blocked():
                 guard.skip()
                 report.failed_ids.add(artist_id)
@@ -191,6 +201,14 @@ class ArtistMetadataService:
             # An artist that had a stranger's MBID gets a new one only on the exact name.
             result = mb_service.lookup_artist(name, by_alias=mbid_source != SOURCE_REJECTED)
             guard.record(result)
+            if result.found and spotify_id:
+                # Nobody links the ID. If who has the name is linked to another one, it is a namesake.
+                theirs = mb_service.lookup_spotify_id(result.value['id'])
+                guard.record(theirs)
+                if theirs.failed:
+                    result = theirs
+                elif theirs.found and theirs.value != spotify_id:
+                    result = not_found(f"{result.value['id']} is somebody else on Spotify")
             if result.found:
                 mbid = result.value['id']
                 if self._store_mbid(session, artist, artist_id, name, mbid, SOURCE_MUSICBRAINZ, report):
@@ -204,6 +222,22 @@ class ArtistMetadataService:
                 logger.warning(f"MusicBrainz lookup failed for {name}: {result.detail}")
             if idx % 25 == 0:
                 logger.info(f"MusicBrainz: {idx}/{len(todo)} looked up")
+
+    def _mbids_by_spotify_id(self, spotify_ids: List[str], guard: ProviderGuard) -> Tuple[Dict[str, str], Set[str]]:
+        """{Spotify ID: MBID}, for those MusicBrainz links to exactly one artist, and the IDs
+        that got no answer."""
+        mbids: Dict[str, str] = {}
+        unanswered = set(spotify_ids)
+        for start in range(0, len(spotify_ids), 100):
+            if guard.blocked():
+                guard.skip(len(spotify_ids) - start)
+                break
+            result = self._get_musicbrainz_service().artists_on_spotify(spotify_ids[start:start + 100])
+            guard.record(result)
+            if result.found:
+                unanswered.difference_update(spotify_ids[start:start + 100])
+                mbids.update((i, owners[0]) for i, owners in result.value.items() if len(set(owners)) == 1)
+        return mbids, unanswered
 
     def fill_mbids_from_lastfm(self, artists: List[Artist], report: MbidRepairReport,
                                session: Session) -> bool:

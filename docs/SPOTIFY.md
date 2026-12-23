@@ -1,8 +1,8 @@
 # Spotify
 
 A user can connect their Spotify account (#165, part of #16). What they listen to is then counted
-for the artists they follow, on top of what Last.fm knew. Without it, or after it has gone, the
-app works as before with the numbers it has.
+for the artists they follow, on top of what Last.fm knew, and they can follow artists from there
+(#179). Without it, or after it has gone, the app works as before with what it has.
 
 ## Listening on the page (#178)
 
@@ -11,7 +11,7 @@ for the artist's MBID (`scripts/services/spotify_ids.py`), never from a search b
 of 50 artists at once, and a second request says which of them are still good. Those it has none for
 are asked about one by one, 100 per run: whom somebody follows first, then who has an upcoming concert. "No link" is asked again after 30 days, a
 failure with the next run. When the MBID turns out to be a stranger's, the ID goes
-with it.
+with it. An ID that a user chose (`spotifyIdSource` = `user`, below) stays.
 
 With an ID, the artist's page has Spotify's embedded player, and a performer in a concert's line-up is
 a button that opens it (`app/components/SpotifyPlayer.tsx`). It needs no account here and none of the
@@ -42,8 +42,15 @@ this user can finish what they began. The code is exchanged for a refresh token,
 encrypted (`lib/secretBox.ts`). The key comes from `AUTH_SECRET`, so a copy of the database on
 another server can't use it, and after a change of `AUTH_SECRET` everybody connects again.
 
-The app asks for `user-read-recently-played` and nothing else. The user's yes lasts 180 days and
-can't be made longer, except by connecting again.
+The app asks for everything it can use at once (`SCOPES`), so that nobody has to connect again for
+the next feature: to read plays, follows, top artists, the library and playlists, to follow artists,
+and to make private playlists. Whoever connected before it asked for all of that goes on counting
+plays; the settings say what is missing. The user's yes lasts 180 days and can't be made longer,
+except by connecting again.
+
+Every request for a user takes its access token from `lib/spotify/token.ts`. With a new one Spotify
+may send a new refresh token, and then the old one stops working: two that refresh at the same
+moment would take each other for the end of the connection.
 
 ## Collecting (`lib/spotify/collect.ts`, `job.ts`)
 
@@ -83,13 +90,44 @@ show the sum (`lib/plays.ts`).
 A play belongs to the followed artist with the same name. Plays of artists nobody follows are kept
 too: whoever follows one later sees them counted at once.
 
+## Artists from Spotify (#179)
+
+**Picking them** (`/artists/spotify`, `lib/spotify/sources.ts`). The page reads the sources the user
+presses, page by page: whom they follow there, their top artists, liked songs, saved albums, a
+playlist, and whom they have listened to. A source that fails says so, keeps what it has given, and
+goes on from there. Nobody is followed before the user says so.
+
+**Who is who** (`lib/spotify/artists.ts`). The exact ID decides, else the name, as for the
+performers of a concert. `Artist.name` is unique, so when our artist of that name is somebody else on
+Spotify, the user's can't be followed. An artist we didn't have is made with the ID
+(`spotifyIdSource` = `user`). The metadata job then asks MusicBrainz whose link that is, and only if
+nobody's looks the name up. An artist we knew by name only doesn't get the ID: the name doesn't
+prove it.
+
+**Two lists in step** (`lib/spotify/follows.ts`). Two switches in the settings, both off at first:
+follow here whom I start to follow there, and follow there whom I follow here. Once a day the
+web process reads the whole list there and compares. It only ever adds, on either side.
+
+- `SpotifyFollow` remembers everybody seen there or put there. Whoever was unfollowed on one side
+  doesn't come back from the other, until the user follows them there anew.
+- The first comparison after switching the first one on, or after connecting, follows nobody here:
+  whom they followed there before is for them to pick.
+- Half a list changes nothing. The failure is shown in the settings and is no trouble of the plays.
+- New ones here are told under the bell.
+
+`UserArtist.viaSpotify` marks the follows that came this way. Following the artist by hand or
+marking them as a favorite makes them the user's own.
+
 ## Disconnecting
 
 The plays can stay, and are counted on, or go. Then nothing of Spotify's is left in the database
-and the numbers are Last.fm's again. That is possible later too, without a connection.
+and the numbers are Last.fm's again. That is possible later too, without a connection. The artists
+taken from Spotify stay followed, unless the user ticks that they go too: then those with
+`viaSpotify`, except favorites and those Last.fm has plays of.
 
 ## Tests
 
 `tests/fake-spotify.ts` stands in for Spotify: `tests/spotify.test.ts` (connecting, collecting,
-counting, failures), `ui-tests/spotify.spec.ts` (the settings). `SPOTIFY_ACCOUNTS_URL` and
+counting, failures), `tests/spotify-artists.test.ts` (sources, following, the two lists),
+`ui-tests/spotify.spec.ts` (the settings), `ui-tests/spotify-artists.spec.ts` (picking artists). `SPOTIFY_ACCOUNTS_URL` and
 `SPOTIFY_API_URL` point the app at it.

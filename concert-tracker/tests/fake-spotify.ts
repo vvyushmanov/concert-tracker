@@ -5,8 +5,9 @@
  *   npx tsx tests/fake-spotify.ts 3121
  *
  * GET  /authorize               the page where a person agrees, or doesn't. They say who they are
- * POST /account {name, plays?, refused?}  what that person listened to: [{artist, at, track?}]; not one of the app's people
+ * POST /account {name, refused?, ...}  what that person has there: the fields of Account from `plays` to `scopes`; not one of the app's people
  */
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 
 export const FAKE_APP = { clientId: 'fake-client', clientSecret: 'fake-secret' };
@@ -26,8 +27,15 @@ export interface FakeAnswer {
 
 class Account {
   plays: FakePlay[] = [];
+  /** Artists by name: whom they follow, listen to most, whose songs and albums they have saved (one entry each). */
+  follows: string[] = [];
+  top: string[] = [];
+  liked: string[] = [];
+  albums: string[] = [];
+  playlists: { id: string; name: string; songs: string[] }[] = [];
+  scopes = 'user-read-recently-played user-follow-read user-top-read user-library-read playlist-read-private playlist-read-collaborative user-follow-modify playlist-modify-private';
   /** How the next requests are answered, one each; then it works again. */
-  answers: Record<'token' | 'me' | 'recent', FakeAnswer[]> = { token: [], me: [], recent: [] };
+  answers: Record<'token' | 'me' | 'recent' | 'library', FakeAnswer[]> = { token: [], me: [], recent: [], library: [] };
   /** The one refresh token that works; null: the user has taken the permission back. */
   refresh: string | null = null;
   /** A new refresh token with every access token. */
@@ -40,6 +48,10 @@ const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};
 
 export class FakeSpotify {
   accounts = new Map<string, Account>();
+  /** Artists somebody may follow here, by their ID: else the ID is their name. */
+  names = new Map<string, string>();
+  /** What else happens while a request is answered. */
+  meanwhile: ((path: string) => Promise<unknown>) | null = null;
   calls: string[] = [];
   private server: Server;
 
@@ -50,6 +62,7 @@ export class FakeSpotify {
       const url = new URL(req.url ?? '/', 'http://x');
       if (url.pathname === '/authorize') return void res.writeHead(200, { 'Content-Type': 'text/html' }).end(this.page(url));
       const { status, body, retryAfter } = this.answer(url, raw, req.headers.authorization ?? '');
+      await this.meanwhile?.(url.pathname);
       res.writeHead(status, { 'Content-Type': 'application/json', ...(retryAfter && { 'Retry-After': String(retryAfter) }) }).end(JSON.stringify(body ?? null));
     });
   }
@@ -76,8 +89,8 @@ export class FakeSpotify {
   private answer(url: URL, raw: string, authorization: string): FakeAnswer {
     if (url.pathname === '/') return { status: 200, body: 'ready' };
     if (url.pathname === '/account') {
-      const { name, plays, refused } = JSON.parse(raw);
-      this.account(name).plays = plays ?? [];
+      const { name, refused, ...has } = JSON.parse(raw);
+      Object.assign(this.account(name), { plays: [] }, has);
       if (refused) this.account(name).answers.me.push({ status: 403, body: { error: { status: 403, message: 'User not registered' } } });
       return { status: 200 };
     }
@@ -91,7 +104,40 @@ export class FakeSpotify {
       const newest = [...account.plays].sort((a, b) => b.at - a.at).slice(0, Number(url.searchParams.get('limit') ?? 20));
       return account.answers.recent.shift() ?? { status: 200, body: { items: newest.map(played), next: null, cursors: null } };
     }
-    return { status: 404, body: { error: { status: 404, message: 'Service not found' } } };
+    return this.library(account, url) ?? { status: 404, body: { error: { status: 404, message: 'Service not found' } } };
+  }
+
+  /** Their artists, songs, albums and playlists. */
+  private library(account: Account, url: URL): FakeAnswer | null {
+    const path = url.pathname.replace('/v1/me/', '');
+    const limit = Number(url.searchParams.get('limit') ?? 20);
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    const page = <T>(all: T[], as: (item: T) => unknown) => ({
+      items: all.slice(offset, offset + limit).map(as), total: all.length, offset, limit, next: offset + limit < all.length ? `${url.origin}${url.pathname}?offset=${offset + limit}` : null,
+    });
+    const song = (name: string) => ({ added_at: '2026-01-01T00:00:00Z', track: { id: idOf(`${name} song`), name: 'a song', artists: [artistOf(name), artistOf('A Guest')] } });
+    const from = (scope: string, body: () => unknown): FakeAnswer =>
+      account.answers.library.shift() ?? (account.scopes.split(' ').includes(scope) ? { status: 200, body: body() } : { status: 403, body: { error: { status: 403, message: 'Insufficient client scope' } } });
+    if (path === 'following') {
+      return from('user-follow-read', () => {
+        const start = url.searchParams.has('after') ? account.follows.findIndex((name) => idOf(name) === url.searchParams.get('after')) + 1 : 0;
+        const items = account.follows.slice(start, start + limit).map(artistOf);
+        const more = start + limit < account.follows.length;
+        return { artists: { items, total: account.follows.length, limit, next: more ? 'more' : null, cursors: { after: more ? items.at(-1)!.id : null } } };
+      });
+    }
+    if (path === 'library') {
+      return from('user-follow-modify', () => {
+        for (const uri of url.searchParams.get('uris')!.split(',')) account.follows.push(this.names.get(uri.replace('spotify:artist:', '')) ?? uri);
+        return null;
+      });
+    }
+    if (path === 'top/artists') return from('user-top-read', () => page(account.top, artistOf));
+    if (path === 'tracks') return from('user-library-read', () => page(account.liked, song));
+    if (path === 'albums') return from('user-library-read', () => page(account.albums, (name) => ({ album: { id: idOf(`${name} album`), name: 'an album', artists: [artistOf(name)] } })));
+    if (path === 'playlists') return from('playlist-read-private', () => page(account.playlists, ({ id, name, songs }) => ({ id, name, items: { total: songs.length } })));
+    const playlist = account.playlists.find(({ id }) => url.pathname === `/v1/playlists/${id}/items`);
+    return playlist ? from('playlist-read-private', () => page(playlist.songs, (name) => ({ item: song(name).track }))) : null;
   }
 
   private token(form: URLSearchParams, authorization: string): FakeAnswer {
@@ -111,15 +157,17 @@ export class FakeSpotify {
     account.tokens++;
     const fresh = first || account.rotates;
     if (fresh) account.refresh = `refresh:${name}:${account.tokens}`;
-    return { status: 200, body: { access_token: `access:${name}:${account.tokens}`, token_type: 'Bearer', expires_in: 3600, scope: 'user-read-recently-played', ...(fresh && { refresh_token: account.refresh }) } };
+    return { status: 200, body: { access_token: `access:${name}:${account.tokens}`, token_type: 'Bearer', expires_in: 3600, scope: account.scopes, ...(fresh && { refresh_token: account.refresh }) } };
   }
 }
 
-const idOf = (name: string) => Buffer.from(name).toString('hex').padEnd(22, '0').slice(-22);
+/** ux/seed.ts makes them the same way. */
+export const idOf = (name: string) => createHash('sha1').update(name).digest('hex').slice(0, 22);
+const artistOf = (name: string) => ({ id: idOf(name), name, images: [], type: 'artist' });
 const played = ({ artist, at, track = 'a song', with: guest }: FakePlay) => ({
   played_at: new Date(at * 1000 + 123).toISOString(),
   context: null,
-  track: { id: idOf(`${artist} ${track}`), name: track, artists: [artist, ...(guest ? [guest] : [])].map((name) => ({ id: idOf(name), name })) },
+  track: { id: idOf(`${artist} ${track}`), name: track, artists: [artist, ...(guest ? [guest] : [])].map(artistOf) },
 });
 
 if (process.argv[1]?.endsWith('fake-spotify.ts')) {

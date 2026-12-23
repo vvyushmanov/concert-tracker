@@ -125,7 +125,8 @@ lastfm-parser/
 │   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
 │   │   ├── runScript.ts            # The one way to start a Python script: each has a deadline
 │   │   ├── telegram*.ts            # The same message in Telegram (docs/TELEGRAM.md): client, connecting, text, sending
-│   │   ├── spotify/                # A user's Spotify (docs/SPOTIFY.md): account.ts connects, collect.ts gets plays, count.ts counts them
+│   │   ├── spotify/                # A user's Spotify (docs/SPOTIFY.md): account.ts connects, collect.ts gets plays, count.ts counts them,
+│   │   │                           #   token.ts gives everybody access, sources.ts + artists.ts import artists, follows.ts keeps two lists in step
 │   │   ├── plays.ts                # Play counts to show: Last.fm's plus Spotify's. Pages read them through here only
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
@@ -193,7 +194,7 @@ Artist
 ├── mbid (MusicBrainz ID)
 ├── imageUrl
 ├── imageSource (fanart | coverart; coverart is a fallback, docs/ARTIST_IMAGES.md)
-├── spotifyId (from MusicBrainz's link for the MBID, #178), spotifyCheckedAt (it has none)
+├── spotifyId (from MusicBrainz's link for the MBID, #178, or chosen by a user, #179: spotifyIdSource), spotifyCheckedAt (it has none)
 └── relationships: concerts (via ArtistConcert junction)
 
 Concert
@@ -287,6 +288,7 @@ UserArtist
 ├── userId (FK)
 ├── artistId (FK)
 ├── playcount, playcount12month (Last.fm's numbers), playcountAt (when they were read)
+├── viaSpotify (followed from the user's Spotify and not touched since, #179)
 ├── extraPlays, extraPlays12 (what Spotify adds to them, #165: docs/SPOTIFY.md; show the sum, lib/plays.ts)
 ├── favorite (Boolean, the user's own mark, #15: a filter on Concerts, Calendar and Map; a Last.fm sync never touches it)
 └── tracks user's artist listening stats
@@ -294,6 +296,8 @@ UserArtist
 SpotifyAccount (#165, docs/SPOTIFY.md)
 ├── userId (PK), refreshToken (encrypted, lib/secretBox.ts), connectedAt (it lasts 180 days)
 ├── state (ok | retry | refused | ended), problem, nextAt (set before asking)
+├── pullFollows, pushFollows, followsNextAt (#179: compare both lists of followed artists once a day)
+├── SpotifyFollow (userId, spotifyId): whom the comparison has seen there; it only ever adds
 └── SpotifyPlay (userId, playedAt, trackId): one row per play, collected every half hour;
     stays when the user disconnects, unless they delete it
 
@@ -496,6 +500,8 @@ Notifications
 - `PATCH /api/friends/{id}` - Accept/decline request
 
 ### Followed Artists
+- `GET /api/spotify/artists?source=&cursor=` - One page of the user's artists on Spotify (or `source=playlists`)
+- `POST /api/spotify/artists` - Follow the picked ones (`{ artists: [{ id, name }] }`)
 - `POST /api/user-artists` - Follow an artist, by id or by name
 - `PATCH /api/user-artists` - Mark followed artists as favorites, or take the mark off (`{ artistIds, favorite }`)
 - `DELETE /api/user-artists?artistId=` - Unfollow; the mark goes with it
@@ -507,7 +513,7 @@ Notifications
 - `POST /api/settings/user-countries` - Set active countries
 - `GET /api/settings/news`, `PATCH /api/settings/news` - Which new concerts the user is told about
 - `GET /api/settings/telegram`, `POST`, `DELETE` - Whether a chat is connected (and look for its code), a link to connect one, forget it
-- `GET /api/settings/spotify`, `PATCH`, `DELETE` - The Spotify connection, switch counting (`{ collectPlays }`), disconnect (`?data=1`: delete the plays too)
+- `GET /api/settings/spotify`, `PATCH`, `DELETE` - The Spotify connection, the switches (`{ collectPlays, pullFollows, pushFollows }`), disconnect (`?data=1`: delete the plays too, `&follows=1`: and the follows from there)
 - `GET /api/spotify/connect`, `GET /api/spotify/callback` - To Spotify's page and back
 - `GET /api/settings/audit` - Audit log (admin)
 - `GET /api/settings/global` - Global settings (admin)
