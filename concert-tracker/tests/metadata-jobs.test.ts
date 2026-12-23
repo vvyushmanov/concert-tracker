@@ -47,13 +47,14 @@ let held = new Map<string, Promise<void>>();
 const letGo: Record<string, () => void> = {};
 const hold = (name: string) => held.set(name, new Promise((resolve) => { letGo[name] = resolve; }));
 const searched: string[] = [];
-let answer: Answer = { json: { artists: [] } };
+/** Whom it can't answer for. */
+const lost = new Set<string>();
 http.answer = async ({ hostname, pathname, searchParams }) => {
   if (hostname !== 'musicbrainz.org' || pathname !== '/ws/2/artist') return DOWN;
   const name = searchParams.get('query')!.slice('artist:"'.length, -1).replace(P, '');
   searched.push(name);
   await held.get(name);
-  return answer;
+  return lost.has(name) ? DOWN : { json: { artists: [] } };
 };
 
 const artist = (name: string) => prisma.artist.create({ data: { name: P + name, ...stamp }, select: { id: true } }).then(({ id }) => id);
@@ -135,6 +136,17 @@ async function main() {
   await ended(5);
   eq((await rows()).slice(2), [`u${ann} user DONE`, `u${bob} user DONE`, 'all schedule DONE'], 'then they take their turns, two for the same user as one');
   eq(searched.slice(2), ['hers', 'both', 'his'], 'each for the artists of that user, and nobody is asked about twice');
+
+  title('one lookup fails');
+  await clear();
+  lost.add('unlucky');
+  const [lucky, unlucky] = [await artist('lucky'), await artist('unlucky')];
+  const dan = await user('dan', [lucky, unlucky]);
+  enrichUserMetadata(dan);
+  await ended(1);
+  enrichArtistMetadata(unlucky);
+  await ended(2);
+  eq(await rows(), [`u${dan} user DONE`, `artist-${unlucky} user PARTIAL`], 'among those of a user it can wait for the next day, for the one artist somebody has just followed it matters');
 
   title('play counts');
   await clear();
