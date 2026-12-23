@@ -98,25 +98,25 @@ export default async function AdminIngestPage() {
           <section aria-labelledby="duplicates" className={card}>
             <h2 id="duplicates" className={heading}>Stored more than once</h2>
             {duplicates.length === 0 ? (
-              <p className="text-gray-600">Nothing waits for a merge.</p>
+              <p className="text-gray-600 dark:text-gray-400">Nothing waits for a merge.</p>
             ) : (
               <>
-                <p className="mb-4 text-sm text-gray-600">
+                <p className="mb-4 text-sm text-gray-600 dark:text-gray-400">
                   Concerts that are one show. The oldest stays and gets the listings, marks and notes of the others. A merge can&apos;t be undone.
                 </p>
-                <ul className="mb-4 divide-y divide-gray-200">
+                <ul className="mb-4 divide-y divide-gray-200 dark:divide-gray-700">
                   {duplicates.map((d) => (
                     <li key={d.keep.id} className="py-3 first:pt-0">
                       <p className="break-words font-medium">
                         {d.content.eventName}{' '}
-                        <span className="text-sm font-normal text-gray-600">
+                        <span className="text-sm font-normal text-gray-600 dark:text-gray-400">
                           {concertDayKey(d.keep.dateStart)}, {d.content.venue || 'no venue'}, {d.keep.cityMapping.originalCity}
                         </span>
                       </p>
-                      <ul className="mt-1 text-sm text-gray-600">
+                      <ul className="mt-1 text-sm text-gray-600 dark:text-gray-400">
                         {[d.keep, ...d.others].map((c) => (
                           <li key={c.id} className="break-words">
-                            <a href={c.eventUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">{c.eventName}</a>
+                            <a href={c.eventUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline dark:text-blue-400">{c.eventName}</a>
                             {' '}at {c.venue || 'no venue'} (#{c.id})
                           </li>
                         ))}

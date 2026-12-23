@@ -150,6 +150,8 @@ export async function noSeriousProblems(page: Page) {
   await page.addStyleTag({
     content: '*, *::before, *::after { transition: none !important } .leaflet-container img.leaflet-tile { mix-blend-mode: normal !important }',
   });
+  // While a page is drawn anew its title is gone for a moment: Next sends it after the rest.
+  await expect(page).toHaveTitle(/./);
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     const axe = new AxeBuilder({ page }).exclude('.leaflet-container');
