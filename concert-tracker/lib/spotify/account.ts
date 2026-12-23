@@ -43,6 +43,8 @@ export interface SpotifyState {
   available: boolean;
   account: {
     name: string;
+    /** They can sign in with it. Not if they connected it before that was possible: nobody knows whose account it is (#196). */
+    signsIn: boolean;
     /** Unix seconds: until when the user's yes is good. */
     until: number;
     collectPlays: boolean;
@@ -79,18 +81,20 @@ export async function notThere(userId: number): Promise<string[]> {
 const onlyFromSpotify = (userId: number) => ({ userId, viaSpotify: true, favorite: false, playcount: 0 });
 
 export async function getSpotifyState(userId: number): Promise<SpotifyState> {
-  const [app, row, plays, ranges, follows, toPush] = await Promise.all([
+  const [app, row, plays, ranges, follows, toPush, identity] = await Promise.all([
     spotifyApp(),
     prisma.spotifyAccount.findUnique({ where: { userId } }),
     prisma.spotifyPlay.aggregate({ where: { userId }, _count: true, _min: { playedAt: true } }),
     prisma.spotifyFileRange.findMany({ where: { userId }, orderBy: { fromAt: 'asc' } }),
     prisma.userArtist.count({ where: onlyFromSpotify(userId) }),
     notThere(userId),
+    prisma.identity.findUnique({ where: { userId_provider: { userId, provider: 'spotify' } }, select: { id: true } }),
   ]);
   return {
     available: app !== null,
     account: row && {
       name: row.name,
+      signsIn: identity !== null,
       until: row.connectedAt + LASTS,
       collectPlays: row.collectPlays,
       checkedAt: row.checkedAt,

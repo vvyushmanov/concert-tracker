@@ -83,7 +83,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
       <p className="mt-1 text-sm text-gray-600">
         Counted for the artists you follow, on top of what Last.fm knew: your list is sorted by it. Spotify remembers only
         your last 50 plays, so this counts from the day you connect it, or from the start with your history file.
-        Once connected, you can also sign in with it.
+        {(!account || account.signsIn) && ' Once connected, you can also sign in with it.'}
       </p>
 
       {account && (
@@ -106,6 +106,11 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
           ) : null}
           {account.gap && (
             <p className="mt-3 text-sm text-gray-600">Some plays between {moment(account.gap.from)} and {moment(account.gap.to)} may be missing: there were more of them than Spotify remembers.</p>
+          )}
+          {!account.signsIn && account.trouble !== 'ended' && (
+            <p className="mt-3 rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+              Connect again to sign in with Spotify: you connected it before that was possible.
+            </p>
           )}
           {account.lacks && account.trouble !== 'ended' && (
             <p className="mt-3 rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">

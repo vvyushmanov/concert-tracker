@@ -11,12 +11,12 @@ export const INVITE_LASTS = 7 * 86_400;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /** The token is only here: the table has its hash. */
-export async function createInvite(createdById: number, now: number): Promise<{ token: string; expiresAt: number }> {
+export async function createInvite(createdById: number, now: number): Promise<{ id: number; token: string; expiresAt: number }> {
   const token = randomBytes(32).toString('base64url');
   const expiresAt = now + INVITE_LASTS;
   await prisma.invite.deleteMany({ where: { expiresAt: { lte: now } } });
-  await prisma.invite.create({ data: { tokenHash: hash(token), createdById, createdAt: now, expiresAt } });
-  return { token, expiresAt };
+  const { id } = await prisma.invite.create({ data: { tokenHash: hash(token), createdById, createdAt: now, expiresAt } });
+  return { id, token, expiresAt };
 }
 
 /** Whose invitation it is; null: used, taken back, too old or made up. */
@@ -39,7 +39,7 @@ export async function join(token: string, username: string, provider: ProviderId
     const stamps = { createdAt: now, updatedAt: now };
     const { id: userId } = await addUser(tx, { username, hashedPassword: '', role: 'USER' }, now);
     if (!(await link(tx, userId, provider, account, now))) throw new Error('the account has just become somebody else’s');
-    // Without a country they would see no concert at all. They change them in the settings.
+    // A start. They change them in the settings.
     await tx.userActiveCountry.createMany({ data: by.activeCountries.map(({ countryId }) => ({ userId, countryId, createdAt: now })) });
     await tx.friendship.create({ data: { userId: by.id, friendId: userId, status: FriendshipStatus.ACCEPTED, ...stamps } });
     await tx.notification.create({ data: { userId: by.id, type: NotificationType.FRIEND_ACCEPTED, fromUserId: userId, message: `${username} has joined by your invitation`, createdAt: now } });

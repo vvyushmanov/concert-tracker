@@ -16,7 +16,8 @@ const plain = `${button} border border-gray-300 bg-white text-gray-900 hover:bg-
 
 export default function Invites() {
   const [state, setState] = useState<State | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
+  /** The new one. Its link is nowhere else, so it stays until another one is made or it stops working. */
+  const [made, setMade] = useState<{ id: number; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [canShare, setCanShare] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,10 +29,12 @@ export default function Invites() {
     try {
       const r = await fetch(`/api/admin/invites${query}`, { method });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const { url: made, ...answer } = await r.json();
+      const { made: created, ...answer } = await r.json();
       setState(answer);
-      if (method !== 'GET') setUrl(made ?? null);
-      setCopied(false);
+      if (created) {
+        setMade(created);
+        setCopied(false);
+      } else setMade((shown) => (answer.invites.some(({ id }: { id: number }) => id === shown?.id) ? shown : null));
     } catch {
       setError("That didn't work. Try again.");
     } finally {
@@ -43,6 +46,7 @@ export default function Invites() {
     send('GET');
   }, []);
 
+  const url = made?.url;
   const copy = async () => {
     // Without https there is no clipboard. The field is selected then, to copy it by hand.
     document.querySelector<HTMLInputElement>('#invite-url')?.select();
@@ -80,8 +84,10 @@ export default function Invites() {
             <input id="invite-url" readOnly value={url} onFocus={(e) => e.target.select()} className="min-h-[44px] min-w-0 flex-1 basis-64 rounded-md border border-gray-400 bg-white px-3 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100" />
             <button type="button" onClick={copy} className={plain}>
               {copied ? <Check aria-hidden="true" className="h-4 w-4 flex-none" /> : <Copy aria-hidden="true" className="h-4 w-4 flex-none" />}
-              <span role="status">{copied ? 'Copied' : 'Copy'}</span>
+              {copied ? 'Copied' : 'Copy'}
             </button>
+            {/* Not inside the button: it would have no name then. */}
+            <span role="status" className="sr-only">{copied && 'The link is copied.'}</span>
             {canShare && (
               // Closing the phone's list of apps is no error
               <button type="button" onClick={() => navigator.share({ title: 'Concert Tracker', url }).catch(() => {})} className={plain}>

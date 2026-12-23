@@ -124,7 +124,7 @@ async function main() {
   eq([await stored(ann), await shown(ann, A), await shown(ann, B)], [5, [3, 3, true], [1, 1, true]], 'every play once, for the first artist, whatever the case');
   eq(await getSpotifyState(ann), {
     available: true,
-    account: { name: 'ann', until: now + LASTS, collectPlays: true, checkedAt: now, trouble: null, problem: null, gap: null, lacks: false, follows: { pull: false, push: false, checkedAt: null, problem: null, toPush: 0 } },
+    account: { name: 'ann', signsIn: true, until: now + LASTS, collectPlays: true, checkedAt: now, trouble: null, problem: null, gap: null, lacks: false, follows: { pull: false, push: false, checkedAt: null, problem: null, toPush: 0 } },
     plays: { count: 5, from: now - 3 * HOUR },
     file: [],
     onlyFromSpotify: 0,

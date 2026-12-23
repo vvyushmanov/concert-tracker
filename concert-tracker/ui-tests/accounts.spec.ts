@@ -4,6 +4,7 @@
  */
 import type { Page } from '@playwright/test';
 import { createInvite } from '../lib/invites';
+import { SCOPES } from '../lib/spotify/account';
 import { concertId, expect, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -70,6 +71,33 @@ test('Spotify, connected by hand, signs in too', async ({ page, user }) => {
   await page.goto('/settings?tab=account');
   await expect(page.getByText(`Connected: ${user.username}`)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Spotify settings' })).toBeVisible();
+});
+
+test('Spotify, connected before it signed anybody in, has to be connected once more', async ({ page, user }) => {
+  // As such a connection is stored: whose account it is was not asked then
+  const at = now() - 3600;
+  await prisma.spotifyAccount.create({ data: { userId: user.id, name: user.username, refreshToken: 'x', scopes: SCOPES, connectedAt: at, nextAt: at + 86_400, checkedAt: at, createdAt: at, updatedAt: at } });
+  await signOut(page);
+  await page.goto('/login');
+  await goOn(page, 'Spotify');
+  await agree(page, 'Spotify', user.username);
+  await expect(page.getByRole('alert').filter({ hasText: 'Nobody here has connected this Spotify account yet.' })).toBeVisible();
+  await withPassword(page, user);
+  await expect(page).toHaveURL('/settings?tab=spotify');
+  const why = page.getByText('Connect again to sign in with Spotify: you connected it before that was possible.');
+  await expect(why).toBeVisible();
+  await expect(page.getByText('Once connected, you can also sign in with it.')).toHaveCount(0);
+  await fine(page);
+  await page.getByRole('link', { name: 'Connect again' }).click();
+  await agree(page, 'Spotify', user.username);
+  await expect(page.getByRole('status').filter({ hasText: 'Spotify is connected.' })).toBeVisible();
+  await expect(why).toHaveCount(0);
+  await signOut(page);
+  await page.goto('/login');
+  await goOn(page, 'Spotify');
+  await agree(page, 'Spotify', user.username);
+  await expect(page).toHaveURL('/');
+  expect(await whoIsHere(page)).toBe(user.username);
 });
 
 test('who signs in with Spotify has it connected, also if it was not any more', async ({ page, user }) => {
@@ -150,7 +178,8 @@ test.describe('signed out', () => {
     await expect(page.getByRole('heading', { name: 'This invitation is over' })).toBeVisible();
   });
 
-  test('who joins with Spotify picks their artists from there', async ({ page, user }) => {
+  test('who joins with Spotify picks their artists from there', async ({ page, user, allowErrors }) => {
+    allowErrors(/409/);
     const { token } = await createInvite(user.id, now());
     const name = `${user.username}-guest`;
     await fetch(`${process.env.SPOTIFY_API_URL}/account`, { method: 'POST', body: JSON.stringify({ name, follows: ['Glass Cathedral'] }) });
@@ -162,6 +191,14 @@ test.describe('signed out', () => {
     await page.getByRole('button', { name: 'Artists I follow' }).click();
     await expect(page.getByRole('listitem').filter({ hasText: 'Glass Cathedral' })).toBeVisible();
     await page.goto('/settings?tab=spotify');
+    await expect(page.getByText(`Connected: ${name}`)).toBeVisible();
+
+    // Their only way in
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await page.getByRole('group', { name: 'Disconnect Spotify' }).getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await expect(page.getByText('This is your only way to sign in.')).toBeVisible();
+    await expect(page.getByText(`Connected: ${name}`)).toBeVisible();
+    await page.reload();
     await expect(page.getByText(`Connected: ${name}`)).toBeVisible();
   });
 });
@@ -222,6 +259,46 @@ test.describe('an admin', () => {
     await signOut(page);
     await page.goto(path);
     await expect(page.getByRole('heading', { name: 'This invitation is over' })).toBeVisible();
+  });
+
+  test('copies the new link, which outlives an older one taken back', async ({ page, context, user }) => {
+    const older = await createInvite(user.id, now() - 86_400); // works until a day before the new one
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/admin/users');
+    await page.getByRole('button', { name: 'Create an invitation link' }).click();
+    const link = page.getByLabel('Your new link');
+    const url = await link.inputValue();
+    await page.getByRole('button', { name: 'Copy' }).click();
+    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+
+    // The newest is on top
+    const mine = page.getByRole('listitem').filter({ hasText: `By ${user.username}, works until` });
+    await expect(mine).toHaveCount(2);
+    await mine.last().getByRole('button', { name: 'Take back' }).click();
+    await expect(mine).toHaveCount(1);
+    expect(await prisma.invite.count({ where: { id: older.id } })).toBe(0);
+    await expect(link).toHaveValue(url);
+    await mine.getByRole('button', { name: 'Take back' }).click();
+    await expect(mine).toHaveCount(0);
+    await expect(link).toHaveCount(0);
+  });
+
+  test('copies by hand where the browser has no clipboard', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+    await page.goto('/admin/users');
+    await page.getByRole('button', { name: 'Create an invitation link' }).click();
+    await page.getByRole('button', { name: 'Copy' }).click();
+    await expect(page.getByText('The link is selected. Copy it by hand.')).toBeVisible();
+    const [chosen, whole] = await page.getByLabel('Your new link').evaluate((e: HTMLInputElement) => [e.value.slice(e.selectionStart!, e.selectionEnd!), e.value]);
+    expect(chosen).toBe(whole);
+  });
+
+  test('invites nobody to a server without Google and Spotify', async ({ page }) => {
+    await page.route('**/api/admin/invites', (route) => route.fulfill({ json: { invites: [], ready: false } }));
+    await page.goto('/admin/users');
+    await expect(page.getByText('This server has no app at Google or Spotify yet, so nobody could join.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create an invitation link' })).toHaveCount(0);
   });
 });
 
