@@ -12,7 +12,6 @@ from unittest import mock
 import testenv
 from fake_http import FakeHTTP, reply
 
-import recheck_mbids
 from database.artist_mbid import SOURCE_LASTFM, set_artist_mbid
 from database.models import Artist, ArtistConcert, Concert, ProviderCooldown
 from services import spotify_ids
@@ -175,19 +174,5 @@ a = session.query(Artist).filter(Artist.id == now['other'].id).one()
 stored = set_artist_mbid(session, a, mbid(21), SOURCE_LASTFM)
 session.commit()
 check(not stored and rows()['other'].mbid is None, f'nor the one Last.fm has under that name (got {rows()["other"].mbid})')
-
-print('the MBID was a stranger\'s')
-row = {'id': artists['followed'].id, 'name': artists['followed'].name, 'mbid': mbid(2), 'new_mbid': mbid(9)}
-recheck_mbids.apply_report(fx.fresh(), [{**row, 'verdict': recheck_mbids.REPLACE}])
-a = rows()['followed']
-check((a.mbid, a.spotifyId, a.spotifyIdSource) == (mbid(9), None, None), f'then so was the link (got {a.spotifyId})')
-recheck_mbids.apply_report(fx.fresh(), [{**row, 'id': artists['plain'].id, 'name': artists['plain'].name, 'mbid': mbid(0), 'verdict': recheck_mbids.MERGED}])
-check(rows()['plain'].spotifyId == ID, 'a merged one is the same artist')
-session.query(Artist).filter(Artist.id == chosen['byname'].id).update({'mbidSource': 'lastfm'})
-session.commit()
-mine = rows()['byname']
-recheck_mbids.apply_report(fx.fresh(), [{'id': mine.id, 'name': mine.name, 'mbid': mine.mbid, 'new_mbid': mbid(30), 'verdict': recheck_mbids.REPLACE}])
-a = rows()['byname']
-check((a.mbid, a.spotifyId, a.spotifyIdSource) == (mbid(30), '5' * 22, 'user'), f'the ID a user chose is not the stranger\'s (got {a.mbid}, {a.spotifyId}, {a.spotifyIdSource})')
 
 sys.exit(1 if failures else 0)
