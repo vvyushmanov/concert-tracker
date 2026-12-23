@@ -1,3 +1,6 @@
+const { readdirSync, readFileSync } = require('node:fs')
+const { join } = require('node:path')
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Pages are per-user and dynamic, so the default 50 MB in-memory response
@@ -49,6 +52,12 @@ const nextConfig = {
   // production server never loads it
   outputFileTracingExcludes: {
     '*': ['node_modules/typescript/**'],
+  },
+  // A build takes packages from its cache as long as their version is the same, also after a patch
+  webpack: (config) => {
+    const patches = join(__dirname, 'patches')
+    if (config.cache) config.cache.version += readdirSync(patches).map((f) => readFileSync(join(patches, f), 'utf8')).join()
+    return config
   },
 }
 
