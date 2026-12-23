@@ -2,6 +2,10 @@
 
 A full-stack concert tracking application that discovers upcoming concerts based on Last.fm music taste, with social features, interactive maps, and metadata enrichment.
 
+## Rule number one: automate it, don't write a rule
+
+When something has to happen every time, make it happen by itself, or make it impossible to skip: a hook, a CI check, a GitHub Action, a setting. Write a rule in prose only where that can't be done, or to say what the automation does. A rule gets forgotten, and every session pays for reading it.
+
 ## ⚠️ IMPORTANT: Python Environment
 
 **ALWAYS use the project's virtual environment when executing Python scripts:**
@@ -980,6 +984,11 @@ Main branch: `main`
 Roadmap and backlog: GitHub Issues + the "Concert Tracker Roadmap" Project, not markdown files.
 
 **Everything goes on GitHub, in English.** Every bug, feature and planned piece of work that comes up gets an issue in this repo. The issue is added to the "Concert Tracker Roadmap" project (`gh project item-add 3 --owner vvyushmanov --url <issue>`, Status `Todo`). It does not stay only in a chat, a report or a local file. Before filing, search the open issues so you don't create a duplicate. Use the existing shape (`## Why`, `## Scope` checkboxes, `## Done when`) and labels (`bug` / `enhancement` / `epic` / `cleanup`, plus `area:*`). Group bigger work as sub-issues of an epic. Everything written on GitHub is in English: issues, comments, commits, PR titles and bodies. The repo is public: never write down weaknesses of the running deployment (credentials, exposed ports and the like).
+
+**Issues keep their own status** (`tools/issues.py`, a hook and the workflow `issues.yml`). What they need is the issue's number: `(#65)` in the commit's subject, `Closes #65` or `Part of #65` in the PR's text.
+- The commit or the PR sets the issue and its parents In Progress.
+- A box the PR completes goes into its text as `- [x] <start of the box>`; the merge ticks it in the issue.
+- An issue whose boxes are all ticked and whose sub-issues are all closed is closed, then its parent. So whatever it still waits for (a look at production, a decision) is an unticked box in it, and a leftover nobody has started is an issue of its own.
 
 ## Subagents: which model does what
 
