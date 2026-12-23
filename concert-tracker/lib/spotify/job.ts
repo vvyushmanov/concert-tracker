@@ -63,7 +63,7 @@ export async function runSpotify(now?: number): Promise<RunResult> {
     if (done.created > 0) enrichUserMetadata(userId);
   });
   let playlists = 0;
-  const connected = await prisma.spotifyAccount.findMany({ where: { state: { not: 'ended' } }, select: { userId: true } });
+  const connected = app ? await prisma.spotifyAccount.findMany({ where: { state: { not: 'ended' } }, select: { userId: true } }) : [];
   await each(connected.map((a) => a.userId), async (userId) => {
     const done = await refreshPlaylists(userId, now);
     playlists += done.changed;

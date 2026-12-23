@@ -218,6 +218,9 @@ async function main() {
   await refreshPlaylists(user.id, now + 4 * DAY);
   eq(await dueAt(), [DAY, 1800], 'one that fails again waits for a day, and keeps nobody else from their turn');
   await prisma.concertPlaylist.update({ where: { userId_concertId: { userId: user.id, concertId: second } }, data: { nextAt: null } });
+  await prisma.setting.deleteMany({ where: { key: { in: APP_KEYS } } });
+  eq([(await runSpotify(now + 6 * DAY)).outcome, (await dueAt())[0]], ['DONE', DAY], 'without an app nobody looks at them, and that is no trouble');
+  for (const [i, key] of APP_KEYS.entries()) await setting(key, [FAKE_APP.clientId, FAKE_APP.clientSecret][i]);
   const round = await runSpotify(now + 6 * DAY);
   playlist = (await getPlaylist(user.id, soon))!;
   eq([round.outcome, /1 playlist\(s\) changed/.test(round.summary ?? ''), account.made[0].tracks, playlist.problem, playlist.updatedAt], ['DONE', true, [track('Head', 'Five'), track('Head', 'One')], null, now + 6 * DAY], 'other songs: the playlist follows');

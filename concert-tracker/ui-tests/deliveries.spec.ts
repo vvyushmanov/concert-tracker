@@ -179,6 +179,7 @@ test('an admin merges the concerts that are one show, after a look at them', asy
     await noSeriousProblems(page); // with what went wrong
     await button.click();
     await expect(section.getByRole('status')).toHaveText('1 of 1 show(s) merged');
+    await noSeriousProblems(page);
     await expect(section).toContainText('Nothing waits for a merge.');
 
     await page.goto(`/concerts/${later.id}`); // an old link
