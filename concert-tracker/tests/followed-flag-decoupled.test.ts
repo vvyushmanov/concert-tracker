@@ -46,7 +46,7 @@ const created = {
 
 async function makeCountry(name: string, code: string) {
   const c = await prisma.country.create({
-    data: { name: P + name, code, active: true, createdAt: now, updatedAt: now },
+    data: { name: P + name, code, createdAt: now, updatedAt: now },
   });
   created.countries.push(c.id);
   const cn = await prisma.cityNormalized.create({

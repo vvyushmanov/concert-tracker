@@ -82,7 +82,7 @@ async function testRowCounts() {
 
 // ---- builders -------------------------------------------------------------
 async function makeCountry(name: string, code: string) {
-  const c = await prisma.country.create({ data: { name: P + name, code, active: true, createdAt: now, updatedAt: now } });
+  const c = await prisma.country.create({ data: { name: P + name, code, createdAt: now, updatedAt: now } });
   const cn = await prisma.cityNormalized.create({ data: { normalizedCity: P + name.toLowerCase(), countryId: c.id, createdAt: now, updatedAt: now } });
   const cm = await prisma.cityMapping.create({ data: { originalCity: P + name + 'City', countryId: c.id, cityNormalizedId: cn.id, source: 'manual', createdAt: now, updatedAt: now } });
   return { country: c, cityMapping: cm };

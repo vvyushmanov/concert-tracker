@@ -86,7 +86,6 @@ async function main() {
           data: {
             name: countryName,
             code: code.toLowerCase(),
-            active: true,
             createdAt: now,
             updatedAt: now
           }

@@ -60,8 +60,7 @@ class UserCredentials:
 def load_credentials(
     user_id: Optional[int] = None,
     db_path: Optional[str] = None,
-    require_lastfm: bool = False,
-    require_countries: bool = False  # ignored: fetch_metadata.py still names it (#70)
+    require_lastfm: bool = False
 ) -> Tuple[UserCredentials, ValidationResult]:
     """
     Load credentials with validation - supports both user-specific and global modes

@@ -67,13 +67,14 @@ class Country(TimestampMixin, Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(100), unique=True, nullable=False, index=True)  # Full name: "Turkey", "France"
     code = Column(String(10), unique=True, nullable=False, index=True)  # ISO code: "tr", "fr"
-    active = Column(Boolean, nullable=False, default=True, index=True)  # Global admin setting - inactive countries can still be active per-user
+    # The old `active` column is still in the table (DEFAULT true) until the last step of #70
+    # drops it; nothing reads or writes it. Whose countries count is UserActiveCountry.
 
     normalized_cities = relationship('CityNormalized', back_populates='country', passive_deletes='all')
     user_active_countries = relationship('UserActiveCountry', back_populates='country', passive_deletes='all')
 
     def __repr__(self):
-        return f"<Country(id={self.id}, name='{self.name}', code='{self.code}', active={self.active})>"
+        return f"<Country(id={self.id}, name='{self.name}', code='{self.code}')>"
 
 
 class CityNormalized(TimestampMixin, Base):

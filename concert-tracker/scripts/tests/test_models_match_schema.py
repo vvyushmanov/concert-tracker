@@ -21,6 +21,7 @@ from database.models import Artist, Base, get_session  # noqa: E402
 
 # In the database only: the web app's own columns. A new one belongs here or in the model.
 NOT_IN_MODELS = {
+    ('Country', 'active'),  # until the last step of #70 drops it
     ('User', 'lastLoadAt'), ('User', 'seenUntil'), ('User', 'notifiedUntil'),
     ('UserConcert', 'interested'),  # until step 3 of #86 drops it
 }

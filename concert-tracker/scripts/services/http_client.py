@@ -24,8 +24,7 @@ class HTTPClient:
     (the HTTP error behind it, if there was a reply), so a caller can tell a provider
     outage from "nothing there"."""
 
-    def __init__(self, timeout: int = 15, proxy_manager: None = None, use_flaresolverr: bool = False):
-        # The last two are for database/normalizers/city.py, which still names them (#70).
+    def __init__(self, timeout: int = 15):
         self.timeout = timeout
         self.session = requests.Session()
         self.last_failure = None

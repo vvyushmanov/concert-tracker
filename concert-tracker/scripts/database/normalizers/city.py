@@ -16,7 +16,7 @@ geocodes calls look_up() first, before the transaction that stores the city.
 
 import re
 import time
-from typing import Callable, List, Optional, Tuple, Dict, TYPE_CHECKING
+from typing import Callable, List, Optional, Tuple, Dict
 from sqlalchemy.orm import Session
 from database.models import CityMapping, CityNormalized
 from database.normalizers.country import UnknownCountryError, find_country, get_or_create_country
@@ -29,9 +29,6 @@ from utils import get_logger
 from utils.geo_distance import haversine_distance
 from utils.shared_clock import wait_turn
 from utils.user_agent import HEADERS
-
-if TYPE_CHECKING:
-    from services.proxy import ProxyManager
 
 logger = get_logger(__name__)
 
@@ -115,14 +112,12 @@ class CityNormalizer:
     CLUSTER_RADIUS_KM = 35  # cities within this radius are considered same metro area
     MIN_MAJOR_CITY_POPULATION = 400000  # cities above this population won't be clustered
 
-    def __init__(self, db_session: Session, proxy_manager: Optional['ProxyManager'] = None, verbose: bool = False,
-                 geocode: bool = True):
+    def __init__(self, db_session: Session, verbose: bool = False, geocode: bool = True):
         """
         Initialize normalizer with database session and services.
 
         Args:
             db_session: SQLAlchemy session for database operations
-            proxy_manager: Optional ProxyManager for proxy rotation
             verbose: Enable verbose logging for debugging
             geocode: When False, a new city never calls the external geocoding /
                 clustering APIs — it stores a text-normalized mapping (no coords)
@@ -130,8 +125,7 @@ class CityNormalizer:
                 makes ZERO rate-limited external calls (each per-page run is its own
                 process, which would otherwise reset the 1 req/s clock and hammer
                 Nominatim/Overpass). Coordinates are filled later by the dedicated
-                single-process backfill (backfill_city_coords.py). Defaults True so
-                the long-lived parse_concerts.py path is unchanged.
+                single-process backfill (backfill_city_coords.py).
         """
         self.db = db_session
         self.geocode_enabled = geocode
@@ -148,12 +142,8 @@ class CityNormalizer:
         # Initialize text normalizer service
         self._text_normalizer = CityTextNormalizer()
 
-        # Initialize HTTP client for API requests (no FlareSolverr for geocoding APIs)
-        self.http_client = HTTPClient(
-            timeout=self.TIMEOUT,
-            proxy_manager=proxy_manager,
-            use_flaresolverr=False  # Never use FlareSolverr for geocoding APIs
-        )
+        # Initialize HTTP client for API requests
+        self.http_client = HTTPClient(timeout=self.TIMEOUT)
         
     def look_up(self, city: str, country: str) -> None:
         """Ask the geocoder about a city that isn't stored yet; writes nothing.
@@ -571,7 +561,6 @@ class CityNormalizer:
 
                 url = 'https://overpass-api.de/api/interpreter'
 
-                # Use HTTPClient.post for POST requests (with proxy support and logging)
                 response = self.http_client.post(
                     url,
                     max_retries=1,  # We handle retries in this method
