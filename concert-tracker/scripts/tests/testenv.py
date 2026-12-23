@@ -74,7 +74,7 @@ def _check_database():
 
 # -- settings and lock files: none from outside the test ------------------------
 
-_SHELL_ONLY = ('LASTFM_API_KEY', 'LASTFM_USER', 'FANART_API_KEY', 'LOG_LEVEL', 'INGEST_GEOCODE',
+_SHELL_ONLY = ('LASTFM_API_KEY', 'LASTFM_USER', 'FANART_API_KEY', 'LOG_LEVEL',
                *(v for p in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY') for v in (p, p.lower())))
 _real_load_dotenv = dotenv.load_dotenv
 _removed_env = {}
@@ -248,7 +248,7 @@ class Fixtures:
         return country
 
     def city(self, name, country='Germany', latitude=52.5, longitude=13.4):
-        """A city the writer already knows, so it asks no geocoder."""
+        """A city the writer already knows, with coordinates."""
         from database.models import CityMapping, CityNormalized
         country_id = self.country(country).id
         normalized = self._add(CityNormalized(normalizedCity=name, countryId=country_id))

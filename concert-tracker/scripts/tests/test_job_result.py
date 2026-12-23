@@ -21,13 +21,10 @@ from utils import setup_logging  # noqa: E402
 
 setup_logging(verbose=False)
 
-from sqlalchemy import and_  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-import backfill_city_coords  # noqa: E402
 import data_sanity_report  # noqa: E402
 import fetch_metadata  # noqa: E402
-from database.models import CityMapping  # noqa: E402
 from services import metadata_service  # noqa: E402
 from utils.job_lock import release_lock, take_lock  # noqa: E402
 from utils.job_result import NO_PROGRESS, JobProgress, run_job  # noqa: E402
@@ -121,48 +118,6 @@ code, r = metadata(user_id=newcomer)
 check(code == 0 and r and r['error'] is None, f'a user who follows nobody ({code}, {r})')
 code, r = metadata(user_id=999999999)
 check(code == 1 and r and r['error'], f'a user who is not there ({code}, {r})')
-
-print('backfill_city_coords.py')
-mids = [fx.city(P + n, latitude=None, longitude=None).id for n in ('known', 'unknown', 'third')]
-fx.session.commit()
-pending = backfill_city_coords.pending_coords_filter
-
-
-def coordinates(*args, status=200):
-    def nominatim(params):
-        known = params['q'].startswith(P + 'known')
-        return reply(status, [{'lat': '52.5', 'lon': '13.4', 'address': {'city': 'x'}}] if known else [])
-
-    with FakeHTTP() as http, mock.patch.object(backfill_city_coords, 'pending_coords_filter',
-                                               lambda now: and_(pending(now), CityMapping.id.in_(mids))):
-        http.on('nominatim.openstreetmap.org', nominatim)
-        return said(lambda: backfill_city_coords.main(list(args)))
-
-
-code, r = coordinates(status=500)
-check(code == 2 and r and r['summary'] == '0 of 3 cities got coordinates' and r['error'].startswith('Nominatim: 3 call(s) failed (in cooldown until ')
-      and '3 failure(s) in a row, last: HTTP 500' in r['error'],
-      f'a provider that is down ({code}, {r})')
-code, r = coordinates()
-check(code == 2 and r and '3 lookup(s) skipped (in cooldown until ' in r['error'] and 'last: HTTP 500' in r['error'], f'and the run after it ({code}, {r})')
-fx.session.execute(testenv.text('DELETE FROM ProviderCooldown'))
-fx.session.commit()
-code, r = coordinates('--limit', '1')
-check(code == 10 and r == {'summary': '1 of 1 cities got coordinates; 2 more are next', 'error': None}, f'more are left ({code}, {r})')
-with mock.patch.object(backfill_city_coords, 'update', cannot_save):
-    code, r = coordinates()
-check(code == 1 and r and '2 answer(s) could not be saved' in r['error'], f'answers that can not be saved ({code}, {r})')
-code, r = coordinates()
-check(code == 0 and r == {'summary': '0 of 2 cities got coordinates', 'error': None}, f'cities nobody knows ({code}, {r})')
-code, r = coordinates()
-check(code == 0 and r and r['error'] is None, f'nothing to do ({code}, {r})')
-with mock.patch.object(backfill_city_coords, 'sessionmaker', cannot_save):
-    code, r = coordinates()
-check(code == 1 and r and r['error'] == 'OperationalError: (builtins.Exception) the database is gone', f'no database ({code}, {r})')
-lock = take_lock(backfill_city_coords.LOCK_PATH)
-code, r = coordinates()
-check(code == 3 and r and 'another run' in r['error'], f'another run is on it ({code}, {r})')
-release_lock(lock)
 
 print('data_sanity_report.py')
 problems = {'likely duplicates (same day, same city)': ['a', 'b'], 'concerts without an artist': [], 'cities without coordinates': ['c']}
