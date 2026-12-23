@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { CalendarCheck, Headphones, Music, TriangleAlert, UserCheck, UserPlus, X } from 'lucide-react';
+import { CalendarCheck, CalendarX, Headphones, Music, TriangleAlert, UserCheck, UserPlus, X } from 'lucide-react';
 import { NotificationType } from '@prisma/client';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { notificationHref } from './notificationLink';
@@ -99,6 +99,9 @@ export default function NotificationPanel({ onClose }: NotificationPanelProps) {
                 )}
                 {notification.type === NotificationType.SPOTIFY && (
                   <Headphones aria-hidden="true" className="h-5 w-5 flex-none text-amber-700 dark:text-amber-400" />
+                )}
+                {notification.type === NotificationType.CALENDAR && (
+                  <CalendarX aria-hidden="true" className="h-5 w-5 flex-none text-amber-700 dark:text-amber-400" />
                 )}
                 <span className="min-w-0 text-sm text-gray-900 dark:text-white">
                   {notification.message}

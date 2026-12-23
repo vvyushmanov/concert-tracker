@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { getAccountState, setPassword } from '@/lib/account';
+import { disconnectCalendar } from '@/lib/googleCalendar/account';
 import { LAST_WAY_IN, unlinkAccount } from '@/lib/identities';
 import { signInLimit } from '@/lib/signInLimit';
 
@@ -28,11 +29,12 @@ export async function PATCH(request: Request) {
   return NextResponse.json(await getAccountState(userId));
 }
 
-/** Disconnect Google. Spotify is disconnected in its own settings: there is more to it. */
+/** Disconnect Google, and with it the calendar "Concerts" (#237), which stays there as it is. Spotify is disconnected in its own settings: there is more to it. */
 export async function DELETE() {
   const session = await auth();
   if (!session) return unauthorized();
   const userId = parseInt(session.user.id);
   if (!(await unlinkAccount(userId, 'google'))) return NextResponse.json({ error: LAST_WAY_IN }, { status: 409 });
+  await disconnectCalendar(userId, 'forget');
   return NextResponse.json(await getAccountState(userId));
 }

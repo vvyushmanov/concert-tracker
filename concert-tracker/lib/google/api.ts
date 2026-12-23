@@ -1,8 +1,9 @@
 /**
  * Google, to know who somebody is (#196), docs/SIGN_IN.md. Nothing of theirs is read, and no
- * token is kept. oauth4webapi checks what comes back, also that the ID token is for this app and
- * for this attempt; the token's signature is not checked, because it comes from Google itself
- * over TLS (OpenID Connect Core, 3.1.3.7). Server only.
+ * token is kept, unless they want the calendar "Concerts" (#237, lib/googleCalendar/).
+ * oauth4webapi checks what comes back, also that the ID token is for this app and for this
+ * attempt; the token's signature is not checked, because it comes from Google itself over TLS
+ * (OpenID Connect Core, 3.1.3.7). Server only.
  */
 import * as oauth from 'oauth4webapi';
 import { prisma } from '@/lib/prisma';
@@ -10,6 +11,8 @@ import { prisma } from '@/lib/prisma';
 export const APP_KEYS = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'];
 /** `email` only to show which account it is. */
 const SCOPES = 'openid email';
+/** To make calendars of its own and change what is in them. It sees none of the user's others. */
+export const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created';
 const TIMEOUT_MS = 15_000;
 
 export interface GoogleApp {
@@ -21,7 +24,12 @@ export interface Secrets {
   nonce: string;
   verifier: string;
 }
-export type GoogleAnswer = { kind: 'ok'; subject: string; name: string } | { kind: 'refused' | 'failed'; detail: string };
+/** What lasts longer than the visit: only if it was asked for. `scopes`: what they allowed of it. */
+export interface Grant {
+  refresh: string;
+  scopes: string;
+}
+export type GoogleAnswer = { kind: 'ok'; subject: string; name: string; grant?: Grant } | { kind: 'refused' | 'failed'; detail: string };
 
 /** This server's app at Google, from the global settings. Null: nobody has made one. */
 export async function googleApp(): Promise<GoogleApp | null> {
@@ -31,19 +39,26 @@ export async function googleApp(): Promise<GoogleApp | null> {
 }
 
 /** Another address for the tests' server only. */
-function google(): oauth.AuthorizationServer {
+export function google() {
   const test = process.env.GOOGLE_ACCOUNTS_URL;
   const issuer = test || 'https://accounts.google.com';
-  return { issuer, authorization_endpoint: `${issuer}/o/oauth2/v2/auth`, token_endpoint: test ? `${test}/token` : 'https://oauth2.googleapis.com/token' };
+  const tokens = test || 'https://oauth2.googleapis.com';
+  return { issuer, authorization_endpoint: `${issuer}/o/oauth2/v2/auth`, token_endpoint: `${tokens}/token`, revocation_endpoint: `${tokens}/revoke` } satisfies oauth.AuthorizationServer;
 }
 
 export const newSecrets = (): Secrets => ({ state: oauth.generateRandomState(), nonce: oauth.generateRandomNonce(), verifier: oauth.generateRandomCodeVerifier() });
 
-/** Where they pick an account. They always do: the one signed in at Google may be another than they mean. */
-export async function authorizeUrl(app: GoogleApp, secrets: Secrets, redirectUri: string): Promise<string> {
+/**
+ * Where they pick an account. They always do: the one signed in at Google may be another than they mean.
+ * `calendar`: also the permission for it, for good. `subject`: the account it is to be, if it is known already.
+ */
+export async function authorizeUrl(app: GoogleApp, secrets: Secrets, redirectUri: string, calendar?: { subject?: string }): Promise<string> {
   return `${google().authorization_endpoint}?${new URLSearchParams({
     client_id: app.clientId, response_type: 'code', redirect_uri: redirectUri, scope: SCOPES, state: secrets.state, nonce: secrets.nonce,
     code_challenge: await oauth.calculatePKCECodeChallenge(secrets.verifier), code_challenge_method: 'S256', prompt: 'select_account',
+    // `consent`: Google gives a refresh token only to somebody who has just said yes.
+    ...(calendar && { scope: `${SCOPES} ${CALENDAR_SCOPE}`, access_type: 'offline', prompt: calendar.subject ? 'consent' : 'select_account consent' }),
+    ...(calendar?.subject && { login_hint: calendar.subject }),
   })}`;
 }
 
@@ -59,7 +74,8 @@ export async function whoIsIt(app: GoogleApp, query: URLSearchParams, secrets: S
     });
     const tokens = await oauth.processAuthorizationCodeResponse(as, client, response, { expectedNonce: secrets.nonce, requireIdToken: true });
     const { sub, email } = oauth.getValidatedIdTokenClaims(tokens)!;
-    return { kind: 'ok', subject: sub, name: typeof email === 'string' && email ? email : 'Google account' };
+    const { refresh_token: refresh, scope } = tokens;
+    return { kind: 'ok', subject: sub, name: typeof email === 'string' && email ? email : 'Google account', ...(refresh && { grant: { refresh, scopes: scope ?? '' } }) };
   } catch (e) {
     // Never the error itself: it may carry the reply, and a token in it.
     const { error, code, message } = e as { error?: string; code?: string; message?: string };

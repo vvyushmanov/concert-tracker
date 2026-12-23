@@ -196,6 +196,12 @@ const merge = (found: Duplicates, crawls: Map<string, Coverage[]>): Promise<stri
     if (concertId === keepId || theirs.findIndex((p) => p.userId === userId) !== i) continue;
     await tx.concertPlaylist.update({ where: { userId_concertId: { userId, concertId } }, data: { concertId: keepId } });
   }
+  // Entries in Google Calendar (#237), the same way. One that is left over loses its concert, and is taken out there
+  const entries = await tx.calendarEntry.findMany({ where: { concertId: { in: ids } }, orderBy: { concertId: 'asc' } });
+  for (const [i, { userId, eventId, concertId }] of entries.entries()) {
+    if (concertId === keepId || entries.findIndex((e) => e.userId === userId) !== i) continue;
+    await tx.calendarEntry.update({ where: { userId_eventId: { userId, eventId } }, data: { concertId: keepId } });
+  }
 
   await tx.concert.deleteMany({ where: { id: { in: others } } }); // eventUrl is unique: first these
   // What the listing doesn't say stays, as in the writer
