@@ -53,6 +53,9 @@ async function main() {
     runs = 0;
     await retryWrite(async () => { runs++; throw new Error('MysqlError { code: 1020 }'); }).catch(() => {});
     check(runs === 4, 'and it gives up after four times');
+    runs = 0;
+    await retryWrite(async () => { if (++runs === 1) throw new Error('Raw query failed. Code: `1020`. Message: `Record has changed since last read`'); });
+    check(runs === 2, 'a raw query says it in other words');
   } finally {
     await prisma.userConcert.deleteMany({ where: { userId: user.id } });
     await prisma.concert.delete({ where: { id: concert.id } });

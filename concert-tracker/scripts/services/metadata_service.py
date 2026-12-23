@@ -117,12 +117,12 @@ class ArtistMetadataService:
         if mbid and not artist.mbid:
             set_artist_mbid(session, artist, mbid, SOURCE_LASTFM)
 
+        now = int(datetime.now(timezone.utc).timestamp())
         updated = session.execute(
             update(UserArtist)
             .where(UserArtist.userId == user_id, UserArtist.artistId == artist.id)
             .values(playcount=playcount, playcount12month=playcount12month,
-                    recent=playcount12month > 0,
-                    updatedAt=int(datetime.now(timezone.utc).timestamp()))
+                    playcountAt=now, recent=playcount12month > 0, updatedAt=now)
             .execution_options(synchronize_session=False)
         ).rowcount
         return (playcount, playcount12month) if updated else None

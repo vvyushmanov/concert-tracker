@@ -1,0 +1,307 @@
+/**
+ * Integration test for Spotify (#165): connecting, collecting plays, counting them, and what
+ * happens when it breaks. Spotify is tests/fake-spotify.ts.
+ *
+ * Against a test database (tools/test-db.sh):
+ *   npx tsx tests/spotify.test.ts
+ */
+import './require-test-db';
+import { withPlays } from '@/lib/plays';
+import { prisma } from '@/lib/prisma';
+import { publicOrigin } from '@/lib/publicUrl';
+import { open, seal } from '@/lib/secretBox';
+import { APP_KEYS, connect, disconnect, getSpotifyState, LASTS, setCollecting, spotifyApp } from '@/lib/spotify/account';
+import { collectPlays, EVERY, nextCollection } from '@/lib/spotify/collect';
+import { recountPlays } from '@/lib/spotify/count';
+import { checkSpotifyNow, runSpotify } from '@/lib/spotify/job';
+import { FAKE_APP, FakeSpotify } from './fake-spotify';
+
+const P = '__test_spotify_';
+const HOUR = 3_600;
+const DAY = 24 * HOUR;
+const now = Math.floor(Date.now() / 1000);
+const BACK = 'https://concerts.example/api/spotify/callback';
+
+const said: string[] = [];
+const log = console.log;
+console.log = (...line) => (/^\[job=spotify\]/.test(String(line[0])) ? said.push(line.join(' ')) : log(...line));
+console.warn = console.error = (...line) => said.push(line.map(String).join(' '));
+
+let passed = 0;
+let failed = 0;
+function eq<T>(actual: T, expected: T, msg: string) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  ok ? passed++ : failed++;
+  console.log(ok ? `  ✅ ${msg}` : `  ❌ ${msg} — expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+
+const saveApp = (app: typeof FAKE_APP | null) => prisma.$transaction(async (tx) => {
+  await tx.setting.deleteMany({ where: { key: { in: APP_KEYS } } });
+  if (app) await tx.setting.createMany({ data: [app.clientId, app.clientSecret].map((value, i) => ({ key: APP_KEYS[i], value, valueType: 'string', createdAt: now, updatedAt: now })) });
+});
+async function cleanup() {
+  await saveApp(null);
+  await prisma.user.deleteMany({ where: { username: { startsWith: P } } }); // follows, plays, accounts and notifications too
+  await prisma.artist.deleteMany({ where: { name: { startsWith: P } } });
+}
+
+const spotify = new FakeSpotify();
+
+async function main() {
+  await cleanup();
+  process.env.AUTH_SECRET = 'test-secret';
+  process.env.SPOTIFY_ACCOUNTS_URL = process.env.SPOTIFY_API_URL = await spotify.listen();
+
+  const A = `${P}Alpha`;
+  const B = `${P}Beta`;
+  const artists: Record<string, number> = {};
+  for (const name of [A, B]) artists[name] = (await prisma.artist.create({ data: { name } })).id;
+  const makeUser = async (name: string, follows: Record<string, object> = { [A]: {}, [B]: {} }) => {
+    const { id } = await prisma.user.create({ data: { username: P + name, hashedPassword: 'x', createdAt: now, updatedAt: now } });
+    for (const [artist, data] of Object.entries(follows)) await prisma.userArtist.create({ data: { userId: id, artistId: artists[artist], createdAt: now, updatedAt: now, ...data } });
+    return id;
+  };
+  const join = async (name: string, plays: { artist: string; at: number }[], follows?: Record<string, object>, at = now) => {
+    const id = await makeUser(name, follows);
+    spotify.account(name).plays = plays;
+    eq((await connect(id, FAKE_APP, name, BACK, at)).kind, 'ok', `${name} connects`);
+    return id;
+  };
+  const shown = async (userId: number, artist: string) => {
+    const { playcount, playcount12month, recent } = withPlays(await prisma.userArtist.findUniqueOrThrow({ where: { userId_artistId: { userId, artistId: artists[artist] } } }));
+    return [playcount, playcount12month, recent];
+  };
+  const row = (userId: number) => prisma.spotifyAccount.findUniqueOrThrow({ where: { userId } });
+  const told = async (userId: number) => (await prisma.notification.findMany({ where: { userId, type: 'SPOTIFY' }, orderBy: { id: 'asc' } })).map((n) => n.message);
+  const stored = (userId: number) => prisma.spotifyPlay.count({ where: { userId } });
+
+  log('\nsealed');
+  const sealed = seal('a refresh token', 'x');
+  eq(open(sealed, 'x'), 'a refresh token', 'opens');
+  eq([open(sealed, 'y'), open(sealed.slice(0, -2) + 'AA', 'x'), open('', 'x'), open('nonsense', 'x')], [null, null, null, null], 'not for another purpose, not changed, not nonsense');
+  process.env.AUTH_SECRET = 'another server';
+  eq(open(sealed, 'x'), null, 'not on another server');
+  process.env.AUTH_SECRET = 'test-secret';
+
+  log('\nour own address');
+  delete process.env.PUBLIC_URL;
+  eq(publicOrigin(new Headers({ host: '127.0.0.1:3000' })), 'http://127.0.0.1:3000', 'as asked');
+  eq(publicOrigin(new Headers({ host: 'web:3000', 'x-forwarded-host': 'a.example', 'x-forwarded-proto': 'https' })), 'https://a.example', 'as the proxy was asked');
+  process.env.PUBLIC_URL = 'https://concerts.example/';
+  eq(publicOrigin(new Headers({ host: 'web:3000' })), 'https://concerts.example', 'PUBLIC_URL before all');
+
+  log('\nwithout an app');
+  const nobody = await makeUser('nobody');
+  eq(await getSpotifyState(nobody), { available: false, account: null, plays: null }, 'the settings know there is none');
+  await runSpotify(now);
+  eq([spotify.calls.length, await nextCollection()], [0, null], 'nobody is asked');
+  await saveApp({ ...FAKE_APP, clientSecret: '' });
+  eq(await spotifyApp(), null, 'an ID without a secret is none');
+  await saveApp(FAKE_APP);
+
+  log('\nconnect and collect');
+  const ann = await join('ann', [
+    { artist: A, at: now - 3 * HOUR }, { artist: A, at: now - 2 * HOUR }, { artist: A.toLowerCase(), at: now - HOUR },
+    { artist: B, at: now - 90 * 60, with: A } as never, { artist: `${P}stranger`, at: now - 80 * 60 },
+  ]);
+  eq((await row(ann)).refreshToken.includes('refresh:ann'), false, 'the token is not readable in the database');
+  await collectPlays(ann, now);
+  await recountPlays(ann, now);
+  eq([await stored(ann), await shown(ann, A), await shown(ann, B)], [5, [3, 3, true], [1, 1, true]], 'every play once, for the first artist, whatever the case');
+  eq(await getSpotifyState(ann), {
+    available: true,
+    account: { name: 'ann', until: now + LASTS, collectPlays: true, checkedAt: now, trouble: null, problem: null, gap: null },
+    plays: { count: 5, from: now - 3 * HOUR },
+  }, 'the settings show it');
+  const calls = spotify.calls.length;
+  await collectPlays(ann, now + EVERY - 1);
+  eq(spotify.calls.length, calls, 'not asked again before half an hour is over');
+  spotify.account('ann').plays.push({ artist: B, at: now + 60 });
+  await Promise.all([1, 2, 3].map(() => collectPlays(ann, now + EVERY)));
+  eq([spotify.calls.length - calls, await stored(ann)], [2, 6], 'three processes at once: one of them asks, and only the new play is added');
+  await runSpotify(now + EVERY);
+  eq(await shown(ann, B), [2, 2, true], 'the round counts them');
+  eq(await nextCollection(), now + 2 * EVERY, 'the next one is due in half an hour');
+
+  log('\nwith numbers of Last.fm');
+  const may = now - 200 * DAY;
+  const bob = await join('bob', [{ artist: A, at: may - DAY }, { artist: A, at: now - HOUR }, { artist: B, at: now - 2 * HOUR }], {
+    [A]: { playcount: 100, playcount12month: 40, playcountAt: may, recent: true },
+    [B]: { playcount: 7, playcount12month: 2, playcountAt: null, updatedAt: may },
+  });
+  await runSpotify(now);
+  eq(await shown(bob, A), [101, 40, true], 'what Last.fm may have counted is not added, what came later is; 12 months: the larger');
+  eq(await shown(bob, B), [8, 2, true], 'a number without a time is as old as its row');
+  const kept = await prisma.userArtist.findMany({ where: { userId: bob }, orderBy: { playcount: 'desc' }, select: { playcount: true, playcount12month: true, updatedAt: true } });
+  eq(kept, [{ playcount: 100, playcount12month: 40, updatedAt: now }, { playcount: 7, playcount12month: 2, updatedAt: may }], "Last.fm's own numbers stay");
+  await prisma.spotifyPlay.createMany({ data: Array.from({ length: 120 }, (_, i) => ({ userId: bob, playedAt: may - 2 * DAY - i, trackId: 'file', artistName: A, source: 'file' })) });
+  await recountPlays(bob, now);
+  eq((await shown(bob, A))[0], 122, 'Spotify knows more of the time before: its number, and what came later');
+  await recountPlays(bob, may + 366 * DAY);
+  eq(await shown(bob, A), [122, 1, true], "Last.fm's 12 months are over: only what Spotify has of the last ones");
+  await recountPlays(bob, now + 366 * DAY);
+  eq(await shown(bob, A), [122, 0, false], 'nothing in a year');
+
+  log('\na hole');
+  const cat = await join('cat', [{ artist: A, at: now - 10 * HOUR }]);
+  await collectPlays(cat, now);
+  eq((await getSpotifyState(cat)).account?.gap, null, 'the first look has none');
+  const many = (from: number) => Array.from({ length: 50 }, (_, i) => ({ artist: A, at: from + i * 100 }));
+  spotify.account('cat').plays.push(...many(now + DAY));
+  await collectPlays(cat, now + 2 * DAY);
+  eq((await getSpotifyState(cat)).account?.gap, { from: now - 10 * HOUR, to: now + DAY }, '50 plays, all newer than ours: some may be missing');
+  spotify.account('cat').plays.push(...many(now + 5 * DAY));
+  await collectPlays(cat, now + 6 * DAY);
+  eq((await getSpotifyState(cat)).account?.gap, { from: now - 10 * HOUR, to: now + 5 * DAY }, 'a second one makes it longer');
+  spotify.account('cat').plays.push({ artist: A, at: now + 6 * DAY });
+  await collectPlays(cat, now + 7 * DAY);
+  eq((await getSpotifyState(cat)).account?.gap?.to, now + 5 * DAY, 'a full list that goes back to ours is no hole');
+
+  spotify.account('cat').plays = [{ artist: A, at: now + 8 * DAY }];
+  await collectPlays(cat, now + 9 * DAY);
+  eq((await getSpotifyState(cat)).account?.gap?.to, now + 5 * DAY, 'nor is a short list: Spotify had room for more');
+
+  log('\nno answer');
+  const dan = await join('dan', [{ artist: A, at: now - HOUR }]);
+  await collectPlays(dan, now);
+  const { answers } = spotify.account('dan');
+  const state = async (id: number) => { const r = await row(id); return [r.state, r.problem, r.nextAt - now]; };
+  let t = now + EVERY;
+  answers.token.push({ status: 503, body: 'oops' });
+  await collectPlays(dan, t);
+  eq(await state(dan), ['retry', 'HTTP 503', 2 * EVERY], 'an error on their side: again in half an hour');
+  answers.recent.push({ status: 429, body: { error: { status: 429, message: 'Too many requests', reason: 'QUOTA_EXCEEDED' } }, retryAfter: 7200 });
+  await collectPlays(dan, (t += EVERY));
+  eq(await state(dan), ['retry', 'HTTP 429 (QUOTA_EXCEEDED)', 2 * EVERY + 7200], 'too many requests: when they say');
+  answers.recent.push({ status: 200, body: { items: [{ when: 'x' }] } });
+  await collectPlays(dan, (t += 7200));
+  eq((await state(dan)).slice(0, 2), ['retry', 'HTTP 200 without the expected data'], "a reply we can't read is no answer, not zero plays");
+  eq([await told(dan), await stored(dan)], [[], 1], 'the user is not bothered, nothing is lost');
+  answers.recent.push({ status: 500 }, { status: 500 });
+  await collectPlays(dan, (t = now + DAY));
+  await collectPlays(dan, (t += EVERY));
+  eq(await told(dan), ["Spotify hasn't answered for a day: HTTP 500. The app goes on asking, but what you listen to meanwhile may not be counted."], 'a day of silence is told, once');
+  await collectPlays(dan, (t += EVERY));
+  eq([(await state(dan)).slice(0, 2), (await row(dan)).toldAt], [['ok', null], null], 'and it is over with the next answer');
+
+  log('\nrefused');
+  answers.recent.push({ status: 403, body: { error: { status: 403, message: 'User not registered' } } }, { status: 500 }, { status: 410 });
+  await collectPlays(dan, (t += EVERY));
+  eq((await row(dan)).nextAt, t + DAY, 'asked again the next day');
+  await collectPlays(dan, (t += DAY));
+  eq([(await row(dan)).state, (await row(dan)).nextAt], ['refused', t + DAY], 'a timeout in between changes nothing');
+  await collectPlays(dan, (t += DAY));
+  eq((await told(dan)).slice(1), ["Spotify doesn't give out what you listen to any more: HTTP 403 (User not registered). The app asks again once a day; the numbers so far stay."], 'told once');
+  await recountPlays(dan, now);
+  eq((await shown(dan, A))[0], 1, 'the numbers stay');
+
+  log('\nthe connection is over');
+  const eve = await join('eve', [{ artist: A, at: now - HOUR }]);
+  await runSpotify(now);
+  spotify.account('eve').refresh = null;
+  await collectPlays(eve, now + EVERY);
+  eq((await getSpotifyState(eve)).account?.trouble, 'ended', 'the settings show it');
+  await runSpotify(now + 9 * DAY);
+  eq((await told(eve)).length, 1, 'told once, and not asked any more');
+  eq((await shown(eve, A))[0], 1, 'the numbers stay');
+  eq((await connect(eve, FAKE_APP, 'eve', BACK, now + 10 * DAY)).kind, 'ok', 'connected again');
+  eq([(await row(eve)).state, await stored(eve)], ['ok', 1], 'with the plays from before');
+
+  log('\nthe key was changed');
+  await saveApp({ ...FAKE_APP, clientId: 'typo' });
+  await collectPlays(eve, now + 10 * DAY);
+  eq((await row(eve)).state, 'ended', 'a wrong ID looks like the end');
+  await saveApp({ ...FAKE_APP, clientSecret: 'typo' });
+  await checkSpotifyNow();
+  await collectPlays(eve, now + 10 * DAY);
+  eq(await prisma.spotifyAccount.findUnique({ where: { userId: eve }, select: { state: true, problem: true } }), { state: 'refused', problem: 'HTTP 400 (invalid_client)' }, "a wrong secret is the server's trouble");
+  await saveApp(FAKE_APP);
+  await checkSpotifyNow();
+  await collectPlays(eve, now + 10 * DAY);
+  eq((await row(eve)).state, 'ok', 'the right one again: nobody has to connect anew');
+
+  log('\nnew refresh tokens');
+  const fay = await join('fay', []);
+  spotify.account('fay').rotates = true;
+  await collectPlays(fay, now);
+  spotify.account('fay').answers.recent.push({ status: 500 });
+  await collectPlays(fay, now + EVERY);
+  await collectPlays(fay, now + 2 * EVERY);
+  eq((await row(fay)).state, 'ok', 'the newest one is kept, also when the rest fails');
+  eq((await getSpotifyState(fay)).plays, null, 'nothing played is no trouble');
+  spotify.account('fay').plays = [{ artist: A, at: now }];
+  await collectPlays(fay, now + 3 * EVERY);
+  eq([await stored(fay), (await row(fay)).checkedAt], [1, now + 3 * EVERY], 'and what came with a new one is stored');
+
+  log('\nin the middle of it');
+  const gus = await join('gus', [{ artist: A, at: now - HOUR }]);
+  const during = async (work: () => Promise<unknown>) => {
+    const ask = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+      const answer = await ask(...args);
+      if (String(args[0]).includes('recently-played')) {
+        globalThis.fetch = ask;
+        await work();
+      }
+      return answer;
+    };
+    await collectPlays(gus, now);
+    globalThis.fetch = ask;
+  };
+  await during(() => disconnect(gus, { plays: true }));
+  eq([await stored(gus), (await getSpotifyState(gus)).account], [0, null], 'disconnected: nothing comes back');
+  await connect(gus, FAKE_APP, 'gus', BACK, now);
+  spotify.account('gus').answers.recent.push({ status: 403 });
+  await during(() => connect(gus, FAKE_APP, 'gus', BACK, now));
+  eq([(await row(gus)).state, await told(gus)], ['ok', []], 'connected again: an answer to the old connection says nothing about the new one');
+
+  log('\nswitched off, disconnected');
+  await collectPlays(gus, now);
+  await recountPlays(gus, now);
+  await setCollecting(gus, false, now);
+  const before = spotify.calls.length;
+  await collectPlays(gus, now + DAY);
+  eq([spotify.calls.length - before, await stored(gus)], [0, 1], 'off: not asked, and nothing goes');
+  await setCollecting(gus, true, now + 60);
+  await collectPlays(gus, now + 60);
+  eq(spotify.calls.length - before, 2, 'on: asked at once');
+  await disconnect(gus, { plays: false });
+  eq([await stored(gus), await shown(gus, A)], [1, [1, 1, true]], 'the plays are kept');
+  await disconnect(gus, { plays: true });
+  eq([await getSpotifyState(gus), await shown(gus, A)], [{ available: true, account: null, plays: null }, [0, 0, false]], 'and deleted later, without a connection');
+  await disconnect(bob, { plays: true });
+  eq(await shown(bob, A), [100, 40, true], "then the numbers are Last.fm's again");
+
+  log('\nnot everybody may');
+  const hal = await makeUser('hal');
+  spotify.account('hal').answers.me.push({ status: 403, body: { error: { status: 403, message: 'not on the list' } } });
+  eq(await connect(hal, FAKE_APP, 'hal', BACK, now), { kind: 'refused', detail: 'HTTP 403 (not on the list)' }, 'refused by Spotify');
+  eq((await getSpotifyState(hal)).account, null, 'then nothing is connected');
+  spotify.account('hal').answers.me.push({ status: 500 });
+  eq([(await connect(hal, FAKE_APP, 'hal', BACK, now)).kind, (await row(hal)).name], ['ok', 'Spotify'], 'without a name it is connected all the same');
+
+  log('\nbefore the 180 days are over');
+  const end = now + LASTS;
+  await prisma.spotifyAccount.updateMany({ where: { userId: { not: hal } }, data: { state: 'ended' } });
+  await runSpotify(end - 8 * DAY);
+  eq(await told(hal), [], 'not too early');
+  await runSpotify(end - 7 * DAY);
+  await runSpotify(end - 6 * DAY);
+  eq((await told(hal)).map((m) => m.replace(/on \d+ \w+ \d{4}/, 'on <day>')), ['The connection to Spotify ends on <day>. Connect it again in the settings before that, and nothing you listen to is missed.'], 'a week before, once');
+
+  eq(said.filter((line) => /refresh:|access:|fake-secret/.test(line)), [], 'no token or secret in the log');
+  eq(said.filter((line) => /failed/.test(line)), [], 'nothing failed on the way');
+}
+
+main()
+  .catch((e) => {
+    failed++;
+    log('  ❌', e);
+  })
+  .finally(async () => {
+    await cleanup();
+    spotify.close();
+    await prisma.$disconnect();
+    log(`\n${passed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+  });

@@ -6,6 +6,7 @@
 import { EXIT_NOT_CONFIGURED, EXIT_PARTIAL, jobTag } from '@/lib/jobLog';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
 import { runScript } from '@/lib/runScript';
+import { recountPlays } from '@/lib/spotify/count';
 
 /** What to answer the user with: an HTTP status, and its body. */
 export type SyncAnswer =
@@ -70,6 +71,8 @@ async function sync(userId: number): Promise<SyncAnswer> {
 
   const match = run.answer.match(/SYNC_RESULT (\{.*\})/);
   const stats = match ? JSON.parse(match[1]) : { synced: 0, created: 0, updated: 0 };
+  // Last.fm's new numbers may hold what Spotify had added to the old ones.
+  await recountPlays(userId).catch((e) => console.error(`${tag}: Spotify's plays not counted:`, e));
   // Enrich newly-synced artists' metadata (MBID + image) in the background.
   if (stats.created > 0) {
     enrichUserMetadata(userId);

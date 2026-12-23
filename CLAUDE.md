@@ -116,6 +116,8 @@ lastfm-parser/
 │   │   ├── newsDigest.ts           # The message after a crawl, and the list it opens (/?news=<id>)
 │   │   ├── runScript.ts            # The one way to start a Python script: each has a deadline
 │   │   ├── telegram*.ts            # The same message in Telegram (docs/TELEGRAM.md): client, connecting, text, sending
+│   │   ├── spotify/                # A user's Spotify (docs/SPOTIFY.md): account.ts connects, collect.ts gets plays, count.ts counts them
+│   │   ├── plays.ts                # Play counts to show: Last.fm's plus Spotify's. Pages read them through here only
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
@@ -174,7 +176,7 @@ User
 ├── hashedPassword
 ├── role (USER | ADMIN)
 ├── lastLoadAt, seenUntil (the visit behind the "New" view, #40), notifiedUntil (the last message about new concerts, #9)
-└── relationships: concerts, artists, settings, friends, notifications, telegramChat
+└── relationships: concerts, artists, settings, friends, notifications, telegramChat, spotifyAccount
 
 Artist
 ├── id (PK)
@@ -264,10 +266,16 @@ UserConcert
 UserArtist
 ├── userId (FK)
 ├── artistId (FK)
-├── playcount (user's Last.fm playcount)
-├── playcount12month (12-month playcount)
+├── playcount, playcount12month (Last.fm's numbers), playcountAt (when they were read)
+├── extraPlays, extraPlays12 (what Spotify adds to them, #165: docs/SPOTIFY.md; show the sum, lib/plays.ts)
 ├── favorite (Boolean, the user's own mark, #15: a filter on Concerts, Calendar and Map; a Last.fm sync never touches it)
 └── tracks user's artist listening stats
+
+SpotifyAccount (#165, docs/SPOTIFY.md)
+├── userId (PK), refreshToken (encrypted, lib/secretBox.ts), connectedAt (it lasts 180 days)
+├── state (ok | retry | refused | ended), problem, nextAt (set before asking)
+└── SpotifyPlay (userId, playedAt, trackId): one row per play, collected every half hour;
+    stays when the user disconnects, unless they delete it
 
 Country
 ├── id (PK)
@@ -300,7 +308,7 @@ Friendship
 Notification
 ├── id (PK)
 ├── userId (recipient)
-├── type (FRIEND_REQUEST | FRIEND_ACCEPTED | CONCERT_GONE | CONCERT_BACK | NEW_CONCERTS)
+├── type (FRIEND_REQUEST | FRIEND_ACCEPTED | CONCERT_GONE | CONCERT_BACK | NEW_CONCERTS | SPOTIFY)
 ├── fromUserId (FK - who triggered it)
 ├── concertId (FK), or concertIds (JSON array: a NEW_CONCERTS message about several, #9)
 ├── inApp (false: for Telegram only, the bell doesn't show it)
@@ -476,6 +484,8 @@ Notifications
 - `POST /api/settings/user-countries` - Set active countries
 - `GET /api/settings/news`, `PATCH /api/settings/news` - Which new concerts the user is told about
 - `GET /api/settings/telegram`, `POST`, `DELETE` - Whether a chat is connected (and look for its code), a link to connect one, forget it
+- `GET /api/settings/spotify`, `PATCH`, `DELETE` - The Spotify connection, switch counting (`{ collectPlays }`), disconnect (`?data=1`: delete the plays too)
+- `GET /api/spotify/connect`, `GET /api/spotify/callback` - To Spotify's page and back
 - `GET /api/settings/audit` - Audit log (admin)
 - `GET /api/settings/global` - Global settings (admin)
 
@@ -508,7 +518,8 @@ Priority: Database Setting table > .env > Hardcoded defaults
 ConfigManager (Singleton, config/manager.py): get(key), cached for 60 s
 ├── LASTFM_API_KEY - Last.fm API key for metadata
 └── FANART_API_KEY - Fanart.tv API key for images
-The flight keys (TRAVELPAYOUTS_TOKEN, IGNAV_API_KEY) are read by the web app.
+The flight keys (TRAVELPAYOUTS_TOKEN, IGNAV_API_KEY) and Spotify's (SPOTIFY_CLIENT_ID,
+SPOTIFY_CLIENT_SECRET) are read by the web app.
 A new global key also goes into KEYS of app/api/settings/global/route.ts, or the
 settings page neither shows nor saves it.
 
@@ -770,6 +781,7 @@ See `.env.example` for all options:
 - Last.fm API key (optional)
 - Fanart.tv API key (optional)
 - Flight sources (optional)
+- `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` (optional)
 - `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL` (optional)
 - `INGEST_TOKEN`: what the agent signs its pages with
 
@@ -932,6 +944,7 @@ Key docs in `/docs/`:
 - `CONFIGURATION_HIERARCHY.md` - Which setting is global, which is a user's
 - `FLIGHTS.md` - Flight times and prices
 - `TELEGRAM.md` - Messages in Telegram: setting up the bot, how a chat is connected
+- `SPOTIFY.md` - Connecting Spotify, how plays are collected and counted
 - `ARTIST_IMAGES.md` - Where artist images come from
 - `BACKEND_CHANGES_SUMMARY.md` - Artist-Concert M2M implementation
 - `CITY_RESTRUCTURING_SUMMARY.md` - City normalization design

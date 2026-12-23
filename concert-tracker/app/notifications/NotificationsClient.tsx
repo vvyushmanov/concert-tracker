@@ -7,7 +7,7 @@ import { NotificationType } from '@prisma/client';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { notificationHref } from '@/app/components/notificationLink';
 import { useNotifications, type Notification } from '@/app/components/useNotifications';
-import { Bell, CalendarCheck, Music, TriangleAlert, UserCheck, UserPlus } from 'lucide-react';
+import { Bell, CalendarCheck, Headphones, Music, TriangleAlert, UserCheck, UserPlus } from 'lucide-react';
 
 export default function NotificationsClient() {
   const { notifications, loading, error, markAsRead, markAllAsRead, deleteNotification } = useNotifications({ all: true });
@@ -49,6 +49,8 @@ export default function NotificationsClient() {
         return <CalendarCheck aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       case NotificationType.NEW_CONCERTS:
         return <Music aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
+      case NotificationType.SPOTIFY:
+        return <Headphones aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       default:
         return <Bell aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
     }
@@ -70,7 +72,7 @@ export default function NotificationsClient() {
             Notifications
           </h1>
           <p className="text-gray-600 dark:text-gray-400">
-            New concerts, changes to the ones you saved, and friend requests.{' '}
+            New concerts, changes to the ones you saved, friend requests, and your Spotify connection.{' '}
             <Link href="/settings?tab=notifications" className="text-blue-700 dark:text-blue-400 underline underline-offset-2">
               Choose which concerts you hear about
             </Link>

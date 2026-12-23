@@ -1,0 +1,78 @@
+# Spotify
+
+A user can connect their Spotify account (#165, part of #16). What they listen to is then counted
+for the artists they follow, on top of what Last.fm knew. Without it, or after it has gone, the
+app works as before with the numbers it has.
+
+## Setting it up
+
+1. The owner of the server needs Spotify Premium. On
+   [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) create an app with
+   **Web API** ticked. It is on the Personal tier: for the owner and at most five more people.
+2. Give it the redirect address `<where users open this app>/api/spotify/callback`. It must match
+   to the letter. `https` is a must, except on one's own machine: there it is
+   `http://127.0.0.1:3000/api/spotify/callback`, and the app has to be opened at `127.0.0.1` too.
+   Spotify doesn't take `localhost`. An app can have several, such as one for staging.
+3. Copy the client ID and the client secret into **Global settings**. (`SPOTIFY_CLIENT_ID` and
+   `SPOTIFY_CLIENT_SECRET` in the environment fill them on the first start.)
+4. Everybody else who wants to connect goes on the app's list, **User Management** in the dashboard.
+5. Each user: Settings → Spotify → Connect Spotify.
+
+The address is `PUBLIC_URL`. Without it, it is the one the browser asked for.
+
+## Connecting (`lib/spotify/account.ts`)
+
+`GET /api/spotify/connect` sends the user to Spotify with a random `state`, which is also in a
+cookie, with the user's ID. They come back to `GET /api/spotify/callback`: only this browser and
+this user can finish what they began. The code is exchanged for a refresh token, which is stored
+encrypted (`lib/secretBox.ts`). The key comes from `AUTH_SECRET`, so a copy of the database on
+another server can't use it, and after a change of `AUTH_SECRET` everybody connects again.
+
+The app asks for `user-read-recently-played` and nothing else. The user's yes lasts 180 days and
+can't be made longer, except by connecting again.
+
+## Collecting (`lib/spotify/collect.ts`, `job.ts`)
+
+Spotify remembers the last 50 plays. The web process asks for them every half hour for each
+connected user, and stores each play once in `SpotifyPlay`, for the track's first artist, as
+Last.fm does. `SpotifyAccount.nextAt` is moved on before asking, so two pods never ask twice.
+
+If the list is full and even its oldest play is newer than the newest one stored, some in between
+may be lost. The settings say from when to when.
+
+| Spotify answers | What happens |
+|---|---|
+| nothing, 5xx, 429, or something unreadable | `retry`: again in half an hour, or when `Retry-After` says. After a day without an answer the user is told |
+| 403, 404, 410, or `invalid_client` | `refused`: the user is told, and it is asked once a day |
+| `invalid_grant` | `ended`: the user is told, and it isn't asked again until they connect |
+
+They are told once for each trouble, under the bell. A week before the 180 days are over they are
+told too. Whatever happens, the plays and the numbers stay.
+
+A wrong client ID makes Spotify answer `invalid_grant` as well. So the token is kept, and when an
+admin saves another ID or secret, every connection is tried again.
+
+## Counting (`lib/spotify/count.ts`)
+
+Last.fm's numbers are never changed: `UserArtist.playcount` and `playcount12month`, read at
+`playcountAt`. What Spotify adds is beside them, in `extraPlays` and `extraPlays12`, and the pages
+show the sum (`lib/plays.ts`).
+
+- **All time:** Last.fm may have counted the same plays. So up to `playcountAt` the larger number
+  counts, Last.fm's or Spotify's, and Spotify's plays since then are added.
+- **12 months:** the larger of the two. Last.fm's number says nothing any more once it is a year
+  old. Until Spotify's own number has passed it, this one doesn't move.
+
+A play belongs to the followed artist with the same name. Plays of artists nobody follows are kept
+too: whoever follows one later sees them counted at once.
+
+## Disconnecting
+
+The plays can stay, and are counted on, or go. Then nothing of Spotify's is left in the database
+and the numbers are Last.fm's again. That is possible later too, without a connection.
+
+## Tests
+
+`tests/fake-spotify.ts` stands in for Spotify: `tests/spotify.test.ts` (connecting, collecting,
+counting, failures), `ui-tests/spotify.spec.ts` (the settings). `SPOTIFY_ACCOUNTS_URL` and
+`SPOTIFY_API_URL` point the app at it.

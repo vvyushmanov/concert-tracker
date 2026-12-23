@@ -94,8 +94,12 @@ def main():
     aurora = writer.session.query(Artist).filter_by(name=name_a).first()
     check(aurora.mbid == mbid_a, "Aurora Artist got its MBID stored")
 
+    check(all(ua.playcountAt for ua in byname.values()), "and when Last.fm was read (#165)")
+
     # Update path: re-run with a higher playcount → updates, no duplicate row, and the user's own mark stays (#15)
     byname[name_a].favorite = True
+    for ua in byname.values():
+        ua.playcountAt = 1
     writer.session.commit()
     overall[name_a.lower()]["playcount"] = 150
     synced2 = upsert_lastfm_artists(writer, overall, month12, min_playcount=40)
@@ -111,6 +115,13 @@ def main():
     )
     check(aurora_ua.playcount == 150, f"Aurora playcount updated to 150 (got {aurora_ua.playcount})")
     check(aurora_ua.favorite is True, "Aurora is still a favorite after the sync")
+    check(min(ua.playcountAt for ua in writer.session.query(UserArtist).filter_by(userId=user_id)) > 1,
+          "the time is new for both, also for the one with the same number")
+    writer.get_or_create_user_artist(writer.get_or_create_artist(PREFIX + "ByHand"))
+    writer.session.flush()
+    check(writer.session.query(UserArtist).filter_by(userId=user_id, playcountAt=None).count() == 1,
+          "a follow without a number has no time")
+    writer.session.rollback()
 
     passed = sum(1 for r in results if r)
     print(f"\n{'✅ PASS' if passed == len(results) else '❌ FAIL'} — {passed}/{len(results)} checks")

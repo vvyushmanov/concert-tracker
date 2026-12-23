@@ -131,6 +131,12 @@ def plays(user_id):
     return {a.name[len(PREFIX):]: (ua.playcount, ua.playcount12month, ua.recent) for ua, a in rows}
 
 
+def read_at(user_id):
+    """When Last.fm's numbers were read, for each follow (#165)."""
+    fresh()
+    return [at for (at,) in session.query(UserArtist.playcountAt).filter_by(userId=user_id)]
+
+
 def start_plays():
     return {k: (pc, pc12, True) for k, (pc, pc12) in START_PLAYS.items()}
 
@@ -223,7 +229,7 @@ for label, lf in lastfm_failures.items():
     uid = seed()
     code, _ = run_metadata(uid, [mb_by_name({})], [reply(200, {})], lf, releases=NO_RELEASES)
     check(code == 2, f'exit 2 (got {code})')
-    check(plays(uid) == start_plays(), 'every playcount as it was')
+    check(plays(uid) == start_plays() and not any(read_at(uid)), 'every playcount as it was, and not said to be new')
     if label == 'HTTP 500':
         check(all(artist(k).mbidCheckedAt for k in ('Alpha', 'Gamma', 'Delta', 'Epsilon')),
               'MusicBrainz answered "no such artist": stamped')
@@ -254,6 +260,7 @@ check(p['Alpha'] == (900, 90, True), f"Alpha playcounts refreshed (got {p['Alpha
 check(p['Beta'] == (800, 0, False), f"Beta: matched by name, no plays this year (got {p['Beta']})")
 check(p['Delta'] == (0, 0, False), f"Delta: absent from a complete library → 0 (got {p['Delta']})")
 check(p['Epsilon'] == (50, 5, True), f"Epsilon (got {p['Epsilon']})")
+check(all(read_at(uid)), 'every number has the time it was read, a 0 too')
 check(set(p) == set(FOLLOWED), 'no follow created for Zeta (in the library, not followed)')
 
 # -- sync_user_artists ------------------------------------------------------------

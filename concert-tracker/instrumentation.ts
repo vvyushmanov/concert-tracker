@@ -12,5 +12,7 @@ export async function register() {
     startWorker();
     const { scheduleFlights } = await import('@/lib/flights/job');
     scheduleFlights();
+    const { scheduleSpotify } = await import('@/lib/spotify/job');
+    scheduleSpotify();
   }
 }

@@ -266,6 +266,7 @@ class ConcertDatabaseWriter:
         if not self.user_id:
             raise ValueError("user_id must be set to use per-user artist metrics")
         
+        now = int(datetime.now(timezone.utc).timestamp())
         user_artist = self.session.query(UserArtist).filter_by(
             userId=self.user_id,
             artistId=artist.id
@@ -279,8 +280,11 @@ class ConcertDatabaseWriter:
                     setattr(user_artist, field, value)
                     updated = True
             if updated:
-                user_artist.updatedAt = int(datetime.now(timezone.utc).timestamp())
+                user_artist.updatedAt = now
                 self.stats['user_artists_updated'] += 1
+            if playcount is not None:
+                # Also for the same number: Spotify's plays until now are in it (lib/spotify/count.ts)
+                user_artist.playcountAt = now
         else:
             # Create new UserArtist
             user_artist = UserArtist(
@@ -288,6 +292,7 @@ class ConcertDatabaseWriter:
                 artistId=artist.id,
                 playcount=playcount or 0,
                 playcount12month=playcount12month or 0,
+                playcountAt=None if playcount is None else now,
                 recent=bool(recent)
             )
             self.session.add(user_artist)

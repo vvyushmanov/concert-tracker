@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { withPlays } from '@/lib/plays';
 import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -57,11 +58,12 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
   const isFollowing = followedArtistIds.includes(artistId);
 
   // Get user-specific artist stats
-  const userArtistStats = await prisma.userArtist.findUnique({
+  const follow = await prisma.userArtist.findUnique({
     where: {
       userId_artistId: { userId, artistId }
     }
   });
+  const userArtistStats = follow && withPlays(follow);
 
   // Get unique countries
   const countries = [...new Set(concerts.map(c => c.countryObj?.name || 'Unknown'))];

@@ -117,6 +117,8 @@ async function main() {
     { key: 'FANART_API_KEY', envVar: process.env.FANART_API_KEY, valueType: 'string', description: 'Fanart.tv API key for fetching artist images' },
     { key: 'TRAVELPAYOUTS_TOKEN', envVar: process.env.TRAVELPAYOUTS_TOKEN, valueType: 'string', description: 'Travelpayouts token for flight prices from Aviasales' },
     { key: 'IGNAV_API_KEY', envVar: process.env.IGNAV_API_KEY, valueType: 'string', description: 'Ignav API key for live flight prices' },
+    { key: 'SPOTIFY_CLIENT_ID', envVar: process.env.SPOTIFY_CLIENT_ID, valueType: 'string', description: 'Client ID of the Spotify app' },
+    { key: 'SPOTIFY_CLIENT_SECRET', envVar: process.env.SPOTIFY_CLIENT_SECRET, valueType: 'string', description: 'Client secret of the Spotify app' },
   ]
 
   let seededSettings = 0
