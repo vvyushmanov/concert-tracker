@@ -96,13 +96,16 @@ async function main() {
   console.log('— pages that are kept (#71) —');
   process.env.INGEST_KEEP_PAYLOAD_DAYS = '3';
   const DAY = 24 * 3600;
-  await queue({ id: 'new' }, { id: 'young', status: 'DONE' }, { id: 'old', status: 'DONE' }, { id: 'failed', status: 'PARTIAL' });
+  await queue({ id: 'new' }, { id: 'young', status: 'DONE' }, { id: 'old', status: 'DONE' }, { id: 'failed', status: 'PARTIAL' }, { id: 'rest' });
+  // One record of it had failed, and an admin pressed "Retry all"
+  await prisma.ingestBatch.update({ where: { batchId: `${P}rest` }, data: { result: '{"rejected":[{"index":0}]}' } });
   for (const [id, days] of [['young', 2], ['old', 4], ['failed', 4]] as const) {
     await prisma.ingestBatch.update({ where: { batchId: P + id }, data: { finishedAt: now - days * DAY } });
   }
-  const kept = async () => (await Promise.all(['new', 'young', 'old', 'failed'].map(row))).filter((b) => b.payload !== '').map((b) => b.batchId.slice(P.length)).join();
+  const kept = async () => (await Promise.all(['new', 'young', 'old', 'failed', 'rest'].map(row))).filter((b) => b.payload !== '').map((b) => b.batchId.slice(P.length)).join();
   await drainLoop();
   check((await kept()) === 'new,young,failed' && (await row('new')).status === 'DONE', `for three days (${await kept()})`);
+  check((await row('rest')).status === 'DONE', 'but not what was left of a page');
   delete process.env.INGEST_KEEP_PAYLOAD_DAYS;
   await queue({ id: 'later' });
   await drainLoop();

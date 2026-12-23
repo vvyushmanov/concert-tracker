@@ -168,7 +168,7 @@ async function recoverStale(): Promise<void> {
  * updateMany guard (status still PENDING) makes the claim race-safe even if a
  * second drain ever ran. Returns the claimed row or null when none remain.
  */
-type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; attempts: number; received: number; createdAt: number; startedAt: number };
+type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; result: string | null; attempts: number; received: number; createdAt: number; startedAt: number };
 
 async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   const where = deferred.size > 0
@@ -184,7 +184,7 @@ async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   if (claim.count !== 1) return claimNext(deferred); // lost the race — try the next one
   const batch = await prisma.ingestBatch.findUnique({
     where: { id: cand.id },
-    select: { id: true, batchId: true, source: true, payload: true, attempts: true, received: true, createdAt: true },
+    select: { id: true, batchId: true, source: true, payload: true, result: true, attempts: true, received: true, createdAt: true },
   });
   return batch && { ...batch, startedAt };
 }
@@ -216,7 +216,8 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
     // whole batch is retried below, payload intact.
     const update = planBatchUpdate({
       result, payload: batch.payload, attempts: batch.attempts, maxAttempts: MAX_ATTEMPTS, now: nowSec(),
-      keepPage: keepPagesFor() > 0,
+      // With a result it holds only what an earlier run couldn't write, also after /api/ingest/retry
+      keepPage: keepPagesFor() > 0 && batch.result === null,
     });
     const ours = await complete(batch, update);
     // Also when it was taken over: the concerts are written, and its next run finds none of them new

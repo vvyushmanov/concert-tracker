@@ -81,8 +81,8 @@ export function summarizeRejections(rejected: Rejection[], total: number): strin
 /**
  * The row update for a batch whose ingest_json.py run finished with `result`.
  * `payload` is the JSON array that run was given; `attempts` the tries before it.
- * `keepPage`: a page that was stored at the first try stays as it came (lib/ingestSwitch.ts).
- * After a retry the payload is not the whole page any more.
+ * `keepPage`: once all of it is written, the payload stays (lib/ingestSwitch.ts). Only for a
+ * payload that is still the page as it came.
  */
 export function planBatchUpdate(args: {
   result: Record<string, unknown>;
@@ -117,7 +117,7 @@ export function planBatchUpdate(args: {
   if (rejected.length === 0) {
     // Everything written: the payload is dead weight (~25 KB a page).
     return {
-      status: 'DONE', payload: keepPage && attempts === 0 ? payload : '', received: records.length, attempts,
+      status: 'DONE', payload: keepPage ? payload : '', received: records.length, attempts,
       result: resultJson, error: null, startedAt: null, finishedAt: now,
     };
   }
