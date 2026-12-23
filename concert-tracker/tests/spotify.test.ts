@@ -88,7 +88,9 @@ async function main() {
   log('\nsealed');
   const sealed = seal('a refresh token', 'x');
   eq(open(sealed, 'x'), 'a refresh token', 'opens');
-  eq([open(sealed, 'y'), open(sealed.slice(0, -2) + 'AA', 'x'), open('', 'x'), open('nonsense', 'x')], [null, null, null, null], 'not for another purpose, not changed, not nonsense');
+  const changed = Buffer.from(sealed, 'base64url');
+  changed[changed.length - 1] ^= 1;
+  eq([open(sealed, 'y'), open(changed.toString('base64url'), 'x'), open('', 'x'), open('nonsense', 'x')], [null, null, null, null], 'not for another purpose, not changed, not nonsense');
   process.env.AUTH_SECRET = 'another server';
   eq(open(sealed, 'x'), null, 'not on another server');
   process.env.AUTH_SECRET = 'test-secret';
