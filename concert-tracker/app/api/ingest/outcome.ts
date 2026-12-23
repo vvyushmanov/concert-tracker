@@ -1,7 +1,8 @@
 /**
- * What becomes of an ingest batch after ingest_json.py has run on it.
+ * What becomes of an ingest batch after its page was stored (lib/ingest/page.ts, or
+ * scripts/ingest_json.py, see lib/ingestSwitch.ts).
  *
- * ingest_json.py writes what it can and reports every record it did not write,
+ * The writer stores what it can and reports every record it did not write,
  * with the record's index in the input and why (`rejected`). A rejected record is
  * never dropped: the batch keeps exactly the rejected records, with the reasons,
  * and either goes back to the queue (a write failed; a retry may work) or stops as
@@ -13,6 +14,8 @@
  *
  * Pure (no Prisma, no I/O) so the rules are unit-tested.
  */
+
+import { NO_LINEUP } from '@/lib/ingest/record';
 
 export type RejectionKind = 'invalid' | 'failed';
 
@@ -34,9 +37,6 @@ export interface BatchUpdate {
   startedAt: null;
   finishedAt: number | null;
 }
-
-/** The writer's reason for a record without performers (NO_LINEUP in database/writer.py). */
-export const NO_LINEUP = 'no performers';
 
 /** Rejections stored in `result` are capped; the payload keeps every record. */
 export const MAX_STORED_REJECTIONS = 20;
@@ -79,7 +79,7 @@ export function summarizeRejections(rejected: Rejection[], total: number): strin
 }
 
 /**
- * The row update for a batch whose ingest_json.py run finished with `result`.
+ * The row update for a batch whose page was stored with `result`.
  * `payload` is the JSON array that run was given; `attempts` the tries before it.
  * `keepPage`: once all of it is written, the payload stays (lib/ingestSwitch.ts). Only for a
  * payload that is still the page as it came.

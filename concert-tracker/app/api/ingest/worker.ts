@@ -5,7 +5,7 @@
  * enqueues an IngestBatch row (PENDING) and returns 202 immediately. This worker
  * runs INSIDE the Next.js process and processes batches at its own pace:
  *
- *   claim PENDING (atomic) → ingest_json.py on its payload → DONE (+stats)
+ *   claim PENDING (atomic) → its records are stored → DONE (+stats)
  *                          ↘ some records not written: keep only those, with
  *                            reasons → PENDING (retry) | PARTIAL (see ./outcome.ts)
  *                          ↘ the run itself failed: attempts++ → PENDING (retry) | ERROR
@@ -14,7 +14,7 @@
  * day, single backend — a DB-backed queue + in-process worker is the right-sized
  * best practice (durable across restart, retries, dead-letter, status) with zero
  * new infrastructure. Writes are serial (one batch at a time) which also avoids
- * the concurrent city-creation races in the Python writer.
+ * most races for a new city or artist.
  *
  * HMR-safe: all mutable state lives on globalThis, so Next.js dev module reloads
  * never spawn a second drain loop (same trick as ./state.ts and lib/prisma.ts).
@@ -24,7 +24,9 @@ import { writeFile, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { prisma } from '@/lib/prisma';
-import { keepPagesFor, workerEnabled } from '@/lib/ingestSwitch';
+import { withDeadline } from '@/lib/deadline';
+import { PAGE_DEADLINE, writePage } from '@/lib/ingest/page';
+import { keepPagesFor, workerEnabled, writesInTypeScript } from '@/lib/ingestSwitch';
 import { fillCityCoords } from '@/lib/cityCoords';
 import { runDataCheck } from '@/lib/dataSanity';
 import { checkDelisted } from '@/lib/delisted';
@@ -37,7 +39,7 @@ import { enrichAllArtists } from '@/lib/metadataJobs';
 import { runScript } from '@/lib/runScript';
 
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
-const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed; its script has 2 min (lib/runScript.ts)
+const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed; a page is given up after 3 min
 const SAFETY_INTERVAL_MS = 60 * 1000; // periodic kick: catches retries + batches enqueued while the worker was idle
 const METADATA_DEBOUNCE_MS = 20 * 1000; // look up what the new artists lack once, this long after the queue settles
 const SANITY_QUIET_MS = 15 * 60 * 1000; // no batch for this long: the crawl is over (its pages come seconds apart)
@@ -62,6 +64,21 @@ const state: WorkerState =
   (g.__ingestWorker = { draining: false, newSinceMeta: false, metaTimer: null, interval: null });
 
 const nowSec = () => Math.floor(Date.now() / 1000);
+
+/** Store the page of a batch, with the writer that is switched on (lib/ingestSwitch.ts). Throws if it wasn't. */
+async function storePage(batch: ClaimedBatch): Promise<Record<string, unknown>> {
+  const tag = jobTag('ingest', batch.id);
+  if (writesInTypeScript()) {
+    return withDeadline(PAGE_DEADLINE, (signal) => writePage(JSON.parse(batch.payload), { observedAt: batch.createdAt, tag, signal }));
+  }
+  const inputPath = join(tmpdir(), `ingest-batch-${batch.id}-${process.pid}.json`);
+  try {
+    await writeFile(inputPath, batch.payload, 'utf-8'); // payload is already a JSON array string
+    return await runIngest(inputPath, tag, batch.createdAt);
+  } finally {
+    await unlink(inputPath).catch(() => {});
+  }
+}
 
 /**
  * Run ingest_json.py on a JSON file and resolve its parsed INGEST_RESULT line;
@@ -182,12 +199,10 @@ async function complete(batch: ClaimedBatch, data: Prisma.IngestBatchUpdateManyM
 
 async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise<void> {
   const label = batch.source || batch.batchId;
-  const inputPath = join(tmpdir(), `ingest-batch-${batch.id}-${process.pid}.json`);
   const retry = batch.attempts ? ` (attempt ${batch.attempts + 1}/${MAX_ATTEMPTS})` : '';
   console.log(`[ingest-worker] ▶ batch ${batch.id} [${label}] — ${batch.received} concert(s)${retry}`);
   try {
-    await writeFile(inputPath, batch.payload, 'utf-8'); // payload is already a JSON array string
-    const result = await runIngest(inputPath, jobTag('ingest', batch.id), batch.createdAt);
+    const result = await storePage(batch);
     // Whatever was written stays written; records that weren't stay in the row
     // with their reasons (see ./outcome.ts). A malformed result throws → the
     // whole batch is retried below, payload intact.
@@ -225,8 +240,6 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
     if (!ours) return;
     if (!dead) deferred.add(batch.id); // retry on a later drain, not in a hot loop
     console.error(`[ingest-worker] batch ${batch.id} failed (attempt ${attempts}/${MAX_ATTEMPTS})${dead ? ' → ERROR' : ' → will retry'}: ${message}`);
-  } finally {
-    await unlink(inputPath).catch(() => {});
   }
 }
 

@@ -86,6 +86,7 @@ services:
       # Next.js process env here — the mounted /app/.env is only seen by Python's
       # load_dotenv, not Node, so this MUST be in the environment block.
       - INGEST_TOKEN=${INGEST_TOKEN}
+      - INGEST_WRITER=${INGEST_WRITER:-}
       - METRICS_TOKEN=${METRICS_TOKEN:-}
       - WATCHPACK_POLLING=true
     command: sh scripts/startup.sh

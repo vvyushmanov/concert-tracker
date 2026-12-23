@@ -9,6 +9,7 @@
  * Pure functions, no database. The writer has the same rules (scripts/database/same_show.py):
  * a change goes into both, and tests/same-show-cases.json holds them together.
  */
+import { utcDayStart } from '@/lib/concertDates';
 import { NO_VENUE } from '@/lib/concertLinks';
 import translit from '@/lib/translit.json';
 import { hostOf, urlParts } from '@/lib/urlParts';
@@ -36,9 +37,12 @@ function plain(char: string): string {
   return char;
 }
 
+/** Without diacritics, and other scripts in Latin letters. */
+export const toLatin = (text: string): string => Array.from(text, plain).join('');
+
 /** A name without case, accents and extra spaces, as the database compares names. */
 export const fold = (text: string | null | undefined): string =>
-  Array.from(text ?? '', plain).join('').toLowerCase().split(/[\s\x1c-\x1f]+/).filter(Boolean).join(' ');
+  toLatin(text ?? '').toLowerCase().split(/[\s\x1c-\x1f]+/).filter(Boolean).join(' ');
 
 /** Is this no place: empty, TBD, TBC, "Venue TBA"? */
 export const noVenue = (venue: string | null | undefined): boolean => NO_VENUE.test(fold(venue));
@@ -50,6 +54,14 @@ export function sourceIdFromUrl(url: string | null | undefined): string | null {
   const number = /-(\d+)\.html$/.exec(parts.path)?.[1];
   return number ? `cm:${number}` : null;
 }
+
+/**
+ * Only a numbered listing's concert, and one whose date is surely its own. A concert of another site must
+ * never get a listing attached and be overwritten then; and before #68 a record with a bad date got the
+ * day it was stored on.
+ */
+export const canBeMerged = (c: { eventUrl: string; dateStart: number; createdAt: number }): boolean =>
+  sourceIdFromUrl(c.eventUrl) !== null && c.dateStart !== utcDayStart(c.createdAt);
 
 /** 233624 for "cm:233624". */
 const numberOf = (sourceId: string | null | undefined): number | null => (sourceId ? Number(sourceId.split(':')[1]) : null);

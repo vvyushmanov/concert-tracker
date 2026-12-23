@@ -1,7 +1,7 @@
 /**
  * Integration test for what the ingest worker does when a run goes wrong (#65): a script that
  * hangs must not stop the queue, and only the run that holds a batch may write what became of it.
- * A shell script plays ingest_json.py. Needs a test database (tools/test-db.sh):
+ * A shell script plays ingest_json.py; the last part is about the writer in TypeScript (#71). Needs a test database (tools/test-db.sh):
  *   npx tsx tests/ingest-worker.test.ts
  */
 import './require-test-db';
@@ -42,6 +42,23 @@ const queue = (...batches: { id: string; does?: string; status?: IngestBatchStat
   });
 const row = (id: string) => prisma.ingestBatch.findUniqueOrThrow({ where: { batchId: P + id } });
 const cleanup = () => prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
+/** A stored concert with this listing. */
+async function aConcert(eventUrl: string) {
+  const stamp = { createdAt: now, updatedAt: now };
+  const { id: countryId } = await prisma.country.findFirstOrThrow();
+  const place = await prisma.cityNormalized.create({ data: { normalizedCity: `${P}city`, countryId, ...stamp } });
+  const city = await prisma.cityMapping.create({ data: { originalCity: `${P}city`, cityNormalizedId: place.id, countryId, source: 'manual', ...stamp } });
+  const { id } = await prisma.concert.create({
+    data: { eventName: 'x', eventUrl, dateStart: now, dateEnd: now, venue: 'x', performers: '[]', ticketLinks: '[]', cityMappingId: city.id, countryId, ...stamp,
+      sources: { create: { sourceId: 'cm:9900777', eventUrl, lastSeenAt: now - 9000 } } },
+  });
+  const remove = async () => {
+    await prisma.concert.delete({ where: { id } });
+    await prisma.cityMapping.delete({ where: { id: city.id } });
+    await prisma.cityNormalized.delete({ where: { id: place.id } });
+  };
+  return { concertId: id, remove };
+}
 const until = async (what: () => boolean) => {
   for (let i = 0; i < 500 && !what(); i++) await new Promise((r) => setTimeout(r, 10));
 };
@@ -49,6 +66,7 @@ const until = async (what: () => boolean) => {
 async function main() {
   const { drainLoop } = await import('@/app/api/ingest/worker');
   const { DEADLINE_S, GRACE } = await import('@/lib/runScript');
+  const { PAGE_DEADLINE, writePage } = await import('@/lib/ingest/page');
   await cleanup(); // of a run that was cut off
 
   console.log('— a script that hangs and ignores SIGTERM —');
@@ -110,6 +128,40 @@ async function main() {
   await queue({ id: 'later' });
   await drainLoop();
   check((await kept()) === 'failed', `without the setting they go, and never what waits for a retry (${await kept()})`);
+  await cleanup();
+
+  console.log('— INGEST_WRITER=typescript: a write that hangs —');
+  process.env.INGEST_WRITER = 'typescript';
+  const LISTING = 'https://test-ingest-worker.concerts-metal.com/concert_-_x-9900777.html'; // no lineup: only its listing is touched
+  const page = [{ event_url: LISTING, performers: [] }];
+  const { concertId, remove } = await aConcert(LISTING);
+  try {
+    let free = () => {};
+    let held = () => {};
+    const locked = new Promise<void>((r) => { held = r; });
+    // Somebody else holds the row the page wants to write
+    const other = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT concertId FROM ConcertSource WHERE concertId = ${concertId} FOR UPDATE`;
+      held();
+      await new Promise<void>((r) => { free = r; });
+    }, { timeout: 20_000 });
+    await locked;
+    await prisma.ingestBatch.createMany({ data: [['stuck', page], ['after', []]].map(([id, records], i) => ({ batchId: `${P}${id}`, received: 1, payload: JSON.stringify(records), createdAt: now - 1000 + i })) });
+    Object.assign(PAGE_DEADLINE, { stop: 0.2, giveUp: 0.5 });
+    await drainLoop();
+    const [stuck, after] = [await row('stuck'), await row('after')];
+    check(after.status === 'DONE', `the batch after it is done (${after.status})`);
+    check(stuck.status === 'PENDING' && stuck.attempts === 1 && stuck.payload !== '' && /still at work/.test(stuck.error ?? ''), `it is tried again later (${stuck.status}, ${stuck.attempts}, ${stuck.error})`);
+    free();
+    await other;
+    Object.assign(PAGE_DEADLINE, { stop: 30, giveUp: 40 });
+    await drainLoop();
+    check((await row('stuck')).status === 'DONE', `and then it works (${(await row('stuck')).status})`);
+    const told = await writePage([...page, ...page], { observedAt: now, tag: '[t]', signal: AbortSignal.abort(new Error('stopped after 2 min')) }).then(() => 'went on', (e: Error) => e.message);
+    check(told === 'stopped after 2 min', `told to stop, it goes no further (${told})`);
+  } finally {
+    await remove();
+  }
 }
 
 // What must not happen here is a wait without an end. Not unref(): with nothing left to wait for, Node
