@@ -2,9 +2,9 @@
 """Keeps the issues true to the work, so that nobody has to remember it.
 
   issues.py hook          After a Bash command of Claude Code (PostToolUse, JSON on stdin): an issue
-                          named in a commit, "(#65)", or in a new PR, "Part of #65", is In Progress on
-                          the roadmap, and so are its parents.
-  issues.py merged <pr>   The boxes a merged PR has in its text as "- [x] ..." are ticked in the issues
+                          named in a commit's subject, "(#65)", or in a new PR, "Part of #65", is In
+                          Progress on the roadmap, and so are its parents.
+  issues.py merged <pr>   The boxes a PR merged into main has in its text as "- [x] ..." are ticked in the issues
                           it names. The start of a box's text is enough.
   issues.py sweep [--dry-run]
                           Closes every open issue that is done: it has sub-issues or boxes, all of them
@@ -19,22 +19,24 @@ its text or its sub-issues change.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 REPO = os.environ.get("GITHUB_REPOSITORY") or "vvyushmanov/concert-tracker"
 PROJECT = 3  # "Concert Tracker Roadmap"
 
-BOX = re.compile(r"^(\s*[-*+] \[)([ xX])(\]\s+)(.*?)\s*$")
-FENCE = re.compile(r"^\s*(```|~~~)")
+BOX = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s+)(.*?)\s*$")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 LIST = r"(#\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)#\d+)*)"
 NAMES = re.compile(r"\b(?:part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+" + LIST, re.I)
-COMMIT = re.compile(r"\bgit\b[^\n]*\bcommit\b")
 COMMIT_ISSUE = re.compile(r"\(#(\d+)\)")
-PR_CREATE = re.compile(r"\bgh\b[^\n]*\bpr\s+(?:create|new)\b")
+# The words of a command, joined by \0: git, its own options, commit.
+GIT_COMMIT = re.compile(r"(?:^|[\0/])git(?:\0-[Cc]\0[^\0]*|\0-[^\0]*)*\0commit(?=\0|$)")
 PR_URL = re.compile(r"https://github\.com/" + re.escape(REPO) + r"/pull/(\d+)")
 
 
@@ -55,11 +57,15 @@ def graphql(query: str, **variables) -> dict:
 
 def boxes(text: str) -> list[tuple[int, bool, str]]:
     """(line number, ticked, text) of every box that isn't in a code block."""
-    found, fenced = [], False
+    found, fence = [], None
     for i, line in enumerate((text or "").splitlines()):
-        if FENCE.match(line):
-            fenced = not fenced
-        elif not fenced and (m := BOX.match(line)):
+        mark = FENCE.match(line)
+        if fence:
+            if mark and mark[1].startswith(fence) and not mark[2].strip():
+                fence = None
+        elif mark and not (mark[1][0] == "`" and "`" in mark[2]):  # else it is code inside a line
+            fence = mark[1]
+        elif m := BOX.match(line):
             found.append((i, m[2] != " ", " ".join(m[4].split())))
     return found
 
@@ -69,36 +75,40 @@ def named_issues(text: str) -> list[int]:
     return sorted({int(n) for m in NAMES.finditer(text or "") for n in re.findall(r"#(\d+)", m[1])})
 
 
-def tick(issue_text: str, pr_text: str) -> tuple[str, list[str]]:
-    """The issue's text with the boxes ticked that the PR's text has ticked, and which they were."""
-    lines, ticked = issue_text.splitlines(keepends=True), []
+def tick(texts: dict[int, str], pr_text: str) -> dict[int, tuple[str, list[str]]]:
+    """texts: issue → its text. For the issues with a box the PR's text has ticked: the new text, and
+    which boxes. All issues at once, so that a box meant for one never ticks a similar one in another."""
+    lines = {n: text.splitlines(keepends=True) for n, text in texts.items()}
+    ticked: dict[int, list[str]] = {}
     for _, done, wanted in boxes(pr_text):
         if not done or not wanted:
             continue
-        hits = [(i, text) for i, was, text in boxes(issue_text) if not was and text.startswith(wanted)]
-        exact = [h for h in hits if h[1] == wanted]
-        if len(exact or hits) != 1:
-            continue  # none of this issue's boxes, or it could be several
-        i, text = (exact or hits)[0]
-        lines[i] = re.sub(r"\[ \]", "[x]", lines[i], count=1)
-        ticked.append(text)
-    return "".join(lines), ticked
+        hits = [(n, i, box) for n, text in texts.items() for i, was, box in boxes(text)
+                if not was and box.startswith(wanted)]
+        hits = [h for h in hits if h[2] == wanted] or hits
+        if len(hits) != 1:
+            continue  # no box of these issues, or it could be several
+        n, i, box = hits[0]
+        lines[n][i] = lines[n][i].replace("[ ]", "[x]", 1)
+        ticked.setdefault(n, []).append(box)
+    return {n: ("".join(lines[n]), done) for n, done in ticked.items()}
 
 
 # --- merged -------------------------------------------------------------------------------
 
 def merged(number: int) -> None:
     pr = json.loads(gh("api", f"repos/{REPO}/pulls/{number}"))
-    if not pr["merged"]:
-        print(f"PR {number} is not merged")
+    if not pr["merged"] or pr["base"]["ref"] != pr["base"]["repo"]["default_branch"]:
+        print(f"PR {number} is not merged into the default branch")
         return
-    for issue in named_issues(pr["body"]):
-        data = json.loads(gh("api", f"repos/{REPO}/issues/{issue}"))
-        text, ticked = tick(data["body"] or "", pr["body"])
-        if ticked:
-            gh("api", "-X", "PATCH", f"repos/{REPO}/issues/{issue}", "--input", "-",
-               stdin=json.dumps({"body": text}))
-        print(f"#{issue}: {len(ticked)} box(es) ticked", *ticked, sep="\n  ")
+    named = named_issues(pr["body"])
+    texts = {n: json.loads(gh("api", f"repos/{REPO}/issues/{n}"))["body"] or "" for n in named}
+    changed = tick(texts, pr["body"] or "")
+    for n, (text, _) in changed.items():
+        gh("api", "-X", "PATCH", f"repos/{REPO}/issues/{n}", "--input", "-", stdin=json.dumps({"body": text}))
+    for n in named:
+        ticked = changed.get(n, ("", []))[1]
+        print(f"#{n}: {len(ticked)} box(es) ticked", *ticked, sep="\n  ")
 
 
 # --- sweep --------------------------------------------------------------------------------
@@ -169,8 +179,50 @@ SET_STATUS = """mutation($project:ID!,$item:ID!,$field:ID!,$option:String!){upda
   input:{projectId:$project,itemId:$item,fieldId:$field,value:{singleSelectOptionId:$option}}){clientMutationId}}"""
 
 
+def shell():
+    """The hook that guards `gh pr create`: it can read a shell command properly."""
+    spec = importlib.util.spec_from_file_location(
+        "codex_pr_gate", Path(__file__).resolve().parents[1] / ".claude/hooks/codex-pr-gate.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclasses look themselves up there
+    spec.loader.exec_module(module)
+    return module
+
+
+def committed(command: str, cwd: str) -> list[int]:
+    """The issues in the subjects of the commits a Bash command just made in this repository. The
+    command says only where: its own text may be about anything."""
+    gate, places = shell(), set()
+
+    def look(tokens, place, depth=0):
+        for kind, cmd in gate.commands(tokens):
+            if kind != "cmd" or depth > 5:
+                continue
+            words = cmd.words
+            if words[:1] == ["cd"]:
+                place = gate._cd(place, words[1:], cmd.dynamic[1:]) or cwd
+            git = GIT_COMMIT.search("\0".join(words))
+            if git:
+                there = re.search(r"\0-C\0([^\0]+)", git[0])
+                places.add(os.path.join(place, there[1]) if there else place)
+            for sub in cmd.subs:
+                look(sub, place, depth + 1)
+
+    look(gate.Lexer(command).tokens(), cwd)
+    found = set()
+    for place in places:
+        # A relative `cd` may already be part of cwd: the hook runs after the command.
+        place = place if os.path.isdir(place) else cwd
+        origin = subprocess.run(["git", "-C", place, "remote", "get-url", "origin"], capture_output=True, text=True)
+        if re.search(rf"[:/]{re.escape(REPO)}(\.git)?/?$", origin.stdout.strip()):
+            subject = subprocess.run(["git", "-C", place, "log", "-1", "--format=%s"], capture_output=True, text=True)
+            found.update(int(n) for n in COMMIT_ISSUE.findall(subject.stdout))
+    return sorted(found)
+
+
 def start(number: int) -> str | None:
-    """Puts an open issue and its parents In Progress, unless they already are. The issue's text."""
+    """Puts an open issue and its parents In Progress, unless they already are (one that was reopened
+    may still say Done). The issue's text."""
     text = None
     seen = set()
     while number and number not in seen:
@@ -181,7 +233,7 @@ def start(number: int) -> str | None:
         text = issue["body"] if text is None else text
         for item in issue["projectItems"]["nodes"]:
             project = item["project"]
-            if project["number"] != PROJECT or (item["fieldValueByName"] or {}).get("name") not in (None, "Todo"):
+            if project["number"] != PROJECT or (item["fieldValueByName"] or {}).get("name") == "In Progress":
                 continue
             option = next(o["id"] for o in project["field"]["options"] if o["name"] == "In Progress")
             json.loads(gh("api", "graphql", "--input", "-", stdin=json.dumps({"query": SET_STATUS, "variables": {
@@ -190,12 +242,13 @@ def start(number: int) -> str | None:
     return text
 
 
-def after_command(command: str, output: str) -> str | None:
+def after_command(command: str, output: str, cwd: str) -> str | None:
     """What a Bash command says about issues, done. Returns what Claude should know, if anything."""
-    if COMMIT.search(command):
-        for number in sorted({int(n) for n in COMMIT_ISSUE.findall(command)}):
+    if "commit" in command:
+        for number in committed(command, cwd):
             start(number)
-    if not PR_CREATE.search(command) or not (url := PR_URL.search(output)):
+    url = PR_URL.search(output)
+    if not url or not shell().find_pr_creates(command, None):
         return None
     text = json.loads(gh("api", f"repos/{REPO}/pulls/{url[1]}"))["body"] or ""
     named = named_issues(text)
@@ -203,10 +256,11 @@ def after_command(command: str, output: str) -> str | None:
         return (f"PR {url[1]} names no issue. If it belongs to one, add `Closes #<n>` or `Part of #<n>` to its "
                 f"text: gh api -X PATCH repos/{REPO}/pulls/{url[1]} -F body=@<file>.")
     notes = []
+    texts = {number: start(number) or "" for number in named}
+    done = tick(texts, text)
     for number in named:
-        issue = start(number)
-        left = [t for _, ticked, t in boxes(issue or "") if not ticked]
-        if left and not tick(issue, text)[1] and not re.search(rf"\b(?:close|fix|resolve)\w*:?\s+#{number}\b", text, re.I):
+        left = [t for _, ticked, t in boxes(texts[number]) if not ticked]
+        if left and number not in done and not re.search(rf"\b(?:close|fix|resolve)\w*:?\s+#{number}\b", text, re.I):
             notes.append(f"Open boxes of #{number}:\n" + "\n".join(f"- [ ] {t}" for t in left))
     if not notes:
         return None
@@ -218,12 +272,12 @@ def after_command(command: str, output: str) -> str | None:
 def hook() -> None:
     event = json.load(sys.stdin)
     command = (event.get("tool_input") or {}).get("command") or ""
-    if not (COMMIT.search(command) or PR_CREATE.search(command)):
+    if "git" not in command and "gh" not in command:
         return
     response = event.get("tool_response")
     output = response.get("stdout") or "" if isinstance(response, dict) else str(response or "")
     try:
-        note = after_command(command, output)
+        note = after_command(command, output, event.get("cwd") or os.getcwd())
     except Exception as e:  # the command itself is done: say it, never fail it
         note = f"tools/issues.py could not update the roadmap: {e}"
     if note:

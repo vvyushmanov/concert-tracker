@@ -6,7 +6,9 @@ Run: python3 tools/tests/test_issues.py
 import contextlib
 import io
 import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -27,20 +29,42 @@ class Text(unittest.TestCase):
                            ("Part of #65, #72 and #80.", [65, 72, 80]), ("see #12, like #13", []), (None, [])]:
             self.assertEqual(issues.named_issues(text), want, text)
 
+    def boxes(self, text):
+        return [(t, x) for _, t, x in issues.boxes(text)]
+
     def test_boxes_skip_code(self):
-        text = "- [ ] a\n```\n- [ ] in code\n```\n* [X]  b  c \r\n- no box\n  - [x] nested"
-        self.assertEqual([(t, x) for _, t, x in issues.boxes(text)], [(False, "a"), (True, "b c"), (True, "nested")])
+        self.assertEqual(self.boxes("- [ ] a\n```\n- [ ] in code\n```\n* [X]  b  c \r\n- no box\n  - [x] nested\n1. [ ] d\n2) [x] e"),
+                         [(False, "a"), (True, "b c"), (True, "nested"), (False, "d"), (True, "e")])
+        self.assertEqual(self.boxes("```foo```\n- [ ] a"), [(False, "a")])  # code inside a line
+        self.assertEqual(self.boxes("````\n~~~\n```\n- [ ] in code\n````\n- [ ] a"), [(False, "a")])
 
     def test_tick(self):
         body = "## Scope\r\n- [ ] Step one: do it\r\n- [ ] Step two\r\n- [x] Step three\r\n"
-        text, ticked = issues.tick(body, "- [x] Step one\n- [ ] Step two\n- [x] something else")
-        self.assertEqual(text, body.replace("[ ] Step one", "[x] Step one"))
-        self.assertEqual(ticked, ["Step one: do it"])
+        self.assertEqual(issues.tick({1: body}, "- [x] Step one\n- [ ] Step two\n- [x] something else"),
+                         {1: (body.replace("[ ] Step one", "[x] Step one"), ["Step one: do it"])})
 
     def test_tick_leaves_what_is_unclear(self):
         body = "- [ ] Step one\n- [ ] Step one and a half\n"
-        self.assertEqual(issues.tick(body, "- [x] Step")[1], [])
-        self.assertEqual(issues.tick(body, "- [x] Step one")[1], ["Step one"])  # the exact one
+        self.assertEqual(issues.tick({1: body}, "- [x] Step"), {})
+        self.assertEqual(issues.tick({1: body}, "- [x] Step one")[1][1], ["Step one"])  # the exact one
+        two = {1: "- [ ] Tests", 2: "- [ ] Tests for the scheduler"}
+        self.assertEqual(issues.tick(two, "- [x] Tests"), {1: ("- [x] Tests", ["Tests"])})
+        self.assertEqual(issues.tick(two, "- [x] Test"), {})
+
+    def test_merged_into_main_only(self):
+        def run(merged, base):
+            pr = {"merged": merged, "body": "Part of #5\n- [x] a", "base": {"ref": base, "repo": {"default_branch": "main"}}}
+            calls = []
+
+            def gh(*args, stdin=None):
+                calls.append(stdin)
+                return json.dumps(pr if args[1].endswith("/pulls/7") else {"body": "- [ ] a"})
+            with mock.patch.object(issues, "gh", gh), contextlib.redirect_stdout(io.StringIO()):
+                issues.merged(7)
+            return [json.loads(c)["body"] for c in calls if c]
+        self.assertEqual(run(True, "main"), ["- [x] a"])
+        self.assertEqual(run(True, "feat/parent"), [])
+        self.assertEqual(run(False, "main"), [])
 
 
 class Sweep(unittest.TestCase):
@@ -74,14 +98,14 @@ class Sweep(unittest.TestCase):
 class Hook(unittest.TestCase):
     """What a Bash command starts, and what Claude is told."""
 
-    def run_hook(self, command, output="", pr="", bodies=None):
+    def run_hook(self, command, output="", pr="", bodies=None, cwd="/"):
         self.started = []
 
         def start(number):
             self.started.append(number)
             return (bodies or {}).get(number, "")
 
-        event = {"tool_input": {"command": command}, "tool_response": {"stdout": output}}
+        event = {"cwd": cwd, "tool_input": {"command": command}, "tool_response": {"stdout": output}}
         out = io.StringIO()
         with mock.patch.object(issues, "start", start), mock.patch.object(issues.sys, "stdin", io.StringIO(json.dumps(event))), \
                 mock.patch.object(issues, "gh", return_value=json.dumps({"body": pr})), contextlib.redirect_stdout(out):
@@ -93,10 +117,22 @@ class Hook(unittest.TestCase):
                              f"https://github.com/{issues.REPO}/pull/7\n", pr, bodies)
 
     def test_commit(self):
-        self.assertEqual(self.run_hook('git add -A && git commit -qm "feat: a (#65)"'), "")
-        self.assertEqual(self.started, [65])
-        self.run_hook('git -C /x commit -m "like #12"')
-        self.assertEqual(self.started, [])
+        with tempfile.TemporaryDirectory() as tmp:
+            def repo(name, origin, message):
+                run = lambda *a: subprocess.run(["git", "-C", f"{tmp}/{name}", "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True)  # noqa: E731
+                Path(tmp, name).mkdir()
+                run("init", "-q")
+                run("remote", "add", "origin", origin)
+                run("commit", "-q", "--allow-empty", "-m", message)
+            repo("a", f"https://github.com/{issues.REPO}.git", "feat: a (#65)\n\nLike (#12).")
+            repo("b", "git@github.com:someone/else.git", "b (#66)")
+            for command, want in [
+                    ("git add -A && git commit -qm x", [65]), ("git commit -qF msg.txt && git push", [65]),
+                    (f"cd {tmp}/b && git commit -m 'b (#66)'", []), (f"git -C {tmp}/b commit -m 'b (#66)'", []),
+                    (f"cd {tmp}/b; git -C ../a commit -m x", [65]), ("cd sub && git commit -m x", [65]),
+                    ("cat > f <<'E'\nafter git commit (#66)\nE", []), ("git log --grep commit", [])]:
+                self.run_hook(command, cwd=f"{tmp}/a")
+                self.assertEqual(self.started, want, command)
 
     def test_other_commands_ask_nothing(self):
         self.run_hook('gh issue view 65; echo "(#65)"')
@@ -141,6 +177,9 @@ class Start(unittest.TestCase):
     def test_the_parents_too(self):
         self.assertEqual(self.start(3, {3: ("OPEN", "Todo", 2), 2: ("OPEN", "In Progress", 1), 1: ("OPEN", None, None)}), [3, 1])
         self.assertEqual(self.text, "text 3")
+
+    def test_reopened(self):
+        self.assertEqual(self.start(3, {3: ("OPEN", "Done", None)}), [3])
 
     def test_closed_or_no_issue(self):
         self.assertEqual(self.start(3, {3: ("CLOSED", "Done", None)}), [])
