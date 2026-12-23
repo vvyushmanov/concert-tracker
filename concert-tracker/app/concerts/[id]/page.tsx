@@ -19,6 +19,7 @@ import { OnlyMarkedNotice } from '@/app/components/OnlyMarked';
 import { Lineup } from '@/app/components/SpotifyPlayer';
 import DistanceFromHome, { FlightDetails, hasFlightDetails } from '@/app/components/DistanceFromHome';
 import type { FlightInfo } from '@/lib/flights/view';
+import ConcertSongs from './ConcertSongs';
 
 interface Concert {
   id: number;
@@ -393,6 +394,8 @@ export default function ConcertDetailPage() {
                 </div>
               </div>
             </div>
+
+            <ConcertSongs concertId={concert.id} />
 
             {/* Personal Notes */}
             <div>

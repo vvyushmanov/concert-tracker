@@ -27,7 +27,7 @@ test('a flight key is saved in the settings and says how much was used', async (
 test('the settings list the keys in use, and none of what is gone is stored', async ({ page }) => {
   await page.goto('/admin/settings');
   await expect(page.locator('label[for$="_KEY"] > span:first-child, label[for$="_TOKEN"] > span:first-child, label[for^="SPOTIFY_"] > span:first-child'))
-    .toHaveText(['LASTFM API KEY', 'FANART API KEY', 'TRAVELPAYOUTS TOKEN', 'IGNAV API KEY', 'SPOTIFY CLIENT ID', 'SPOTIFY CLIENT SECRET']);
+    .toHaveText(['LASTFM API KEY', 'FANART API KEY', 'TRAVELPAYOUTS TOKEN', 'IGNAV API KEY', 'SPOTIFY CLIENT ID', 'SPOTIFY CLIENT SECRET', 'SETLISTFM API KEY']);
   await expect(page.getByText(/webshare|proxy/i)).toHaveCount(0);
   // A page opened before the update still sends the old ones.
   const saved = await page.request.patch('/api/settings/global', { data: [{ key: 'WEBSHARE_PROXY_URL', value: 'x', valueType: 'string' }] });

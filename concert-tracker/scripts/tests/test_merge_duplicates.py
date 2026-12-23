@@ -83,7 +83,7 @@ def everything():
     fx.fresh()
     with fx.engine.connect() as conn:
         return {t: sorted(map(tuple, conn.execute(text(f'SELECT * FROM `{t}`'))), key=repr) for t in
-                ('Concert', 'ConcertSource', 'ConcertAlias', 'ArtistConcert', 'UserConcert')}
+                ('Concert', 'ConcertSource', 'ConcertAlias', 'ArtistConcert', 'UserConcert', 'ConcertPlaylist')}
 
 
 def concerts(start):
@@ -122,6 +122,10 @@ stored(past, 9100061, 'Hall', createdAt=NOW - 90 * DAY)
 other_site = day()
 stored(other_site, 9100070, 'TBD', eventUrl=f'https://other.example/{P}')
 stored(other_site, 9100071, 'Hall')
+for who, concert_id, playlist in ((anna, u2, 'anna-2'), (ben, m1, 'ben-1'), (ben, m2, 'ben-2')):  # on Spotify (#182)
+    db.execute(text('INSERT INTO ConcertPlaylist (userId, concertId, spotifyId, everybody, createdAt, updatedAt) VALUES (:u, :c, :p, 0, 0, 0)'),
+               {'u': who.id, 'c': concert_id, 'p': playlist})
+db.commit()
 before = everything()
 code, log = run()
 check(code == 0 and everything() == before, 'the dry run changes nothing')
@@ -150,6 +154,8 @@ check([c.id for c in concerts(reposted)] == [r1, r2], 'untouched: two shows post
 check({s.sourceId for s in db.query(ConcertSource).filter_by(concertId=u1)} == {'cm:9100001', 'cm:9100002'}, 'both listings are its own')
 check(db.get(ConcertAlias, u2).concertId == u1 and db.get(ConcertAlias, m2).concertId == m1 and db.get(ConcertAlias, g2).concertId == g1,
       'the merged ids still lead to it')
+playlists = db.execute(text('SELECT concertId, spotifyId FROM ConcertPlaylist WHERE userId IN (:a, :b)'), {'a': anna.id, 'b': ben.id})
+check(set(map(tuple, playlists)) == {(u1, 'anna-2'), (m1, 'ben-1')}, "a playlist moves along, unless the kept concert has the user's own")
 before = everything()
 code, log = run('--apply')
 check(code == 0 and 'Merged 0 show(s)' in log and everything() == before, 'a second run finds nothing')

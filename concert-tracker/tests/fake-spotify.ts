@@ -33,6 +33,8 @@ class Account {
   liked: string[] = [];
   albums: string[] = [];
   playlists: { id: string; name: string; songs: string[] }[] = [];
+  /** Playlists the app made (#182), and the tracks put into them. */
+  made: { id: string; name: string; public: boolean; tracks: string[]; gone: boolean }[] = [];
   scopes = 'user-read-recently-played user-follow-read user-top-read user-library-read playlist-read-private playlist-read-collaborative user-follow-modify playlist-modify-private';
   /** How the next requests are answered, one each; then it works again. */
   answers: Record<'token' | 'me' | 'recent' | 'library', FakeAnswer[]> = { token: [], me: [], recent: [], library: [] };
@@ -50,6 +52,8 @@ export class FakeSpotify {
   accounts = new Map<string, Account>();
   /** Artists somebody may follow here, by their ID: else the ID is their name. */
   names = new Map<string, string>();
+  /** What the search finds, in Spotify's order: 'Artist: Song'. */
+  catalog: string[] = [];
   /** Whose a song is, by its ID. */
   songs = new Map<string, string>();
   /** What else happens while a request is answered. */
@@ -91,8 +95,9 @@ export class FakeSpotify {
   private answer(url: URL, raw: string, authorization: string): FakeAnswer {
     if (url.pathname === '/') return { status: 200, body: 'ready' };
     if (url.pathname === '/account') {
-      const { name, refused, ...has } = JSON.parse(raw);
+      const { name, refused, catalog, ...has } = JSON.parse(raw);
       Object.assign(this.account(name), { plays: [] }, has);
+      if (catalog) this.catalog.push(...catalog);
       if (refused) this.account(name).answers.me.push({ status: 403, body: { error: { status: 403, message: 'User not registered' } } });
       return { status: 200 };
     }
@@ -110,7 +115,33 @@ export class FakeSpotify {
       const tracks = url.searchParams.get('ids')!.split(',').map((id) => (this.songs.has(id) ? { id, name: 'a song', artists: [artistOf(this.songs.get(id)!)] } : null));
       return account.answers.library.shift() ?? { status: 200, body: { tracks } };
     }
-    return this.library(account, url) ?? { status: 404, body: { error: { status: 404, message: 'Service not found' } } };
+    return this.playlist(account, url, raw) ?? this.library(account, url) ?? { status: 404, body: { error: { status: 404, message: 'Service not found' } } };
+  }
+
+  /** The search, and what a playlist is made with. */
+  private playlist(account: Account, url: URL, raw: string): FakeAnswer | null {
+    if (url.pathname === '/v1/search') {
+      const wanted = (field: string) => new RegExp(`${field}:"([^"]*)"`).exec(url.searchParams.get('q')!)?.[1].toLowerCase();
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const items = this.catalog.map((entry) => entry.split(': ')).filter(([artist, song]) => artist.toLowerCase().includes(wanted('artist') ?? '') && song.toLowerCase().replaceAll('’', "'").includes(wanted('track') ?? ''))
+        .map(([artist, song]) => ({ id: idOf(`${artist}: ${song}`), name: song, artists: [artistOf(artist)] }));
+      return account.answers.library.shift() ?? { status: 200, body: { tracks: { items: items.slice(offset, offset + 10), total: items.length } } };
+    }
+    const item = /^\/v1\/playlists\/([^/]+)\/items$/.exec(url.pathname);
+    const mine = account.made.find(({ id }) => id === item?.[1]);
+    const contains = url.pathname === '/v1/me/library/contains';
+    if (!contains && !mine && !(url.pathname === '/v1/me/playlists' && raw)) return null;
+    const trouble = account.answers.library.shift();
+    if (trouble) return trouble;
+    if (contains) return { status: 200, body: url.searchParams.get('uris')!.split(',').map((uri) => account.made.some(({ id, gone }) => uri === `spotify:playlist:${id}` && !gone)) };
+    if (!account.scopes.split(' ').includes('playlist-modify-private')) return { status: 403, body: { error: { status: 403, message: 'Insufficient client scope' } } };
+    if (mine) {
+      mine.tracks = JSON.parse(raw).uris.map((uri: string) => uri.replace('spotify:track:', ''));
+      return { status: 200, body: { snapshot_id: 'x' } };
+    }
+    const { name, public: open } = JSON.parse(raw);
+    account.made.push({ id: `made${account.made.length}${idOf(account.name)}`.slice(0, 22), name, public: open, tracks: [], gone: false });
+    return { status: 201, body: { id: account.made.at(-1)!.id } };
   }
 
   /** Their artists, songs, albums and playlists. */

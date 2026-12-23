@@ -137,6 +137,7 @@ export async function disconnect(userId: number, { plays, follows = false }: { p
       prisma.userArtist.updateMany({ where: { userId }, data: { extraPlays: 0, extraPlays12: 0 } }),
       prisma.spotifyFollow.deleteMany({ where: { userId } }),
       prisma.spotifyFileRange.deleteMany({ where: { userId } }),
+      prisma.concertPlaylist.deleteMany({ where: { userId } }), // the playlists themselves are the user's
     ]));
   }
   if (follows) await retryWrite(() => prisma.userArtist.deleteMany({ where: onlyFromSpotify(userId) }));

@@ -148,6 +148,23 @@ web process reads the whole list there and compares. It only ever adds, on eithe
 `UserArtist.viaSpotify` marks the follows that came this way. Following the artist by hand or
 marking them as a favorite makes them the user's own.
 
+## A playlist for a concert (#182)
+
+"Make a playlist" on an upcoming concert's page (`lib/spotify/playlist.ts`) makes a private one in the
+user's Spotify, of the performers they follow or of all.
+
+- **The songs** are those the band will probably play ([SETLISTS.md](SETLISTS.md)): the newest show's, and
+  what at least two of five shows had. Without a setlist, ten best-known ones, as Spotify's search gives
+  them. A hundred at most: up to 25 of one artist, and at a festival at least four of each, the followed
+  ones first.
+- **Which recording:** only one by the artist's exact ID, the original before a live version. What was
+  found is kept for half a year in `SpotifySong`, "Spotify has none" for a month.
+- **Kept up to date:** once a day until the concert is over, the Spotify job compares what the playlist
+  was made from (`ConcertPlaylist.basis`) with what is known now, and fills it anew if that has changed.
+  Songs the user has put in by hand are gone then.
+- **Deleted on Spotify**, it isn't made again by itself: the page says so and offers a new one.
+- When duplicates of a concert are merged (`merge_duplicates.py`), the playlist moves along.
+
 ## Disconnecting
 
 The plays can stay, and are counted on, or go. Then nothing of Spotify's is left in the database
@@ -159,7 +176,9 @@ taken from Spotify stay followed, unless the user ticks that they go too: then t
 
 `tests/fake-spotify.ts` stands in for Spotify: `tests/spotify.test.ts` (connecting, collecting,
 counting, failures), `tests/spotify-artists.test.ts` (sources, following, the two lists),
+`tests/concert-playlist.test.ts` (songs and playlists),
 `tests/spotify-history-file.test.ts` and `tests/spotify-history.test.ts` (the history file),
 `ui-tests/spotify.spec.ts` (the settings), `ui-tests/spotify-artists.spec.ts` (picking artists),
+`ui-tests/concert-songs.spec.ts` (a concert's songs),
 `ui-tests/spotify-history.spec.ts` (loading the file). `SPOTIFY_ACCOUNTS_URL` and
 `SPOTIFY_API_URL` point the app at it.
