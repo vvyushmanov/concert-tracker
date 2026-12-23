@@ -31,6 +31,8 @@ export interface Flight extends Omit<FlightBrief, 'slow' | 'search'> {
   /** Departure days, midnight UTC like a concert's. */
   outDay: number;
   backDay: number;
+  /** The day it lands there; null: not known. */
+  landsDay: number | null;
   airline: string | null;
   /** When somebody saw the price, unix seconds. */
   pricedAt: number;

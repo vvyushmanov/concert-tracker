@@ -291,7 +291,7 @@ async function main() {
           data: {
             concertId: concert.id, origin: 'LIS', kind: o.kind, tripKey: tripKey(concert), nextAt: now + 30 * DAY, checkedAt: now,
             destination: o.to, price: o.price, outMinutes: o.way?.[0], backMinutes: o.way?.[1], outStops: o.way?.[2], backStops: o.way?.[2],
-            outDay: o.days && dateStart - o.days[0] * DAY, backDay: o.days && concert.dateEnd + o.days[1] * DAY,
+            outDay: o.days && dateStart - o.days[0] * DAY, landsDay: o.days && dateStart - o.days[0] * DAY, backDay: o.days && concert.dateEnd + o.days[1] * DAY,
             fits: o.fits ?? false, airline: o.airline, pricedAt: o.price ? now - (o.kind === 'live' ? 0 : 2 * DAY) : null,
           },
         });

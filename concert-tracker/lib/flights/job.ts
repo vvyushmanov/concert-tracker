@@ -109,6 +109,7 @@ async function store(t: Trip, kind: Kind, offer: Offer | null, nextIn: number, s
       outStops: offer?.outStops ?? null,
       backStops: offer?.backStops ?? null,
       outDay: offer ? unixOf(offer.outDay) : null,
+      landsDay: offer?.landsAt ? unixOf(offer.landsAt.slice(0, 10)) : null,
       backDay: offer ? unixOf(offer.backDay) : null,
       fits: offer !== null && fitsConcert(offer, t),
       airline: offer?.airline ?? null,

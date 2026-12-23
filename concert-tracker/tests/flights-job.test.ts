@@ -155,8 +155,13 @@ async function main() {
   let flight = (await show(['LIS']))?.flight;
   eq([flight?.price, flight?.to, flight?.live, flight?.fits, flight?.airline], [141, 'BER', false, true, 'easyJet'], 'the offer for the concert\'s days wins over a cheaper one a week off');
   eq([said.outcome, said.summary?.replace(/\d+ request/, 'n request'), said.error], ['DONE', 'aviasales: 1 trip(s) with an offer, 0 without, 0 not answered; n request(s)', null], 'and the run says so');
+  eq([flight?.outDay, flight?.landsDay].map((d) => d && dayOf(d)), [OUT, OUT], 'it lands on the day it leaves');
   eq(await run(nothing), [], 'not asked again until it is due');
   eq([said.outcome, said.summary, said.error], ['DONE', 'nothing was due', null], 'a run without work is a good one');
+  await allDue();
+  await run((a) => (a.source === 'aviasales' && a.to === 'BER' ? [200, { data: [{ ...seen('LIS', 'BER', 141, OUT, BACK), departure_at: `${OUT}T23:10:00+00:00` }] }] : nothing(a)));
+  flight = (await show(['LIS']))?.flight;
+  eq([flight?.outDay, flight?.landsDay].map((d) => d && dayOf(d)), [OUT, dayOf(SHOW)], 'one that leaves late at night lands on the next (#244)');
   await allDue();
   got = await run((a) => (a.source === 'aviasales' && a.to === 'BER' ? [200, { data: [seen('LIS', 'BER', 60, ...otherDays)] }] : nothing(a)));
   flight = (await show(['LIS']))?.flight;

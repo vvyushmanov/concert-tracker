@@ -289,13 +289,14 @@ console.log('\nWhere the facts of a concert lead (#191)');
   {
     const day = (key: string) => Date.parse(`${key}T00:00:00Z`) / 1000;
     const [one, fest] = [{ dateStart: day('2027-02-28'), dateEnd: day('2027-02-28') }, { dateStart: day('2027-06-10'), dateEnd: day('2027-06-12') }];
-    const flight = (fits: boolean) => ({ flights: { flight: { fits, outDay: day('2027-02-26'), backDay: day('2027-03-02') }, noneCheckedAt: null } as FlightInfo });
+    const flight = (fits: boolean, lands: string | null = null) => ({ flights: { flight: { fits, outDay: day('2027-02-26'), landsDay: lands && day(lands), backDay: day('2027-03-02') }, noneCheckedAt: null } as FlightInfo });
     const params = (url: string) => Object.fromEntries(new URL(url).searchParams);
     const nights = (concert: typeof one, today = '2027-01-01') => { const { checkin, checkout } = params(bookingUrl(c, stayFor(concert, day(today)))); return `${checkin} ${checkout}`; };
     eq(nights(one), '2027-02-28 2027-03-01', 'the night of the concert (#244)');
     eq(nights(fest), '2027-06-10 2027-06-13', 'all nights of a festival');
     eq(nights(fest, '2027-06-12'), '2027-06-12 2027-06-13', 'only those that are left of it');
     eq(nights({ ...one, ...flight(true) }), '2027-02-26 2027-03-02', 'the days of the flight');
+    eq(nights({ ...one, ...flight(true, '2027-02-27') }), '2027-02-27 2027-03-02', 'not the night on the way there');
     eq(nights({ ...one, ...flight(false) }), '2027-02-28 2027-03-01', 'not of one for other days');
     const stay = stayFor(one, day('2027-01-01'));
     eq(params(bookingUrl(c, stay)).ss, 'München, Germany', 'Booking.com gets the city');
