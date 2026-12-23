@@ -79,6 +79,7 @@ jobs:
           bash tools/tests/test_codex_pr_gate.sh
           bash tools/tests/test_codex_review.sh
           bash tools/tests/test_ui_tests_needed.sh
+          python3 tools/tests/test_issues.py
           python3 -m unittest tools/log-triage/test_log_triage.py
 
   # Integration tests against a real MariaDB, the same version as production.

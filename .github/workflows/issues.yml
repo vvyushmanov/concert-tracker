@@ -1,0 +1,56 @@
+# Issues that are done get closed, their parents too: tools/issues.py says how.
+# GitHub has no event for sub-issues, so every run looks at all open issues.
+name: issues
+
+on:
+  issues:
+    types: [closed, edited]
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: "17 4 * * *"      # whatever an event missed
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # The boxes the merged PR has ticked in its text.
+  boxes:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.merged
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - run: tools/issues.py merged "$PR"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+
+  close:
+    needs: boxes
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One at a time. A waiting run may be dropped for a newer one: each looks at everything.
+    concurrency:
+      group: issues-close
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - run: tools/issues.py sweep
+        env:
+          GH_TOKEN: ${{ github.token }}
