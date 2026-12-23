@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# All TypeScript tests of this checkout in about a minute: the unit tests, and at the same time those of the
+# database, on four copies of the test database (tools/test-db.sh) so that they don't meet. CI runs the same
+# files one after another (concert-tracker/tests/run.ts).
+#
+#   tools/ts-tests.sh [-v] [word…]     only the files with one of these words in their name
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+env="$(tools/test-db.sh up 2>/dev/null)" || { echo "tools/test-db.sh up failed; run it to see why" >&2; exit 1; }
+eval "$env"
+port="${DATABASE_URL##*:}"; port="${port%%/*}"
+name="$(docker ps --format '{{.Names}} {{.Ports}}' | grep ":$port->" | cut -d' ' -f1)"
+docker exec "$name" sh -c 'mariadb-dump -uroot -proot concerts_test > /tmp/copy.sql'
+TEST_DATABASES=""
+for i in 1 2 3 4; do
+  db="concerts_part${i}_test"
+  docker exec "$name" mariadb -uroot -proot -e "DROP DATABASE IF EXISTS $db"
+  docker exec -i -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE="$db" -e MYSQL_USER=ci "$name" \
+    bash <concert-tracker/scripts/init-db.sh >/dev/null 2>&1
+  docker exec "$name" sh -c "mariadb -uroot -proot $db < /tmp/copy.sql"
+  TEST_DATABASES+="mysql://ci:ci@127.0.0.1:$port/$db "
+done
+export TEST_DATABASES
+
+cd concert-tracker
+out="$(mktemp)"
+# Whatever ends this script ends the tests too: they would go on in the databases of the next run
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -f "$out"' EXIT
+trap 'exit 130' INT TERM HUP
+db_rc=0; unit_rc=0
+node_modules/.bin/tsx tests/run.ts unit "$@" >"$out" 2>&1 & unit=$!
+node_modules/.bin/tsx tests/run.ts db "$@" & db=$!
+wait "$db" || db_rc=$?
+wait "$unit" || unit_rc=$?
+cat "$out"
+# 3: none of that kind has such a name. Then the other kind decides
+if ((db_rc == 3)); then exit "$unit_rc"; fi
+if ((unit_rc == 3)); then exit "$db_rc"; fi
+exit $((db_rc || unit_rc))
