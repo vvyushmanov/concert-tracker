@@ -5,8 +5,8 @@
  *   - countries whose code isn't ISO 3166-1 alpha-2;
  *   - likely duplicates: same day, same city or same venue, and the same headliner or
  *     one lineup inside the other. Two known venues in one city count only as a move
- *     (lib/sameShow.ts): an artist may play twice a day. scripts/merge_duplicates.py
- *     merges those in one city;
+ *     (lib/sameShow.ts): an artist may play twice a day. lib/duplicates.ts has merged
+ *     those in one city before;
  *   - concerts the map can't show: their city has no coordinates;
  *   - concerts without any linked artist;
  *   - dates over before the concert was stored, or more than two years ahead;
@@ -20,10 +20,12 @@
  */
 import { concertDayKey, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { resolveCountry } from '@/lib/countryNames';
+import { crawlsByCountry } from '@/lib/delisted';
+import { storedShow } from '@/lib/duplicates';
 import { jobTag, redact } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
-import { fold, noVenue, partOf, samePlace, showOf, sourceIdFromUrl } from '@/lib/sameShow';
+import { fold, noVenue, partOf, samePlace, sourceIdFromUrl } from '@/lib/sameShow';
 import { hostOf, urlParts } from '@/lib/urlParts';
 
 const FAR_AHEAD = 2 * 365 * DAY;
@@ -38,12 +40,14 @@ const DEADLINE_S = 5 * 60;
 
 /** Every concert a check can have something to say about, with what it needs of its city and headliner. */
 async function loadConcerts(now: number) {
+  const crawls = await crawlsByCountry(now);
   const rows = await prisma.concert.findMany({
     where: { OR: [{ dateEnd: { gt: now - DAY } }, { createdAt: { gt: now - NEWLY_STORED } }] },
     orderBy: [{ dateStart: 'asc' }, { id: 'asc' }],
     select: {
       id: true, eventName: true, eventUrl: true, dateStart: true, dateEnd: true, venue: true,
       createdAt: true, ticketLinks: true, performers: true, delistedAt: true, countryId: true,
+      countryObj: { select: { code: true } },
       cityMapping: {
         select: { originalCity: true, cityNormalizedId: true, latitude: true, longitude: true, coordsCheckedAt: true, createdAt: true },
       },
@@ -52,16 +56,12 @@ async function loadConcerts(now: number) {
       _count: { select: { artists: true } },
     },
   });
-  return rows.map(({ artists, sources, performers, cityMapping, _count, ...c }) => ({
+  return rows.map(({ artists, sources, performers, cityMapping, countryObj, _count, ...c }) => ({
     ...c,
     city: cityMapping,
     headliner: artists.at(-1)?.artist, // a concert is here once, even with two headliners
     linked: _count.artists > 0,
-    show: showOf({
-      start: c.dateStart, end: c.dateEnd, cityId: cityMapping.cityNormalizedId, venue: c.venue, performers,
-      sourceId: sourceIdFromUrl(c.eventUrl), listings: sources.map((s) => s.sourceId),
-      listedAt: sources.length ? Math.max(...sources.map((s) => s.listedAt ?? 0)) : null,
-    }),
+    show: storedShow({ ...c, sources, performers, cityMapping, countryObj }, crawls),
   }));
 }
 

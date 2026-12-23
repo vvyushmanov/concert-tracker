@@ -28,6 +28,7 @@ import { keepPagesFor, workerEnabled } from '@/lib/ingestSwitch';
 import { fillCityCoords } from '@/lib/cityCoords';
 import { runDataCheck } from '@/lib/dataSanity';
 import { checkDelisted } from '@/lib/delisted';
+import { mergeDuplicates } from '@/lib/duplicates';
 import { announceNewConcerts } from '@/lib/newsDigest';
 import { sendDue } from '@/lib/telegramOutbox';
 import { planBatchUpdate } from './outcome';
@@ -252,20 +253,37 @@ function scheduleAfterDrain(): void {
   }, METADATA_DEBOUNCE_MS);
 }
 
-/**
- * Once per crawl, SANITY_QUIET_MS after its last batch: tell the users what it brought for them, and
- * report records that look wrong (lib/dataSanity.ts). A crawl that pauses for longer counts as two.
- * `restarted`: no batch came yet, but the one before the restart may not have been announced.
- */
+/** Do `work` while no batch is being written: those that come meanwhile wait. false: one is, and nothing was done. */
+export async function betweenBatches(work: () => Promise<unknown>): Promise<boolean> {
+  if (state.draining) return false;
+  state.draining = true;
+  try {
+    await work();
+  } finally {
+    state.draining = false;
+    kickWorker();
+  }
+  return true;
+}
+
+/** Once per crawl, SANITY_QUIET_MS after its last batch. One that pauses for longer counts as two. */
 function scheduleCrawlEnd(restarted = false): void {
   if (state.sanityTimer) clearTimeout(state.sanityTimer);
   state.sanityTimer = setTimeout(() => {
     state.sanityTimer = null;
-    void announceNewConcerts().then(sendInTelegram);
-    if (restarted) return;
-    void runDataCheck();
+    void crawlEnded(restarted);
   }, SANITY_QUIET_MS);
   state.sanityTimer.unref?.();
+}
+
+/**
+ * Merge the concerts the crawl has shown to be one (lib/duplicates.ts), tell the users what it
+ * brought for them, and report records that look wrong (lib/dataSanity.ts).
+ * `restarted`: no batch came yet, but the one before the restart may not have been announced.
+ */
+export async function crawlEnded(restarted = false): Promise<void> {
+  if (!restarted && !(await betweenBatches(() => mergeDuplicates()))) return scheduleCrawlEnd(); // it isn't over
+  await Promise.all([announceNewConcerts().then(sendInTelegram), !restarted && runDataCheck()]);
 }
 
 /** Send what is due in Telegram, and come back when the next try is. */

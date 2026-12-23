@@ -1,9 +1,12 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
+import { concertDayKey } from '@/lib/concertDates';
+import { idsOf, waitingDuplicates } from '@/lib/duplicates';
 import { ingestHealth, KEPT_DAYS } from '@/lib/ingestHealth';
 import { jobHealth } from '@/lib/jobHealth';
 import Ago from './Ago';
 import BackgroundJobs from './BackgroundJobs';
+import MergeDuplicates from './MergeDuplicates';
 import RetryFailed from './RetryFailed';
 
 const STATUS = {
@@ -27,7 +30,7 @@ export default async function AdminIngestPage() {
   }
 
   const now = Math.floor(Date.now() / 1000);
-  const [{ workerOn, counts, last, failures, countries }, jobs] = await Promise.all([ingestHealth(now), jobHealth(now)]);
+  const [{ workerOn, counts, last, failures, countries }, jobs, duplicates] = await Promise.all([ingestHealth(now), jobHealth(now), waitingDuplicates()]);
   const failed = counts.PARTIAL + counts.ERROR;
 
   return (
@@ -90,6 +93,40 @@ export default async function AdminIngestPage() {
               </>
             )}
             <RetryFailed count={failed} />
+          </section>
+
+          <section aria-labelledby="duplicates" className={card}>
+            <h2 id="duplicates" className={heading}>Stored more than once</h2>
+            {duplicates.length === 0 ? (
+              <p className="text-gray-600">Nothing waits for a merge.</p>
+            ) : (
+              <>
+                <p className="mb-4 text-sm text-gray-600">
+                  Concerts that are one show. The oldest stays and gets the listings, marks and notes of the others. A merge can&apos;t be undone.
+                </p>
+                <ul className="mb-4 divide-y divide-gray-200">
+                  {duplicates.map((d) => (
+                    <li key={d.keep.id} className="py-3 first:pt-0">
+                      <p className="break-words font-medium">
+                        {d.content.eventName}{' '}
+                        <span className="text-sm font-normal text-gray-600">
+                          {concertDayKey(d.keep.dateStart)}, {d.content.venue || 'no venue'}, {d.keep.cityMapping.originalCity}
+                        </span>
+                      </p>
+                      <ul className="mt-1 text-sm text-gray-600">
+                        {[d.keep, ...d.others].map((c) => (
+                          <li key={c.id} className="break-words">
+                            <a href={c.eventUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">{c.eventName}</a>
+                            {' '}at {c.venue || 'no venue'} (#{c.id})
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <MergeDuplicates shows={duplicates.map(idsOf)} />
           </section>
 
           <section aria-labelledby="jobs" className={card}>

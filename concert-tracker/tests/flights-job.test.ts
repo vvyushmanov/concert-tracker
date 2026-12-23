@@ -9,7 +9,7 @@ import './require-test-db';
 import { PrismaClient } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { flightKeys, kickFlights, runFlights, scheduleFlights } from '@/lib/flights/job';
-import { Guard, PAID_PER_DAY } from '@/lib/flights/limits';
+import { endPause, Guard, PAID_PER_DAY } from '@/lib/flights/limits';
 import { flightsFor } from '@/lib/flights/read';
 import { dayOf, unixOf } from '@/lib/flights/tripDays';
 import { airport } from '@/lib/flights/airports';
@@ -332,6 +332,40 @@ async function main() {
   await Promise.all([runFlights(await flightKeys()), runFlights(await flightKeys())]);
   await runFlights(await flightKeys());
   eq(of(asked, 'round-trip').length, 1, 'one paid search');
+
+  console.log('The database refuses each write of the job once (#185)');
+  await forget();
+  const writes = new Set<string>();
+  const { flightOffer, providerUsage, providerCooldown } = prisma;
+  const real = { flightOffer, providerUsage, providerCooldown };
+  for (const [model, delegate] of Object.entries(real)) {
+    Object.assign(prisma, { [model]: new Proxy<object>(delegate, {
+      get: (t, method) => (!/^(create|update|upsert|delete)/.test(String(method)) ? Reflect.get(t, method) : async (args: { where?: object; data?: object }) => {
+        const write = `${model}.${String(method)}(${Object.keys(args.where ?? {})}; ${Object.keys(args.data ?? {})})`;
+        if (!writes.has(write)) {
+          writes.add(write);
+          throw Object.assign(new Error('Transaction failed due to a write conflict or a deadlock'), { code: 'P2034' });
+        }
+        return (Reflect.get(t, method) as (a: object) => Promise<unknown>).call(t, args);
+      }),
+    }) });
+  }
+  const bothFound = (a: Asked): Reply => (a.source === 'round-trip' ? [200, { itineraries: [onSale('LIS', 'BER', 155, OUT, BACK)] }] : direct(a));
+  try {
+    await run(bothFound);
+    eq([said.outcome, (await rows()).map((r) => r.price), await paid()], ['DONE', [155, 141], 1], 'the first run stores both prices');
+    await flightOffer.updateMany({ data: { nextAt: 0 } });
+    await run(bothFound);
+    eq([said.outcome, await paid()], ['DONE', 2], 'so does the next one, for rows that are there');
+    await flightOffer.updateMany({ data: { nextAt: 0 } });
+    await run((a) => (a.source === 'round-trip' ? [401, {}] : direct(a)));
+    eq((await Guard.load('ignav')).refused, true, 'a pause is stored');
+    await endPause('ignav');
+    eq((await Guard.load('ignav')).refused, false, 'and ended');
+  } finally {
+    Object.assign(prisma, real);
+  }
+  eq(writes.size, 7, `every write was refused: ${[...writes].join(', ')}`);
 
   console.log('The row of a run (lib/jobRuns.ts)');
   await forget();

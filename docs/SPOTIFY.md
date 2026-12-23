@@ -166,7 +166,7 @@ the user's Spotify, of the performers they follow or of all (`lib/spotify/playli
   an hour, or when Spotify says. The one that failed comes after the others, and if it fails twice in a
   row, a day later. The end of the connection is told here if nothing else uses it.
 - **Deleted on Spotify**, it isn't made again by itself: the page says so and offers a new one.
-- When duplicates of a concert are merged (`merge_duplicates.py`), the playlist moves along.
+- When duplicates of a concert are merged (`lib/duplicates.ts`), the playlist moves along.
 
 ## Disconnecting
 

@@ -113,3 +113,11 @@ export function isMissing(crawls: Coverage[], concert: { dateStart: number; last
     .map((c) => c.startedAt);
   return missed.length >= MISSED_CRAWLS && Math.max(...missed) - Math.min(...missed) >= MISSED_SPAN_SECONDS;
 }
+
+/**
+ * It wasn't on a page for some time. Is it perhaps on one that no crawl has come to since? Then two shows
+ * at two venues must not pass for one that moved (lib/sameShow.ts). Only crawls before its day count: a
+ * past concert is on no page.
+ */
+export const mayBeListed = (crawls: Coverage[] = [], concert: { dateStart: number; lastSeenAt: number }): boolean =>
+  !isMissing(crawls.filter((c) => c.startedAt < concert.dateStart), concert);

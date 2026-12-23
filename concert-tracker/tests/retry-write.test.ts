@@ -47,6 +47,17 @@ async function main() {
     });
     check(found.concertId === concert.id && runs === 2, 'a row someone else just added is found the second time');
 
+    // The concert is merged into another one between the look-up and the insert (#162).
+    const { id, ...fields } = await prisma.concert.findUniqueOrThrow({ where: { id: concert.id } });
+    const merged = await prisma.concert.create({ data: { ...fields, eventUrl: `${fields.eventUrl}-2` } });
+    runs = 0;
+    const into = await retryWrite(async () => {
+      const to = (await prisma.concert.findUnique({ where: { id: merged.id } })) ? merged.id : id;
+      if (++runs === 1) await prisma.concert.delete({ where: { id: merged.id } });
+      return prisma.userConcert.upsert({ where: { userId_concertId: { userId: user.id, concertId: to } }, update: { status: 'INTERESTED' }, create: { ...row, concertId: to } });
+    });
+    check(into.concertId === id && into.status === 'INTERESTED' && runs === 2, 'a concert that has just been merged away is looked up again');
+
     runs = 0;
     const other = await retryWrite(async () => { runs++; throw new Error('no'); }).then(() => '', (e: Error) => e.message);
     check(other === 'no' && runs === 1, 'another error is not tried again');
