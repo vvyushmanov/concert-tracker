@@ -9,9 +9,13 @@ export default auth((req) => {
   // headless scraper-agent's surface (POST /api/ingest, GET /api/ingest/status):
   // they are NOT NextAuth sessions — they authenticate with a constant-time
   // bearer token (INGEST_TOKEN), so they must bypass session gating.
+  // The ways to Google and Spotify and back are how a session begins, and so is an invitation (#196):
+  // each checks for itself who may do what (lib/oauth/flow.ts).
   if (
     pathname.startsWith('/login') ||
+    pathname.startsWith('/invite/') ||
     pathname.startsWith('/api/auth') ||
+    /^\/api\/(google|spotify)\/(connect|callback)$/.test(pathname) ||
     pathname === '/api/ingest' ||
     pathname.startsWith('/api/ingest/')
   ) {

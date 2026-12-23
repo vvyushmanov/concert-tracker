@@ -9,10 +9,11 @@ import type { AddressInfo } from 'node:net';
 import { serverToday } from '@/lib/concertDates';
 import { prisma } from '@/lib/prisma';
 import { checkSetlistsNow, SETLIST_KEY, setlists } from '@/lib/setlists/store';
-import { APP_KEYS, connect, disconnect, LASTS, SCOPES, sealToken } from '@/lib/spotify/account';
+import { APP_KEYS, disconnect, LASTS, SCOPES, sealToken } from '@/lib/spotify/account';
 import { nextCollection, remindOfEnd } from '@/lib/spotify/collect';
 import { getConcertSongs } from '@/lib/spotify/concertSongs';
 import { getPlaylist, makePlaylist, pickTrack, refreshPlaylists } from '@/lib/spotify/playlist';
+import { connect } from './connect-spotify';
 import { FAKE_APP, FakeSpotify, idOf } from './fake-spotify';
 
 const P = '__test_playlist_';

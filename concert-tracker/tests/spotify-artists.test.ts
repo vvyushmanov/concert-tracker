@@ -7,13 +7,14 @@ import './require-test-db';
 import { serverToday } from '@/lib/concertDates';
 import { runsHere } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
-import { APP_KEYS, connect, disconnect, getSpotifyState, SCOPES } from '@/lib/spotify/account';
+import { APP_KEYS, disconnect, getSpotifyState, SCOPES } from '@/lib/spotify/account';
 import { followFromSpotify, standing } from '@/lib/spotify/artists';
 import { nextCollection } from '@/lib/spotify/collect';
 import { compareFollows, setFollows } from '@/lib/spotify/follows';
 import { readPlaylists, readSource } from '@/lib/spotify/sources';
 import { accessToken } from '@/lib/spotify/token';
 import { followArtist, setFavorite } from '@/lib/userArtists';
+import { connect } from './connect-spotify';
 import { FAKE_APP, FakeSpotify, idOf } from './fake-spotify';
 
 const P = '__test_spartists_';

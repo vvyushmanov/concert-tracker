@@ -2,7 +2,7 @@
 
 A user can connect their Spotify account (#165, part of #16). What they listen to is then counted
 for the artists they follow, on top of what Last.fm knew, and they can follow artists from there
-(#179). Without it, or after it has gone, the app works as before with what it has.
+(#179). They can also sign in with it (#196, [SIGN_IN.md](SIGN_IN.md)). Without it, or after it has gone, the app works as before with what it has.
 
 ## Listening on the page (#178)
 
@@ -41,10 +41,9 @@ The address is `PUBLIC_URL`. Without it, it is the one the browser asked for.
 
 ## Connecting (`lib/spotify/account.ts`)
 
-`GET /api/spotify/connect` sends the user to Spotify with a random `state`, which is also in a
-cookie, with the user's ID. They come back to `GET /api/spotify/callback`: only this browser and
-this user can finish what they began. The code is exchanged for a refresh token, which is stored
-encrypted (`lib/secretBox.ts`). The key comes from `AUTH_SECRET`, so a copy of the database on
+`GET /api/spotify/connect` sends the user to Spotify, and they come back to `GET /api/spotify/callback`,
+as with Google: [SIGN_IN.md](SIGN_IN.md). The code is exchanged for a refresh token, which is stored
+encrypted (`lib/secretBox.ts`). Whoever signs in with Spotify later gives the connection a newer one. The key comes from `AUTH_SECRET`, so a copy of the database on
 another server can't use it, and after a change of `AUTH_SECRET` everybody connects again.
 
 The app asks for everything it can use at once (`SCOPES`), so that nobody has to connect again for

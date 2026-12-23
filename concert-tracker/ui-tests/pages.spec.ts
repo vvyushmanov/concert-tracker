@@ -2,6 +2,7 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
+import { createInvite } from '../lib/invites';
 import { concertId, expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 
 type Url = (user: Account) => string | Promise<string>;
@@ -51,6 +52,7 @@ const USER: Record<string, Record<string, Url>> = {
       await prisma.userSetting.create({ data: { userId: user.id, key: 'NEWS_RULES', value: JSON.stringify(rules), valueType: 'json', ...stamps } });
       return '/settings?tab=notifications';
     },
+    'account settings': () => '/settings?tab=account',
     'Spotify settings': () => '/settings?tab=spotify',
   },
 };
@@ -82,7 +84,13 @@ const ADMIN: Record<string, Record<string, Url>> = {
     },
   },
 };
-const SIGNED_OUT: Record<string, Record<string, Url>> = { '/login': { login: () => '/login' } };
+const SIGNED_OUT: Record<string, Record<string, Url>> = {
+  '/login': { login: () => '/login', 'login after an unknown account': () => '/login?problem=unknown&with=google' },
+  '/invite/[token]': {
+    invitation: async (user) => `/invite/${(await createInvite(user.id, Math.floor(Date.now() / 1000))).token}`,
+    'invitation that is over': () => '/invite/made-up',
+  },
+};
 
 test('every page of the app is in this file', () => {
   const app = path.join(__dirname, '../app');

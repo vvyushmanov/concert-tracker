@@ -47,8 +47,9 @@ export async function accessToken(userId: number, now: number = nowSec()): Promi
       if (tokens.kind !== 'ok') return tokens;
       if (tokens.value.refresh) {
         // Before anything else can fail: the old one has just stopped working.
-        const refreshToken = sealToken(tokens.value.refresh);
-        await retryWrite(() => prisma.spotifyAccount.updateMany({ where: { userId, connectedAt: account.connectedAt }, data: { refreshToken } }));
+        // Not over a newer one: they may have just signed in with Spotify (#196).
+        const [old, refreshToken] = [sealed, sealToken(tokens.value.refresh)];
+        await retryWrite(() => prisma.spotifyAccount.updateMany({ where: { userId, connectedAt: account.connectedAt, refreshToken: old }, data: { refreshToken } }));
       }
       return { kind: 'ok', value: tokens.value.access };
     }

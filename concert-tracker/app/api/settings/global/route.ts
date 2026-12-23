@@ -1,12 +1,13 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { checkFlightsNow } from '@/lib/flights/job';
+import { APP_KEYS as GOOGLE_KEYS } from '@/lib/google/api';
 import { APP_KEYS as SPOTIFY_KEYS } from '@/lib/spotify/account';
 import { checkSpotifyNow } from '@/lib/spotify/job';
 import { checkSetlistsNow, SETLIST_KEY } from '@/lib/setlists/store';
 
 /** Every global setting there is: the page shows these, and no other can be stored. */
-const KEYS = ['LASTFM_API_KEY', 'FANART_API_KEY', 'TRAVELPAYOUTS_TOKEN', 'IGNAV_API_KEY', ...SPOTIFY_KEYS, SETLIST_KEY];
+const KEYS = ['LASTFM_API_KEY', 'FANART_API_KEY', 'TRAVELPAYOUTS_TOKEN', 'IGNAV_API_KEY', ...SPOTIFY_KEYS, ...GOOGLE_KEYS, SETLIST_KEY];
 
 export async function GET() {
   const session = await auth();
