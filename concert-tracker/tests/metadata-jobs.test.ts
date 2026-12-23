@@ -86,7 +86,11 @@ async function main() {
   await artist('two');
   hold('two');
   const idle = await metadataRefreshState();
-  eq([idle.running, idle.last], [null, null], 'nothing has run yet');
+  eq([idle.running, idle.last, idle.paused], [null, null, []], 'nothing has run yet');
+  const pause = (provider: string, nextAttemptAt: number) => ({ provider, nextAttemptAt, reason: 'x', updatedAt: now });
+  await prisma.providerCooldown.createMany({ data: [pause('spotify', now + 9000), pause('fanart', now - 5), pause('ignav', now + 9000)] });
+  eq((await metadataRefreshState()).paused, [{ name: 'Spotify', until: now + 9000, reason: 'x' }], 'who is paused: not one whose pause is over, nor one of another job');
+  await prisma.providerCooldown.deleteMany({});
   const pressed = [refreshAllMetadata(), refreshAllMetadata()];
   await new Promise((r) => later(r, 0)); // the answer to the button is on its way
   const atOnce = (await metadataRefreshState()).running;

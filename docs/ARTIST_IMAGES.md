@@ -14,8 +14,13 @@ for each artist with an MBID or a Spotify ID and none stored. The code is `lib/m
 Every source is asked by MBID, or by the ID on Spotify that belongs to it, never by name: a
 namesake's picture can't be attached.
 
-Spotify answers for 50 artists at once (`lib/providers/spotifyPhotos.ts`), so a run asks for many while
-it gets to the first. It needs no user to be connected. An artist without an ID there, or a server
+A run looks up the artists people see first: followed ones, then those with an upcoming concert, then the
+newest, and at the end those who have a photo from Spotify already. It takes 50 at a time: fanart.tv is asked
+about each, then Spotify in one request about those it has nothing of, then the archive.
+
+Spotify (`lib/providers/spotifyPhotos.ts`) needs no user to be connected. It has a
+[quota](SPOTIFY.md#the-quota) that is used up after some 650 artists a day, so its answers are stored before
+anything else is asked, and the first round of photos takes days. An artist without an ID there, or a server
 without a key, counts as "nothing": the covers are looked up as before. Who gets an ID later is asked
 about again, and so is everybody who has one when an admin saves another key (`lib/spotify/photos.ts`).
 

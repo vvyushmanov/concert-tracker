@@ -15,6 +15,10 @@ import type { JobProgress } from '@/lib/jobProgress';
 import { runJob, runsHere, runTask, type OwnRun, type RunOf, type RunResult } from '@/lib/jobRuns';
 import { fetchMetadata } from '@/lib/metadata/job';
 import { prisma } from '@/lib/prisma';
+import { COVER_ART } from '@/lib/providers/coverArt';
+import { FANART } from '@/lib/providers/fanart';
+import { MUSICBRAINZ } from '@/lib/providers/musicbrainz';
+import { SPOTIFY } from '@/lib/providers/spotifyPhotos';
 import { recountPlays } from '@/lib/spotify/count';
 
 /** 733 artists took 36 min. A run that is stopped has stored what it found, and the next one goes on from there. */
@@ -74,7 +78,11 @@ export interface RefreshState {
   running: { startedAt: number; startedBy: string; stopsAt: number | null; all: boolean; progress: JobProgress | null } | null;
   /** The last one of all artists. INTERRUPTED: the server was restarted, and nobody saw when it ended. */
   last: { startedAt: number; finishedAt: number | null; outcome: JobOutcome; summary: string | null; error: string | null } | null;
+  /** Whom no run asks before `until` (ProviderCooldown). */
+  paused: { name: string; until: number; reason: string }[];
 }
+
+const PROVIDER: Record<string, string> = { [MUSICBRAINZ]: 'MusicBrainz', [FANART]: 'fanart.tv', [SPOTIFY]: 'Spotify', [COVER_ART]: 'Cover Art Archive' };
 
 /** All artists, or all of a user's. */
 const ofMany = ({ scope }: OwnRun) => scope === undefined || /^u\d+$/.test(scope);
@@ -88,16 +96,20 @@ export function refreshAllMetadata(): boolean {
 
 export async function metadataRefreshState(now = Math.floor(Date.now() / 1000)): Promise<RefreshState> {
   const here = runsHere('metadata');
-  const last = await prisma.jobRun.findFirst({
-    where: { job: 'metadata', scope: null, id: { notIn: here.flatMap(({ id }) => id ?? []) } },
-    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
-    select: { startedAt: true, finishedAt: true, outcome: true, summary: true, error: true },
-  });
+  const [last, pauses] = await Promise.all([
+    prisma.jobRun.findFirst({
+      where: { job: 'metadata', scope: null, id: { notIn: here.flatMap(({ id }) => id ?? []) } },
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+      select: { startedAt: true, finishedAt: true, outcome: true, summary: true, error: true },
+    }),
+    prisma.providerCooldown.findMany({ where: { provider: { in: Object.keys(PROVIDER) }, nextAttemptAt: { gt: now } }, orderBy: { nextAttemptAt: 'asc' } }),
+  ]);
   const at = here.find(ofMany);
   return {
     now,
     running: at ? { startedAt: at.startedAt, startedBy: at.startedBy, stopsAt: at.stopsAt, all: at.scope === undefined, progress: at.progress } : null,
     // A run of a process that is gone, before sweep() has found it
     last: last && (last.outcome === 'RUNNING' || last.outcome === 'INTERRUPTED' ? { ...last, outcome: 'INTERRUPTED', finishedAt: null } : last),
+    paused: pauses.map(({ provider, nextAttemptAt, reason }) => ({ name: PROVIDER[provider], until: nextAttemptAt, reason })),
   };
 }

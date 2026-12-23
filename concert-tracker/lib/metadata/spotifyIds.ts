@@ -12,7 +12,7 @@
 import { prisma } from '@/lib/prisma';
 import { failed } from '@/lib/providers/lookup';
 import { MBIDS_AT_ONCE, spotifyIdOf, spotifyIdsOf } from '@/lib/providers/musicbrainz';
-import { nowSec, RECHECK_S, store, type Run } from './run';
+import { nowSec, RECHECK_S, seenFirst, store, type Run } from './run';
 
 /** 1 to 4 s each, and the images of new artists come after them. */
 const ALONE_PER_RUN = 100;
@@ -23,7 +23,7 @@ interface Todo {
   mbid: string;
 }
 
-/** Those to look up, the ones people will see first: followed by somebody, then on an upcoming concert, then the newest. */
+/** Those to look up, the ones people will see first. */
 async function pick(run: Run): Promise<Todo[]> {
   const now = nowSec();
   const todo = await prisma.artist.findMany({
@@ -33,16 +33,7 @@ async function pick(run: Run): Promise<Todo[]> {
     },
     select: { id: true, name: true, mbid: true },
   });
-  const artists = todo.map((a) => ({ ...a, mbid: a.mbid! }));
-  if (artists.length < 2) return artists;
-  const [follows, bills] = await Promise.all([
-    prisma.userArtist.findMany({ distinct: ['artistId'], select: { artistId: true } }),
-    prisma.artistConcert.findMany({ where: { concert: { dateEnd: { gte: now - 24 * 3600 } } }, distinct: ['artistId'], select: { artistId: true } }),
-  ]);
-  const [followed, upcoming] = [follows, bills].map((rows) => new Set(rows.map(({ artistId }) => artistId)));
-  const rank = ({ id }: Todo) => (followed.has(id) ? 0 : upcoming.has(id) ? 1 : 2);
-  // Of the followed ones, those on an upcoming concert come first, too
-  return artists.sort((a, b) => rank(a) - rank(b) || Number(upcoming.has(b.id)) - Number(upcoming.has(a.id)) || b.id - a.id);
+  return seenFirst(todo.map((a) => ({ ...a, mbid: a.mbid! })));
 }
 
 export async function findSpotifyIds(run: Run): Promise<{ found: number; without: number }> {

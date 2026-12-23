@@ -27,6 +27,19 @@ export const nowSec = () => Math.floor(Date.now() / 1000);
 /** Not asked yet, or long ago. */
 export const isDue = (checkedAt: number | null, now: number) => checkedAt === null || checkedAt < now - RECHECK_S;
 
+/** The ones people will see first: followed by somebody, then on an upcoming concert, then the newest. */
+export async function seenFirst<A extends { id: number }>(artists: A[]): Promise<A[]> {
+  if (artists.length < 2) return artists;
+  const [follows, bills] = await Promise.all([
+    prisma.userArtist.findMany({ distinct: ['artistId'], select: { artistId: true } }),
+    prisma.artistConcert.findMany({ where: { concert: { dateEnd: { gte: nowSec() - 24 * 3600 } } }, distinct: ['artistId'], select: { artistId: true } }),
+  ]);
+  const [followed, upcoming] = [follows, bills].map((rows) => new Set(rows.map(({ artistId }) => artistId)));
+  const rank = ({ id }: A) => (followed.has(id) ? 0 : upcoming.has(id) ? 1 : 2);
+  // Of the followed ones, those on an upcoming concert come first, too
+  return [...artists].sort((a, b) => rank(a) - rank(b) || Number(upcoming.has(b.id)) - Number(upcoming.has(a.id)) || b.id - a.id);
+}
+
 /**
  * Store what came of a lookup, at once: a run that is stopped later loses nothing (#65). Only if the
  * artist is still as it was when the lookup began (`still`): another run, or a user, may have

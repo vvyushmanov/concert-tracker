@@ -71,6 +71,10 @@ const count = (host: string) => http.asked.filter(({ url }) => url.hostname.incl
 // -- the database --
 
 const clearArtists = async () => {
+  await prisma.userArtist.deleteMany({ where: { artist: mine } });
+  await prisma.concert.deleteMany({ where: { eventUrl: { startsWith: P } } });
+  await prisma.cityMapping.deleteMany({ where: { originalCity: { startsWith: P } } });
+  await prisma.cityNormalized.deleteMany({ where: { normalizedCity: { startsWith: P } } });
   await prisma.artist.deleteMany({ where: mine });
   await prisma.providerCooldown.deleteMany({});
 };
@@ -298,6 +302,60 @@ async function many() {
   eq([r.outcome, r.summary?.endsWith('108 image(s) found, 12 without one')], ['DONE', true], 'the words of the result');
 }
 
+/** Each artist of a request counts (#206). */
+async function quota() {
+  title("Spotify's quota");
+  await keys(true, true);
+  await clearArtists();
+  const spotifyId = (n: number) => String(n).padStart(22, '0');
+  const names = ['rest', 'has-photo', 'soon', 'followed', 'followed-soon', 'has-fanart', 'newest'];
+  await prisma.artist.createMany({
+    data: names.map((name, n) => ({
+      name: `${P}${name}`, mbid: uuid(600 + n), spotifyId: spotifyId(n), createdAt: 1, updatedAt: 1, ...(name === 'has-photo' && stored(PHOTO_OLD, 'spotify')),
+    })),
+  });
+  const rows = new Map((await prisma.artist.findMany({ where: mine })).map((a) => [a.name.slice(P.length), a.id]));
+  const user = await prisma.user.findFirstOrThrow();
+  const { id: countryId } = await prisma.country.findFirstOrThrow();
+  const stamp = { createdAt: 1, updatedAt: 1 };
+  const { id: cityNormalizedId } = await prisma.cityNormalized.create({ data: { normalizedCity: `${P}city`, countryId, ...stamp } });
+  const { id: cityMappingId } = await prisma.cityMapping.create({ data: { originalCity: `${P}city`, countryId, cityNormalizedId, source: 'manual', ...stamp } });
+  await prisma.userArtist.createMany({ data: ['followed', 'followed-soon', 'has-photo'].map((name) => ({ userId: user.id, artistId: rows.get(name)!, ...stamp })) });
+  const concert = (name: string, day: number) => prisma.concert.create({
+    data: {
+      eventName: 'x', eventUrl: `${P}${name}`, dateStart: day, dateEnd: day, venue: 'x', performers: '[]', ticketLinks: '[]', cityMappingId, countryId, ...stamp,
+      artists: { create: { artistId: rows.get(name)!, isPrimary: true, createdAt: 1 } },
+    },
+  });
+  await concert('soon', NOW + 5 * DAY);
+  await concert('followed-soon', NOW + 9 * DAY);
+  await concert('rest', NOW - 9 * DAY);
+
+  const asked: string[] = [];
+  const say = (batch: string[]) => { asked.push(...batch.map((i) => names[Number(i)])); return photo(...batch.map((i) => (i === spotifyId(2) || i === spotifyId(6) ? null : PHOTO))); };
+  const stop = new AbortController();
+  providers({
+    fanart: (url) => (url.pathname.includes(uuid(605)) ? FANART_HAS : FANART_NONE),
+    spotify: (url) => say(url.searchParams.get('ids')!.split(',')),
+    releases: () => { stop.abort(); return releases(); },
+  });
+  const r = await fetchMetadata(mine, '[t]', stop.signal);
+  eq(asked, ['followed-soon', 'followed', 'soon', 'newest', 'rest', 'has-photo'],
+    "first who is followed, then who plays soon, then the newest, last who has a photo; not whom fanart.tv has one of");
+  const images = async () => (await prisma.artist.findMany({ where: { ...mine, imageUrl: { not: null } }, orderBy: { id: 'asc' } })).map((a) => `${a.name.slice(P.length)} ${a.imageUrl === PHOTO ? 'new' : a.imageSource}`);
+  eq([r.outcome, await images()], ['PARTIAL', ['rest new', 'has-photo new', 'followed new', 'followed-soon new', 'has-fanart fanart']], 'stopped at the first cover: every photo is stored');
+  asked.length = 0;
+  providers({ spotify: (url) => say(url.searchParams.get('ids')!.split(',')), releases: releases() });
+  await run();
+  eq(asked, ['soon', 'newest'], 'the next run asks only about those without');
+
+  await seed({ spotifyId: ID });
+  const used: Answer = { status: 429, json: { error: { status: 429, message: 'Too many requests', reason: 'QUOTA_EXCEEDED' } }, headers: { 'Retry-After': '80000' } };
+  const over = await gives({ spotify: used }, COVER_OPEN, 'used up: the cover, and Spotify is asked again', 'PARTIAL', ['spotify']);
+  const pause = await prisma.providerCooldown.findFirstOrThrow();
+  check(pause.reason.endsWith('last: its quota is used up') && Math.abs(pause.nextAttemptAt - http.now / 1000 - 80000) < 10 && !!over.error?.includes('its quota is used up'), `and why (${pause.reason})`);
+}
+
 async function changes() {
   title('an artist changes while the providers answer');
   await keys(true, true);
@@ -319,7 +377,7 @@ async function changes() {
 let settings: Awaited<ReturnType<typeof prisma.setting.findMany>> = [];
 async function main() {
   settings = await prisma.setting.findMany({ where: { key: { in: KEYS } } });
-  for (const part of [sources, down, replacing, spotify, many, changes]) await part();
+  for (const part of [sources, down, replacing, spotify, many, quota, changes]) await part();
 }
 
 const alive = setInterval(() => {}, 1000);

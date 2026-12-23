@@ -186,3 +186,18 @@ counting, failures), `tests/spotify-artists.test.ts` (sources, following, the tw
 `ui-tests/concert-songs.spec.ts` (a concert's songs),
 `ui-tests/spotify-history.spec.ts` (loading the file). `SPOTIFY_ACCOUNTS_URL` and
 `SPOTIFY_API_URL` point the app at it.
+
+## The quota
+
+Besides the usual rate limit, Spotify gives each developer account
+[a quota](https://developer.spotify.com/personal/documentation/web-api/concepts/rate-limits-personal):
+
+- It is shared by all apps of the account, so by staging and production, too.
+- A request that names several artists costs one for each of them.
+- The numbers aren't published. Measured in December 2026: after about 650 photos the answer was 429, with a
+  `Retry-After` that ended 24 hours after the first one. Reading plays went on working: endpoints are in
+  groups, each with a quota of its own.
+
+Only the photos of artists (`lib/providers/spotifyPhotos.ts`) have come near it. The metadata job then pauses
+Spotify (`ProviderCooldown`) for as long as it says; Global settings shows until when. A new server gets
+its photos over some days, the artists people see first on the first one.

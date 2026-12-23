@@ -63,6 +63,16 @@ function Last({ run, now }: { run: NonNullable<RefreshState['last']>; now: numbe
   );
 }
 
+/** A provider that doesn't answer, or has had enough of us. */
+function Paused({ name, until, reason }: RefreshState['paused'][number]) {
+  const when = new Date(until * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <p className="mt-3 break-words text-sm text-amber-800">
+      <span className="font-medium">{name} is paused until {when}</span> ({reason}). What only {name} has comes with a refresh after that.
+    </p>
+  );
+}
+
 export default function MetadataRefresh() {
   const [state, setState] = useState<RefreshState | null>(null);
   const [starting, setStarting] = useState(false);
@@ -107,6 +117,7 @@ export default function MetadataRefresh() {
       </button>
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
       {state?.running ? <Running run={state.running} now={state.now} /> : state?.last && <Last run={state.last} now={state.now} />}
+      {state?.paused.map((pause) => <Paused key={pause.name} {...pause} />)}
     </section>
   );
 }
