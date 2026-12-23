@@ -24,7 +24,7 @@ import { writeFile, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { prisma } from '@/lib/prisma';
-import { workerEnabled } from '@/lib/ingestSwitch';
+import { keepPagesFor, workerEnabled } from '@/lib/ingestSwitch';
 import { fillCityCoords } from '@/lib/cityCoords';
 import { checkDelisted } from '@/lib/delisted';
 import { announceNewConcerts } from '@/lib/newsDigest';
@@ -39,7 +39,7 @@ const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed 
 const SAFETY_INTERVAL_MS = 60 * 1000; // periodic kick: catches retries + batches enqueued while the worker was idle
 const METADATA_DEBOUNCE_MS = 20 * 1000; // run fetch_metadata.py once, this long after the queue settles
 const SANITY_QUIET_MS = 15 * 60 * 1000; // no batch for this long: the crawl is over (its pages come seconds apart)
-const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (payload already cleared) are kept this long for status history
+const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (without their payload) are kept this long for status history
 
 interface WorkerState {
   draining: boolean;
@@ -160,7 +160,7 @@ async function recoverStale(): Promise<void> {
  * updateMany guard (status still PENDING) makes the claim race-safe even if a
  * second drain ever ran. Returns the claimed row or null when none remain.
  */
-type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; attempts: number; received: number; createdAt: number; startedAt: number };
+type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; result: string | null; attempts: number; received: number; createdAt: number; startedAt: number };
 
 async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   const where = deferred.size > 0
@@ -176,7 +176,7 @@ async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   if (claim.count !== 1) return claimNext(deferred); // lost the race — try the next one
   const batch = await prisma.ingestBatch.findUnique({
     where: { id: cand.id },
-    select: { id: true, batchId: true, source: true, payload: true, attempts: true, received: true, createdAt: true },
+    select: { id: true, batchId: true, source: true, payload: true, result: true, attempts: true, received: true, createdAt: true },
   });
   return batch && { ...batch, startedAt };
 }
@@ -208,6 +208,8 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
     // whole batch is retried below, payload intact.
     const update = planBatchUpdate({
       result, payload: batch.payload, attempts: batch.attempts, maxAttempts: MAX_ATTEMPTS, now: nowSec(),
+      // With a result it holds only what an earlier run couldn't write, also after /api/ingest/retry
+      keepPage: keepPagesFor() > 0 && batch.result === null,
     });
     const ours = await complete(batch, update);
     // Also when it was taken over: the concerts are written, and its next run finds none of them new
@@ -314,6 +316,10 @@ export async function drainLoop(): Promise<void> {
       console.log(`[ingest-worker] drain pass complete — ${processed} batch(es) processed`);
       await prisma.ingestBatch.deleteMany({
         where: { status: 'DONE', finishedAt: { lt: nowSec() - DONE_RETENTION_S } },
+      });
+      await prisma.ingestBatch.updateMany({
+        where: { status: 'DONE', payload: { not: '' }, finishedAt: { lte: nowSec() - keepPagesFor() } },
+        data: { payload: '' },
       });
     }
     scheduleAfterDrain();
