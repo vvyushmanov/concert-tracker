@@ -24,7 +24,7 @@ interface FriendRequest {
 
 type Tab = 'friends' | 'incoming' | 'outgoing';
 
-export default function FriendsClient({ isAdmin }: { isAdmin: boolean }) {
+export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean; available: string[] }) {
   const [activeTab, setActiveTab] = useState<Tab>('friends');
   const [friends, setFriends] = useState<Friend[]>([]);
   const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>([]);
@@ -228,7 +228,7 @@ export default function FriendsClient({ isAdmin }: { isAdmin: boolean }) {
             </button>
           </form>
         </div>
-        <Invites isAdmin={isAdmin} />
+        <Invites isAdmin={isAdmin} available={available} />
         </div>
 
         {/* Tabs */}

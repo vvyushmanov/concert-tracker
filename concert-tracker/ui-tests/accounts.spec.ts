@@ -153,6 +153,7 @@ test.describe('signed out', () => {
     const name = `${user.username}-guest`;
     await page.goto(`/invite/${token}`);
     await expect(page.getByRole('heading', { name: `${user.username} invites you` })).toBeVisible();
+    await expect(page.getByText("Spotify works only for the few people this server's owner has put on a list there. Google works for everybody.")).toBeVisible();
     await page.getByLabel('What should others call you?').fill(user.username);
     await page.getByRole('button', { name: 'Continue with Google' }).click();
     await expect(page.getByText('Somebody has this name already. Pick another one.')).toBeVisible();
@@ -284,6 +285,20 @@ test.describe('an admin', () => {
     await expect(page.getByRole('heading', { name: 'This invitation is over' })).toBeVisible();
   });
 
+  test("sees and takes back everybody's links, but only on the Users page", async ({ page, user }) => {
+    const other = await prisma.user.create({ data: { username: `${user.username}-other`, hashedPassword: '', createdAt: now(), updatedAt: now() } });
+    const { id } = await createInvite(other.id, now());
+    const theirs = page.getByRole('listitem').filter({ hasText: `By ${other.username}, works until` });
+    await page.goto('/friends');
+    await expect(page.getByRole('button', { name: 'Create an invitation link' })).toBeEnabled(); // the list has come
+    await expect(page.getByRole('button', { name: 'Take back' })).toHaveCount(0);
+    await page.goto('/admin/users');
+    await expect(theirs).toHaveCount(1);
+    await theirs.getByRole('button', { name: 'Take back' }).click();
+    await expect(theirs).toHaveCount(0);
+    expect(await prisma.invite.count({ where: { id } })).toBe(0);
+  });
+
   test('copies the new link, which outlives an older one taken back', async ({ page, context, user }) => {
     const older = await createInvite(user.id, now() - 86_400); // works until a day before the new one
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -339,6 +354,15 @@ test('who can be invited depends on what the server has', async ({ page }) => {
   await asked;
   await expect(page.getByRole('heading', { name: 'Add Friend' })).toBeVisible();
   await expect(card).toHaveCount(0);
+});
+
+test('a link can be made although the list of them did not come', async ({ page, allowErrors }) => {
+  allowErrors(/500/);
+  await page.route(/\/api\/invites/, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500 }) : route.continue()));
+  await page.goto('/friends');
+  await expect(page.getByText("That didn't work. Try again.")).toBeVisible();
+  await page.getByRole('button', { name: 'Create an invitation link' }).click();
+  await expect(page.getByLabel('Your new link')).toHaveValue(/\/invite\//);
 });
 
 test('everybody invites from the Friends page, and has only their own links', async ({ page, user, allowErrors }) => {

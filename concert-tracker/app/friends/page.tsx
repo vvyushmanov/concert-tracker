@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
+import { availableProviders } from '@/lib/identities';
 import FriendsClient from './FriendsClient';
 
 export default async function FriendsPage() {
@@ -9,5 +10,5 @@ export default async function FriendsPage() {
     redirect('/api/auth/signin');
   }
   
-  return <FriendsClient isAdmin={session.user.role === 'ADMIN'} />;
+  return <FriendsClient isAdmin={session.user.role === 'ADMIN'} available={await availableProviders()} />;
 }

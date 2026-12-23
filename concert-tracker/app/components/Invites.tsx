@@ -17,7 +17,8 @@ interface State {
 const button = 'inline-flex min-h-[44px] items-center gap-2 rounded-md px-4 text-sm font-semibold disabled:opacity-60';
 const plain = `${button} border border-gray-300 bg-white text-gray-900 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600`;
 
-export default function Invites({ isAdmin, everybody = false }: { isAdmin: boolean; everybody?: boolean }) {
+/** `available`: with what somebody can join here, for the first paint, so the card doesn't come and go. */
+export default function Invites({ isAdmin, available, everybody = false }: { isAdmin: boolean; available: string[]; everybody?: boolean }) {
   const [state, setState] = useState<State | null>(null);
   /** The new one. Its link is nowhere else, so it stays until another one is made or it stops working. */
   const [made, setMade] = useState<{ id: number; url: string } | null>(null);
@@ -64,8 +65,9 @@ export default function Invites({ isAdmin, everybody = false }: { isAdmin: boole
     }
   };
 
-  const google = !state || state.providers.includes('google');
-  const nobodyCould = state?.providers.length === 0;
+  const providers = state?.providers ?? available;
+  const google = providers.includes('google');
+  const nobodyCould = providers.length === 0;
   // Only an admin can do something about it.
   if (nobodyCould && !isAdmin) return null;
   return (
@@ -74,7 +76,7 @@ export default function Invites({ isAdmin, everybody = false }: { isAdmin: boole
       <p className="mt-1 max-w-2xl text-sm text-gray-600 dark:text-gray-300">
         Not here yet? Send them a link. They join with their {google ? 'Google' : 'Spotify'} account and are your friend at once.
         {!google && !nobodyCould && ' Spotify lets in only the few people whom this server’s owner has put on a list there.'}
-        {everybody && google && state?.providers.includes('spotify') && ' Spotify works too, for the few people on the list of your Spotify app.'}
+        {everybody && google && providers.includes('spotify') && ' Spotify works too, for the few people on the list of your Spotify app.'}
       </p>
       {nobodyCould ? (
         <p className="mt-4 text-sm">
@@ -82,7 +84,7 @@ export default function Invites({ isAdmin, everybody = false }: { isAdmin: boole
           <Link href="/admin/settings" className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400">global settings</Link>.
         </p>
       ) : (
-        <button type="button" disabled={busy || !state} onClick={() => send('POST')} className={`${button} mt-4 bg-blue-700 text-white hover:bg-blue-800`}>
+        <button type="button" disabled={busy || (!state && !error)} onClick={() => send('POST')} className={`${button} mt-4 bg-blue-700 text-white hover:bg-blue-800`}>
           <LinkIcon aria-hidden="true" className="h-4 w-4 flex-none" />
           {url ? 'Create another link' : 'Create an invitation link'}
         </button>
