@@ -38,7 +38,9 @@ test('Spotify is connected, its plays are counted, and it is disconnected with o
   await expect(page.getByText(`Connected: ${user.username}`)).toBeVisible();
   await expect(page.getByText(/^3 plays since \d/)).toBeVisible();
   await fine(page);
-  await page.reload();
+  await page.getByRole('button', { name: 'Privacy' }).click();
+  await expect(page).toHaveURL('/settings?tab=privacy');
+  await page.getByRole('button', { name: 'Spotify' }).click();
   await expect(page.getByText(`Connected: ${user.username}`)).toBeVisible();
   await expect(page.getByText('Spotify is connected.')).toHaveCount(0);
 
@@ -66,6 +68,26 @@ test('Spotify is connected, its plays are counted, and it is disconnected with o
   await expect(page.getByRole('link', { name: 'Connect Spotify' })).toBeVisible();
   expect(await prisma.spotifyPlay.count({ where: { userId: user.id } })).toBe(0);
   await expect(await plays(page, 'Saint Voltage')).toHaveText('410 all-time plays');
+});
+
+test('the list is sorted by the sum, and who is followed later brings their plays along', async ({ page, user }) => {
+  // 75 and 120 plays from before
+  await listened(user.username, [...Array(48).fill('Iron Lullaby'), 'Copper Teeth', 'Copper Teeth']);
+  await settings(page);
+  await page.getByRole('link', { name: 'Connect Spotify' }).click();
+  await page.getByLabel('Account').fill(user.username);
+  await page.getByRole('button', { name: 'Agree' }).click();
+  await expect(page.getByText(/^50 plays since \d/)).toBeVisible();
+
+  await page.goto('/artists');
+  await page.getByLabel('Sort By').selectOption('playcount');
+  await expect(page.getByText('123 all-time plays')).toBeVisible();
+  const names = await page.getByRole('heading', { level: 2 }).allTextContents();
+  expect(names.filter((name) => ['Iron Lullaby', 'Lanterns at Sea'].includes(name))).toEqual(['Iron Lullaby', 'Lanterns at Sea']);
+
+  await expect(await plays(page, 'Copper Teeth')).toHaveText('0 all-time plays');
+  await page.getByRole('button', { name: 'Follow', exact: true }).click();
+  await expect(page.getByText('2 all-time plays')).toBeVisible();
 });
 
 test('a no on their page, and an answer nobody asked for, connect nothing', async ({ page, user }) => {
@@ -111,7 +133,10 @@ test('what is wrong with the connection is said', async ({ page, user }) => {
 
 test('a message about the connection leads to it', async ({ page, user }) => {
   await prisma.notification.create({ data: { userId: user.id, type: 'SPOTIFY', message: 'Spotify is no longer connected.', createdAt: now() } });
-  await page.goto('/');
+  // Also from another tab of the same page
+  await settings(page);
+  await page.getByRole('button', { name: 'Countries' }).click();
+  await expect(page.getByRole('heading', { name: 'What you listen to on Spotify' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Notifications, 1 unread' }).click();
   await page.getByRole('button', { name: /^Spotify is no longer connected\./ }).click();
   await expect(page).toHaveURL('/settings?tab=spotify');

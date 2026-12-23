@@ -60,7 +60,7 @@ async function store(account: SpotifyAccount, { plays, full }: RecentPlays, now:
   return retryWrite(() => prisma.$transaction(async (tx) => {
     const mine = await tx.spotifyAccount.updateMany({
       where: { userId, refreshToken },
-      data: { state: 'ok', problem: null, toldAt: null, checkedAt: now, updatedAt: now, ...(hole && { gapFrom: account.gapFrom ?? newest, gapTo: oldest }) },
+      data: { state: 'ok', problem: null, troubleSince: null, told: null, checkedAt: now, updatedAt: now, ...(hole && { gapFrom: account.gapFrom ?? newest, gapTo: oldest }) },
     });
     if (mine.count === 0) return null;
     return (await tx.spotifyPlay.createMany({ data: plays.map((p) => ({ userId, source: 'api', ...p })), skipDuplicates: true })).count;
@@ -88,14 +88,14 @@ export async function collectPlays(userId: number, now: number = nowSec()): Prom
   const state = answer.kind === 'retry' && account.state === 'refused' ? 'refused' : answer.kind;
   console.warn(`${who}: ${answer.kind === 'retry' ? 'no answer' : answer.kind}: ${detail}`);
   const nextAt = state === 'retry' ? now + Math.max(EVERY, (answer.kind === 'retry' && answer.afterSeconds) || 0) : now + DAY;
-  const silent = now - (account.checkedAt ?? account.connectedAt) >= SILENCE;
+  const troubleSince = account.troubleSince ?? now;
   const message =
-    state === 'ended' ? "Spotify is no longer connected, so what you listen to isn't counted any more. Connect it again in the settings."
-    : account.toldAt !== null ? null
+    account.told === state ? null
+    : state === 'ended' ? "Spotify is no longer connected, so what you listen to isn't counted any more. Connect it again in the settings."
     : state === 'refused' ? `Spotify doesn't give out what you listen to any more: ${detail}. The app asks again once a day; the numbers so far stay.`
-    : silent ? `Spotify hasn't answered for a day: ${detail}. The app goes on asking, but what you listen to meanwhile may not be counted.`
+    : now - troubleSince >= SILENCE ? `Spotify hasn't answered for a day: ${detail}. The app goes on asking, but what you listen to meanwhile may not be counted.`
     : null;
-  await change(account, { state, problem: detail.slice(0, 255), nextAt, ...(message && { toldAt: now }) }, message, now);
+  await change(account, { state, problem: detail.slice(0, 255), nextAt, troubleSince, ...(message && { told: state }) }, message, now);
 }
 
 /** Tell those whose connection is nearly over, once. */

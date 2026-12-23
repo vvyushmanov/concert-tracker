@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
 import NotificationsTab from './NotificationsTab';
@@ -27,15 +27,17 @@ const TABS: { id: Tab; label: string; about: string }[] = [
 
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
-/** `tab`: the one a link asks for (`/settings?tab=notifications`). `spotify`: how connecting it ended. */
-export default function SettingsClient({ isAdmin, tab, spotify }: { isAdmin: boolean; tab?: string; spotify?: string }) {
+export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
   const router = useRouter();
   const filterQuery = useFilterQuery();
   const [settings, setSettings] = useState<Setting[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<StatusMessage>(null);
-  const [activeTab, setActiveTab] = useState<Tab>(TABS.find((t) => t.id === tab)?.id ?? 'user');
+  // The URL says which tab (`/settings?tab=notifications`): a link to one works on this page too.
+  const params = useSearchParams();
+  const activeTab = TABS.find((t) => t.id === params.get('tab'))?.id ?? 'user';
+  const setActiveTab = (tab: Tab) => window.history.replaceState(null, '', tab === 'user' ? '/settings' : `/settings?tab=${tab}`);
 
   useEffect(() => {
     fetchSettings();
@@ -190,7 +192,7 @@ export default function SettingsClient({ isAdmin, tab, spotify }: { isAdmin: boo
       ) : activeTab === 'notifications' ? (
         <NotificationsTab onHomeCity={() => setActiveTab('user')} />
       ) : activeTab === 'spotify' ? (
-        <SpotifyTab isAdmin={isAdmin} ended={spotify} />
+        <SpotifyTab isAdmin={isAdmin} ended={params.get('spotify')} />
       ) : (
         <>
           <HomeCitySection />

@@ -81,7 +81,7 @@ export async function connect(userId: number, app: SpotifyApp, code: string, red
   if (name.kind === 'refused') return name;
   const data = {
     name: name.kind === 'ok' ? name.value.slice(0, 255) : 'Spotify', refreshToken: sealToken(refresh), scopes: scopes.slice(0, 500),
-    connectedAt: now, nextAt: now, state: 'ok', problem: null, toldAt: null, remindedAt: null, updatedAt: now,
+    connectedAt: now, nextAt: now, state: 'ok', problem: null, troubleSince: null, told: null, remindedAt: null, updatedAt: now,
   };
   await retryWrite(() => prisma.spotifyAccount.upsert({ where: { userId }, update: data, create: { userId, createdAt: now, ...data } }));
   console.log(`[job=spotify] user ${userId}: connected`);
@@ -102,5 +102,5 @@ export async function disconnect(userId: number, { plays }: { plays: boolean }):
 
 /** Switch collecting on or off. On: asked at once. What was collected stays either way. */
 export async function setCollecting(userId: number, on: boolean, now: number = nowSec()): Promise<void> {
-  await prisma.spotifyAccount.updateMany({ where: { userId }, data: { collectPlays: on, ...(on && { nextAt: now }), updatedAt: now } });
+  await prisma.spotifyAccount.updateMany({ where: { userId }, data: { collectPlays: on, ...(on && { nextAt: now, troubleSince: null }), updatedAt: now } });
 }

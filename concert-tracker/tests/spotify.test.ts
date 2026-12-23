@@ -177,12 +177,14 @@ async function main() {
   await collectPlays(dan, (t += 7200));
   eq((await state(dan)).slice(0, 2), ['retry', 'HTTP 200 without the expected data'], "a reply we can't read is no answer, not zero plays");
   eq([await told(dan), await stored(dan)], [[], 1], 'the user is not bothered, nothing is lost');
-  answers.recent.push({ status: 500 }, { status: 500 });
+  answers.recent.push({ status: 500 }, { status: 500 }, { status: 500 });
   await collectPlays(dan, (t = now + DAY));
+  eq(await told(dan), [], 'nor before a day of it is over');
+  await collectPlays(dan, (t += EVERY));
   await collectPlays(dan, (t += EVERY));
   eq(await told(dan), ["Spotify hasn't answered for a day: HTTP 500. The app goes on asking, but what you listen to meanwhile may not be counted."], 'a day of silence is told, once');
   await collectPlays(dan, (t += EVERY));
-  eq([(await state(dan)).slice(0, 2), (await row(dan)).toldAt], [['ok', null], null], 'and it is over with the next answer');
+  eq([(await state(dan)).slice(0, 2), (await row(dan)).told], [['ok', null], null], 'and it is over with the next answer');
 
   log('\nrefused');
   answers.recent.push({ status: 403, body: { error: { status: 403, message: 'User not registered' } } }, { status: 500 }, { status: 410 });
@@ -206,18 +208,25 @@ async function main() {
   eq((await shown(eve, A))[0], 1, 'the numbers stay');
   eq((await connect(eve, FAKE_APP, 'eve', BACK, now + 10 * DAY)).kind, 'ok', 'connected again');
   eq([(await row(eve)).state, await stored(eve)], ['ok', 1], 'with the plays from before');
+  spotify.account('eve').answers.token.push({ status: 500 });
+  await collectPlays(eve, now + 10 * DAY);
+  eq((await told(eve)).length, 1, 'the first try without an answer is no silence of ten days');
 
   log('\nthe key was changed');
   await saveApp({ ...FAKE_APP, clientId: 'typo' });
-  await collectPlays(eve, now + 10 * DAY);
-  eq((await row(eve)).state, 'ended', 'a wrong ID looks like the end');
+  await collectPlays(eve, now + 11 * DAY);
+  eq([(await row(eve)).state, (await told(eve)).length], ['ended', 2], 'a wrong ID looks like the end');
+  await saveApp({ ...FAKE_APP, clientId: 'another typo' });
+  await checkSpotifyNow();
+  await collectPlays(eve, now + 11 * DAY);
+  eq([(await row(eve)).state, (await told(eve)).length], ['ended', 2], 'the next wrong one too, but they were told');
   await saveApp({ ...FAKE_APP, clientSecret: 'typo' });
   await checkSpotifyNow();
-  await collectPlays(eve, now + 10 * DAY);
+  await collectPlays(eve, now + 11 * DAY);
   eq(await prisma.spotifyAccount.findUnique({ where: { userId: eve }, select: { state: true, problem: true } }), { state: 'refused', problem: 'HTTP 400 (invalid_client)' }, "a wrong secret is the server's trouble");
   await saveApp(FAKE_APP);
   await checkSpotifyNow();
-  await collectPlays(eve, now + 10 * DAY);
+  await collectPlays(eve, now + 11 * DAY);
   eq((await row(eve)).state, 'ok', 'the right one again: nobody has to connect anew');
 
   log('\nnew refresh tokens');
@@ -262,9 +271,10 @@ async function main() {
   const before = spotify.calls.length;
   await collectPlays(gus, now + DAY);
   eq([spotify.calls.length - before, await stored(gus)], [0, 1], 'off: not asked, and nothing goes');
-  await setCollecting(gus, true, now + 60);
-  await collectPlays(gus, now + 60);
-  eq(spotify.calls.length - before, 2, 'on: asked at once');
+  spotify.account('gus').answers.recent.push({ status: 500 });
+  await setCollecting(gus, true, now + 3 * DAY);
+  await collectPlays(gus, now + 3 * DAY);
+  eq([spotify.calls.length - before, await told(gus)], [2, []], 'on: asked at once, and the days it was off are no silence');
   await disconnect(gus, { plays: false });
   eq([await stored(gus), await shown(gus, A)], [1, [1, 1, true]], 'the plays are kept');
   await disconnect(gus, { plays: true });

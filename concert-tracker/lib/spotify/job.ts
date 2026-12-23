@@ -56,9 +56,9 @@ export function scheduleSpotify(): void {
 
 /**
  * The app's ID or secret was changed: try every connection again. A wrong ID makes Spotify say
- * that the user has disconnected, so those count too.
+ * that the user has disconnected, so those count too. Who really has was told already (`told`).
  */
 export async function checkSpotifyNow(): Promise<void> {
-  await prisma.spotifyAccount.updateMany({ data: { state: 'ok', problem: null, nextAt: 0 } });
+  await prisma.spotifyAccount.updateMany({ data: { state: 'ok', problem: null, troubleSince: null, nextAt: 0 } });
   if (state.timer && !state.running) schedule(SOON_MS);
 }

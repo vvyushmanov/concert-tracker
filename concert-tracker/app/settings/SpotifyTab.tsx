@@ -23,7 +23,7 @@ const day = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', { da
 const moment = (at: number) => new Date(at * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const SOON = 14 * 86_400;
 
-export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended?: string }) {
+export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended: string | null }) {
   const [state, setState] = useState<SpotifyState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,7 +37,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
   };
   useEffect(() => {
     send('GET').catch(() => setError("Couldn't ask for the state of Spotify. Reload the page."));
-    // Said once: a reload or a bookmark must not say it again.
+    // Said once: a reload, another tab and back, or a bookmark must not say it again.
     if (ended) window.history.replaceState(null, '', '/settings?tab=spotify');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
