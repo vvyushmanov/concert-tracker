@@ -1,20 +1,29 @@
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
+import { ProviderLink } from '@/app/components/ProviderButtons';
 import LoginForm from './LoginForm';
+import { problemText } from './problems';
+import { availableProviders } from '@/lib/identities';
 import { safeCallbackUrl } from '@/lib/safeCallback';
+
+type Query = string | string[];
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ callbackUrl?: string | string[] }>;
+  searchParams: Promise<{ callbackUrl?: Query; problem?: Query; with?: Query }>;
 }) {
   const session = await auth();
   const params = await searchParams;
+  const callbackUrl = safeCallbackUrl(params.callbackUrl);
   
   // If already logged in, redirect to home or callback URL
   if (session) {
-    redirect(safeCallbackUrl(params.callbackUrl));
+    redirect(callbackUrl);
   }
+
+  const providers = await availableProviders();
+  const problem = problemText(params.problem, params.with);
 
   return (
     <div className="min-h-dvh flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
@@ -28,7 +37,14 @@ export default async function LoginPage({
             Sign in to your account
           </p>
         </div>
-        <LoginForm callbackUrl={safeCallbackUrl(params.callbackUrl)} />
+        {problem && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{problem}</p>}
+        {providers.length > 0 && (
+          <div className="space-y-3">
+            {providers.map((id) => <ProviderLink key={id} id={id} callbackUrl={callbackUrl} ask={problem !== null} />)}
+            <p className="flex items-center gap-3 pt-3 text-sm text-gray-600 before:h-px before:flex-1 before:bg-gray-300 after:h-px after:flex-1 after:bg-gray-300">or</p>
+          </div>
+        )}
+        <LoginForm callbackUrl={callbackUrl} />
       </div>
     </div>
   );

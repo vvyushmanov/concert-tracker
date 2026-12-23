@@ -12,9 +12,10 @@ const button = 'inline-flex min-h-[44px] items-center rounded-md px-4 text-sm fo
 const plain = `${button} border border-gray-300 bg-white hover:bg-gray-50`;
 const danger = `${button} text-red-700 hover:bg-red-50`;
 
-/** What the way back from Spotify says (app/api/spotify/callback). */
+/** What the way back from Spotify says (lib/oauth/flow.ts). */
 const ENDED: Record<string, { ok: boolean; text: string }> = {
   connected: { ok: true, text: 'Spotify is connected.' },
+  taken: { ok: false, text: 'This Spotify account signs in as somebody else here. Disconnect it there first.' },
   denied: { ok: false, text: "You didn't allow it on Spotify's page, so nothing was connected." },
   refused: { ok: false, text: "Spotify refused the connection. Either your account isn't on the list of people who may use this server's app, or the app's ID or secret is wrong." },
   failed: { ok: false, text: "Connecting didn't work. Try again." },
@@ -35,6 +36,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
 
   const send = async (method: 'GET' | 'PATCH' | 'DELETE', query = '', body?: object) => {
     const r = await fetch(`/api/settings/spotify${query}`, { method, ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+    if (r.status === 409) return setError((await r.json()).error); // their only way to sign in
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     setState(await r.json());
   };
@@ -81,6 +83,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
       <p className="mt-1 text-sm text-gray-600">
         Counted for the artists you follow, on top of what Last.fm knew: your list is sorted by it. Spotify remembers only
         your last 50 plays, so this counts from the day you connect it, or from the start with your history file.
+        {(!account || account.signsIn) && ' Once connected, you can also sign in with it.'}
       </p>
 
       {account && (
@@ -103,6 +106,11 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
           ) : null}
           {account.gap && (
             <p className="mt-3 text-sm text-gray-600">Some plays between {moment(account.gap.from)} and {moment(account.gap.to)} may be missing: there were more of them than Spotify remembers.</p>
+          )}
+          {!account.signsIn && account.trouble !== 'ended' && (
+            <p className="mt-3 rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+              Connect again to sign in with Spotify: you connected it before that was possible.
+            </p>
           )}
           {account.lacks && account.trouble !== 'ended' && (
             <p className="mt-3 rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">

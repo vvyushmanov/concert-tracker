@@ -6,6 +6,7 @@ import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
 import NotificationsTab from './NotificationsTab';
 import SpotifyTab from './SpotifyTab';
+import AccountTab from './AccountTab';
 import HomeCitySection from './HomeCitySection';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { filterPageHref } from '@/lib/concertFilters';
@@ -16,12 +17,13 @@ interface Setting {
   valueType: string;
 }
 
-type Tab = 'user' | 'countries' | 'notifications' | 'spotify' | 'privacy';
+type Tab = 'user' | 'account' | 'countries' | 'notifications' | 'spotify' | 'privacy';
 const TABS: { id: Tab; label: string; about: string }[] = [
   { id: 'user', label: 'My Settings', about: 'Configure your personal settings' },
+  { id: 'account', label: 'Account', about: 'Choose how you sign in' },
   { id: 'countries', label: 'Countries', about: 'Choose which countries’ concerts you want to see' },
   { id: 'notifications', label: 'Notifications', about: 'Choose which new concerts you are told about' },
-  { id: 'spotify', label: 'Spotify', about: 'Count what you listen to' },
+  { id: 'spotify', label: 'Spotify', about: 'Sign in with it, and count what you listen to' },
   { id: 'privacy', label: 'Privacy', about: 'Control who can see your concerts on the map' },
 ];
 
@@ -191,6 +193,8 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
         <PrivacyTab />
       ) : activeTab === 'notifications' ? (
         <NotificationsTab onHomeCity={() => setActiveTab('user')} />
+      ) : activeTab === 'account' ? (
+        <AccountTab ended={params.get('google')} />
       ) : activeTab === 'spotify' ? (
         <SpotifyTab isAdmin={isAdmin} ended={params.get('spotify')} />
       ) : (

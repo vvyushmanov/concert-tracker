@@ -32,8 +32,9 @@ export async function checkSignIn<U extends { username: string; hashedPassword: 
     // The database may take more spellings for one name than foldUsername does; each would have a
     // count of its own.
     const user = found && foldUsername(found.username) === name ? found : null;
-    const valid = await bcrypt.compare(password, user?.hashedPassword ?? NOBODY);
-    if (!user || !valid) return { user: null, wait: 0 };
+    // A user without a password (#196) has '' there: they are told the same, after the same work.
+    const valid = await bcrypt.compare(password, user?.hashedPassword || NOBODY);
+    if (!user?.hashedPassword || !valid) return { user: null, wait: 0 };
     attempt.succeeded();
     return { user, wait: 0 };
   } catch (error) {
