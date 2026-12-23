@@ -14,7 +14,8 @@
  *   a history entry per letter. So does the month: Back leaves the calendar,
  *   however many months were looked through.
  * - Opening a concert from the list pushes an entry, so Back closes the
- *   drawer. Moving to another concert inside the drawer replaces it.
+ *   drawer. Moving to another concert inside the drawer replaces it. A city or a
+ *   country in the drawer (#191) pushes one too: the list with those concerts.
  * - Closing goes back when this page pushed the entry; otherwise (a shared
  *   link opened the drawer) it drops `concert` in place, so the close button
  *   never leaves the site.
@@ -23,7 +24,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { monthKey, parseMonthKey } from '@/lib/concertDates';
-import { filtersToParams, parseFilters, type ConcertFilters } from '@/lib/concertFilters';
+import { DEFAULT_FILTERS, filtersToParams, parseFilters, type ConcertFilters } from '@/lib/concertFilters';
 
 export type FilterChange = Partial<ConcertFilters> | ((now: ConcertFilters) => Partial<ConcertFilters>);
 
@@ -143,5 +144,11 @@ export function useConcertUrl() {
     write(p, 'replace', rest);
   }, []);
 
-  return { filters, concertId, month, setFilters, setMonth, openConcert, closeConcert };
+  /** The list with these filters and no others, from its top. A new entry: Back has the concert that led here. */
+  const showInList = useCallback((filters: Partial<ConcertFilters>) => {
+    write(filtersToParams({ ...DEFAULT_FILTERS, ...filters }), 'push');
+    window.scrollTo(0, 0);
+  }, []);
+
+  return { filters, concertId, month, setFilters, setMonth, openConcert, closeConcert, showInList };
 }

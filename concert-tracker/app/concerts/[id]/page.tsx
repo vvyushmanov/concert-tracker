@@ -17,6 +17,7 @@ import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
 import { OnlyMarkedNotice } from '@/app/components/OnlyMarked';
 import { Lineup } from '@/app/components/SpotifyPlayer';
+import { DateLink, PlaceLinks } from '@/app/components/ConcertLinks';
 import ConcertSongs from '@/app/components/ConcertSongs';
 import DistanceFromHome, { FlightDetails, hasFlightDetails } from '@/app/components/DistanceFromHome';
 import type { FlightInfo } from '@/lib/flights/view';
@@ -299,7 +300,7 @@ export default function ConcertDetailPage() {
                 <div>
                   <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Date</div>
                   <div className="text-gray-900 dark:text-gray-100">
-                    {format(startDate, 'EEEE, MMMM dd, yyyy')}
+                    <DateLink dateStart={concert.dateStart}>{format(startDate, 'EEEE, MMMM dd, yyyy')}</DateLink>
                     {!isSameDay && (
                       <>
                         <br />
@@ -324,13 +325,8 @@ export default function ConcertDetailPage() {
                 <div>
                   <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Location</div>
                   <div className="text-gray-900 dark:text-gray-100">
-                    {concert.venue}
-                    <br />
-                    <span className="text-sm text-gray-600 dark:text-gray-400">
-                      {concert.cityMapping.originalCity}, {concert.countryObj?.name}
-                      {concert.postalCode && ` ${concert.postalCode}`}
-                    </span>
-                    <DistanceFromHome concert={concert} className="block text-sm" />
+                    <PlaceLinks concert={concert} />
+                    <DistanceFromHome concert={concert} className="mt-1 block text-sm" />
                   </div>
                 </div>
 

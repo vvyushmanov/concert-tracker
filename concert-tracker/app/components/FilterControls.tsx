@@ -8,7 +8,7 @@
 
 import { useId } from 'react';
 import Link from 'next/link';
-import { Heart, Search } from 'lucide-react';
+import { Heart, MapPin, Search } from 'lucide-react';
 import { useSearchText, type FilterChange } from '@/app/useConcertUrl';
 import type { ConcertFilters, CountryOption, UrlLens } from '@/lib/concertFilters';
 
@@ -52,6 +52,17 @@ export function SearchBox({ q, onSearch, artistNames, className = '' }: SearchBo
         ))}
       </datalist>
     </>
+  );
+}
+
+/** The one city chosen, by a link in a concert (#191): a tap takes it off. Nothing without one. */
+export function CityChip({ city, onChange, below }: { city: string; onChange: (change: FilterChange) => void; below?: keyof typeof TALL }) {
+  if (!city) return null;
+  return (
+    <button type="button" aria-pressed onClick={() => onChange({ city: '' })} className={chip(true, below)}>
+      <MapPin aria-hidden="true" className="h-4 w-4 flex-none" />
+      {city}
+    </button>
   );
 }
 
@@ -152,10 +163,11 @@ export default function SharedFilters({ filters, onChange, countries, artistName
         </div>
       </div>
 
-      {countries.length > 1 || filters.cc.length > 0 ? (
+      {countries.length > 1 || filters.cc.length > 0 || filters.city ? (
         <div role="group" aria-label="Countries">
           <span aria-hidden="true" className={heading}>Countries</span>
           <div className="flex flex-wrap gap-1.5">
+            <CityChip city={filters.city} onChange={onChange} below="lg" />
             <CountryChips chosen={filters.cc} countries={countries} onChange={onChange} below="lg" />
           </div>
         </div>

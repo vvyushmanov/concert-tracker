@@ -107,7 +107,7 @@ test("the panel leads to the tour's other dates", async ({ page }) => {
   await expect(dates).toHaveCount(6);
   await dates.filter({ hasText: 'Athens' }).click();
   await expect(page).toHaveURL(`/?concert=${await concertId('Glass Cathedral', 'Athens')}`);
-  await expect(panel(page).getByText('Fournos Live, Athens, Greece')).toBeVisible();
+  await expect(panel(page).getByRole('definition').getByText('Athens, Greece')).toBeVisible();
 });
 
 test('"Mark all as seen" empties the New view', async ({ page }) => {

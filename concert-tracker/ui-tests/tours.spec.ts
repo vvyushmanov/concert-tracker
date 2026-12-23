@@ -10,7 +10,7 @@ test('a tour lists its dates, and a date opens the concert', async ({ page }) =>
   await toggle.click();
   await expect(card.getByRole('listitem')).toHaveCount(11);
   await opener(card.getByRole('listitem').filter({ hasText: 'Praha' })).click();
-  await expect(panel(page).getByText('Klub Podzemí, Praha')).toBeVisible();
+  await expect(panel(page).getByRole('definition').getByText('Praha, Czech Republic')).toBeVisible();
   await page.goBack();
   // Still open: Back closes the panel only.
   await expect(card.getByRole('listitem')).toHaveCount(11);

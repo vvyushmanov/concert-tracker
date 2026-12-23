@@ -18,7 +18,7 @@ export default function DigestBanner({ digest, onList }: { digest: Digest; onLis
     <div className="mb-3 flex flex-wrap items-center gap-x-4 rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-950/40 px-4 pt-2.5 pb-1 md:pb-2.5 text-sm text-gray-900 dark:text-gray-100">
       <p className="mr-auto">
         {onList === total ? (
-          <><b>{total} new concerts</b> from your notification{day && ` of ${day}`}</>
+          <><b>{total} new {total === 1 ? 'concert' : 'concerts'}</b> from your notification{day && ` of ${day}`}</>
         ) : (
           <><b>{onList} of the {total} new concerts</b> from your notification{day && ` of ${day}`} {onList === 1 ? 'is' : 'are'} still on your list</>
         )}

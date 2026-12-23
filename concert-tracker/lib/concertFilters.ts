@@ -2,7 +2,7 @@
  * The filters of Concerts, Calendar and Map (#13): what they are, how they live in
  * the URL, and which concerts pass them. Pure functions, no React.
  *
- * The URL is the state: `/?lens=saved&q=paris&when=90&cc=fr,de&fav=1&wknd=1&past=1&sort=recent`.
+ * The URL is the state: `/?lens=saved&q=paris&city=Lyon&when=90&cc=fr,de&fav=1&wknd=1&past=1&sort=recent`.
  * A default value is left out, so the plain page is `/`. Other keys (the open
  * concert, `concert=123`; the calendar's month, `month=2027-01`) are kept as they are,
  * and the links between the pages leave them out.
@@ -10,7 +10,7 @@
  * The three pages have one state. The links between them carry all of it
  * (filterPageHref), and each page applies what it has a control for:
  *
- *   all three          q, cc, fav, wknd, lens=saved, lens=near
+ *   all three          q, city, cc, fav, wknd, lens=saved, lens=near
  *   Concerts, Calendar past
  *   Concerts           when, lens=new, sort, view, tsort
  *   Map                period, friends, shared
@@ -21,7 +21,7 @@
  */
 
 import { concertDayKey, DAY_SECONDS, isUpcoming, lastDay, parseDayKey } from './concertDates';
-import { matchesSearch, type ListConcert, type SortKey } from './concertList';
+import { inCity, matchesSearch, type ListConcert, type SortKey } from './concertList';
 import { isSaved, type ConcertStatus } from './concertStatus';
 import type { News } from './news';
 import { TOUR_SORTS, type TourSort } from './tours';
@@ -59,6 +59,8 @@ export interface ConcertFilters {
   lens: UrlLens | null;
   /** Search text, as typed. */
   q: string;
+  /** Only concerts in this city (#191), as the source spells it; '' is every city. The search would find "Halle" in the name of a venue, too. */
+  city: string;
   /** Only concerts that start within this many days from today; 0 is any time. */
   when: WhenDays;
   /** Country codes, lower case; empty is every country. */
@@ -86,6 +88,7 @@ export interface ConcertFilters {
 export const DEFAULT_FILTERS: ConcertFilters = {
   lens: null,
   q: '',
+  city: '',
   when: 0,
   cc: [],
   fav: false,
@@ -100,7 +103,7 @@ export const DEFAULT_FILTERS: ConcertFilters = {
 };
 
 /** The URL keys this module owns. `saved` and `near` are only read: links from before the lenses. */
-export const FILTER_KEYS = ['lens', 'q', 'when', 'cc', 'fav', 'wknd', 'saved', 'near', 'past', 'sort', 'view', 'tsort', 'period', 'friends', 'shared'] as const;
+export const FILTER_KEYS = ['lens', 'q', 'city', 'when', 'cc', 'fav', 'wknd', 'saved', 'near', 'past', 'sort', 'view', 'tsort', 'period', 'friends', 'shared'] as const;
 
 interface ParamsLike {
   get(name: string): string | null;
@@ -128,6 +131,7 @@ export function parseFilters(params: ParamsLike): ConcertFilters {
   return {
     lens: URL_LENSES.includes(lens) ? (lens as UrlLens) : null,
     q: params.get('q') ?? '',
+    city: (params.get('city') ?? '').trim(),
     when: (WHEN_OPTIONS as readonly number[]).includes(when) ? (when as WhenDays) : 0,
     cc: Array.from(new Set(cc)),
     fav: params.get('fav') === '1',
@@ -152,6 +156,7 @@ export function filtersToParams(f: ConcertFilters, base?: string | URLSearchPara
   if (f.lens) p.set('lens', f.lens);
   const q = f.q.trim() ? f.q : '';
   if (q) p.set('q', q);
+  if (f.city) p.set('city', f.city);
   if (f.when) p.set('when', String(f.when));
   if (f.cc.length) p.set('cc', f.cc.join(','));
   if (f.fav) p.set('fav', '1');
@@ -178,8 +183,8 @@ export function filterPageHref(href: string, query: string): string {
 export const concertHref = (id: number, query: string): string => `/?${query ? `${query}&` : ''}concert=${id}`;
 
 /** What the calendar applies of the filters; the rest is as if it weren't chosen. */
-export function forCalendar({ q, cc, fav, wknd, past, lens }: ConcertFilters): ConcertFilters {
-  return { ...DEFAULT_FILTERS, q, cc, fav, wknd, past, lens: lens === 'new' ? null : lens };
+export function forCalendar({ q, city, cc, fav, wknd, past, lens }: ConcertFilters): ConcertFilters {
+  return { ...DEFAULT_FILTERS, q, city, cc, fav, wknd, past, lens: lens === 'new' ? null : lens };
 }
 
 /**
@@ -222,13 +227,13 @@ export function periodWindow(period: Period, today: number): { startDate: number
  * search, the sort and the lens have their own place; "past" adds, it doesn't narrow.
  */
 export function activeFilterCount(f: ConcertFilters): number {
-  return (f.when ? 1 : 0) + f.cc.length + (f.fav ? 1 : 0) + (f.wknd ? 1 : 0);
+  return (f.when ? 1 : 0) + (f.city ? 1 : 0) + f.cc.length + (f.fav ? 1 : 0) + (f.wknd ? 1 : 0);
 }
 
 /** The same for the calendar and the map, given what they apply: there the button has the search and the lens too. */
 export function pageFilterCount(f: ConcertFilters): number {
   return (
-    (f.q.trim() ? 1 : 0) + f.cc.length + (f.fav ? 1 : 0) + (f.wknd ? 1 : 0) + (f.lens ? 1 : 0) +
+    (f.q.trim() ? 1 : 0) + (f.city ? 1 : 0) + f.cc.length + (f.fav ? 1 : 0) + (f.wknd ? 1 : 0) + (f.lens ? 1 : 0) +
     (f.period !== YEAR ? 1 : 0) + f.friends.length + (f.shared ? 1 : 0)
   );
 }
@@ -267,12 +272,12 @@ export function toggleLens(f: ConcertFilters, lens: Lens): ConcertFilters {
 
 /** Everything that narrows the list off; past concerts, the view, a chosen sort and what is only the map's stay. */
 export function clearedFilters(f: ConcertFilters): ConcertFilters {
-  return { ...f, q: '', cc: [], fav: false, wknd: false, lens: null, when: 0 };
+  return { ...f, q: '', city: '', cc: [], fav: false, wknd: false, lens: null, when: 0 };
 }
 
 /** The same on the calendar: what is only the list's stays. */
 export function clearedOnCalendar(f: ConcertFilters): ConcertFilters {
-  return { ...f, q: '', cc: [], fav: false, wknd: false, lens: f.lens === 'new' ? f.lens : null };
+  return { ...f, q: '', city: '', cc: [], fav: false, wknd: false, lens: f.lens === 'new' ? f.lens : null };
 }
 
 export function clearedOnMap(f: ConcertFilters): ConcertFilters {
@@ -324,6 +329,7 @@ export function matchesFilters(
   skip?: FilterFacet
 ): boolean {
   if (f.q && !matchesSearch(c, f.q)) return false;
+  if (f.city && !inCity(c, f.city)) return false;
   if (skip !== 'when' && f.when && isUpcoming(c, today) && c.dateStart > today + f.when * DAY_SECONDS) return false;
   if (skip !== 'cc' && f.cc.length && !f.cc.includes((c.countryObj?.code ?? '').toLowerCase())) return false;
   if (f.fav && !hasFavorite(c)) return false;

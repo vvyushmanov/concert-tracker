@@ -56,6 +56,13 @@ export function matchesSearch(c: ListConcert, query: string): boolean {
   return fields.some((f) => normalizeText(f).includes(q));
 }
 
+/** Is it in this city, whatever the accents? "Lille" has the concerts in "Lille (Wasquehal)" too, a suburb as the source writes it. */
+export function inCity(c: Pick<ListConcert, 'cityMapping'>, city: string): boolean {
+  const itsCity = normalizeText(c.cityMapping?.originalCity).trim();
+  const asked = normalizeText(city).trim();
+  return itsCity === asked || itsCity.startsWith(`${asked} (`);
+}
+
 /**
  * The artist this concert is on the list for: the followed performer with the
  * highest playcount, or the primary artist when none is followed.
