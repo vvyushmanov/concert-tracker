@@ -10,7 +10,7 @@ import { ask, askAgain, found, type Asker, type Lookup } from './lookup';
 
 export const SPOTIFY = 'spotify';
 export const PHOTOS_AT_ONCE = 50;
-/** It publishes no limit, and what is asked for the users comes with the same key. */
+/** What is asked for the users comes with the same key. Besides this there is a quota: docs/SPOTIFY.md. */
 const APART_MS = 500;
 const TIMEOUT_S = 15;
 
@@ -52,7 +52,11 @@ export function spotifyPhotos(app: SpotifyApp, who: Asker): (ids: string[]) => P
           photos.set(id, widest.url);
         });
         return found(photos);
-      }, { signal, init: { headers: { Authorization: `Bearer ${key.value}` } } });
+      }, {
+        signal,
+        init: { headers: { Authorization: `Bearer ${key.value}` } },
+        explain: (_, body, plain) => (body?.error?.reason === 'QUOTA_EXCEEDED' ? { ...plain, detail: 'its quota is used up' } : null),
+      });
     }, 'Spotify', who);
   };
 }

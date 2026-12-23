@@ -86,7 +86,11 @@ async function main() {
   await artist('two');
   hold('two');
   const idle = await metadataRefreshState();
-  eq([idle.running, idle.last], [null, null], 'nothing has run yet');
+  eq([idle.running, idle.last, idle.paused], [null, null, []], 'nothing has run yet');
+  const pause = (provider: string, nextAttemptAt: number) => ({ provider, nextAttemptAt, reason: 'x', updatedAt: now });
+  await prisma.providerCooldown.createMany({ data: [pause('spotify', now + 9000), pause('fanart', now - 5), pause('ignav', now + 9000)] });
+  eq((await metadataRefreshState()).paused, [{ name: 'Spotify', until: now + 9000, reason: 'x' }], 'who is paused: not one whose pause is over, nor one of another job');
+  await prisma.providerCooldown.deleteMany({});
   const pressed = [refreshAllMetadata(), refreshAllMetadata()];
   await new Promise((r) => later(r, 0)); // the answer to the button is on its way
   const atOnce = (await metadataRefreshState()).running;
@@ -102,7 +106,7 @@ async function main() {
   eq([page?.here, page?.progress?.done], [true, 1], 'the Deliveries page knows it, too, and not the dead one instead');
   await prisma.jobRun.delete({ where: { id: dead.id } });
   letGo.two();
-  await ended(1);
+  await until(async () => (await metadataRefreshState()).running === null); // a moment after its row says so
   const after = await metadataRefreshState();
   eq([after.running, after.last?.outcome, after.last?.summary], [null, 'DONE', '0 MBID(s) found, 2 artist(s) not on MusicBrainz, 0 image(s) found, 0 without one'], 'then it is the last one');
   await prisma.jobRun.create({ data: { job: 'metadata', startedAt: now + 30, outcome: 'RUNNING', startedBy: 'schedule' } });
