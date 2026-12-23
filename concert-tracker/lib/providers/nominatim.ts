@@ -17,7 +17,7 @@ function query<T>(params: Record<string, string>, timeoutS: number, read: (place
   return takeTurn(NOMINATIM, APART_MS, signal).then(() => ask(url, timeoutS, (body) => {
     if (!Array.isArray(body)) throw new Error('not a list');
     return body.length > 0 ? read(body) : notFound('no match');
-  }, signal));
+  }, { signal }));
 }
 
 type Coordinates = Pick<Place, 'lat' | 'lon'>;
@@ -32,10 +32,7 @@ function coordinatesOf(place: any): Coordinates {
 /** Where a city is. `not_found`: Nominatim has no such city. Three attempts. */
 export async function geocode(city: string, country: string, tag: string, signal?: AbortSignal): Promise<Lookup<Coordinates>> {
   const q = `${city}, ${country}`;
-  const result = await askAgain(
-    () => query({ q, format: 'json', limit: '1' }, 30, ([first]) => found(coordinatesOf(first)), signal),
-    { attempts: 3, signal, onRetry: ({ detail }, wait, next) => console.warn(`${tag} '${q}': ${detail}; try ${next} of 3 in ${Math.ceil(wait)} s`) },
-  );
+  const result = await askAgain(() => query({ q, format: 'json', limit: '1' }, 30, ([first]) => found(coordinatesOf(first)), signal), `'${q}'`, { tag, signal });
   if (result.kind === 'not_found') console.log(`${tag} Nominatim has no '${q}': it stays without coordinates`);
   if (failed(result)) console.warn(`${tag} '${q}': ${result.detail}. A later run asks again`);
   return result;

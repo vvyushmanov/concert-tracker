@@ -56,16 +56,36 @@ function readStatus(status: number, retryAfter?: number): Failure | null {
 /** Names the application, as the providers ask, and never a person or an account (#91). In English: Nominatim answers in the local language otherwise. */
 const HEADERS = { 'User-Agent': 'ConcertTracker/1.0', 'Accept-Language': 'en', Accept: 'application/json' };
 
-/**
- * Ask once. `read` makes the answer out of the JSON, and throws when it isn't what was expected.
- * `signal`: of the job. It ends a request on its way, and this throws then: nobody wants the answer.
- */
-export async function ask<T>(url: URL, timeoutS: number, read: (body: unknown) => Lookup<T>, signal?: AbortSignal): Promise<Lookup<T>> {
+/** On whose behalf a provider is asked. */
+export interface Asker {
+  /** What its lines carry in the server log (jobTag). */
+  tag: string;
+  /** Of the job. It ends a request on its way and a pause, and what asks throws then: nobody wants the answer. */
+  signal?: AbortSignal;
+}
+
+interface AskOptions<T> {
+  signal?: AbortSignal;
+  init?: RequestInit;
+  /** What a status other than 2xx means, if this provider says more about it in its body. undefined: that was no JSON. */
+  explain?: (status: number, body: any) => Lookup<T> | null;
+}
+
+function parse(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Ask once. `read` makes the answer out of the JSON, and throws when it isn't what was expected. */
+export async function ask<T>(url: URL, timeoutS: number, read: (body: any) => Lookup<T>, { signal, init, explain }: AskOptions<T> = {}): Promise<Lookup<T>> {
   const timeout = AbortSignal.timeout(timeoutS * 1000);
   let response: Response;
   let text: string;
   try {
-    response = await fetch(url, { headers: HEADERS, cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    response = await fetch(url, { ...init, headers: { ...HEADERS, ...init?.headers }, cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     text = await response.text();
   } catch {
     signal?.throwIfAborted();
@@ -73,7 +93,7 @@ export async function ask<T>(url: URL, timeoutS: number, read: (body: unknown) =
   }
   const { status } = response;
   const bad = readStatus(status, parseRetryAfter(response.headers.get('Retry-After')));
-  if (bad) return bad;
+  if (bad) return explain?.(status, parse(text)) ?? bad;
   try {
     return read(JSON.parse(text));
   } catch (e) {
@@ -81,20 +101,29 @@ export async function ask<T>(url: URL, timeoutS: number, read: (body: unknown) =
   }
 }
 
+const LONGEST_BUSY_WAIT_S = 4;
+
 /**
  * Ask up to `attempts` times, while the result is `retryable`: 1 s, 2 s, 4 s apart, or as the
  * provider says. One that wants to be left alone for longer than MAX_INLINE_WAIT_S isn't asked
- * again: its ProviderGuard makes a pause of it.
+ * again: its ProviderGuard makes a pause of it. `whenBusy`: how often one that is only busy
+ * (isBusy) is asked. Those and the other failures don't use up each other's attempts.
  */
 export async function askAgain<T>(
   call: () => Promise<Lookup<T>>,
-  { attempts, onRetry, signal }: { attempts: number; onRetry?: (failure: Failure, waitS: number, next: number) => void; signal?: AbortSignal },
+  what: string,
+  { tag, signal }: Asker,
+  { attempts = 3, whenBusy = attempts }: { attempts?: number; whenBusy?: number } = {},
 ): Promise<Lookup<T>> {
-  for (let attempt = 1; ; attempt++) {
+  let [busyTries, tries] = [0, 0];
+  for (;;) {
     const result = await call();
-    if (result.kind !== 'retryable' || attempt >= attempts || (result.retryAfter ?? 0) > MAX_INLINE_WAIT_S) return result;
-    const wait = Math.max(2 ** (attempt - 1), result.retryAfter ?? 0);
-    onRetry?.(result, wait, attempt + 1);
+    if (result.kind !== 'retryable' || (result.retryAfter ?? 0) > MAX_INLINE_WAIT_S) return result;
+    const busy = whenBusy > attempts && isBusy(result);
+    const [tried, most] = busy ? [++busyTries, whenBusy] : [++tries, attempts];
+    if (tried >= most) return result;
+    const wait = Math.max(Math.min(2 ** (tried - 1), busy ? LONGEST_BUSY_WAIT_S : Infinity), result.retryAfter ?? 0);
+    console.warn(`${tag} ${what}: ${result.detail}; try ${tried + 1} of ${most} in ${Math.ceil(wait)} s`);
     await clock.sleep(wait * 1000, signal);
   }
 }
