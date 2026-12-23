@@ -83,12 +83,11 @@ def tick(texts: dict[int, str], pr_text: str) -> dict[int, tuple[str, list[str]]
     for _, done, wanted in boxes(pr_text):
         if not done or not wanted:
             continue
-        hits = [(n, i, box) for n, text in texts.items() for i, was, box in boxes(text)
-                if not was and box.startswith(wanted)]
-        hits = [h for h in hits if h[2] == wanted] or hits
-        if len(hits) != 1:
-            continue  # no box of these issues, or it could be several
-        n, i, box = hits[0]
+        hits = [(n, i, was, box) for n, text in texts.items() for i, was, box in boxes(text) if box.startswith(wanted)]
+        hits = [h for h in hits if h[3] == wanted] or hits
+        if len(hits) != 1 or hits[0][2]:
+            continue  # no box of these issues, or it could be several, or it is ticked already
+        n, i, _, box = hits[0]
         lines[n][i] = lines[n][i].replace("[ ]", "[x]", 1)
         ticked.setdefault(n, []).append(box)
     return {n: ("".join(lines[n]), done) for n, done in ticked.items()}
@@ -190,8 +189,10 @@ def shell():
 
 
 def committed(command: str, cwd: str) -> list[int]:
-    """The issues in the subjects of the commits a Bash command just made in this repository. The
-    command says only where: its own text may be about anything."""
+    """The issues in the subjects of the commits made in this repository in the last ten minutes, where
+    a Bash command has just run `git commit`. Its own text may be about anything, and it may have made
+    several or moved on to another branch, so git's record of HEAD says what was committed. An issue of
+    an earlier commit is In Progress already."""
     gate, places = shell(), set()
 
     def look(tokens, place, depth=0):
@@ -204,19 +205,21 @@ def committed(command: str, cwd: str) -> list[int]:
             git = GIT_COMMIT.search("\0".join(words))
             if git:
                 there = re.search(r"\0-C\0([^\0]+)", git[0])
-                places.add(os.path.join(place, there[1]) if there else place)
+                # cwd too: the hook runs after the command, so a relative `cd` may be in it already.
+                places.update({cwd, os.path.join(place, os.path.expanduser(there[1])) if there else place})
             for sub in cmd.subs:
                 look(sub, place, depth + 1)
 
     look(gate.Lexer(command).tokens(), cwd)
     found = set()
-    for place in places:
-        # A relative `cd` may already be part of cwd: the hook runs after the command.
-        place = place if os.path.isdir(place) else cwd
+    for place in filter(os.path.isdir, places):
         origin = subprocess.run(["git", "-C", place, "remote", "get-url", "origin"], capture_output=True, text=True)
         if re.search(rf"[:/]{re.escape(REPO)}(\.git)?/?$", origin.stdout.strip()):
-            subject = subprocess.run(["git", "-C", place, "log", "-1", "--format=%s"], capture_output=True, text=True)
-            found.update(int(n) for n in COMMIT_ISSUE.findall(subject.stdout))
+            made = subprocess.run(["git", "-C", place, "log", "-g", "-30", "--since=10 minutes ago", "--format=%gs"],
+                                  capture_output=True, text=True)
+            for entry in made.stdout.splitlines():
+                if entry.startswith("commit"):  # "commit: <subject>", "commit (amend): ..."
+                    found.update(int(n) for n in COMMIT_ISSUE.findall(entry))
     return sorted(found)
 
 

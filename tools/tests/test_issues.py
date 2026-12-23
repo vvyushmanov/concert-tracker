@@ -6,6 +6,7 @@ Run: python3 tools/tests/test_issues.py
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,7 @@ class Text(unittest.TestCase):
         two = {1: "- [ ] Tests", 2: "- [ ] Tests for the scheduler"}
         self.assertEqual(issues.tick(two, "- [x] Tests"), {1: ("- [x] Tests", ["Tests"])})
         self.assertEqual(issues.tick(two, "- [x] Test"), {})
+        self.assertEqual(issues.tick({**two, 1: "- [x] Tests"}, "- [x] Tests"), {})  # done already
 
     def test_merged_into_main_only(self):
         def run(merged, base):
@@ -118,20 +120,35 @@ class Hook(unittest.TestCase):
 
     def test_commit(self):
         with tempfile.TemporaryDirectory() as tmp:
-            def repo(name, origin, message):
-                run = lambda *a: subprocess.run(["git", "-C", f"{tmp}/{name}", "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True)  # noqa: E731
-                Path(tmp, name).mkdir()
-                run("init", "-q")
-                run("remote", "add", "origin", origin)
-                run("commit", "-q", "--allow-empty", "-m", message)
-            repo("a", f"https://github.com/{issues.REPO}.git", "feat: a (#65)\n\nLike (#12).")
-            repo("b", "git@github.com:someone/else.git", "b (#66)")
-            for command, want in [
-                    ("git add -A && git commit -qm x", [65]), ("git commit -qF msg.txt && git push", [65]),
-                    (f"cd {tmp}/b && git commit -m 'b (#66)'", []), (f"git -C {tmp}/b commit -m 'b (#66)'", []),
-                    (f"cd {tmp}/b; git -C ../a commit -m x", [65]), ("cd sub && git commit -m x", [65]),
-                    ("cat > f <<'E'\nafter git commit (#66)\nE", []), ("git log --grep commit", [])]:
-                self.run_hook(command, cwd=f"{tmp}/a")
+            def git(name, *args, **env):
+                subprocess.run(["git", "-C", f"{tmp}/{name}", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                               check=True, capture_output=True, env={**os.environ, **env})
+
+            def repo(name, origin, *messages):
+                Path(tmp, name, "sub").mkdir(parents=True)
+                git(name, "init", "-q", "-b", "main")
+                git(name, "remote", "add", "origin", origin)
+                old = "2026-01-01T00:00:00Z"
+                git(name, "commit", "--allow-empty", "-m", "old (#1)", GIT_COMMITTER_DATE=old)
+                git(name, "switch", "-qc", "work")
+                for message in messages:
+                    git(name, "commit", "--allow-empty", "-m", message)
+                git(name, "switch", "-q", "main")  # as after `git commit ... && git switch main`
+            mine = f"https://github.com/{issues.REPO}.git"
+            repo("a", mine, "feat: a (#65)\n\nLike (#12).", "fix: b (#66)")
+            repo("b", "git@github.com:someone/else.git", "b (#67)")
+            repo("c", mine)
+            for cwd, command, want in [
+                    ("a", "git add -A && git commit -qm x && git switch -q main", [65, 66]),
+                    ("a", "git commit -qF msg.txt && git push", [65, 66]),
+                    ("a/sub", "cd sub && git commit -m x", [65, 66]),       # cwd has the cd already
+                    ("a", "cd .. && git commit -m x", [65, 66]),
+                    ("c", f"cd {tmp}/a && git commit -m x", [65, 66]),
+                    ("c", f"cd {tmp}/b; git -C ../a commit -m x", [65, 66]),
+                    ("b", "git commit -m 'b (#67)'", []),                   # another repository
+                    ("c", "git commit -m 'c (#68)' | tail -1", []),         # it failed
+                    ("a", "cat > f <<'E'\nafter git commit (#66)\nE", []), ("a", "git log --grep commit", [])]:
+                self.run_hook(command, cwd=f"{tmp}/{cwd}")
                 self.assertEqual(self.started, want, command)
 
     def test_other_commands_ask_nothing(self):
