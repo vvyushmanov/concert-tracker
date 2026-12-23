@@ -45,7 +45,8 @@ test('songs to expect, and a playlist of them', async ({ page, user }) => {
 
   // Not connected yet
   await songs.getByRole('link', { name: 'Connect Spotify to make a playlist' }).click();
-  await page.getByRole('link', { name: 'Connect Spotify' }).click();
+  await expect(page).toHaveURL(/\/settings\?tab=spotify/);
+  await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
   await page.getByLabel('Account').fill(user.username);
   await page.getByRole('button', { name: 'Agree' }).click();
   await expect(page).toHaveURL(/\/settings/);
@@ -74,7 +75,7 @@ test('a playlist that can not be made says why', async ({ page, user, allowError
   const { id } = await concertOf(user);
   await has({ name: user.username });
   await page.goto('/settings?tab=spotify');
-  await page.getByRole('link', { name: 'Connect Spotify' }).click();
+  await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
   await page.getByLabel('Account').fill(user.username);
   await page.getByRole('button', { name: 'Agree' }).click();
   await expect(page).toHaveURL(/\/settings/);
