@@ -293,3 +293,13 @@ test('what can’t be planned says why: gone, over, at home, nowhere, a wrong ad
     await expect(page.getByText(text)).toBeVisible();
   }
 });
+
+test('the same ride twice: its search goes with it', async ({ page, user }) => {
+  const { Alder, Birch, Cedar, Dogwood } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 }, Cedar: { city: 'Wien', day: 8 }, Dogwood: { city: 'Praha', day: 10 } });
+  const all = [Alder, Birch, Cedar, Dogwood].map((c) => c.id).join();
+  await page.goto(`/trips/plan?must=${Birch.id}&out=${concertDayKey(on(0))}&back=${concertDayKey(on(14))}&with=${all}`);
+  const link = page.getByRole('region', { name: 'What it costs' }).getByRole('link', { name: 'Wien to Praha' });
+  await expect(link).toHaveCount(2);
+  await page.getByRole('button', { name: `Take out ${Alder.name}` }).click();
+  await expect(link).toHaveCount(1);
+});

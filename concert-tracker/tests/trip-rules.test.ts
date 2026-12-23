@@ -55,10 +55,13 @@ eq(rideHours(SOFIA, BUCHAREST) > 6, true, 'Sofia to Bucureşti is over 6 h: slow
 for (const [a, b] of [
   [place(20, 'Wellington', 'nz', -41.29, 174.78), place(21, 'Christchurch', 'nz', -43.53, 172.64)],
   [place(22, 'Fukuoka', 'jp', 33.59, 130.4), place(23, 'Busan', 'kr', 35.18, 129.08)],
+  [place(30, 'Liverpool', 'gb', 53.41, -2.98), place(31, 'Douglas', 'im', 54.15, -4.48)],
   [place(24, 'Tanger', 'ma', 35.77, -5.8), place(25, 'Málaga', 'es', 36.72, -4.42)],
 ]) eq(rideHours(a, b), Infinity, `${a.name} to ${b.name}: a sea in between`);
 eq(rideHours(place(26, 'Tokyo', 'jp', 35.68, 139.77), place(27, 'Osaka', 'jp', 34.69, 135.5)) < 7, true, 'Tokyo to Osaka: within one country');
 eq(rideHours(place(28, 'Seattle', 'us', 47.61, -122.33), place(29, 'Vancouver', 'ca', 49.28, -123.12)) < 4, true, 'Seattle to Vancouver: neighbours');
+eq(rideHours(place(32, 'Guatemala City', 'gt', 14.63, -90.51), place(33, 'San Salvador', 'sv', 13.69, -89.22)) < 4, true, 'Guatemala City to San Salvador: neighbours');
+eq(rideHours(place(34, 'Almaty', 'kz', 43.24, 76.89), place(35, 'Bishkek', 'kg', 42.87, 74.59)) < 4, true, 'Almaty to Bishkek: neighbours');
 eq(rideHours(STOCKHOLM, TURKU), Infinity, 'Stockholm to Turku: a sea in between');
 {
   const DUBLIN = place(10, 'Dublin', 'ie', 53.35, -6.26), BELFAST = place(11, 'Belfast', 'gb', 54.6, -5.93), GLASGOW = place(12, 'Glasgow', 'gb', 55.86, -4.25);

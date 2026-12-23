@@ -36,15 +36,19 @@ type Point = { lat: number; lon: number };
 
 /** Countries one can go between without crossing the sea. One that is in no group is by itself: rides stay within it. */
 const NEIGHBOURS: Record<string, string> = {
-  mainland: 'ad al am at az ba be bg by ch cz de ee es fr ge gi gr hr hu it kz li lt lu lv mc md me mk nl pl pt ro rs ru si sk sm tr ua va xk',
+  mainland: 'ad al am at az ba be bg by ch cz de ee es fr ge gi gr hr hu it kg kz li lt lu lv mc md me mk nl pl pt ro rs ru si sk sm tj tr ua uz va xk',
   scandinavia: 'no se',
   jutland: 'dk',
-  britain: 'gb im',
+  britain: 'gb',
   ireland: 'ie',
-  'north america': 'ca mx us',
+  'north america': 'bz ca cr gt hn mx ni pa sv us',
   'south america': 'ar bo br cl co ec pe py uy ve',
   indochina: 'kh la my sg th vn',
   china: 'cn hk mo',
+  'south asia': 'bd in np',
+  gulf: 'ae bh kw om qa sa',
+  'southern africa': 'bw ls mz na sz za zm zw',
+  'east africa': 'bi ke rw tz ug',
 };
 const ZONES = new Map(Object.entries(NEIGHBOURS).flatMap(([zone, codes]) => codes.split(' ').map((code): [string, string] => [code, zone])));
 /** A part of a country that is across water from the rest: country, zone, south, north, west, east. The first that holds a city counts. */
