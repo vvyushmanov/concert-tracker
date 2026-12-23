@@ -24,7 +24,7 @@ import { writeFile, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { prisma } from '@/lib/prisma';
-import { workerEnabled } from '@/lib/ingestSwitch';
+import { keepPagesFor, workerEnabled } from '@/lib/ingestSwitch';
 import { checkDelisted } from '@/lib/delisted';
 import { announceNewConcerts } from '@/lib/newsDigest';
 import { sendDue } from '@/lib/telegramOutbox';
@@ -38,7 +38,7 @@ const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed 
 const SAFETY_INTERVAL_MS = 60 * 1000; // periodic kick: catches retries + batches enqueued while the worker was idle
 const METADATA_DEBOUNCE_MS = 20 * 1000; // run fetch_metadata.py once, this long after the queue settles
 const SANITY_QUIET_MS = 15 * 60 * 1000; // no batch for this long: the crawl is over (its pages come seconds apart)
-const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (payload already cleared) are kept this long for status history
+const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (without their payload) are kept this long for status history
 
 interface WorkerState {
   draining: boolean;
@@ -216,6 +216,7 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
     // whole batch is retried below, payload intact.
     const update = planBatchUpdate({
       result, payload: batch.payload, attempts: batch.attempts, maxAttempts: MAX_ATTEMPTS, now: nowSec(),
+      keepPage: keepPagesFor() > 0,
     });
     const ours = await complete(batch, update);
     // Also when it was taken over: the concerts are written, and its next run finds none of them new
@@ -322,6 +323,10 @@ export async function drainLoop(): Promise<void> {
       console.log(`[ingest-worker] drain pass complete — ${processed} batch(es) processed`);
       await prisma.ingestBatch.deleteMany({
         where: { status: 'DONE', finishedAt: { lt: nowSec() - DONE_RETENTION_S } },
+      });
+      await prisma.ingestBatch.updateMany({
+        where: { status: 'DONE', payload: { not: '' }, finishedAt: { lte: nowSec() - keepPagesFor() } },
+        data: { payload: '' },
       });
     }
     scheduleAfterDrain();

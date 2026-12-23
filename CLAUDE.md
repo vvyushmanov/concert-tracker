@@ -602,6 +602,7 @@ IngestBatch, one row per delivered page: PENDING → PROCESSING → DONE | PARTI
 ├── a failure is retried up to 4 times; then PARTIAL keeps only the records that
 │   weren't written, ERROR the whole page, both with the reason
 ├── INGEST_WORKER_ENABLED=false turns the worker off (staging, UI tests)
+├── INGEST_KEEP_PAYLOAD_DAYS=3 keeps the pages it has stored for 3 days, to compare another writer with this one (#71)
 └── writes are idempotent: the same page twice changes nothing
 ```
 
