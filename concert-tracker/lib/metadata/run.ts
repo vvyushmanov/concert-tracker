@@ -27,6 +27,12 @@ export const nowSec = () => Math.floor(Date.now() / 1000);
 /** Not asked yet, or long ago. */
 export const isDue = (checkedAt: number | null, now: number) => checkedAt === null || checkedAt < now - RECHECK_S;
 
+/**
+ * `imageCheckedAt` of an artist somebody wants to be asked about again, whatever image there is: an
+ * admin, on the artist's page or for all of Spotify's photos. It stays until every source has answered.
+ */
+export const ASK_AGAIN = 0;
+
 /** The ones people will see first: followed by somebody, then on an upcoming concert, then the newest. */
 export async function seenFirst<A extends { id: number }>(artists: A[]): Promise<A[]> {
   if (artists.length < 2) return artists;
@@ -44,11 +50,21 @@ export async function seenFirst<A extends { id: number }>(artists: A[]): Promise
  * Store what came of a lookup, at once: a run that is stopped later loses nothing (#65). Only if the
  * artist is still as it was when the lookup began (`still`): another run, or a user, may have
  * changed it since. False: it had changed. null: the database didn't take it, and a later run asks again.
+ *
+ * An `imageCheckedAt` in `data` doesn't replace ASK_AGAIN, unless this is the answer to it (`wanted`):
+ * who wants another image may have said so since, or gets the artist's MBID first.
  */
-export async function store(run: Run, artist: { id: number; name: string }, still: Prisma.ArtistWhereInput, data: Prisma.ArtistUpdateManyMutationInput): Promise<boolean | null> {
+export async function store(
+  run: Run, artist: { id: number; name: string }, still: Prisma.ArtistWhereInput, data: Prisma.ArtistUpdateManyMutationInput, wanted = false,
+): Promise<boolean | null> {
   run.signal?.throwIfAborted();
+  const update = async (where: Prisma.ArtistWhereInput, what: typeof data) =>
+    (await retryWrite(() => prisma.artist.updateMany({ where: { AND: [{ id: artist.id }, still, where] }, data: what }))).count === 1;
+  const { imageCheckedAt, ...rest } = data;
   try {
-    return (await retryWrite(() => prisma.artist.updateMany({ where: { AND: [{ id: artist.id }, still] }, data }))).count === 1;
+    if (imageCheckedAt === undefined || wanted) return await update({}, data);
+    if (await update({ OR: [{ imageCheckedAt: null }, { imageCheckedAt: { not: ASK_AGAIN } }] }, data)) return true;
+    return Object.keys(rest).length > 0 && (await update({ imageCheckedAt: ASK_AGAIN }, rest));
   } catch (e) {
     run.unsaved++;
     console.warn(`${run.tag} Could not store what was found about ${artist.name}, a later run asks again:`, e);

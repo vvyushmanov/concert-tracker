@@ -34,7 +34,7 @@ import { releasesWithCover } from '@/lib/providers/musicbrainz';
 import { PHOTOS_AT_ONCE, SPOTIFY, spotifyPhotos } from '@/lib/providers/spotifyPhotos';
 import { spotifyApp } from '@/lib/spotify/account';
 import type { SpotifyApp } from '@/lib/spotify/api';
-import { isDue, nowSec, RECHECK_S, seenFirst, store, type Run } from './run';
+import { ASK_AGAIN, isDue, nowSec, RECHECK_S, seenFirst, store, type Run } from './run';
 
 /** Best first. */
 const RANKING = ['fanart', 'spotify', 'coverart'] as const;
@@ -42,12 +42,6 @@ type SourceName = (typeof RANKING)[number];
 
 /** While a better source has no key. */
 const RECHECK_UNCONFIGURED_S = 24 * 3600;
-
-/**
- * `imageCheckedAt` of an artist somebody wants to be asked about again, whatever image there is: an
- * admin, on the artist's page or for all of Spotify's photos. It stays until every source has answered.
- */
-export const ASK_AGAIN = 0;
 
 /** What the job knows about an artist's image. */
 export interface Pictured {
@@ -274,9 +268,10 @@ export async function findImages(run: Run): Promise<{ found: number; without: nu
     if (!answer.image && answer.failures.length === 0) did.without++;
     const data = toStore(answer, nowSec());
     // Its key was saved while this run was at work: the next one has it
-    if (data && answer.withoutSpotify && (await spotifyApp())) data.imageCheckedAt = null;
+    const wanted = artist.imageCheckedAt === ASK_AGAIN;
+    if (data && answer.withoutSpotify && (await spotifyApp())) data.imageCheckedAt = wanted ? ASK_AGAIN : null;
     const { mbid, spotifyId, imageUrl } = artist;
-    const stored = data && (await store(run, artist, { mbid, spotifyId, imageUrl }, data));
+    const stored = data && (await store(run, artist, { mbid, spotifyId, imageUrl }, data, wanted));
     if (stored && answer.image) {
       did.found++;
       console.log(`${run.tag} Image of ${artist.name}: ${answer.image.url} (${answer.source}, ${answer.image.what})`);

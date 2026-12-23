@@ -5,8 +5,9 @@
  */
 import './require-test-db';
 import type { Prisma } from '@prisma/client';
-import { ASK_AGAIN, isSpotifyId } from '@/lib/metadata/images';
+import { isSpotifyId } from '@/lib/metadata/images';
 import { fetchMetadata } from '@/lib/metadata/job';
+import { ASK_AGAIN } from '@/lib/metadata/run';
 import { lookForImageAgain } from '@/lib/metadataJobs';
 import { prisma } from '@/lib/prisma';
 import { askForNewerPhotos } from '@/lib/spotify/photos';
@@ -52,6 +53,8 @@ const photo = (...urls: (string | null)[]): Answer => ({ json: { artists: urls.m
 const FANART_HAS: Answer = { json: { artistthumb: [{ url: FANART_URL, likes: '1' }] } };
 const FANART_NONE: Answer = { json: {} };
 const NO_PHOTO: Answer = { json: { artists: [{ images: [] }] } };
+/** MusicBrainz's link. The search for links and the look at what it found have the same path: one answer does for both. */
+const LINK = { resource: `https://open.spotify.com/artist/${ID}`, relations: [{ artist: { id: MBID } }] };
 const TOKEN: Answer = { json: { access_token: 'token', expires_in: 3600 } };
 
 type By = Answer | ((url: URL) => Answer | Promise<Answer>);
@@ -284,6 +287,12 @@ async function spotify() {
   for (let i = 0; i < 300 && (await row()).imageUrl === null; i++) await new Promise((r) => setTimeout(r, 10));
   eq((await row()).imageUrl, PHOTO, 'and is stored all the same');
   eq(await lookForImageAgain(999_999_999), null, 'no such artist');
+  // The same run finds out more about the artist first
+  const url = { json: { urls: [LINK] } };
+  await seed({ mbid: null, spotifyIdSource: 'user', ...old(), imageCheckedAt: NOW });
+  eq([await button({ url, spotify: photo(PHOTO) }), (await row()).mbid], [{ outcome: 'new', problem: null }, MBID], 'who gets an MBID by the way: Spotify is asked all the same');
+  await seed({ spotifyCheckedAt: null, ...stored('https://assets.fanart.tv/fanart/old.jpg', 'fanart', NOW) });
+  eq([await button({ url, fanart: FANART_HAS }), (await row()).spotifyId], [{ outcome: 'new', problem: null }, ID], 'or an ID on Spotify: so is fanart.tv');
 
   title('keys and IDs');
   await keys(true, true);
@@ -400,10 +409,8 @@ async function quota() {
 async function changes() {
   title('an artist changes while the providers answer');
   await keys(true, true);
-  // The search for links and the look at what it found have the same path: one answer does for both
-  const link = { resource: `https://open.spotify.com/artist/${ID}`, relations: [{ artist: { id: MBID } }] };
   await seed({ spotifyCheckedAt: null, imageCheckedAt: NOW });
-  await gives({ url: { json: { urls: [link] } }, spotify: photo(PHOTO) }, SPOTIFY, 'who gets an ID is asked about again');
+  await gives({ url: { json: { urls: [LINK] } }, spotify: photo(PHOTO) }, SPOTIFY, 'who gets an ID is asked about again');
   eq((await row()).spotifyId, ID, 'the ID');
 
   const change = (data: Prisma.ArtistUpdateInput, answer: Answer) => async () => { await prisma.artist.update({ where: { id }, data }); return answer; };
@@ -413,6 +420,13 @@ async function changes() {
   await gives({ spotify: change({ spotifyId: ID2 }, photo(PHOTO)) }, UNKNOWN, 'the same for the Spotify ID');
   await seed({ spotifyId: ID });
   await gives({ fanart: change({ updatedAt: 2 }, FANART_NONE), spotify: NO_PHOTO }, COVER, 'something else of the row changed: the image is stored');
+  await seed({ spotifyId: ID, ...stored(PHOTO_OLD, 'spotify') });
+  await gives({ fanart: change({ imageCheckedAt: ASK_AGAIN }, FANART_NONE), spotify: photo(PHOTO) }, [PHOTO_OLD, 'spotify', true], 'an admin wants another image just then');
+  eq((await row()).imageCheckedAt, ASK_AGAIN, 'that is not forgotten');
+  await gives({ spotify: photo(PHOTO) }, SPOTIFY, 'the next run does it');
+  await seed({ spotifyId: ID });
+  await gives({ fanart: change({ imageCheckedAt: ASK_AGAIN }, FANART_NONE), spotify: photo(PHOTO) }, SPOTIFY, 'or one comes in that run: it is stored');
+  eq((await row()).imageCheckedAt, ASK_AGAIN, 'and the wish stays');
 }
 
 let settings: Awaited<ReturnType<typeof prisma.setting.findMany>> = [];
