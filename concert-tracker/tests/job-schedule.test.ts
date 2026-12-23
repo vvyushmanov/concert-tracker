@@ -39,8 +39,8 @@ let pages = 0;
 const page = (ago: number, status: IngestBatchStatus = 'DONE') =>
   prisma.ingestBatch.create({ data: { batchId: `${P}${pages++}`, status, payload: '', createdAt: nowSec() - ago - 1, finishedAt: status === 'DONE' ? nowSec() - ago : null } });
 /** A run that ended that long ago. */
-const ran = (job: Job, outcome: JobOutcome, ago: number, scope: string | null = null) =>
-  prisma.jobRun.create({ data: { job, outcome, scope, startedBy: 'schedule', startedAt: nowSec() - ago - 1, finishedAt: outcome === 'RUNNING' ? null : nowSec() - ago } });
+const ran = (job: Job, outcome: JobOutcome, ago: number, scope: string | null = null, startedBy = 'schedule') =>
+  prisma.jobRun.create({ data: { job, outcome, scope, startedBy, startedAt: nowSec() - ago - 1, finishedAt: outcome === 'RUNNING' ? null : nowSec() - ago } });
 
 async function clear() {
   await prisma.jobRun.deleteMany();
@@ -150,6 +150,10 @@ async function main() {
   eq(await look(), [], 'duplicates that wait for an admin are no reason to try again');
   await page(20 * MIN);
   check((await look()).includes('duplicates'), 'a new crawl is');
+  await allRan(2 * HOUR);
+  await page(16 * MIN);
+  await ran('duplicates', 'PARTIAL', 11 * MIN, null, 'user');
+  check((await look()).includes('duplicates'), 'also when an admin has merged since then what they had seen before it');
 
   title('an artist somebody has just followed');
   for (const [outcome, scope, want, what] of [

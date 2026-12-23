@@ -193,31 +193,34 @@ async function announceTo(user: { id: number; notifiedUntil: number | null; crea
 /** One message to everyone a crawl brought something for. null: a run is at it already. */
 export function announceNewConcerts(now: number = nowSec()): Promise<RunResult | null> {
   const tag = jobTag('news');
-  return runTask({ job: 'news', startedBy: 'schedule', deadlineS: DEADLINE_S, tag }, async (signal) => {
-    const users = await prisma.user.findMany({
-      where: { artists: { some: {} } },
-      select: { id: true, notifiedUntil: true, createdAt: true },
-      orderBy: { id: 'asc' },
-    });
-    let messages = 0;
-    const failed: string[] = [];
-    for (const user of users) {
-      signal.throwIfAborted();
-      try {
-        const n = await announceTo(user, now);
-        if (n > 0) messages += 1;
-        if (n > 0) console.log(`${tag} user ${user.id}: a message about ${n} new concert(s)`);
-      } catch (e) {
-        failed.push(`user ${user.id}: ${e instanceof Error ? e.message : String(e)}`);
-        console.error(`${tag} user ${user.id}: no message, the next run tries again:`, e);
-      }
-    }
-    return {
-      outcome: failed.length > 0 ? 'FAILED' : 'DONE',
-      summary: `${messages} message(s) for ${users.length} user(s)`,
-      error: failed.length > 0 ? `${failed.length} user(s) not told. ${failed[0]}` : null,
-    };
+  return runTask({ job: 'news', startedBy: 'schedule', deadlineS: DEADLINE_S, tag }, (signal) => tellEverybody(now, tag, signal));
+}
+
+/** The work of it. Another pod may do the same at this moment: nobody is told twice. */
+export async function tellEverybody(now: number, tag: string, signal?: AbortSignal): Promise<RunResult> {
+  const users = await prisma.user.findMany({
+    where: { artists: { some: {} } },
+    select: { id: true, notifiedUntil: true, createdAt: true },
+    orderBy: { id: 'asc' },
   });
+  let messages = 0;
+  const failed: string[] = [];
+  for (const user of users) {
+    signal?.throwIfAborted();
+    try {
+      const n = await announceTo(user, now);
+      if (n > 0) messages += 1;
+      if (n > 0) console.log(`${tag} user ${user.id}: a message about ${n} new concert(s)`);
+    } catch (e) {
+      failed.push(`user ${user.id}: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(`${tag} user ${user.id}: no message, the next run tries again:`, e);
+    }
+  }
+  return {
+    outcome: failed.length > 0 ? 'FAILED' : 'DONE',
+    summary: `${messages} message(s) for ${users.length} user(s)`,
+    error: failed.length > 0 ? `${failed.length} user(s) not told. ${failed[0]}` : null,
+  };
 }
 
 export interface Digest {
