@@ -230,14 +230,26 @@ async function main() {
   const onlyA = urlsOf(await getRelevantConcerts(userA, { countryName: P + 'CountryA' }));
   check(![...onlyA].some((u) => u.endsWith('XB')), 'countryName=CountryA excludes the CountryB concert');
 
-  console.log('\n— artist-detail filter (relevant ∩ this artist) —');
-  const relA = (await getRelevantConcerts(userA)).concerts;
-  const xUrls = new Set(relA.filter((c) => c.artists.some((a: any) => a.artistId === artistX)).map((c) => c.eventUrl));
+  console.log('\n— the page of one artist (relevant ∩ this artist) —');
+  const pageOf = async (userId: number, artistId: number) => (await getRelevantConcerts(userId, { withArtist: artistId })).concerts.map((c) => c.eventName.slice(P.length)).sort().join();
+  check((await pageOf(userA, artistX)) === 'XA,XB,XYA', `artist X: every relevant concert they play (${await pageOf(userA, artistX)})`);
+  check((await pageOf(userA, artistY)) === 'XYA', `artist Y, whom A doesn't follow: the one on A's list for somebody else (${await pageOf(userA, artistY)})`);
+  check((await pageOf(userB, artistX)) === '', 'nothing of X is on the list of B');
+
+  console.log('\n— the lineup, the place and the country of each concert (#267) —');
+  const cLate = await makeConcert('late', B.countryId, B.cityMappingId, [artistZ, artistY], FUTURE);
+  await prisma.artistConcert.create({ data: { artistId: artistX, concertId: cLate, isPrimary: true, createdAt: now, updatedAt: now } });
+  await prisma.artistConcert.updateMany({ where: { concertId: cLate, artistId: artistZ }, data: { isPrimary: false } });
+  const listA = (await getRelevantConcerts(userA)).concerts;
+  const late = listA.find((c) => c.id === cLate)!;
+  check(late.artists.map((ac: any) => ac.artist.name.slice(P.length)).join() === 'ArtistX,ArtistZ,ArtistY', 'a headliner who came last is first, the others as they came');
+  check(late.artist.id === artistX && late.artistId === artistX, 'and is the artist of the concert');
+  check(listA.every((c) => c.artists.every((ac: any) => ac.concertId === c.id && ac.artist.id === ac.artistId)), 'every concert has its own artists');
   check(
-    xUrls.has(`https://test.local/${P}XA`) && xUrls.has(`https://test.local/${P}XYA`) && xUrls.has(`https://test.local/${P}XB`),
-    'artist X detail shows XA, XYA, XB (all relevant concerts featuring X)'
+    listA.every((c) => c.cityMapping.id === c.cityMappingId && c.countryObj.id === c.countryId && c.cityMapping.cityNormalized.normalizedCity === `${c.countryObj.name}_city`),
+    'its own city and country'
   );
-  check(!xUrls.has(`https://test.local/${P}ZA`), 'artist X detail excludes ZA (X is not on it)');
+  await prisma.concert.delete({ where: { id: cLate } });
 
   console.log('\n— friend-stats count saved concerts only (immune to legacy rows) —');
   await prisma.userConcert.create({ data: { userId: userB, concertId: cYB, status: 'INTERESTED', createdAt: now, updatedAt: now } });

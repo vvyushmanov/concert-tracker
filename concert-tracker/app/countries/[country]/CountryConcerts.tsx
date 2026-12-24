@@ -4,51 +4,16 @@ import { useState, useMemo } from 'react';
 import { CalendarDays, MapPin } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
-import { isSaved, type ConcertStatus } from '@/lib/concertStatus';
+import { isSaved } from '@/lib/concertStatus';
+import type { CountryConcert } from '@/lib/pageConcert';
 import { useViewerToday } from '@/lib/useViewerToday';
 import { useSavedMarks } from '@/app/useSavedMarks';
 import { StatusBadge } from '@/app/components/ConcertStatus';
 import Link from 'next/link';
 import Image from 'next/image';
 
-type Concert = {
-  id: number;
-  eventName: string;
-  imageUrl: string | null;
-  dateStart: number;
-  dateEnd: number;
-  venue: string;
-  cityMapping: {
-    id: number;
-    originalCity: string;
-    latitude: string | null;
-    longitude: string | null;
-    cityNormalized: {
-      normalizedCity: string;
-      country: {
-        id: number;
-        name: string;
-        code: string;
-      };
-    };
-  };
-  status: ConcertStatus;
-  notes: string | null;
-  artist: {
-    id: number;
-    name: string;
-    playcount: number;
-    playcount12month: number;
-    recent: boolean;
-  };
-  artists?: {
-    artistId: number;
-    artist: { id: number; name: string; followed?: boolean };
-  }[];
-};
-
 type CountryConcertsProps = {
-  concerts: Concert[];
+  concerts: CountryConcert[];
   /** Today as the server sees it; the browser switches to the viewer's own day. */
   serverToday: number;
 };
@@ -76,10 +41,7 @@ export default function CountryConcerts({ concerts: initialConcerts, serverToday
   }, [concerts]);
 
   const cities = useMemo(() => {
-    return [...new Set(concerts
-      .map(c => c.cityMapping?.cityNormalized?.normalizedCity)
-      .filter((city): city is string => city !== undefined)
-    )].sort();
+    return [...new Set(concerts.map(c => c.city))].sort();
   }, [concerts]);
 
   // Filter and sort concerts
@@ -97,10 +59,10 @@ export default function CountryConcerts({ concerts: initialConcerts, serverToday
       }
 
       // Artist filter - check if artist performs at this concert (any role)
-      if (selectedArtist && concert.artists && !concert.artists.some((ac: any) => ac.artistId === selectedArtist)) return false;
+      if (selectedArtist && concert.artists && !concert.artists.some((ac) => ac.artist.id === selectedArtist)) return false;
 
       // City filter
-      if (selectedCity && concert.cityMapping?.cityNormalized?.normalizedCity !== selectedCity) return false;
+      if (selectedCity && concert.city !== selectedCity) return false;
 
       // Saved filter: interested or going
       if (showSavedOnly && !isSaved(concert.status)) return false;
@@ -113,7 +75,7 @@ export default function CountryConcerts({ concerts: initialConcerts, serverToday
     const past = filtered.filter(c => !isUpcoming(c, today));
 
     // Sort function
-    const sortConcerts = (concertList: Concert[]) => {
+    const sortConcerts = (concertList: CountryConcert[]) => {
       return concertList.sort((a, b) => {
         switch (sortBy) {
           case 'date':
@@ -145,21 +107,21 @@ export default function CountryConcerts({ concerts: initialConcerts, serverToday
   }, [concerts, searchQuery, selectedArtist, selectedCity, showSavedOnly, sortBy, today]);
   
   // Group by normalized city
-  const groupByCity = (concertList: Concert[]) => {
+  const groupByCity = (concertList: CountryConcert[]) => {
     return concertList.reduce((acc, concert) => {
-      const key = concert.cityMapping?.cityNormalized?.normalizedCity || 'Unknown';
+      const key = concert.city || 'Unknown';
       if (!acc[key]) {
         acc[key] = [];
       }
       acc[key].push(concert);
       return acc;
-    }, {} as Record<string, Concert[]>);
+    }, {} as Record<string, CountryConcert[]>);
   };
   
   const upcomingByCity = groupByCity(upcomingConcerts);
   const pastByCity = groupByCity(pastConcerts);
   
-  const renderConcertCard = (concert: Concert, isPast: boolean = false) => {
+  const renderConcertCard = (concert: CountryConcert, isPast: boolean = false) => {
     const startDate = concertDay(concert.dateStart);
     const endDate = concertDay(concert.dateEnd);
     const isSameDay = isSingleDay(concert);
@@ -203,10 +165,10 @@ export default function CountryConcerts({ concerts: initialConcerts, serverToday
                 <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Your artists:</p>
                 <div className="flex flex-wrap gap-1">
                   {concert.artists
-                    .filter((ac: any) => ac.artist.followed)
-                    .map((ac: any) => (
+                    .filter((ac) => ac.artist.followed)
+                    .map((ac) => (
                       <span
-                        key={ac.id}
+                        key={ac.artist.id}
                         className={`text-xs px-2 py-0.5 rounded-full ${
                           ac.isPrimary
                             ? 'bg-blue-600 text-white'

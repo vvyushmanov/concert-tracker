@@ -25,6 +25,28 @@ test('a user adds a country to their list by its code', async ({ page, allowErro
   await expect(page.getByRole('button', { name: 'Deactivate' })).toHaveCount(1);
 });
 
+test('the page of a country filters its concerts by artist and city', async ({ page }) => {
+  await page.goto('/countries/Germany');
+  const count = (n: number) => expect(page.getByText(new RegExp(`^${n} upcoming concerts?`))).toBeVisible();
+  const card = (name: string) => page.locator('a[href^="/concerts/"]').filter({ hasText: name });
+  await count(10);
+
+  // Also where the artist isn't the headliner
+  await page.getByLabel('Artist', { exact: true }).selectOption('Pale Harbour');
+  await count(4);
+  await expect(card('Songs for the Last Train')).toHaveCount(3);
+  await page.getByLabel('City', { exact: true }).selectOption('berlin');
+  await count(1);
+  await expect(page.getByRole('heading', { name: 'berlin (1 concert)' })).toBeVisible();
+  // The headliner isn't one of them
+  await expect(card('Songs for the Last Train')).toContainText('Your artists:Pale HarbourIron Lullaby');
+
+  await page.getByRole('button', { name: 'Clear All' }).click();
+  await count(10);
+  await page.getByLabel('Sort By').selectOption('playcount');
+  await expect(page.locator('a[href^="/concerts/"]').first()).toContainText('Hollow Sun Tour');
+});
+
 test.describe('an admin', () => {
   test.use({ role: 'ADMIN' });
 

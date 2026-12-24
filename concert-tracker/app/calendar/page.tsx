@@ -4,6 +4,7 @@ import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
 import { getCountryNames } from '@/lib/storedCountryNames';
 import { nearHomeText } from '@/lib/distance';
+import { toCalendarConcert } from '@/lib/pageConcert';
 import CalendarView from './CalendarView';
 
 export const dynamic = 'force-dynamic';
@@ -60,7 +61,7 @@ export default async function CalendarPage() {
           </div>
         ) : (
           <CalendarView
-            initialConcerts={concertsWithUserData}
+            initialConcerts={concertsWithUserData.map(toCalendarConcert)}
             nearHome={nearHomeText(home)}
             hasFavorites={hasFavorites}
             countryNames={countryNames}
