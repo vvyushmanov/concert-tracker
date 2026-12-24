@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 
 interface Country {
   id: number;
@@ -14,6 +15,9 @@ interface Country {
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
 export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
+  const router = useRouter();
+  /** Back to a list shows it with the new countries. What is said waits for that: Next.js drops a refresh when one goes back during it. */
+  const [refreshing, startRefresh] = useTransition();
   const [countries, setCountries] = useState<Country[]>([]);
   const [filteredCountries, setFilteredCountries] = useState<Country[]>([]);
   const [loading, setLoading] = useState(true);
@@ -88,6 +92,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
       });
       setNewCountryInput('');
       setMessage({ type: 'success', text: result.message || 'Country added and activated for you' });
+      startRefresh(() => router.refresh());
     } catch (error: any) {
       console.error('Error adding country:', error);
       setMessage({ type: 'error', text: error.message || 'Failed to add country' });
@@ -117,6 +122,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
         prev.map(c => c.id === countryId ? { ...c, userActive } : c)
       );
       setMessage({ type: 'success', text: userActive ? 'Country activated' : 'Country deactivated' });
+      startRefresh(() => router.refresh());
     } catch (error: any) {
       console.error('Error updating country:', error);
       setMessage({ type: 'error', text: error.message || 'Failed to update country' });
@@ -147,6 +153,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
 
       setCountries(prev => prev.filter(c => c.id !== countryId));
       setMessage({ type: 'success', text: result.message || 'Country deleted' });
+      startRefresh(() => router.refresh());
       setDeleteTarget(null);
     } catch (error: any) {
       console.error('Error deleting country:', error);
@@ -173,7 +180,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div>
-      {message && (
+      {message && !refreshing && (
         <div
           className={`mb-6 p-4 rounded-md ${
             message.type === 'success'

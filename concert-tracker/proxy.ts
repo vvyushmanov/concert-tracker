@@ -22,8 +22,14 @@ const gate = auth((req) => {
     return NextResponse.next();
   }
 
+  // An API route answers its caller, never with another page: `fetch` follows a redirect, and the 200 of the
+  // sign-in page looks like a yes. Some pages show the error as it is. But a pressed link to one (a concert's
+  // calendar file) opens in place of the app: a person gets the page.
+  const api = pathname.startsWith('/api/') && req.headers.get('sec-fetch-mode') !== 'navigate';
+
   // All other routes require authentication
   if (!session) {
+    if (api) return NextResponse.json({ error: 'Your session is over. Sign in again.' }, { status: 401 });
     const loginUrl = new URL('/login', req.url);
     // The query too: a shared link (`/?concert=123&cc=fr`) opens after sign-in.
     loginUrl.searchParams.set('callbackUrl', pathname + req.nextUrl.search);
@@ -35,6 +41,7 @@ const gate = auth((req) => {
   const isAdminRoute = adminRoutes.some(route => pathname.startsWith(route));
   
   if (isAdminRoute && session.user.role !== 'ADMIN') {
+    if (api) return NextResponse.json({ error: 'Admin only' }, { status: 403 });
     return NextResponse.redirect(new URL('/', req.url));
   }
 
@@ -53,6 +60,7 @@ export default async function proxy(req: NextRequest, event: NextFetchEvent) {
   return answer;
 }
 
+// Everything but the files of the build.
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)'],
+  matcher: ['/((?!_next/static/|_next/image|favicon\\.ico$).*)'],
 };

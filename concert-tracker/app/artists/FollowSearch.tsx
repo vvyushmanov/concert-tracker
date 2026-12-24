@@ -13,61 +13,58 @@ export default function FollowSearch() {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [busyId, setBusyId] = useState<number | string | null>(null);
+  const [searchFailed, setSearchFailed] = useState(false);
+  /** Whose follow or unfollow was not saved. By then the next name may be typed, so it stays and says who. */
+  const [notSaved, setNotSaved] = useState<string | null>(null);
+  /** What is in the field now. */
+  const typed = useRef('');
+  /** The search on screen: an answer that a later one has overtaken is dropped. */
+  const asked = useRef(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  async function runSearch(query: string) {
-    const v = query.trim();
+  async function runSearch() {
+    const v = typed.current.trim();
+    const mine = ++asked.current;
     if (v.length < 2) {
       setHits([]);
+      setSearching(false);
       return;
     }
     setSearching(true);
-    try {
-      const res = await fetch(`/api/artists/search?q=${encodeURIComponent(v)}`);
-      const data = await res.json();
-      setHits(data.artists || []);
-    } catch {
-      setHits([]);
-    } finally {
-      setSearching(false);
-    }
+    const found: SearchHit[] | null = await fetch(`/api/artists/search?q=${encodeURIComponent(v)}`)
+      .then(async (r) => (r.ok ? (await r.json()).artists : null))
+      .catch(() => null);
+    if (mine !== asked.current) return;
+    setHits(found ?? []);
+    setSearchFailed(!found);
+    setSearching(false);
   }
 
   function onSearchChange(v: string) {
     setQ(v);
+    typed.current = v;
+    setSearchFailed(false);
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (v.trim().length < 2) {
-      setHits([]);
-      return;
-    }
-    debounceRef.current = setTimeout(() => runSearch(v), 300);
+    if (v.trim().length < 2) runSearch(); // nothing to ask: only drops what is on its way
+    else debounceRef.current = setTimeout(runSearch, 300);
   }
 
-  async function follow(opts: { artistId?: number; name?: string }) {
-    setBusyId(opts.artistId ?? opts.name ?? null);
-    try {
-      await fetch('/api/user-artists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(opts),
-      });
-      await runSearch(q); // re-fetch so the result list (and the "Add & follow" row) reflect the new state
+  async function change(id: number | string, name: string, request: () => Promise<Response>) {
+    setBusyId(id);
+    setNotSaved(null);
+    const r = await request().catch(() => null);
+    if (r?.ok) {
+      await runSearch(); // re-fetch so the result list (and the "Add & follow" row) reflect the new state
       router.refresh();
-    } finally {
-      setBusyId(null);
-    }
+    } else setNotSaved(name);
+    setBusyId(null);
   }
-
-  async function unfollow(artistId: number) {
-    setBusyId(artistId);
-    try {
-      await fetch(`/api/user-artists?artistId=${artistId}`, { method: 'DELETE' });
-      await runSearch(q);
-      router.refresh();
-    } finally {
-      setBusyId(null);
-    }
-  }
+  /** Without an id: a new artist. */
+  const follow = (name: string, artistId?: number) =>
+    change(artistId ?? name, name, () =>
+      fetch('/api/user-artists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(artistId ? { artistId } : { name }) })
+    );
+  const unfollow = (name: string, artistId: number) => change(artistId, name, () => fetch(`/api/user-artists?artistId=${artistId}`, { method: 'DELETE' }));
 
   const exactHit = hits.some((h) => h.name.toLowerCase() === q.trim().toLowerCase());
 
@@ -83,24 +80,28 @@ export default function FollowSearch() {
         onChange={(e) => onSearchChange(e.target.value)}
         className="min-h-[44px] w-full px-4 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
       />
+      {notSaved && <p role="alert" className="mt-2 break-words text-sm text-red-700 dark:text-red-400">{notSaved}: that didn&apos;t work. Try again.</p>}
       {q.trim().length >= 2 && (
         <div className="mt-2 border border-gray-200 dark:border-gray-700 rounded-lg divide-y divide-gray-100 dark:divide-gray-700 max-h-72 overflow-y-auto">
           {searching && <div className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">Searching…</div>}
-          {!searching && hits.length === 0 && (
+          {!searching && searchFailed && (
+            <p role="alert" className="px-4 py-3 text-sm text-red-700 dark:text-red-400">The search didn&apos;t work. Try again.</p>
+          )}
+          {!searching && !searchFailed && hits.length === 0 && (
             <div className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">No matches in the database.</div>
           )}
           {hits.map((h) => (
             <div key={h.id} className="flex items-center justify-between gap-3 px-4 py-2">
               <span className="min-w-0 break-words text-sm">{h.name}</span>
               {h.following ? (
-                <button onClick={() => unfollow(h.id)} disabled={busyId === h.id} className="min-h-[36px] text-sm px-3.5 rounded-full bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600">
+                <button onClick={() => unfollow(h.name, h.id)} disabled={busyId === h.id} className="min-h-[36px] text-sm px-3.5 rounded-full bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600">
                   <span className="inline-flex items-center gap-1.5">
                     Following
                     <Check aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
                   </span>
                 </button>
               ) : (
-                <button onClick={() => follow({ artistId: h.id })} disabled={busyId === h.id} className="min-h-[36px] text-sm px-3.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white">
+                <button onClick={() => follow(h.name, h.id)} disabled={busyId === h.id} className="min-h-[36px] text-sm px-3.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white">
                   <span className="inline-flex items-center gap-1.5">
                     <Plus aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
                     Follow
@@ -109,10 +110,10 @@ export default function FollowSearch() {
               )}
             </div>
           ))}
-          {!searching && !exactHit && (
+          {!searching && !searchFailed && !exactHit && (
             <div className="flex items-center justify-between gap-3 px-4 py-2 bg-gray-50 dark:bg-gray-900/40">
               <span className="text-sm text-gray-600 dark:text-gray-400">Add new artist “{q.trim()}”</span>
-              <button onClick={() => follow({ name: q.trim() })} disabled={busyId === q.trim()} className="min-h-[36px] text-sm px-3.5 rounded-full flex-none bg-green-700 hover:bg-green-800 text-white">
+              <button onClick={() => follow(q.trim())} disabled={busyId === q.trim()} className="min-h-[36px] text-sm px-3.5 rounded-full flex-none bg-green-700 hover:bg-green-800 text-white">
                 <span className="inline-flex items-center gap-1.5">
                   <Plus aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
                   Add &amp; follow

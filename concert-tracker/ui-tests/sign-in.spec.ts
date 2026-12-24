@@ -66,6 +66,55 @@ test('the scraper agent is not sent to the sign-in page', async ({ request }) =>
   expect((await request.get('/api/ingest/status', { maxRedirects: 0 })).status()).toBe(401);
 });
 
+test('without a session every API route answers 401, and every page leads to the sign-in', async ({ request }) => {
+  const id = await concertId('Ashen Meridian', 'Wien');
+  const ask = (method: string, url: string) => request.fetch(url, { method, maxRedirects: 0, ...(method !== 'GET' && { data: {} }) });
+  for (const [method, url] of [
+    ['GET', `/api/concerts/${id}`],
+    ['GET', `/api/concerts/${id}.0`],
+    ['PATCH', `/api/concerts/${id}`],
+    ['GET', `/api/concerts/${id}.0/calendar`],
+    ['GET', '/api/artists/search?q=a.b'],
+    ['GET', '/api/stats'],
+    ['PATCH', '/api/settings/user'],
+    ['PUT', '/api/settings/trips'],
+    ['POST', '/api/user-artists'],
+    ['DELETE', '/api/user-artists?artistId=1'],
+    ['PATCH', '/api/hints'],
+    ['POST', '/api/visits/seen'],
+    ['GET', '/api/settings/global'],
+    ['GET', '/api/admin/users'],
+    ['GET', '/api/google/connect.x'],
+    ['GET', '/api/nothing/here.json'],
+  ]) {
+    const answer = await ask(method, url);
+    expect(answer.status(), `${method} ${url}`).toBe(401);
+    expect(await answer.json(), `${method} ${url}`).toEqual({ error: 'Your session is over. Sign in again.' });
+  }
+  for (const url of ['/', `/concerts/${id}`, `/concerts/${id}.0`, '/artists/1.0', '/countries/a.b', '/admin/users']) {
+    const answer = await ask('GET', url);
+    expect(answer.status(), url).toBe(307);
+    expect(answer.headers().location, url).toContain(`/login?callbackUrl=${encodeURIComponent(url)}`);
+  }
+});
+
+test('what begins a session, and what has a token of its own, is open without one', async ({ request }) => {
+  const ask = (url: string) => request.get(url, { maxRedirects: 0 });
+  const login = await ask('/login'); // what the probes ask for, too
+  expect(login.status()).toBe(200);
+  expect((await ask((await login.text()).match(/\/_next\/static\/[^"]+?\.css/)![0])).status()).toBe(200);
+  expect((await ask('/_next/image?url=nothing&w=1&q=1')).status()).toBe(400); // its own no
+  expect(await (await ask('/api/auth/csrf')).json()).toHaveProperty('csrfToken');
+  expect((await ask('/invite/nobody-has-this')).status()).toBe(200);
+  for (const way of ['/api/google/connect', '/api/google/callback', '/api/spotify/connect', '/api/spotify/callback']) {
+    const answer = await ask(way);
+    expect(answer.status(), way).toBeGreaterThanOrEqual(302);
+    expect(answer.status(), way).toBeLessThan(400);
+    expect(answer.headers().location, way).not.toContain(encodeURIComponent(way));
+  }
+  for (const url of ['/api/ingest/status', '/api/ingest/countries']) expect(await (await ask(url)).json(), url).toEqual({ error: 'Unauthorized' });
+});
+
 test.describe('signed in', () => {
   test.use({ signedIn: true });
 
@@ -109,5 +158,8 @@ test.describe('signed in', () => {
   test('the admin pages are closed to a user', async ({ page }) => {
     await page.goto('/admin/settings');
     await expect(page).toHaveURL('/');
+    for (const url of ['/api/settings/global', '/api/settings/audit', '/api/admin/users']) {
+      expect((await page.request.get(url, { maxRedirects: 0 })).status(), url).toBe(403);
+    }
   });
 });

@@ -47,6 +47,23 @@ test('the page of a country filters its concerts by artist and city', async ({ p
   await expect(page.locator('a[href^="/concerts/"]').first()).toContainText('Hollow Sun Tour');
 });
 
+test('Back after a change of the countries shows the list with the new ones', async ({ page, user, isMobile }) => {
+  const german = page.getByRole('article').filter({ hasText: 'Berlin' });
+  await page.goto('/');
+  await expect(german.first()).toBeVisible();
+  await page.getByRole('button', { name: isMobile ? 'More' : /^Account: / }).click();
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Countries', exact: true }).click();
+  await page.getByPlaceholder('Search by name or code...').fill('germany');
+  await page.getByRole('button', { name: 'Deactivate' }).click();
+  await expect(page.getByText('Country deactivated')).toBeVisible();
+  expect(await prisma.userActiveCountry.count({ where: { userId: user.id, country: { code: 'de' } } })).toBe(0);
+  await page.goBack();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('article').first()).toBeVisible();
+  await expect(german).toHaveCount(0);
+});
+
 test.describe('an admin', () => {
   test.use({ role: 'ADMIN' });
 

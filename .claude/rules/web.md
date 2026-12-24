@@ -19,7 +19,7 @@ paths:
 - What the browser gets of a concert on the concerts page is `lib/pageConcert.ts`: a new field of a row goes there. The page starts with 50 rows and adds more on the way down (`app/useListRows.ts`, #12).
 
 ## An API route
-- `app/api/<name>/route.ts`, with a comment that says what it takes and what it answers. `const session = await auth()` first; `proxy.ts` lets only `/login`, `/invite/`, `/api/auth` and the ways to Google and Spotify through without a session, and the ingest routes have tokens of their own.
+- `app/api/<name>/route.ts`, with a comment that says what it takes and what it answers. `const session = await auth()` first; `proxy.ts` lets only `/login`, `/invite/`, `/api/auth` and the ways to Google and Spotify through without a session, and the ingest routes have tokens of their own. Every other API route answers 401 there, never a redirect: `fetch` would follow it and take the sign-in page for a yes (only a link somebody presses leads to the sign-in). So a caller checks `ok`, and says when it isn't.
 - Whose rows are read and written is decided by the session's user, never by an ID from the request alone. Friends see no private marks (`UserConcert.isPrivate`), and none of a user with `MAP_PRIVACY_GLOBAL`.
 - Marks, notes and privacy of a concert are stored through `lib/marks.ts`, which knows merged concerts. A new mark also sets flights and the Google Calendar going (`PATCH /api/concerts/[id]`).
 - The bell asks for new notifications every 30 seconds (`AppShell.tsx`). A user keeps 100.
