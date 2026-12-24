@@ -36,10 +36,11 @@ export const SETTINGS: Record<string, Kind> = {
   HOME_CITY: json(parsePlace),
   NEAR_HOURS: { ...json((v) => (isNearHours(v) ? v : null)), valueType: 'int' },
   DEPARTURE_AIRPORTS: json((v) => parseDepartures(v)?.map((d) => d.code) ?? null),
-  // Whether Telegram gets them goes with the connection to it, and that isn't in the file: ./import.ts keeps the server's
+  // Telegram is a connection, which isn't in the file: who has their news there alone gets them under the bell elsewhere.
+  // Where the server that reads it sends them, ./import.ts decides
   NEWS_RULES: json((v) => {
     const rules = parseNewsRules(v);
-    return rules && { ...rules, telegram: false };
+    return rules && { ...rules, bell: rules.bell || rules.telegram, telegram: false };
   }),
   TRIP_LIMITS: json(parseLimits),
   // Encrypted with the server's own secret: open in the file, or no other server could read it

@@ -131,11 +131,14 @@ test('a broken import can be done again', async ({ page, user, allowErrors }) =>
   const wien = await concertId('Ashen Meridian', 'Wien');
   await prisma.userConcert.deleteMany({ where: { userId: user.id, concertId: wien } });
   await prisma.userConcert.create({ data: { userId: user.id, concertId: wien, status: 'GOING', createdAt: 1000, updatedAt: 1000 } });
+  await prisma.userSetting.create({ data: { userId: user.id, key: 'MAP_PRIVACY_GLOBAL', value: 'false', valueType: 'bool', createdAt: 1000, updatedAt: 1000 } });
   await open(page);
   const { file } = await download(page);
+  file.settings.MAP_PRIVACY_GLOBAL = { value: true, changedAt: 500 }; // there, no friend saw any mark
   await prisma.userConcert.deleteMany({ where: { userId: user.id, concertId: wien } });
   await choose(page, file);
   await expect(line(page, 'Marks and notes')).toHaveText('1 added');
+  await expect(page.getByText('1 mark is private here: the file hides all of them from your friends')).toBeVisible();
   await page.route('**/api/settings/backup*', (route) => route.abort());
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Choose the same file again in a minute' })).toBeVisible();
@@ -143,7 +146,7 @@ test('a broken import can be done again', async ({ page, user, allowErrors }) =>
   await choose(page, file);
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await said(page, 'Imported.');
-  expect((await markOf(user, wien))?.status).toBe('GOING');
+  expect(await markOf(user, wien)).toMatchObject({ status: 'GOING', isPrivate: true });
 });
 
 test.describe('for an admin', () => {

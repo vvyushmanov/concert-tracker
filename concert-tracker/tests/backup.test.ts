@@ -73,6 +73,8 @@ const empty = (more: Partial<Backup> = {}): Backup => ({
 const from = (record: BackupConcert['listing'], more: Partial<BackupConcert> = {}): BackupConcert => ({ listing: record, seenAt: now - DAY, goneAt: null, also: [], ...more });
 const mark = (concert: string, more: Partial<Backup['marks'][number]> = {}): Backup['marks'][number] => ({ concert, status: 'GOING', notes: null, private: false, createdAt: now - 50 * DAY, updatedAt: now - 50 * DAY, ...more });
 
+const NEWS = { bell: false, telegram: true, others: 'some', countries: ['de'], km: 500 };
+
 /** A user with something of everything. */
 async function fill(): Promise<number> {
   const me = await newUser('one');
@@ -109,7 +111,7 @@ async function fill(): Promise<number> {
   const lisbon = { name: 'Lisbon, Portugal', lat: 38.7223, lon: -9.1393 };
   const settings: [string, string, string][] = [
     ['HOME_CITY', JSON.stringify(lisbon), 'json'], ['NEAR_HOURS', '4', 'int'], ['DEPARTURE_AIRPORTS', '["LIS"]', 'json'],
-    ['MAP_PRIVACY_GLOBAL', 'true', 'bool'], ['SETUP', 'city', 'string'],
+    ['MAP_PRIVACY_GLOBAL', 'true', 'bool'], ['SETUP', 'city', 'string'], ['NEWS_RULES', JSON.stringify(NEWS), 'json'],
   ];
   await prisma.userSetting.createMany({ data: settings.map(([key, value, valueType], i) => ({ userId: me, key, value, valueType, ...at(40 + i) })) });
   await setVisas(me, { passport: 'pt', own: { us: { say: 'have', until: today + 300 * DAY, weeks: null } } });
@@ -133,7 +135,7 @@ async function roundTrip() {
   const me = await fill();
   const file = await exportBackup(me, now);
   const text = JSON.stringify(file);
-  eq([file.marks.length, file.artists.length, file.trips.length, file.weeks.length, file.plays.at.length, file.concerts.length, Object.keys(file.settings).length], [5, 5, 2, 1, 5, 6, 5], 'something of everything is in it');
+  eq([file.marks.length, file.artists.length, file.trips.length, file.weeks.length, file.plays.at.length, file.concerts.length, Object.keys(file.settings).length], [5, 5, 2, 1, 5, 6, 6], 'something of everything is in it');
   eq(['SECRET', '4711004711', 'SETUP', 'hashedPassword', 'Deleted'].filter((word) => text.includes(word)), [], 'no way to sign in, no connection, nothing deleted');
   eq(read(file).unreadable, 0, 'and all of it can be read');
   await wipe();
@@ -142,7 +144,7 @@ async function roundTrip() {
   const [dry, before] = [await add(you, file, { admin: true, dry: true }), await exportBackup(you, now)];
   eq([before.marks.length, before.artists.length, before.settings, await prisma.concert.count({ where: { eventName: { startsWith: P } } })], [0, 0, {}, 0], 'the preview writes nothing');
   const done = await add(you, file, { admin: true });
-  eq(short(done), { settings: 5, countries: 2, artists: [3, 1], turnedDown: 1, concerts: 6, marks: [4, 0], trips: [2, 0], weeks: 1, plays: 5, leftOut: 0 }, 'all of it is added');
+  eq(short(done), { settings: 6, countries: 2, artists: [3, 1], turnedDown: 1, concerts: 6, marks: [4, 0], trips: [2, 0], weeks: 1, plays: 5, leftOut: 0 }, 'all of it is added');
   eq(dry, done, 'as the preview said');
   eqFile(await exportBackup(you, now), file, 'and the file is the same');
   eq(short(await add(you, file, { admin: true })), NOTHING, 'a second time there is nothing to do');
@@ -210,8 +212,29 @@ async function twoStates() {
   eq((await add(me, empty({ settings: { ...rules, NO_SUCH: { value: 1, changedAt: now } } }))).settings, [], 'what a setting may not be, or no setting at all, is left out');
 
   await prisma.userSetting.create({ data: { userId: me, key: 'MAP_PRIVACY_GLOBAL', value: 'false', valueType: 'bool', createdAt: now - 5 * DAY, updatedAt: now - 5 * DAY } });
+  const rulesHere = async () => { const r = JSON.parse((await prisma.userSetting.findFirstOrThrow({ where: { userId: me, key: 'NEWS_RULES' } })).value); return [r.bell, r.telegram, r.others]; };
+  const news = (changedAt: number, more: object) => empty({ settings: { NEWS_RULES: { value: { ...NEWS, telegram: false, ...more }, changedAt } } });
+  await prisma.userSetting.create({ data: { userId: me, key: 'NEWS_RULES', value: JSON.stringify(NEWS), valueType: 'json', createdAt: now - 9 * DAY, updatedAt: now - 9 * DAY } });
+  const sameNews = (await add(me, news(now - 8 * DAY, { bell: true }))).settings;
+  eq([sameNews, await rulesHere()], [[], [false, true, 'some']], "a bell in the file that may stand for somebody's Telegram rings nothing where they have that");
+  await add(me, news(now - 7 * DAY, { bell: true, others: 'none' }));
+  eq(await rulesHere(), [false, true, 'none'], 'the rest of the rules is taken, and the chat here stays');
+  await prisma.userSetting.updateMany({ where: { userId: me, key: 'NEWS_RULES' }, data: { value: JSON.stringify({ ...NEWS, bell: true, telegram: false }) } });
+  await add(me, news(now - 6 * DAY, { bell: false }));
+  eq(await rulesHere(), [false, false, 'some'], 'who wants no messages gets none');
+
+  await setVisas(me, { passport: 'pt', own: {} });
+  await prisma.userSetting.updateMany({ where: { userId: me, key: 'TRIP_VISAS' }, data: { value: 'sealed elsewhere' } });
+  eq([(await add(me, empty({ settings: { TRIP_VISAS: { value: { passport: 'de', own: {} }, changedAt: now - 99 * DAY } } }))).settings, await getVisas(me)], [['TRIP_VISAS'], { passport: 'de', own: {} }], "visas this server can't read any more come back from an older file");
+
+  const twice = empty({ countries: ['pt', 'prt', 'de', 'deu', 'zz'] });
+  const [dry, real] = [await add(me, twice, { dry: true }), await add(me, twice)];
+  eq([dry.countries, real.countries, real.leftOut.countries, (await add(me, twice)).countries], [2, 2, ['ZZ'], 0], 'a country in two spellings is one');
+
   const hidden = empty({ settings: { MAP_PRIVACY_GLOBAL: { value: true, changedAt: now - 9 * DAY } }, concerts: file.concerts, marks: [mark(url(4))] });
   eq((await add(me, hidden)).marks, { added: 1, changed: 0, notes: 0, hidden: 1 }, 'a mark that no friend saw there is private here');
+  await prisma.userConcert.updateMany({ where: { userId: me, concertId: await idOf(url(4)) }, data: { status: 'NONE', isPrivate: false, updatedAt: now - 60 * DAY } });
+  eq([(await add(me, hidden)).marks, (await prisma.userConcert.findFirstOrThrow({ where: { userId: me, concertId: await idOf(url(4)) } })).isPrivate], [{ added: 0, changed: 1, notes: 0, hidden: 1 }, true], 'also where they had taken one off, which no friend saw either');
   await add(me, empty({ settings: { MAP_PRIVACY_GLOBAL: { value: true, changedAt: now - DAY } } }));
   await add(me, empty({ settings: { MAP_PRIVACY_GLOBAL: { value: false, changedAt: now } } }));
   eq((await prisma.userSetting.findFirstOrThrow({ where: { userId: me, key: 'MAP_PRIVACY_GLOBAL' } })).value, 'true', 'what hides them from friends is switched on, and never off');

@@ -24,6 +24,7 @@ import { crawlsByCountry } from '@/lib/delisted';
 import { MARKS } from '@/lib/duplicates';
 import { writeRecord } from '@/lib/ingest/concert';
 import { fitted, given, NO_LINEUP, problemOf } from '@/lib/ingest/record';
+import { parseNewsRules, type NewsRules } from '@/lib/newsRules';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { sourceIdFromUrl } from '@/lib/sameShow';
@@ -54,7 +55,7 @@ export interface Outcome {
   artists: { added: number; changed: number };
   turnedDown: number;
   concerts: number;
-  /** `notes`: so many of the changed ones have another note now. `hidden`: so many of the added ones are private only here. */
+  /** `notes`: so many of the changed ones have another note now. `hidden`: so many are private only here. */
   marks: { added: number; changed: number; notes: number; hidden: number };
   trips: { added: number; changed: number };
   weeks: number;
@@ -157,7 +158,8 @@ async function settings(tx: Tx, userId: number, { settings: said }: ReadBackup, 
   const stored = new Map((await tx.userSetting.findMany({ where: { userId } })).map((s) => [s.key, s]));
   const here = (key: string): string => JSON.stringify(stored.has(key) ? SETTINGS[key].read(stored.get(key)!.value) : null);
   const taken: string[] = [];
-  const isNewer = (key: string) => said[key].changedAt > (stored.get(key)?.updatedAt ?? -1);
+  /** Also where what is stored can't be read: visas of a server that had another secret. */
+  const isNewer = (key: string) => here(key) === 'null' || said[key].changedAt > stored.get(key)!.updatedAt;
   /** As it would be stored: what a file says may be spelled in another way. */
   const means = (key: string): string => {
     const text = Object.hasOwn(said, key) ? SETTINGS[key].store(said[key].value) : null;
@@ -175,36 +177,42 @@ async function settings(tx: Tx, userId: number, { settings: said }: ReadBackup, 
   for (const key of Object.keys(said).filter((k) => Object.hasOwn(SETTINGS, k) && means(k) !== 'null').sort()) {
     if (key === AIRPORTS ? !(moves || (sameHome && isNewer(key))) : !isNewer(key)) continue;
     if (key === HIDDEN && here(HIDDEN) === 'true') continue; // friends are never shown more
-    if (means(key) !== here(key)) taken.push(key);
-    if (dry) continue;
     let value = SETTINGS[key].store(said[key].value)!;
-    if (key === RULES) value = JSON.stringify({ ...JSON.parse(value), telegram: telegramOf(stored.get(RULES)?.value) });
+    let differs = means(key) !== here(key);
+    if (key === RULES) {
+      const mine = rulesOf(stored.get(RULES)?.value);
+      value = JSON.stringify(withChannels(JSON.parse(value), mine));
+      differs = value !== JSON.stringify(mine);
+    }
+    if (differs) taken.push(key);
+    if (dry) continue;
     const row = { value, valueType: SETTINGS[key].valueType, updatedAt: said[key].changedAt };
     await tx.userSetting.upsert({ where: { userId_key: { userId, key } }, update: row, create: { userId, key, ...row, createdAt: now } });
   }
   return { taken, hide: means(HIDDEN) === 'true' && here(HIDDEN) !== 'true' && !taken.includes(HIDDEN) };
 }
 
-/** The switch that isn't in the file (./settings.ts): it goes with the chat that is connected here. */
-function telegramOf(stored: string | undefined): boolean {
+function rulesOf(stored: string | undefined): NewsRules | null {
   try {
-    return JSON.parse(stored ?? 'null')?.telegram === true;
+    return parseNewsRules(JSON.parse(stored ?? 'null'));
   } catch {
-    return false;
+    return null;
   }
 }
+/** The chat connected here stays switched on. With it, the file's bell may stand for a chat there (./settings.ts), so it switches none on here. */
+const withChannels = (said: NewsRules, mine: NewsRules | null): NewsRules =>
+  mine?.telegram ? { ...said, telegram: true, bell: said.bell && mine.bell } : said;
 
 async function addCountries(tx: Tx, userId: number, codes: string[], dry: boolean, now: number): Promise<{ added: number; unknown: string[] }> {
   const mine = new Set((await tx.userActiveCountry.findMany({ where: { userId }, select: { country: { select: { code: true } } } })).map((c) => c.country.code.toLowerCase()));
   const unknown: string[] = [];
   let added = 0;
-  for (const code of new Set(codes)) {
-    if (mine.has(code)) continue;
-    let country = await tx.country.findUnique({ where: { code }, select: { id: true } });
-    if (!country && !resolveCountry(code)) {
-      unknown.push(code.toUpperCase());
-      continue;
-    }
+  for (const said of codes) {
+    let country = await tx.country.findUnique({ where: { code: said }, select: { id: true, code: true } }); // ISO may not know it
+    const code = (country?.code ?? resolveCountry(said)?.code)?.toLowerCase();
+    if (!code) unknown.push(said.toUpperCase());
+    if (!code || mine.has(code)) continue;
+    mine.add(code); // two codes may be one country
     added++;
     if (dry) continue;
     country ??= (await countryOf(tx, code)).country;
@@ -425,7 +433,7 @@ async function addConcert(tx: Tx, catalogue: Catalogue, { listing, seenAt, goneA
   return true;
 }
 
-/** `hide`: what the file hides from friends altogether they would see here, so each new mark is private. */
+/** `hide`: what the file hides from friends altogether they would see here, so each mark that is new to them is private. */
 async function marksOf(tx: Tx, userId: number, part: BackupMark[], catalogue: Catalogue, hide: boolean, dry: boolean): Promise<Outcome['marks']> {
   const ids = await catalogue.idsOf(tx, part.map((m) => m.concert));
   const groups = new Map<number, BackupMark[]>();
@@ -449,14 +457,16 @@ async function marksOf(tx: Tx, userId: number, part: BackupMark[], catalogue: Ca
     }
     const newer = updatedAt > mine.updatedAt;
     const [first, second] = newer ? [said, mine] : [mine, said];
+    const reveals = hide && mine.status === 'NONE' && first.status !== 'NONE'; // friends don't see one that says nothing
     const data = {
       status: first.status, notes: first.notes?.trim() ? first.notes : second.notes?.trim() ? second.notes : mine.notes,
-      isPrivate: mine.isPrivate || said.private, // whatever is newer: any click on a mark makes it so
+      isPrivate: mine.isPrivate || said.private || reveals, // whatever is newer: any click on a mark makes it so
       createdAt: Math.min(createdAt, mine.createdAt), updatedAt: Math.max(updatedAt, mine.updatedAt),
     };
     const differs = (Object.keys(data) as (keyof typeof data)[]).filter((field) => data[field] !== mine[field]);
     if (differs.some((field) => field === 'status' || field === 'notes' || field === 'isPrivate')) done.changed++;
     if (differs.includes('notes') && mine.notes?.trim()) done.notes++;
+    if (reveals && !mine.isPrivate && !said.private) done.hidden++;
     if (!dry && differs.length > 0) await tx.userConcert.update({ where: { id: mine.id }, data });
   }
   if (!dry) await tx.userConcert.createMany({ data: fresh });
