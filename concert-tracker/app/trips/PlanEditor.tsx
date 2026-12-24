@@ -11,6 +11,7 @@ import { ChevronLeft, ChevronRight, Pin } from 'lucide-react';
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { planHref, type Address, type OpenPlan } from '@/lib/trips/address';
 import { costsOf } from '@/lib/trips/costs';
+import type { Fare } from '@/lib/trips/fares';
 import type { TripData } from '@/lib/trips/load';
 import { dayCount, daysOf, LENGTH_NAME, missed, moveDays, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
 import { about, citiesOf, dayText, daysText, factsText, listed, missedText, nowhereText, plural } from '@/lib/trips/view';
@@ -18,6 +19,7 @@ import DayStrip from '@/app/components/DayStrip';
 import Costs from './Costs';
 import Days from './Days';
 import Visas from './Visas';
+import New from './[id]/New';
 
 const RouteMap = dynamic(() => import('./RouteMap'), { ssr: false, loading: () => <div className="h-64 rounded-xl bg-gray-200 dark:bg-gray-800 lg:h-72" /> });
 
@@ -34,7 +36,15 @@ interface PlanEditorProps {
   /** The concerts around a new must are on their way: until then a version may lack the best of them. */
   loading: boolean;
   /** Of a saved trip: the versions are behind this, and a concert the plan has no place for stays in the trip until it is taken out. */
-  saved?: { showVersions: boolean; onShowVersions: (show: boolean) => void };
+  saved?: {
+    showVersions: boolean;
+    onShowVersions: (show: boolean) => void;
+    /** The price of its flights (#220). */
+    fare: Fare | null;
+    /** Concerts that are new for it, and one the user doesn't want in it. */
+    fresh: number[];
+    onTurnDown: (concert: TripConcert) => void;
+  };
   /** Below the days. */
   children?: ReactNode;
 }
@@ -111,12 +121,13 @@ export default function PlanEditor({ trip, address, open, onChange, loading, sav
                 {saved && <button type="button" onClick={() => change({ without: c }, `${c.who} taken out`)} className={`min-h-[44px] ${link}`}>Take it out</button>}
               </div>
             ))}
+            {saved && <New plan={plan} concerts={concerts} rules={rules} fresh={saved.fresh} onAdd={add} onTurnDown={saved.onTurnDown} />}
             <Days plan={plan} must={must} concerts={concerts} rules={rules} home={home} onDrop={drop} onAdd={add} onPin={pin} />
           </div>
           <div className="grid min-w-0 content-start gap-4">
             {plan.picks.length > 0 && <RouteMap cities={plan.picks.map((c) => c.city)} home={home} />}
             <Visas plan={plan} trip={trip} />
-            <Costs plan={plan} rules={rules} home={home} />
+            <Costs plan={plan} rules={rules} home={home} fare={saved?.fare} />
             {children}
           </div>
         </div>

@@ -2,8 +2,8 @@
 
 The message about new concerts after a crawl (#9) can come in Telegram, besides or instead of
 the one under the bell. It is the same message by the same conditions (Settings →
-Notifications), with every artist's dates in it and a link to the list. Without a bot the
-settings say that Telegram isn't set up, and nothing else changes.
+Notifications), with every artist's dates in it and a link to the list. Reminders of a saved trip come here as well
+([TRIPS.md](TRIPS.md)), with a link to the trip. Without a bot the settings say that Telegram isn't set up, and nothing else changes.
 
 ## Setting it up
 
@@ -31,7 +31,7 @@ Disconnecting deletes the row.
 
 ## How a message is sent (`lib/telegramOutbox.ts`)
 
-`announceNewConcerts()` writes one `Notification` for both channels. `inApp = false`: the user
+`tellUsers()` (the job `news`), and `tell()` for a trip, write one `Notification` for both channels. `inApp = false`: the user
 switched the bell off, and it isn't shown there. `telegramAt`: to be sent, not before this
 moment. Once a minute the app sends what is due (`lib/jobSchedule.ts`).
 

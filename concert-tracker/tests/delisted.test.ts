@@ -52,8 +52,8 @@ const marked = async () => {
 async function cleanup() {
   await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
   await prisma.jobRun.deleteMany({});
-  await prisma.userConcert.deleteMany({ where: { userId: { in: userIds } } });
-  await prisma.user.deleteMany({ where: { id: { in: userIds } } }); // notifications cascade
+  await prisma.userConcert.deleteMany({ where: { user: { username: { startsWith: P } } } });
+  await prisma.user.deleteMany({ where: { username: { startsWith: P } } }); // notifications cascade
   await prisma.concert.deleteMany({ where: { eventUrl: { contains: P } } }); // sources cascade
   if (mappingId) await prisma.cityMapping.delete({ where: { id: mappingId } });
   if (normalizedId) await prisma.cityNormalized.delete({ where: { id: normalizedId } });
@@ -85,6 +85,21 @@ async function main() {
     await prisma.userConcert.create({ data: { userId: u.id, concertId: ids.b, status, notes: 'seats', ...stamp } });
   }
   const told = () => prisma.notification.findMany({ where: { userId: { in: userIds } }, orderBy: { id: 'asc' } });
+  // Saved trips with it (#220): with a mark and without one, one that is over, and one whose user doesn't want to know
+  const travellers: number[] = [];
+  const trip = (userId: number, name: string, out: number, more: object = {}) =>
+    prisma.trip.create({ data: { userId, name, dayOut: unix(DAYS.b) + out * 24 * H, dayBack: unix(DAYS.b) + (out + 3) * 24 * H, ...stamp, ...more, concerts: { create: { concertId: ids.b, must: false, knownDay: unix(DAYS.b), knownCityId: mappingId } } } });
+  for (const [i, status] of ([null, 'GOING', 'GOING'] as const).entries()) {
+    const u = await prisma.user.create({ data: { username: `${P}traveller${i}`, hashedPassword: 'x', ...stamp } });
+    travellers.push(u.id);
+    if (status) await prisma.userConcert.create({ data: { userId: u.id, concertId: ids.b, status, ...stamp } });
+  }
+  const later = await trip(travellers[0], 'Later', -1);
+  await trip(travellers[0], 'Sooner', -2);
+  await trip(travellers[0], 'Over', -60);
+  await trip(travellers[0], 'Deleted', -1, { deletedAt: NOW });
+  await trip(travellers[1], 'Quiet', -1, { remindGone: false });
+  const theirs = async () => (await prisma.notification.findMany({ where: { userId: { in: travellers } }, orderBy: [{ userId: 'asc' }, { id: 'asc' }] })).map((n) => ({ ...n, who: travellers.indexOf(n.userId) }));
 
   console.log('— three crawls in a row —');
   await crawl('r1', 48, whole, ['a', 'b', 'c', 'd']);
@@ -102,6 +117,10 @@ async function main() {
   check(news.length === 1 && news[0].userId === userIds[0] && news[0].type === 'CONCERT_GONE' && news[0].concertId === ids.b,
     'who saved it is told, once; who only has a note on it is not');
   check(news[0]?.message.startsWith(`No longer listed: ${P}b, ${P}city, 10 Feb 2027.`), 'with the concert, the city and the day');
+  let trips = await theirs();
+  check(trips.map((n) => n.who).join() === '0,1,2', 'one message each: who has it in trips only, with a trip that keeps quiet, with the mark only');
+  check(trips[0]?.message.includes('It is in your trips “Sooner” and “Later”.') && trips[0].tripId !== null && trips[0].concertId === ids.b, 'it names the trips to come and leads to the first');
+  check(trips.slice(1).every((n) => n.tripId === null && !n.message.includes('trip ')), 'the others are told as ever');
 
   console.log('— crawls that did not get to the end —');
   // Full pages only, the last one starting on c's day: nothing from that day on was looked at
@@ -123,13 +142,18 @@ async function main() {
 
   console.log('— back again —');
   await crawl('r8', -60, whole, ['a', 'b', 'c', 'd']);
-  await prisma.concert.update({ where: { id: ids.b }, data: { eventName: '', performers: '["Ann", "Bob"]' } });
+  const moved = unix(DAYS.b) + 24 * H;
+  await prisma.concert.update({ where: { id: ids.b }, data: { eventName: '', performers: '["Ann", "Bob"]', dateStart: moved, dateEnd: moved } });
   r = await run(61);
   check(await marked() === '' && r?.back.length === 1, 'a listing that returns clears the mark');
   news = await told();
   check(news.length === 2 && news[1].type === 'CONCERT_BACK', 'and who saved it is told');
   check(news[1]?.message.startsWith(`Listed again: Ann · Bob, ${P}city, `), 'by its artists when the event has no name');
-  await prisma.concert.update({ where: { id: ids.b }, data: { eventName: `${P}b` } });
+  trips = await theirs();
+  check(trips.filter((n) => n.who === 0).length === 2 && trips[1].message.includes('11 Feb 2027. It is in your trips “Sooner” and “Later”.'), 'and who has it in a trip, with its new day');
+  const known = await prisma.tripConcert.findFirstOrThrow({ where: { tripId: later.id } });
+  check(known.knownDay === moved, 'so that isn’t told again as a concert that was moved (trip-reminders.test.ts)');
+  await prisma.concert.update({ where: { id: ids.b }, data: { eventName: `${P}b`, dateStart: unix(DAYS.b), dateEnd: unix(DAYS.b) } });
 
   console.log('— listed under another number —');
   await prisma.concert.update({ where: { id: ids.b }, data: { performers: '["Other", "x "]' } });

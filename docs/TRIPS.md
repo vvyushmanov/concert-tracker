@@ -6,8 +6,7 @@ day by day, on a map, with what it costs. Concerts are added, swapped, taken out
 and the first and the last day can be moved. It needs a home city (Settings).
 
 A plan that is good is saved, and then it is under Trips. Below the saved ones, that page suggests good weeks the app
-has found itself. This is a part of the trip planner (#215). To come: reminders and flight prices (#220),
-friends (#221), timetables (#222), housing (#223).
+has found itself. This is a part of the trip planner (#215). To come: friends (#221), timetables (#222), housing (#223).
 
 ## Which concerts (`lib/trips/load.ts`)
 
@@ -39,9 +38,8 @@ Everything but the tickets is an estimate, and the page says so.
 
 - **Flights:** the return fare the app knows for the concert ([FLIGHTS.md](FLIGHTS.md)), else for the nearest day of another
   one in the city, at most 30 days away: a concert has the same fare in every plan. A trip that begins in one city and
-  ends in another counts half of each. Without a fare: a guess from the distance. Prices of single and open-jaw tickets
-  come with #220: Ignav, the paid source, has them (`/api/fares/one-way`, `/api/fares/search`); the documentation of
-  Aviasales' price data doesn't say how to get them.
+  ends in another counts half of each. Without a fare: a guess from the distance. A saved trip has a price of its own,
+  for exactly its days (below).
 - **Trains and buses** (`rides.ts`): from the distance over land, slower in the Balkans and the Caucasus. Bridges and
   tunnels are known (Channel Tunnel, Øresund, Sicily), ferries are not: across a sea there is
   "no train or bus". Outside Europe rides stay within a country, or a group of neighbours the file lists.
@@ -69,11 +67,36 @@ The limits (`TRIP_LIMITS`) are in the settings under Trips.
   it was made from: when another device was faster, it is refused (409), and the page shows what is there now. The name and
   the notes aren't part of that, the last one written stays. A change without an answer is sent again before the next one, since it
   may have arrived. The page is loaded again when the user comes back to the tab.
-- **Costs aren't stored.** The list and the page work them out in the same way, so they always agree.
+- **Costs aren't stored**, but for the price of the flights (below). The list and the page work them out in the same way, so they always agree.
 - **A concert that changes.** Put off to a day outside the trip, or moved to a city nobody has looked up yet: it stays in
   the trip and stays a must, the page and the list say so, and it is back in the plan when it fits again, unless it is taken out. No
   longer listed: said too. Two stored concerts that are merged (`lib/duplicates.ts`): the trip keeps the one that is left.
 - **Deleting can be undone.** The row stays for a day (`deletedAt`); the next deletion by anybody removes older ones.
+
+## Reminders and the price of the flights (#220)
+
+Under the bell, and in Telegram for those who connected it. "Tell me when" on the trip's page switches each kind off for this trip.
+
+- **The visa** (`lib/trips/reminders.ts`): two weeks and one week before the last day to apply.
+- **A concert of the trip is moved** to another day or city. One that is no longer listed, or is again, is told by
+  `lib/delisted.ts` as ever: one message, which names the trip.
+- **Another concert of the user's artists fits** into the trip. The page has them under "New since you saved it": Add, Swap, or "Not
+  for this trip". It is told only when nothing has to leave the trip for it, and the message about new concerts leaves it out then.
+- **The flights are 15% cheaper** (`lib/trips/fares.ts`) than when the trip was saved. Told once; again only after the price was up in between,
+  or fell as much once more. Prices are compared for the same days, airports and source, and not with a flight three hours longer.
+
+**Never twice.** What was told is a row in `TripTold`, written with the message in one transaction that holds the trip's row
+(`lib/trips/tell.ts`). A trip that has begun or is deleted sends nothing. All but the price goes out from the job `news`: 15 minutes after a crawl, and once a day.
+
+**The price** (`lib/flights/savedTrips.ts`, a part of the flight job) is looked up for exactly the trip's days, one row a day in `TripFare`:
+
+- what others found, free, every three days: for a trip there and back to one city;
+- what is on sale, paid, every seven days, every three in the last three weeks: also into one city and home from another, one ticket for both,
+  or one way when the other is by train. One request a time; the airports take turns until one has a price. At most 15 a day for all trips, within the
+  limits of [FLIGHTS.md](FLIGHTS.md).
+
+An hour after the last change of the trip at the earliest. Other days, another first or last city, or other airports at home
+are another price: the old one stays stored, and counts again when the trip is as it was. The costs use the latest price, if it isn't older than three weeks.
 
 ## Good weeks for a trip (#218, `lib/trips/weeks.ts`)
 
@@ -126,6 +149,6 @@ read Wikipedia for two months, the admin's Deliveries page says so, and trips go
 
 `tests/trip-rules.test.ts` checks the calculation and the good weeks, `tests/trip-random.test.ts` that hundreds of made-up
 lists keep to the rules, `tests/trip-load.test.ts` what they are made from,
-`tests/saved-trips.test.ts` what is saved, `tests/good-weeks.test.ts` what a user is suggested, `tests/trip-visas.test.ts` what a trip takes at the
+`tests/saved-trips.test.ts` what is saved, `tests/trip-reminders.test.ts` and `tests/trip-fares.test.ts` the reminders and the price, `tests/good-weeks.test.ts` what a user is suggested, `tests/trip-visas.test.ts` what a trip takes at the
 borders, `tests/visa-settings.test.ts` whose passport that is and how the rules are renewed, and `ui-tests/trips.spec.ts`,
-`ui-tests/saved-trips.spec.ts`, `ui-tests/good-weeks.spec.ts` and `ui-tests/visas.spec.ts` the pages.
+`ui-tests/saved-trips.spec.ts`, `ui-tests/trip-reminders.spec.ts`, `ui-tests/good-weeks.spec.ts` and `ui-tests/visas.spec.ts` the pages.

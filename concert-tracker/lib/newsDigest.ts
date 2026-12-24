@@ -7,7 +7,7 @@
  * (another pod, a restart) and however the conditions change later. A concert can come
  * twice only when a favorite joins its bill afterwards: that is the news then.
  *
- * Server only. lib/jobSchedule.ts calls announceNewConcerts() when a crawl is over.
+ * Server only. The job is tellUsers() (lib/trips/reminders.ts), when a crawl is over.
  */
 import { format } from 'date-fns';
 import { NotificationType, type Prisma } from '@prisma/client';
@@ -15,8 +15,7 @@ import { prisma } from '@/lib/prisma';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { concertDay, serverToday } from '@/lib/concertDates';
 import { rowArtists, type RowConcert } from '@/lib/concertRow';
-import { jobTag } from '@/lib/jobLog';
-import { runTask, type RunResult } from '@/lib/jobRuns';
+import type { RunResult } from '@/lib/jobRuns';
 import { getNews } from '@/lib/news';
 import { activeRules, DEFAULT_NEWS_RULES, fitsRules, hasFavorite, parseNewsRules, type NewsRules } from '@/lib/newsRules';
 import { trimNotifications } from '@/lib/notifications';
@@ -25,8 +24,6 @@ import { telegramAvailable } from '@/lib/telegram';
 import { COMMIT_LAG_SECONDS } from '@/lib/visits';
 
 const KEY = 'NEWS_RULES';
-/** A user takes less than a second. */
-const DEADLINE_S = 5 * 60;
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 function parseJson(s: string | null | undefined): unknown {
@@ -122,8 +119,13 @@ async function digestFor(userId: number, since: number, until: number): Promise<
   const settled = concerts
     .filter((c) => c.createdAt <= until)
     .map((c) => ({ ...c, artists: c.artists.filter((a: { createdAt: number }) => a.createdAt <= until) }));
-  const [news, favorites] = await Promise.all([getNews(userId, settled, since), getNews(userId, settled, since, true)]);
-  return settled.filter((c) => c.status === 'NONE' && ((news.has(c.id) && fitsRules(c, active)) || favorites.has(c.id)));
+  const [news, favorites, inTrips] = await Promise.all([
+    getNews(userId, settled, since), getNews(userId, settled, since, true),
+    // Told already, as one that fits into a trip (#220, lib/trips/reminders.ts)
+    prisma.tripTold.findMany({ where: { at: { gt: since }, what: { startsWith: 'near:' }, trip: { userId } }, select: { what: true } }),
+  ]);
+  const told = new Set(await merged(inTrips.map((t) => Number(t.what.slice('near:'.length)))));
+  return settled.filter((c) => c.status === 'NONE' && !told.has(c.id) && ((news.has(c.id) && fitsRules(c, active)) || favorites.has(c.id)));
 }
 
 type DigestConcert = RowConcert & { cityMapping: { originalCity: string } };
@@ -190,13 +192,7 @@ async function announceTo(user: { id: number; notifiedUntil: number | null; crea
   return told;
 }
 
-/** One message to everyone a crawl brought something for. null: a run is at it already. */
-export function announceNewConcerts(now: number = nowSec()): Promise<RunResult | null> {
-  const tag = jobTag('news');
-  return runTask({ job: 'news', startedBy: 'schedule', deadlineS: DEADLINE_S, tag }, (signal) => tellEverybody(now, tag, signal));
-}
-
-/** The work of it. Another pod may do the same at this moment: nobody is told twice. */
+/** One message to everyone a crawl brought something for. Another pod may do the same at this moment: nobody is told twice. */
 export async function tellEverybody(now: number, tag: string, signal?: AbortSignal): Promise<RunResult> {
   const users = await prisma.user.findMany({
     where: { artists: { some: {} } },

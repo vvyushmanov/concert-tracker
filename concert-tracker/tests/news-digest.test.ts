@@ -7,7 +7,8 @@
 import './require-test-db';
 import { prisma } from '@/lib/prisma';
 import { DEFAULT_NEWS_RULES, type NewsRules } from '@/lib/newsRules';
-import { announceNewConcerts, changeNewsRules, getDigest, getNewsRules, getNewsSettings, tellEverybody } from '@/lib/newsDigest';
+import { changeNewsRules, getDigest, getNewsRules, getNewsSettings, tellEverybody } from '@/lib/newsDigest';
+import { tellUsers } from '@/lib/trips/reminders';
 
 const P = '__test_digest_';
 const DAY = 86_400;
@@ -87,7 +88,7 @@ async function main() {
     const rows = await prisma.notification.findMany({ where: { userId, type: 'NEW_CONCERTS' }, orderBy: { id: 'desc' } });
     return rows.map((r) => (r.concertId ? [r.concertId] : (JSON.parse(r.concertIds!) as number[])));
   };
-  const crawlEnds = announceNewConcerts;
+  const crawlEnds = tellUsers;
 
   console.log('a crawl brings four concerts');
   const t1 = now - 10 * DAY;
@@ -111,7 +112,7 @@ async function main() {
   eq((await told(all)).length, 1, 'nothing new: no message');
   const t2 = now - 8 * DAY;
   const single = await concert([two], near, t2);
-  // Not announceNewConcerts(): it runs once at a time in a process, and this is about several pods
+  // Not tellUsers(): it runs once at a time in a process, and this is about several pods
   await Promise.all([1, 2, 3].map(() => tellEverybody(t2 + 3600, '[t]')));
   eq((await told(all)).slice(0, -1), [[single]], 'one message, however many pods are at it at the same moment');
   eq(await message(all), `New concert: two, near, ${await day(single)}.`, 'about one concert: which one');

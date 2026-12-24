@@ -8,6 +8,7 @@ import { distanceKm, flightHours, NO_FLIGHT_KM, type Departure, type Place } fro
 import { airport, arrivalAirports, type NearAirport } from '@/lib/flights/airports';
 import { flightsFor } from '@/lib/flights/read';
 import type { Flight } from '@/lib/flights/view';
+import { getNews } from '@/lib/news';
 import { prisma } from '@/lib/prisma';
 import { daysNeeded, type Address } from './address';
 import { getTripLimits } from './limits';
@@ -33,6 +34,8 @@ export interface TripData {
   loaded: TripDays;
   /** Whose rules `rules.visas` are; null: the user hasn't said which passport they have. */
   passport: PassportInfo | null;
+  /** Of these concerts, those that came onto the user's list after `newSince`. */
+  fresh: number[];
 }
 
 /** Without a fare seen for the city: about what the cheapest ones cost for the distance, one way. */
@@ -69,9 +72,9 @@ export async function currentIds(ids: number[]): Promise<number[]> {
 
 /**
  * What a plan needs: the user's concerts around the ones it is about, and those it names
- * whatever their artists and country (a friend's concert). `address`: with currentIds().
+ * whatever their artists and country (a friend's concert). `address`: with currentIds(). `newSince`: for `fresh`.
  */
-export async function loadTrip(userId: number, address: Address, now = Math.floor(Date.now() / 1000)): Promise<TripData | { problem: Problem }> {
+export async function loadTrip(userId: number, address: Address, now = Math.floor(Date.now() / 1000), newSince = Infinity): Promise<TripData | { problem: Problem }> {
   const today = serverToday(now);
   const names = Array.from(new Set([...address.must, ...address.picks]));
   const named = await prisma.concert.findMany({ where: { id: { in: names } }, select: { id: true, dateStart: true, dateEnd: true } });
@@ -140,8 +143,10 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
     };
   });
   const countries = new Set(list.flatMap((c) => [c.city.country, c.way.lands ?? '']).filter(Boolean));
+  const news = newSince === Infinity ? null : await getNews(userId, concerts, newSince);
   return {
     home,
+    fresh: news ? list.flatMap(({ id }) => (news.has(id) ? id : [])) : [],
     passport: visas && visas.passport,
     rules: {
       ...limits, nearHours, today, visas: visas && Object.fromEntries(Array.from(countries, (code) => [code, visas.entryFor(code)])),

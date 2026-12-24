@@ -134,6 +134,31 @@ export function fromIgnav(v: unknown): Offer | null {
   };
 }
 
+/** One ticket for several flights that aren't there and back. */
+export interface LegsOffer {
+  /** Euros, all of them together. */
+  price: number;
+  /** Each one, airport to airport, waits included. */
+  minutes: number[];
+  /** Local time of its landing and of its start, by flight. */
+  landsAt: (string | undefined)[];
+  leavesAt: (string | undefined)[];
+}
+
+/** One of Ignav's `itineraries` with `legs`; null without a price in euros, or when a flight is missing. */
+export function fromIgnavLegs(v: unknown, count: number): LegsOffer | null {
+  if (!v || typeof v !== 'object') return null;
+  const { price, legs } = v as { price?: Record<string, unknown>; legs?: { duration_minutes?: unknown; segments?: Record<string, unknown>[] }[] };
+  if (price?.currency !== 'EUR' || !Array.isArray(legs) || legs.length !== count) return null;
+  const amount = euros(price.amount);
+  const lengths = legs.map((l) => minutes(l?.duration_minutes));
+  if (amount === null || lengths.some((m) => m === null) || legs.some((l) => !l.segments?.length)) return null;
+  return {
+    price: amount, minutes: lengths as number[],
+    landsAt: legs.map((l) => time(l.segments![l.segments!.length - 1].arrival_time_local)), leavesAt: legs.map((l) => time(l.segments![0].departure_time_local)),
+  };
+}
+
 /** An offer for other days of the month is only a hint: it counts as this many euros dearer. */
 export const OTHER_DAYS_EURO = 100;
 

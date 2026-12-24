@@ -1,0 +1,132 @@
+/** Reminders of a saved trip and the price of its flights (#220). The messages themselves: tests/trip-reminders.test.ts, tests/trip-fares.test.ts. */
+import type { Page } from '@playwright/test';
+import { serverToday } from '../lib/concertDates';
+import { storedKey } from '../lib/trips/fareRows';
+import type { Plan } from '../lib/trips/rules';
+import { dayText } from '../lib/trips/view';
+import { expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
+import { DAY, on, shows, span } from './trip-shows';
+
+const today = serverToday();
+const card = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+const fine = async (page: Page) => {
+  await noSeriousProblems(page);
+  expect(await sideways(page), 'scrolls sideways').toBe(0);
+};
+const saved = (page: Page) => page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/api\/trips\/\d+$/.test(r.url()) && r.ok());
+
+/** Ten days ago the user saved these concerts, 8 nights. The others came since. */
+async function trip(user: Account, concerts: { id: number }[]) {
+  const stamps = { createdAt: today - 10 * DAY, updatedAt: today - 10 * DAY };
+  await prisma.userConcert.createMany({ data: concerts.map((c) => ({ userId: user.id, concertId: c.id, status: 'INTERESTED' as const, ...stamps })) });
+  return (await prisma.trip.create({ data: {
+    userId: user.id, name: 'Spring', dayOut: on(0), dayBack: on(8), newSince: today - 10 * DAY, ...stamps,
+    concerts: { create: concerts.map((c, i) => ({ concertId: c.id, must: i === 0 })) },
+  } })).id;
+}
+
+// Somebody looks the flights up. The job is off here, so nobody is asked. No other test looks at this key.
+test.beforeAll(async () => {
+  const [key, stamps] = ['TRAVELPAYOUTS_TOKEN', { createdAt: 0, updatedAt: 0 }];
+  await prisma.setting.upsert({ where: { key }, update: { value: 'made-up' }, create: { key, value: 'made-up', valueType: 'string', ...stamps } });
+});
+
+test('concerts that came since: into the trip, or not for this trip', async ({ page, user }) => {
+  const { Alder, Birch, Cedar, Dogwood } = await shows(user, {
+    Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 7 }, Cedar: { city: 'Wien', day: 5 }, Dogwood: { city: 'Praha', day: 6 },
+  });
+  const id = await trip(user, [Alder, Birch]);
+  await page.goto(`/trips/${id}`);
+  const fresh = card(page, 'New since you saved it');
+  await expect(fresh.getByRole('listitem')).toHaveCount(2);
+  await expect(fresh.getByRole('listitem').filter({ hasText: Cedar.name })).toContainText('Fits into the trip, nothing more to travel');
+  await fine(page);
+
+  let done = saved(page);
+  await fresh.getByRole('button', { name: `Not for this trip: ${Dogwood.name}` }).click();
+  await done;
+  await expect(page.getByText(`${Dogwood.name} is not for this trip. It stays among the other concerts of its day.`)).toBeVisible();
+  await expect(fresh.getByRole('listitem')).toHaveCount(1);
+  done = saved(page);
+  await fresh.getByRole('button', { name: `Add the new ${Cedar.name}` }).click();
+  await done;
+  await expect(page.getByRole('button', { name: `Take out ${Cedar.name}` })).toBeVisible();
+  await expect(fresh).toBeHidden();
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: `Take out ${Cedar.name}` })).toBeVisible();
+  await expect(fresh).toBeHidden();
+  await expect(page.getByRole('button', { name: `Add ${Dogwood.name}, Praha` })).toBeVisible();
+});
+
+test('how the price of the flights went, and what it changes in the costs', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 6 } });
+  const id = await trip(user, [Alder, Birch]);
+  await page.goto(`/trips/${id}`);
+  const price = card(page, 'Flight price');
+  await expect(price).toContainText('Not looked up yet for these days.');
+
+  const { cityMapping } = await prisma.concert.findUniqueOrThrow({ where: { id: Alder.id }, include: { cityMapping: true } });
+  const city = { key: cityMapping!.cityNormalizedId };
+  const plan = { out: on(0), back: on(8), picks: [4, 6].map((n) => ({ city, day: on(n), last: on(n) })) } as unknown as Plan;
+  const key = storedKey(plan, [{ code: 'LIS' }] as Parameters<typeof storedKey>[1])!;
+  await prisma.tripFare.createMany({ data: [[10, 230], [7, 251], [3, 240], [0, 187]].map(([ago, euros]) => ({ tripId: id, key, live: true, day: today - ago * DAY, euros, minutes: 420, route: 'LIS-VIE VIE-LIS' })) });
+  await page.reload();
+  await expect(price).toContainText('€187 now, €230 when you saved the trip');
+  await expect(price).toContainText(`There and back, for exactly these days. On sale, looked up on ${dayText(today)}.`);
+  await expect(price.getByRole('img', { name: 'From €230 to €187, between €187 and €251' })).toBeVisible();
+  await expect(card(page, 'What it costs')).toContainText('€187');
+  await expect(card(page, 'What it costs')).toContainText(`Flights cost what was on sale for these days on ${dayText(today)}.`);
+  await fine(page);
+
+  // The price was for those days
+  const done = saved(page);
+  await page.getByRole('button', { name: 'Return a day later' }).click();
+  await expect(price).toContainText('Not looked up yet for these days.');
+  await done;
+});
+
+test('what to be told about is kept, and said when it is not', async ({ page, user, allowErrors }) => {
+  allowErrors(/500/);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const id = await trip(user, [Alder]);
+  await page.goto(`/trips/${id}`);
+  const tell = card(page, 'Tell me when');
+  const visa = tell.getByRole('checkbox', { name: /apply for a visa/ });
+  const cheaper = tell.getByRole('checkbox', { name: 'The flights get 15% cheaper' });
+  await expect(tell.getByRole('checkbox', { checked: true })).toHaveCount(4);
+  let done = saved(page);
+  await visa.uncheck();
+  await done;
+  done = saved(page);
+  await cheaper.uncheck();
+  await done;
+  await page.reload();
+  await expect(visa).not.toBeChecked();
+  await expect(cheaper).not.toBeChecked();
+  await expect(tell.getByRole('checkbox', { checked: true })).toHaveCount(2);
+
+  await page.route('**/api/trips/*', (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: {} }) : route.continue()));
+  await visa.click();
+  await expect(tell.getByRole('alert')).toHaveText('That is not saved. Try again in a moment.');
+  await expect(visa).not.toBeChecked();
+});
+
+test('a reminder under the bell leads to the trip', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const id = await trip(user, [Alder]);
+  const say = (message: string, type: 'TRIP' | 'CONCERT_GONE', concertId?: number) => prisma.notification.create({ data: { userId: user.id, message, type, concertId, tripId: id, createdAt: Math.floor(Date.now() / 1000) } });
+  await say('The flights for your trip “Spring” are 18% cheaper now: €187 instead of €230.', 'TRIP');
+  await say(`No longer listed: ${Alder.name}, Wien. It is in your trip “Spring”.`, 'CONCERT_GONE', Alder.id);
+  for (const [i, text] of ['18% cheaper now', 'It is in your trip “Spring”'].entries()) {
+    await page.goto('/');
+    await page.getByRole('button', { name: `Notifications, ${2 - i} unread` }).click();
+    await page.getByText(text).click();
+    await expect(page).toHaveURL(`/trips/${id}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Spring');
+    await expect(page.getByText(span(0, 8)).first()).toBeVisible();
+  }
+  await page.goto('/notifications');
+  await expect(page.getByText('18% cheaper now')).toBeVisible();
+  await fine(page);
+});

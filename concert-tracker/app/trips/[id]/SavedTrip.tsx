@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { daysNeeded, writeAddress, type Address } from '@/lib/trips/address';
 import type { TripData } from '@/lib/trips/load';
+import type { TripConcert } from '@/lib/trips/rules';
+import type { Tells } from '@/lib/trips/tell';
+import type { Fare } from '@/lib/trips/fares';
 import type { SavedTrip as Saved } from '@/lib/trips/saved';
 import { daysText } from '@/lib/trips/view';
 import Bottom from '../Bottom';
@@ -12,10 +15,13 @@ import PlanEditor from '../PlanEditor';
 import { send } from '../send';
 import { usePlan } from '../usePlan';
 import { carryOver, takeSaid, useRefresh } from '../useRefresh';
+import FlightPrice from './FlightPrice';
 import Name from './Name';
 import Notes from './Notes';
+import TellMe from './TellMe';
 
-export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Saved }) {
+/** `fare`: of its flights as they are saved. `watched`: somebody looks them up. */
+export default function SavedTrip({ trip, saved, fare, watched }: { trip: TripData; saved: Saved; fare: Fare | null; watched: boolean }) {
   const { id } = saved;
   const router = useRouter();
   const { refresh, refreshing } = useRefresh();
@@ -23,7 +29,7 @@ export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Save
   const [showVersions, setShowVersions] = useState(false);
   const open = usePlan(trip, address, { saved: true, withVersions: showVersions });
   const [message, setMessage] = useState<{ text: string; before?: Address } | null>(null);
-  const [failed, setFailed] = useState<'plan' | 'delete' | null>(null);
+  const [failed, setFailed] = useState<'plan' | 'delete' | 'turn down' | null>(null);
   const [saving, setSaving] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -89,8 +95,21 @@ export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Save
     title.current?.focus(); // the button is gone
   };
 
+  /** Not on the page any more at once, and back when the server doesn't have it. */
+  const [turnedDown, setTurnedDown] = useState<number[]>([]);
+  const turnDown = async (c: TripConcert) => {
+    setFailed(null);
+    setTurnedDown((list) => [...list, c.id]);
+    setMessage({ text: `${c.who} is not for this trip. It stays among the other concerts of its day.` });
+    title.current?.focus(); // the button is gone
+    if (await describe({ turnDown: c.id })) return;
+    setTurnedDown((list) => list.filter((id) => id !== c.id));
+    setMessage(null);
+    setFailed('turn down');
+  };
+
   /** false: it isn't saved. */
-  const describe = async (said: { name: string } | { notes: string }): Promise<boolean> => {
+  const describe = async (said: { name: string } | { notes: string } | { tell: Partial<Tells> } | { turnDown: number }): Promise<boolean> => {
     const answer = await send(`/${id}`, 'PATCH', said);
     if (answer?.ok) refresh();
     return answer?.ok ?? false;
@@ -113,8 +132,13 @@ export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Save
       <PlanEditor
         trip={trip} address={address} open={open} onChange={change}
         loading={(saving || refreshing) && (need.out < loaded.out || need.back > loaded.back)}
-        saved={{ showVersions, onShowVersions: setShowVersions }}
+        saved={{
+          showVersions, onShowVersions: setShowVersions, fare, onTurnDown: turnDown,
+          fresh: saved.tells.near ? trip.fresh.filter((id) => !saved.turnedDown.includes(id) && !turnedDown.includes(id)) : [],
+        }}
       >
+        {watched && <FlightPrice plan={days} fare={fare} savedAt={saved.createdAt} today={rules.today} />}
+        {days.back >= rules.today && <TellMe tells={saved.tells} withPrice={watched} onChange={(tell) => describe({ tell })} />}
         <Notes notes={saved.notes ?? ''} onSave={(notes) => describe({ notes })} />
         <button type="button" onClick={remove} className="min-h-[44px] justify-self-start rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-red-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-red-400 dark:hover:bg-gray-700">
           Delete trip
@@ -124,6 +148,7 @@ export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Save
         message={
           failed === 'plan' ? { text: 'The last change is not saved.', button: 'Try again', onPress: () => save(address) }
           : failed === 'delete' ? { text: 'The trip is not deleted. Try again in a moment.', onClose: () => setFailed(null) }
+          : failed === 'turn down' ? { text: 'That is not saved. Try again in a moment.', onClose: () => setFailed(null) }
           : message && { text: message.text, onClose: () => setMessage(null), ...(message.before && { button: 'Undo', onPress: goBack }) }
         }
       />
