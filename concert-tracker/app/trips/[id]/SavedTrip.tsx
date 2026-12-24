@@ -7,7 +7,7 @@ import { daysNeeded, writeAddress, type Address } from '@/lib/trips/address';
 import type { TripData } from '@/lib/trips/load';
 import type { TripConcert } from '@/lib/trips/rules';
 import type { Tells } from '@/lib/trips/tell';
-import type { Fare } from '@/lib/trips/fares';
+import { isWatched, type Fare, type FareSources } from '@/lib/trips/fares';
 import type { SavedTrip as Saved } from '@/lib/trips/saved';
 import { daysText } from '@/lib/trips/view';
 import Bottom from '../Bottom';
@@ -20,8 +20,8 @@ import Name from './Name';
 import Notes from './Notes';
 import TellMe from './TellMe';
 
-/** `fare`: of its flights as they are saved. `watched`: somebody looks them up. */
-export default function SavedTrip({ trip, saved, fare, watched }: { trip: TripData; saved: Saved; fare: Fare | null; watched: boolean }) {
+/** `fare`: of its flights as they are saved. `sources`: where they are looked up. */
+export default function SavedTrip({ trip, saved, fare, sources }: { trip: TripData; saved: Saved; fare: Fare | null; sources: FareSources }) {
   const { id } = saved;
   const router = useRouter();
   const { refresh, refreshing } = useRefresh();
@@ -98,14 +98,16 @@ export default function SavedTrip({ trip, saved, fare, watched }: { trip: TripDa
   /** Not on the page any more at once, and back when the server doesn't have it. */
   const [turnedDown, setTurnedDown] = useState<number[]>([]);
   const turnDown = async (c: TripConcert) => {
-    setFailed(null);
+    // A plan that isn't saved is still to be sent, and the bar has the button for it
+    const fail = (next: 'turn down' | null) => setFailed((f) => (f === 'plan' ? f : next));
+    fail(null);
     setTurnedDown((list) => [...list, c.id]);
     setMessage({ text: `${c.who} is not for this trip. It stays among the other concerts of its day.` });
     title.current?.focus(); // the button is gone
     if (await describe({ turnDown: c.id })) return;
     setTurnedDown((list) => list.filter((id) => id !== c.id));
     setMessage(null);
-    setFailed('turn down');
+    fail('turn down');
   };
 
   /** false: it isn't saved. */
@@ -125,6 +127,7 @@ export default function SavedTrip({ trip, saved, fare, watched }: { trip: TripDa
   const { concerts, rules, loaded } = trip;
   const need = daysNeeded(concerts.filter((c) => address.must.includes(c.id)), address.days, rules.today);
   const days = open.plan!; // a saved trip has days
+  const watched = isWatched(days, sources);
   return (
     <>
       <Name ref={title} name={saved.name} onSave={(name) => describe({ name })} />

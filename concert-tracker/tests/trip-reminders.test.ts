@@ -50,14 +50,16 @@ async function run() {
 
   // Real codes: the rules for visas go by them
   const country = await prisma.country.create({ data: { name: `${P}Austria`, code: 'at', ...at(now) } });
-  const city = async (name: string, latitude: number, longitude: number, same?: number) => {
-    const normalized = same ?? (await prisma.cityNormalized.create({ data: { normalizedCity: P + name, countryId: country.id, ...at(now) } })).id;
-    const { id } = await prisma.cityMapping.create({ data: { originalCity: P + name, countryId: country.id, cityNormalizedId: normalized, latitude, longitude, source: 'manual', ...at(now) } });
+  const serbia = await prisma.country.create({ data: { name: `${P}Serbia`, code: 'rs', ...at(now) } });
+  const city = async (name: string, latitude: number, longitude: number, same?: number, countryId = country.id) => {
+    const normalized = same ?? (await prisma.cityNormalized.create({ data: { normalizedCity: P + name, countryId, ...at(now) } })).id;
+    const { id } = await prisma.cityMapping.create({ data: { originalCity: P + name, countryId, cityNormalizedId: normalized, latitude, longitude, source: 'manual', ...at(now) } });
     return { id, normalized };
   };
   const wien = await city('Wien', 48.2082, 16.3738);
   const vienna = await city('Vienna', 48.2082, 16.3738, wien.normalized);
   const linz = await city('Linz', 48.3069, 14.2858);
+  const subotica = await city('Subotica', 46.1, 19.6658, undefined, serbia.id);
   let chats = 20;
   const user = async (name: string) => {
     const { id } = await prisma.user.create({ data: { username: P + name, hashedPassword: 'x', notifiedUntil: now, ...at(now) } });
@@ -74,7 +76,7 @@ async function run() {
     await prisma.userArtist.createMany({ data: fans.map((userId) => ({ userId, artistId: artist.id, playcount: 50, ...at(now - DAY) })) });
     const dateStart = today + day * DAY;
     return (await prisma.concert.create({ data: {
-      eventName: P + name, eventUrl: `https://test.local/${P}${name}`, dateStart, dateEnd: dateStart + (days - 1) * DAY, venue: 'Hall', cityMappingId: where, countryId: country.id,
+      eventName: P + name, eventUrl: `https://test.local/${P}${name}`, dateStart, dateEnd: dateStart + (days - 1) * DAY, venue: 'Hall', cityMappingId: where, countryId: where === subotica.id ? serbia.id : country.id,
       performers: JSON.stringify([P + name]), ticketLinks: '[]', ...at(added), artists: { create: { artistId: artist.id, isPrimary: true, createdAt: added } },
     } })).id;
   };
@@ -129,6 +131,14 @@ async function run() {
     await look(26);
     eq(await told(me), [], 'nor for somebody who needs none');
     await deleteTrip(me, late);
+
+    // Two visas, the last days a week apart: 18 and 25 days from now
+    const two = await user('visas');
+    await setHome(two, { name: 'London, United Kingdom', lat: 51.51, lon: -0.13 });
+    await setVisas(two, { passport: 'tr', own: { rs: { say: 'visa', until: null, weeks: 5 } } });
+    await save(two, 'Both', plan(60, 66, [alder, await show('Across', 64, [two], { where: subotica.id })]));
+    for (const day of [4, 11, 11, 18, 18, 18, 25]) await look(day);
+    eq((await told(two)).map((m) => m.split(' to apply')[0] + m.slice(-11, -1)), [['Two weeks left', 18], ['A week left', 18], ['Two weeks left', 25], ['A week left', 25]].map(([text, day]) => text + on(day as number).padStart(10, ' ').slice(-10)), 'two visas: each has its own reminders, once');
   }
 
   console.log('A concert is moved:');
@@ -210,6 +220,13 @@ async function run() {
     await changePlan(me, id, 3, plan(60, 65, [dogwood, elder]));
     eq((await getTrip(me, id))!.turnedDown, [gum], 'until it is back in the trip');
     await deleteTrip(me, nothing);
+
+    // The release before this one saves trips, too, while this one starts
+    const old = await user('old');
+    await show('Willow', 63, [old], { added: now - 3_600 });
+    await prisma.trip.update({ where: { id: await save(old, 'Old', plan(60, 65, [dogwood])) }, data: { newSince: 0 } });
+    await look(1);
+    eq(await told(old), [], 'one that was there when the trip was saved isn’t new, whoever saved it');
   }
 
   console.log('In Telegram:');
@@ -226,7 +243,7 @@ async function run() {
     eq(sent, [`A new concert fits into your trip “Rock &amp; &lt;Roll&gt;”: Pine in Wien, ${on(63)}.\n\n<a href="https://concerts.example/trips/${id}">Open the trip</a>`], 'one message with a link to the trip, and none about the same concert after it');
     const run = await prisma.jobRun.findFirstOrThrow({ where: { job: 'news' } });
     eq([run.outcome, run.summary?.startsWith('trips: 1 message(s)')], ['DONE', true], 'the job says what it did');
-    await show('Quince', 64, [me], { added: now + 3 * DAY });
+    await show('Rowan', 64, [me], { added: now + 3 * DAY });
     await look(4);
     await deleteTrip(me, id);
     telegram.sent = [];

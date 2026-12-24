@@ -16,7 +16,7 @@ import { trimNotifications } from '@/lib/notifications';
 import { retryWrite } from '@/lib/retryWrite';
 import { openPlan } from '@/lib/trips/address';
 import { storedKey } from '@/lib/trips/fareRows';
-import { byAir, dropOf } from '@/lib/trips/fares';
+import { byAir, dropOf, isReturn } from '@/lib/trips/fares';
 import { loadTrip } from '@/lib/trips/load';
 import { wayProblems, waysOf, type Plan } from '@/lib/trips/rules';
 import { tripPlans } from '@/lib/trips/saved';
@@ -193,9 +193,7 @@ export async function watchTrips(routes: MonthRoutes | null, paid: Paid | null, 
       if (await store(trip, live, result, now)) told++;
     };
 
-    const air = byAir(trip.plan);
-    const isReturn = air.there && air.back && trip.plan.picks[0].city.key === trip.plan.picks[trip.plan.picks.length - 1].city.key;
-    if (routes && isReturn && row.fareNextAt <= now) {
+    if (routes && isReturn(trip.plan) && row.fareNextAt <= now) {
       due.free++;
       if (!routes.guard.paused && (await claim(trip, 'fareNextAt', now, now + 6 * HOUR))) {
         const seen = await askFree(routes, trip);

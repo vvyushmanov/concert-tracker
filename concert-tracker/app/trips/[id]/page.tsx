@@ -48,7 +48,7 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
             <p className="mt-4"><Link href="/settings" className="text-blue-700 underline underline-offset-2 dark:text-blue-400">Set your home city</Link> to see this trip: the way there and what it costs depend on it.</p>
           </>
         ) : (
-          <SavedTrip key={saved.id} trip={trip} saved={saved} fare={fare} watched={Boolean(keys.aviasales || keys.ignav)} />
+          <SavedTrip key={saved.id} trip={trip} saved={saved} fare={fare} sources={{ free: keys.aviasales !== null, live: keys.ignav !== null }} />
         )}
       </div>
     </div>

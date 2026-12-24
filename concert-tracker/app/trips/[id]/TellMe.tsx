@@ -14,6 +14,13 @@ const NAME: Record<Tell, string> = {
 export default function TellMe({ tells, withPrice, onChange }: { tells: Tells; withPrice: boolean; onChange: (tell: Partial<Tells>) => Promise<boolean> }) {
   /** Changed here, and not yet on the page as it was loaded. */
   const [now, setNow] = useState(tells);
+  const [loaded, setLoaded] = useState(tells);
+  // Another device switched one: only that, the others may be on their way from here
+  const switched = (Object.keys(NAME) as Tell[]).filter((key) => tells[key] !== loaded[key]);
+  if (switched.length > 0) {
+    setLoaded(tells);
+    setNow((n) => ({ ...n, ...Object.fromEntries(switched.map((key) => [key, tells[key]])) }));
+  }
   const [failed, setFailed] = useState(false);
   /** One after another: the last press counts. */
   const queue = useRef(Promise.resolve());

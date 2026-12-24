@@ -103,8 +103,9 @@ export async function getTrip(userId: number, id: number): Promise<SavedTrip | n
 
 /** Of one user or of all of them, for the jobs: the trips that aren't deleted. */
 export const tripPlans = async (where: Prisma.TripWhereInput) =>
+  // The release before this one saves a trip without `newSince`
   (await prisma.trip.findMany({ where: { ...where, deletedAt: null }, select: { ...FIELDS, userId: true, newSince: true }, orderBy: [{ dayOut: 'asc' }, { id: 'asc' }] }))
-    .map((t) => ({ id: t.id, userId: t.userId, name: t.name, version: t.version, createdAt: t.createdAt, newSince: t.newSince, plan: planOf(t) }));
+    .map((t) => ({ id: t.id, userId: t.userId, name: t.name, version: t.version, createdAt: t.createdAt, newSince: Math.max(t.newSince, t.createdAt), plan: planOf(t) }));
 
 const planKey = (days: TripDays, rows: { concertId: number; must: boolean }[]) => [days.out, days.back, ...rows.map((r) => `${r.concertId}${r.must ? '!' : ''}`).sort()].join();
 

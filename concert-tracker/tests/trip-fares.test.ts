@@ -15,7 +15,9 @@ import { watchTrips } from '@/lib/flights/savedTrips';
 import { dayOf } from '@/lib/flights/tripDays';
 import { setDepartures, setHome, toDeparture } from '@/lib/homeCity';
 import { prisma } from '@/lib/prisma';
-import { dropOf, fareOf, type Look } from '@/lib/trips/fares';
+import { openPlan } from '@/lib/trips/address';
+import { dropOf, fareOf, isWatched, type Look } from '@/lib/trips/fares';
+import { loadTrip } from '@/lib/trips/load';
 import { changePlan, changeTells, deleteTrip, listTrips, saveTrip, type SavedPlan } from '@/lib/trips/saved';
 
 const P = '__test_fares_';
@@ -137,6 +139,17 @@ async function watch() {
   const told = async () => (await prisma.notification.findMany({ where: { userId: me, type: 'TRIP' }, orderBy: { id: 'asc' } })).map((n) => n.message);
   const fares = async (tripId: number) => (await prisma.tripFare.findMany({ where: { tripId }, orderBy: [{ day: 'asc' }, { live: 'asc' }] })).map((f) => [(f.day - today) / DAY, f.live ? 'live' : 'free', f.euros]);
   const same = 'LIS-VIE VIE-LIS';
+
+  console.log('Who looks for them:');
+  const known = async (picks: number[]) => {
+    const p = plan(picks);
+    const data = await loadTrip(me, p, now);
+    if ('problem' in data) throw new Error(data.problem);
+    const opened = openPlan(p, data.concerts, data.rules, () => [], true).plan!;
+    return [{ free: true, live: false }, { free: false, live: true }, { free: false, live: false }].map((s) => isWatched(opened, s));
+  };
+  eq([await known([alder, birch]), await known([alder, cedar]), await known([near])], [[true, true, false], [false, true, false], [false, false, false]], 'there and back: both sources; home from another city: the paid one only; by train: nobody');
+
 
   console.log('The looks:');
   const id = (await saveTrip(me, 'Wien', plan([alder, birch])))!.id;

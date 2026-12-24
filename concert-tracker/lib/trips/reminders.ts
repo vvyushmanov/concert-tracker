@@ -70,7 +70,7 @@ async function tellMoved(trip: Trip, { now, today, telegramAt }: Context): Promi
 
 /** Days before the last day to apply for a visa. */
 const STAGES = [{ days: 7, text: 'A week' }, { days: 14, text: 'Two weeks' }];
-/** The last day to apply is another one: the trip was put off, or the user needs more time than they said. */
+/** So far from a day that was told, the last day to apply is another one: the trip was put off, the user needs more time than they said, or it is another country's. */
 const PUT_OFF = 7 * DAY;
 
 async function tellVisa(trip: Trip, { plan }: OpenPlan, { rules }: TripData, { now, today, telegramAt }: Context): Promise<number> {
@@ -85,12 +85,11 @@ async function tellVisa(trip: Trip, { plan }: OpenPlan, { rules }: TripData, { n
     const text = left === stage.days ? `${stage.text} left` : left === 0 ? 'The last day' : left === 1 ? 'One day left' : `${left} days left`;
     messages += await retryWrite(() => prisma.$transaction(async (tx) => {
       if (!(await holdTrip(tx, trip, 'visa', today))) return 0;
-      const told = await tx.tripTold.findUnique({ where: { tripId_what: { tripId: trip.id, what: `visa:${stage.days}` } } });
-      if (told && Math.abs(told.day! - by) < PUT_OFF) return 0;
+      if (await tx.tripTold.findFirst({ where: { tripId: trip.id, what: { startsWith: `visa:${stage.days}:` }, day: { gt: by - PUT_OFF, lt: by + PUT_OFF } }, select: { what: true } })) return 0;
       // The earlier message would say less than this one
       for (const s of STAGES.filter((s) => s.days >= stage.days)) {
-        const what = { tripId: trip.id, what: `visa:${s.days}` };
-        await tx.tripTold.upsert({ where: { tripId_what: what }, update: { at: now, day: by }, create: { ...what, at: now, day: by } });
+        const what = { tripId: trip.id, what: `visa:${s.days}:${by / DAY}` };
+        await tx.tripTold.upsert({ where: { tripId_what: what }, update: { at: now }, create: { ...what, at: now, day: by } });
       }
       await tell(tx, trip.userId, trip.id, `${text} to apply for a visa for your trip “${trip.name}”: the last day is ${dayText(by)}.`, now, telegramAt);
       return 1;

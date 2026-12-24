@@ -68,6 +68,19 @@ export function fareNow(plan: Plan, fare: Fare | null | undefined, today: number
   return last && fare.key === fareKey(plan) && last.day >= today - FRESH ? last.euros : null;
 }
 
+/** Which of the two sources is set up: what others found, and what is on sale. */
+export type FareSources = Record<'free' | 'live', boolean>;
+/** The free one knows flights there and back only, by the same airports. */
+export const isReturn = (plan: Plan): boolean => {
+  const { there, back } = byAir(plan);
+  return there && back && plan.picks[0].city.key === plan.picks[plan.picks.length - 1].city.key;
+};
+/** Does anybody look the flights of this plan up? */
+export function isWatched(plan: Plan, { free, live }: FareSources): boolean {
+  const { there, back } = byAir(plan);
+  return (live && (there || back)) || (free && isReturn(plan));
+}
+
 /** So much cheaper is worth a message, and so near the first price the next drop is a new one. */
 const CHEAPER = 0.85;
 const UP_AGAIN = 0.95;
