@@ -68,6 +68,12 @@ test('the plan: versions, days, costs and searches', async ({ page, user }) => {
   await expect(costs.getByRole('link', { name: 'Flights there and back' })).toHaveAttribute('href', new RegExp(`/search/LIS${ddmm(on(3))}VIE${ddmm(on(5))}1$`));
 });
 
+test('a few days don’t end with a flight longer than “closer to home”', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 7 }, Birch: { city: 'Kraków', day: 8, favorite: true, plays: 5000 } });
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await expect(version(page, 'Short')).toContainText('1 concert · Wien');
+});
+
 test('changes by hand: swap, add, take out, must, undo; reload and Back keep them', async ({ page, user }) => {
   const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 }, Cedar: { city: 'Praha', day: 5, plays: 1 } });
   await page.goto(`/trips/plan?must=${Alder.id}`);
