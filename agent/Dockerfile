@@ -54,9 +54,15 @@ COPY novnc-nginx.conf /etc/nginx/novnc.conf
 WORKDIR /app
 
 # Dependencies first so this layer is cached until package*.json change.
-# Electron is a devDependency; its postinstall downloads the Chromium build.
+# Electron is a devDependency. `npm ci` brings only its launcher: the Chromium
+# build is fetched by install-electron (checked against the checksums in the
+# package), or else at the first start, which can't write to /app in the pod.
+# The zip it leaves in the cache would be another 100 MB of this layer.
 COPY package.json package-lock.json ./
-RUN npm ci && npm cache clean --force
+RUN npm ci \
+ && node_modules/.bin/install-electron \
+ && rm -rf /root/.cache/electron \
+ && npm cache clean --force
 
 COPY . .
 # The agent writes its debug dump to /app/out; everything else stays root-owned.

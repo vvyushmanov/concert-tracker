@@ -46,6 +46,10 @@ const {
 // Pin the app name → stable userData → stable 'persist:cm' profile. (See header.)
 app.setName('concerts-metal-browser-poc');
 
+// WebGL for the pages also where there is no GPU, drawn in software as in the pod. Chromium used
+// to fall back to that by itself; now it has to be asked, or a page finds a browser without WebGL.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+
 // Single-instance: a second launch must NOT spin up a rival process against the
 // same userData — that profile-lock collision can leave the new window unmapped.
 // Instead the second launch exits and the already-running instance surfaces.
