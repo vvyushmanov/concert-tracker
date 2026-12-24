@@ -6,6 +6,8 @@
  *   live   Ignav, for saved concerts only: what is on sale for the concert's
  *          days. Paid, so it asks only where 'month' saw a route.
  *
+ * And with both the flights of the saved trips (savedTrips.ts, #220).
+ *
  * Runs in the web process: after start-up, every six hours, and shortly after a
  * change that needs it (kickFlights). Without a key a source is off, without
  * both the job does nothing. Each run has its row in JobRun (lib/jobRuns.ts).
@@ -22,10 +24,12 @@ import { recordRun, type RunResult } from '@/lib/jobRuns';
 import { isSaved } from '@/lib/concertStatus';
 import { retryWrite } from '@/lib/retryWrite';
 import { airport, arrivalAirports, type NearAirport } from './airports';
-import { countPaidRequest, endPause, Guard, PAID_PER_DAY, PAID_PER_MONTH, paidRequests } from './limits';
-import { bestOffer, bestPerDays, OTHER_DAYS_EURO, type Offer } from './offers';
+import { MonthRoutes, Paid } from './ask';
+import { endPause, Guard } from './limits';
+import { bestOffer, OTHER_DAYS_EURO, type Offer } from './offers';
 import { flightsEnabled, liveEvery, MONTH_EVERY, tripKey, type Kind } from './rules';
-import { aviasalesMonth, ignavCheapestDays, ignavRoundTrip, type Answer, type Source } from './sources';
+import { watchTrips } from './savedTrips';
+import { ignavCheapestDays, ignavRoundTrip, type Source } from './sources';
 import { dayOf, daysKey, firstNight, fitsConcert, otherDays, tripDays, tripsOf, unixOf, writeSearched, type Searched } from './tripDays';
 
 const DAY = 86_400;
@@ -61,6 +65,9 @@ export async function flightKeys(): Promise<Record<Source, string | null>> {
 async function wantedTrips(): Promise<Trip[]> {
   const today = serverToday();
   const trips = new Map<string, Trip>();
+  // A concert of a saved trip is Interested because of that, and the flights of the trip have a price of their own
+  const inTrips = new Set((await prisma.tripConcert.findMany({ where: { trip: { deletedAt: null, dayOut: { gt: today } } }, select: { concertId: true, trip: { select: { userId: true } } } }))
+    .map(({ concertId, trip }) => `${trip.userId} ${concertId}`));
   for (const { id: userId } of await prisma.user.findMany({ select: { id: true } })) {
     const { concerts, home } = await getRelevantConcerts(userId);
     for (const c of concerts) {
@@ -71,7 +78,8 @@ async function wantedTrips(): Promise<Trip[]> {
       for (const { code } of home.departures) {
         if (distanceKm(airport(code)!, { lat, lon }) < NO_FLIGHT_KM) continue;
         const id = `${c.id} ${code}`;
-        const saved = isSaved(c.status) || (trips.get(id)?.saved ?? false);
+        const wanted = c.status === 'GOING' || (isSaved(c.status) && !inTrips.has(`${userId} ${c.id}`));
+        const saved = wanted || (trips.get(id)?.saved ?? false);
         trips.set(id, { concertId: c.id, origin: code, city: { lat, lon }, dateStart: c.dateStart, dateEnd: c.dateEnd, key: tripKey(c), saved });
       }
     }
@@ -143,40 +151,14 @@ interface SourceRun {
 
 // -- month ----------------------------------------------------------------------
 
-/** Before a paid search is tried a second time. */
-const RETRY_WAIT_MS = 2_000;
-
-/** Aviasales takes 600 requests a minute. */
-const SPACING_MS = 125;
-
-async function searchMonths(token: string, trips: Trip[]): Promise<SourceRun> {
-  const guard = await Guard.load('aviasales');
+async function searchMonths(routes: MonthRoutes, trips: Trip[]): Promise<SourceRun> {
+  const { guard } = routes;
   const rows = await rowsOf(trips, 'month');
   const due = trips.filter((t) => isDue(t, rows.get(`${t.concertId} ${t.origin}`)));
   if (due.length === 0 || guard.paused) return { guard, due: due.length };
 
   const started = Date.now();
   const today = dayOf(serverToday());
-  // Concerts of one month share the routes to their airports.
-  const asked = new Map<string, Promise<Answer<Offer[]>>>();
-  let slot = started;
-  const route = (from: string, to: string, out: string, back: string) => {
-    const id = [from, to, out, back].join(' ');
-    let answer = asked.get(id);
-    if (!answer) {
-      answer = (async (): Promise<Answer<Offer[]>> => {
-        slot = Math.max(slot + SPACING_MS, Date.now());
-        await new Promise((r) => setTimeout(r, slot - Date.now()));
-        if (guard.paused) return { kind: 'retry', detail: 'paused' };
-        const result = await aviasalesMonth(token, from, to, out, back);
-        await guard.record(result);
-        return result.kind === 'ok' ? { kind: 'ok', value: bestPerDays(result.value) } : result;
-      })();
-      asked.set(id, answer);
-    }
-    return answer;
-  };
-
   let found = 0;
   let empty = 0;
   let failed = 0;
@@ -184,7 +166,7 @@ async function searchMonths(token: string, trips: Trip[]): Promise<SourceRun> {
     if (guard.paused || !(await claim(t, 'month', rows.has(`${t.concertId} ${t.origin}`)))) return;
     const { out, back } = tripDays(t);
     const to = arrivalAirports(t.city).filter((a) => a.code !== t.origin);
-    const answers = await Promise.all(to.map((a) => route(t.origin, a.code, out.slice(0, 7), back.slice(0, 7))));
+    const answers = await Promise.all(to.map((a) => routes.find(t.origin, a.code, out.slice(0, 7), back.slice(0, 7))));
     // One route without an answer may be the best one: keep what is known, try all again later.
     if (answers.some((a) => a.kind !== 'ok')) return void failed++;
     const offers = answers.flatMap((a) => (a.kind === 'ok' ? a.value : [])).filter((o) => o.outDay > today);
@@ -193,7 +175,7 @@ async function searchMonths(token: string, trips: Trip[]): Promise<SourceRun> {
     else empty++;
     await store(t, 'month', best, MONTH_EVERY);
   });
-  const summary = `aviasales: ${found} trip(s) with an offer, ${empty} without, ${failed} not answered; ${asked.size} request(s)`;
+  const summary = `aviasales: ${found} trip(s) with an offer, ${empty} without, ${failed} not answered; ${routes.requests} request(s)`;
   console.log(`[job=flights] ${summary} in ${Math.round((Date.now() - started) / 1000)} s`);
   return { guard, due: due.length, summary };
 }
@@ -203,8 +185,8 @@ async function searchMonths(token: string, trips: Trip[]): Promise<SourceRun> {
 /** The most one trip takes: exact days, two lengths of stay, and a second try for each and for the days they found. */
 const PAID_PER_TRIP = 8;
 
-async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promise<SourceRun> {
-  const guard = await Guard.load('ignav');
+async function searchLive(paid: Paid, trips: Trip[], monthIsOn: boolean): Promise<SourceRun> {
+  const { guard } = paid;
   const [rows, months] = await Promise.all([rowsOf(trips, 'live'), rowsOf(trips, 'month')]);
   const today = serverToday();
 
@@ -232,36 +214,18 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
   if (due.length === 0 || guard.paused) return { guard, due: due.length };
 
   let found = 0;
-  let requests = 0;
   let searched = 0;
-  let limit = '';
-  const ask = async <T>(send: () => Promise<Answer<T>>): Promise<Answer<T>> => {
-    for (let attempt = 1; ; attempt++) {
-      await countPaidRequest();
-      requests++;
-      const answer = await send();
-      if (answer.kind !== 'retry' || answer.afterSeconds || attempt === 2) {
-        await guard.record(answer);
-        return answer;
-      }
-      await new Promise((r) => setTimeout(r, RETRY_WAIT_MS));
-    }
-  };
+  const before = paid.requests;
 
   for (const { t, to } of due) {
     if (guard.paused) break;
     const seen = month(t);
-    const used = await paidRequests();
-    if (used.today + PAID_PER_TRIP > PAID_PER_DAY || used.month + PAID_PER_TRIP > PAID_PER_MONTH) {
-      limit = `enough for now, ${used.today} request(s) today and ${used.month} in 30 days; the rest waits`;
-      console.warn(`[job=flights] ignav: ${limit}`);
-      break;
-    }
+    if (!(await paid.room(PAID_PER_TRIP))) break;
     if (!(await claim(t, 'live', rows.has(`${t.concertId} ${t.origin}`)))) continue;
     searched++;
 
     const { out, back } = tripDays(t);
-    const exact = await ask(() => ignavRoundTrip(key, t.origin, to.code, out, back));
+    const exact = await paid.ask((key) => ignavRoundTrip(key, t.origin, to.code, out, back));
     if (exact.kind !== 'ok') continue;
     const offers = exact.value;
     const searchedDays: Searched = new Map([[daysKey(out, back), Infinity]]);
@@ -270,7 +234,7 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
     let complete = true;
     if (seen && nonStop(seen) && !offers.some((o) => nonStop(o) && fitsConcert(o, t))) {
       for (const stay of otherDays(t, today + DAY)) {
-        const days = await ask(() => ignavCheapestDays(key, t.origin, to.code, stay.firstOut, stay.lastOut, stay.nights));
+        const days = await paid.ask((key) => ignavCheapestDays(key, t.origin, to.code, stay.firstOut, stay.lastOut, stay.nights));
         if (days.kind !== 'ok') { complete = false; break; }
         for (const trip of tripsOf(stay)) searchedDays.set(trip, Infinity);
         for (const d of days.value) {
@@ -279,7 +243,7 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
         }
         const cheapest = days.value.sort((a, b) => a.price - b.price)[0];
         if (!cheapest) continue;
-        const around = await ask(() => ignavRoundTrip(key, t.origin, to.code, cheapest.out, cheapest.back));
+        const around = await paid.ask((key) => ignavRoundTrip(key, t.origin, to.code, cheapest.out, cheapest.back));
         if (around.kind === 'ok') {
           offers.push(...around.value);
           searchedDays.set(daysKey(cheapest.out, cheapest.back), Infinity);
@@ -292,9 +256,9 @@ async function searchLive(key: string, trips: Trip[], monthIsOn: boolean): Promi
     // An unfinished search is stored for its flights, but "nothing" is not believed.
     if (best || complete) await store(t, 'live', best, complete ? liveEvery((t.dateStart - today) / DAY) : RETRY.live, searchedDays);
   }
-  const did = searched > 0 ? `${searched} trip(s) searched, ${found} with an offer; ${requests} request(s)` : '';
+  const did = searched > 0 ? `${searched} trip(s) searched, ${found} with an offer; ${paid.requests - before} request(s)` : '';
   if (did) console.log(`[job=flights] ignav: ${did}`);
-  const summary = [did, limit].filter(Boolean).join('; ');
+  const summary = [did, paid.limit].filter(Boolean).join('; ');
   return { guard, due: due.length, summary: summary && `ignav: ${summary}` };
 }
 
@@ -320,16 +284,21 @@ type Keys = Awaited<ReturnType<typeof flightKeys>>;
 /** One pass over everything that is due. `pausedUntil`: when a paused source may be asked again (unix seconds), or null. */
 export async function runFlights(keys: Keys): Promise<RunResult & { pausedUntil: number | null }> {
   const trips = await wantedTrips();
-  const months = keys.aviasales ? await searchMonths(keys.aviasales, trips) : null;
+  const routes = keys.aviasales ? new MonthRoutes(keys.aviasales, await Guard.load('aviasales')) : null;
+  const paid = keys.ignav ? new Paid(keys.ignav, await Guard.load('ignav')) : null;
+  const months = routes && await searchMonths(routes, trips);
+  const own = await watchTrips(routes, paid);
   // A refused key is no key: the paid source doesn't wait for it.
-  const live = keys.ignav ? await searchLive(keys.ignav, trips.filter((t) => t.saved), months !== null && !months.guard.refused) : null;
+  const live = paid && await searchLive(paid, trips.filter((t) => t.saved), months !== null && !months.guard.refused);
+  if (months) months.due += own.due.free;
+  if (live) live.due += own.due.live;
   const sources = [months, live].filter((s) => s !== null);
   const paused = sources.filter((s) => s.guard.paused);
   // A pause while nothing is due keeps nobody waiting
   const missed = paused.filter((s) => s.due > 0);
   return {
     outcome: missed.length > 0 ? 'PARTIAL' : 'DONE',
-    summary: sources.map((s) => s.summary).filter(Boolean).join('. ') || (missed.length > 0 ? null : 'nothing was due'),
+    summary: [months, own, live].map((s) => s?.summary).filter(Boolean).join('. ') || (missed.length > 0 ? null : 'nothing was due'),
     error: missed.map((s) => `${s.guard.source} is paused: ${s.guard.reason}`).join('. ') || null,
     pausedUntil: paused.length > 0 ? Math.min(...paused.map((s) => s.guard.until)) : null,
   };
