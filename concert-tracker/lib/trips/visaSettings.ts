@@ -3,9 +3,9 @@
  * gets to see it: it is stored encrypted, no page or route of an admin or a friend reads it, and it
  * goes into no address and no log. Server only.
  */
+import { homeCountry } from '@/lib/closer';
 import { DAY_SECONDS } from '@/lib/concertDates';
 import { resolveCountry } from '@/lib/countryNames';
-import type { Place } from '@/lib/distance';
 import { getHome } from '@/lib/homeCity';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
@@ -67,8 +67,6 @@ export async function deleteVisas(userId: number): Promise<void> {
 }
 
 const countryName = (code: string): string => resolveCountry(code)?.name ?? code.toUpperCase();
-/** The country of a home city: its name ends with it. */
-export const homeCountry = (home: Place): string | null => resolveCountry(home.name.split(',').pop()!)?.code ?? null;
 
 export interface PassportInfo {
   /** "Germany". */

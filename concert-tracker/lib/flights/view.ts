@@ -15,13 +15,11 @@ export interface FlightBrief {
   fits: boolean;
   /** From the arrival airport to the concert's city. */
   toKm: number;
-  /** Longer than the user's "Closer to home". */
-  slow: boolean;
   /** The same trip on Aviasales. */
   search: string;
 }
 
-export interface Flight extends Omit<FlightBrief, 'slow' | 'search'> {
+export interface Flight extends Omit<FlightBrief, 'search'> {
   from: string;
   fromCity: string;
   to: string;
@@ -46,19 +44,18 @@ export interface FlightInfo {
 
 type Times = Pick<Flight, 'outMinutes' | 'backMinutes'>;
 /** The longer way decides. */
-const longerWay = (f: Times) => Math.max(f.outMinutes, f.backMinutes);
+export const wayMinutes = (f: Times) => Math.max(f.outMinutes, f.backMinutes);
 
-/** Compares the hours as shown, as isNear() does for the distance. */
-export const isSlow = (f: Times, nearHours: number): boolean => Number((longerWay(f) / 60).toFixed(1)) > nearHours;
-
-export const briefFlight = (f: Flight, nearHours: number): FlightBrief => ({
-  price: f.price, outMinutes: f.outMinutes, backMinutes: f.backMinutes, live: f.live, fits: f.fits, toKm: f.toKm, slow: isSlow(f, nearHours),
+export const briefFlight = (f: Flight): FlightBrief => ({
+  price: f.price, outMinutes: f.outMinutes, backMinutes: f.backMinutes, live: f.live, fits: f.fits, toKm: f.toKm,
   search: searchUrl(f.from, f.to, f.outDay, f.backDay),
 });
 
+/** The hours as the pages show them: from ten on without tenths. */
+export const shownHours = (minutes: number): number => (minutes < 595 ? Number((minutes / 60).toFixed(1)) : Math.round(minutes / 60));
 /** "4.2 h", from ten hours on "13 h". */
-export const formatHours = (minutes: number): string => (minutes < 595 ? `${(minutes / 60).toFixed(1)} h` : `${Math.round(minutes / 60)} h`);
-export const flightTime = (f: Times): string => formatHours(longerWay(f));
+export const formatHours = (minutes: number): string => (minutes < 595 ? `${(minutes / 60).toFixed(1)} h` : `${shownHours(minutes)} h`);
+export const flightTime = (f: Times): string => formatHours(wayMinutes(f));
 
 export const euros = (n: number) => `€${n.toLocaleString('en-US')}`;
 /** "€141" on sale for the concert's days, "~€141" seen lately for them, "from €141" for other days. */

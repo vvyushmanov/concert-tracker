@@ -1,6 +1,6 @@
 /** The concerts a trip can be made of (#216), and the user's limits. Server only. */
 import { resolveConcertId } from '@/lib/concertAlias';
-import { resolveCountry } from '@/lib/countryNames';
+import { homeAsCity } from '@/lib/closer';
 import { dayWindowWhere, getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS as DAY, lastDay, serverToday } from '@/lib/concertDates';
 import { artistsLabel, eventLine, lowestPrice, rowArtists } from '@/lib/concertRow';
@@ -13,7 +13,7 @@ import { daysNeeded, type Address } from './address';
 import { getTripLimits } from './limits';
 import { isEveningOut, rideEuros, rideHours, type City } from './rides';
 import type { TripConcert, TripDays, TripRules, Way } from './rules';
-import { homeCountry, visaFacts, type PassportInfo } from './visaSettings';
+import { visaFacts, type PassportInfo } from './visaSettings';
 
 /** Why there is no trip around a concert. */
 export type Problem =
@@ -43,11 +43,8 @@ const landsIn = (code?: string): string | null => (code && airport(code)?.countr
 /** How far away the other concert in a city may be whose fare counts for this one, too. */
 const FARE_DAYS = 30;
 
-const HOME_KEY = -1;
-
 function wayTo(city: City, km: number, home: Place, departures: Departure[], flight: Flight | null): Way {
-  const country = homeCountry(home) ?? city.country;
-  const from: City = { ...home, key: HOME_KEY, country, countryName: '' };
+  const from = homeAsCity(home, city.country);
   const hours = rideHours(from, city);
   const land: Way | null = hours === Infinity ? null : { by: 'land', hours, hoursOut: hours, euros: rideEuros(from, city), basis: 'guess', from: null, to: null, lands: null, airportKm: 0, fareDays: null, ahead: 0 };
   const near = arrivalAirports(city);
