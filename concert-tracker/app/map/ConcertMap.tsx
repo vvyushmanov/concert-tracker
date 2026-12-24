@@ -140,8 +140,8 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     mapRef.current = map;
 
     // Create marker cluster group with custom icon
+    // Without chunkedLoading: it adds a long list by a timer, also the markers a filter has removed meanwhile
     const markers = L.markerClusterGroup({
-      chunkedLoading: true,
       spiderfyOnMaxZoom: true,
       showCoverageOnHover: false,
       zoomToBoundsOnClick: true,
