@@ -310,6 +310,12 @@ console.log('\ngood weeks');
   eq(all([a, b, c, g, h], RULES, [on('2027-03-16', '2027-03-20')]), [next], 'none on a day of a saved trip');
   const ids = (list: TripConcert[]) => new Set(list.map((o) => o.id));
   eq(all([a, b, c, g, h], RULES, [], ids([a, b, c])), [next], 'nor one that was turned down');
+  // Far from them, and dearer: not the best for these days, but the best with something new
+  const [sofia, plovdiv] = [show('2027-03-16', SOFIA, { way: fly(6, 300) }), show('2027-03-18', SOFIA, { way: fly(6, 300) })];
+  eq(all([a, b, c, sofia, plovdiv]).map((w) => w.slice(22)), [String(names([a, b, c]))], 'the best concerts of a week');
+  eq(all([a, b, c, sofia, plovdiv], RULES, [], ids([a, b, c])).map((w) => w.slice(22)), [String(names([sofia, plovdiv]))], 'turned down: new ones elsewhere have their turn');
+  const friday = show('2027-03-19', WIEN, acts(true, 1));
+  eq(all([friday]), [`2027-03-18 2027-03-21 ${names([friday])}`], 'the last concert is on a Friday: a long weekend, no week');
   const fresh = show('2027-03-14', WIEN);
   eq(all([a, b, c, fresh], RULES, [], ids([a, b, c])), [`2027-03-13 2027-03-21 ${names([fresh, a, b, c])}`], 'until a new concert joins it');
   eq(all([a, b, c, e, f], RULES, [], ids([a, b, c])).map((w) => w.slice(0, 21)), ['2027-03-20 2027-03-28'], 'the week after it has its chance then');

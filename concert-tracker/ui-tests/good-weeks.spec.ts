@@ -81,6 +81,10 @@ test('a week the user doesn’t want stays away until a new concert joins it', a
   await expect(one).toHaveCount(0);
   await expect(said(page)).toContainText('won’t be suggested again, unless a new concert is added');
   await fine(page);
+  await page.route('**/api/trips/weeks?id=*', (route) => route.abort());
+  await said(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(said(page)).toContainText('The week is not back yet');
+  await page.unroute('**/api/trips/weeks?id=*');
   await said(page).getByRole('button', { name: 'Undo' }).click();
   await expect(one).toBeVisible();
   await expect(said(page)).toHaveCount(0);

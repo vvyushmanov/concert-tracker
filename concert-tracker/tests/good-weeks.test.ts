@@ -79,10 +79,12 @@ async function run() {
   const down = (w: GoodWeek) => turnDown(me, { back: w.back, known: w.known }, now);
   const second = await find('Dogwood');
   eq(second.known.sort((a, b) => a - b), [cedar, dogwood, elm], 'all the concerts of its days');
-  const id = await down(second);
+  await down(second);
   eq(await weeks(), [march], 'it is gone, and Elm with Dogwood doesn’t take its place');
   eq((await weeks(other))?.length, 2, 'for this user only');
-  await takeBack(other, id);
+  const again = await turnDown(me, { back: second.back, known: [...second.known].reverse() }, now);
+  eq((await prisma.turnedDownWeek.findMany({ where: { userId: me } })).map((w) => w.id), [again], 'pressed again because the answer was lost: still once');
+  await takeBack(other, again);
   eq(await weeks(), [march], 'nobody else can take that back');
   await prisma.concert.update({ where: { id: cedar }, data: { id: 2_000_000_011 } });
   await prisma.concertAlias.create({ data: { oldId: cedar, concertId: 2_000_000_011, createdAt: now } });
@@ -92,8 +94,8 @@ async function run() {
   await down(await find('Fir'));
   eq(await weeks(), [march], 'and can be turned down again');
   await prisma.concert.delete({ where: { id: fir } });
-  await prisma.turnedDownWeek.deleteMany({ where: { userId: me, id: { not: id } } });
-  await takeBack(me, id);
+  await prisma.turnedDownWeek.deleteMany({ where: { userId: me, id: { not: again } } });
+  await takeBack(me, again);
   eq((await weeks())?.sort(), [march, april], 'taken back: it is there again');
   await turnDown(me, { back: day('2027-01-05'), known: [1] }, now);
   await turnDown(me, { back: day('2027-03-21'), known: [1] }, now);

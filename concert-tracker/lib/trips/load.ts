@@ -2,7 +2,7 @@
 import { resolveConcertId } from '@/lib/concertAlias';
 import { resolveCountry } from '@/lib/countryNames';
 import { getRelevantConcerts } from '@/lib/concerts';
-import { lastDay, serverToday } from '@/lib/concertDates';
+import { DAY_SECONDS as DAY, lastDay, serverToday } from '@/lib/concertDates';
 import { artistsLabel, eventLine, lowestPrice, rowArtists } from '@/lib/concertRow';
 import { distanceKm, flightHours, NO_FLIGHT_KM, type Departure, type Place } from '@/lib/distance';
 import { airport, arrivalAirports, type NearAirport } from '@/lib/flights/airports';
@@ -34,6 +34,9 @@ export interface TripData {
 
 /** Without a fare seen for the city: about what the cheapest ones cost for the distance, one way. */
 const guessEuros = (km: number): number => Math.round(30 + km * 0.025);
+
+/** How far away the other concert in a city may be whose fare counts for this one, too. */
+const FARE_DAYS = 30;
 
 const HOME_KEY = -1;
 
@@ -75,30 +78,36 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
   if (about.length > 0 && !address.days && about.every((c) => c.dateStart <= today)) return { problem: 'over' };
 
   const loaded = daysNeeded(about.map((c) => ({ day: c.dateStart, last: lastDay(c) })), address.days, today);
+  // Some days more, for their fares: a concert has the same one in every plan, whatever days that is about
+  const wide = { out: Math.max(today, loaded.out - FARE_DAYS * DAY), back: loaded.back + FARE_DAYS * DAY };
   // What they are going to comes too, wherever it is: a trip must not be planned over it unnoticed
   const going = await prisma.userConcert.findMany({
-    where: { userId, status: 'GOING', concert: { delistedAt: null, dateStart: { lte: loaded.back }, dateEnd: { gte: loaded.out } } }, select: { concertId: true },
+    where: { userId, status: 'GOING', concert: { delistedAt: null, dateStart: { lte: wide.back }, dateEnd: { gte: wide.out } } }, select: { concertId: true },
   });
   const goingIds = new Set(going.map((g) => g.concertId));
-  const [{ concerts, home: info }, limits] = await Promise.all([
-    getRelevantConcerts(userId, { startDate: loaded.out, endDate: loaded.back, alsoIds: [...names, ...Array.from(goingIds)] }),
+  const [{ concerts: found, home: info }, limits] = await Promise.all([
+    getRelevantConcerts(userId, { startDate: wide.out, endDate: wide.back, alsoIds: [...names, ...Array.from(goingIds)] }),
     getTripLimits(userId),
   ]);
   const { home, nearHours, departures } = info;
   if (!home) return { problem: 'home' };
 
-  const flights = await flightsFor(departures, concerts, now);
+  const flights = await flightsFor(departures, found, now);
   const key = (c: any): number => c.cityMapping.cityNormalizedId;
   const seen = new Map<number, { day: number; flight: Flight }[]>();
-  for (const c of concerts) {
+  for (const c of found) {
     const flight = flights.get(c.id)?.flight;
     if (flight) seen.set(key(c), [...(seen.get(key(c)) ?? []), { day: c.dateStart, flight }]);
   }
-  /** The best flight known for this concert, else for the nearest day of another one in the city. */
+  /** The best flight known for this concert, else for the nearest day of another one in the city: the cheaper one of two as near. */
   const flightTo = (c: any): Flight | null => {
+    const own = flights.get(c.id)?.flight;
+    if (own) return own;
     const off = (day: number) => Math.abs(day - c.dateStart);
-    return [...(seen.get(key(c)) ?? [])].sort((a, b) => off(a.day) - off(b.day))[0]?.flight ?? null;
+    const near = (seen.get(key(c)) ?? []).filter((o) => off(o.day) <= FARE_DAYS * DAY);
+    return near.sort((a, b) => off(a.day) - off(b.day) || a.flight.price - b.flight.price)[0]?.flight ?? null;
   };
+  const concerts = found.filter((c) => names.includes(c.id) || (c.dateStart <= loaded.back && lastDay(c) >= loaded.out));
 
   // A plan that was made keeps its concerts, also those of a trip that has begun
   const usable = concerts.filter((c) => c.distanceKm !== null && ((c.dateStart > today && !isEveningOut(c.distanceKm)) || (address.days && names.includes(c.id))));

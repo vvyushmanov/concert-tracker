@@ -44,21 +44,23 @@ export default function GoodWeeks({ weeks }: { weeks: GoodWeek[] }) {
 
   const turnDown = async (week: GoodWeek) => {
     const back = () => setGone((g) => g.filter((href) => href !== week.href));
-    const failed = () => say({ text: 'That is not saved. Try again in a moment.' });
     setGone((g) => [...g, week.href]);
     title.current?.focus(); // the button is gone
     const answer = await send('/weeks', 'POST', { back: week.back, known: week.known });
     if (!answer?.ok) {
       back();
-      return failed();
+      return say({ text: 'That is not saved. Try again in a moment.' });
     }
-    const undo = async () => {
-      if (!(await send(`/weeks?id=${answer.body.id}`, 'DELETE'))?.ok) return failed();
-      back();
-      say(null);
-      refresh();
+    const undo = {
+      button: 'Undo',
+      onPress: async () => {
+        if (!(await send(`/weeks?id=${answer.body.id}`, 'DELETE'))?.ok) return say({ text: 'The week is not back yet. Try again in a moment.', ...undo });
+        back();
+        say(null);
+        refresh();
+      },
     };
-    say({ text: `${daysText(week)} won’t be suggested again, unless a new concert is added`, button: 'Undo', onPress: undo });
+    say({ text: `${daysText(week)} won’t be suggested again, unless a new concert is added`, ...undo });
     refresh(); // another week may have been waiting for these days
   };
 

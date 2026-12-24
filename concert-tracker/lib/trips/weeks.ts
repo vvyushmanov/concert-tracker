@@ -30,11 +30,19 @@ export function goodWeeks(concerts: TripConcert[], rules: TripRules, taken: Trip
   const earliest = rules.today + AHEAD_DAYS * DAY;
   const list = concerts.filter((c) => !c.delisted && c.day >= earliest);
   const near = list.filter((c) => forShort(c.way, rules));
+  /** The best for these days that isn't made of known concerts only: then it is built around each new one. */
+  const best = (concerts: TripConcert[], days: TripDays, must: TripConcert[] = []): ScoredPlan | null => {
+    const plan = solve(concerts, rules, days, must);
+    if (!plan?.picks.every((c) => known.has(c.id))) return plan;
+    const others = concerts.filter((c) => !known.has(c.id) && fitsDays(c, days)).flatMap((c) => solve(concerts, rules, days, [...must, c]) ?? []);
+    return others.sort((a, b) => b.score - a.score)[0] ?? null;
+  };
   const found: (ScoredPlan | null)[] = [];
   const end = Math.max(...list.map((c) => c.last));
-  for (let saturday = saturdayBefore(earliest); saturday <= end; saturday += 7 * DAY) {
-    for (const days of WEEKS) found.push(solve(list, rules, from(saturday, days)));
-    for (const days of WEEKENDS) found.push(solve(near, rules, from(saturday, days)));
+  // A concert on the last Friday is in the weekend of the Saturday after it
+  for (let saturday = saturdayBefore(earliest); saturday <= end + 2 * DAY; saturday += 7 * DAY) {
+    for (const days of WEEKS) found.push(best(list, from(saturday, days)));
+    for (const days of WEEKENDS) found.push(best(near, from(saturday, days)));
   }
   // One that no such week can hold, a festival from Friday to Sunday say: the days around it
   for (const c of list) {
@@ -43,13 +51,13 @@ export function goodWeeks(concerts: TripConcert[], rules: TripRules, taken: Trip
     const around = list.filter((o) => Math.abs(o.day - c.day) < 14 * DAY);
     for (const length of ['week', 'short'] as const) {
       const { plan } = versionOf(length, length === 'short' ? around.filter((o) => forShort(o.way, rules)) : around, rules, [c]);
-      if (plan) found.push(solve(around, rules, plan, [c]));
+      if (plan) found.push(best(around, plan, [c]));
     }
   }
 
   const good: ScoredPlan[] = [];
   const sorted = found
-    .flatMap((p) => (p && p.out >= earliest && isWorth(p) && missed(p, rules.going).length === 0 && !p.picks.every((c) => known.has(c.id)) ? { ...p, score: p.score - workdays(p) } : []))
+    .flatMap((p) => (p && p.out >= earliest && isWorth(p) && missed(p, rules.going).length === 0 ? { ...p, score: p.score - workdays(p) } : []))
     .sort((a, b) => b.score - a.score || a.out - b.out || a.back - b.back);
   for (const p of sorted) if (![...taken, ...good].some((t) => overlap(p, t))) good.push(p);
   return good;
