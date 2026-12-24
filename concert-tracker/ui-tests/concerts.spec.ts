@@ -110,6 +110,39 @@ test("the panel leads to the tour's other dates", async ({ page }) => {
   await expect(panel(page).getByRole('definition').getByText('Athens, Greece')).toBeVisible();
 });
 
+test('nothing of the concert before is left in the panel: not while the next one loads, not from a late save', async ({ page }) => {
+  const [first, next] = [await concertId('Glass Cathedral', 'Wien'), await concertId('Glass Cathedral', 'Athens')];
+  const hold = () => {
+    let go = () => {};
+    return { until: new Promise<void>((done) => (go = done)), go: () => go() };
+  };
+  const [save, load] = [hold(), hold()];
+  await page.route(`**/api/concerts/${first}`, async (route) => {
+    if (route.request().method() === 'PATCH') await save.until;
+    await route.continue();
+  });
+  await page.route(`**/api/concerts/${next}`, async (route) => {
+    await load.until;
+    await route.continue();
+  });
+  await page.goto(`/?concert=${first}`);
+  const open = panel(page);
+  await open.getByLabel('Your notes').fill('Hostel booked');
+  await open.getByRole('button', { name: 'Save note' }).click();
+  await expect(open.getByRole('button', { name: 'Saving…' })).toBeVisible();
+
+  await open.getByRole('region', { name: 'All 6 dates of this tour' }).getByRole('button').filter({ hasText: 'Athens' }).click();
+  await expect(open.getByText('Loading the concert…')).toBeVisible();
+  await expect(open.getByRole('definition')).toHaveCount(0);
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  save.go();
+  await (await saved).finished();
+  load.go();
+  await expect(open.getByRole('definition').getByText('Athens, Greece')).toBeVisible();
+  await expect(open.getByLabel('Your notes')).toHaveValue('');
+  await expect(open.getByText('Note saved')).toHaveCount(0);
+});
+
 for (const [when, dates] of [
   ['to come or on', [[1, 3, 'tomorrow'], [0, 0, 'today'], [0, 2, 'on now'], [-2, 1, 'on now']]],
   ['on its last day or over', [[-2, 0, 'on now'], [-3, -1, 'yesterday'], [-5, -5, '5 days ago']]],
