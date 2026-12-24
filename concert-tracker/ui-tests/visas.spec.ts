@@ -7,6 +7,8 @@ import { concertDayKey } from '../lib/concertDates';
 import { retryWrite } from '../lib/retryWrite';
 import rules from '../lib/trips/entryRules.json';
 import { daysText } from '../lib/trips/view';
+import { SCHENGEN, type Own } from '../lib/trips/visas';
+import { getVisas, setVisas } from '../lib/trips/visaSettings';
 import { expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 import { DAY, on, shows } from './trip-shows';
 
@@ -36,13 +38,16 @@ async function twoWeeks(user: Account) {
     Cedar: { city: 'Tbilisi', day: 32, favorite: true }, Dogwood: { city: 'Tbilisi', day: 34, favorite: true },
   });
 }
+/** They have a passport of Turkey already, and say this of the Schengen countries. */
+const turkish = (user: Account, own?: Partial<Own> & Pick<Own, 'say'>) =>
+  setVisas(user.id, { passport: 'tr', own: own ? { [SCHENGEN]: { until: null, weeks: null, ...own } } : {} });
 async function choose(page: Page, passport: string) {
   await settings(page).getByRole('combobox', { name: 'Your passport' }).selectOption(passport);
   await expect(said(page)).toHaveText('Saved.');
 }
 
-test('a passport puts the word on weeks, plans and saved trips', async ({ page, user }) => {
-  const { Alder } = await twoWeeks(user);
+test('the weeks lead to the passport, and with one they say which of them takes a visa', async ({ page, user }) => {
+  await twoWeeks(user);
   await page.goto('/trips');
   await expect(weeks(page)).toHaveCount(2);
   await expect(weeks(page).first()).not.toContainText(/visa/i);
@@ -57,9 +62,16 @@ test('a passport puts the word on weeks, plans and saved trips', async ({ page, 
   await fine(page);
 
   await page.goto('/trips');
+  await expect(weeks(page).filter({ hasText: VISA })).toContainText(applyBy(0));
+  await expect(weeks(page).filter({ hasText: FREE })).toContainText('No visa needed');
+});
+
+test('only the weeks that take no new visa', async ({ page, user }) => {
+  await twoWeeks(user);
+  await turkish(user);
+  await page.goto('/trips');
   const [visa, free] = [weeks(page).filter({ hasText: VISA }), weeks(page).filter({ hasText: FREE })];
-  await expect(visa).toContainText(applyBy(0));
-  await expect(free).toContainText('No visa needed');
+  await expect(visa).toBeVisible();
   await fine(page);
   await easy(page).check();
   await expect(visa).toHaveCount(0);
@@ -70,8 +82,13 @@ test('a passport puts the word on weeks, plans and saved trips', async ({ page, 
   await expect(weeks(page)).toHaveCount(1);
   await easy(page).uncheck();
   await expect(visa).toBeVisible();
+});
 
-  await visa.getByRole('link').click();
+test('a plan, a saved trip and the page of its concert have the word, too', async ({ page, user }) => {
+  const { Alder } = await twoWeeks(user);
+  await turkish(user);
+  await page.goto('/trips');
+  await weeks(page).filter({ hasText: VISA }).getByRole('link').click();
   await expect(card(page)).toContainText(`Schengen countries${applyBy(0)}`);
   await expect(card(page)).toContainText('6 weeks before the trip');
   await expect(card(page)).toContainText('For a passport of Turkey');
@@ -86,17 +103,22 @@ test('a passport puts the word on weeks, plans and saved trips', async ({ page, 
   await expect(page.getByRole('region', { name: 'Make it a trip' })).toContainText(/Schengen countries\s*Visa: apply by/);
 });
 
-test('what the user says of a country counts before the rules', async ({ page, user, allowErrors }) => {
-  allowErrors(/ERR_FAILED/);
-  await twoWeeks(user);
-  await page.goto('/settings#visas');
-  await choose(page, 'Turkey');
+/** What the settings have of the Schengen countries. */
+const ofSchengen = (page: Page) => {
   const schengen = country(page, 'Schengen countries');
-  const say = schengen.getByRole('combobox', { name: 'Schengen countries' });
-  const until = schengen.getByLabel('Schengen countries: the visa is valid until');
-  const visa = weeks(page).filter({ hasText: VISA });
+  return {
+    say: schengen.getByRole('combobox', { name: 'Schengen countries' }),
+    until: schengen.getByLabel('Schengen countries: the visa is valid until'),
+    ahead: schengen.getByLabel('Schengen countries: weeks before the trip to apply'),
+  };
+};
 
-  // A visa that ends before the trip does is none
+test('a visa that ends before the trip does is none', async ({ page, user }) => {
+  await twoWeeks(user);
+  await turkish(user);
+  const { say, until } = ofSchengen(page);
+  const visa = weeks(page).filter({ hasText: VISA });
+  await page.goto('/settings#visas');
   await say.selectOption('I have a visa');
   await until.fill(concertDayKey(on(7)));
   await expect(said(page)).toHaveText('Saved.');
@@ -109,8 +131,17 @@ test('what the user says of a country counts before the rules', async ({ page, u
   await expect(until).toHaveValue(concertDayKey(on(7)));
   await until.fill(concertDayKey(on(8)));
   await expect(said(page)).toHaveText('Saved.');
+  await page.goto('/trips?visa=none');
+  await expect(visa).toContainText('You have a visa');
+});
+
+test('the day of a visa on the page is the one that is stored', async ({ page, user, allowErrors }) => {
+  allowErrors(/ERR_FAILED/);
+  await turkish(user, { say: 'have', until: on(8) });
+  const { say, until } = ofSchengen(page);
+  await page.goto('/settings#visas');
+  await expect(until).toHaveValue(concertDayKey(on(8)));
   await fine(page);
-  // The day on the page is the one that is stored
   await page.route('**/api/settings/visas', (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
   await until.fill(concertDayKey(on(9)));
   await expect(said(page)).toHaveText("Couldn't save. Try again.");
@@ -121,25 +152,32 @@ test('what the user says of a country counts before the rules', async ({ page, u
   await say.selectOption('I have a visa');
   await expect(until).toHaveValue('');
   await until.fill(concertDayKey(on(8)));
+  await expect.poll(() => getVisas(user.id)).toEqual({ passport: 'tr', own: { [SCHENGEN]: { say: 'have', until: on(8), weeks: null } } });
   await expect(said(page)).toHaveText('Saved.');
-  await page.goto('/trips?visa=none');
-  await expect(visa).toContainText('You have a visa');
+});
 
-  // Too late to apply: last in the list, whatever comes first
+test('a week it is too late to apply for comes last, whatever comes first', async ({ page, user }) => {
+  await twoWeeks(user);
+  await turkish(user, { say: 'have', until: on(8) });
+  const { say, ahead } = ofSchengen(page);
   await page.goto('/settings#visas');
   await say.selectOption('As the rules say');
-  const ahead = schengen.getByLabel('Schengen countries: weeks before the trip to apply');
   await expect(ahead).toHaveValue('6');
   await ahead.fill('52');
   await ahead.press('Enter');
+  await expect.poll(() => getVisas(user.id)).toMatchObject({ own: { [SCHENGEN]: { say: 'rules', weeks: 52 } } });
   await expect(said(page)).toHaveText('Saved.');
   await page.goto('/trips?first=soon');
   await expect(weeks(page).last()).toContainText(VISA);
   await expect(weeks(page).last()).toContainText('Too late for a visa');
   await expect(weeks(page)).toHaveCount(2);
+});
 
+test('where the user won’t go, no week is suggested', async ({ page, user }) => {
+  await twoWeeks(user);
+  await turkish(user);
   await page.goto('/settings#visas');
-  await say.selectOption('I won’t go there');
+  await ofSchengen(page).say.selectOption('I won’t go there');
   await expect(said(page)).toHaveText('Saved.');
   await page.goto('/trips');
   await expect(weeks(page)).toHaveCount(1);
@@ -180,19 +218,22 @@ test('any country can be added, and all of it deleted', async ({ page, user, all
   await expect(weeks(page).first()).not.toContainText(/visa/i);
 });
 
-test('a plan asks for the passport, and has the word on an airport and on other concerts across the border', async ({ page, user }) => {
+/** At home in London, and concerts on both sides of a border: in Edirne, whose nearest airport is Burgas, and in İstanbul and Burgas on one day. */
+async function acrossTheBorder(user: Account) {
   const town = async (name: string, like: string, latitude: number, longitude: number) => {
     const { id: _, ...city } = await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: like } });
     return (await prisma.cityMapping.create({ data: { ...city, originalCity: `${user.username} ${name}`, latitude, longitude } })).originalCity;
   };
-  const edirne = await town('Edirne', 'İstanbul', 41.6771, 26.5557); // its nearest airport is Burgas
+  const edirne = await town('Edirne', 'İstanbul', 41.6771, 26.5557);
   const burgas = await town('Burgas', 'Sofia', 42.5048, 27.4626);
   await prisma.userSetting.updateMany({ where: { userId: user.id, key: 'HOME_CITY' }, data: { value: JSON.stringify({ name: 'London, United Kingdom', lat: 51.5074, lon: -0.1278 }) } });
-  // A passport that can't be read any more
+  return shows(user, { Alder: { city: edirne, day: 4 }, Birch: { city: 'İstanbul', day: 32 }, Cedar: { city: burgas, day: 32 } });
+}
+
+test('a plan asks for the passport, also for one that can’t be read any more', async ({ page, user }) => {
+  const { Alder } = await acrossTheBorder(user);
   const at = Math.floor(Date.now() / 1000);
   await prisma.userSetting.create({ data: { userId: user.id, key: 'TRIP_VISAS', value: 'something else', valueType: 'string', createdAt: at, updatedAt: at } });
-  const { Alder, Birch } = await shows(user, { Alder: { city: edirne, day: 4 }, Birch: { city: 'İstanbul', day: 32 }, Cedar: { city: burgas, day: 32 } });
-
   await page.goto(`/trips/plan?must=${Alder.id}`);
   await fine(page);
   await card(page).getByRole('link', { name: 'Set your passport' }).click();
@@ -200,12 +241,20 @@ test('a plan asks for the passport, and has the word on an airport and on other 
   await fine(page);
   await choose(page, 'Turkey');
   await expect(settings(page).getByText('can’t be read any more')).toHaveCount(0);
+});
 
+test('a plan has the word on the country of its airport', async ({ page, user }) => {
+  const { Alder } = await acrossTheBorder(user);
+  await turkish(user);
   await page.goto(`/trips/plan?must=${Alder.id}`);
   await expect(card(page).getByRole('listitem').filter({ hasText: 'Schengen countries' })).toContainText('The nearest airport, BOJ, is there.');
   await expect(card(page).getByRole('listitem').filter({ hasText: 'Turkey' })).toContainText('No visa needed');
   await fine(page);
+});
 
+test('a plan has the word on other concerts across the border', async ({ page, user }) => {
+  const { Birch } = await acrossTheBorder(user);
+  await turkish(user);
   await page.goto(`/trips/plan?must=${Birch.id}`);
   await expect(page.getByRole('list', { name: 'Other concerts of yours' }).getByRole('listitem').filter({ hasText: 'Cedar' })).toContainText('Visa: apply by');
   await expect(card(page)).not.toContainText('Schengen');

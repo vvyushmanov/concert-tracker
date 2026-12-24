@@ -28,7 +28,7 @@ const fine = async (page: Page) => {
 
 test.beforeEach(({ user }) => begin(user));
 
-test('a new user chooses a city, countries and artists, and sees their concerts', async ({ page, user, allowErrors }) => {
+test('a new user chooses a city and countries', async ({ page, user, allowErrors }) => {
   allowErrors(/400/); // Neverland
   await page.goto('/');
   await expect(page).toHaveURL('/welcome');
@@ -51,7 +51,16 @@ test('a new user chooses a city, countries and artists, and sees their concerts'
   await expect(page.getByText('No country is called “Neverland”.')).toBeVisible();
   await fine(page);
   await page.getByRole('button', { name: 'Next' }).click();
+  await step(page, ARTISTS);
+  expect(await prisma.userActiveCountry.count({ where: { userId: user.id } })).toBe(1);
+});
 
+test('then artists, and sees their concerts', async ({ page, user }) => {
+  const germany = await prisma.country.findFirstOrThrow({ where: { name: 'Germany' } });
+  await prisma.userActiveCountry.create({ data: { userId: user.id, countryId: germany.id, createdAt: 0 } });
+  await prisma.userSetting.updateMany({ where: { userId: user.id, key: 'SETUP' }, data: { value: 'artists' } });
+  await page.goto('/');
+  await expect(page).toHaveURL('/welcome');
   await step(page, ARTISTS);
   await expect(page.getByText('You follow nobody yet.')).toBeVisible();
   const soon = page.getByRole('region', { name: 'On stage in your countries' });
@@ -77,7 +86,6 @@ test('a new user chooses a city, countries and artists, and sees their concerts'
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Concerts' })).toBeVisible();
   await expect(page.getByText(/^[1-9]\d* upcoming shows?/)).toBeAttached();
-  expect(await prisma.userActiveCountry.count({ where: { userId: user.id } })).toBe(1);
 });
 
 test('every step can be skipped, and it goes on where it was', async ({ page }) => {

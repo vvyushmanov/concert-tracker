@@ -9,8 +9,16 @@ const settings = (page: Page) => page.goto('/settings?tab=notifications');
 const rules = async (user: { id: number }) =>
   JSON.parse((await prisma.userSetting.findUniqueOrThrow({ where: { userId_key: { userId: user.id, key: 'NEWS_RULES' } } })).value);
 const switchOf = (page: Page) => page.getByRole('checkbox', { name: 'Tell me in Telegram' });
+const conditions = (page: Page) => page.getByRole('heading', { name: 'What I hear about' });
+/** A chat that is connected already, and what the user hears where. */
+async function chat(user: { id: number }, said: { bell: boolean; telegram: boolean }) {
+  const now = Math.floor(Date.now() / 1000);
+  const stamps = { createdAt: now, updatedAt: now };
+  await prisma.telegramChat.create({ data: { userId: user.id, chatId: String(user.id), name: '@annlee', ...stamps } });
+  await prisma.userSetting.create({ data: { userId: user.id, key: 'NEWS_RULES', value: JSON.stringify({ ...said, others: 'all', countries: [], km: null }), valueType: 'json', ...stamps } });
+}
 
-test('Telegram is connected from the settings, switched and disconnected', async ({ page, user }) => {
+test('Telegram is connected from the settings', async ({ page, user }) => {
   await settings(page);
   await page.getByRole('button', { name: 'Connect Telegram' }).click();
   const open = page.getByRole('link', { name: 'Open Telegram' });
@@ -25,26 +33,36 @@ test('Telegram is connected from the settings, switched and disconnected', async
 
   await noSeriousProblems(page);
   expect(await sideways(page)).toBe(0);
+});
 
-  // The conditions hold for either channel, and go when both are off.
-  const conditions = page.getByRole('heading', { name: 'What I hear about' });
+test('the conditions hold for either channel, and go when both are off or Telegram is disconnected', async ({ page, user }) => {
+  await chat(user, { bell: true, telegram: true });
+  await settings(page);
   await page.getByRole('checkbox', { name: 'Tell me in the app' }).uncheck();
-  await expect(conditions).toBeVisible();
+  await expect(conditions(page)).toBeVisible();
   await switchOf(page).uncheck();
-  await expect(conditions).toBeHidden();
+  await expect(conditions(page)).toBeHidden();
   await expect.poll(() => rules(user)).toMatchObject({ bell: false, telegram: false });
   await switchOf(page).check();
   await expect.poll(() => rules(user)).toMatchObject({ bell: false, telegram: true });
   await page.reload();
   await expect(switchOf(page)).toBeChecked();
+  await expect(conditions(page)).toBeVisible();
 
-  // The server has lost its bot: the messages come under the bell, unless they are switched off here.
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.getByRole('button', { name: 'Connect Telegram' })).toBeVisible();
+  await expect(conditions(page)).toBeHidden();
+  expect(await prisma.telegramChat.count({ where: { userId: user.id } })).toBe(0);
+});
+
+test('when the server has lost its bot, the messages come under the bell, unless they are switched off here', async ({ page, user }) => {
+  await chat(user, { bell: false, telegram: true });
   let bot = false;
   await page.route('**/api/settings/telegram', async (route) => {
     const answer = await route.fetch();
     await route.fulfill({ response: answer, json: { ...(await answer.json()), available: bot } });
   });
-  await page.reload();
+  await settings(page);
   const underBell = page.getByText('Until it can, the messages come under the bell.');
   await expect(underBell).toBeVisible();
   await noSeriousProblems(page);
@@ -55,21 +73,12 @@ test('Telegram is connected from the settings, switched and disconnected', async
   bot = true;
   await switchOf(page).check();
   await expect(page.getByText("This server can't send to Telegram now.")).toBeHidden();
-
-  await page.getByRole('button', { name: 'Disconnect' }).click();
-  await expect(page.getByRole('button', { name: 'Connect Telegram' })).toBeVisible();
-  await expect(conditions).toBeHidden();
-  expect(await prisma.telegramChat.count({ where: { userId: user.id } })).toBe(0);
 });
 
 test('a page that was open before the chat was connected does not switch it off', async ({ page, user }) => {
   await settings(page);
   await expect(page.getByRole('button', { name: 'Connect Telegram' })).toBeVisible();
-  // Meanwhile, on the phone
-  const now = Math.floor(Date.now() / 1000);
-  const stamps = { createdAt: now, updatedAt: now };
-  await prisma.telegramChat.create({ data: { userId: user.id, chatId: String(user.id), name: '@annlee', ...stamps } });
-  await prisma.userSetting.create({ data: { userId: user.id, key: 'NEWS_RULES', value: JSON.stringify({ bell: true, telegram: true, others: 'all', countries: [], km: null }), valueType: 'json', ...stamps } });
+  await chat(user, { bell: true, telegram: true }); // meanwhile, on the phone
 
   await page.getByRole('radio', { name: 'None' }).check();
   await expect.poll(() => rules(user)).toEqual({ bell: true, telegram: true, others: 'none', countries: [], km: null });
