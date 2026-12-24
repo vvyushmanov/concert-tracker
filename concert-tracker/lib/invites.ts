@@ -62,7 +62,7 @@ export async function join(token: string, username: string, provider: ProviderId
     await tx.userActiveCountry.createMany({ data: by.activeCountries.map(({ countryId }) => ({ userId, countryId, createdAt: now })) });
     await tx.friendship.create({ data: { userId: by.id, friendId: userId, status: FriendshipStatus.ACCEPTED, ...stamps } });
     await tx.notification.create({ data: { userId: by.id, type: NotificationType.FRIEND_ACCEPTED, fromUserId: userId, message: `${username} has joined by your invitation`, createdAt: now } });
-    await tx.settingAuditLog.create({ data: { userId: by.id, key: 'USER_MANAGEMENT', oldValue: null, newValue: `${username} joined by invitation`, createdAt: now } });
+    await tx.settingAuditLog.create({ data: { userId: by.id, username: by.username, key: 'USER_MANAGEMENT', oldValue: null, newValue: `${username} joined by invitation`, createdAt: now } });
     return { kind: 'joined' as const, userId, by: by.id };
   }));
   if (joined.kind === 'joined') await trimNotifications(joined.by);

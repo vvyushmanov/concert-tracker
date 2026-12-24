@@ -215,7 +215,7 @@ class User(TimestampMixin, Base):
     concerts = relationship('UserConcert', back_populates='user', cascade='all, delete-orphan', passive_deletes=True)
     artists = relationship('UserArtist', back_populates='user', cascade='all, delete-orphan', passive_deletes=True)
     activeCountries = relationship('UserActiveCountry', back_populates='user', cascade='all, delete-orphan', passive_deletes=True)
-    auditLogs = relationship('SettingAuditLog', back_populates='user', cascade='all, delete-orphan', passive_deletes=True)
+    auditLogs = relationship('SettingAuditLog', back_populates='user', passive_deletes=True)
 
 
 class UserSetting(TimestampMixin, Base):
@@ -304,7 +304,8 @@ class SettingAuditLog(TimestampMixin, Base):
     __tablename__ = 'SettingAuditLog'
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    userId = Column(Integer, ForeignKey('User.id', ondelete='CASCADE'), nullable=False, index=True)
+    userId = Column(Integer, ForeignKey('User.id', ondelete='SET NULL'), nullable=True, index=True)
+    username = Column(String(100), nullable=False, default='', server_default='')  # stays when the user is deleted
     key = Column(String(100), nullable=False, index=True)
     oldValue = Column(Text, nullable=True)
     newValue = Column(Text, nullable=False)
