@@ -1,0 +1,572 @@
+/**
+ * A backup (./format.ts) into the database, of the same server or of another one (#326): docs/BACKUP.md.
+ * Of two states of one thing the one changed later wins, nothing is deleted, and the same file again
+ * changes nothing.
+ *
+ * `dry` goes the same way and only counts: what the user is shown before they say yes.
+ *
+ * Each step is a transaction of its own that looks up what it needs, so after an import that broke off
+ * what is there is right, and the same file completes it.
+ *
+ * Nobody hears of it: follows and countries are as old as the import, and the concerts it stores older
+ * than any follow, so none of it is news (lib/news.ts); one that is gone by now is marked so without a
+ * message (lib/delisted.ts). And no mark becomes visible to friends that wasn't. Server only.
+ */
+import type { Prisma } from '@prisma/client';
+import { betweenBatches } from '@/app/api/ingest/worker';
+import { countryOf, UnknownCountryError } from '@/lib/addCountry';
+import { parseDayKey, serverToday } from '@/lib/concertDates';
+import { normalizeText } from '@/lib/concertList';
+import { artistsLabel } from '@/lib/concertRow';
+import { resolveCountry } from '@/lib/countryNames';
+import { isMissing, type Coverage } from '@/lib/crawlCoverage';
+import { crawlsByCountry } from '@/lib/delisted';
+import { MARKS } from '@/lib/duplicates';
+import { writeRecord } from '@/lib/ingest/concert';
+import { fitted, given, NO_LINEUP, problemOf } from '@/lib/ingest/record';
+import { prisma } from '@/lib/prisma';
+import { retryWrite } from '@/lib/retryWrite';
+import { sourceIdFromUrl } from '@/lib/sameShow';
+import { match } from '@/lib/spotify/artists';
+import { recountPlays } from '@/lib/spotify/count';
+import { countNew, storeCollected, storePart, type PlayRow } from '@/lib/spotify/history';
+import { parts } from '@/lib/spotify/historyFile';
+import { MAX_IDS } from '@/lib/trips/address';
+import { MAX_NOTES_BYTES } from '@/lib/trips/saved';
+import type { BackupArtist, BackupConcert, BackupMark, BackupTrip, ReadBackup } from './format';
+import { SETTINGS } from './settings';
+
+type Tx = Prisma.TransactionClient;
+
+export interface LeftOut {
+  name: string;
+  day: string;
+  city: string;
+  /** Null: this server doesn't know it, and only an admin's import adds it. */
+  why: string | null;
+}
+/** What an import does, or would do. */
+export interface Outcome {
+  /** Their keys (./settings.ts). */
+  settings: string[];
+  countries: number;
+  /** `added`: followed now. */
+  artists: { added: number; changed: number };
+  turnedDown: number;
+  concerts: number;
+  /** `notes`: so many of the changed ones have another note now. `hidden`: so many of the added ones are private only here. */
+  marks: { added: number; changed: number; notes: number; hidden: number };
+  trips: { added: number; changed: number };
+  weeks: number;
+  plays: number;
+  leftOut: { concerts: LeftOut[]; trips: string[]; weeks: number; countries: string[]; unreadable: number };
+  /** The artists they follow now will be followed on Spotify too: they have switched that on. */
+  toSpotify: boolean;
+}
+
+export interface How {
+  /** Concerts belong to everybody: only an admin's file adds some. */
+  admin: boolean;
+  dry: boolean;
+  now?: number;
+}
+
+/** The ingest is storing pages and doesn't stop. */
+export class IngestBusy extends Error {}
+
+const ARTISTS = 100;
+const MARKS_AT_ONCE = 200;
+const LOOK_UP = 200;
+const PLAYS = 5000;
+/** So many concerts are stored while the ingest waits. */
+const CONCERTS = 10;
+const WAIT_FOR_INGEST_MS = 60_000;
+/** So many in a row that can't be stored: it isn't them. */
+const FAILURES = 3;
+const TRANSACTION = { maxWait: 10_000, timeout: 30_000 };
+/** The one place next/image shows a concert's picture from (next.config.js). */
+const IMAGES = 'https://www.concerts-metal.com/images/';
+
+const inParts = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+const isWeb = (url: string) => URL.canParse(url) && /^https?:$/.test(new URL(url).protocol);
+const says = (m: { status: string; notes: string | null }) => m.status !== 'NONE' || !!m.notes?.trim();
+
+/** Throws when it broke off: what was stored until then is right, and the same file completes it. */
+export async function importBackup(userId: number, backup: ReadBackup, { admin, dry, now = Math.floor(Date.now() / 1000) }: How): Promise<Outcome> {
+  const step = <T>(work: (tx: Tx) => Promise<T>): Promise<T> => retryWrite(() => prisma.$transaction(async (tx) => {
+    if (!dry) await tx.$queryRaw`SELECT id FROM User WHERE id = ${userId} FOR UPDATE`; // two imports at once wait for each other
+    return work(tx);
+  }, TRANSACTION));
+
+  const { taken, hide } = await step((tx) => settings(tx, userId, backup, dry, now));
+  const countries = await step((tx) => addCountries(tx, userId, backup.countries, dry, now));
+
+  // Before the concerts: an artist gets the name they are followed under, not the one on a bill
+  const artists = { added: 0, changed: 0, turnedDown: 0 };
+  for (const part of inParts(backup.artists, ARTISTS)) {
+    const done = await step((tx) => artistsOf(tx, userId, part, { admin, dry, now }));
+    artists.added += done.added;
+    artists.changed += done.changed;
+    artists.turnedDown += done.turnedDown;
+  }
+
+  const catalogue = new Catalogue(backup.concerts);
+  const concerts = admin ? await addConcerts(catalogue, backup.concerts, dry, now) : 0;
+
+  // Those that are one concert here come together, in one part
+  const ids = await catalogue.idsOf(prisma, backup.marks.map((m) => m.concert));
+  const unknown = new Set(backup.marks.filter((m) => !ids.has(m.concert) && says(m)).map((m) => m.concert));
+  const found = backup.marks.filter((m) => ids.has(m.concert)).sort((a, b) => ids.get(a.concert)! - ids.get(b.concert)!);
+  const marks = { added: 0, changed: 0, notes: 0, hidden: 0 };
+  for (let i = 0; i < found.length;) {
+    let end = Math.min(i + MARKS_AT_ONCE, found.length);
+    while (end < found.length && ids.get(found[end].concert) === ids.get(found[end - 1].concert)) end++;
+    const part = found.slice(i, end);
+    const done = await step((tx) => marksOf(tx, userId, part, catalogue, hide, dry));
+    for (const key of Object.keys(marks) as (keyof typeof marks)[]) marks[key] += done[key];
+    i = end;
+  }
+
+  const trips = { added: 0, changed: 0 };
+  const lostTrips: string[] = [];
+  const matched = new Set<number>();
+  for (const trip of backup.trips) {
+    const done = await step((tx) => oneTrip(tx, userId, trip, catalogue, matched, dry));
+    if (done.id !== null) matched.add(done.id);
+    for (const url of done.unknown) unknown.add(url);
+    if (done.what === 'left out') lostTrips.push(trip.name);
+    else if (done.what !== 'same') trips[done.what]++;
+  }
+  const weeks = await step((tx) => addWeeks(tx, userId, backup.weeks, catalogue, dry, now));
+  const plays = await addPlays(userId, backup.plays, dry);
+  if (!dry) await recountPlays(userId, now);
+
+  return {
+    settings: taken, countries: countries.added, artists: { added: artists.added, changed: artists.changed }, turnedDown: artists.turnedDown,
+    concerts, marks, trips, weeks: weeks.added, plays,
+    leftOut: {
+      concerts: [...unknown].map((url) => catalogue.describe(url)).sort((a, b) => a.day.localeCompare(b.day)),
+      trips: lostTrips, weeks: weeks.leftOut, countries: countries.unknown, unreadable: backup.unreadable,
+    },
+    toSpotify: artists.added > 0 && (await prisma.spotifyAccount.count({ where: { userId, pushFollows: true } })) > 0,
+  };
+}
+
+/** → the keys of those that change, and whether what the file hides from friends would be seen by them here. */
+async function settings(tx: Tx, userId: number, { settings: said }: ReadBackup, dry: boolean, now: number): Promise<{ taken: string[]; hide: boolean }> {
+  const stored = new Map((await tx.userSetting.findMany({ where: { userId } })).map((s) => [s.key, s]));
+  const here = (key: string): string => JSON.stringify(stored.has(key) ? SETTINGS[key].read(stored.get(key)!.value) : null);
+  const taken: string[] = [];
+  const isNewer = (key: string) => said[key].changedAt > (stored.get(key)?.updatedAt ?? -1);
+  /** As it would be stored: what a file says may be spelled in another way. */
+  const means = (key: string): string => {
+    const text = Object.hasOwn(said, key) ? SETTINGS[key].store(said[key].value) : null;
+    return JSON.stringify(text === null ? null : SETTINGS[key].read(text));
+  };
+
+  const [HOME, AIRPORTS, RULES, HIDDEN] = ['HOME_CITY', 'DEPARTURE_AIRPORTS', 'NEWS_RULES', 'MAP_PRIVACY_GLOBAL'];
+  // The airports go with their home city (lib/homeCity.ts)
+  const moves = means(HOME) !== 'null' && means(HOME) !== here(HOME) && isNewer(HOME);
+  const sameHome = means(HOME) !== 'null' && means(HOME) === here(HOME);
+  if (moves && means(AIRPORTS) === 'null' && stored.has(AIRPORTS)) {
+    taken.push(AIRPORTS);
+    if (!dry) await tx.userSetting.deleteMany({ where: { userId, key: AIRPORTS } });
+  }
+  for (const key of Object.keys(said).filter((k) => Object.hasOwn(SETTINGS, k) && means(k) !== 'null').sort()) {
+    if (key === AIRPORTS ? !(moves || (sameHome && isNewer(key))) : !isNewer(key)) continue;
+    if (key === HIDDEN && here(HIDDEN) === 'true') continue; // friends are never shown more
+    if (means(key) !== here(key)) taken.push(key);
+    if (dry) continue;
+    let value = SETTINGS[key].store(said[key].value)!;
+    if (key === RULES) value = JSON.stringify({ ...JSON.parse(value), telegram: telegramOf(stored.get(RULES)?.value) });
+    const row = { value, valueType: SETTINGS[key].valueType, updatedAt: said[key].changedAt };
+    await tx.userSetting.upsert({ where: { userId_key: { userId, key } }, update: row, create: { userId, key, ...row, createdAt: now } });
+  }
+  return { taken, hide: means(HIDDEN) === 'true' && here(HIDDEN) !== 'true' && !taken.includes(HIDDEN) };
+}
+
+/** The switch that isn't in the file (./settings.ts): it goes with the chat that is connected here. */
+function telegramOf(stored: string | undefined): boolean {
+  try {
+    return JSON.parse(stored ?? 'null')?.telegram === true;
+  } catch {
+    return false;
+  }
+}
+
+async function addCountries(tx: Tx, userId: number, codes: string[], dry: boolean, now: number): Promise<{ added: number; unknown: string[] }> {
+  const mine = new Set((await tx.userActiveCountry.findMany({ where: { userId }, select: { country: { select: { code: true } } } })).map((c) => c.country.code.toLowerCase()));
+  const unknown: string[] = [];
+  let added = 0;
+  for (const code of new Set(codes)) {
+    if (mine.has(code)) continue;
+    let country = await tx.country.findUnique({ where: { code }, select: { id: true } });
+    if (!country && !resolveCountry(code)) {
+      unknown.push(code.toUpperCase());
+      continue;
+    }
+    added++;
+    if (dry) continue;
+    country ??= (await countryOf(tx, code)).country;
+    // As old as this import: concerts that are here already are no news
+    await tx.userActiveCountry.create({ data: { userId, countryId: country.id, createdAt: now, updatedAt: now } });
+  }
+  return { added, unknown };
+}
+
+interface Numbers { playcount: number; playcount12month: number; playcountAt: number }
+interface Standing {
+  follow: { favorite: boolean; viaSpotify: boolean; updatedAt: number } | null;
+  /** Last.fm's. Null: none. */
+  numbers: Numbers | null;
+  turnedDown: boolean;
+}
+
+async function artistsOf(tx: Tx, userId: number, part: BackupArtist[], { admin, dry, now }: Required<How>): Promise<{ added: number; changed: number; turnedDown: number }> {
+  const ids = await artistIds(tx, part, admin, dry, now);
+  const theirs = { userId, artistId: { in: ids.filter((id) => id > 0) } };
+  const follows = new Map((await tx.userArtist.findMany({ where: theirs })).map((f) => [f.artistId, f]));
+  const kept = new Map((await tx.unfollowedPlays.findMany({ where: theirs })).map((k) => [k.artistId, k]));
+  const turnedDown = new Set((await tx.artistHint.findMany({ where: { ...theirs, dismissed: true } })).map((h) => h.artistId));
+
+  // Two entries may be one artist here
+  const all = new Map<number, Standing>();
+  for (const id of ids) {
+    const [f, k] = [follows.get(id), kept.get(id)];
+    // Without a time they are as old as their row (lib/spotify/count.ts)
+    const own: Numbers | null = f && (f.playcount > 0 || f.playcount12month > 0) ? { playcount: f.playcount, playcount12month: f.playcount12month, playcountAt: f.playcountAt ?? f.updatedAt } : null;
+    all.set(id, { follow: f ? { favorite: f.favorite, viaSpotify: f.viaSpotify, updatedAt: f.updatedAt } : null, numbers: newest(own, k), turnedDown: turnedDown.has(id) });
+  }
+  for (const [i, { follow, lastfm, turnedDown: down }] of part.entries()) {
+    const is = all.get(ids[i])!;
+    if (follow && !is.follow) is.follow = { favorite: follow.favorite, viaSpotify: follow.viaSpotify, updatedAt: follow.changedAt };
+    else if (follow && is.follow) {
+      is.follow.viaSpotify &&= follow.viaSpotify; // followed by hand on one of the two: "Delete everything" of Spotify leaves them
+      if (follow.changedAt > is.follow.updatedAt) Object.assign(is.follow, { favorite: follow.favorite, updatedAt: follow.changedAt });
+    }
+    if (lastfm && (lastfm.plays > 0 || lastfm.year > 0)) is.numbers = newest(is.numbers, { playcount: lastfm.plays, playcount12month: lastfm.year, playcountAt: lastfm.at });
+    is.turnedDown ||= down;
+  }
+
+  const done = { added: 0, changed: 0, turnedDown: 0 };
+  const fresh: Prisma.UserArtistCreateManyInput[] = [];
+  for (const [artistId, { follow, numbers, turnedDown: down }] of all) {
+    const [f, k] = [follows.get(artistId), kept.get(artistId)];
+    const key = { userId_artistId: { userId, artistId } };
+    if (follow) {
+      if (!f) {
+        done.added++;
+        fresh.push({ userId, artistId, ...follow, ...numbers, createdAt: now }); // as old as this import: their concerts are no news
+      } else {
+        const data = { ...follow, ...numbers };
+        const differs = (Object.keys(data) as (keyof typeof data)[]).filter((field) => data[field] !== f[field]);
+        if (differs.some((field) => field === 'favorite' || field === 'playcount' || field === 'playcount12month')) done.changed++;
+        if (!dry && differs.length > 0) await tx.userArtist.update({ where: key, data });
+      }
+      if (!dry && k) await tx.unfollowedPlays.delete({ where: key }); // on the follow now
+    } else if (numbers && !same(numbers, k)) {
+      done.changed++;
+      if (!dry) await tx.unfollowedPlays.upsert({ where: key, update: numbers, create: { userId, artistId, ...numbers } });
+    }
+    if (down && !turnedDown.has(artistId)) {
+      done.turnedDown++;
+      if (!dry) await tx.artistHint.upsert({ where: key, update: { dismissed: true }, create: { userId, artistId, dismissed: true, createdAt: now } });
+    }
+  }
+  if (!dry) await tx.userArtist.createMany({ data: fresh });
+  return done;
+}
+
+const same = (a: Numbers, b: Numbers | undefined) => b !== undefined && a.playcount === b.playcount && a.playcount12month === b.playcount12month && a.playcountAt === b.playcountAt;
+/** Read later: Last.fm counted on. */
+const newest = (a: Numbers | null, b: Numbers | null | undefined): Numbers | null => {
+  const last = a && b ? (b.playcountAt > a.playcountAt ? b : a) : a ?? b;
+  return last ? { playcount: last.playcount, playcount12month: last.playcount12month, playcountAt: last.playcountAt } : null;
+};
+
+/** Ours by name, else by MBID, else a new one. `dry`: one we don't have gets a number below zero. */
+async function artistIds(tx: Tx, part: BackupArtist[], admin: boolean, dry: boolean, now: number): Promise<number[]> {
+  const named = await match(part.map(({ name }) => ({ id: '', name })), tx);
+  const mbids = part.flatMap(({ mbid }, i) => (named[i] === null && mbid ? [mbid] : []));
+  // Any other MBID may be a stranger's (#64)
+  const renamed = new Map((await tx.artist.findMany({ where: { mbid: { in: mbids }, mbidSource: 'musicbrainz' }, select: { id: true, mbid: true } })).map((a) => [a.mbid!.toLowerCase(), a.id]));
+  const ids: number[] = [];
+  const made = new Map<string, number>();
+  for (const [i, { name, mbid }] of part.entries()) {
+    const ours = named[i];
+    let id = ours && ours !== 'namesake' ? ours.id : (mbid ? renamed.get(mbid) : undefined) ?? made.get(normalizeText(name));
+    if (id === undefined && dry) id = -1 - i;
+    // Of two names in the file that are one to the database, the first is there by now
+    id ??= (await tx.artist.findFirst({ where: { name }, select: { id: true } }))?.id;
+    // Everybody gets this artist: an MBID counts only from an admin, else MusicBrainz is asked (lib/metadata)
+    id ??= (await tx.artist.create({ data: { name, ...(admin && mbid && { mbid, mbidSource: 'musicbrainz' }), createdAt: now, updatedAt: now }, select: { id: true } })).id;
+    made.set(normalizeText(name), id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+/** The file's concerts, and which of the database's each one is. */
+class Catalogue {
+  private readonly byUrl: Map<string, BackupConcert>;
+  /** Those that a real import would store, with numbers no concert has. */
+  readonly coming = new Map<string, number>();
+  /** Why one can't be stored. */
+  readonly problems = new Map<string, string>();
+
+  constructor(concerts: BackupConcert[]) {
+    this.byUrl = new Map(concerts.map((c) => [c.listing.event_url, c]));
+  }
+
+  /** By the numbers of its listings, as the ingest does, also of one that was merged into another; else by its address. */
+  async idsOf(db: Tx, urls: string[]): Promise<Map<string, number>> {
+    const found = new Map<string, number>();
+    for (const part of inParts([...new Set(urls)], LOOK_UP)) {
+      const numbers = part.map((url) => [url, ...this.byUrl.get(url)!.also.map((o) => o.url)].flatMap((u) => sourceIdFromUrl(u) ?? []));
+      const sources = new Map((await db.concertSource.findMany({ where: { sourceId: { in: numbers.flat() } }, select: { sourceId: true, concertId: true } })).map((s) => [s.sourceId, s.concertId]));
+      const named = new Map((await db.concert.findMany({ where: { eventUrl: { in: part } }, select: { id: true, eventUrl: true } })).map((c) => [c.eventUrl.toLowerCase(), c.id]));
+      for (const [i, url] of part.entries()) {
+        const listed = numbers[i].find((n) => sources.has(n));
+        const id = listed ? sources.get(listed) : named.get(url.toLowerCase()) ?? this.coming.get(url);
+        if (id !== undefined) found.set(url, id);
+      }
+    }
+    return found;
+  }
+
+  describe(url: string): LeftOut {
+    const { listing } = this.byUrl.get(url)!;
+    return { name: given(listing.event_name) ?? artistsLabel(listing.performers), day: listing.date_start!, city: listing.city, why: this.problems.get(url) ?? null };
+  }
+}
+
+/** → how many this server didn't have. Those it has stay as they are: its own crawls know better. */
+async function addConcerts(catalogue: Catalogue, all: BackupConcert[], dry: boolean, now: number): Promise<number> {
+  const known = await catalogue.idsOf(prisma, all.map((c) => c.listing.event_url));
+  const missing: BackupConcert[] = [];
+  for (const c of all) {
+    const url = c.listing.event_url;
+    if (known.has(url)) continue;
+    const problem = isWeb(url) ? problemOf(c.listing) : 'its address is none';
+    const country = problem || (await prisma.country.count({ where: { code: c.listing.country } })) > 0 || resolveCountry(c.listing.country) !== null;
+    if (problem || !country) {
+      catalogue.problems.set(url, problem === NO_LINEUP ? 'nobody is named as playing there' : problem ?? 'nobody knows its country');
+      continue;
+    }
+    missing.push(c);
+    if (dry) catalogue.coming.set(url, -missing.length);
+  }
+  if (dry || missing.length === 0) return missing.length;
+
+  const crawls = await crawlsByCountry(now);
+  let added = 0;
+  let failures = 0;
+  for (const part of inParts(missing, CONCERTS)) {
+    await inTurn(async () => {
+      for (const c of part) {
+        const url = c.listing.event_url;
+        try {
+          added += Number(await retryWrite(() => prisma.$transaction((tx) => addConcert(tx, catalogue, c, crawls.get(c.listing.country) ?? [], now), TRANSACTION)));
+          failures = 0;
+        } catch (e) {
+          const code = (e as { code?: unknown }).code;
+          console.error(`[backup] ${url} not stored: ${typeof code === 'string' ? code : (e as Error).name}`); // no more: what Prisma says has the values in it
+          if (!(e instanceof UnknownCountryError) && ++failures >= FAILURES) throw e;
+          catalogue.problems.set(url, "it couldn't be stored");
+        }
+      }
+    });
+  }
+  return added;
+}
+
+/** Nothing else keeps two writers from storing one show twice (lib/sameShow.ts), so not beside a page that is being stored. */
+async function inTurn(work: () => Promise<void>): Promise<void> {
+  const until = Date.now() + WAIT_FOR_INGEST_MS;
+  while (!(await betweenBatches(work))) {
+    if (Date.now() > until) throw new IngestBusy();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
+/** False: it is here by now, or was as another posting of the same show. */
+async function addConcert(tx: Tx, catalogue: Catalogue, { listing, seenAt, goneAt, also }: BackupConcert, crawls: Coverage[], now: number): Promise<boolean> {
+  const url = listing.event_url;
+  const find = async () => (await catalogue.idsOf(tx, [url])).get(url);
+  if ((await find()) !== undefined) return false;
+  const country = await tx.country.findUnique({ where: { code: listing.country }, select: { name: true } }); // ISO may not know its code
+  const { record } = fitted({
+    ...listing, country: country?.name ?? listing.country,
+    image_url: listing.image_url?.startsWith(IMAGES) ? listing.image_url : null,
+    organizer_url: listing.organizer_url && isWeb(listing.organizer_url) ? listing.organizer_url : null,
+  });
+  const { created } = await writeRecord(tx, record, seenAt);
+  const id = (await find())!;
+  for (const other of also) {
+    const sourceId = sourceIdFromUrl(other.url);
+    if (sourceId) await tx.concertSource.upsert({ where: { sourceId }, update: {}, create: { sourceId, concertId: id, eventUrl: other.url, lastSeenAt: other.seenAt } });
+  }
+  if (!created) return false; // it says what it said, or what the ingest makes of the two
+
+  const concert = await tx.concert.findUniqueOrThrow({ where: { id }, select: { dateStart: true, cityMapping: { select: { cityNormalizedId: true } } } });
+  let delistedAt = goneAt;
+  if (crawls.length > 0 && concert.dateStart >= serverToday(now)) {
+    // What lib/delisted.ts would find out within the hour, and tell everybody who has marked it
+    const lastSeenAt = Math.max(seenAt, ...also.map((o) => o.seenAt));
+    if (isMissing(crawls, { dateStart: concert.dateStart, lastSeenAt })) delistedAt ??= now;
+    const again = delistedAt !== null && await tx.concert.count({
+      where: { id: { not: id }, dateStart: concert.dateStart, delistedAt: null, cityMapping: concert.cityMapping, artists: { some: { artist: { concerts: { some: { concertId: id } } } } } },
+    });
+    if (again) delistedAt = null;
+  }
+  // Older than any follow: news to nobody. Its own day would keep it from being merged (canBeMerged)
+  await tx.concert.update({ where: { id }, data: { createdAt: 0, updatedAt: seenAt, delistedAt } });
+  await tx.artistConcert.updateMany({ where: { concertId: id }, data: { createdAt: 0 } });
+  return true;
+}
+
+/** `hide`: what the file hides from friends altogether they would see here, so each new mark is private. */
+async function marksOf(tx: Tx, userId: number, part: BackupMark[], catalogue: Catalogue, hide: boolean, dry: boolean): Promise<Outcome['marks']> {
+  const ids = await catalogue.idsOf(tx, part.map((m) => m.concert));
+  const groups = new Map<number, BackupMark[]>();
+  for (const m of part) {
+    const id = ids.get(m.concert);
+    if (id !== undefined) groups.set(id, [...(groups.get(id) ?? []), m]);
+  }
+  const stored = new Map((await tx.userConcert.findMany({ where: { userId, concertId: { in: [...groups.keys()] } } })).map((m) => [m.concertId, m]));
+  const done = { added: 0, changed: 0, notes: 0, hidden: 0 };
+  const fresh: Prisma.UserConcertCreateManyInput[] = [];
+  for (const [concertId, group] of groups) {
+    const said = together(group);
+    const { createdAt, updatedAt } = said;
+    const mine = stored.get(concertId);
+    if (!mine) {
+      const isPrivate = said.private || hide;
+      if (says(said) || said.private) done.added++;
+      if (isPrivate && !said.private) done.hidden++;
+      fresh.push({ userId, concertId, status: said.status, notes: said.notes, isPrivate, createdAt, updatedAt });
+      continue;
+    }
+    const newer = updatedAt > mine.updatedAt;
+    const [first, second] = newer ? [said, mine] : [mine, said];
+    const data = {
+      status: first.status, notes: first.notes?.trim() ? first.notes : second.notes?.trim() ? second.notes : mine.notes,
+      isPrivate: mine.isPrivate || said.private, // whatever is newer: any click on a mark makes it so
+      createdAt: Math.min(createdAt, mine.createdAt), updatedAt: Math.max(updatedAt, mine.updatedAt),
+    };
+    const differs = (Object.keys(data) as (keyof typeof data)[]).filter((field) => data[field] !== mine[field]);
+    if (differs.some((field) => field === 'status' || field === 'notes' || field === 'isPrivate')) done.changed++;
+    if (differs.includes('notes') && mine.notes?.trim()) done.notes++;
+    if (!dry && differs.length > 0) await tx.userConcert.update({ where: { id: mine.id }, data });
+  }
+  if (!dry) await tx.userConcert.createMany({ data: fresh });
+  return done;
+}
+
+/** Marks of what is one concert here, as when two are merged (lib/duplicates.ts). */
+function together(group: BackupMark[]): BackupMark {
+  if (group.length === 1) return group[0];
+  const newest = group.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a));
+  const notes = [...new Set(group.map((m) => m.notes?.trim()).filter(Boolean))].join('\n\n') || null;
+  return {
+    concert: newest.concert,
+    status: MARKS[Math.max(...group.map((m) => MARKS.indexOf(m.status)))],
+    notes: notes && Buffer.byteLength(notes) > MAX_NOTES_BYTES ? newest.notes : notes,
+    private: group.some((m) => m.private),
+    createdAt: Math.min(...group.map((m) => m.createdAt)), updatedAt: newest.updatedAt,
+  };
+}
+
+/**
+ * Which trip it is, the moment it was saved tells. `matched`: those that other trips of the file are. The
+ * newer one says how it is called and when it is, but its concerts are added: one may be missing there
+ * only because that server didn't know it.
+ */
+async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Catalogue, matched: Set<number>, dry: boolean): Promise<{ id: number | null; what: 'added' | 'changed' | 'same' | 'left out'; unknown: string[] }> {
+  const ids = await catalogue.idsOf(tx, trip.concerts.map((c) => c.concert));
+  const unknown = trip.concerts.filter((c) => !ids.has(c.concert)).map((c) => c.concert);
+  const concerts = new Map<number, boolean>();
+  for (const { concert, must } of trip.concerts) if (ids.has(concert)) concerts.set(ids.get(concert)!, must || (concerts.get(ids.get(concert)!) ?? false));
+  if (concerts.size === 0 && unknown.length > 0) return { id: null, what: 'left out', unknown };
+
+  const { name, notes, createdAt, updatedAt } = trip;
+  const days = { dayOut: parseDayKey(trip.out)!, dayBack: parseDayKey(trip.back)! };
+  // Two can be saved in one second
+  const then = (await tx.trip.findMany({ where: { userId, createdAt }, include: { concerts: true }, orderBy: { id: 'asc' } })).filter((t) => !matched.has(t.id));
+  const mine = then.find((t) => t.name === name && t.dayOut === days.dayOut && t.dayBack === days.dayBack) ?? then[0];
+  const rows = (list: Map<number, boolean>) => [...list].map(([concertId, must]) => ({ concertId, must }));
+  if (!mine) {
+    if (dry) return { id: null, what: 'added', unknown };
+    const { id } = await tx.trip.create({ data: { userId, name, notes, ...days, createdAt, updatedAt, concerts: { create: rows(concerts) } }, select: { id: true } });
+    return { id, what: 'added', unknown };
+  }
+
+  const newer = updatedAt > mine.updatedAt;
+  const before = new Map(mine.concerts.map((c) => [c.concertId, c.must]));
+  const after = new Map(before);
+  // Changed here since: what isn't in it was taken out
+  if (updatedAt >= mine.updatedAt) for (const [id, must] of concerts) if (newer || !after.has(id)) if (after.has(id) || after.size < MAX_IDS) after.set(id, must);
+  const moved = after.size !== before.size || [...after].some(([id, must]) => before.get(id) !== must);
+  const is = { name: mine.name, notes: mine.notes, dayOut: mine.dayOut, dayBack: mine.dayBack };
+  const will = newer ? { name, notes: notes ?? mine.notes, ...days } : is;
+  // Deleted here less than a day ago: it is in the file, so it comes back, as it would tomorrow
+  const changed = moved || mine.deletedAt !== null || (Object.keys(is) as (keyof typeof is)[]).some((field) => is[field] !== will[field]);
+  if (!dry && (changed || newer)) {
+    await tx.trip.update({ where: { id: mine.id }, data: { ...will, updatedAt: Math.max(updatedAt, mine.updatedAt), deletedAt: null, ...(changed && { version: { increment: 1 } }) } });
+    if (moved) {
+      await tx.tripConcert.deleteMany({ where: { tripId: mine.id } });
+      await tx.tripConcert.createMany({ data: rows(after).map((r) => ({ tripId: mine.id, ...r })) });
+    }
+  }
+  return { id: mine.id, what: changed ? 'changed' : 'same', unknown };
+}
+
+/** Those that are over say nothing any more (lib/trips/suggestions.ts). */
+async function addWeeks(tx: Tx, userId: number, weeks: ReadBackup['weeks'], catalogue: Catalogue, dry: boolean, now: number): Promise<{ added: number; leftOut: number }> {
+  const today = serverToday(now);
+  const coming = weeks.map((w) => ({ dayBack: parseDayKey(w.back)!, concerts: w.concerts })).filter((w) => w.dayBack >= today);
+  const ids = await catalogue.idsOf(tx, coming.flatMap((w) => w.concerts));
+  const stored = await tx.turnedDownWeek.findMany({ where: { userId, dayBack: { gte: today } } });
+  const old = stored.flatMap((w) => JSON.parse(w.concertIds) as number[]);
+  const merged = new Map((await tx.concertAlias.findMany({ where: { oldId: { in: old } } })).map((a) => [a.oldId, a.concertId]));
+  const keyOf = (dayBack: number, list: number[]) => `${dayBack} ${JSON.stringify([...new Set(list)].sort((a, b) => a - b))}`;
+  const there = new Set(stored.map((w) => keyOf(w.dayBack, (JSON.parse(w.concertIds) as number[]).map((id) => merged.get(id) ?? id))));
+  const done = { added: 0, leftOut: 0 };
+  for (const { dayBack, concerts } of coming) {
+    const known = concerts.flatMap((url) => ids.get(url) ?? []);
+    const key = keyOf(dayBack, known);
+    if (known.length === 0) done.leftOut++;
+    if (known.length === 0 || there.has(key)) continue;
+    there.add(key);
+    done.added++;
+    if (!dry) await tx.turnedDownWeek.create({ data: { userId, dayBack, concertIds: key.slice(key.indexOf(' ') + 1), createdAt: now } });
+  }
+  return done;
+}
+
+/** A play both servers have collected is one: the same second, or a history file covers it (lib/spotify/history.ts). → how many are new. */
+async function addPlays(userId: number, { files, tracks, at, track }: ReadBackup['plays'], dry: boolean): Promise<number> {
+  const [fromFile, collected]: [[number, string, string][], PlayRow[]] = [[], []];
+  let f = 0;
+  for (const [i, playedAt] of at.entries()) {
+    const [trackId, artistName, artistId] = tracks[track[i]];
+    while (f < files.length && files[f][1] < playedAt) f++;
+    if (f < files.length && files[f][0] <= playedAt) fromFile.push([playedAt, `${artistId ?? ''} ${artistName}`, trackId]);
+    else collected.push([playedAt, trackId, artistName, artistId]);
+  }
+  let added = 0;
+  for (const part of parts({ plays: fromFile, ranges: files.map(([from, to]) => ({ from, to })) }, PLAYS)) {
+    const fresh = await countNew(userId, 'file', part.plays.map(([playedAt, , trackId]) => [playedAt, trackId, '', null]));
+    const covered = await prisma.spotifyFileRange.count({ where: { userId, fromAt: { lte: part.from }, toAt: { gte: part.to } } });
+    added += fresh;
+    if (dry || (fresh === 0 && covered > 0)) continue;
+    const who = part.artists.map((key) => ({ id: key.slice(0, key.indexOf(' ')) || null, name: key.slice(key.indexOf(' ') + 1) }));
+    await storePart(userId, { ...part, artists: who.map((a) => a.name), artistIds: who.map((a) => a.id) });
+  }
+  for (const part of inParts(collected, PLAYS)) {
+    const fresh = await countNew(userId, 'api', part);
+    added += fresh;
+    if (!dry && fresh > 0) await storeCollected(userId, part);
+  }
+  return added;
+}

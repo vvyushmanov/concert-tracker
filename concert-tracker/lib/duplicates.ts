@@ -24,7 +24,8 @@ import { canBeMerged, findShow, fold, knowsBetter, lineupOf, showOf, sourceIdFro
 export const LIMIT = 10;
 /** Then it stops after the show it is at. A test shortens it. */
 export const DEADLINE = { seconds: 5 * 60 };
-const MARKS: ConcertStatus[] = ['NONE', 'INTERESTED', 'GOING']; // weakest first
+/** The weakest first. */
+export const MARKS: ConcertStatus[] = ['NONE', 'INTERESTED', 'GOING'];
 const MAX_NOTES_BYTES = 65_535; // UserConcert.notes is TEXT
 
 const nowSec = () => Math.floor(Date.now() / 1000);

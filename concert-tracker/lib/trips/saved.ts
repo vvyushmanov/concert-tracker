@@ -23,7 +23,7 @@ export interface SavedTrip {
 }
 
 export const MAX_NAME = 100;
-const MAX_NOTES_BYTES = 65_535; // TEXT
+export const MAX_NOTES_BYTES = 65_535; // TEXT
 /** So long a deleted trip can come back. */
 const UNDO_S = 86_400;
 
