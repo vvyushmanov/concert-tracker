@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { match, type Wanted } from '@/lib/spotify/artists';
 import { VARIOUS } from '@/lib/spotify/sources';
+import { LONGER } from '@/lib/spotify/top';
 
 const YEAR = 365 * 86_400;
 /** "A lot": so many plays in the last 12 months. */
@@ -34,10 +35,11 @@ export async function getHints(userId: number, now: number = Math.floor(Date.now
     prisma.spotifyTop.findMany({ where: { userId, account: { collectPlays: true } }, orderBy: { place: 'asc' } }),
   ]);
   // The history file doesn't know the IDs. It means the one of that name among the user's top artists, else the one
-  // they have played most since. The last to be set here counts.
+  // they have played most since, else the one of the last 4 weeks. The last to be set here counts.
   const idOf = new Map<string, string>();
+  for (const t of [...top].reverse()) if (t.place > LONGER) idOf.set(normalizeText(t.name), t.spotifyId);
   for (const p of [...plays].sort((a, b) => a._count - b._count)) if (p.artistId) idOf.set(normalizeText(p.artistName), p.artistId);
-  for (const t of [...top].reverse()) idOf.set(normalizeText(t.name), t.spotifyId);
+  for (const t of [...top].reverse()) if (t.place <= LONGER) idOf.set(normalizeText(t.name), t.spotifyId);
   const total = new Map<string, number>();
   for (const { artistName, _count } of plays) total.set(normalizeText(artistName), (total.get(normalizeText(artistName)) ?? 0) + _count);
   const inTop = new Set(top.map((t) => t.spotifyId));

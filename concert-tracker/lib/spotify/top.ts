@@ -1,6 +1,6 @@
 /**
- * Whom a user listens to most, as Spotify itself says (#243): its lists of the last half year and of the
- * last year, once a day. The hints (lib/hints.ts) need them until enough plays are collected.
+ * Whom a user listens to most, as Spotify itself says (#243): its lists of the last 4 weeks, half year
+ * and year, once a day. The hints (lib/hints.ts) need them until enough plays are collected.
  * Not worth a word when it fails: what is stored stays, and it is asked again. Server only.
  */
 import { prisma } from '@/lib/prisma';
@@ -11,8 +11,13 @@ import { asUser } from './token';
 
 const HOUR = 3600;
 const DAY = 86_400;
-/** The first 50 of each. Spotify's names for them. */
-const RANGES = ['medium_term', 'long_term'];
+/** Places up to this one are from the longer lists. Whom only the 4 weeks know comes after them: that may be a single play. */
+export const LONGER = 200;
+/**
+ * Spotify's names for them, how many pages of 50 count, and after which place (#249). Somebody who
+ * follows many artists follows all of the first 50 already.
+ */
+const LISTS = [['medium_term', 4, 0], ['long_term', 4, 0], ['short_term', 1, LONGER]] as const;
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -27,14 +32,19 @@ export async function readTop(userId: number, now: number = nowSec()): Promise<v
   if (count === 0) return;
 
   const top = new Map<string, { name: string; place: number }>();
-  for (const range of RANGES) {
-    const answer = await asUser(userId, (access) => topArtists(access, range, 0), now);
-    if (answer.kind !== 'ok') {
-      console.warn(`[job=spotify] user ${userId}: top artists: ${answer.detail}`);
-      if (answer.kind === 'retry') await prisma.spotifyAccount.updateMany({ where: mine, data: { topNextAt: now + Math.max(HOUR, answer.afterSeconds ?? 0) } });
-      return;
+  for (const [range, pages, after] of LISTS) {
+    let offset: number | null = 0;
+    for (let page = 0; page < pages && offset !== null; page++) {
+      const from: number = offset;
+      const answer = await asUser(userId, (access) => topArtists(access, range, from), now);
+      if (answer.kind !== 'ok') {
+        console.warn(`[job=spotify] user ${userId}: top artists: ${answer.detail}`);
+        if (answer.kind === 'retry') await prisma.spotifyAccount.updateMany({ where: mine, data: { topNextAt: now + Math.max(HOUR, answer.afterSeconds ?? 0) } });
+        return;
+      }
+      for (const [i, { id, name }] of answer.value.items.entries()) top.set(id, { name, place: Math.min(after + from + i + 1, top.get(id)?.place ?? Infinity) });
+      offset = answer.value.next === null ? null : Number(answer.value.next);
     }
-    for (const [i, { id, name }] of answer.value.items.entries()) top.set(id, { name, place: Math.min(i + 1, top.get(id)?.place ?? Infinity) });
   }
   await retryWrite(() => prisma.$transaction(async (tx) => {
     // Not once the user has disconnected, or connected another account.

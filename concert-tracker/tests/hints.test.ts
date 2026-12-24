@@ -135,11 +135,15 @@ async function main() {
   Object.assign(spotify.account('cat'), { top: [n('Second'), n('Unknown'), n('First')], topYear: [n('First'), n('Mine'), n('Third'), n('Second')] });
   await connect(cat, FAKE_APP, 'cat', 'https://x.example/', now);
   const asked = () => spotify.calls.filter((call) => call.startsWith('/v1/me/top')).length;
+  /** Something happens while this one of the next requests for the lists is answered. */
+  const atRequest = (left: number, what: () => Promise<unknown>) => {
+    spotify.meanwhile = async (path) => { if (path === '/v1/me/top/artists' && --left === 0) { spotify.meanwhile = null; await what(); } };
+  };
   const before = asked();
   await Promise.all([1, 2, 3].map(() => readTop(cat, now)));
-  eq(asked() - before, 2, 'three processes at once: one of them asks, for the half year and the year');
+  eq(asked() - before, 3, 'three processes at once: one of them asks, for the half year, the year and the 4 weeks');
   const stored = async () => (await prisma.spotifyTop.findMany({ where: { userId: cat }, orderBy: [{ place: 'asc' }, { name: 'asc' }] })).map((t) => `${t.place} ${t.name.slice(P.length)}`);
-  eq(await stored(), ['1 First', '1 Second', '2 Mine', '2 Unknown', '3 Third'], 'both in one, each with the better place');
+  eq(await stored(), ['1 First', '1 Second', '2 Mine', '2 Unknown', '3 Third'], 'all in one, each with their best place');
   eq((await getHints(cat, now)).map((h) => [h.name.slice(P.length), h.plays]), [['First', 0], ['Second', 0], ['Mine', 0], ['Third', 0]], "suggested without a single stored play, in Spotify's order");
   await play(cat, 'Loud', 500);
   await play(cat, 'Third', 3);
@@ -149,16 +153,40 @@ async function main() {
   await prisma.artist.updateMany({ where: { name: n('First') }, data: { spotifyId: id('First') } });
   eq((await getHints(cat, now))[0].plays, 200, 'a top artist is who the file means, whatever namesake was played once');
   await readTop(cat, now + DAY - 1);
-  eq(asked() - before, 2, 'not asked again for a day');
+  eq(asked() - before, 3, 'not asked again for a day');
   Object.assign(spotify.account('cat'), { top: [n('Second')], topYear: null });
   spotify.account('cat').answers.library.push({ status: 429, retryAfter: 7200 });
   await readTop(cat, now + DAY);
   eq([(await stored()).length, (await prisma.spotifyAccount.findUniqueOrThrow({ where: { userId: cat } })).topNextAt], [5, now + DAY + 7200], 'no answer: the old list stays, and it is asked again when Spotify says');
   await readTop(cat, now + DAY + 7200);
   eq(await stored(), ['1 Second'], 'then the new one takes its place');
+  // Long lists: the first 200, and the first 50 of the 4 weeks
+  const many = (of: string, count: number) => Array.from({ length: count }, (_, i) => n(`${of} ${i + 1}`));
+  Object.assign(spotify.account('cat'), { topMonth: many('Month', 60), top: [...many('Half', 119), n('Third')], topYear: [...many('Year', 149), n('Month 50'), n('Second'), ...many('Later', 99)] });
+  const long = asked();
+  atRequest(7, async () => void spotify.account('cat').answers.library.push({ status: 502 })); // the next one, the last
+  await readTop(cat, now + 2 * DAY + 7200);
+  eq([(await stored()).length, asked() - long], [1, 8], 'the last page gets no answer: nothing is stored, the old list stays');
+  await readTop(cat, now + 2 * DAY + 7200 + 3600);
+  const deep = await stored();
+  const places = (name: string) => deep.filter((t) => t.endsWith(` ${name}`)).map((t) => Number(t.split(' ')[0]));
+  eq([asked() - long, deep.length], [16, 50 + 120 + 149 + 1 + 49], 'an hour later: three pages of the half year (it has no more), four of the year, one of the 4 weeks');
+  eq(['Third', 'Month 50', 'Second', 'Later 49', 'Later 50', 'Month 1', 'Month 49', 'Month 51'].map(places), [[120], [150], [151], [200], [], [201], [249], []], 'with their places, over the pages; whom only the 4 weeks know comes last');
+  eq((await getHints(cat, now)).map((h) => h.name.slice(P.length)), ['Third', 'Second', 'Loud'], 'and they are suggested, however far down');
+  // Somebody else of the same name, first in the 4 weeks for a play or two
+  Object.assign(spotify.account('cat'), { topMonth: [n('Fírst')], top: [n('Second')], topYear: [n('Second'), n('Third'), n('First')] });
+  await readTop(cat, now + 4 * DAY);
+  eq([(await stored()).at(-1), (await getHints(cat, now)).map((h) => [h.name.slice(P.length), h.plays])], ['201 Fírst', [['Second', 0], ['Third', 3], ['First', 200], ['Loud', 500]]], 'a namesake of the last 4 weeks takes no plays of a top artist');
+  Object.assign(spotify.account('cat'), { topMonth: [n('Fírst')], top: [n('Second')], topYear: null });
+  await readTop(cat, now + 5 * DAY);
+  await play(cat, 'First', 2);
+  eq((await getHints(cat, now)).map((h) => [h.name.slice(P.length), h.plays]), [['Second', 0], ['Loud', 500], ['First', 202]], 'nor of one they have played more');
+  await prisma.spotifyPlay.deleteMany({ where: { userId: cat, artistId: id('First') } });
+  spotify.account('cat').topMonth = null;
+  await readTop(cat, now + 6 * DAY);
   spotify.account('cat').scopes = 'user-read-recently-played';
-  await readTop(cat, now + 3 * DAY);
-  eq([await stored(), (await prisma.spotifyAccount.findUniqueOrThrow({ where: { userId: cat } })).topNextAt], [['1 Second'], now + 4 * DAY], 'not allowed: asked once a day');
+  await readTop(cat, now + 7 * DAY);
+  eq([await stored(), (await prisma.spotifyAccount.findUniqueOrThrow({ where: { userId: cat } })).topNextAt], [['1 Second'], now + 8 * DAY], 'not allowed: asked once a day');
 
   log('\nseen, not interested, unfollowed');
   await sawHints(ann, [loud, 2_000_000_000]);
@@ -184,10 +212,7 @@ async function main() {
   await setCollecting(cat, true, now);
   spotify.account('cat').scopes = 'user-top-read';
   /** While the last request is answered: after it nothing is asked any more, only stored. */
-  const atTheLast = (what: () => Promise<unknown>) => {
-    let left = 2;
-    spotify.meanwhile = async (path) => { if (path === '/v1/me/top/artists' && --left === 0) { spotify.meanwhile = null; await what(); } };
-  };
+  const atTheLast = (what: () => Promise<unknown>) => atRequest(3, what);
   atTheLast(() => connect(cat, FAKE_APP, 'cat-two', 'https://x.example/', now + 1));
   await readTop(cat, now + 10 * DAY);
   const second = await prisma.spotifyAccount.findUniqueOrThrow({ where: { userId: cat } });

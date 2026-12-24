@@ -156,14 +156,16 @@ Whom a user plays a lot, doesn't follow, and who has a concert in their countrie
 is. It is worked out when a page asks. Nobody is followed before the user says so.
 
 - **A lot** is 10 plays (`LEAST_PLAYS`) in the last 12 months, collected or from the history file. Or a
-  place among their top artists on Spotify, of the last half year or the last year: those know what was
-  played before the connection, too. `lib/spotify/top.ts` asks for them once a day and right after
-  connecting, and stores only the last answer (`SpotifyTop`). They come first.
+  place among their top artists on Spotify: those know what was played before the connection, too. It is
+  the first 200 of the last half year and of the last year, and the first 50 of the last 4 weeks, where a
+  new one shows up first (#249). `lib/spotify/top.ts` asks for them once a day and right after connecting,
+  9 requests at most, and stores only the last complete answer (`SpotifyTop`). They come first, and whom
+  only the 4 weeks know after the others: a place there may be a single play.
 - **Not suggested:** "Various Artists", an artist whose name here belongs to somebody else ("Who is who"
   above), and anybody the user pressed "Not interested" for or has unfollowed (`ArtistHint.dismissed`).
   Following them by hand works as ever.
 - **The history file** has names without IDs. Of two artists with one name it means the one among
-  the user's top artists, else the one they have played most since.
+  the user's top artists of the longer lists, else the one they have played most since.
 - **Seen** is an `ArtistHint` row: the line on the Concerts page names only those without one.
 - With "Count what I listen to" off, Spotify's list is no source and isn't asked for. The stored plays are.
 

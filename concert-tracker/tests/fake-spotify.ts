@@ -34,7 +34,8 @@ class Account {
   /** Artists by name: whom they follow, listen to most, whose songs and albums they have saved (one entry each). */
   follows: string[] = [];
   top: string[] = [];
-  /** Of the last year, if that is another list than the shorter times have. */
+  /** Of the last 4 weeks and of the last year, if those are other lists than the half year has. */
+  topMonth: string[] | null = null;
   topYear: string[] | null = null;
   liked: string[] = [];
   albums: string[] = [];
@@ -202,7 +203,7 @@ export class FakeSpotify {
         return null;
       });
     }
-    if (path === 'top/artists') return from('user-top-read', () => page((url.searchParams.get('time_range') === 'long_term' && account.topYear) || account.top, artistOf));
+    if (path === 'top/artists') return from('user-top-read', () => page({ short_term: account.topMonth, long_term: account.topYear }[url.searchParams.get('time_range') ?? ''] ?? account.top, artistOf));
     if (path === 'tracks') return from('user-library-read', () => page(account.liked, song));
     if (path === 'albums') return from('user-library-read', () => page(account.albums, (name) => ({ album: { id: idOf(`${name} album`), name: 'an album', artists: [artistOf(name)] } })));
     if (path === 'playlists') return from('playlist-read-private', () => page(account.playlists, ({ id, name, songs }) => ({ id, name, items: { total: songs.length } })));
