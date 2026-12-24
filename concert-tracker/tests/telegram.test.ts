@@ -9,7 +9,8 @@ import './require-test-db';
 import { trimNotifications } from '@/lib/notifications';
 import { prisma } from '@/lib/prisma';
 import { DEFAULT_NEWS_RULES } from '@/lib/newsRules';
-import { announceNewConcerts, changeNewsRules, getNewsRules } from '@/lib/newsDigest';
+import { changeNewsRules, getNewsRules } from '@/lib/newsDigest';
+import { tellUsers } from '@/lib/trips/reminders';
 import { CODE_SECONDS, disconnect, getTelegramState, lookForChat, readMessages, startConnecting } from '@/lib/telegramChat';
 import { sendDue } from '@/lib/telegramOutbox';
 import { FAKE_TOKEN, FakeTelegram } from './fake-telegram';
@@ -142,7 +143,7 @@ async function main() {
   telegram.sent = [];
   await concert(now - 7200);
   await concert(now - 7200);
-  await announceNewConcerts(now);
+  await tellUsers(now);
   eq(await sendThen(now), null, 'all sent, nothing waits');
   const [anns] = await messages(ann);
   eq(inbox(11).length, 1, 'one message for two concerts');
@@ -158,7 +159,7 @@ async function main() {
     telegram.answers.set('11', answers);
     await prisma.user.update({ where: { id: ann }, data: { notifiedUntil: start } });
     await prisma.notification.deleteMany({ where: { userId: ann } });
-    await announceNewConcerts(t);
+    await tellUsers(t);
     return sendThen(t);
   };
   const due = await next(now, [{ status: 502, description: 'Bad Gateway' }]);
@@ -233,7 +234,7 @@ async function main() {
   await prisma.notification.updateMany({ where: { userId: bob }, data: { telegramAt: now + 600, inApp: false } });
   eq([await sendThen(now), (await messages(bob))[0].inApp], [null, true], 'what waits goes under the bell');
   await prisma.user.update({ where: { id: bob }, data: { notifiedUntil: start } });
-  await announceNewConcerts(now);
+  await tellUsers(now);
   const bobsLast = (await messages(bob)).pop()!;
   eq([(await messages(bob)).length, bobsLast.inApp, bobsLast.telegramAt], [2, true, null], 'and so does what comes, also with the bell off');
   process.env.TELEGRAM_BOT_TOKEN = FAKE_TOKEN;

@@ -14,6 +14,8 @@ export interface Notification {
     username: string;
   } | null;
   concertId: number | null;
+  /** One of the user's trips it is about, too (#220). */
+  tripId: number | null;
 }
 
 const send = (method: string, url: string, body?: object) =>

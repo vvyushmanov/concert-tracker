@@ -229,8 +229,15 @@ const merge = (found: Duplicates, crawls: Map<string, Coverage[]>): Promise<stri
   for (const tripId of new Set(inTrips.filter((t) => t.concertId !== keepId).map((t) => t.tripId))) {
     const its = inTrips.filter((t) => t.tripId === tripId);
     await tx.tripConcert.deleteMany({ where: { tripId, concertId: { in: ids } } });
-    await tx.tripConcert.create({ data: { tripId, concertId: keepId, must: its.some((t) => t.must) } });
+    const { knownDay, knownCityId } = its.find((t) => t.concertId === keepId) ?? its[0];
+    await tx.tripConcert.create({ data: { tripId, concertId: keepId, must: its.some((t) => t.must), knownDay, knownCityId } });
     await tx.trip.update({ where: { id: tripId }, data: { version: { increment: 1 } } }); // a page that is open on it takes the new plan
+  }
+
+  // What the users were told about one of them, or said to it, they were of all (#220)
+  for (const what of ['near', 'seen']) {
+    const told = await tx.tripTold.findMany({ where: { what: { in: others.map((id) => `${what}:${id}`) } } });
+    await tx.tripTold.createMany({ data: told.map((t) => ({ ...t, what: `${what}:${keepId}` })), skipDuplicates: true });
   }
 
   await tx.concert.deleteMany({ where: { id: { in: others } } }); // eventUrl is unique: first these

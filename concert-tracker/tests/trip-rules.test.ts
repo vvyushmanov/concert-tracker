@@ -246,14 +246,14 @@ console.log('\nwhat it costs');
   eq(names(costs.unpriced), names([b, c]), 'no price and another currency are named');
   eq(costsOf({ ...on('2027-02-06', '2027-02-14'), picks: [] }, RULES).total, 560, 'no concerts: only the housing');
   const trip = on('2027-02-06', '2027-02-14');
-  eq(waysBasis({ ...trip, picks: [a, b] }).startsWith('Each way counts as half'), true, 'two cities: halves');
-  eq(waysBasis({ ...trip, picks: [{ ...a, way: { ...a.way, basis: 'guess' } }, { ...b, way: { ...b.way, basis: 'guess' } }] }).includes('guess'), true, 'a guess says so');
+  eq(waysBasis({ ...trip, picks: [a, b] }, RULES).startsWith('Each way counts as half'), true, 'two cities: halves');
+  eq(waysBasis({ ...trip, picks: [{ ...a, way: { ...a.way, basis: 'guess' } }, { ...b, way: { ...b.way, basis: 'guess' } }] }, RULES).includes('guess'), true, 'a guess says so');
   // Two concerts in one city, seen at €120 and €340
   const cheap = show('2027-02-09', WIEN, { way: fly(3.5, 60, { fareDays: on('2027-02-08', '2027-02-10') }) });
   const near = show('2027-02-13', WIEN, { way: fly(3.5, 170, { fareDays: on('2027-02-07', '2027-02-14') }) });
   eq(waysOf({ ...trip, picks: [cheap, near] })?.there.euros, 170, 'one city: one fare for both ways, that of the nearest days');
   eq(costsOf({ ...trip, picks: [cheap, near] }, RULES).ways, 340, 'and its price is one somebody saw');
-  eq(waysBasis({ ...trip, picks: [cheap, near] }), 'Flights cost what somebody saw lately for 7 – 14 Feb.', 'with its days');
+  eq(waysBasis({ ...trip, picks: [cheap, near] }, RULES), 'Flights cost what somebody saw lately for 7 – 14 Feb.', 'with its days');
 }
 
 console.log('\nthe address');
