@@ -251,7 +251,7 @@ eq(months.map((m) => [m.label, m.items.length]), [['January 2027', 1], ['Februar
 // ── What the concerts page is sent ───────────────────────────────────────────
 console.log('\nThe concert the browser gets (#12)');
 {
-  const HOME = { nearHours: 4 };
+  const HOME = { home: { name: 'Köln, Germany', lat: 50.9, lon: 6.9 }, nearHours: 4 };
   /** As getRelevantConcerts() returns it, and with what the filters are told of the distance. */
   const stored = (over: object) => ({
     id: 1, eventUrl: EV, imageUrl: null, venue: 'Halle', createdAt: 1, updatedAt: 1, delistedAt: null, status: 'INTERESTED', notes: 'a note', isPrivate: true,

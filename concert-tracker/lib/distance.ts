@@ -24,7 +24,7 @@ export interface Departure {
 /** What the page needs to know about the user's home. */
 export interface HomeInfo {
   home: Place | null;
-  /** "Closer to home" is a flight of at most this many hours: isCloser() (lib/flights/view.ts). */
+  /** "Closer to home" is a flight of at most this many hours: isCloser() (lib/closer.ts). */
   nearHours: number;
   /** Where the user departs from: their own list, or a suggestion from the home city. */
   departures: Departure[];

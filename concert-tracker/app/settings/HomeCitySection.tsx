@@ -238,7 +238,7 @@ export default function HomeCitySection({ brief = false, onLoaded }: { brief?: b
               </option>
             ))}
           </select>
-          <p className="mt-1.5 text-xs text-gray-600 dark:text-gray-400">The real flight counts where one is known, waits included. Elsewhere the time is worked out from the distance. Saved as soon as you choose.</p>
+          <p className="mt-1.5 text-xs text-gray-600 dark:text-gray-400">The real flight counts where one is known, waits included, or the train if that is quicker. Elsewhere the time is worked out from the distance. Saved as soon as you choose.</p>
         </div>
       )}
     </section>

@@ -1,7 +1,7 @@
 /** One concert as its panel, its page and its calendar file need it. Server only. */
+import { isCloser } from '@/lib/closer';
 import { distanceFromHome, shortPlace } from '@/lib/distance';
 import { flightsFor } from '@/lib/flights/read';
-import { isCloser } from '@/lib/flights/view';
 import { calendarSwitch } from '@/lib/googleCalendar/account';
 import { getHome } from '@/lib/homeCity';
 import { withPlays } from '@/lib/plays';
@@ -56,7 +56,7 @@ export async function loadConcert(concertId: number, userId: number | null) {
     notes: userInteraction?.notes || null,
     isPrivate: userInteraction?.isPrivate ?? false,
     distanceKm,
-    near: isCloser(distanceKm, flights?.flight, nearHours),
+    near: isCloser({ home, nearHours }, { ...concert, distanceKm }, flights?.flight),
     homeCity: home ? shortPlace(home) : null,
     flights: flights ?? null,
     googleCalendar: userId ? await calendarSwitch(userId) : null,
