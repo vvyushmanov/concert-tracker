@@ -41,7 +41,8 @@ export default defineConfig({
     locale: 'en-GB',
     timezoneId: 'UTC',
     screenshot: 'only-on-failure',
-    trace: 'retain-on-failure',
+    // The film strip costs a tenth of every test's time (#310). A developer has the rest of the trace, and the screenshot of the failure.
+    trace: ci ? 'retain-on-failure' : { mode: 'retain-on-failure', screenshots: false },
   },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
