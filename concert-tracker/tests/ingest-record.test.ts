@@ -4,7 +4,7 @@
  *   npx tsx tests/ingest-record.test.ts
  */
 import { normalizeCity } from '@/lib/ingest/city';
-import { given, lineupsMissing, NO_LINEUP, parseDay, problemOf, storedJson, wasLineupMissing } from '@/lib/ingest/record';
+import { fitted, given, lineupsMissing, NO_LINEUP, parseDay, problemOf, storedJson, wasLineupMissing } from '@/lib/ingest/record';
 
 let passed = 0;
 let failed = 0;
@@ -52,11 +52,32 @@ const cases: [unknown, string | null][] = [
   [{ ...record, performers: undefined, date_start: null }, NO_LINEUP], // announced early, not refused
   [{ ...record, city: ' ' }, 'no city'],
   [{ ...record, country: '' }, 'no country'],
+  [{ ...record, city: 'x'.repeat(256) }, 'city longer than 255 characters'],
+  [{ ...record, city: '🤘'.repeat(255) }, null], // the column counts characters
   [{ ...record, date_start: null }, 'date_start: no date'],
   [{ ...record, date_start: '2027-02-30' }, "date_start: '2027-02-30' is not a day (YYYY-MM-DD)"],
 ];
 for (const [value, want] of cases) same(problemOf(value), want, `${JSON.stringify(value)?.slice(0, 60)}: ${want}`);
 same([' ', '', null, undefined, '\x85', 'a'].map(given), [null, null, null, null, null, 'a'], 'a blank text says nothing');
+
+console.log('— texts longer than their column (#274) —');
+const fits = {
+  ...record, event_name: '🤘'.repeat(500), venue: 'v'.repeat(500), postal_code: '1'.repeat(20), performers: ['A', '🤘'.repeat(255)],
+  image_url: 'i'.repeat(500), organizer: 'o'.repeat(255), organizer_url: 'u'.repeat(500),
+};
+same(fitted(fits), { record: fits, notes: [] }, 'what just fits stays as it is');
+same(fitted({ ...record, venue: null, organizer: '' }), { record: { ...record, venue: null, organizer: '' }, notes: [] }, 'so does what is not given');
+same(fitted({ ...fits, postal_code: '1'.repeat(21), image_url: 'i'.repeat(501), organizer_url: 'u'.repeat(501) }), {
+  record: { ...fits, postal_code: null, image_url: null, organizer_url: null },
+  notes: ['postal_code is longer than 20 characters, left out', 'image_url is longer than 500 characters, left out', 'organizer_url is longer than 500 characters, left out'],
+}, 'half a postal code or address is none');
+same(fitted({ ...fits, organizer: 'o'.repeat(256) }), {
+  record: { ...fits, organizer: null, organizer_url: null }, notes: ['organizer is longer than 255 characters, left out'],
+}, "an organizer goes with the link: it isn't that of the one who is stored");
+same(fitted({ ...fits, event_name: `${'e'.repeat(499)}🤘🤘`, venue: 'v'.repeat(501), performers: ['A', `${'p'.repeat(254)}🤘!`] }), {
+  record: { ...fits, event_name: `${'e'.repeat(499)}🤘`, venue: 'v'.repeat(500), performers: ['A', `${'p'.repeat(254)}🤘`] },
+  notes: ['event_name is cut to 500 characters', 'venue is cut to 500 characters', '1 performer(s) cut to 255 characters'],
+}, 'names are cut, never in the middle of a character');
 
 console.log('— most of a page without lineups (#81) —');
 const page = (bare: number, full: number) => [...Array(bare).fill({ performers: [] }), ...Array(full).fill(record)];
@@ -81,6 +102,7 @@ console.log('— the normalized name of a city —');
 for (const [city, want] of Object.entries({
   Düsseldorf: 'Dusseldorf', İSTANBUL: 'Istanbul', 'St. Pölten': 'Saint Polten', 'Ste Foy': 'Sainte Foy', 'Lyon (Décines-Charpieu)': 'Lyon',
   '  New   York ': 'New York', "'s-Hertogenbosch": "'S-Hertogenbosch", '(Nowhere)': '(Nowhere)', Αθήνα: 'Athena',
+  'Frankfurt (Oder)': 'Frankfurt (Oder)', Frankfurt: 'Frankfurt', 'Naumburg (Saale)': 'Naumburg',
 })) same(normalizeCity(city), want, `${JSON.stringify(city)} → ${want}`);
 
 console.log(`\n${passed} passed, ${failed} failed`);

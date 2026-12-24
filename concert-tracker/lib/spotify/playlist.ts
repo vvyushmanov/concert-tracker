@@ -8,6 +8,7 @@ import { format } from 'date-fns';
 import { concertDay, lastDay, serverToday } from '@/lib/concertDates';
 import { normalizeText } from '@/lib/concertList';
 import { artistsLabel } from '@/lib/concertRow';
+import { cut } from '@/lib/cut';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { likely } from '@/lib/setlists/expected';
@@ -194,7 +195,7 @@ async function make(userId: number, concertId: number, wanted: boolean | null, n
   const tracks = await songs();
   if (tracks.kind !== 'ok') return tracks;
   if (tracks.value.length === 0) return { kind: 'nothing' };
-  const name = `${concert.eventName || artistsLabel(JSON.parse(concert.performers))}, ${concert.cityMapping.originalCity} · ${format(concertDay(concert.dateStart), 'd MMMM yyyy')}`.slice(0, 100);
+  const name = cut(`${concert.eventName || artistsLabel(JSON.parse(concert.performers))}, ${concert.cityMapping.originalCity} · ${format(concertDay(concert.dateStart), 'd MMMM yyyy')}`, 100);
   const made = await asking((access) => createPlaylist(access, name, 'To listen to before the concert. Made by Concert Tracker, which keeps it up to date.'));
   if (made.kind !== 'ok') return made;
   // Known before it is filled: the next try fills this one instead of making another

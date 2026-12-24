@@ -31,12 +31,12 @@ export interface Ours {
 }
 
 /** Which of our artists each one is. `null`: we have nobody of that name. */
-export async function match(wanted: Wanted[]): Promise<(Ours | 'namesake' | null)[]> {
+export async function match(wanted: Wanted[], db: Prisma.TransactionClient = prisma): Promise<(Ours | 'namesake' | null)[]> {
   const select = { id: true, name: true, spotifyId: true } as const;
   const ours: Ours[] = [];
   for (let i = 0; i < wanted.length; i += 500) {
     const part = wanted.slice(i, i + 500);
-    ours.push(...(await prisma.artist.findMany({
+    ours.push(...(await db.artist.findMany({
       where: { OR: [{ spotifyId: { in: part.map((w) => w.id).filter(Boolean) } }, { name: { in: part.map((w) => w.name) } }] }, select, orderBy: { id: 'asc' },
     })));
   }
@@ -46,10 +46,12 @@ export async function match(wanted: Wanted[]): Promise<(Ours | 'namesake' | null
   // To the database some more names are the same: Weißkreuz is Weisskreuz.
   const names = new Set(wanted.map(({ name }) => normalizeText(name)));
   if (ours.some((a) => !names.has(normalizeText(a.name)) && !wanted.some((w) => w.id && w.id === a.spotifyId))) {
-    for (const { name } of wanted.filter((w) => !byName.has(normalizeText(w.name)))) {
-      const artist = await prisma.artist.findUnique({ where: { name }, select });
-      if (artist) byName.set(normalizeText(name), artist);
-    }
+    const open = wanted.flatMap(({ name }) => (byName.has(normalizeText(name)) ? [] : [name]));
+    const same = await db.$queryRaw<(Ours & { wanted: string })[]>`
+      SELECT w.name AS wanted, a.id, a.name, a.spotifyId
+      FROM JSON_TABLE(${JSON.stringify(open)}, '$[*]' COLUMNS (name VARCHAR(255) PATH '$')) w
+      JOIN Artist a ON a.name = w.name COLLATE utf8mb4_unicode_ci`;
+    for (const { wanted: name, ...artist } of same) byName.set(normalizeText(name), artist);
   }
   return wanted.map(({ id, name }) => {
     const named = byName.get(normalizeText(name));
@@ -95,28 +97,76 @@ export interface Followed {
 }
 
 /**
+ * So many share a transaction: one for each took most of the time (#248). Not the whole list: until it
+ * ends, the ingest waits with the artists that are new to both.
+ */
+const AT_ONCE = 100;
+
+/**
  * Follow them. An artist we don't have is made, with the ID the user chose: MusicBrainz then finds
  * the MBID by it. One we have keeps what it has: the name alone doesn't prove who it is.
+ *
+ * If it throws, those before the one that didn't work are followed.
  */
 export async function followFromSpotify(userId: number, wanted: Wanted[], inTransaction: Write = write): Promise<Followed> {
   const now = Math.floor(Date.now() / 1000);
-  const stamps = { createdAt: now, updatedAt: now };
-  const ours = await match(wanted);
   const done: Followed = { names: [], created: 0 };
-  for (const [i, { id, name }] of wanted.entries()) {
-    const artist = ours[i];
-    if (artist === 'namesake') continue;
-    // The ingest may add the same artist at this moment: then this is done again and finds theirs.
-    const result = await inTransaction(async (tx) => {
-      const known = artist ?? (await tx.artist.findUnique({ where: { name }, select: { id: true } }));
-      const artistId = known?.id ?? (await tx.artist.create({ data: { name, ...(id && { spotifyId: id, spotifyIdSource: 'user' }), ...stamps } })).id;
-      const { count } = await tx.userArtist.createMany({ data: [{ userId, artistId, viaSpotify: true, ...stamps }], skipDuplicates: true });
-      if (count > 0) await takeBackPlays(tx, userId, [artistId]);
-      return { fresh: count > 0, made: !known };
-    });
-    if (!result) break;
-    if (result.fresh) done.names.push(artist?.name ?? name);
-    if (result.made) done.created++;
-  }
+  /** False: nothing is to be done any more. */
+  const follow = async (part: Wanted[]): Promise<boolean> => {
+    let result: Followed | null;
+    try {
+      result = await inTransaction((tx) => followPart(tx, userId, part, now));
+    } catch (e) {
+      // One of them doesn't work, or two are one name to the database only: the others don't suffer from it
+      if (part.length === 1) throw e;
+      const half = Math.ceil(part.length / 2);
+      return (await follow(part.slice(0, half))) && follow(part.slice(half));
+    }
+    if (!result) return false;
+    done.names.push(...result.names);
+    done.created += result.created;
+    return true;
+  };
+  for (const part of partsOf(wanted)) if (!(await follow(part))) break;
   return done;
+}
+
+/** Nobody twice in one part: who comes again, by ID or by name, has their turn when the first one is stored. */
+function partsOf(wanted: Wanted[]): Wanted[][] {
+  const [ids, names] = [new Set<string>(), new Set<string>()];
+  const [first, again]: Wanted[][] = [[], []];
+  for (const artist of wanted) {
+    const name = normalizeText(artist.name);
+    (ids.has(artist.id) || names.has(name) ? again : first).push(artist);
+    if (artist.id) ids.add(artist.id);
+    names.add(name);
+  }
+  const parts: Wanted[][] = [];
+  for (let i = 0; i < first.length; i += AT_ONCE) parts.push(first.slice(i, i + AT_ONCE));
+  return [...parts, ...again.map((artist) => [artist])];
+}
+
+/**
+ * The ingest or another user may add the same artist at this moment. Then the database refuses this, and
+ * all of it is done again and finds theirs: so nothing is looked up before the transaction.
+ */
+async function followPart(tx: Prisma.TransactionClient, userId: number, wanted: Wanted[], now: number): Promise<Followed> {
+  const stamps = { createdAt: now, updatedAt: now };
+  const ours = await match(wanted, tx);
+  const unknown = wanted.filter((_, i) => ours[i] === null);
+  const made = new Map<string, number>();
+  if (unknown.length > 0) {
+    await tx.artist.createMany({ data: unknown.map(({ id, name }) => ({ name, ...(id && { spotifyId: id, spotifyIdSource: 'user' }), ...stamps })) });
+    for (const { id, name } of await tx.artist.findMany({ where: { name: { in: unknown.map(({ name }) => name) } }, select: { id: true, name: true } })) made.set(name, id);
+  }
+  const artists = new Map(wanted.flatMap(({ name }, i): [number, string][] => {
+    const artist = ours[i];
+    return artist === 'namesake' ? [] : artist ? [[artist.id, artist.name]] : [[made.get(name)!, name]];
+  }));
+  const follows = await tx.userArtist.findMany({ where: { userId, artistId: { in: [...artists.keys()] } }, select: { artistId: true } });
+  for (const { artistId } of follows) artists.delete(artistId);
+  await tx.userArtist.createMany({ data: [...artists.keys()].map((artistId) => ({ userId, artistId, viaSpotify: true, ...stamps })) });
+  await takeBackPlays(tx, userId, [...artists.keys()]);
+  await takeBackPlays(tx, userId, [...artists.keys()]);
+  return { names: [...artists.values()], created: unknown.length };
 }
