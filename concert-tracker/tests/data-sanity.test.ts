@@ -160,6 +160,20 @@ async function main() {
     check(got === want, `${links.slice(0, 60)} → ${got}`);
   }
 
+  console.log('— more concerts than are read at a time —');
+  const evening = { start: SOON + 20 * DAY, venue: 'Hall' };
+  const first = await add(evening);
+  await prisma.concert.createMany({ data: Array.from({ length: 510 }, (_, i) => ({
+    eventName: `${P}many`, eventUrl: `https://en.concerts-metal.com/concert_-_${P}many-${8000000 + i}.html`, dateStart: evening.start, dateEnd: evening.start,
+    venue: `Room ${i}`, cityMappingId: known.id, countryId, performers: '[]', ticketLinks: '[]', ...stamp,
+  })) });
+  const last = await add({ ...evening, links: '["see our site"]' });
+  const many = await problems();
+  check(many[DUPLICATES]?.length === 1 && [first, last].every((c) => many[DUPLICATES][0].includes(`#${c.id} `)), 'the first and the last are one show');
+  check(many[LINKS]?.length === 1 && many[LINKS][0].includes(`#${last.id} `), 'the last one has a broken link');
+  await prisma.concert.deleteMany({ where: { eventName: `${P}many` } });
+  await remove(first, last);
+
   console.log('— cities without coordinates —');
   const lost = await city('Lost');
   await prisma.cityMapping.update({ where: { id: lost.id }, data: { latitude: null, longitude: null, createdAt: NOW - 60 } });
