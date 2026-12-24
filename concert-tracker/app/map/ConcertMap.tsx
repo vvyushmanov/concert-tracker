@@ -78,6 +78,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
   const selectedFriendIdsRef = useRef(selectedFriendIds);
   const concertsRef = useRef(concerts);
   const onViewportChangeRef = useRef(onViewportChange);
+  const onMarkerClickRef = useRef(onMarkerClick);
   
   // The map opens on the concerts that pass the filters. Until the user moves it, it widens when
   // others join them (a filter from another page taken off); after that, the view is the user's.
@@ -90,7 +91,8 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     selectedFriendIdsRef.current = selectedFriendIds;
     concertsRef.current = concerts;
     onViewportChangeRef.current = onViewportChange;
-  }, [currentUserId, selectedFriendIds, concerts, onViewportChange]);
+    onMarkerClickRef.current = onMarkerClick;
+  }, [currentUserId, selectedFriendIds, concerts, onViewportChange, onMarkerClick]);
 
   // Initialize map AND cluster layer together (only once)
   useEffect(() => {
@@ -108,9 +110,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
 
     // Clear selection when clicking on the map (not on a marker)
     map.on('click', () => {
-      if (onMarkerClick) {
-        onMarkerClick([]);
-      }
+      onMarkerClickRef.current?.([]);
     });
 
     const updateVisibleConcerts = () => {
@@ -431,26 +431,24 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       marker.bindPopup(fitToMap(L.popup().setContent(popupContent)));
 
       // Handle marker click - find all concerts at this location
-      if (onMarkerClick) {
-        marker.on('click', (e) => {
-          // Stop propagation to prevent map click handler from firing
-          L.DomEvent.stopPropagation(e);
-          
-          // Find all concerts at the same coordinates, of those shown now: the marker
-          // may have been made when a filter hid some of them
-          const concertsAtLocation = concertsRef.current.filter(c => 
-            c.coordinates && 
-            c.coordinates.lat === lat && 
-            c.coordinates.lng === lng
-          );
-          onMarkerClick(concertsAtLocation.map(c => c.id));
-        });
+      marker.on('click', (e) => {
+        // Stop propagation to prevent map click handler from firing
+        L.DomEvent.stopPropagation(e);
+        
+        // Find all concerts at the same coordinates, of those shown now: the marker
+        // may have been made when a filter hid some of them
+        const concertsAtLocation = concertsRef.current.filter(c => 
+          c.coordinates && 
+          c.coordinates.lat === lat && 
+          c.coordinates.lng === lng
+        );
+        onMarkerClickRef.current?.(concertsAtLocation.map(c => c.id));
+      });
 
-        // Clear selection when popup is closed
-        marker.on('popupclose', () => {
-          onMarkerClick([]);
-        });
-      }
+      // Clear selection when popup is closed
+      marker.on('popupclose', () => {
+        onMarkerClickRef.current?.([]);
+      });
 
       added.push(marker);
       markerMap.set(concert.id, marker);

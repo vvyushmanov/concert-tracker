@@ -87,18 +87,15 @@ test('the way to the venue and hotels near it are in Google Maps', async ({ page
   }
 });
 
-test('Booking.com and Airbnb open with the place and the nights (#244)', async ({ page }) => {
-  // A flight for its days, one that lands on the next morning, one for other days only, a festival.
-  const flown = await prisma.concert.findUniqueOrThrow({ where: { id: await concertId('Ashen Meridian', 'Berlin') } });
-  const overnight = await prisma.concert.findUniqueOrThrow({ where: { id: await concertId('Glass Cathedral', 'İstanbul') } });
-  const notFlown = await prisma.concert.findUniqueOrThrow({ where: { id: await concertId('Ashen Meridian', 'Köln') } });
-  const festival = await prisma.concert.findFirstOrThrow({ where: { eventName: 'Rust Valley Open Air 2027' } });
-  for (const { concert, city, from, to } of [
-    { concert: flown, city: 'Berlin, Germany', from: flown.dateStart - DAY, to: flown.dateStart + 2 * DAY },
-    { concert: overnight, city: 'İstanbul, ', from: overnight.dateStart, to: overnight.dateStart + DAY },
-    { concert: notFlown, city: 'Köln, Germany', from: notFlown.dateStart, to: notFlown.dateStart + DAY },
-    { concert: festival, city: 'Praha, ', from: festival.dateStart, to: festival.dateStart + 3 * DAY },
-  ]) {
+for (const { what, id, city, nights } of [
+  { what: 'a flight for its days', id: () => concertId('Ashen Meridian', 'Berlin'), city: 'Berlin, Germany', nights: [-1, 2] },
+  { what: 'a flight that lands on the next morning', id: () => concertId('Glass Cathedral', 'İstanbul'), city: 'İstanbul, ', nights: [0, 1] },
+  { what: 'a flight for other days only', id: () => concertId('Ashen Meridian', 'Köln'), city: 'Köln, Germany', nights: [0, 1] },
+  { what: 'a festival', id: async () => (await prisma.concert.findFirstOrThrow({ where: { eventName: 'Rust Valley Open Air 2027' } })).id, city: 'Praha, ', nights: [0, 3] },
+]) {
+  test(`Booking.com and Airbnb open with the place and the nights (#244): ${what}`, async ({ page }) => {
+    const concert = await prisma.concert.findUniqueOrThrow({ where: { id: await id() } });
+    const [from, to] = nights.map((n) => concert.dateStart + n * DAY);
     for (const at of places(concert.id)) {
       await page.goto(at);
       await hotels(page).click();
@@ -112,11 +109,11 @@ test('Booking.com and Airbnb open with the place and the nights (#244)', async (
       expect(airbnb.origin + airbnb.pathname).toBe('https://www.airbnb.com/s/homes');
       expect(airbnb.searchParams.get('query')).toContain(`${concert.venue}, `);
       for (const { searchParams } of [booking, airbnb]) {
-        expect([searchParams.get('checkin'), searchParams.get('checkout')], `${concert.eventName}, ${city}`).toEqual([isoDay(from), isoDay(to)]);
+        expect([searchParams.get('checkin'), searchParams.get('checkout')]).toEqual([isoDay(from), isoDay(to)]);
       }
     }
-  }
-});
+  });
+}
 
 test('nobody knows the venue: no way there, and hotels in the city', async ({ page }) => {
   const id = await concertId('Black Orchard', 'Praha');
@@ -154,9 +151,9 @@ test('Escape closes the menu first, then the panel', async ({ page }) => {
   await expect(panel(page)).toHaveCount(0);
 });
 
-test('the buttons fit on a small phone', async ({ page }) => {
-  const id = await concertId('Black Orchard', 'Praha');
-  for (const width of [320, 360, 390]) {
+for (const width of [320, 360, 390]) {
+  test(`the buttons fit on a small phone, ${width} px wide`, async ({ page }) => {
+    const id = await concertId('Black Orchard', 'Praha');
     await page.setViewportSize({ width, height: 740 });
     for (const from of places(id)) {
       await page.goto(from);
@@ -183,30 +180,33 @@ test('the buttons fit on a small phone', async ({ page }) => {
         await page.keyboard.press('Escape'); // the calendar's menu may cover the other button
       }
     }
-  }
-});
+  });
+}
 
 test.describe('easy to hit and to read', () => {
-  for (const colorScheme of ['light', 'dark'] as const) {
-    test(colorScheme, async ({ page }) => {
-      await page.emulateMedia({ colorScheme });
-      for (const from of places(await concertId('Black Orchard', 'Praha'))) {
-        await page.goto(from);
-        await calendar(page).click();
-        const check = async (targets: Locator[]) => {
-          for (const target of targets) {
-            await expect(target).toBeInViewport({ ratio: 1 });
-            expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(40);
-          }
-          await noSeriousProblems(page);
-          expect(await sideways(page)).toBe(0);
-          if (colorScheme === 'dark') expect(await lightInTheDark(page)).toEqual([]);
-        };
-        await check([calendar(page), route(page), hotels(page), page.getByRole('link', { name: /^Google Calendar/ }), page.getByRole('link', { name: /^Apple/ })]);
-        await hotels(page).click();
-        await expect(page.getByRole('link', { name: /^Google Calendar/ })).toHaveCount(0); // one menu at a time
-        await check([site(page, 'Google Maps'), site(page, 'Booking.com'), site(page, 'Airbnb')]);
-      }
+  const google = (page: Page) => page.getByRole('link', { name: /^Google Calendar/ });
+  const check = async (page: Page, targets: Locator[]) => {
+    for (const target of targets) {
+      await expect(target).toBeInViewport({ ratio: 1 });
+      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    }
+    await noSeriousProblems(page); // in the light and in the dark colours
+    expect(await sideways(page)).toBe(0);
+    expect(await lightInTheDark(page)).toEqual([]);
+  };
+  for (const [i, where] of ['in the panel', 'on the page'].entries()) {
+    test(`the buttons and the calendar's menu, ${where}`, async ({ page }) => {
+      await page.goto(places(await concertId('Black Orchard', 'Praha'))[i]);
+      await calendar(page).click();
+      await check(page, [calendar(page), route(page), hotels(page), google(page), page.getByRole('link', { name: /^Apple/ })]);
+    });
+    test(`the menu of the hotels, ${where}`, async ({ page }) => {
+      await page.goto(places(await concertId('Black Orchard', 'Praha'))[i]);
+      await calendar(page).click();
+      await expect(google(page)).toBeVisible();
+      await hotels(page).click();
+      await expect(google(page)).toHaveCount(0); // one menu at a time
+      await check(page, [site(page, 'Google Maps'), site(page, 'Booking.com'), site(page, 'Airbnb')]);
     });
   }
 });

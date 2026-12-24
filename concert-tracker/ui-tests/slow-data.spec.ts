@@ -1,7 +1,7 @@
 /**
  * The data of a long page comes after its HTML, in parts. React may take the page over between two of
- * them, and must not lose its place in the HTML then (#189, patches/): it would draw everything anew
- * and report error 418, which fails a test. Here every part comes by itself, after a pause.
+ * them, and must not lose its place in the HTML then, as it did in Next 15 (#189): it would draw
+ * everything anew and report error 418, which fails a test. Here every part comes by itself, after a pause.
  */
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';

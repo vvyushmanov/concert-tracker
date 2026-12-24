@@ -38,8 +38,7 @@ concert-tracker/          The app: Next.js (App Router), TypeScript, Tailwind, N
 ├── prisma/               schema.prisma (the one description of the database), migrations/
 ├── scripts/              Python, on its way out (#71): ingest_json.py stores a page; startup.sh, mariadb.cnf
 ├── tests/                Unit and database tests (tsx); ui-tests/: the app in a real browser (Playwright)
-├── ux/                   Made-up concerts for the UI tests, screenshots, measuring
-└── patches/              A fix of React that Next 15 doesn't have (#189); `npm run build` applies it
+└── ux/                   Made-up concerts for the UI tests, screenshots, measuring
 agent/                    The Electron agent that crawls concerts-metal.com. A merge here rolls out to production at once
 tools/                    What the hooks, CI and you run: tests, reviews, issues, releases
 docker-compose.dev.yml    Local development; docker-compose.yml: the production image on one machine

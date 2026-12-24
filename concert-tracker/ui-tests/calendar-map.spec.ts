@@ -120,9 +120,9 @@ test("the calendar's filters", async ({ page, isMobile }) => {
   await expect(all).toBeVisible();
 });
 
-test('the map has the space between the bars, with its filters and list over it', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'on a computer they are beside the map');
-  for (const screen of screens(isMobile)) {
+for (const screen of SCREENS.phone) {
+  test(`the map has the space between the bars, with its filters and list over it, ${screen.width} px wide`, async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'on a computer they are beside the map');
     await page.setViewportSize(screen);
     await page.goto('/map');
     const map = page.locator('.leaflet-container');
@@ -149,8 +149,8 @@ test('the map has the space between the bars, with its filters and list over it'
       await page.keyboard.press('Escape');
       await expect(sheet).toBeHidden();
     }
-  }
-});
+  });
+}
 
 test("the map's filters, and the way back when they leave nothing", async ({ page, isMobile }) => {
   await page.goto('/map');

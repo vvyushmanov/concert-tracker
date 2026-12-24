@@ -38,8 +38,8 @@ const fine = async (page: Page) => {
   expect(await sideways(page)).toBe(0);
 };
 
-test('it is switched on, and from then on follows the marks', async ({ page, user }) => {
-  const [first, second] = [await concertId('Pale Harbour', 'München'), await concertId('Ashen Meridian', 'Wien')];
+test('it is switched on from a concert', async ({ page, user }) => {
+  const first = await concertId('Pale Harbour', 'München');
   await going(user, first);
   await page.goto(`/?concert=${first}`);
   await page.getByRole('button', { name: /^Calendar: / }).click();
@@ -55,7 +55,12 @@ test('it is switched on, and from then on follows the marks', async ({ page, use
   await fine(page);
   expect((await there(page, user.username)).map((c) => c.summary)).toEqual(['Concerts']);
   expect(await titles(page, user.username)).toEqual(['Pale Harbour, München']);
+});
 
+test('once it is on, a concert marked as Going gets into it', async ({ page, user }) => {
+  const [first, second] = [await concertId('Pale Harbour', 'München'), await concertId('Ashen Meridian', 'Wien')];
+  await going(user, first);
+  await switchOn(page, user);
   await page.goto(`/?concert=${second}`);
   const calendar = panel(page).getByRole('button', { name: /^Calendar: / });
   await calendar.click();
@@ -67,7 +72,12 @@ test('it is switched on, and from then on follows the marks', async ({ page, use
   await calendar.click();
   await expect(page.getByRole('link', { name: /^In your Google Calendar/ })).toBeVisible();
   await fine(page);
+});
 
+test('once it is on, a concert no longer marked as Going leaves it', async ({ page, user }) => {
+  const [first, second] = [await concertId('Pale Harbour', 'München'), await concertId('Ashen Meridian', 'Wien')];
+  await going(user, first, second);
+  await switchOn(page, user);
   await page.goto(`/concerts/${first}`);
   await pressMark(page, mark(page, 'Going'));
   await expect.poll(() => titles(page, user.username)).toEqual([expect.stringMatching(/^Ashen Meridian.*, Wien$/)]);

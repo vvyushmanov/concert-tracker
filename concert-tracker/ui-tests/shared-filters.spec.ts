@@ -87,7 +87,7 @@ test('a filter chosen on one page holds on the others, until it is reset', async
   await expect(page).toHaveURL('/calendar');
 });
 
-test('favorite artists: chosen from the filters, then a filter on all three pages (#15)', async ({ page, isMobile }) => {
+test('favorite artists are chosen from the filters (#15)', async ({ page, isMobile }) => {
   await page.goto('/');
   await shows(page, 'Concerts', 39);
   if (isMobile) await filtersButton(page).click();
@@ -99,9 +99,15 @@ test('favorite artists: chosen from the filters, then a filter on all three page
   const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
   await page.getByRole('button', { name: 'Favorite: Vow of Salt' }).click();
   expect((await saved).ok()).toBe(true);
-
-  // They support Ashen Meridian on tour, and play one festival: named all the same.
   await go(page, 'Concerts');
+  await inFilters(page, isMobile, () => page.getByRole('button', { name: 'Favorite artists', exact: true }).click());
+  await shows(page, 'Concerts', 12);
+});
+
+test('favorite artists are a filter on all three pages (#15)', async ({ page, isMobile, user }) => {
+  // They support Ashen Meridian on tour, and play one festival: named all the same.
+  await prisma.userArtist.updateMany({ where: { userId: user.id, artist: { name: 'Vow of Salt' } }, data: { favorite: true } });
+  await page.goto('/');
   const chip = page.getByRole('button', { name: 'Favorite artists', exact: true });
   await inFilters(page, isMobile, () => chip.click());
   await shows(page, 'Concerts', 12);
@@ -409,7 +415,8 @@ test("a link's friends count only when they are the viewer's own", async ({ page
   await expect(page.getByText(/^1 concerts found • Shared only • 1 friend$/)).toBeAttached();
   await inFilters(page, isMobile, async () => {
     await expect(page.getByLabel(friend.username)).toBeChecked();
-    await page.getByLabel(friend.username).uncheck();
+    await page.getByLabel(friend.username).click(); // uncheck() doesn't wait: the box follows the URL
+    await expect(page.getByLabel(friend.username)).not.toBeChecked();
   });
   await shows(page, 'Map', 39);
 });

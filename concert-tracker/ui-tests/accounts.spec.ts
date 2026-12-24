@@ -5,7 +5,7 @@
 import type { Page } from '@playwright/test';
 import { createInvite, MAX_OPEN_INVITES } from '../lib/invites';
 import { SCOPES } from '../lib/spotify/account';
-import { concertId, expect, lightInTheDark, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
+import { concertId, expect, fewUsers, lightInTheDark, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
 
 const now = () => Math.floor(Date.now() / 1000);
 type Provider = 'Google' | 'Spotify';
@@ -266,6 +266,7 @@ test.describe('an admin', () => {
   test.use({ role: 'ADMIN' });
 
   test('makes a link for somebody and takes it back', async ({ page, user }) => {
+    await fewUsers(page, user);
     await page.goto('/admin/users');
     await page.getByRole('button', { name: 'Create an invitation link' }).click();
     const url = await page.getByLabel('Your new link').inputValue();

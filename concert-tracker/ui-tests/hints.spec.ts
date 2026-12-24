@@ -20,9 +20,11 @@ const fine = async (page: Page) => {
 };
 const followed = (user: Account, name: string) => prisma.userArtist.count({ where: { userId: user.id, artist: { name } } });
 
-test('from the line over the concerts to following one of them', async ({ page, user }, info) => {
+const PLAYED = { 'Moth Parade': 142, 'Fever Atlas': 60, 'Drowned Oak': 31, 'Kilometre Zero': 12, 'Second Winter': 9, 'Ashen Meridian': 300 };
+
+test('the line over the concerts leads to the list of them', async ({ page, user }, info) => {
   const phone = info.project.name === 'phone';
-  await plays(user, { 'Moth Parade': 142, 'Fever Atlas': 60, 'Drowned Oak': 31, 'Kilometre Zero': 12, 'Second Winter': 9, 'Ashen Meridian': 300 });
+  await plays(user, PLAYED);
   await page.goto('/');
   await expect(line(page)).toContainText("Moth Parade, Fever Atlas and 2 more have concerts in your countries. You play them on Spotify, but don't follow them.");
   await fine(page);
@@ -37,7 +39,13 @@ test('from the line over the concerts to following one of them', async ({ page, 
   if (!phone) await list(page).getByRole('button', { name: 'Show 1 more' }).click();
   await expect(hint(page, 'Kilometre Zero')).toBeVisible();
   await fine(page);
+});
 
+test('one of them is followed, another is not suggested again', async ({ page, user }, info) => {
+  await plays(user, PLAYED);
+  await page.goto('/');
+  await line(page).getByRole('link', { name: 'See them' }).click();
+  if (info.project.name !== 'phone') await list(page).getByRole('button', { name: 'Show 1 more' }).click();
   await hint(page, 'Kilometre Zero').getByRole('button', { name: 'Follow Kilometre Zero' }).click();
   await expect(hint(page, 'Kilometre Zero')).toContainText('Following');
   await expect(hint(page, 'Kilometre Zero')).toBeFocused();

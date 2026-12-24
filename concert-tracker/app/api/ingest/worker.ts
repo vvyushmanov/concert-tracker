@@ -203,7 +203,6 @@ export async function drainLoop(): Promise<void> {
     await recoverStale();
     const deferred = new Set<number>();
     let processed = 0;
-    // eslint-disable-next-line no-constant-condition
     while (true) {
       const batch = await claimNext(deferred);
       if (!batch) break;
