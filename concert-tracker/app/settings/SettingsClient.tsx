@@ -10,6 +10,7 @@ import CalendarTab from './CalendarTab';
 import AccountTab from './AccountTab';
 import HomeCitySection from './HomeCitySection';
 import TripLimits from './TripLimits';
+import Visas from './Visas';
 
 type Tab = 'user' | 'account' | 'countries' | 'notifications' | 'spotify' | 'calendar' | 'privacy';
 const TABS: { id: Tab; label: string; about: string }[] = [
@@ -26,7 +27,9 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
   // The URL says which tab (`/settings?tab=notifications`): a link to one works on this page too.
   const params = useSearchParams();
   const [homeLoaded, setHomeLoaded] = useState(false);
+  const [limitsLoaded, setLimitsLoaded] = useState(false);
   const onHomeLoaded = useCallback(() => setHomeLoaded(true), []);
+  const onLimitsLoaded = useCallback(() => setLimitsLoaded(true), []);
   const activeTab = TABS.find((t) => t.id === params.get('tab'))?.id ?? 'user';
   const setActiveTab = (tab: Tab) => window.history.replaceState(null, '', tab === 'user' ? '/settings' : `/settings?tab=${tab}`);
 
@@ -75,7 +78,8 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
       ) : (
         <>
           <HomeCitySection onLoaded={onHomeLoaded} />
-          <TripLimits settled={homeLoaded} />
+          <TripLimits settled={homeLoaded} onLoaded={onLimitsLoaded} />
+          <Visas settled={homeLoaded && limitsLoaded} />
         </>
       )}
     </div>

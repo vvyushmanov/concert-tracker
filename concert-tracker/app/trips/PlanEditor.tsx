@@ -17,6 +17,7 @@ import { about, citiesOf, dayText, daysText, factsText, listed, missedText, nowh
 import DayStrip from '@/app/components/DayStrip';
 import Costs from './Costs';
 import Days from './Days';
+import Visas from './Visas';
 
 const RouteMap = dynamic(() => import('./RouteMap'), { ssr: false, loading: () => <div className="h-64 rounded-xl bg-gray-200 dark:bg-gray-800 lg:h-72" /> });
 
@@ -114,6 +115,7 @@ export default function PlanEditor({ trip, address, open, onChange, loading, sav
           </div>
           <div className="grid min-w-0 content-start gap-4">
             {plan.picks.length > 0 && <RouteMap cities={plan.picks.map((c) => c.city)} home={home} />}
+            <Visas plan={plan} trip={trip} />
             <Costs plan={plan} rules={rules} home={home} />
             {children}
           </div>
