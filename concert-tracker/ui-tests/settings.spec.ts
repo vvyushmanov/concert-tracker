@@ -2,7 +2,7 @@
  * The settings: the privacy switch (#233), and that nothing asks for Last.fm any more (#77). The other
  * tabs have files of their own: home-city, new-concerts, telegram, spotify, accounts, countries.
  */
-import { expect, prisma, test } from './fixtures';
+import { endSession, expect, prisma, test } from './fixtures';
 
 test('the privacy switch is as it was saved', async ({ page, user }) => {
   await page.goto('/settings?tab=privacy');
@@ -26,13 +26,12 @@ test('the privacy switch is as it was saved', async ({ page, user }) => {
   expect(await prisma.userSetting.count({ where: { userId: user.id, key: 'MIN_PLAYCOUNT' } })).toBe(0);
 });
 
-test('a change is not called saved once the session is over', async ({ page, user, context, allowErrors }) => {
+test('a change is not called saved once the session is over', async ({ page, user, allowErrors }) => {
   allowErrors(/status of 401|Failed to save privacy settings/);
   await page.goto('/settings?tab=privacy');
   const hide = page.getByRole('checkbox', { name: 'Hide all my concerts from friends on map' });
   await expect(hide).not.toBeChecked();
-  await page.waitForLoadState('networkidle'); // every answer renews the cookie
-  await context.clearCookies();
+  await endSession(page);
   await page.locator('label', { has: hide }).click();
   await page.getByRole('button', { name: 'Save Privacy Settings' }).click();
   await expect(page.getByText('Failed to save privacy settings')).toBeVisible();

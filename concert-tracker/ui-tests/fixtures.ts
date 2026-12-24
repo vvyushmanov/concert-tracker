@@ -130,6 +130,14 @@ export async function pressMark(page: Page, button: Locator) {
   expect((await saved).ok(), 'the mark is saved').toBe(true);
 }
 
+/** Ends the session, the page stays open. Every answer renews the cookie, also one that was on its way: so until none does. */
+export const endSession = (page: Page) =>
+  expect(async () => {
+    await page.context().clearCookies();
+    await page.waitForTimeout(700);
+    expect((await page.context().cookies()).filter((cookie) => cookie.name.includes('session-token'))).toEqual([]);
+  }).toPass();
+
 /** A concert of the seed by its headliner and city. */
 export async function concertId(artist: string, city: string): Promise<number> {
   const c = await prisma.concert.findFirstOrThrow({

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { concertId, expect, panel, prisma, test } from './fixtures';
+import { concertId, endSession, expect, panel, prisma, test } from './fixtures';
 
 /** The number at Friends, in the bar that this screen has. */
 const requestsBadge = (page: Page) => page.getByRole('navigation').getByText(/^\d+\s*friend requests$/);
@@ -130,13 +130,12 @@ test('an answer that comes late does not put an old number back, nor a second de
   await expect(page.getByRole('button', { name: 'Notifications, 2 unread' })).toBeVisible();
 });
 
-test('a notification is not shown as read once the session is over', async ({ page, user, context, allowErrors }) => {
+test('a notification is not shown as read once the session is over', async ({ page, user, allowErrors }) => {
   allowErrors(/status of 401/);
   await prisma.notification.create({ data: { userId: user.id, type: 'CONCERT_GONE', message: 'Message number 1.', createdAt: Math.floor(Date.now() / 1000) } });
   await page.goto('/notifications');
   await expect(page.getByRole('button', { name: 'Unread (1)' })).toBeVisible();
-  await page.waitForLoadState('networkidle'); // every answer renews the cookie
-  await context.clearCookies();
+  await endSession(page);
   await page.getByRole('button', { name: 'Mark all as read' }).click();
   await expect(page.getByRole('main').getByRole('alert')).toHaveText("Couldn't save. Try again.");
   await expect(page.getByRole('button', { name: 'Unread (1)' })).toBeVisible();
