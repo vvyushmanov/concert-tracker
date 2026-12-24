@@ -139,16 +139,17 @@ export function parsePrice(raw: unknown): Price | null {
 /**
  * The lowest ticket price, in the currency most offers use. Counts the same
  * offers the concert panel lists: usable URLs, each once. Takes the stored
- * JSON text or the links the API already parsed.
+ * JSON text or the links the API already parsed. `first`: a currency that
+ * comes before the most used one, when there is an offer in it.
  */
-export function lowestPrice(ticketLinks: string | unknown[] | null | undefined, eventUrl?: string | null): Price | null {
+export function lowestPrice(ticketLinks: string | unknown[] | null | undefined, eventUrl?: string | null, first?: string): Price | null {
   const prices = normalizeTicketLinks(ticketLinks, eventUrl)
     .map((t) => parsePrice(t.price))
     .filter((p): p is Price => p !== null);
   if (prices.length === 0) return null;
   const count = new Map<string, number>();
   for (const p of prices) count.set(p.currency, (count.get(p.currency) ?? 0) + 1);
-  const currency = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+  const currency = first && count.has(first) ? first : [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
   const amount = Math.min(...prices.filter((p) => p.currency === currency).map((p) => p.amount));
   return { amount, currency };
 }
