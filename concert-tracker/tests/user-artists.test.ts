@@ -102,6 +102,36 @@ async function main() {
   await unfollowArtist(userId, known.id);
   await unfollowArtist(userId, known.id); // idempotent
   check((await prisma.userArtist.count({ where: { userId } })) === 1, 'unfollow again is idempotent');
+  check((await prisma.unfollowedPlays.count({ where: { userId } })) === 0, 'without numbers of Last.fm nothing is put aside');
+
+  console.log("— Last.fm's play counts outlive the follow (#279) —");
+  const numbers = { playcount: 312, playcount12month: 45, playcountAt: 1_780_000_000 };
+  const follow = (who: number, artistId: number) => prisma.userArtist.upsert({
+    where: { userId_artistId: { userId: who, artistId } }, update: numbers, create: { userId: who, artistId, ...numbers, createdAt: now, updatedAt: now },
+  });
+  const aside = (where: { userId?: number; artistId?: number }) => prisma.unfollowedPlays.count({ where });
+  await follow(userId, known.id);
+  await Promise.all([1, 2, 3].map(() => unfollowArtist(userId, known.id)));
+  check((await row(userId, known.id)) === null && (await aside({ userId })) === 1, 'unfollowed three times at once: put aside once');
+  await Promise.all([1, 2, 3].map(() => followArtist(userId, { artistId: known.id })));
+  const back = await row(userId, known.id);
+  check(Object.entries(numbers).every(([key, value]) => back?.[key as keyof typeof numbers] === value), `followed three times at once: they are back (${back?.playcount}, ${back?.playcount12month}, ${back?.playcountAt})`);
+  check((await aside({ userId })) === 0, 'and no longer aside');
+
+  const [leaver, gone] = [
+    await prisma.user.create({ data: { username: `${P}leaver`, hashedPassword: 'x', createdAt: now, updatedAt: now } }),
+    await prisma.artist.create({ data: { name: `${P}Gone`, createdAt: now, updatedAt: now } }),
+  ];
+  created.users.push(leaver.id);
+  created.artists.push(gone.id);
+  for (const [who, artistId] of [[leaver.id, known.id], [userId, gone.id]]) {
+    await follow(who, artistId);
+    await unfollowArtist(who, artistId);
+  }
+  await prisma.artist.delete({ where: { id: gone.id } });
+  check((await aside({ userId })) === 0, 'they go with the artist');
+  await prisma.user.delete({ where: { id: leaver.id } });
+  check((await aside({ artistId: known.id })) === 0, 'and with the user');
 }
 
 main()

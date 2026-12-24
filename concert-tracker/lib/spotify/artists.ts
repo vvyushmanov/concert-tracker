@@ -10,6 +10,7 @@ import type { Prisma } from '@prisma/client';
 import { normalizeText } from '@/lib/concertList';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
+import { takeBackPlays } from '@/lib/unfollowedPlays';
 
 export interface Wanted {
   /** Spotify's ID; '' when only the name is known. */
@@ -110,6 +111,7 @@ export async function followFromSpotify(userId: number, wanted: Wanted[], inTran
       const known = artist ?? (await tx.artist.findUnique({ where: { name }, select: { id: true } }));
       const artistId = known?.id ?? (await tx.artist.create({ data: { name, ...(id && { spotifyId: id, spotifyIdSource: 'user' }), ...stamps } })).id;
       const { count } = await tx.userArtist.createMany({ data: [{ userId, artistId, viaSpotify: true, ...stamps }], skipDuplicates: true });
+      if (count > 0) await takeBackPlays(tx, userId, [artistId]);
       return { fresh: count > 0, made: !known };
     });
     if (!result) break;
