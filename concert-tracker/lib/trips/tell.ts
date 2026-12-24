@@ -23,5 +23,5 @@ export async function holdTrip(tx: Prisma.TransactionClient, trip: { id: number;
   return rows.length > 0;
 }
 
-export const tell = (tx: Prisma.TransactionClient, userId: number, tripId: number, message: string, now: number, telegramAt: number | null) =>
-  tx.notification.create({ data: { userId, tripId, type: NotificationType.TRIP, message, createdAt: now, telegramAt } });
+export const tell = (tx: Prisma.TransactionClient, userId: number, tripId: number, message: string, now: number, telegramAt: number | null, fromUserId?: number) =>
+  tx.notification.create({ data: { userId, tripId, fromUserId, type: NotificationType.TRIP, message, createdAt: now, telegramAt } });

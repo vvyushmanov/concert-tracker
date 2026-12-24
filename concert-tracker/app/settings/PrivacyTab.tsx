@@ -125,7 +125,7 @@ export default function PrivacyTab() {
                 Hide all my concerts from friends on map
               </h4>
               <p id="hide-all-about" className="text-sm text-gray-600 dark:text-gray-400">
-                When enabled, none of your concerts will be visible to your friends on the concert map.
+                When enabled, none of your concerts will be visible to your friends on the concert map, and none of your trips.
                 You can still see your friends&apos; concerts if they haven&apos;t hidden theirs.
               </p>
             </div>

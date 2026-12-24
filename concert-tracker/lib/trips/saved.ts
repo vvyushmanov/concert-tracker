@@ -1,4 +1,4 @@
-/** The trips a user has saved (#217). Every question names its user: nobody else gets an answer. Server only. */
+/** The trips a user has saved (#217). Every question names its user: nobody else gets an answer. What friends see of them: friends.ts. Server only. */
 import { lastDay, serverToday } from '@/lib/concertDates';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
@@ -56,7 +56,7 @@ export function parsePlan(v: unknown): SavedPlan | null {
 }
 
 /** Its concerts as they are stored: by today's ids and as they are today, without those nobody knows. */
-async function rowsOf({ must, picks }: SavedPlan): Promise<{ concertId: number; must: boolean; knownDay: number; knownCityId: number }[]> {
+export async function rowsOf({ must, picks }: Pick<SavedPlan, 'must' | 'picks'>): Promise<{ concertId: number; must: boolean; knownDay: number; knownCityId: number }[]> {
   const [ids, musts] = await Promise.all([currentIds(picks), currentIds(must)]);
   const known = await prisma.concert.findMany({ where: { id: { in: ids } }, select: { id: true, dateStart: true, cityMappingId: true } });
   return known.map((c) => ({ concertId: c.id, must: musts.includes(c.id), knownDay: c.dateStart, knownCityId: c.cityMappingId }));
@@ -72,18 +72,23 @@ async function markInterested(tx: Prisma.TransactionClient, userId: number, conc
   return count + fresh.length;
 }
 
+/** A new trip of theirs → its id, and how many of its concerts had no mark and are Interested now. `groupId`: of the friend's trip they joined (#221). */
+export async function insertTrip(
+  tx: Prisma.TransactionClient, trip: { userId: number; name: string; days: TripDays; groupId?: number }, rows: Awaited<ReturnType<typeof rowsOf>>, now: number,
+): Promise<{ id: number; marked: number }> {
+  const { userId, name, days, groupId } = trip;
+  const { id } = await tx.trip.create({
+    data: { userId, name, groupId, dayOut: days.out, dayBack: days.back, createdAt: now, updatedAt: now, newSince: now, concerts: { create: rows } }, select: { id: true },
+  });
+  return { id, marked: await markInterested(tx, userId, rows.map((r) => r.concertId), now) };
+}
+
 /** → its id, and how many of its concerts had no mark and are Interested now; null when none of them is left. */
 export const saveTrip = (userId: number, name: string, plan: SavedPlan): Promise<{ id: number; marked: number } | null> =>
   retryWrite(async () => {
     const rows = await rowsOf(plan);
     if (rows.length === 0) return null;
-    const now = nowSec();
-    return prisma.$transaction(async (tx) => {
-      const { id } = await tx.trip.create({
-        data: { userId, name, dayOut: plan.days.out, dayBack: plan.days.back, createdAt: now, updatedAt: now, newSince: now, concerts: { create: rows } }, select: { id: true },
-      });
-      return { id, marked: await markInterested(tx, userId, rows.map((r) => r.concertId), now) };
-    });
+    return prisma.$transaction((tx) => insertTrip(tx, { userId, name, days: plan.days }, rows, nowSec()));
   });
 
 const FIELDS = { id: true, name: true, notes: true, dayOut: true, dayBack: true, version: true, createdAt: true, concerts: { select: { concertId: true, must: true } } } as const;

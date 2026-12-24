@@ -1,7 +1,9 @@
 'use client';
 
 import { useContext, useEffect, useState } from 'react';
-import { CalendarDays, MicVocal, Music } from 'lucide-react';
+import Link from 'next/link';
+import { CalendarDays, Luggage, MicVocal, Music } from 'lucide-react';
+import { daysText } from '@/lib/trips/view';
 import { ReloadBadges } from '@/app/components/BadgesContext';
 import Invites from '@/app/components/Invites';
 
@@ -13,6 +15,8 @@ interface Friend {
     totalArtists: number;
     upcomingConcerts: number;
   };
+  /** Those they show (#221). */
+  trips: { id: number; title: string; out: number; back: number }[];
 }
 
 interface FriendRequest {
@@ -303,6 +307,18 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
                                 {friend.stats.upcomingConcerts} upcoming
                               </span>
                             </div>
+                            {friend.trips.length > 0 && (
+                              <ul aria-label={`Trips of ${friend.username}`} className="mt-2 text-sm">
+                                {friend.trips.map((t) => (
+                                  <li key={t.id}>
+                                    <Link href={`/trips/shared/${t.id}`} className="inline-flex min-h-[44px] items-center gap-1.5 text-blue-700 underline underline-offset-2 dark:text-blue-300">
+                                      <Luggage aria-hidden="true" className="h-4 w-4 flex-none" />
+                                      {t.title}, {daysText(t)}
+                                    </Link>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
                           </div>
                           {unfriendConfirm === friend.id ? (
                             <div className="flex gap-2">

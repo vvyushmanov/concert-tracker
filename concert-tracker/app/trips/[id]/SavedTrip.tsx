@@ -7,6 +7,7 @@ import { daysNeeded, writeAddress, type Address } from '@/lib/trips/address';
 import type { TripData } from '@/lib/trips/load';
 import type { TripConcert } from '@/lib/trips/rules';
 import type { Tells } from '@/lib/trips/tell';
+import type { Sharing } from '@/lib/trips/friends';
 import { fareNow, isWatched, type Fare, type FareSources } from '@/lib/trips/fares';
 import type { SavedTrip as Saved } from '@/lib/trips/saved';
 import { daysText } from '@/lib/trips/view';
@@ -16,12 +17,22 @@ import { send } from '../send';
 import { usePlan } from '../usePlan';
 import { carryOver, takeSaid, useRefresh } from '../useRefresh';
 import FlightPrice from './FlightPrice';
+import ForFriends, { Company } from './ForFriends';
 import Name from './Name';
 import Notes from './Notes';
 import TellMe from './TellMe';
 
-/** `fare`: of its flights as they are saved. `sources`: where they are looked up. */
-export default function SavedTrip({ trip, saved, fare, sources }: { trip: TripData; saved: Saved; fare: Fare | null; sources: FareSources }) {
+interface SavedTripProps {
+  trip: TripData;
+  saved: Saved;
+  /** Of its flights as they are saved. */
+  fare: Fare | null;
+  /** Where they are looked up. */
+  sources: FareSources;
+  sharing: Sharing;
+}
+
+export default function SavedTrip({ trip, saved, fare, sources, sharing }: SavedTripProps) {
   const { id } = saved;
   const router = useRouter();
   const { refresh, refreshing } = useRefresh();
@@ -111,7 +122,7 @@ export default function SavedTrip({ trip, saved, fare, sources }: { trip: TripDa
   };
 
   /** false: it isn't saved. */
-  const describe = async (said: { name: string } | { notes: string } | { tell: Partial<Tells> } | { turnDown: number }): Promise<boolean> => {
+  const describe = async (said: { name: string } | { notes: string } | { tell: Partial<Tells> } | { turnDown: number } | { shown: boolean }): Promise<boolean> => {
     const answer = await send(`/${id}`, 'PATCH', said);
     if (answer?.ok) refresh();
     return answer?.ok ?? false;
@@ -132,6 +143,7 @@ export default function SavedTrip({ trip, saved, fare, sources }: { trip: TripDa
     <>
       <Name ref={title} name={saved.name} onSave={(name) => describe({ name })} />
       <p className="mt-1 text-gray-600 dark:text-gray-400">{daysText(days, true)}</p>
+      <Company company={sharing.company} />
       <PlanEditor
         trip={trip} address={address} open={open} onChange={change}
         loading={(saving || refreshing) && (need.out < loaded.out || need.back > loaded.back)}
@@ -142,6 +154,7 @@ export default function SavedTrip({ trip, saved, fare, sources }: { trip: TripDa
       >
         {(watched || fareNow(days, fare, rules.today) !== null) && <FlightPrice plan={days} fare={fare} savedAt={saved.createdAt} today={rules.today} />}
         {days.back >= rules.today && <TellMe tells={saved.tells} withPrice={watched} onChange={(tell) => describe({ tell })} />}
+        {days.back >= rules.today && <ForFriends sharing={sharing} kept={concerts.filter((c) => days.picks.includes(c) && sharing.keptPrivate.includes(c.id)).map((c) => c.who)} all={days.picks.length} onChange={(shown) => describe({ shown })} />}
         <Notes notes={saved.notes ?? ''} onSave={(notes) => describe({ notes })} />
         <button type="button" onClick={remove} className="min-h-[44px] justify-self-start rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-red-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-red-400 dark:hover:bg-gray-700">
           Delete trip

@@ -9,6 +9,7 @@ import { getHome } from '@/lib/homeCity';
 import { openPlan } from '@/lib/trips/address';
 import { readFare } from '@/lib/trips/fareRows';
 import { loadTrip } from '@/lib/trips/load';
+import { getSharing } from '@/lib/trips/friends';
 import { getTrip } from '@/lib/trips/saved';
 import { daysText } from '@/lib/trips/view';
 import SavedTrip from './SavedTrip';
@@ -16,14 +17,14 @@ import SavedTrip from './SavedTrip';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Your trip' };
 
-/** A saved trip (#217). Somebody else's is not found. */
+/** A saved trip (#217). Somebody else's is not found: what a friend shows of theirs is on a page of its own, shared/[id]. */
 export default async function TripPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await auth();
   if (!session) redirect(`/login?callbackUrl=${encodeURIComponent(`/trips/${id}`)}`);
   const userId = parseInt(session.user.id);
-  const saved = /^\d{1,9}$/.test(id) ? await getTrip(userId, Number(id)) : null;
-  if (!saved) notFound();
+  const [saved, sharing] = /^\d{1,9}$/.test(id) ? await Promise.all([getTrip(userId, Number(id)), getSharing(userId, Number(id))]) : [null, null];
+  if (!saved || !sharing) notFound();
 
   const trip = await loadTrip(userId, saved.plan, undefined, saved.createdAt);
   const problem = 'problem' in trip;
@@ -48,7 +49,7 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
             <p className="mt-4"><Link href="/settings" className="text-blue-700 underline underline-offset-2 dark:text-blue-400">Set your home city</Link> to see this trip: the way there and what it costs depend on it.</p>
           </>
         ) : (
-          <SavedTrip key={saved.id} trip={trip} saved={saved} fare={fare} sources={{ free: keys.aviasales !== null, live: keys.ignav !== null }} />
+          <SavedTrip key={saved.id} trip={trip} saved={saved} fare={fare} sources={{ free: keys.aviasales !== null, live: keys.ignav !== null }} sharing={sharing} />
         )}
       </div>
     </div>

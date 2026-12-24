@@ -6,7 +6,7 @@ day by day, on a map, with what it costs. Concerts are added, swapped, taken out
 and the first and the last day can be moved. It needs a home city (Settings).
 
 A plan that is good is saved, and then it is under Trips. Below the saved ones, that page suggests good weeks the app
-has found itself. This is a part of the trip planner (#215). To come: friends (#221), timetables (#222), housing (#223).
+has found itself. This is a part of the trip planner (#215). To come: timetables (#222), housing (#223).
 
 ## Which concerts (`lib/trips/load.ts`)
 
@@ -60,7 +60,8 @@ The limits (`TRIP_LIMITS`) are in the settings under Trips.
 `TripConcert`). `/trips` lists them, `/trips/<id>` is one of them, with the same editor as the plan
 (`app/trips/PlanEditor.tsx`).
 
-- **Private.** Every query names the user. Somebody else's trip is "not found", like one that doesn't exist.
+- **Private.** Every query names the user. Somebody else's trip is "not found", like one that doesn't exist. What friends
+  see of one that is shown to them is read elsewhere (below).
 - **Marks.** Concerts without a mark become Interested when the trip is saved, and later when they are added to it. One
   whose mark the user took off again stays without. Nothing takes a mark off: not taking a concert out, not deleting the trip.
 - **Every change is saved at once**, one request after another, the latest plan each time. It says which `version`
@@ -72,6 +73,22 @@ The limits (`TRIP_LIMITS`) are in the settings under Trips.
   the trip and stays a must, the page and the list say so, and it is back in the plan when it fits again, unless it is taken out. No
   longer listed: said too. Two stored concerts that are merged (`lib/duplicates.ts`): the trip keeps the one that is left.
 - **Deleting can be undone.** The row stays for a day (`deletedAt`); the next deletion by anybody removes older ones.
+
+## Friends (#221, `lib/trips/friends.ts`)
+
+"Show this trip to my friends" on the trip's page is off until it is switched on, for each trip. Then it is among "Friends'
+trips" on their Trips page, beside the friend's name on the Friends page, and on a page of its own, `/trips/shared/<id>`.
+
+- **What they see:** the days, the cities and the concerts, and who of *their* friends is in. That module is the only one that reads
+  a trip for somebody else, and it reads nothing more, so neither the page nor `/api/friends` can hold more: not the notes, the costs,
+  the home city, visas, marks or musts. Nor the trip's name, which may say what isn't shown: they see one made of the cities.
+- **Privacy settings hold.** A concert marked as private is left out, with its city. Who hides all concerts from friends shows no
+  trip. A trip with nothing left isn't shown. The owner's page says all of this.
+- **Join** makes a trip of the friend's own, with what they saw; its concerts become Interested. The two are apart from then on: a change
+  of one doesn't change the other. The owner gets one message, under the bell and in Telegram, also if the friend leaves and joins again.
+- **Who is in:** the original and its copies have the same `Trip.groupId`. Each sees those who are their own friends, and the owner only while
+  the trip is shown. A deleted copy is out. Who hides from friends is not seen here either, and the owner isn't told that they joined.
+- **Switched off, deleted, over, or no longer friends:** the trip is gone for them, at the next look. A copy stays its owner's.
 
 ## Reminders and the price of the flights (#220)
 

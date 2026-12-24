@@ -27,7 +27,7 @@ export const citiesOf = (picks: { city: Pick<City, 'key' | 'name'> }[]): string[
 export const listed = (words: string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 
 /** What a trip is called until the user says otherwise: "Wien in February", "Wien and Praha", "Wien, Praha and 2 more". */
-export function tripName({ out, picks }: Plan): string {
+export function tripName({ out, picks }: { out: number; picks: { day: number; city: Pick<City, 'key' | 'name'> }[] }): string {
   const cities = picks.filter((c, i) => picks.findIndex((p) => p.city.key === c.city.key) === i).map((c) => c.city.name);
   if (cities.length < 2) return `${cities[0] ?? 'Trip'} in ${format(concertDay(picks[0]?.day ?? out), 'MMMM')}`;
   return listed(cities.length > 3 ? [...cities.slice(0, 2), `${cities.length - 2} more`] : cities);
