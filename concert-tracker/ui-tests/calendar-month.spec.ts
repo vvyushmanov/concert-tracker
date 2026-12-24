@@ -95,16 +95,17 @@ test('a day that was chosen goes with its month', async ({ page, isMobile }) => 
   await expect(chosen).toHaveCount(0);
 });
 
-test('a wrong month in the URL is this month', async ({ page, isMobile }) => {
-  for (const wrong of ['', 'soon', '2026-13', '2026-00', '2026-1', '0001-01', '99999-01', '2026-11-05']) {
+for (const [what, months] of [['no month of a year', ['', 'soon', '2026-13', '2026-00']], ['not written as one', ['2026-1', '0001-01', '99999-01', '2026-11-05']]] as const) test(`a wrong month in the URL is this month: ${what}`, async ({ page, isMobile }) => {
+  for (const wrong of months) {
     await page.goto(`/calendar?month=${wrong}`);
     await opened(page, isMobile, 0);
   }
   await move(page, 1);
   await opened(page, isMobile, 1);
   await expect(page).toHaveURL(`/calendar?month=${key(1)}`);
+});
 
-  // Long before any concert: an empty month, not an error.
+test('a month long before any concert is empty, not an error', async ({ page }) => {
   await page.goto('/calendar?month=1970-01');
   await expect(page.getByRole('heading', { name: 'Concerts in January 1970 (0)' })).toBeVisible();
 });

@@ -104,9 +104,11 @@ test('favorite artists are chosen from the filters (#15)', async ({ page, isMobi
   await shows(page, 'Concerts', 12);
 });
 
-test('favorite artists are a filter on all three pages (#15)', async ({ page, isMobile, user }) => {
+const likesVowOfSalt = (user: { id: number }) => prisma.userArtist.updateMany({ where: { userId: user.id, artist: { name: 'Vow of Salt' } }, data: { favorite: true } });
+
+test('favorite artists are a filter of the list, on and off (#15)', async ({ page, isMobile, user }) => {
   // They support Ashen Meridian on tour, and play one festival: named all the same.
-  await prisma.userArtist.updateMany({ where: { userId: user.id, artist: { name: 'Vow of Salt' } }, data: { favorite: true } });
+  await likesVowOfSalt(user);
   await page.goto('/');
   const chip = page.getByRole('button', { name: 'Favorite artists', exact: true });
   await inFilters(page, isMobile, () => chip.click());
@@ -124,6 +126,13 @@ test('favorite artists are a filter on all three pages (#15)', async ({ page, is
   await expect(page).toHaveURL('/');
   await inFilters(page, isMobile, () => chip.click());
   await shows(page, 'Concerts', 12);
+});
+
+test('favorite artists are a filter of the calendar and the map, too (#15)', async ({ page, isMobile, user }) => {
+  await likesVowOfSalt(user);
+  await page.goto('/?fav=1');
+  await shows(page, 'Concerts', 12);
+  const chip = page.getByRole('button', { name: 'Favorite artists', exact: true });
 
   await go(page, 'Calendar');
   await shows(page, 'Calendar', 12);
@@ -349,8 +358,8 @@ test("what only one page has a control for waits in the link, and the others' Re
   await shows(page, 'Concerts', month);
 });
 
-test('quick views and weekends leave the same concerts on each page', async ({ page }) => {
-  for (const query of ['lens=near', 'wknd=1', 'lens=saved&wknd=1']) {
+for (const query of ['lens=near', 'wknd=1', 'lens=saved&wknd=1']) {
+  test(`quick views and weekends leave the same concerts on each page: ${query}`, async ({ page }) => {
     await page.goto(`/?${query}`);
     const count = await page.getByRole('article').count();
     expect(count, query).toBeGreaterThan(0);
@@ -359,8 +368,8 @@ test('quick views and weekends leave the same concerts on each page', async ({ p
       await go(page, where);
       await shows(page, where, count);
     }
-  }
-});
+  });
+}
 
 test('a map opened with a filter widens when it is taken off, until someone moves it', async ({ page, isMobile }) => {
   await page.goto('/map?cc=tr');
