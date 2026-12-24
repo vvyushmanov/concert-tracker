@@ -20,7 +20,7 @@ release="${2:-}"
 top="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 id="ct-image-test-$$"
 token="image-test-token"
-jar="$(mktemp)"
+jar="$(mktemp)" answer="$(mktemp)"
 
 cleanup() {
   rc=$?
@@ -30,7 +30,7 @@ cleanup() {
   fi
   docker rm -f "$id-web" "$id-db" >/dev/null 2>&1 || true
   docker network rm "$id" >/dev/null 2>&1 || true
-  rm -f "$jar"
+  rm -f "$jar" "$answer"
 }
 trap cleanup EXIT
 
@@ -84,11 +84,28 @@ try() {
   csrf="$(curl -fsS -m 30 -b "$jar" -c "$jar" "$url/api/auth/csrf" | sed 's/.*"csrfToken":"\([^"]*\)".*/\1/')"
   curl -fsS -m 30 -o /dev/null -b "$jar" -c "$jar" --data-urlencode "csrfToken=$csrf" \
     -d username=admin -d password=image-test-admin "$url/api/auth/callback/credentials"
-  for page in / /calendar /map /artists /friends /settings /admin/users /admin/ingest "/concerts/$concert"; do
-    code="$(curl -s -m 30 -o /dev/null -w '%{http_code}' -b "$jar" "$url$page")"
+  # What the admin has must be in the lists, or the pages read next to nothing
+  write POST /api/settings/user-countries '{"input": "Germany"}'
+  write POST /api/user-artists '{"name": "Image Test '"$run"'"}'
+  write PATCH "/api/concerts/$concert" '{"status": "GOING"}'
+  # A client page answers 200 whatever happens: what it asks for is here too
+  for page in / /calendar /map /artists /friends /notifications /settings /admin/users /admin/ingest \
+    "/api/concerts/$concert" "/api/concerts/$concert/calendar" "/api/concerts/past?before=2142720000" "/api/map/concerts?endDate=2142720000" \
+    /api/notifications /api/friends /api/friends/requests /api/invites /api/stats /api/settings/user /api/settings/news \
+    /api/settings/home /api/settings/global /api/settings/audit /api/settings/user-countries /api/admin/users /api/ingest/status /api/ingest/countries; do
+    code="$(curl -s -m 30 -o "$answer" -w '%{http_code}' -b "$jar" -H "Authorization: Bearer $token" "$url$page")" # /api/ingest/ goes by the token
     [[ "$code" == 200 ]] || { echo "✗ $run: $page answers the admin with $code" >&2; return 1; }
+    case "$page" in
+      / | /artists | "/api/concerts/$concert" | /api/map/* | /api/concerts/past*)
+        grep -q "Image Test $run" "$answer" || { echo "✗ $run: $page doesn't have the followed artist" >&2; return 1; } ;;
+    esac
   done
-  echo "✓ $run: the admin signs in and opens the pages"
+  echo "✓ $run: the admin follows the artist, marks the concert, and the pages have them"
+}
+# write <method> <path> <json>: as the signed-in admin
+write() {
+  curl -fsS -m 30 -o /dev/null -b "$jar" -X "$1" -H 'Content-Type: application/json' -d "$3" "$url$2" \
+    || { echo "✗ $1 $2" >&2; return 1; }
 }
 
 try "$image" '' python
