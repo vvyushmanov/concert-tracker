@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { jsonFrom } from '@/lib/requestInput';
 import { checkFlightsNow } from '@/lib/flights/job';
 import { APP_KEYS as GOOGLE_KEYS } from '@/lib/google/api';
 import { APP_KEYS as SPOTIFY_KEYS } from '@/lib/spotify/account';
@@ -25,7 +26,10 @@ export async function PATCH(request: Request) {
     return new Response('Forbidden', { status: 403 });
   }
 
-  const updates: { key: string; value: unknown; valueType: string }[] = await request.json();
+  const updates: { key: string; value: unknown; valueType: string }[] | null = await jsonFrom(request);
+  if (!Array.isArray(updates) || !updates.every((u) => typeof u?.key === 'string')) {
+    return Response.json({ error: 'A list of {key, value, valueType} is required' }, { status: 400 });
+  }
   const unknown = updates.find((u) => !KEYS.includes(u.key));
   if (unknown) {
     // A page from before the setting was removed
@@ -56,6 +60,7 @@ export async function PATCH(request: Request) {
       await prisma.settingAuditLog.create({
         data: {
           userId,
+          username: session.user.username,
           key,
           oldValue,
           newValue,

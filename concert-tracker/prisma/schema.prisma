@@ -435,14 +435,15 @@ model UserActiveCountry {
 
 model SettingAuditLog {
   id        Int     @id @default(autoincrement())
-  userId    Int
+  userId    Int?    // Null: they are deleted. What they did stays (#286)
+  username  String  @default("") @db.VarChar(100) // Whose it is, also when they are deleted
   key       String  @db.VarChar(100)
   oldValue  String? @db.Text
   newValue  String  @db.Text
   createdAt Int @default(0)
   updatedAt Int @default(0)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([key])
   @@index([userId])

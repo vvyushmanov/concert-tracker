@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { idFrom } from '@/lib/requestInput';
 
 // DELETE /api/notifications/[id] - Delete specific notification
 export async function DELETE(
@@ -14,8 +15,11 @@ export async function DELETE(
   
   const { id } = await params;
   const userId = parseInt(session.user.id);
-  const notificationId = parseInt(id);
-  
+  const notificationId = idFrom(id);
+  if (notificationId === null) {
+    return NextResponse.json({ error: 'Invalid notification ID' }, { status: 400 });
+  }
+
   // Find notification
   const notification = await prisma.notification.findUnique({
     where: { id: notificationId }

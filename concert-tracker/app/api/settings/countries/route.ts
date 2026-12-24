@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { idFrom, jsonFrom } from '@/lib/requestInput';
 import { addCountry, addedMessage, UnknownCountryError } from '@/lib/addCountry';
 
 /** Adding or removing a country changes it for everyone: admins only. */
@@ -40,19 +41,10 @@ export async function DELETE(request: NextRequest) {
   const forbidden = await forbidUnlessAdmin();
   if (forbidden) return forbidden;
   try {
-    const { id } = await request.json();
-
-    if (!id) {
+    const countryId = idFrom((await jsonFrom(request))?.id);
+    if (countryId === null) {
       return NextResponse.json(
         { error: 'Country id is required' },
-        { status: 400 }
-      );
-    }
-
-    const countryId = typeof id === 'string' ? parseInt(id, 10) : id;
-    if (Number.isNaN(countryId)) {
-      return NextResponse.json(
-        { error: 'Invalid country id' },
         { status: 400 }
       );
     }
@@ -105,7 +97,7 @@ export async function POST(request: NextRequest) {
   const forbidden = await forbidUnlessAdmin();
   if (forbidden) return forbidden;
   try {
-    const { input } = await request.json();
+    const { input } = (await jsonFrom(request)) ?? {};
     
     if (!input || typeof input !== 'string') {
       return NextResponse.json(

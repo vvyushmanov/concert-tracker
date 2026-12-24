@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { idFrom, jsonFrom } from '@/lib/requestInput';
 
 /** What the bell shows. The Notifications page asks for `?all=1`: every one there is (at most 100, lib/notifications.ts). */
 const LATEST = 20;
@@ -50,7 +51,7 @@ export async function PATCH(request: Request) {
   }
   
   const userId = parseInt(session.user.id);
-  const { notificationIds, markAllRead } = await request.json();
+  const { notificationIds, markAllRead } = (await jsonFrom(request)) ?? {};
   
   if (markAllRead) {
     // Mark all as read
@@ -61,7 +62,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ message: 'All notifications marked as read' });
   }
   
-  if (!notificationIds || !Array.isArray(notificationIds)) {
+  if (!Array.isArray(notificationIds) || !notificationIds.every((id) => typeof id === 'number' && idFrom(id) !== null)) {
     return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
   }
   

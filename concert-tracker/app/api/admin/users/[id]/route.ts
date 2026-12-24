@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { idFrom, jsonFrom } from '@/lib/requestInput';
 import bcrypt from 'bcryptjs';
 
 /**
@@ -18,9 +19,9 @@ export async function GET(
 
   try {
     const { id } = await params;
-    const userId = parseInt(id);
+    const userId = idFrom(id);
 
-    if (isNaN(userId)) {
+    if (userId === null) {
       return Response.json({ error: 'Invalid user ID' }, { status: 400 });
     }
 
@@ -70,16 +71,16 @@ export async function PATCH(
 
   try {
     const { id } = await params;
-    const userId = parseInt(id);
+    const userId = idFrom(id);
 
-    if (isNaN(userId)) {
+    if (userId === null) {
       return Response.json({ error: 'Invalid user ID' }, { status: 400 });
     }
 
-    const { password, role } = await request.json();
+    const { password, role } = (await jsonFrom(request)) ?? {};
 
     // Validate inputs
-    if (password && password.length < 6) {
+    if (password && !(typeof password === 'string' && password.length >= 6)) {
       return Response.json(
         { error: 'Password must be at least 6 characters' },
         { status: 400 }
@@ -137,6 +138,7 @@ export async function PATCH(
     await prisma.settingAuditLog.create({
       data: {
         userId: parseInt(session.user.id),
+        username: session.user.username,
         key: 'USER_MANAGEMENT',
         oldValue: `User: ${existingUser.username}, Role: ${existingUser.role}`,
         newValue: `Updated user ${existingUser.username}: ${actions.join(', ')}`,
@@ -167,9 +169,9 @@ export async function DELETE(
 
   try {
     const { id } = await params;
-    const userId = parseInt(id);
+    const userId = idFrom(id);
 
-    if (isNaN(userId)) {
+    if (userId === null) {
       return Response.json({ error: 'Invalid user ID' }, { status: 400 });
     }
 
@@ -198,7 +200,8 @@ export async function DELETE(
       prisma.userConcert.deleteMany({ where: { userId } }),
       prisma.userArtist.deleteMany({ where: { userId } }),
       prisma.userActiveCountry.deleteMany({ where: { userId } }),
-      // Note: SettingAuditLog entries are kept for audit trail
+      // What they did stays in the audit log, under their name. The release before didn't write it.
+      prisma.settingAuditLog.updateMany({ where: { userId }, data: { username: existingUser.username } }),
       // Finally delete the user
       prisma.user.delete({ where: { id: userId } })
     ]);
@@ -208,6 +211,7 @@ export async function DELETE(
     await prisma.settingAuditLog.create({
       data: {
         userId: parseInt(session.user.id),
+        username: session.user.username,
         key: 'USER_MANAGEMENT',
         oldValue: `User: ${existingUser.username}, Role: ${existingUser.role}`,
         newValue: 'DELETED',

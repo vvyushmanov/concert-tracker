@@ -6,6 +6,7 @@ import { DAY_SECONDS, earliestToday } from '@/lib/concertDates';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { MAX_FRIENDS } from '@/lib/concertFilters';
 import { distanceFromHome, isNear } from '@/lib/distance';
+import { idFrom } from '@/lib/requestInput';
 
 export async function GET(request: Request) {
   try {
@@ -22,9 +23,11 @@ export async function GET(request: Request) {
     const today = earliestToday();
     const startDate = parseInt(searchParams.get('startDate') || String(today));
     const endDate = parseInt(searchParams.get('endDate') || String(today + 90 * DAY_SECONDS));
-    const askedFriendIds = searchParams.get('friendIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
-    const artistIds = searchParams.get('artistIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
-    const countryIds = searchParams.get('countryIds')?.split(',').map((id) => parseInt(id)).filter((id) => !isNaN(id)) || [];
+    if (![startDate, endDate].every((day) => Math.abs(day) < 2 ** 31)) {
+      return NextResponse.json({ error: 'startDate and endDate must be unix seconds' }, { status: 400 });
+    }
+    const ids = (name: string) => (searchParams.get(name) ?? '').split(',').map(idFrom).filter((id) => id !== null);
+    const [askedFriendIds, artistIds, countryIds] = [ids('friendIds'), ids('artistIds'), ids('countryIds')];
 
     if (askedFriendIds.length > MAX_FRIENDS) {
       return NextResponse.json({ error: `Maximum ${MAX_FRIENDS} friends can be selected` }, { status: 400 });
