@@ -23,8 +23,9 @@ export default auth((req) => {
   }
 
   // An API route answers its caller, never with another page: `fetch` follows a redirect, and the 200 of the
-  // sign-in page looks like a yes. Some pages show the error as it is.
-  const api = pathname.startsWith('/api/');
+  // sign-in page looks like a yes. Some pages show the error as it is. But a pressed link to one (a concert's
+  // calendar file) opens in place of the app: a person gets the page.
+  const api = pathname.startsWith('/api/') && req.headers.get('sec-fetch-mode') !== 'navigate';
 
   // All other routes require authentication
   if (!session) {
