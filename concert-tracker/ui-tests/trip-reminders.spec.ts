@@ -187,9 +187,16 @@ test('a reminder pressed twice quickly keeps the last press', async ({ page, use
 
   // And when both fail, it is as the server has it
   await page.unroute('**/api/trips/*');
-  await page.route('**/api/trips/*', (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: {} }) : route.continue()));
+  let fail = () => {};
+  const pressed = new Promise<void>((go) => (fail = go));
+  await page.route('**/api/trips/*', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    await pressed; // no answer before both presses
+    await route.fulfill({ status: 500, json: {} });
+  });
   await visa.uncheck();
   await visa.check();
+  fail();
   await expect(tell.getByRole('alert')).toBeVisible();
   await expect(visa).toBeChecked();
 });
