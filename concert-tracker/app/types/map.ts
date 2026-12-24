@@ -50,25 +50,9 @@ export interface MapConcert {
   }[];
 }
 
-export interface MapConcertsResponse {
-  concerts: MapConcert[];
-  meta: {
-    total: number;
-    dateRange: {
-      startDate: number;
-      endDate: number;
-    };
-    userCount: number;
-  };
-}
-
 export interface MapFriend {
   id: number;
   username: string;
-}
-
-export interface MapFriendsResponse {
-  friends: MapFriend[];
 }
 
 export interface TimelinePreset {

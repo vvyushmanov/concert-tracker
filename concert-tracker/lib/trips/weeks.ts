@@ -56,8 +56,10 @@ export function goodWeeks(concerts: TripConcert[], rules: TripRules, taken: Trip
   const end = Math.max(...list.map((c) => c.last));
   // A concert on the last Friday is in the weekend of the Saturday after it
   for (let saturday = saturdayBefore(earliest); saturday <= end + 2 * DAY; saturday += 7 * DAY) {
-    for (const days of WEEKS) found.push(best(list, from(saturday, days)));
-    for (const days of WEEKENDS) found.push(best(near, from(saturday, days)));
+    const then = (c: TripConcert) => c.day >= saturday - 2 * DAY && c.last < saturday + 8 * DAY; // the widest of them all
+    const [all, close] = [list.filter(then), near.filter(then)];
+    for (const days of WEEKS) found.push(best(all, from(saturday, days)));
+    for (const days of WEEKENDS) found.push(best(close, from(saturday, days)));
   }
   // One that no such week can hold, a festival from Friday to Sunday say: the days around it
   for (const c of list) {
