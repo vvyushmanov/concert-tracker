@@ -40,29 +40,6 @@ export function getUserColor(
 }
 
 /**
- * Get a map of user IDs to their assigned colors
- * @param currentUserId - The current logged-in user ID
- * @param selectedFriendIds - Array of selected friend IDs
- * @returns Map of userId to color
- */
-export function getUserColorMap(
-  currentUserId: number,
-  selectedFriendIds: number[]
-): Map<number, string> {
-  const colorMap = new Map<number, string>();
-  
-  // Add current user
-  colorMap.set(currentUserId, FRIEND_COLORS[0]);
-  
-  // Add friends
-  selectedFriendIds.forEach((friendId, index) => {
-    colorMap.set(friendId, FRIEND_COLORS[(index + 1) % FRIEND_COLORS.length]);
-  });
-  
-  return colorMap;
-}
-
-/**
  * Check if a concert is shared between multiple users
  * @param userInteractions - Array of user interactions for a concert
  * @returns True if more than one user is interested
