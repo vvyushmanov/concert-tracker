@@ -9,6 +9,7 @@ import './require-test-db';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { writePage } from '@/lib/ingest/page';
 import { normalizeCity } from '@/lib/ingest/city';
+import { MAX_CHARS } from '@/lib/ingest/record';
 import { prisma } from '@/lib/prisma';
 
 const P = '__test_ip_';
@@ -565,6 +566,40 @@ async function missingValues() {
   same(await userRows(), users, 'no UserConcert or UserArtist row is written');
 }
 
+/** Too long for a TEXT column: a record that is all right and still can't be written. */
+const crowd = Array.from({ length: 300 }, (_, i) => `${P}${i} ${'x'.repeat(230)}`);
+
+async function longTexts() {
+  await fresh('texts longer than their column (#274)');
+  const columns: Record<keyof typeof MAX_CHARS, string> = {
+    event_name: 'Concert.eventName', venue: 'Concert.venue', city: 'CityMapping.originalCity', postal_code: 'Concert.postalCode', performers: 'Artist.name',
+    image_url: 'Concert.imageUrl', organizer: 'Concert.organizer', organizer_url: 'Concert.organizerUrl',
+  };
+  const rows = await prisma.$queryRaw<{ name: string; chars: bigint | null }[]>`
+    SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) AS name, CHARACTER_MAXIMUM_LENGTH AS chars FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()`;
+  const chars = new Map(rows.map((row) => [row.name, Number(row.chars)]));
+  same(MAX_CHARS, Object.fromEntries(Object.entries(columns).map(([field, column]) => [field, chars.get(column)])), 'the limits are those of the columns');
+
+  const long = data(link('long', 9_950_000), {
+    event_name: P + '🤘'.repeat(500), venue: P + 'v'.repeat(500), postal_code: '1'.repeat(21), performers: [head, P + '🤘'.repeat(255)],
+    image_url: 'i'.repeat(501), organizer: 'o'.repeat(256), organizer_url: 'https://test.example/promoter',
+  });
+  let done = await write([long]);
+  const c = await one();
+  same([done.rejected, Array.from(c.eventName).length, c.venue.length, c.postalCode, c.imageUrl, c.organizer, c.organizerUrl], [[], 500, 500, null, null, null, null],
+    'stored: names are cut, what a concert can live without is left out');
+  same([names(c).map((name) => Array.from(name).length), JSON.parse(c.performers).every((name: string) => name.isWellFormed())], [[head.length, 255], true], 'with both artists');
+  same(done.lines.filter((l) => l.level === 'warn' && l.text.includes(long.event_url as string)).length, 6, 'the log names each field');
+  done = await write([long]);
+  same([done.concerts_created, done.concerts_updated, done.artists_created, done.artist_concert_links_created], [0, 0, 0, 0], 'the same page again changes nothing');
+  await up({ ...long, organizer: 'Promoter', postal_code: '10115' });
+  await up(long);
+  const later = await one();
+  same([later.organizer, later.organizerUrl, later.postalCode], ['Promoter', 'https://test.example/promoter', '10115'], 'what was known stays');
+  done = await write([data(link('city', 9_950_010), { city: P + 'x'.repeat(255) })]);
+  same(done.rejected.map((r) => [r.kind, r.reason]), [['invalid', 'city longer than 255 characters']], 'a city is not cut: refused at once, not tried again');
+}
+
 async function pages() {
   await fresh('a page: counts, shared artists, the same page twice');
   const users = await userRows();
@@ -621,7 +656,7 @@ async function pages() {
   same((await prisma.concert.findFirst({ where: { eventUrl: rec(9).event_url as string } }))?.venue, P + 'new venue', 'the later scrape is kept');
   check(done.said.some((l) => l.includes('was seen after this record was scraped')), 'and the replay is said');
   const written = (await source()).lastSeenAt;
-  for (const [i, [what, over]] of ([['no lineup any more', { performers: [] }], ['rejected', { country: null }], ['failed to write', { venue: 'x'.repeat(5000) }]] as const).entries()) {
+  for (const [i, [what, over]] of ([['no lineup any more', { performers: [] }], ['rejected', { country: null }], ['failed to write', { performers: crowd }]] as const).entries()) {
     done = await write([rec(9, over)], now + (i + 1) * 60);
     same((await source()).listedAt, now + (i + 1) * 60, `${what}: listed`);
   }
@@ -664,10 +699,11 @@ async function logs() {
   same(await says({ performers: [bands[2]] }), `performers +${bands[2]}`, 'a stored value that is not JSON names nobody');
 
   section('a write that fails late is not reported as done');
-  done = await write([rec(0, 9_310_001, { ...changed, postal_code: '9'.repeat(50) }), rec(1, 9_310_005, { performers: [bands[0], P + 'x'.repeat(400)] })]);
+  const late = [rec(0, 9_310_001, { ...changed, performers: crowd }), rec(1, 9_310_005, { performers: [bands[0], P + 'Refused'] })];
+  ({ done } = await meanwhile('artist.create', refused, () => write(late)));
   same([done.said.filter((l) => /^(Updated|New)/.test(l)), done.lines.map((l) => l.level)], [[], ['error', 'error']], 'only the two errors');
   same([done.concerts_created, done.concerts_updated, done.artists_created, done.errors], [0, 0, 0, 2], 'and not counted');
-  done = await write([rec(1, 9_310_003, { venue: 'x'.repeat(5000) })]);
+  done = await write([rec(1, 9_310_003, { performers: crowd })]);
   check(done.lines.length === 1 && done.lines[0].args.some((a) => a instanceof Error && !!a.stack), 'a failed write comes with its trace');
   done = await write([rec(2, 9_310_004, { country: 'Narnia' })]);
   check(done.lines.length === 1 && !done.lines[0].args.some((a) => a instanceof Error), 'none for a country nobody knows');
@@ -741,6 +777,9 @@ async function meanwhile<T>(at: string, hook: () => Promise<unknown>, work: () =
   }
 }
 
+/** For meanwhile(): the database takes no such artist, and no other try helps. */
+const refused = () => second.artist.create({ data: { name: 'x'.repeat(256), createdAt: 1, updatedAt: 1 } });
+
 async function races() {
   await fresh('another writer commits in between (#68)');
   const users = await userRows();
@@ -780,8 +819,8 @@ async function races() {
   same([r.done.rejected.map((x) => x.kind), r.done.errors, r.done.concerts_updated, (await concert(1))?.venue, !!(await concert(5))],
     [['failed'], 1, 0, 'Another hall', true], 'handed back for a retry, nothing of it stored, the next record is');
 
-  const long = await meanwhile('-', async () => {}, () => write([rec(6, ['A', 'x'.repeat(300)], { city: P + 'Halfway' })]));
-  same([long.done.rejected.map((x) => x.kind), long.runs], [['failed'], 1], 'an artist name too long: no race, not tried again');
+  r = await meanwhile('artist.create', refused, () => write([rec(6, ['A', 'New'], { city: P + 'Halfway' })]));
+  same([r.done.rejected.map((x) => x.kind), r.runs], [['failed'], 1], 'an artist the database refuses: no race, not tried again');
   same([await prisma.cityMapping.count({ where: { originalCity: P + 'Halfway' } }), !!(await concert(6)), await prisma.artist.count({ where: { name: P + 'A' } })],
     [0, false, 1], 'neither its city nor its concert stays, the artist from before does');
 
@@ -799,7 +838,7 @@ async function main() {
   await cleanupAll(); // of a run that was cut off
   countries = (await prisma.country.findMany({ select: { id: true } })).map((c) => c.id);
   try {
-    for (const part of [identity, venues, bills, lineups, missingValues, pages, logs, places, races]) await part();
+    for (const part of [identity, venues, bills, lineups, missingValues, longTexts, pages, logs, places, races]) await part();
   } finally {
     await cleanupAll();
     await second.$disconnect();

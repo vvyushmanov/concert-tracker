@@ -12,7 +12,7 @@ import { retryWrite } from '@/lib/retryWrite';
 import { sourceIdFromUrl } from '@/lib/sameShow';
 import type { Rejection, RejectionKind } from '@/app/api/ingest/outcome';
 import { writeRecord } from './concert';
-import { lineupsMissing, NO_LINEUP, problemOf, wasLineupMissing, type ListingRecord } from './record';
+import { fitted, lineupsMissing, NO_LINEUP, problemOf, wasLineupMissing, type ListingRecord } from './record';
 
 /** What a run did, as it is stored with the batch. */
 export type PageResult = {
@@ -74,7 +74,8 @@ export async function writePage(records: unknown, { observedAt, tag, signal }: {
       reject(problem, 'invalid');
       continue;
     }
-    const listing = record as ListingRecord;
+    const { record: listing, notes } = fitted(record as ListingRecord);
+    for (const note of notes) console.warn(`${tag} ${listing.event_url}: ${note}`);
     try {
       const done = await retryWrite(() => prisma.$transaction((tx) => writeRecord(tx, listing, observedAt), TRANSACTION));
       for (const line of done.warnings) console.warn(`${tag} ${line}`);

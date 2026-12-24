@@ -3,6 +3,7 @@
  * stored. Pure functions, no database.
  */
 import { parseDayKey } from '@/lib/concertDates';
+import { cut } from '@/lib/cut';
 
 /** A record that problemOf() has nothing against. */
 export interface ListingRecord {
@@ -28,10 +29,16 @@ export interface ListingRecord {
 export const NO_LINEUP = 'no performers';
 const MIN_PAGE_FOR_LINEUP_CHECK = 10; // a full page has 25 listings
 const MAX_URL_LENGTH = 500; // Concert.eventUrl
+/** Characters that their columns take (prisma/schema.prisma), a performer's as Artist.name. tests/ingest-page.test.ts compares them. */
+export const MAX_CHARS = {
+  event_name: 500, venue: 500, city: 255, postal_code: 20, performers: 255, image_url: 500, organizer: 255, organizer_url: 500,
+} as const;
 const TEXTS = ['event_name', 'date_start', 'date_end', 'venue', 'city', 'country', 'postal_code', 'image_url', 'organizer', 'organizer_url'] as const;
 
 /** A text field, or null when the source didn't say. */
 export const given = (text: string | null | undefined): string | null => (text && /[^\s\x1c-\x1f\x85]/.test(text) ? text : null);
+
+const fits = (text: string | null | undefined, field: keyof typeof MAX_CHARS) => !text || cut(text, MAX_CHARS[field]) === text;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isEmpty = (value: unknown) => value === undefined || value === null || (Array.isArray(value) && value.length === 0);
@@ -65,12 +72,38 @@ export function problemOf(record: unknown): string | null {
   if (tickets !== undefined && tickets !== null && !Array.isArray(tickets)) return 'ticket_links is not a list';
   if (isEmpty(performers)) return NO_LINEUP;
   for (const key of ['city', 'country'] as const) if (!given(record[key] as string | null)) return `no ${key}`;
+  if (!fits(record.city as string, 'city')) return `city longer than ${MAX_CHARS.city} characters`; // cut, it would be another place
   try {
     parseDay(record.date_start as string | null);
   } catch (e) {
     return `date_start: ${(e as Error).message}`;
   }
   return null;
+}
+
+/**
+ * The record with texts that fit their columns (#274), and what had to go for it. Whatever a concert can
+ * live without counts as not given, names are cut. The Python writer refuses such a record instead, until
+ * it goes away (#71).
+ */
+export function fitted(record: ListingRecord): { record: ListingRecord; notes: string[] } {
+  const fit = { ...record };
+  const notes: string[] = [];
+  for (const key of ['postal_code', 'image_url', 'organizer', 'organizer_url'] as const) {
+    if (fits(record[key], key)) continue;
+    fit[key] = null;
+    notes.push(`${key} is longer than ${MAX_CHARS[key]} characters, left out`);
+  }
+  if (!fits(record.organizer, 'organizer')) fit.organizer_url = null; // the organizer that stays stored has another link
+  for (const key of ['event_name', 'venue'] as const) {
+    if (fits(record[key], key)) continue;
+    fit[key] = cut(record[key]!, MAX_CHARS[key]);
+    notes.push(`${key} is cut to ${MAX_CHARS[key]} characters`);
+  }
+  fit.performers = record.performers.map((name) => cut(name, MAX_CHARS.performers));
+  const names = record.performers.filter((name) => !fits(name, 'performers')).length;
+  if (names > 0) notes.push(`${names} performer(s) cut to ${MAX_CHARS.performers} characters`);
+  return { record: fit, notes };
 }
 
 /**
