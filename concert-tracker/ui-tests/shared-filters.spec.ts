@@ -7,9 +7,14 @@ const PAGES = ['Concerts', 'Calendar', 'Map'] as const;
 type PageName = (typeof PAGES)[number];
 
 /** By the main navigation: at the top on a computer, at the bottom on a phone. */
-const link = (page: Page, to: PageName | 'Artists') =>
+const link = (page: Page, to: PageName) =>
   page.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).getByRole('link', { name: to });
-const go = (page: Page, to: PageName | 'Artists') => link(page, to).click();
+const go = (page: Page, to: PageName) => link(page, to).click();
+/** On a phone Artists is under "More". */
+async function goToArtists(page: Page, isMobile: boolean) {
+  if (isMobile) await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('navigation', { name: isMobile ? 'More pages' : 'Main' }).filter({ visible: true }).getByRole('link', { name: 'Artists' }).click();
+}
 
 /** The page is there, and shows this many upcoming concerts. */
 async function shows(page: Page, where: PageName, count: number) {
@@ -175,7 +180,7 @@ test('the filters are still there after an artist or a concert', async ({ page, 
   await page.goto('/');
   await inFilters(page, isMobile, () => country(page, 'Turkey').click());
   await shows(page, 'Concerts', 3);
-  await go(page, 'Artists');
+  await goToArtists(page, isMobile);
   await expect(page).toHaveURL('/artists');
   await go(page, 'Map');
   await expect(page).toHaveURL('/map?cc=tr');
