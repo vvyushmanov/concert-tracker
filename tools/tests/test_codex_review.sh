@@ -169,6 +169,11 @@ marker_moved="$REVIEWS/${moved1}_$(git -C "$REPO" rev-parse main).md"
 [[ "$rc" == 0 && "$(calls)" == $((n + 1)) && "$(tail -n1 "$FAKE_CODEX_FILES")" == "fix.txt " ]] \
   && ok "after the base was merged in, only the branch's new changes are reviewed" || bad "moved base (rc=$rc): $(tail -n1 "$FAKE_CODEX_FILES")"
 grep -q '^- round: 2 of 3' "$marker_moved" && ok "...and it is the next round, not the first" || bad "moved round: $(head -8 "$marker_moved")"
+on_main theirs.txt 3
+git -C "$REPO" -c user.name=t -c user.email=t@t merge -q --no-edit main
+n="$(calls)"; rc="$(run --base main)"
+[[ "$rc" == 0 && "$(calls)" == "$n" && -f "$REVIEWS/$(git -C "$REPO" rev-parse HEAD)_$(git -C "$REPO" rev-parse main).md" ]] && grep -q '^- nothing new' "$TMP/out" \
+  && ok "only the base merged in: a marker, no reviewer and no round" || bad "clean merge (rc=$rc; calls $n -> $(calls)): $(cat "$TMP/out")"
 on_main ours.txt 2
 git -C "$REPO" -c user.name=t -c user.email=t@t merge -q --no-edit main >/dev/null 2>&1
 put ours.txt 3
@@ -180,6 +185,13 @@ put last.txt 1
 n="$(calls)"; rc="$(run --base main)"
 [[ "$rc" == 0 && "$(calls)" == "$n" ]] && grep -q 'round limit reached' "$TMP/err" && grep -q ' last.txt$' "$TMP/out" && ! grep -q ' theirs.txt$' "$TMP/out" \
   && ok "merging the base in doesn't get around the limit, and its commits aren't listed" || bad "limit after a merge (rc=$rc): $(cat "$TMP/out")"
+# A branch started from this one, which had its three rounds, has its own, and begins where they ended.
+git -C "$REPO" switch -q -c child HEAD~1
+put child.txt 1
+n="$(calls)"; rc="$(run --base main)"
+[[ "$rc" == 0 && "$(calls)" == $((n + 1)) && "$(tail -n1 "$FAKE_CODEX_FILES")" == "child.txt " && "$(tail -n1 "$FAKE_CODEX_MODEL")" == "model=gpt-6.3-astra effort=high" ]] \
+  && grep -q '^- round: 1 of 3' "$REVIEWS/$(git -C "$REPO" rev-parse HEAD)_$(git -C "$REPO" rev-parse main).md" \
+  && ok "a branch on top of a reviewed one starts with round 1, a full review of its own commits" || bad "child (rc=$rc; calls $n -> $(calls)): $(tail -n1 "$FAKE_CODEX_FILES")"
 git -C "$REPO" switch -q feat
 git -C "$REPO" branch -q -f main "$MB"
 

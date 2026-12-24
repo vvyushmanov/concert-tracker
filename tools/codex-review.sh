@@ -19,7 +19,7 @@
 #   <git-common-dir>/codex-reviews/<HEAD sha>_<merge-base sha>.md, the marker that
 #   .claude/hooks/codex-pr-gate.py checks before `gh pr create`.
 # - At most CODEX_REVIEW_MAX_ROUNDS (default 3) real reviews per branch; merging the base in
-#   doesn't start the count anew.
+#   doesn't start the count anew, nor is it a round when that is all that is new.
 #   Past that it calls no reviewer: it writes a marker that lists the commits since the
 #   last real review as not reviewed (name them in the PR body), so the PR can go
 #   ahead. --force runs one more round anyway; use it only when the user asks.
@@ -83,6 +83,9 @@ reviews="$(git rev-parse --path-format=absolute --git-common-dir)/codex-reviews"
 marker="$reviews/${sha}_${mb}.md"
 
 is_waiver() { grep -q '^- round limit:' "$1"; }
+is_review() { ! grep -qE '^- (round limit|nothing new):' "$1"; }
+# Reviews of a branch this one was started from are no rounds of this one. (Old markers name no branch.)
+is_ours() { ! grep -q '^- branch: ' "$1" || grep -qxF -- "- branch: ${branch:-none}" "$1"; }
 
 if [[ -f "$marker" ]] && ! { ((force)) && is_waiver "$marker"; }; then
   echo "HEAD ${sha:0:7} was already reviewed against ${mb:0:7}: $marker"
@@ -95,38 +98,52 @@ if [[ "$mb" == "$sha" ]]; then
   exit 1
 fi
 
-# Real reviews of this branch (HEAD excluded). The newest one is where a follow-up review
-# starts; round-limit markers don't count as reviews. A review against another merge base
+# Real reviews of the commits before HEAD. The newest one is where this review starts, also
+# when it was another branch's; only this branch's count as rounds. Markers of the round
+# limit, or that there was nothing new, are no reviews. A review against another merge base
 # counts when the base has moved on since; one against a stacked parent covered less.
 diff_base="$mb"
 review_sha="$sha"
-mode="full"
+reviewed_mb=""
 rounds=0
 while read -r c; do
-  reviewed=""
+  found=""
   for m in "$reviews/${c}_"*.md; do
-    [[ -f "$m" ]] && ! is_waiver "$m" || continue
+    [[ -f "$m" ]] && is_review "$m" || continue
     old_mb="$(basename "$m" .md)" old_mb="${old_mb#*_}"
-    [[ "$old_mb" == "$mb" ]] && { reviewed="$mb"; break; }
-    git merge-base --is-ancestor "$old_mb" "$mb" 2>/dev/null && reviewed="$old_mb"
+    [[ "$old_mb" == "$mb" ]] && { found="$m" found_mb="$mb"; break; }
+    git merge-base --is-ancestor "$old_mb" "$mb" 2>/dev/null && found="$m" found_mb="$old_mb"
   done
-  [[ -n "$reviewed" ]] || continue
-  ((rounds == 0)) && { diff_base="$c"; mode="follow-up"; reviewed_mb="$reviewed"; }
-  rounds=$((rounds + 1))
+  [[ -n "$found" ]] || continue
+  [[ -n "$reviewed_mb" ]] || { diff_base="$c"; reviewed_mb="$found_mb"; }
+  is_ours "$found" && rounds=$((rounds + 1))
 done < <(git rev-list --skip=1 "$mb..$sha")
 
 # The base was merged in after the last review. What is new is the difference to that commit
 # with the new base merged into it (with its conflicts, if any), and HEAD on top of that.
-if [[ "$mode" == follow-up && "$reviewed_mb" != "$mb" ]]; then
+if [[ -n "$reviewed_mb" && "$reviewed_mb" != "$mb" ]]; then
   commit() { git -c user.name=review -c user.email=review@localhost commit-tree "$@"; }
   tree="$(git merge-tree --write-tree "$diff_base" "$mb" 2>/dev/null | head -n1)"
   if merged="$(commit "$tree" -p "$diff_base" -p "$mb" -m "$base merged into ${diff_base:0:7}" 2>/dev/null)"; then
     review_sha="$(git log --reverse --format=%B "$merged..$sha" | commit "$sha^{tree}" -p "$merged")"
     diff_base="$merged"
   else
-    diff_base="$mb" mode="full"
+    diff_base="$mb" reviewed_mb=""
   fi
 fi
+if [[ -n "$reviewed_mb" && "$reviewed_mb" != "$mb" ]] && git diff --quiet "$diff_base" "$review_sha"; then
+  {
+    echo "# Nothing new in ${sha:0:7}"
+    echo
+    echo "- commit: $sha"
+    echo "- merge base: $mb (branch base $base)"
+    echo "- nothing new: since the last review only $base was merged in, without conflicts"
+    echo "- date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  } >"$marker.tmp" && mv "$marker.tmp" "$marker"
+  cat "$marker"
+  exit 0
+fi
+if ((rounds > 0)) && [[ -n "$reviewed_mb" ]]; then mode=follow-up; else mode=full; fi
 round=$((rounds + 1))
 
 # Full review: the strongest model, thorough. Follow-up: a small diff, the fast model.
@@ -270,6 +287,7 @@ mkdir -p "$reviews"
   if [[ "$who" == codex ]]; then echo "# Codex review of ${sha:0:7}"; else echo "# Opus review of ${sha:0:7} (instead of Codex)"; fi
   echo
   echo "- commit: $sha"
+  echo "- branch: ${branch:-none}"
   echo "- merge base: $mb (branch base $base)"
   echo "- diff base: $diff_base ($mode review)"
   echo "- round: $round of $max_rounds"
