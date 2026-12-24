@@ -342,23 +342,26 @@ for (const wrong of [null, {}, { ...DEFAULT_LIMITS, rideHours: 7 }, { ...DEFAULT
   eq(parseLimits(wrong), null, `not ${JSON.stringify(wrong)}`);
 }
 
+/** Milliseconds of work, the best of three: the clock would also count the time other programs had the processor. */
+const work = (run: () => void) => Math.min(...[1, 2, 3].map(() => {
+  const from = process.cpuUsage();
+  run();
+  return process.cpuUsage(from).user / 1000;
+}));
+
 {
   // A favorite city in summer: every evening several concerts, two weeks.
   const many = Array.from({ length: 160 }, (_, i) => show(concertDayKey(d('2027-06-01') + (i % 32) * DAY), [WIEN, PRAHA, BERLIN, BRATISLAVA][i % 4], { acts: [{ id: i % 60, favorite: i % 9 === 0, plays: i * 7 }] }));
-  const from = performance.now();
-  versions(many, RULES, [many[80]]);
-  const ms = performance.now() - from;
-  versions(many, RULES, [many[40], many[81]]);
-  const two = performance.now() - from - ms;
+  const ms = work(() => versions(many, RULES, [many[80]]));
+  const two = work(() => versions(many, RULES, [many[40], many[81]]));
   eq(ms < 1500 && two < 1500, true, `160 concerts: fast enough for a phone (${Math.round(ms)} ms, two musts ${Math.round(two)} ms)`);
 }
 
 {
   // A year with three concerts a day
   const year = Array.from({ length: 1000 }, (_, i) => show(concertDayKey(d('2027-03-01') + (i % 340) * DAY), [WIEN, PRAHA, BERLIN, BRATISLAVA, PARIS, SOFIA][i % 6], { days: i % 14 === 0 ? 3 : 1, acts: [{ id: i % 300, favorite: i % 9 === 0, plays: i }] }));
-  const from = performance.now();
-  const found = goodWeeks(year, RULES);
-  const ms = performance.now() - from;
+  let found: ReturnType<typeof goodWeeks> = [];
+  const ms = work(() => { found = goodWeeks(year, RULES); });
   eq(found.length > 20 && ms < 1000, true, `1,000 concerts: ${found.length} good weeks in ${Math.round(ms)} ms`);
 }
 

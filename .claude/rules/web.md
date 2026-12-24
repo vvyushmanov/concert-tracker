@@ -5,10 +5,12 @@ paths:
   - "concert-tracker/ux/**"
   - "concert-tracker/auth.ts"
   - "concert-tracker/middleware.ts"
+  - "concert-tracker/lib/{signIn*,identities,invites,users,account,setup*,marks,savedMarks,pageConcert}.ts"
+  - "concert-tracker/lib/{oauth,google}/**"
   - "concert-tracker/tailwind.config.ts"
   - "concert-tracker/playwright.config.ts"
 ---
-# Pages, API routes, UI tests
+# Pages, API routes, signing in, UI tests
 
 ## A page
 - `app/<name>/page.tsx` is a server component that asks `auth()` first, as `app/page.tsx` does; what is interactive goes into a client component beside it. The page goes into `ui-tests/pages.spec.ts` (a page it doesn't know fails it) and, if it has an entry in the navigation, into `app/components/nav.ts`.
@@ -38,6 +40,6 @@ UI_BUILD=0 tools/ui-tests.sh marks         # the last build again, one file; any
 ```
 
 - `import { test, expect } from './fixtures'`: every test gets a user of its own (`user`, a copy of the seed's admin) and a page signed in as that user. It fails on an error in the browser console (`allowErrors(/…/)` for expected ones) and on a request that leaves the machine. Each runs on a computer's and a phone's screen; `pages.spec.ts` also checks that nothing scrolls sideways and nothing is unreadable (axe).
-- The concerts are made up (`ux/seed.ts`, dates counted from today). Need another case? Add it there.
+- The concerts are made up (`ux/seed.ts`, dates counted from today). Need another case? Add it there. The concerts page starts with 50 rows, so what a test looks for must be among them.
 - Wait for what the user sees (`expect(…).toBeVisible()`), never for time. A test that fails once in a while is a bug, in the test or in the app: `--repeat-each 20` shows which. The first such one was a real bug in the app.
 - How fast is a page with a long list: `npm run ux:seed`, `npm run ux:seed-many -- 1000`, then `npm run ux:measure -- /` against a production build.

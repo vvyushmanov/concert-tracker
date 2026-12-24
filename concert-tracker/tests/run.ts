@@ -1,7 +1,7 @@
 /**
  * Runs the tests: every *.test.ts in this folder, so a new one needs no entry in a list.
  *
- *   npm run test:unit                 those that need nothing, some at a time
+ *   npm run test:unit                 those that need nothing, some at a time; ./no-network is loaded first
  *   npm run test:db                   those that import ./require-test-db, one after another: they share
  *                                     the database of DATABASE_URL
  *   npm run test:db -- ingest news    only the files with one of these words in their name
@@ -54,7 +54,7 @@ function run(file: string, env: NodeJS.ProcessEnv): Promise<{ ok: boolean; outpu
   return new Promise((resolve) => {
     let output = '';
     // A process group of its own: a test may have started servers and scripts
-    const child = spawn(join(__dirname, '../node_modules/.bin/tsx'), [join('tests', file)], { cwd: join(__dirname, '..'), env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(join(__dirname, '../node_modules/.bin/tsx'), [...(kind === 'unit' ? ['--import', './tests/no-network.ts'] : []), join('tests', file)], { cwd: join(__dirname, '..'), env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const kill = () => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* it is gone */ } };
     atWork.add(kill);
     const timer = setTimeout(() => { output += `\nstopped after ${DEADLINE_S} s\n`; kill(); }, DEADLINE_S * 1000);

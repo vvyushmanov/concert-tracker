@@ -19,7 +19,7 @@ const eq = (got: unknown, want: unknown, what: string) => {
 const root = mkdtempSync(join(tmpdir(), 'run-test-'));
 mkdirSync(join(root, 'tests/deep'), { recursive: true });
 symlinkSync(join(__dirname, '../node_modules'), join(root, 'node_modules'));
-copyFileSync(join(__dirname, 'run.ts'), join(root, 'tests/run.ts'));
+for (const own of ['run.ts', 'no-network.ts']) copyFileSync(join(__dirname, own), join(root, 'tests', own));
 const file = (name: string, code: string) => writeFileSync(join(root, 'tests', name), code);
 file('require-test-db.ts', "console.log('database', process.env.DATABASE_URL);");
 file('helper.ts', 'process.exit(1);');

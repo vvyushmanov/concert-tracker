@@ -72,6 +72,15 @@ class Guide(unittest.TestCase):
                     there = any(PurePosixPath(f).parts[-len(parts):] == parts for f in FILES)
                     self.assertTrue(there, f"{file.name} names {word}, which isn't there")
 
+    def test_the_map_is_right(self):
+        tree = next(block for block in re.findall(r"```\n(.*?)```", GUIDE.read_text(), re.S) if "├──" in block)
+        # Two spaces end the names of a line, after them comes what they are
+        names = [n for line in tree.splitlines() for n in re.split(r"\s{2,}", line.lstrip("│├└─ "))[0].split(", ")]
+        self.assertGreater(len(names), 40)
+        for name in names:
+            want = re.compile("(?:.*/)?" + matcher(name + "**" if name.endswith("/") else name).pattern)
+            self.assertTrue(any(want.match(f) for f in FILES), f"CLAUDE.md's map names {name}, which isn't there")
+
 
 if __name__ == "__main__":
     unittest.main()

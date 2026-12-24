@@ -31,4 +31,4 @@ The ingest and a user write at the same time, and each looks for a row before it
 - An old concert ID can be a merged one: `ConcertAlias`, `lib/concertAlias.ts`.
 - `CityMapping.originalCity` has a binary collation, so that "Istanbul" and "İstanbul" are two spellings (`migrations/README_COLLATION.md`).
 - `Friendship` is one row for both directions.
-- The `mysql` provider and the low-memory profile (`scripts/mariadb.cnf`) are the same in development, CI and production.
+- `scripts/mariadb.cnf` (16 MB buffer pool, 50 connections) is what development and production run with. CI and `tools/test-db.sh` start MariaDB with its defaults, so a green CI says nothing about those limits.

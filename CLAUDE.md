@@ -12,13 +12,13 @@ This file has what every task needs, and CI keeps it short (`tools/tests/test_gu
 
 | Read | Before you work on |
 |---|---|
-| `.claude/rules/web.md` | pages, components, the API routes, UI tests (`app/`, `ui-tests/`, `ux/`) |
+| `.claude/rules/web.md` | pages, components, the API routes, UI tests (`app/`, `ui-tests/`, `ux/`), signing in, a user's marks |
 | `.claude/rules/database.md` | the schema and migrations, writing to the database |
 | `.claude/rules/ingest.md` | how a crawled page is stored (`app/api/ingest/`, `lib/ingest/`, `scripts/`), vanished and double concerts |
 | `.claude/rules/jobs.md` | background jobs, outside providers, messages |
 | `.claude/rules/tests.md` | the unit and database tests, in TypeScript and Python |
 
-How a feature works is in `docs/`: `SIGN_IN`, `SPOTIFY`, `GOOGLE_CALENDAR`, `TELEGRAM`, `FLIGHTS`, `TRIPS`, `SETLISTS`, `ARTIST_IMAGES`, `CONFIGURATION_HIERARCHY` (which setting is whose), `DEPLOYMENT_DATABASE` (grants, collation). The other files there are notes from when something was built; the code has moved on since. And every file in `lib/` begins with what it does and why: read that before asking elsewhere.
+How a feature works is in `docs/`: `SIGN_IN`, `SPOTIFY`, `GOOGLE_CALENDAR`, `TELEGRAM`, `FLIGHTS`, `TRIPS`, `SETLISTS`, `ARTIST_IMAGES`, `CONFIGURATION_HIERARCHY` (which setting is whose), `DEPLOYMENT_DATABASE` (grants, collation). The other files there are notes from when something was built; the code has moved on since. And nearly every file in `lib/` says at its top what it does and why: read that before asking elsewhere.
 
 ## The project
 
@@ -56,7 +56,7 @@ eval "$(tools/test-db.sh up)" && ~/lastfm-parser/venv/bin/python concert-tracker
 (cd concert-tracker && npm run lint && npm run typecheck)
 
 cp .env.example .env               # then: docker compose -f docker-compose.dev.yml up → http://localhost:3000
-docker logs concert-tracker-web-1  # migrations and the seed run by themselves; README "First sign-in"
+docker compose -f docker-compose.dev.yml logs web   # migrations and the seed run by themselves; README "First sign-in"
 ```
 
 Without Docker's dev setup, `ux/` and `tools/ui-tests.sh` are the fastest way to see a page with data.
@@ -65,6 +65,7 @@ Without Docker's dev setup, `ux/` and `tools/ui-tests.sh` are the fastest way to
 
 - **One process, one database.** The web process also runs the ingest worker and all background jobs, one copy of them. MariaDB 11.8 is the only database; `DATABASE_URL` (`mysql://…`) is read by Prisma and by Python, so no Prisma-only parameters in it (`connection_limit`): pymysql refuses them.
 - **Concerts belong to everybody, marks to one user.** `UserConcert` (mark, notes, private) and `UserArtist` (followed artists, plays, favorites) are each user's; whose countries count is `UserActiveCountry`. Private marks and `MAP_PRIVACY_GLOBAL` hold wherever friends see something.
+- **Every write that reads first** goes through `retryWrite(() => prisma.$transaction(…))`: the ingest writes at the same time, and MariaDB refuses the slower of two. One piece of work per transaction, nothing in it waits for a network. Why: `.claude/rules/database.md`.
 - **Play counts** are Last.fm's old ones plus Spotify's: read them through `lib/plays.ts` only.
 - **Global settings** are rows of `Setting`; the seed fills an empty one from the environment. A new key also goes into `KEYS` of `app/api/settings/global/route.ts`, or the settings page neither shows nor saves it. All variables: `.env.example`.
 - **A provider key is optional**, always: without it the app works, just with less.
