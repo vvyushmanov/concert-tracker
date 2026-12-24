@@ -66,7 +66,7 @@ lastfm-parser/
 │   │   │   ├── page.tsx            # Home/concerts list
 │   │   │   ├── map/                # Interactive map
 │   │   │   ├── concerts/[id]/      # Concert detail page
-│   │   │   ├── trips/              # The user's saved trips (#217); trips/plan/: one around a concert, in the making (#216)
+│   │   │   ├── trips/              # The user's saved trips (#217) and good weeks for one (#218); trips/plan/: one in the making (#216)
 │   │   │   ├── artists/            # Artist browse pages
 │   │   │   ├── calendar/           # Calendar view
 │   │   │   ├── countries/          # Country filters
@@ -133,7 +133,7 @@ lastfm-parser/
 │   │   ├── identities.ts           # Which account signs in as whom; invites.ts, account.ts, users.ts: joining, passwords, a new user
 │   │   ├── setlists/               # What bands have played lately, from setlist.fm (docs/SETLISTS.md)
 │   │   ├── plays.ts                # Play counts to show: Spotify's, on top of what Last.fm had counted until December 2026. Pages read them through here only
-│   │   ├── trips/                  # A trip around a concert (docs/TRIPS.md): load.ts what it is made of, rules.ts the plan, costs.ts, address.ts, saved.ts
+│   │   ├── trips/                  # A trip around a concert (docs/TRIPS.md): load.ts what it is made of, rules.ts the plan, costs.ts, address.ts, saved.ts; weeks.ts + suggestions.ts: good weeks the app finds
 │   │   ├── flights/                # Flight times and prices (docs/FLIGHTS.md): job.ts asks, read.ts shows
 │   │   └── prisma.ts               # Prisma client singleton
 │   ├── ui-tests/                   # The app in a real browser (Playwright): tools/ui-tests.sh
@@ -204,7 +204,8 @@ GoogleCalendar (#237, docs/GOOGLE_CALENDAR.md)
 
 Trip (#217, docs/TRIPS.md)
 ├── userId, name, notes, dayOut, dayBack; version (a change made from an older one is refused), deletedAt (can be undone for a day)
-└── TripConcert (tripId, concertId): must. Costs aren't stored
+├── TripConcert (tripId, concertId): must. Costs aren't stored
+└── TurnedDownWeek (userId, dayBack, concertIds): a suggested week the user doesn't want (#218), by its concerts. The suggestions aren't stored
 
 Invite (#196)
 └── tokenHash (the link itself is stored nowhere), createdById, expiresAt (7 days); deleted when somebody joins
@@ -511,6 +512,7 @@ Notifications
 - `POST /api/trips` - Save a plan (`{ name, plan }`, the plan as in the address of `/trips/plan`); marks its concerts Interested
 - `PATCH /api/trips/{id}` - `{ plan, version }` (409: changed elsewhere since), `{ name }`, `{ notes }`, or `{ deleted: false }`: undo a deletion
 - `DELETE /api/trips/{id}` - Delete a saved trip
+- `POST /api/trips/weeks` - A suggested week the user doesn't want (`{ back, known }`), `DELETE ?id=`: take that back
 
 ### Map & Visualization
 - `GET /api/map/concerts` - Filtered concerts for map (with friend overlays)
