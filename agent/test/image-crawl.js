@@ -89,10 +89,14 @@ function startSite(kind) {
   site = {
     session: kind === 'forgotten' ? 'second' : 'first',
     blips: kind === 'new',
-    firstAsked: {}, signIns: [], cookiesAtStart: null, userAgent: null, member: null, webgl: null,
+    firstAsked: {}, signIns: [], cookiesAtStart: null, userAgent: null, found: null,
   };
 }
 
+// What the first page finds in the profile and in the browser. The sign-in, which comes after it,
+// writes `member` again; keepalive, because the agent leaves the limit page at once.
+const REPORT = `<script>fetch('/seen?member=' + localStorage.getItem('member')
+  + '&webgl=' + !!document.createElement('canvas').getContext('webgl'), { keepalive: true })</script>`;
 const page = (title, body) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 function handleSite(req, res) {
   const url = new URL(req.url, 'https://en.concerts-metal.com');
@@ -100,12 +104,11 @@ function handleSite(req, res) {
   const html = (status, title, body, headers = {}) => res
     .writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', ...headers }).end(page(title, body));
 
-  if (url.pathname === '/seen') { // what the page finds: in the profile, and in the browser
-    site.member = url.searchParams.get('member');
-    site.webgl = url.searchParams.get('webgl');
+  if (url.pathname === '/seen') {
+    site.found ??= Object.fromEntries(url.searchParams);
     res.writeHead(204).end();
   } else if (url.pathname === '/limit.html') {
-    html(200, 'Limit', 'You have seen enough pages for today. Sign in to go on.');
+    html(200, 'Limit', `You have seen enough pages for today. Sign in to go on.${REPORT}`);
   } else if (url.pathname === '/login.html' && req.method === 'POST') {
     let body = '';
     req.on('data', (d) => { body += d; }).on('end', () => {
@@ -135,9 +138,7 @@ function handleSite(req, res) {
       return;
     }
     // Past the end the site answers with a page without concerts.
-    html(200, 'Concerts', `${LISTINGS[url.pathname] || 'No concerts.'}
-      <script>fetch('/seen?member=' + localStorage.getItem('member')
-        + '&webgl=' + !!document.createElement('canvas').getContext('webgl'))</script>`);
+    html(200, 'Concerts', (LISTINGS[url.pathname] || 'No concerts.') + REPORT);
   } else {
     html(404, 'Not found', '');
   }
@@ -164,7 +165,11 @@ async function startAgent() {
   ], { env: { ...process.env, CM_RUN_ONCE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   for (const out of [child.stdout, child.stderr]) out.on('data', (d) => { log += d; process.stdout.write(d); });
-  const timer = setTimeout(() => child.kill('SIGTERM'), RUN_TIMEOUT_MS);
+  // Not SIGTERM: the agent would save its profile and leave with 0, as after a good crawl.
+  const timer = setTimeout(() => {
+    console.log(`  ❌ still running after ${RUN_TIMEOUT_MS / 1000} s`);
+    process.exit(1);
+  }, RUN_TIMEOUT_MS);
   const code = await new Promise((resolve) => child.on('close', resolve));
   clearTimeout(timer);
   return { code, log };
@@ -186,17 +191,18 @@ async function crawlOnce(kind) {
   console.log(`  browser: ${site.userAgent}`);
   check(code === 0 && log.includes('[agent] profile saved — quitting'), 'the crawl ends, the profile is saved, the agent quits');
   same(delivered, DELIVERED, 'every page is delivered once, each field as the site shows it');
-  check(!log.includes('[agent] ❌'), 'no error in the log');
+  check(log.includes('[agent] crawl totals: {"ge":3,"tr":0}') && !log.includes('[agent] ❌'), 'both countries are read to their end, without an error');
   if (kind === 'new') {
     check(log.includes("/next_ge_p2.html didn't load (HTTP 503)"), 'a 503 is seen, and the page asked for again');
     check(/\/next_tr_p1\.html didn't load \(ERR_\w+ \(-\d+\)\)/.test(log), 'a broken connection is seen, and the page asked for again');
   }
   const signIn = [{ email: LOGIN.email, pass: LOGIN.password }];
   same(site.signIns, kind === 'known' ? [] : signIn, kind === 'known' ? 'no sign-in: the site knows us' : 'one sign-in, with the saved login');
-  check(site.webgl === 'true', 'a page can use WebGL, also without a GPU');
+  const found = site.found || {};
+  check(found.webgl === 'true', 'a page can use WebGL, also without a GPU');
   if (kind === 'new') return;
   same([asked.PHPSESSID, asked.cf_clearance], ['first', 'passed'], "the first request has the profile's cookies");
-  same(site.member, '25849', "the site's localStorage is still there");
+  same(found.member, '25849', "the site's localStorage is still there");
 }
 
 (async () => {
