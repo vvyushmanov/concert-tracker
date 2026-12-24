@@ -162,7 +162,7 @@ Everything before $diff_base was reviewed in an earlier round, and these commits
 EOF
   cat <<'EOF'
 
-Read the whole diff, then the code around it: callers of what changed, the tests, the schema, the config. CLAUDE.md in the repository root describes the project's architecture and conventions.
+Read the whole diff, then the code around it: callers of what changed, the tests, the schema, the config. CLAUDE.md in the repository root describes the project's conventions, and its table names the files in .claude/rules/ to read for the parts that changed.
 
 Report every bug this change introduces or makes worse that the author would fix if they knew: wrong results, crashes, lost or corrupted data, races, security holes, broken deploys or migrations, tests that can't fail. Report what AGENTS.md lists under "Review guidelines" too. Check each one against the code before you report it, and drop it if the code already handles it. Leave out style, naming, wishes, and problems that were there before.
 

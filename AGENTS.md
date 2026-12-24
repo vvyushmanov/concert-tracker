@@ -1,6 +1,6 @@
 # For Codex and other agents
 
-[CLAUDE.md](CLAUDE.md) describes the project: architecture, conventions, how to run the tests. Read it first.
+[CLAUDE.md](CLAUDE.md) describes the project: a map of it, conventions, how to run the tests. Read it first, then those files in `.claude/rules/` that are about what you change or review: the table in CLAUDE.md says which.
 
 ## Review guidelines
 

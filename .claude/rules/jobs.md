@@ -1,0 +1,31 @@
+---
+paths:
+  - "concert-tracker/instrumentation.ts"
+  - "concert-tracker/lib/{job*,deadline,metadataJobs,cityCoords,placeSearch,news*,hints,plays,notifications,telegram*}.ts"
+  - "concert-tracker/lib/{metadata,providers,spotify,flights,setlists,googleCalendar}/**"
+  - "concert-tracker/tests/fake-*.ts"
+---
+# Background jobs, outside providers, messages
+
+## Jobs
+- Every run has a row in `JobRun` (`lib/jobRuns.ts`): RUNNING, then DONE | PARTIAL | FAILED, or INTERRUPTED when its process is gone. `runTask()` gives it a deadline and lets one run at a time.
+- `lib/jobSchedule.ts` looks once a minute which job is due, in those rows and the pages, so a restart forgets nothing. A new job's rule goes into `RULES` there, its name into `JOBS`. Due is a job with pages since its last good run, one that ended badly (after 30 min, 1, 2, 4, then 6 h; INTERRUPTED at once), and metadata and coords every day. Nothing is while a page waits, or in a process's first 5 minutes. Flights and Spotify have a time of their own per concert and account (`nextAt`, set before asking, so nothing is asked twice).
+- After a crawl, a minute after its last page: vanished concerts, coordinates, metadata. 15 minutes after it: double concerts are merged (more than 10 at once wait for an admin), the Google Calendars follow, the message about new concerts, the data check.
+- How far a run is (`lib/jobProgress.ts`, #192) is only in memory. A new step of `lib/metadata/run.ts` goes there too.
+- During a rollout two processes overlap for some minutes: a job must bear that.
+
+## Asking a provider (`lib/providers/`; `musicbrainz.ts` is a whole one)
+```
+const answer = await askAgain(() => ask(url, timeoutS, read), what, { tag, signal })
+```
+- An answer is `found`, `not_found`, `retryable` or `config_error` (`lookup.ts`). **Only `not_found` may be stored as "nothing there"** (`mbidCheckedAt`, `imageCheckedAt`, `coordsCheckedAt`, …; asked again after 30 days). A failure stores nothing: the next run asks again.
+- Each answer is stored at once, in a transaction of its own: a run that is killed loses nothing.
+- `clock.ts`: each provider has its turns, for all jobs of the process together. `guard.ts`: after repeated failures it is left alone for a while (`ProviderCooldown`), by every job. MusicBrainz sheds load at random with a 503: it is asked again at once, and paused only after ten lookups in a row were turned away (#157).
+- Tests play a provider with `tests/fake-provider.ts`, which has the clock too, so nobody waits; the UI tests with `tests/fake-spotify.ts`. A test that asks a real one fails.
+
+## Which source for what
+- MBIDs: MusicBrainz's search by exact name. Spotify IDs: MusicBrainz's link for the MBID, never a search by name. Images: Fanart.tv, Spotify, then a Cover Art Archive front cover (`docs/ARTIST_IMAGES.md`). Coordinates: Nominatim. Last.fm isn't asked any more (#77).
+
+## Telling users
+- `lib/news.ts` says which concerts are new to a user since `User.notifiedUntil`, `lib/newsRules.ts` which of them they are told about (`NEWS_RULES`), `lib/newsDigest.ts` makes one `Notification` of it all, and `/?news=<id>` opens exactly those. The concerts page itself stays as wide as it is.
+- `lib/telegramOutbox.ts` sends it in Telegram too, once a minute, to those who connected a chat. What can't be sent in the end is under the bell.
