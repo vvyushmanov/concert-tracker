@@ -1,6 +1,6 @@
 /** Concerts, Calendar and Map have one filter state (#13): what is chosen on one page holds on the others. */
 import type { Page } from '@playwright/test';
-import { concertId, expect, noSeriousProblems, ofTheirArtists, opener, panel, prisma, row, sideways, test } from './fixtures';
+import { concertId, expect, goToArtists, noSeriousProblems, ofTheirArtists, opener, panel, prisma, row, sideways, test } from './fixtures';
 
 const DAY = 86400;
 const PAGES = ['Concerts', 'Calendar', 'Map'] as const;
@@ -10,11 +10,6 @@ type PageName = (typeof PAGES)[number];
 const link = (page: Page, to: PageName) =>
   page.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).getByRole('link', { name: to });
 const go = (page: Page, to: PageName) => link(page, to).click();
-/** On a phone Artists is under "More". */
-async function goToArtists(page: Page, isMobile: boolean) {
-  if (isMobile) await page.getByRole('button', { name: 'More', exact: true }).click();
-  await page.getByRole('navigation', { name: isMobile ? 'More pages' : 'Main' }).filter({ visible: true }).getByRole('link', { name: 'Artists' }).click();
-}
 
 /** The page is there, and shows this many upcoming concerts. */
 async function shows(page: Page, where: PageName, count: number) {
@@ -180,7 +175,7 @@ test('the filters are still there after an artist or a concert', async ({ page, 
   await page.goto('/');
   await inFilters(page, isMobile, () => country(page, 'Turkey').click());
   await shows(page, 'Concerts', 3);
-  await goToArtists(page, isMobile);
+  await goToArtists(page);
   await expect(page).toHaveURL('/artists');
   await go(page, 'Map');
   await expect(page).toHaveURL('/map?cc=tr');
