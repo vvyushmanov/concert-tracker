@@ -35,7 +35,14 @@ export type FilterChange = Partial<ConcertFilters> | ((now: ConcertFilters) => P
 const PANEL_STATE_KEY = 'concertPanel';
 
 /**
- * Our own keys of the current entry's state: this one and the list's place
+ * The entry's query as it was written last; the address can be behind it. Next.js puts the query it
+ * has just rendered into the address once more, and by then another letter may have been typed or
+ * another country tapped. It leaves our keys in the entry's state as they are.
+ */
+const QUERY_STATE_KEY = 'concertQuery';
+
+/**
+ * Our own keys of the current entry's state: these two and the list's place
  * (app/useListRows.ts). Next.js's keys must not be passed back: with `__NA`
  * set, its patched replaceState treats the call as its own and doesn't update
  * useSearchParams(). It copies them in itself.
@@ -45,21 +52,25 @@ function ownState(): Record<string, unknown> {
   return own;
 }
 
-function write(params: URLSearchParams, mode: 'push' | 'replace', state?: Record<string, unknown>) {
+function write(params: URLSearchParams, mode: 'push' | 'replace', state: Record<string, unknown> = mode === 'push' ? {} : ownState()) {
   const qs = params.toString();
   const url = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
-  if (mode === 'push') window.history.pushState(state ?? {}, '', url);
-  else window.history.replaceState(state ?? ownState(), '', url);
+  const entry = { ...state, [QUERY_STATE_KEY]: qs };
+  if (mode === 'replace') return window.history.replaceState(entry, '', url);
+  // Back will show what the address of the entry left now says: it must not stay behind.
+  const left = currentParams();
+  if (left.toString() !== new URLSearchParams(window.location.search).toString()) write(left, 'replace');
+  window.history.pushState(entry, '', url);
 }
 
 function currentParams(): URLSearchParams {
-  return new URLSearchParams(window.location.search);
+  return new URLSearchParams(window.history.state?.[QUERY_STATE_KEY] ?? window.location.search);
 }
 
 /**
  * The text of a search box: it shows what is typed at once and hands it on. A change from
- * outside (Back, a reset, another box for the same search) is copied in. That one is read from
- * the URL: `q`, as rendered, can be a few letters behind someone who types fast.
+ * outside (Back, a reset, another box for the same search) is copied in. That one is what was
+ * written last: `q`, as rendered, can be a few letters behind someone who types fast (#199).
  */
 export function useSearchText(q: string, onSearch: (q: string) => void): [string, (typed: string) => void] {
   const [typed, setTyped] = useState(q);
@@ -102,8 +113,8 @@ export function useConcertUrl() {
   }, []);
 
   /**
-   * Change some filters; the rest stay as the URL has them now. The URL can be
-   * ahead of the last render (Next.js updates useSearchParams in a transition):
+   * Change some filters; the rest stay as they were written last. That can be
+   * ahead of the last render (Next.js updates useSearchParams a moment later):
    * a change that depends on the other filters is a function of the current ones.
    */
   const setFilters = useCallback((change: FilterChange) => {

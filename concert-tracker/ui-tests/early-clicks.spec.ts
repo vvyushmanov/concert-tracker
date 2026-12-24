@@ -62,6 +62,23 @@ test('a friend request sent before the page works is sent', async ({ page, allow
   expect((await asked).postDataJSON()).toEqual({ username: 'nobody-of-that-name' });
 });
 
+for (const [when, scripts] of [['before the page works', undefined], ['while React waits for the page', PAGE_ONLY]] as const) test(`text typed ${when} is searched for (#199)`, async ({ page }) => {
+  const release = await openWithoutScripts(page, '/', scripts);
+  if (scripts) await reactRuns(page);
+  const search = page.getByRole('combobox', { name: 'Search' });
+  await search.pressSequentially('glass cat');
+  // The cursor stays where it was, for the rest of the word.
+  await search.press('ArrowLeft');
+  release();
+  await expect(page).toHaveURL('/?q=glass+cat');
+  await search.pressSequentially('x');
+  await expect(search).toHaveValue('glass caxt');
+  await search.press('Backspace');
+  await expect(page).toHaveURL('/?q=glass+cat');
+  await expect(search).toHaveValue('glass cat');
+  await expect(page.getByRole('article')).toHaveCount(7);
+});
+
 test('a menu clicked while the page is just coming to life stays open', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the menu under the account button is on wide screens only');
   // React has the buttons a little before the page's effects run. Links watch whether they

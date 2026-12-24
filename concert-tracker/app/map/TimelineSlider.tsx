@@ -40,17 +40,18 @@ export default function TimelineSlider({
   }, []);
   const [isDragging, setIsDragging] = useState<'start' | 'end' | 'range' | null>(null);
   const [dragOffset, setDragOffset] = useState(0);
-  const [tempStartDate, setTempStartDate] = useState(startDate);
-  const [tempEndDate, setTempEndDate] = useState(endDate);
+  /** The selection while it is dragged, as drawn. */
+  const [drawn, setDrawn] = useState({ start: startDate, end: endDate });
+  /** The same up to the last movement: the mouse can be released before that one is drawn. */
+  const dragged = useRef(drawn);
   const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
 
-  // Use temp values while dragging, actual values when not dragging
-  const displayStartDate = isDragging ? tempStartDate : startDate;
-  const displayEndDate = isDragging ? tempEndDate : endDate;
+  const displayStartDate = isDragging ? drawn.start : startDate;
+  const displayEndDate = isDragging ? drawn.end : endDate;
 
   // Viewport: shows a wider range than the selection (like a film strip)
   // The viewport is 20x the selection size, centered on the selection
-  // IMPORTANT: Calculate viewport based on COMMITTED values (startDate/endDate), not temp drag values
+  // IMPORTANT: Calculate viewport based on COMMITTED values (startDate/endDate), not those of the drag
   // This prevents the viewport from recalculating while dragging
   const selectionSize = endDate - startDate;
   const viewportSize = selectionSize * 20; // Show 20x the selection (wider viewport = narrower visual selection)
@@ -62,7 +63,7 @@ export default function TimelineSlider({
   const viewportRange = viewportEnd - viewportStart;
   
   // Calculate percentages relative to viewport (not absolute min/max)
-  // Use displayStartDate/displayEndDate for handle positions (shows temp values while dragging)
+  // Use displayStartDate/displayEndDate for handle positions (shows the drag while there is one)
   const startPercent = ((displayStartDate - viewportStart) / viewportRange) * 100;
   const endPercent = ((displayEndDate - viewportStart) / viewportRange) * 100;
 
@@ -116,8 +117,14 @@ export default function TimelineSlider({
 
   const ticks = generateTicks();
 
+  const dragTo = (start: number, end: number) => {
+    dragged.current = { start: Math.floor(start), end: Math.floor(end) };
+    setDrawn(dragged.current);
+  };
+
   const handleMouseDown = (e: React.MouseEvent, handle: 'start' | 'end' | 'range') => {
     e.preventDefault();
+    dragTo(startDate, endDate);
     setIsDragging(handle);
     
     if (handle === 'range' && sliderRef.current) {
@@ -135,28 +142,26 @@ export default function TimelineSlider({
     const x = e.clientX - rect.left;
     const percent = Math.max(0, Math.min(100, (x / rect.width) * 100));
     const newDate = viewportStart + (percent / 100) * viewportRange;
+    const { start, end } = dragged.current;
     
     // Update tooltip position
     setTooltipPos({ x: e.clientX, y: rect.top - 10 });
 
     if (isDragging === 'start') {
-      const newStartDate = Math.max(minDate, Math.min(newDate, tempEndDate - 24 * 60 * 60)); // At least 1 day range
-      setTempStartDate(Math.floor(newStartDate));
+      dragTo(Math.max(minDate, Math.min(newDate, end - 24 * 60 * 60)), end); // At least 1 day range
     } else if (isDragging === 'end') {
-      const newEndDate = Math.max(tempStartDate + 24 * 60 * 60, Math.min(newDate, maxDate));
-      setTempEndDate(Math.floor(newEndDate));
+      dragTo(start, Math.max(start + 24 * 60 * 60, Math.min(newDate, maxDate)));
     } else if (isDragging === 'range') {
-      const rangeSize = tempEndDate - tempStartDate;
+      const rangeSize = end - start;
       const newStartPercent = percent - dragOffset;
-      const newEndPercent = newStartPercent + ((tempEndDate - viewportStart) / viewportRange * 100 - (tempStartDate - viewportStart) / viewportRange * 100);
+      const newEndPercent = newStartPercent + (rangeSize / viewportRange) * 100;
       
       if (newStartPercent >= 0 && newEndPercent <= 100) {
         const newStart = viewportStart + (newStartPercent / 100) * viewportRange;
         const newEnd = newStart + rangeSize;
         
         if (newStart >= minDate && newEnd <= maxDate) {
-          setTempStartDate(Math.floor(newStart));
-          setTempEndDate(Math.floor(newEnd));
+          dragTo(newStart, newEnd);
         }
       }
     }
@@ -165,20 +170,12 @@ export default function TimelineSlider({
   const handleMouseUp = () => {
     if (isDragging) {
       // Only call onChange when dragging ends
-      onChange(tempStartDate, tempEndDate);
+      onChange(dragged.current.start, dragged.current.end);
     }
     setIsDragging(null);
     setDragOffset(0);
     setTooltipPos(null); // Hide tooltip
   };
-
-  // Sync temp values when props change (e.g., from preset buttons)
-  useEffect(() => {
-    if (!isDragging) {
-      setTempStartDate(startDate);
-      setTempEndDate(endDate);
-    }
-  }, [startDate, endDate, isDragging]);
 
   useEffect(() => {
     if (isDragging) {
@@ -189,7 +186,7 @@ export default function TimelineSlider({
         window.removeEventListener('mouseup', handleMouseUp);
       };
     }
-  }, [isDragging, tempStartDate, tempEndDate, minDate, maxDate, dragOffset]);
+  }, [isDragging, startDate, endDate, minDate, maxDate, dragOffset, onChange]);
 
   return (
     <div className="absolute bottom-0 left-0 right-0 bg-white dark:bg-gray-800 border-t border-gray-300 dark:border-gray-600 py-4 z-[1000] overflow-x-hidden">

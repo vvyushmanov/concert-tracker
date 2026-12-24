@@ -82,8 +82,12 @@ async function run() {
   await down(second);
   eq(await weeks(), [march], 'it is gone, and Elm with Dogwood doesn’t take its place');
   eq((await weeks(other))?.length, 2, 'for this user only');
-  const again = await turnDown(me, { back: second.back, known: [...second.known].reverse() }, now);
+  let again = await turnDown(me, { back: second.back, known: [...second.known].reverse() }, now);
   eq((await prisma.turnedDownWeek.findMany({ where: { userId: me } })).map((w) => w.id), [again], 'pressed again because the answer was lost: still once');
+  await takeBack(me, again);
+  const atOnce = await Promise.all(Array.from({ length: 8 }, () => down(second)));
+  eq([new Set(atOnce).size, await prisma.turnedDownWeek.count({ where: { userId: me } })], [1, 1], 'in several tabs at once: once, and each can take it back (#295)');
+  again = atOnce[0];
   await takeBack(other, again);
   eq(await weeks(), [march], 'nobody else can take that back');
   await prisma.concert.update({ where: { id: cedar }, data: { id: 2_000_000_011 } });

@@ -171,6 +171,54 @@ test('the search is the same on all three pages', async ({ page, isMobile }) => 
   await shows(page, 'Concerts', 3);
 });
 
+test('letters typed faster than the page is drawn all count (#199)', async ({ page, isMobile }) => {
+  await page.goto('/calendar');
+  await shows(page, 'Calendar', 39);
+  const search = page.getByRole('combobox', { name: 'Search' });
+  await inFilters(page, isMobile, async () => {
+    await search.focus();
+    // As on a busy page: React gets two letters before it can draw one, and has a single task for that before the next two.
+    await page.evaluate(async (pairs) => {
+      const task = () => new Promise((next) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = next;
+        port2.postMessage(null);
+      });
+      for (const [first, second] of pairs) {
+        document.execCommand('insertText', false, first);
+        await null;
+        document.execCommand('insertText', false, second);
+        await task();
+      }
+    }, ['gl', 'as', 's ', 'ca', 'th']);
+    await expect(page).toHaveURL('/calendar?q=glass+cath');
+    await expect(search).toHaveValue('glass cath');
+  });
+  await shows(page, 'Calendar', 7);
+});
+
+test('Back from a concert opened right after a letter has the search with that letter (#199)', async ({ page }) => {
+  await page.goto('/?q=gl');
+  const found = await page.getByRole('article').count();
+  await page.goto('/');
+  const search = page.getByRole('combobox', { name: 'Search' });
+  await search.focus();
+  // Before the page is drawn with it.
+  await page.evaluate(async () => {
+    document.execCommand('insertText', false, 'g');
+    await null;
+    document.execCommand('insertText', false, 'l');
+    for (let i = 0; i < 20; i++) await null;
+    document.querySelector<HTMLElement>('[data-concert-open]')!.click();
+  });
+  await expect(panel(page)).toBeVisible();
+  await page.goBack();
+  await expect(panel(page)).toBeHidden();
+  await expect(page).toHaveURL('/?q=gl');
+  await expect(search).toHaveValue('gl');
+  await expect(page.getByRole('article')).toHaveCount(found);
+});
+
 test('the filters are still there after an artist or a concert', async ({ page, isMobile }) => {
   await page.goto('/');
   await inFilters(page, isMobile, () => country(page, 'Turkey').click());
@@ -444,6 +492,34 @@ test('the timeline is dragged to whole days', async ({ page, isMobile, user }) =
   const within = await prisma.concert.count({ where: { ...ofTheirArtists(user), dateStart: { gte: first, lt: last + DAY } } });
   expect(within).toBeLessThan(39);
   await shows(page, 'Map', within);
+});
+
+test('the timeline ends where the mouse is released (#199)', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'It needs a mouse: a phone has the dates among the filters.');
+  const end = page.locator('.cursor-ew-resize').last();
+  /** Drags the end of the period to `x`. */
+  const drag = async (move: (x: number, y: number) => Promise<unknown>) => {
+    await page.goto('/map');
+    await shows(page, 'Map', 39);
+    const box = (await end.boundingBox())!;
+    await end.hover();
+    await page.mouse.down();
+    await move(box.x - 500, box.y);
+    await expect(page).toHaveURL(/period=/);
+    return page.url();
+  };
+  const slowly = await drag(async (x, y) => {
+    await page.mouse.move(x, y, { steps: 5 });
+    await expect(page.locator('.pointer-events-none', { hasText: /^\w{3} \d+, \d{4}$/ })).toBeVisible(); // the day, beside the mouse
+    await page.mouse.up();
+  });
+  // Released right after its last movement, before the page has drawn that one.
+  const fast = await drag((x, y) =>
+    page.evaluate(([clientX, clientY]) => {
+      for (const type of ['mousemove', 'mouseup']) window.dispatchEvent(new MouseEvent(type, { clientX, clientY }));
+    }, [x, y])
+  );
+  expect(fast).toBe(slowly);
 });
 
 test('the filters of the calendar and the map fit the screen and can be read', async ({ page, isMobile }) => {
