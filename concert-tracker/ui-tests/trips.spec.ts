@@ -264,6 +264,10 @@ test('what can’t be planned says why: gone, over, at home, nowhere, a wrong ad
     await expect(page.getByRole('heading', { level: 1, name: 'Plan a trip' })).toBeVisible();
     await expect(page.getByText(text)).toBeVisible();
   }
+  // What no page sends is answered, too
+  const teaser = await page.request.get('/api/concerts/Infinity/trip');
+  expect([teaser.status(), await teaser.json()]).toEqual([200, { problem: 'gone' }]);
+  expect((await page.request.post('/api/trips', { data: { name: 'Far off', plan: `out=9999-12-01&back=9999-12-05&with=${Birch.id}` } })).status()).toBe(400);
 });
 
 test('the same ride twice: its search goes with it', async ({ page, user }) => {
