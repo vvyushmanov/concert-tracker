@@ -25,7 +25,7 @@ import { storedShow } from '@/lib/duplicates';
 import { jobTag, redact } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
-import { fold, noVenue, partOf, samePlace, sourceIdFromUrl } from '@/lib/sameShow';
+import { fold, noVenue, partOf, samePlace, sourceIdFromUrl, type Show } from '@/lib/sameShow';
 import { hostOf, urlParts } from '@/lib/urlParts';
 
 const FAR_AHEAD = 2 * 365 * DAY;
@@ -38,34 +38,59 @@ const BACKFILL_GRACE = DAY;
 /** It takes a second. */
 const DEADLINE_S = 5 * 60;
 
-/** Every concert a check can have something to say about, with what it needs of its city and headliner. */
+/** So many records at a time: all of them at once, with everything in them, were 100 MB in memory (#269). */
+const PART = 500;
+
+/** `read` for these concerts, a part at a time. */
+async function inParts<T>(concerts: { id: number }[], signal: AbortSignal | undefined, read: (ids: number[]) => Promise<T[]>): Promise<T[]> {
+  const all: T[] = [];
+  for (let i = 0; i < concerts.length; i += PART) {
+    signal?.throwIfAborted();
+    for (const one of await read(concerts.slice(i, i + PART).map((c) => c.id))) all.push(one);
+  }
+  return all;
+}
+
+/** Every concert a check can have something to say about, with its city. What only one check needs, it reads itself. */
 async function loadConcerts(now: number) {
-  const crawls = await crawlsByCountry(now);
-  const rows = await prisma.concert.findMany({
+  const concerts = await prisma.concert.findMany({
     where: { OR: [{ dateEnd: { gt: now - DAY } }, { createdAt: { gt: now - NEWLY_STORED } }] },
     orderBy: [{ dateStart: 'asc' }, { id: 'asc' }],
     select: {
       id: true, eventName: true, eventUrl: true, dateStart: true, dateEnd: true, venue: true,
-      createdAt: true, ticketLinks: true, performers: true, delistedAt: true, countryId: true,
-      countryObj: { select: { code: true } },
-      cityMapping: {
-        select: { originalCity: true, cityNormalizedId: true, latitude: true, longitude: true, coordsCheckedAt: true, createdAt: true },
-      },
-      artists: { where: { isPrimary: true }, select: { artist: { select: { id: true, name: true } } } },
-      sources: { select: { sourceId: true, listedAt: true } },
-      _count: { select: { artists: true } },
+      createdAt: true, delistedAt: true, countryId: true, cityMappingId: true,
     },
   });
-  return rows.map(({ artists, sources, performers, cityMapping, countryObj, _count, ...c }) => ({
-    ...c,
-    city: cityMapping,
-    headliner: artists.at(-1)?.artist, // a concert is here once, even with two headliners
-    linked: _count.artists > 0,
-    show: storedShow({ ...c, sources, performers, cityMapping, countryObj }, crawls),
-  }));
+  // After the concerts: then none of them has a city that is missing here
+  const cities = new Map((await prisma.cityMapping.findMany({
+    select: { id: true, originalCity: true, cityNormalizedId: true, latitude: true, longitude: true, coordsCheckedAt: true, createdAt: true },
+  })).map((m) => [m.id, m]));
+  return concerts.map((c) => ({ ...c, city: cities.get(c.cityMappingId)! }));
 }
 
 type Stored = Awaited<ReturnType<typeof loadConcerts>>[number];
+
+/** Who plays at these concerts, and what they say about their show. */
+async function loadShows(concerts: Stored[], now: number, signal?: AbortSignal) {
+  const crawls = await crawlsByCountry(now);
+  const shows = await inParts(concerts, signal, async (ids) => (await prisma.concert.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true, eventUrl: true, dateStart: true, dateEnd: true, venue: true, performers: true,
+      countryObj: { select: { code: true } },
+      cityMapping: { select: { cityNormalizedId: true } },
+      artists: { where: { isPrimary: true }, select: { artist: { select: { id: true, name: true } } } },
+      sources: { select: { sourceId: true, listedAt: true } },
+    },
+  })).map((c) => ({
+    id: c.id,
+    headliner: c.artists.at(-1)?.artist, // a concert is here once, even with two headliners
+    show: storedShow(c, crawls),
+  })));
+  return new Map(shows.map((s) => [s.id, s]));
+}
+
+type Playing = { headliner?: { id: number; name: string }; show: Show };
 
 const describe = (c: Stored) =>
   `#${c.id} ${concertDayKey(c.dateStart)} "${c.eventName}" at ${c.venue || '?'}, ${c.city.originalCity} (${c.eventUrl})`;
@@ -80,12 +105,12 @@ async function badCountryCodes(): Promise<string[]> {
 }
 
 /** Two concerts of one day, in one city or at one venue: are they one show? */
-function lookAlike(a: Stored, b: Stored): boolean {
+function lookAlike(a: Playing, b: Playing): boolean {
   if (a.headliner && a.headliner.id === b.headliner?.id) return samePlace(a.show, b.show);
-  return a.dateEnd === b.dateEnd && (partOf(a.show, b.show) || partOf(b.show, a.show));
+  return a.show.end === b.show.end && (partOf(a.show, b.show) || partOf(b.show, a.show));
 }
 
-function likelyDuplicates(concerts: Stored[]): string[] {
+async function likelyDuplicates(concerts: Stored[], now: number, signal?: AbortSignal): Promise<string[]> {
   const groups = new Map<string, Stored[]>();
   const into = (key: unknown[], c: Stored) => {
     const k = JSON.stringify(key);
@@ -97,12 +122,15 @@ function likelyDuplicates(concerts: Stored[]): string[] {
     into([c.dateStart, 'city', c.city.cityNormalizedId], c);
     if (!noVenue(c.venue)) into([c.dateStart, 'venue', c.countryId, fold(c.venue)], c);
   }
+  const together = [...groups.values()].filter((group) => group.length > 1);
+  const shows = await loadShows([...new Set(together.flat())], now, signal);
   const alike = new Map<Stored, Set<Stored>>();
   const pair = (a: Stored, b: Stored) => alike.set(a, (alike.get(a) ?? new Set<Stored>()).add(b));
-  for (const group of groups.values()) {
+  for (const group of together) {
     group.forEach((a, i) => {
       for (const b of group.slice(i + 1)) {
-        if (!lookAlike(a, b)) continue;
+        const [one, other] = [shows.get(a.id), shows.get(b.id)];
+        if (!one || !other || !lookAlike(one, other)) continue; // one was deleted just now
         pair(a, b);
         pair(b, a);
       }
@@ -115,7 +143,7 @@ function likelyDuplicates(concerts: Stored[]): string[] {
     const show = new Set([c]);
     for (const one of show) for (const other of alike.get(one)!) show.add(other); // and what is like one of those
     for (const one of show) listed.add(one);
-    lines.push(`${c.headliner?.name ?? 'None'}: ${[...show].sort((a, b) => a.id - b.id).map(describe).join(' | ')}`);
+    lines.push(`${shows.get(c.id)?.headliner?.name ?? 'None'}: ${[...show].sort((a, b) => a.id - b.id).map(describe).join(' | ')}`);
   }
   return lines;
 }
@@ -135,7 +163,10 @@ function noCoordinates(concerts: Stored[], now: number): string[] {
   });
 }
 
-const noArtist = (concerts: Stored[]) => concerts.filter((c) => !c.linked).map(describe);
+async function noArtist(concerts: Stored[]): Promise<string[]> {
+  const unlinked = new Set((await prisma.concert.findMany({ where: { artists: { none: {} } }, select: { id: true } })).map((c) => c.id));
+  return concerts.filter((c) => unlinked.has(c.id)).map(describe);
+}
 
 /**
  * dateEnd is midnight UTC of the last day. The source still lists last night's
@@ -212,11 +243,16 @@ export function ticketLinkProblem(raw: string, eventUrl: string): string | null 
   return null;
 }
 
-const badTicketLinks = (concerts: Stored[]) =>
-  concerts.flatMap((c) => {
-    const problem = ticketLinkProblem(c.ticketLinks, c.eventUrl);
-    return problem ? [`${problem}: ${describe(c)}`] : [];
-  });
+async function badTicketLinks(concerts: Stored[], signal?: AbortSignal): Promise<string[]> {
+  const problems = new Map(await inParts(concerts, signal, async (ids) => {
+    const links = await prisma.concert.findMany({ where: { id: { in: ids } }, select: { id: true, eventUrl: true, ticketLinks: true } });
+    return links.flatMap((c): [number, string][] => {
+      const problem = ticketLinkProblem(c.ticketLinks, c.eventUrl);
+      return problem ? [[c.id, problem]] : [];
+    });
+  }));
+  return concerts.flatMap((c) => (problems.has(c.id) ? [`${problems.get(c.id)}: ${describe(c)}`] : []));
+}
 
 /** `{check: one line per finding}`, every check present. */
 export async function findProblems(tag: string, now: number, signal?: AbortSignal): Promise<Record<string, string[]>> {
@@ -228,12 +264,12 @@ export async function findProblems(tag: string, now: number, signal?: AbortSigna
     + `${upcoming.filter((c) => c.delistedAt !== null).length} of those no longer listed by the source`);
   const checks: [string, () => string[] | Promise<string[]>][] = [
     ['country codes that are not ISO 3166-1 alpha-2', badCountryCodes],
-    ['likely duplicates (same day, same city or venue, same headliner or one lineup inside the other)', () => likelyDuplicates(upcoming)],
+    ['likely duplicates (same day, same city or venue, same headliner or one lineup inside the other)', () => likelyDuplicates(upcoming, now, signal)],
     ['cities without coordinates', () => noCoordinates(upcoming, now)],
     ['concerts without an artist', () => noArtist(upcoming)],
     ['concerts over before they were stored', () => overBeforeStored(concerts, now)],
     ['concerts more than two years ahead', () => farAhead(upcoming, now)],
-    ['concerts with a broken ticket link', () => badTicketLinks(upcoming)],
+    ['concerts with a broken ticket link', () => badTicketLinks(upcoming, signal)],
   ];
   const problems: Record<string, string[]> = {};
   for (const [name, check] of checks) {
