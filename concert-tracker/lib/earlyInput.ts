@@ -31,15 +31,31 @@ type TextField = HTMLInputElement | HTMLTextAreaElement;
 const isTextField = (el: EventTarget): el is TextField =>
   el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'file'].includes(el.type));
 
-/** The fields typed into before now, and the button clicked, if the last click was on one. Later input isn't kept. */
-export function takeEarlyInput(): { button: HTMLButtonElement | null; fields: TextField[] } {
+/** What was typed into a field, where the cursor stood, and what the server had sent in it. */
+interface Typed {
+  field: TextField;
+  text: string;
+  cursor: [number | null, number | null];
+  sent: string;
+}
+
+/**
+ * What was typed before now, and the button clicked, if the last click was on one. Later input isn't kept.
+ * The text is kept too: a page drawn anew before typeAgain() (a list as long as it was before a reload)
+ * empties its fields.
+ */
+export function takeEarlyInput(): { button: HTMLButtonElement | null; typed: Typed[] } {
   const w = window as typeof window & { earlyInput?: Kept };
   const kept = w.earlyInput;
-  if (!kept) return { button: null, fields: [] };
+  if (!kept) return { button: null, typed: [] };
   window.removeEventListener('click', kept.click, true);
   window.removeEventListener('input', kept.input, true);
   delete w.earlyInput;
-  return { button: kept.button ?? null, fields: Array.from(kept.fields).filter(isTextField) };
+  const typed = Array.from(kept.fields).filter(isTextField);
+  return {
+    button: kept.button ?? null,
+    typed: typed.map((field) => ({ field, text: field.value, cursor: [field.selectionStart, field.selectionEnd], sent: field.defaultValue })),
+  };
 }
 
 /**
@@ -47,13 +63,14 @@ export function takeEarlyInput(): { button: HTMLButtonElement | null; fields: Te
  * `input` event with the text it knows. So it is told of another one first (it sees what is set on the
  * field itself), and the right one is set behind its back.
  */
-export function typeAgain(field: TextField): void {
-  const { value, selectionStart, selectionEnd } = field;
-  // Typed and deleted again, or typed a moment later: the page has that text. React keeps it here.
-  if (value === field.defaultValue) return;
-  field.value = value ? '' : ' ';
-  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value);
+export function typeAgain({ field, text, cursor, sent }: Typed): void {
+  // The page has it already (React keeps its text here), or it was deleted again.
+  if (text === field.defaultValue) return;
+  // Typed on since then: the page has that.
+  if (field.value !== text && field.value !== sent) return;
+  field.value = text ? '' : ' ';
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, text);
   // Null for a date or a number: they have no cursor to put back.
-  if (selectionStart !== null) field.setSelectionRange(selectionStart, selectionEnd);
+  if (cursor[0] !== null) field.setSelectionRange(...cursor);
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }

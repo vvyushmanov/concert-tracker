@@ -72,9 +72,9 @@ function useEarlyInput() {
   // After the effects of everything on the page, which may set a component to its first state. And
   // once React is through with them: only then it draws the text before the click, which may send it.
   useEffect(() => {
-    const { fields, button } = early.current!;
+    const { typed, button } = early.current!;
     queueMicrotask(() => {
-      fields.forEach(typeAgain);
+      typed.forEach(typeAgain);
       button?.click();
     });
   }, []);
