@@ -5,6 +5,8 @@
 # exception, because one major is only supported for some months.
 #
 # A merge under agent/, or of .github/workflows/agent.yml, rolls the agent out to production at once.
+# Some actions run only after a merge or with a release (pushing an image, signing it): a PR's green checks
+# say nothing about those.
 # Node's and Alpine's images need no PR: every build takes the newest of their line.
 version: 2
 updates:
@@ -35,5 +37,8 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message: { prefix: chore, include: scope }
     labels: [cleanup, "area:infra"]
