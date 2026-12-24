@@ -31,10 +31,25 @@ export function goodWeeks(concerts: TripConcert[], rules: TripRules, taken: Trip
   const list = concerts.filter((c) => !c.delisted && c.day >= earliest);
   const near = list.filter((c) => forShort(c.way, rules));
   const isGood = (p: ScoredPlan) => isWorth(p) && missed(p, rules.going).length === 0 && !p.picks.every((c) => known.has(c.id));
-  /** The best for these days. When that isn't good, the best without its concerts, and so on: they must not hide others that are. */
+  /** Is this plan better with the concert than without it? */
+  const pays = (c: TripConcert, plan: ScoredPlan): boolean => {
+    const rest = plan.picks.filter((o) => o !== c);
+    return rest.length === 0 || (solve(rest, rules, plan, rest)?.score ?? -Infinity) < plan.score;
+  };
+  /**
+   * The best for these days. When it has only known concerts, the best with a new one that is worth its ride. When there
+   * is none, or it isn't good for another reason, the best without its concerts: they must not hide others that are.
+   */
   const best = (concerts: TripConcert[], days: TripDays, must: TripConcert[] = []): ScoredPlan | null => {
     const plan = solve(concerts, rules, days, must);
     if (!plan || isGood(plan)) return plan;
+    if (plan.picks.every((c) => known.has(c.id))) {
+      const joined = concerts.filter((c) => !known.has(c.id) && fitsDays(c, days)).flatMap((c) => {
+        const p = solve(concerts, rules, days, [...must, c]);
+        return p && isGood(p) && pays(c, p) ? [p] : [];
+      });
+      if (joined.length > 0) return joined.sort((a, b) => b.score - a.score)[0];
+    }
     return must.length > 0 ? null : best(concerts.filter((c) => !plan.picks.includes(c)), days);
   };
   const found: (ScoredPlan | null)[] = [];

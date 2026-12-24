@@ -319,6 +319,8 @@ console.log('\ngood weeks');
   eq(all([sofia, plovdiv, alone]).map((w) => w.slice(22)), [String(names([sofia, plovdiv]))], 'nor when nothing was turned down');
   const filler = show('2027-03-23', PRAHA, { acts: [{ id: 9_999, favorite: false, plays: 1 }] });
   eq([all([sat, sun, filler]).map((w) => w.slice(22)), all([sat, sun, filler], RULES, [], ids([sat, sun]))], [[String(names([sat, sun]))], []], 'a weekend turned down isn’t back as a week with one more that isn’t worth its ride');
+  const instead = show('2027-03-18', PRAHA, { acts: [{ id: 9_998, favorite: false, plays: 50 }] });
+  eq(all([a, b, instead], RULES, [], ids([a, b])).map((w) => w.slice(22)), [String(names([a, instead]))], 'a new one on the evening of a better one that was turned down: it comes with the others');
   const friday = show('2027-03-19', WIEN, acts(true, 1));
   eq(all([friday]), [`2027-03-18 2027-03-21 ${names([friday])}`], 'the last concert is on a Friday: a long weekend, no week');
   const fresh = show('2027-03-14', WIEN);
@@ -326,6 +328,9 @@ console.log('\ngood weeks');
   eq(all([a, b, c, e, f], RULES, [], ids([a, b, c])).map((w) => w.slice(0, 21)), ['2027-03-20 2027-03-28'], 'the week after it has its chance then');
   const going = (city: string, atHome = false) => [{ id: 999_999, who: 'Someone', city, day: d('2027-03-17'), last: d('2027-03-17'), atHome }];
   eq(all([a, b, c], { ...RULES, going: going('Paris') }), [], 'no trip over a concert they are going to');
+  const [fa, fb, fc] = [a, b, c].map((o, i) => ({ ...o, ...acts(true, 9_000 + i, 9_100 + i), way: fly(4.5) }));
+  const paris = show('2027-03-17', PARIS, { status: 'GOING' });
+  eq(all([fa, fb, fc, paris], { ...RULES, going: [{ ...going('Paris')[0], id: paris.id }] }).map((w) => w.slice(22)), [String(names([paris]))], 'but one to that concert, also when others would be better');
 }
 
 eq(days(daysNeeded([{ day: d('2027-02-09'), last: d('2027-02-10') }], null, RULES.today)), '2027-01-24 2027-02-26', 'concerts of 16 days before and after');
