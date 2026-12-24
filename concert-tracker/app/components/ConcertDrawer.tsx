@@ -266,7 +266,13 @@ export default function ConcertDrawer({
     show(concertId, { isSaving: true, saveError: null });
     try {
       const updated = await saveConcert(concert.id, change);
-      show(concertId, { concert: updated, isSaving: false, ...done });
+      setShown((now) => {
+        // Closed and opened again meanwhile: what it asks for now brings the change.
+        if (now.of !== concertId || !now.concert) return now;
+        // A note nobody is typing in follows what is saved.
+        const noteDraft = now.noteDraft === (now.concert.notes || '') ? updated.notes || '' : now.noteDraft;
+        return { ...now, concert: updated, noteDraft, isSaving: false, ...done };
+      });
     } catch (err) {
       console.error('Failed to save:', err);
       show(concertId, { isSaving: false, saveError: "Couldn't save. Try again." });
