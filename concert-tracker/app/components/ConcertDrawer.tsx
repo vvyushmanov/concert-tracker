@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { format } from 'date-fns';
-import { concertDay, DAY_SECONDS, isSingleDay, isUpcoming } from '@/lib/concertDates';
+import { concertDay, DAY_SECONDS, isSingleDay, isUpcoming, lastDay } from '@/lib/concertDates';
 import { artistsLabel, eventLine, formatPrice, isFestival, parsePrice, rowArtists } from '@/lib/concertRow';
 import { isSaved, onlyMarked, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
 import { formatFlight, formatKm } from '@/lib/distance';
@@ -107,9 +107,14 @@ const linkRow =
   'flex items-center justify-between gap-2 min-h-11 px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-gray-900 dark:hover:border-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600';
 const plainButton = `${button} border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-gray-500`;
 
-/** "today", "tomorrow", "in 5 days", "in 3 weeks", "in 4 months", "2 weeks ago". */
-export function relativeDay(day: number, today: number): string {
-  const d = Math.round((day - today) / DAY_SECONDS);
+/**
+ * "today", "tomorrow", "in 5 days", "in 3 weeks", "in 4 months", "2 weeks ago". One of several days is
+ * "on now" from the first to the last, and over since the last (#287).
+ */
+export function relativeDay(concert: { dateStart: number; dateEnd?: number | null }, today: number): string {
+  const last = lastDay(concert);
+  if (!isSingleDay(concert) && concert.dateStart <= today && today <= last) return 'on now';
+  const d = Math.round(((last < today ? last : concert.dateStart) - today) / DAY_SECONDS);
   if (d === 0) return 'today';
   if (d === 1) return 'tomorrow';
   if (d === -1) return 'yesterday';
@@ -370,7 +375,7 @@ export default function ConcertDrawer({
                         {format(start, 'EEEE d MMMM yyyy')}
                         {!singleDay && ` – ${format(end, 'EEEE d MMMM')}`}
                       </DateLink>
-                      <small className="mt-1 block text-sm text-gray-600 dark:text-gray-400">{relativeDay(concert.dateStart, today)}</small>
+                      <small className="mt-1 block text-sm text-gray-600 dark:text-gray-400">{relativeDay(concert, today)}</small>
                     </dd>
                   </div>
                   <div className="grid grid-cols-[22px_1fr] gap-2.5">

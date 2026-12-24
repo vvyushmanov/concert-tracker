@@ -170,6 +170,14 @@ async function main() {
   flight = (await show(['LIS']))?.flight;
   eq([flight?.price, flight?.fits], [60, false], 'only other days on offer: shown as such');
 
+  // Two on the same days: the cheaper one is too late for the concert, or leaves in the middle of the night after it
+  for (const [out, wrong, what] of [[dayOf(SHOW), { departure_at: `${dayOf(SHOW)}T17:10:00+00:00` }, 'lands in the evening'], [OUT, { return_at: `${BACK}T01:30:00+01:00` }, 'leaves right after it']] as const) {
+    await allDue();
+    await run((a) => (a.source === 'aviasales' && a.to === 'BER' ? [200, { data: [{ ...seen('LIS', 'BER', 60, out, BACK), ...wrong }, seen('LIS', 'BER', 90, out, BACK)] }] : nothing(a)));
+    flight = (await show(['LIS']))?.flight;
+    eq([flight?.price, flight?.fits], [90, true], `the flight that suits the concert, not the cheaper one of the same days that ${what}`);
+  }
+
   console.log('A failure');
   await allDue();
   const before = JSON.stringify((await rows()).map((r) => r.price));

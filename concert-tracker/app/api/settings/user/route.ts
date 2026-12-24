@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { jsonFrom } from '@/lib/requestInput';
 
 /** What a user sets through this route, with the defaults. Their other settings have routes of their own. */
 const SETTINGS = [{ key: 'MAP_PRIVACY_GLOBAL', value: 'false', valueType: 'bool' }];
@@ -18,7 +19,10 @@ export async function PATCH(request: Request) {
   if (!session) return new Response('Unauthorized', { status: 401 });
 
   const userId = parseInt(session.user.id);
-  const updates: { key: string; value: unknown }[] = await request.json();
+  const updates: { key: string; value: unknown }[] | null = await jsonFrom(request);
+  if (!Array.isArray(updates) || !updates.every((u) => typeof u?.key === 'string')) {
+    return Response.json({ error: 'A list of {key, value} is required' }, { status: 400 });
+  }
   const unknown = updates.find((u) => !SETTINGS.some((s) => s.key === u.key));
   if (unknown) {
     // A page from before the setting was removed

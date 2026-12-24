@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { dismissHint } from '@/lib/hints';
+import { keepPlays, takeBackPlays } from '@/lib/unfollowedPlays';
 
 /**
  * Followed-artist management (M1.4). The `UserArtist` table is a user's followed
@@ -49,20 +50,33 @@ export async function followArtist(
   if (!artist) return { ok: false, status: 404, error: 'Artist not found' };
 
   await retryWrite(() =>
-    prisma.userArtist.upsert({
-      where: { userId_artistId: { userId, artistId: artist.id } },
-      update: { updatedAt: now, viaSpotify: false }, // their own now, wherever it came from (#179)
-      create: { userId, artistId: artist.id, playcount: 0, playcount12month: 0, recent: false, createdAt: now, updatedAt: now },
+    prisma.$transaction(async (tx) => {
+      await tx.userArtist.upsert({
+        where: { userId_artistId: { userId, artistId: artist.id } },
+        update: { updatedAt: now, viaSpotify: false }, // their own now, wherever it came from (#179)
+        create: { userId, artistId: artist.id, playcount: 0, playcount12month: 0, recent: false, createdAt: now, updatedAt: now },
+      });
+      await takeBackPlays(tx, userId, [artist.id]);
     })
   );
 
   return { ok: true, artist: { id: artist.id, name: artist.name }, created };
 }
 
-/** Unfollow an artist (idempotent). Whom somebody unfollows isn't suggested to them for being played a lot (#243). */
+/**
+ * Unfollow an artist (idempotent). Last.fm's play counts are kept for when they follow them again (#279).
+ * Whom somebody unfollows isn't suggested to them for being played a lot (#243).
+ */
 export async function unfollowArtist(userId: number, artistId: number): Promise<void> {
-  const { count } = await prisma.userArtist.deleteMany({ where: { userId, artistId } });
-  if (count > 0) await dismissHint(userId, artistId, true);
+  const gone = await retryWrite(() =>
+    prisma.$transaction(async (tx) => {
+      const follow = await tx.userArtist.findUnique({ where: { userId_artistId: { userId, artistId } } });
+      if (!follow) return false;
+      await keepPlays(tx, follow);
+      return (await tx.userArtist.deleteMany({ where: { id: follow.id } })).count > 0;
+    })
+  );
+  if (gone) await dismissHint(userId, artistId, true);
 }
 
 /**

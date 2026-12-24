@@ -236,8 +236,8 @@ const seenOf = (chain: Chain): ReadonlySet<number> =>
 /** What a concert is worth depends on the ones before it, so the best chain so far may not stay the best: a few are kept. */
 const CHAINS = 100;
 
-/** The best concerts for these days, all of `must` among them; null when that can't be done. */
-export function solve(concerts: TripConcert[], rules: TripRules, days: TripDays, must: TripConcert[] = []): ScoredPlan | null {
+/** The best concerts for these days, all of `must` among them; null when that can't be done. `atEnds`: may it be the first or the last one, with the way there or back? */
+export function solve(concerts: TripConcert[], rules: TripRules, days: TripDays, must: TripConcert[] = [], atEnds: (c: TripConcert) => boolean = () => true): ScoredPlan | null {
   if (days.out <= rules.today || days.back <= days.out || must.some((c) => !fitsDays(c, days))) return null;
   const needed = new Set(must.map((c) => c.id));
   const list = byDay(concerts.filter((c) => fitsDays(c, days) && (!c.delisted || needed.has(c.id))));
@@ -247,7 +247,7 @@ export function solve(concerts: TripConcert[], rules: TripRules, days: TripDays,
   list.forEach((concert, i) => {
     const full = worth(concert);
     const found: Chain[] = [];
-    if (lastMust === -1) found.push({ value: full - TRAVEL_WEIGHT * wayCost(concert.way), concert, before: null });
+    if (lastMust === -1 && atEnds(concert)) found.push({ value: full - TRAVEL_WEIGHT * wayCost(concert.way), concert, before: null });
     for (let j = Math.max(0, lastMust); j < i; j++) {
       if (ends[j].length === 0 || clash(list[j], concert, rules)) continue;
       const ride = TRAVEL_WEIGHT * (rideEuros(list[j].city, concert.city) + EURO_PER_HOUR * rideHours(list[j].city, concert.city));
@@ -270,7 +270,7 @@ export function solve(concerts: TripConcert[], rules: TripRules, days: TripDays,
 
   let best: { chain: Chain; value: number } | null = null;
   for (const [chain] of ends.slice(Math.max(0, lastMust))) {
-    if (!chain) continue;
+    if (!chain || !atEnds(chain.concert)) continue;
     const value = chain.value - TRAVEL_WEIGHT * wayCost(chain.concert.way);
     if (!best || value > best.value) best = { chain, value };
   }
@@ -295,10 +295,12 @@ export function versionOf(length: Length, concerts: TripConcert[], rules: TripRu
   const first = Math.min(...must.map((c) => c.day));
   const last = Math.max(...must.map((c) => c.last));
   const span = (last - first) / DAY + 1;
+  // A few days are for a short way there and back, in between one goes by train. Another concert in a must's city is as near as that
+  const atEnds = (c: TripConcert) => length !== 'short' || forShort(c.way, rules) || must.some((m) => m.city.key === c.city.key);
   const best = (list: [out: number, days: number][], cost: (d: TripDays) => number = () => 0): Plan | null => {
     let top: ScoredPlan | null = null;
     for (const [out, days] of list) {
-      const plan = days <= rules.maxDays ? solve(concerts, rules, { out, back: out + (days - 1) * DAY }, must) : null;
+      const plan = days <= rules.maxDays ? solve(concerts, rules, { out, back: out + (days - 1) * DAY }, must, atEnds) : null;
       if (plan && (!top || plan.score - cost(plan) > top.score)) top = { ...plan, score: plan.score - cost(plan) };
     }
     return top && { out: top.out, back: top.back, picks: top.picks };

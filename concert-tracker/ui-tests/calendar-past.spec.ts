@@ -188,4 +188,6 @@ test('a month of the calendar from the server: the days asked for, six weeks at 
     expect((await ask(from, before)).status(), `${from}..${before}`).toBe(400);
   }
   expect((await ask(dateStart - 42 * DAY, dateStart)).status()).toBe(200);
+  // Only what the calendar shows (#267)
+  expect(await (await ask(dateStart, dateStart + DAY)).text()).not.toMatch(/ticketLinks|performers|latitude/);
 });

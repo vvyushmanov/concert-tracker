@@ -26,10 +26,11 @@ export function readAddress(query: { get(key: string): string | null }): Address
   const out = parseDayKey(query.get('out') ?? '');
   const back = parseDayKey(query.get('back') ?? '');
   const length = query.get('len') as Length;
+  const isTrip = out !== null && back !== null && back > out && back - out < MAX_DAYS * DAY && out >= 0 && back < 2 ** 31; // as the database keeps days
   return {
     must: ids(query.get('must')),
     length: LENGTHS.includes(length) ? length : null,
-    days: out !== null && back !== null && back > out && back - out < MAX_DAYS * DAY ? { out, back } : null,
+    days: isTrip ? { out, back } : null,
     picks: ids(query.get('with')),
   };
 }

@@ -10,6 +10,7 @@ import type { Prisma } from '@prisma/client';
 import { normalizeText } from '@/lib/concertList';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
+import { takeBackPlays } from '@/lib/unfollowedPlays';
 
 export interface Wanted {
   /** Spotify's ID; '' when only the name is known. */
@@ -165,5 +166,6 @@ async function followPart(tx: Prisma.TransactionClient, userId: number, wanted: 
   const follows = await tx.userArtist.findMany({ where: { userId, artistId: { in: [...artists.keys()] } }, select: { artistId: true } });
   for (const { artistId } of follows) artists.delete(artistId);
   await tx.userArtist.createMany({ data: [...artists.keys()].map((artistId) => ({ userId, artistId, viaSpotify: true, ...stamps })) });
+  await takeBackPlays(tx, userId, [...artists.keys()]);
   return { names: [...artists.values()], created: unknown.length };
 }

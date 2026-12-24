@@ -61,13 +61,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   // instantly — no re-scan required.
   // The visit first: a concert added while the list loads stays new next time.
   const visit = await getVisit(userId, Math.floor(Date.now() / 1000));
-  const { concerts: relevant, followedArtistIds, hasFavorites, home } = await getRelevantConcerts(userId);
-  const [news, flights, countryNames, hints] = await Promise.all([
+  const [{ concerts: relevant, followedArtistIds, hasFavorites, home }, hints] = await Promise.all([
+    getRelevantConcerts(userId),
+    // A list from a notification stays about that. And the page is there without the hints, too.
+    digest ? [] : getHints(userId).catch((e) => (console.error('[hints]', e), [])),
+  ]);
+  const [news, flights, countryNames] = await Promise.all([
     getNews(userId, relevant, visit.seenUntil),
     flightsFor(home.departures, relevant),
     getCountryNames(),
-    // A list from a notification stays about that. And the page is there without the hints, too.
-    digest ? [] : getHints(userId).catch((e) => (console.error('[hints]', e), [])),
   ]);
   const concerts = relevant.map((c) => {
     const flight = flights.get(c.id)?.flight;

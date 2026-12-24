@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
+import { toCardConcert } from '@/lib/pageConcert';
 import { withPlays } from '@/lib/plays';
 import { serverToday } from '@/lib/concertDates';
 import Link from 'next/link';
@@ -50,13 +51,9 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
     notFound();
   }
 
-  // This artist's upcoming concerts that are relevant to the user (read-time:
-  // active countries; this artist is in the user's followed set). Reuses the
-  // same logic as the /artists list so counts stay consistent.
-  const { concerts: relevant, followedArtistIds } = await getRelevantConcerts(userId);
-  const concerts = relevant.filter((c: any) =>
-    c.artists.some((ac: any) => ac.artistId === artistId)
-  );
+  // This artist's upcoming concerts in the user's countries, followed or not: a line-up leads here
+  // from any concert. The /artists list has followed ones only, and counts the same for them.
+  const { concerts, followedArtistIds } = await getRelevantConcerts(userId, { withArtist: artistId });
   const isFollowing = followedArtistIds.includes(artistId);
 
   // Get user-specific artist stats
@@ -175,7 +172,7 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
         )}
 
         {/* Concerts */}
-        <ArtistConcerts concerts={concerts} serverToday={serverToday()} />
+        <ArtistConcerts concerts={concerts.map(toCardConcert)} serverToday={serverToday()} />
       </div>
     </div>
   );

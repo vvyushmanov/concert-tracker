@@ -7,7 +7,8 @@ import { concertDay, concertDayKey, isUpcoming, localDay, monthKey as keyOfMonth
 import { clearedOnCalendar, countryOptions, forCalendar, matchesFilters, pageFilterCount, withoutHome } from '@/lib/concertFilters';
 import { followedArtistOptions } from '@/lib/concertList';
 import { leadName } from '@/lib/concertRow';
-import { isSaved, STATUS_LABEL, strongestStatus, type ConcertStatus } from '@/lib/concertStatus';
+import { isSaved, STATUS_LABEL, strongestStatus } from '@/lib/concertStatus';
+import type { CalendarConcert } from '@/lib/pageConcert';
 import { useViewerToday } from '@/lib/useViewerToday';
 import { useConcertUrl } from '@/app/useConcertUrl';
 import { useSavedMarksIn } from '@/app/useSavedMarks';
@@ -17,49 +18,8 @@ import Sheet, { FilterSheetButtons, SheetButton } from '@/app/components/Sheet';
 import Link from 'next/link';
 import { usePastDays } from './usePastDays';
 
-type Concert = {
-  id: number;
-  eventName: string;
-  eventUrl: string;
-  dateStart: number;
-  dateEnd: number;
-  venue: string;
-  cityMapping: {
-    id: number;
-    originalCity: string;
-    latitude: string | null;
-    longitude: string | null;
-    cityNormalized: {
-      normalizedCity: string;
-      country: {
-        id: number;
-        name: string;
-        code: string;
-      };
-    };
-  };
-  countryObj?: {
-    id: number;
-    name: string;
-    code: string;
-  } | null;
-  status: ConcertStatus;
-  /** Within the user's "closer to home" distance. */
-  near: boolean;
-  artistId: number;
-  artist: {
-    id: number;
-    name: string;
-  };
-  artists?: {
-    artistId: number;
-    isPrimary: boolean;
-    artist: { id: number; name: string; followed?: boolean; favorite?: boolean };
-  }[];
-};
-
 type CalendarViewProps = {
-  initialConcerts: Concert[];
+  initialConcerts: CalendarConcert[];
   /** What "closer to home" means, null without a home city. */
   nearHome: string | null;
   /** The user has marked an artist as a favorite (#15). */
@@ -71,7 +31,7 @@ type CalendarViewProps = {
 };
 
 /** What a day's button says to a screen reader after the number: on a phone the day shows only its marks. */
-const dayDetails = (day: Date, concerts: Concert[]) =>
+const dayDetails = (day: Date, concerts: CalendarConcert[]) =>
   concerts.length === 0
     ? format(day, 'MMMM')
     : `${format(day, 'MMMM')}: ${concerts.length} ${concerts.length === 1 ? 'concert' : 'concerts'}, ${concerts
@@ -79,7 +39,7 @@ const dayDetails = (day: Date, concerts: Concert[]) =>
         .join(', ')}`;
 
 /** A concert in the list next to the calendar. */
-function ListRow({ concert, past = false }: { concert: Concert; past?: boolean }) {
+function ListRow({ concert, past = false }: { concert: CalendarConcert; past?: boolean }) {
   const startDate = concertDay(concert.dateStart);
   return (
     <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700 rounded-lg p-3 transition-colors">
@@ -139,14 +99,14 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
   const monthOver = localDay(monthEnd) < today;
 
   // The page has the concerts from today on; the days before are loaded with their month.
-  const { state: pastDays, lists: pastLists, retry } = usePastDays<Concert>(localDay(calendarStart), localDay(calendarEnd), serverToday);
+  const { state: pastDays, lists: pastLists, retry } = usePastDays<CalendarConcert>(localDay(calendarStart), localDay(calendarEnd), serverToday);
   const lists = useMemo(() => [initialConcerts, ...pastLists], [initialConcerts, pastLists]);
   const concerts = useSavedMarksIn(lists);
 
   const filters = useMemo(() => forCalendar(nearHome ? urlFilters : withoutHome(urlFilters)), [urlFilters, nearHome]);
   const filteredConcerts = useMemo(() => concerts.filter((c) => matchesFilters(c, filters, today)), [concerts, filters, today]);
   const countries = useMemo(() => {
-    const inMonth = (c: Concert) => concertDayKey(c.dateStart).startsWith(monthKey);
+    const inMonth = (c: CalendarConcert) => concertDayKey(c.dateStart).startsWith(monthKey);
     const upcoming = concerts.filter((c) => isUpcoming(c, today));
     if (!monthOver) return countryOptions(filters.past ? concerts.filter((c) => isUpcoming(c, today) || inMonth(c)) : upcoming, filters, today, countryNames);
     // Counted in this month; a country without a concert in it can still be chosen.
@@ -163,7 +123,7 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
     }
     acc[dateKey].push(concert);
     return acc;
-  }, {} as Record<string, Concert[]>);
+  }, {} as Record<string, CalendarConcert[]>);
 
   // Get concerts for selected day
   const selectedDayConcerts = selectedDay 

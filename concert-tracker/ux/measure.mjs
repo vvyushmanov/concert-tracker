@@ -4,7 +4,7 @@
 //   UX_BASE_URL=http://localhost:3000 UX_PASSWORD=test-admin npm run ux:measure -- "/" "/?view=tours"
 //
 // The phone: 390 px, a quarter of this machine's speed (UX_SLOWDOWN), a slow 4G line. Each number is
-// the median of UX_RUNS (3) loads. "works" is when the buttons do (AppShell takes the early click).
+// the median of UX_RUNS (3) loads. "works" is when the buttons do (AppShell takes the early input).
 import zlib from 'node:zlib';
 import { chromium } from '@playwright/test';
 import { BASE, newContext } from './lib.mjs';
@@ -50,7 +50,7 @@ for (const route of routes) {
     await page.addInitScript(() => {
       window.m = { long: 0, works: null };
       new PerformanceObserver((l) => l.getEntries().forEach((e) => (window.m.long += Math.max(0, e.duration - 50)))).observe({ type: 'longtask', buffered: true });
-      const look = () => (document.readyState !== 'loading' && !window.keepClick ? (window.m.works = performance.now()) : setTimeout(look, 10));
+      const look = () => (document.readyState !== 'loading' && !window.earlyInput ? (window.m.works = performance.now()) : setTimeout(look, 10));
       setTimeout(look, 10);
     });
     await page.goto(`${BASE}${route}`, { waitUntil: 'load' });

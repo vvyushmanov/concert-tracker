@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS } from '@/lib/concertDates';
-import { toPageConcert } from '@/lib/pageConcert';
+import { toCalendarConcert, toPageConcert } from '@/lib/pageConcert';
 
 const MAX_LIMIT = 100;
 /** Six weeks: the most a month takes on the calendar. */
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
         return badRequest(`from must be a day, 1..${MAX_DAYS} days before "before"`);
       }
       const { concerts } = await getRelevantConcerts(userId, { startDate: from, endDate: before - 1 });
-      return NextResponse.json({ concerts, hasMore: false });
+      return NextResponse.json({ concerts: concerts.map(toCalendarConcert), hasMore: false });
     }
 
     const offset = Number(searchParams.get('offset') ?? '0');

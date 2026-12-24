@@ -1,7 +1,7 @@
 /** The concerts a trip can be made of (#216), and the user's limits. Server only. */
 import { resolveConcertId } from '@/lib/concertAlias';
 import { resolveCountry } from '@/lib/countryNames';
-import { getRelevantConcerts } from '@/lib/concerts';
+import { dayWindowWhere, getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS as DAY, lastDay, serverToday } from '@/lib/concertDates';
 import { artistsLabel, eventLine, lowestPrice, rowArtists } from '@/lib/concertRow';
 import { distanceKm, flightHours, NO_FLIGHT_KM, type Departure, type Place } from '@/lib/distance';
@@ -82,7 +82,7 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
   const wide = { out: Math.max(today, loaded.out - FARE_DAYS * DAY), back: loaded.back + FARE_DAYS * DAY };
   // What they are going to comes too, wherever it is: a trip must not be planned over it unnoticed
   const going = await prisma.userConcert.findMany({
-    where: { userId, status: 'GOING', concert: { delistedAt: null, dateStart: { lte: wide.back }, dateEnd: { gte: wide.out } } }, select: { concertId: true },
+    where: { userId, status: 'GOING', concert: { delistedAt: null, ...dayWindowWhere(wide.out, wide.back) } }, select: { concertId: true },
   });
   const goingIds = new Set(going.map((g) => g.concertId));
   const [{ concerts: found, home: info }, limits] = await Promise.all([
@@ -142,7 +142,7 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
         status: c.status,
         delisted: c.delistedAt !== null,
         acts: c.artists.filter((a: any) => a.artist.followed).map(({ artist: a }: any) => ({ id: a.id, favorite: a.favorite, plays: a.playcount })),
-        ticket: lowestPrice(c.ticketLinks, c.eventUrl),
+        ticket: lowestPrice(c.ticketLinks, c.eventUrl, 'EUR'), // the sum is in euros
         way: wayTo(city, c.distanceKm, home, departures, flightTo(c)),
       };
     }),

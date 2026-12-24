@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
+import { parseConcertId } from '@/lib/concertDetail';
 import { getTripTeaser } from '@/lib/trips/teaser';
 
 export const dynamic = 'force-dynamic';
@@ -8,5 +9,5 @@ export const dynamic = 'force-dynamic';
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  return NextResponse.json(await getTripTeaser(parseInt(session.user.id), Number((await params).id) || 0));
+  return NextResponse.json(await getTripTeaser(parseInt(session.user.id), parseConcertId((await params).id) ?? 0));
 }

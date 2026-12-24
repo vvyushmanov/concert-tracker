@@ -1,3 +1,4 @@
+import type { Concert } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { earliestToday, utcDayStart } from '@/lib/concertDates';
 import type { ConcertStatus } from '@/lib/concertStatus';
@@ -15,6 +16,7 @@ import { withPlays } from '@/lib/plays';
  *     user marked it Interested / Going (UserConcert). The mark is the user's own word:
  *     the concert stays when the act they follow drops out, or when they unfollow it
  *     (#123). `onlyMarked()` in lib/concertStatus.ts tells those apart.
+ * The page of one artist asks for that artist's concerts instead (`withArtist`, #284).
  *
  * The rest of UserConcert (notes / isPrivate) is user-state and is left-joined in.
  *
@@ -39,6 +41,11 @@ export interface RelevantConcertsOptions {
    * concert without one of them is not in the answer: the user asked for these artists.
    */
   artistIds?: number[];
+  /**
+   * The page of one artist: every concert with this artist on the bill, whomever the user follows
+   * (#284). For a followed artist these are the ones of the user's own list.
+   */
+  withArtist?: number;
   /**
    * Only concerts whose last day is today or later. Default true. Ignored if a
    * date window or `endedBefore` is given. "Today" is the earliest today any
@@ -155,6 +162,44 @@ export interface RelevantConcertsResult {
   home: HomeInfo;
 }
 
+const unique = (ids: number[]) => Array.from(new Set(ids));
+const byId = <T extends { id: number }>(rows: T[]) => new Map(rows.map((row) => [row.id, row]));
+
+/**
+ * The concerts with their lineups, the headliner first, their places and countries. A read for each
+ * table, put together here: with an `include` Prisma's engine does it, and for the thousands of
+ * performers on a user's list that took most of the time of every page (#267).
+ */
+async function withRelated(concerts: Concert[]) {
+  if (concerts.length === 0) return [];
+  const [links, places, countries] = await Promise.all([
+    prisma.artistConcert.findMany({
+      where: { concertId: { in: concerts.map((c) => c.id) } },
+      select: { id: true, artistId: true, concertId: true, isPrimary: true, createdAt: true },
+      orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }],
+    }),
+    prisma.cityMapping.findMany({
+      where: { id: { in: unique(concerts.map((c) => c.cityMappingId)) } },
+      include: { cityNormalized: { select: { normalizedCity: true } } },
+    }).then(byId),
+    prisma.country.findMany({ where: { id: { in: unique(concerts.map((c) => c.countryId)) } } }).then(byId),
+  ]);
+  const artists = byId(await prisma.artist.findMany({
+    where: { id: { in: unique(links.map((link) => link.artistId)) } },
+    select: { id: true, name: true, imageUrl: true },
+  }));
+  const lineups = new Map(concerts.map((c) => [c.id, [] as ((typeof links)[number] & { artist: { id: number; name: string; imageUrl: string | null } })[]]));
+  for (const link of links) {
+    const artist = artists.get(link.artistId);
+    if (artist) lineups.get(link.concertId)!.push({ ...link, artist });
+  }
+  // Something the ingest removed between two of these reads is left out
+  return concerts.flatMap((c) => {
+    const [cityMapping, countryObj] = [places.get(c.cityMappingId), countries.get(c.countryId)];
+    return cityMapping && countryObj ? [{ ...c, artists: lineups.get(c.id)!, cityMapping, countryObj }] : [];
+  });
+}
+
 /**
  * Fetch the concerts relevant to `userId`, fully shaped with the user's
  * interaction state and per-artist playcounts.
@@ -196,7 +241,8 @@ export async function getRelevantConcerts(
   const followed = { artists: { some: { artistId: { in: queryArtistIds } } } };
   const marked = { userInteractions: { some: { userId, status: { not: 'NONE' } } } };
   // Under AND: the date window below has an OR of its own.
-  const where: any = { AND: [byArtist ? followed : { OR: [followed, marked] }] };
+  const ofArtist = opts.withArtist !== undefined && { artists: { some: { artistId: opts.withArtist } } };
+  const where: any = { AND: [ofArtist || (byArtist ? followed : { OR: [followed, marked] })] };
 
   // 4. Date window. Concert dates are calendar days (lib/concertDates.ts), so
   // "upcoming" compares the last day with today, never dateStart with now.
@@ -213,19 +259,8 @@ export async function getRelevantConcerts(
   if (opts.countryName) where.countryObj = { name: opts.countryName };
   if (opts.city) where.cityMapping = { originalCity: opts.city };
 
-  const concerts = await prisma.concert.findMany({
+  const found = await prisma.concert.findMany({
     where: opts.alsoIds?.length ? { OR: [{ id: { in: opts.alsoIds } }, where] } : where,
-    include: {
-      artists: {
-        // A festival can have 300 of them: only what a page reads.
-        select: { id: true, artistId: true, concertId: true, isPrimary: true, createdAt: true, artist: { select: { id: true, name: true, imageUrl: true } } },
-        orderBy: { isPrimary: 'desc' },
-      },
-      cityMapping: {
-        include: { cityNormalized: { select: { normalizedCity: true } } },
-      },
-      countryObj: true,
-    },
     orderBy:
       opts.endedBefore !== undefined
         ? [{ dateStart: 'desc' }, { id: 'desc' }]
@@ -234,18 +269,17 @@ export async function getRelevantConcerts(
     ...(opts.skip !== undefined && { skip: opts.skip }),
   });
 
-  // 5. Left-join the user's interaction state (UserConcert) for these concerts.
-  const userConcerts = concerts.length
-    ? await prisma.userConcert.findMany({
-        where: { userId, concertId: { in: concerts.map((c) => c.id) } },
-      })
-    : [];
+  // 5. What belongs to them, and the user's interaction state (UserConcert).
+  const [concerts, userConcerts] = await Promise.all([
+    withRelated(found),
+    found.length ? prisma.userConcert.findMany({ where: { userId, concertId: { in: found.map((c) => c.id) } } }) : [],
+  ]);
   const ucMap = new Map(userConcerts.map((uc) => [uc.concertId, uc]));
 
   // 6. Shape (merge interaction state + per-artist playcounts + primary artist).
-  const shaped: RelevantConcert[] = concerts.map((concert: any) => {
+  const shaped: RelevantConcert[] = concerts.map((concert) => {
     const uc = ucMap.get(concert.id);
-    const artists = concert.artists.map((ac: any) => {
+    const artists = concert.artists.map((ac) => {
       const stats = statsMap.get(ac.artistId);
       return {
         id: ac.id,
@@ -260,10 +294,10 @@ export async function getRelevantConcerts(
           recent: stats?.recent ?? false,
           followed: statsMap.has(ac.artistId),
           favorite: stats?.favorite ?? false,
-        } as RelevantArtist,
+        },
       };
     });
-    const primary = artists.find((a: any) => a.isPrimary) || artists[0];
+    const primary = artists.find((a) => a.isPrimary) || artists[0];
     const distanceKm = distanceFromHome(home.home, concert.cityMapping);
     return {
       ...concert,

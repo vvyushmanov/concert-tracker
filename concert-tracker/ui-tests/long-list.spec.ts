@@ -147,3 +147,22 @@ test('grows when a busy phone reports the end of the list late', async ({ page }
   await page.goto('/');
   await scrollUntil(page, async () => (await rows(page).count()) === 150);
 });
+
+test('text typed before a reloaded list works is searched for (#199)', async ({ page }) => {
+  await page.goto('/');
+  await scrollUntil(page, async () => (await rows(page).count()) > 50);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/_next/static/chunks/**', async (route) => {
+    await held;
+    await route.continue();
+  });
+  // It is drawn a second time at once, as long as it was.
+  await page.reload({ waitUntil: 'commit' });
+  const search = page.getByRole('combobox', { name: 'Search' });
+  await search.pressSequentially('long road 75');
+  release();
+  await expect(page).toHaveURL('/?q=long+road+75');
+  await expect(search).toHaveValue('long road 75');
+  await expect(rows(page)).toHaveCount(2);
+});

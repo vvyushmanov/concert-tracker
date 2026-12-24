@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { retryWrite } from '../lib/retryWrite';
 import { dayText, daysText } from '../lib/trips/view';
-import { expect, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
+import { endSession, expect, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
 import { on, shows, span } from './trip-shows';
 
 const has = (page: Page, name: string) => page.getByRole('button', { name: `Take out ${name}` });
@@ -60,6 +60,27 @@ test('a plan is saved, listed, and linked from its concerts', async ({ page, use
   await page.goto(`/concerts/${Cedar.id}`);
   await page.getByRole('link', { name: 'Wien, Praha and Berlin' }).click();
   await expect(page).toHaveURL(url);
+});
+
+test('two spellings are one city, and a ticket in euros counts whatever the other shops take', async ({ page, user }) => {
+  const { id: _, ...wien } = await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: 'Wien' } });
+  const vienna = `${user.username} Vienna`;
+  await prisma.cityMapping.create({ data: { ...wien, originalCity: vienna } });
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4, ticket: ['900 CZK', '950 CZK', '36 EUR'] }, Birch: { city: vienna, day: 6, ticket: '20 EUR' } });
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  const week = page.getByRole('group', { name: 'How long' }).getByRole('button', { name: /^One week/ });
+  await expect(week).toContainText('2 concerts · Wien');
+  await expect(week).not.toContainText(vienna);
+  const costs = page.getByRole('region', { name: 'What it costs' });
+  await expect(costs.getByText('~€56', { exact: true })).toBeVisible();
+  await expect(costs.getByText('Not in the sum')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Save trip' }).click();
+  await expect(title(page)).toHaveText(/^Wien in [A-Z][a-z]+$/);
+  await page.goto('/trips');
+  const item = page.getByRole('list', { name: 'Trips to come' }).getByRole('listitem');
+  await expect(item).toContainText('Wien');
+  await expect(item).not.toContainText(vienna);
 });
 
 test('changes, the name and the notes are there on another device', async ({ page, user, allowErrors }) => {
@@ -152,14 +173,14 @@ test('come back to the tab: what another device changed is there, also a name th
   await expect(has(page, Alder.name)).toBeVisible();
 });
 
-test('signed out meanwhile: nothing is said to be saved', async ({ page, user }) => {
+test('signed out meanwhile: nothing is said to be saved', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 401/);
   const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
   const id = await trip(user, [Alder, Birch]);
   await page.goto(`/trips/${id}`);
-  await expect(title(page)).toHaveText('Spring');
-  await page.waitForLoadState('networkidle'); // an answer on its way would bring the session back
+  await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible(); // the page runs: only then does it take what is typed
   const cookies = await page.context().cookies();
-  await page.context().clearCookies();
+  await endSession(page);
   await page.getByRole('textbox', { name: 'Notes' }).fill('Hotel by the station');
   await page.getByRole('button', { name: 'Save notes' }).click();
   await expect(page.getByText('Not saved. Try again in a moment.')).toBeVisible();

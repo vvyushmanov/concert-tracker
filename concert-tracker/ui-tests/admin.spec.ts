@@ -38,6 +38,28 @@ test('the settings list the keys in use, and none of what is gone is stored', as
   expect(await prisma.setting.count({ where: { key: { in: gone } } })).toBe(0);
 });
 
+test('the audit log keeps what a deleted user did, under their name', async ({ page, user }) => {
+  const stamps = { createdAt: 1_700_000_000, updatedAt: 1_700_000_000 };
+  const gone = await prisma.user.create({ data: { username: `gone-${user.username}`, hashedPassword: '', role: 'ADMIN', ...stamps } });
+  const key = `UI_GONE_${user.username}`;
+  const entry = { userId: gone.id, key, oldValue: null, newValue: '40', createdAt: Math.floor(Date.now() / 1000) };
+  // The second as the release before writes it: without the name
+  await prisma.settingAuditLog.createMany({ data: [{ ...entry, username: gone.username }, entry] });
+  const open = async () => {
+    await page.goto('/admin/audit');
+    await page.getByLabel('Filter by Setting Key').fill(key);
+    await expect(page.getByRole('row').filter({ hasText: key })).toHaveCount(2);
+    await expect(page.getByRole('row').filter({ hasText: gone.username })).toHaveCount(2);
+  };
+  await open();
+  expect((await page.request.delete(`/api/admin/users/${gone.id}`)).status()).toBe(200);
+  await open();
+  await page.getByRole('row').filter({ hasText: key }).first().getByRole('button').click();
+  await expect(page.getByText(`${gone.username} (deleted)`)).toBeVisible();
+  // The deletion is an entry too, of who did it
+  expect(await prisma.settingAuditLog.count({ where: { userId: user.id, username: user.username, newValue: 'DELETED' } })).toBe(1);
+});
+
 test('an audit entry opens with the keyboard', async ({ page, user }) => {
   const name = `UI_TEST_${user.username}`;
   await prisma.settingAuditLog.create({ data: { userId: user.id, key: name, oldValue: null, newValue: '40', createdAt: Math.floor(Date.now() / 1000) } });

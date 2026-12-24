@@ -85,6 +85,7 @@ model Artist {
   userStats UserArtist[]
   setlist   ArtistSetlist?
   hints     ArtistHint[]
+  unfollowedPlays UnfollowedPlays[]
 
   @@index([spotifyId])
 }
@@ -229,6 +230,7 @@ model User {
   trips           Trip[]
   turnedDownWeeks TurnedDownWeek[]
   artistHints     ArtistHint[]
+  unfollowedPlays UnfollowedPlays[]
 }
 
 // A Google or Spotify account that signs in as this user (#196), docs/SIGN_IN.md.
@@ -400,6 +402,22 @@ model UserArtist {
   @@index([userId, playcount])
 }
 
+/// Last.fm's numbers of an artist the user has unfollowed (#279). Nobody can be asked for them again, so
+/// following the artist again takes them back (lib/unfollowedPlays.ts).
+model UnfollowedPlays {
+  userId           Int
+  artistId         Int
+  playcount        Int
+  playcount12month Int
+  playcountAt      Int
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([userId, artistId])
+  @@index([artistId])
+}
+
 model UserActiveCountry {
   id        Int @id @default(autoincrement())
   userId    Int
@@ -417,14 +435,15 @@ model UserActiveCountry {
 
 model SettingAuditLog {
   id        Int     @id @default(autoincrement())
-  userId    Int
+  userId    Int?    // Null: they are deleted. What they did stays (#286)
+  username  String  @default("") @db.VarChar(100) // Whose it is, also when they are deleted
   key       String  @db.VarChar(100)
   oldValue  String? @db.Text
   newValue  String  @db.Text
   createdAt Int @default(0)
   updatedAt Int @default(0)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([key])
   @@index([userId])

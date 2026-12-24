@@ -41,8 +41,7 @@ export function useNotifications({ all = false } = {}) {
       try {
         const res = await request();
         // 404: not there any more, for example deleted on another page, as wanted.
-        // Redirected: to the sign-in page, which answers 200, and nothing was changed.
-        if (res.redirected || (!res.ok && res.status !== 404)) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
         setNotifications(done);
         reloadBadges();
       } catch {
@@ -61,9 +60,10 @@ export function useNotifications({ all = false } = {}) {
         () => send('PATCH', '/api/notifications', { notificationIds: [id] }),
         (now) => now.map((n) => (n.id === id ? { ...n, read: true } : n))
       ),
+    /** All there were when the list was loaded, older ones than it shows too: not one that came since, which nobody has seen. */
     markAllAsRead: () =>
       change(
-        () => send('PATCH', '/api/notifications', { markAllRead: true }),
+        () => send('PATCH', '/api/notifications', { markAllRead: true, upTo: Math.max(...notifications.map((n) => n.id)) }),
         (now) => now.map((n) => ({ ...n, read: true }))
       ),
     deleteNotification: (id: number) =>

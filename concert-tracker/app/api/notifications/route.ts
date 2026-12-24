@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { idFrom, jsonFrom } from '@/lib/requestInput';
 
 /** What the bell shows. The Notifications page asks for `?all=1`: every one there is (at most 100, lib/notifications.ts). */
 const LATEST = 20;
@@ -50,18 +51,22 @@ export async function PATCH(request: Request) {
   }
   
   const userId = parseInt(session.user.id);
-  const { notificationIds, markAllRead } = await request.json();
+  const { notificationIds, markAllRead, upTo } = (await jsonFrom(request)) ?? {};
   
   if (markAllRead) {
-    // Mark all as read
+    // Mark all as read, or all up to the newest one the user sees
+    const newest = upTo === undefined ? undefined : idFrom(upTo);
+    if (newest === null) {
+      return NextResponse.json({ error: 'upTo must be the number of a notification' }, { status: 400 });
+    }
     await prisma.notification.updateMany({
-      where: { userId, read: false, inApp: true }, // one for Telegram only may still come here, unread
+      where: { userId, read: false, inApp: true, id: { lte: newest } }, // one for Telegram only may still come here, unread
       data: { read: true }
     });
     return NextResponse.json({ message: 'All notifications marked as read' });
   }
   
-  if (!notificationIds || !Array.isArray(notificationIds)) {
+  if (!Array.isArray(notificationIds) || !notificationIds.every((id) => typeof id === 'number' && idFrom(id) !== null)) {
     return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
   }
   

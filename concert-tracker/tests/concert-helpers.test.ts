@@ -19,6 +19,7 @@ import {
 } from '@/lib/concertDates';
 import { airbnbUrl, bookingUrl, calendarHref, hotelsUrl, inItsCity, inItsCountry, listHref, routeUrl, stayFor, venueMapUrl } from '@/lib/concertLinks';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
+import { matchesFilters, parseFilters, type FilterableConcert } from '@/lib/concertFilters';
 import {
   followedArtistOptions,
   matchesSearch,
@@ -39,7 +40,7 @@ import {
   type RowConcert,
 } from '@/lib/concertRow';
 import type { FlightInfo } from '@/lib/flights/view';
-import { toPageConcert } from '@/lib/pageConcert';
+import { toCalendarConcert, toCardConcert, toCountryConcert, toPageConcert } from '@/lib/pageConcert';
 import { tourKey } from '@/lib/tours';
 import { format } from 'date-fns';
 
@@ -269,8 +270,19 @@ console.log('\nThe concert the browser gets (#12)');
     eq(shown(slim), shown(full as RowConcert & ListConcert), `"${full.eventName}" reads the same as the whole record`);
     eq(slim.price, lowestPrice(full.ticketLinks, full.eventUrl), 'and has the same price');
   }
+  const filters = ['q=big head', 'q=halle', 'q=metallica', 'city=dusseldorf', 'cc=de', 'cc=fr', 'fav=1', 'wknd=1', 'lens=saved', 'lens=near'].map((f) => parseFilters(new URLSearchParams(f)));
+  for (const full of cases) {
+    const shown = (c: FilterableConcert) => [leadName(c), followedArtistOptions([c]), filters.map((f) => matchesFilters(c, f, D))];
+    const slim = toCalendarConcert(full);
+    eq(shown(slim), shown(full as FilterableConcert), `"${full.eventName}" is the same on the calendar (#267)`);
+    eq(slim.eventUrl, EV, 'with the link to its page');
+  }
   const slim = toPageConcert(cases[0], 'tour');
   check(!/lkt_|a note|normalized/.test(JSON.stringify(slim)), 'no ticket links, notes or city records are sent');
+  for (const to of [toCalendarConcert, toCardConcert, toCountryConcert]) {
+    const sent = JSON.stringify(to({ ...cases[0], artist: { id: 8, name: 'Big Head', playcount: 0 } }));
+    check(!/lkt_|a note|normalized|latitude|performers/.test(sent), `nor by ${to.name}()`);
+  }
   eq(slim.artists[0].artist, { id: 8, name: 'Big Head' }, 'an artist the user does not follow is only a name');
 }
 

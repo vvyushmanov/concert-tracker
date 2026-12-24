@@ -35,29 +35,63 @@ export interface PageConcert {
   artists: { isPrimary: boolean; artist: { id: number; name: string; followed?: boolean; playcount?: number; favorite?: boolean } }[];
 }
 
-/** `c`: from getRelevantConcerts(), untyped as its result is. */
+/** `c` here and below: from getRelevantConcerts(), untyped as its result is. */
+const basics = (c: any) => ({
+  id: c.id,
+  eventName: c.eventName,
+  dateStart: c.dateStart,
+  dateEnd: c.dateEnd,
+  venue: c.venue,
+  cityMapping: { originalCity: c.cityMapping.originalCity },
+  countryObj: c.countryObj && { name: c.countryObj.name, code: c.countryObj.code },
+  status: c.status,
+});
+
+const lineup = (c: any): PageConcert['artists'] =>
+  c.artists.map(({ isPrimary, artist: { id, name, followed, playcount, favorite } }: PageConcert['artists'][number]) => ({
+    isPrimary,
+    artist: followed ? { id, name, followed, playcount, favorite } : { id, name },
+  }));
+
 export function toPageConcert(c: any, news: News | null = null, flight: FlightBrief | null = null): PageConcert {
   return {
-    id: c.id,
-    eventName: c.eventName,
-    dateStart: c.dateStart,
-    dateEnd: c.dateEnd,
+    ...basics(c),
     createdAt: c.createdAt,
-    venue: c.venue,
     imageUrl: c.imageUrl,
     delistedAt: c.delistedAt,
-    cityMapping: { originalCity: c.cityMapping.originalCity },
-    countryObj: c.countryObj && { name: c.countryObj.name, code: c.countryObj.code },
     festival: isFestival(c),
     price: lowestPrice(c.ticketLinks, c.eventUrl),
-    status: c.status,
     distanceKm: c.distanceKm,
     near: c.near,
     news,
     flight,
-    artists: c.artists.map(({ isPrimary, artist: { id, name, followed, playcount, favorite } }: PageConcert['artists'][number]) => ({
-      isPrimary,
-      artist: followed ? { id, name, followed, playcount, favorite } : { id, name },
-    })),
+    artists: lineup(c),
   };
 }
+
+type Basics = Pick<PageConcert, 'id' | 'eventName' | 'dateStart' | 'dateEnd' | 'venue' | 'cityMapping' | 'countryObj' | 'status'>;
+
+/** The same for the calendar: its days, its list and the shared filters. */
+export type CalendarConcert = Basics & Pick<PageConcert, 'near' | 'artists'> & { eventUrl: string };
+
+export const toCalendarConcert = (c: any): CalendarConcert => ({ ...basics(c), eventUrl: c.eventUrl, near: c.near, artists: lineup(c) });
+
+/** For the cards on the page of an artist. */
+export type CardConcert = Basics & Pick<PageConcert, 'imageUrl'>;
+
+export const toCardConcert = (c: any): CardConcert => ({ ...basics(c), imageUrl: c.imageUrl });
+
+/** For those on the page of a country, which has filters of its own. */
+export type CountryConcert = CardConcert & Pick<PageConcert, 'artists'> & {
+  /** One name for all spellings of the city. */
+  city: string;
+  /** The headliner. */
+  artist: { id: number; name: string; playcount: number };
+};
+
+export const toCountryConcert = (c: any): CountryConcert => ({
+  ...toCardConcert(c),
+  city: c.cityMapping.cityNormalized.normalizedCity,
+  artist: c.artist && { id: c.artist.id, name: c.artist.name, playcount: c.artist.playcount },
+  artists: lineup(c),
+});

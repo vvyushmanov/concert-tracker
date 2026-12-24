@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { jsonFrom } from '@/lib/requestInput';
 import { addUser, usernameProblem } from '@/lib/users';
 import bcrypt from 'bcryptjs';
 
@@ -56,10 +57,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { username, password, role } = await request.json();
+    const { username, password, role } = (await jsonFrom(request)) ?? {};
 
     // Validation
-    if (!username || !password) {
+    if (!username || !password || typeof username !== 'string' || typeof password !== 'string') {
       return Response.json(
         { error: 'Username and password are required' },
         { status: 400 }
@@ -108,6 +109,7 @@ export async function POST(request: Request) {
     await prisma.settingAuditLog.create({
       data: {
         userId: parseInt(session.user.id),
+        username: session.user.username,
         key: 'USER_MANAGEMENT',
         oldValue: null,
         newValue: `Created user: ${username} with role: ${role || 'USER'}`,
