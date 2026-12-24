@@ -532,8 +532,9 @@ async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Cata
   const newer = updatedAt > mine.updatedAt;
   const before = new Map(mine.concerts.map((c) => [c.concertId, c.must]));
   const after = new Map(before);
-  // Changed here since: what isn't in it was taken out
-  if (updatedAt >= mine.updatedAt) for (const [id, must] of concerts) if (newer || !after.has(id)) if (after.has(id) || after.size < MAX_IDS) after.set(id, must);
+  // One that isn't in it was unknown here until now, unless they took it out
+  const isOut = (id: number) => mine.told.some((t) => t.what === `${SEEN}${id}`);
+  for (const [id, must] of concerts) if (newer || (!after.has(id) && !isOut(id))) if (after.has(id) || after.size < MAX_IDS) after.set(id, must);
   const added = new Map([...after].filter(([id]) => !before.has(id)));
   const other = [...before].filter(([id, must]) => after.get(id) !== must).map(([id]) => id);
   const is = { name: mine.name, notes: mine.notes, dayOut: mine.dayOut, dayBack: mine.dayBack, remindVisa: mine.remindVisa, remindGone: mine.remindGone, remindNear: mine.remindNear, remindPrice: mine.remindPrice };

@@ -15,6 +15,7 @@ import { tellEverybody } from '@/lib/newsDigest';
 import { prisma } from '@/lib/prisma';
 import { finishHistory, storePart } from '@/lib/spotify/history';
 import { remindEverybody } from '@/lib/trips/reminders';
+import { changePlan, changeTells } from '@/lib/trips/saved';
 import { visaTold } from '@/lib/trips/tell';
 import { getVisas, setVisas } from '@/lib/trips/visaSettings';
 import { sourceIdFromUrl } from '@/lib/sameShow';
@@ -160,10 +161,8 @@ async function roundTrip() {
   const fan = await newUser('fan');
   await prisma.userArtist.create({ data: { userId: fan, artistId: news.artistId, createdAt: now - 50 * DAY, updatedAt: now - 50 * DAY } });
   await prisma.user.update({ where: { id: fan }, data: { notifiedUntil: now - 5 * DAY } });
-  await prisma.trip.updateMany({ where: { userId: you }, data: { remindNear: true } });
-  await remindEverybody(now + 60, '[test]');
   await tellEverybody(now + 60, '[test]');
-  eq(await prisma.notification.count({ where: { userId: { in: [you, fan] } } }), 0, 'nobody is told of new concerts, not for a trip and not a fan of that artist');
+  eq(await prisma.notification.count({ where: { userId: { in: [you, fan] } } }), 0, 'nobody is told of new concerts, a fan of that artist neither');
   await wipe();
 }
 
@@ -307,6 +306,46 @@ async function mergedAndTrips() {
   await wipe();
 }
 
+/** A trip to Wien, imported where one of its concerts is unknown and another fits into it. */
+async function tripsAndNews() {
+  console.log('What a user is told about an imported trip:');
+  const me = await newUser('one');
+  const wien = { city: `${P}Wien`, country: 'at' };
+  const [a, b, c] = [listing(1, 30, ['Alder'], wien), listing(2, 31, ['Birch'], wien), listing(3, 32, ['Cedar'], wien)];
+  const [inIt, fits] = [await store(a), await store(b)];
+  await prisma.cityMapping.updateMany({ where: { originalCity: wien.city }, data: { latitude: 48.2082, longitude: 16.3738 } });
+  // The user has waited for it since long ago, and it was added after the trip was saved elsewhere
+  await prisma.userArtist.create({ data: { userId: me, artistId: await artist('Birch'), createdAt: 1000, updatedAt: 1000 } });
+  await prisma.concert.update({ where: { id: fits }, data: { createdAt: now - DAY } });
+  await prisma.artistConcert.updateMany({ where: { concertId: fits }, data: { createdAt: now - DAY } });
+  const file = empty({
+    settings: { HOME_CITY: { value: { name: 'Lisbon, Portugal', lat: 38.7223, lon: -9.1393 }, changedAt: now - 9 * DAY } }, concerts: [from(a), from(c)],
+    trips: [{ name: 'Wien', notes: null, out: day(29), back: day(34), concerts: [url(1), url(3)].map((concert) => ({ concert, must: false })), turnedDown: [], tells: ALL, visaTold: [], createdAt: now - 9 * DAY, updatedAt: now - 5 * DAY }],
+  });
+  await add(me, file);
+  const messages = async () => {
+    await remindEverybody(now + 60, '[test]');
+    return prisma.notification.count({ where: { userId: me } });
+  };
+  const trip = () => prisma.trip.findFirstOrThrow({ where: { userId: me }, include: { concerts: { orderBy: { concertId: 'asc' } } } });
+  const { id, newSince, concerts } = await trip();
+  eq([newSince, concerts.map((r) => [r.concertId, r.knownDay, r.knownCityId !== null])], [now, [[inIt, today + 30 * DAY, true]]], 'it is planned here now, for the days its concerts have here');
+  eq(await messages(), 0, 'what the server knew before is no news for it');
+
+  await changeTells(me, id, { price: false });
+  const late = await store(c);
+  await prisma.artistConcert.updateMany({ where: { concertId: late }, data: { createdAt: 0 } });
+  await add(me, file);
+  const now2 = await trip();
+  eq([now2.concerts.map((r) => r.concertId), now2.remindPrice], [[inIt, late], false], 'the same file adds a concert that was unknown, also when a reminder was switched since, which stays as it is');
+  await changePlan(me, id, now2.version, { must: [], length: null, days: { out: now2.dayOut, back: now2.dayBack }, picks: [inIt] });
+  eq([short(await add(me, file)), (await trip()).concerts.map((r) => r.concertId)], [NOTHING, [inIt]], 'one that they took out here stays out');
+
+  await prisma.trip.update({ where: { id }, data: { newSince: now - 2 * DAY } });
+  eq(await messages(), 1, 'planned earlier, there would have been a message');
+  await wipe();
+}
+
 async function catalogue() {
   console.log("Concerts of an admin's file:");
   const me = await newUser('one');
@@ -373,7 +412,7 @@ async function main() {
   await wipe();
   const had = (await prisma.country.findMany({ where: { code: { in: ['pt', 'de'] } }, select: { code: true } })).map((c) => c.code);
   try {
-    for (const part of [roundTrip, withoutAdmin, twoStates, mergedAndTrips, catalogue, plays, brokenOff]) await part();
+    for (const part of [roundTrip, withoutAdmin, twoStates, mergedAndTrips, tripsAndNews, catalogue, plays, brokenOff]) await part();
   } finally {
     await wipe();
     await prisma.country.deleteMany({ where: { code: { in: ['pt', 'de'].filter((code) => !had.includes(code)) } } });
