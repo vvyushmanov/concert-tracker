@@ -115,8 +115,9 @@ for (const beside of [false, true]) test(`so it does when Back is pressed before
   await page.evaluate(() => history.back());
   await expect(page).toHaveURL('/');
   release();
-  await expect.poll(() => place(page)).toEqual(there);
+  // The server's page has the panel: without it, the page works, and the list has taken its place.
   await expect(panel(page)).toBeHidden();
+  await expect.poll(() => place(page)).toEqual(there);
 });
 
 test('stays in place when the filters change far down', async ({ page }) => {
