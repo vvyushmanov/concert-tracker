@@ -138,11 +138,11 @@ export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'ri
   if (b.day <= a.last) return 'the same evening';
   const hours = rideHours(a.city, b.city);
   if (hours === Infinity) return `no train or bus between ${a.city.name} and ${b.city.name}`;
-  const between = `${hoursText(hours)} from ${a.city.name} to ${b.city.name}`;
-  if (hours > rules.rideHours) return `${between}, over your ${rules.rideHours} h`;
+  const between = () => `${hoursText(hours)} from ${a.city.name} to ${b.city.name}`;
+  if (hours > rules.rideHours) return `${between()}, over your ${rules.rideHours} h`;
   // A free day in between, or a weekend, has time for any ride.
   if (hours <= SHORT_RIDE_HOURS || isWeekend(b.day) || b.day - a.last > DAY) return '';
-  return `${between} on a work day`;
+  return `${between()} on a work day`;
 }
 
 /** From the airport to the city. */
@@ -228,8 +228,11 @@ interface Chain {
   value: number;
   concert: TripConcert;
   before: Chain | null;
-  seen: ReadonlySet<number>;
+  /** The artists of all of it: seenOf(). Few chains are ever asked. */
+  seen?: ReadonlySet<number>;
 }
+const seenOf = (chain: Chain): ReadonlySet<number> =>
+  (chain.seen ??= new Set([...(chain.before ? Array.from(seenOf(chain.before)) : []), ...chain.concert.acts.map((a) => a.id)]));
 /** What a concert is worth depends on the ones before it, so the best chain so far may not stay the best: a few are kept. */
 const CHAINS = 100;
 
@@ -244,19 +247,20 @@ export function solve(concerts: TripConcert[], rules: TripRules, days: TripDays,
   list.forEach((concert, i) => {
     const full = worth(concert);
     const found: Chain[] = [];
-    if (lastMust === -1) found.push({ value: full - TRAVEL_WEIGHT * wayCost(concert.way), concert, before: null, seen: new Set(concert.acts.map((a) => a.id)) });
+    if (lastMust === -1) found.push({ value: full - TRAVEL_WEIGHT * wayCost(concert.way), concert, before: null });
     for (let j = Math.max(0, lastMust); j < i; j++) {
       if (ends[j].length === 0 || clash(list[j], concert, rules)) continue;
       const ride = TRAVEL_WEIGHT * (rideEuros(list[j].city, concert.city) + EURO_PER_HOUR * rideHours(list[j].city, concert.city));
       for (const before of ends[j]) {
         const least = found.length < CHAINS ? -Infinity : found[found.length - 1].value;
         if (before.value + full - ride <= least) break; // nor do the ones after it
-        const own = worth(concert, before.seen);
+        const seen = seenOf(before);
+        const own = concert.acts.some((a) => seen.has(a.id)) ? worth(concert, seen) : full;
         const value = before.value + own - ride;
         if ((own <= 0 && !needed.has(concert.id)) || value <= least) continue;
         let at = found.length;
         while (at > 0 && found[at - 1].value < value) at--;
-        found.splice(at, 0, { value, concert, before, seen: new Set([...Array.from(before.seen), ...concert.acts.map((a) => a.id)]) });
+        found.splice(at, 0, { value, concert, before });
         if (found.length > CHAINS) found.pop();
       }
     }
