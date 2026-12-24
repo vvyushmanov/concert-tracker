@@ -13,61 +13,56 @@ export default function FollowSearch() {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [busyId, setBusyId] = useState<number | string | null>(null);
+  /** What didn't work: the last search, or the last follow or unfollow. */
+  const [failed, setFailed] = useState<'search' | 'change' | null>(null);
+  /** What is in the field now. */
+  const typed = useRef('');
+  /** The search on screen: an answer that a later one has overtaken is dropped. */
+  const asked = useRef(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  async function runSearch(query: string) {
-    const v = query.trim();
+  async function runSearch() {
+    const v = typed.current.trim();
+    const mine = ++asked.current;
     if (v.length < 2) {
       setHits([]);
+      setSearching(false);
       return;
     }
     setSearching(true);
-    try {
-      const res = await fetch(`/api/artists/search?q=${encodeURIComponent(v)}`);
-      const data = await res.json();
-      setHits(data.artists || []);
-    } catch {
-      setHits([]);
-    } finally {
-      setSearching(false);
-    }
+    const found: SearchHit[] | null = await fetch(`/api/artists/search?q=${encodeURIComponent(v)}`)
+      .then(async (r) => (r.ok ? (await r.json()).artists : null))
+      .catch(() => null);
+    if (mine !== asked.current) return;
+    setHits(found ?? []);
+    setFailed(found ? null : 'search');
+    setSearching(false);
   }
 
   function onSearchChange(v: string) {
     setQ(v);
+    typed.current = v;
+    setFailed(null);
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (v.trim().length < 2) {
-      setHits([]);
-      return;
-    }
-    debounceRef.current = setTimeout(() => runSearch(v), 300);
+    if (v.trim().length < 2) runSearch(); // nothing to ask: only drops what is on its way
+    else debounceRef.current = setTimeout(runSearch, 300);
   }
 
-  async function follow(opts: { artistId?: number; name?: string }) {
-    setBusyId(opts.artistId ?? opts.name ?? null);
-    try {
-      await fetch('/api/user-artists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(opts),
-      });
-      await runSearch(q); // re-fetch so the result list (and the "Add & follow" row) reflect the new state
+  async function change(id: number | string, request: () => Promise<Response>) {
+    setBusyId(id);
+    setFailed(null);
+    const r = await request().catch(() => null);
+    if (r?.ok) {
+      await runSearch(); // re-fetch so the result list (and the "Add & follow" row) reflect the new state
       router.refresh();
-    } finally {
-      setBusyId(null);
-    }
+    } else setFailed('change');
+    setBusyId(null);
   }
-
-  async function unfollow(artistId: number) {
-    setBusyId(artistId);
-    try {
-      await fetch(`/api/user-artists?artistId=${artistId}`, { method: 'DELETE' });
-      await runSearch(q);
-      router.refresh();
-    } finally {
-      setBusyId(null);
-    }
-  }
+  const follow = (who: { artistId: number } | { name: string }) =>
+    change('name' in who ? who.name : who.artistId, () =>
+      fetch('/api/user-artists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(who) })
+    );
+  const unfollow = (artistId: number) => change(artistId, () => fetch(`/api/user-artists?artistId=${artistId}`, { method: 'DELETE' }));
 
   const exactHit = hits.some((h) => h.name.toLowerCase() === q.trim().toLowerCase());
 
@@ -86,7 +81,12 @@ export default function FollowSearch() {
       {q.trim().length >= 2 && (
         <div className="mt-2 border border-gray-200 dark:border-gray-700 rounded-lg divide-y divide-gray-100 dark:divide-gray-700 max-h-72 overflow-y-auto">
           {searching && <div className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">Searching…</div>}
-          {!searching && hits.length === 0 && (
+          {failed && !searching && (
+            <p role="alert" className="px-4 py-3 text-sm text-red-700 dark:text-red-400">
+              {failed === 'search' ? "The search didn't work. Try again." : "That didn't work. Try again."}
+            </p>
+          )}
+          {!searching && failed !== 'search' && hits.length === 0 && (
             <div className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">No matches in the database.</div>
           )}
           {hits.map((h) => (
@@ -109,7 +109,7 @@ export default function FollowSearch() {
               )}
             </div>
           ))}
-          {!searching && !exactHit && (
+          {!searching && failed !== 'search' && !exactHit && (
             <div className="flex items-center justify-between gap-3 px-4 py-2 bg-gray-50 dark:bg-gray-900/40">
               <span className="text-sm text-gray-600 dark:text-gray-400">Add new artist “{q.trim()}”</span>
               <button onClick={() => follow({ name: q.trim() })} disabled={busyId === q.trim()} className="min-h-[36px] text-sm px-3.5 rounded-full flex-none bg-green-700 hover:bg-green-800 text-white">

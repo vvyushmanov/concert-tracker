@@ -152,7 +152,8 @@ test('come back to the tab: what another device changed is there, also a name th
   await expect(has(page, Alder.name)).toBeVisible();
 });
 
-test('signed out meanwhile: nothing is said to be saved', async ({ page, user }) => {
+test('signed out meanwhile: nothing is said to be saved', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 401/);
   const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
   const id = await trip(user, [Alder, Birch]);
   await page.goto(`/trips/${id}`);

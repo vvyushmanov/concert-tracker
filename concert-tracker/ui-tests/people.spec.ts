@@ -130,7 +130,8 @@ test('an answer that comes late does not put an old number back, nor a second de
   await expect(page.getByRole('button', { name: 'Notifications, 2 unread' })).toBeVisible();
 });
 
-test('a notification is not shown as read once the session is over', async ({ page, user, context }) => {
+test('a notification is not shown as read once the session is over', async ({ page, user, context, allowErrors }) => {
+  allowErrors(/status of 401/);
   await prisma.notification.create({ data: { userId: user.id, type: 'CONCERT_GONE', message: 'Message number 1.', createdAt: Math.floor(Date.now() / 1000) } });
   await page.goto('/notifications');
   await expect(page.getByRole('button', { name: 'Unread (1)' })).toBeVisible();
