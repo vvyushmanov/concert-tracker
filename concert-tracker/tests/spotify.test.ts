@@ -13,8 +13,10 @@ import { prisma } from '@/lib/prisma';
 import { publicOrigin } from '@/lib/publicUrl';
 import { open, seal } from '@/lib/secretBox';
 import { APP_KEYS, disconnect, getSpotifyState, LASTS, setCollecting, spotifyApp } from '@/lib/spotify/account';
+import { followFromSpotify } from '@/lib/spotify/artists';
 import { collectPlays, EVERY, nextCollection } from '@/lib/spotify/collect';
 import { recountPlays } from '@/lib/spotify/count';
+import { followArtist, unfollowArtist } from '@/lib/userArtists';
 import { connect } from './connect-spotify';
 import { FAKE_APP, FakeSpotify } from './fake-spotify';
 
@@ -156,6 +158,36 @@ async function main() {
   });
   await runSpotify(now);
   eq([await shown(ivy, A), await shown(ivy, B)], [[10, 4, true], [5, 0, false]], 'without Spotify they are shown too, those of 12 months until these are over');
+
+  log('\nunfollowed and followed again (#279)');
+  const kim = await join('kim', [{ artist: A, at: may - DAY }, { artist: A, at: now - HOUR }, { artist: B, at: now - 2 * HOUR }], {
+    [A]: { playcount: 100, playcount12month: 40, playcountAt: may },
+    [B]: { playcount: 7, playcount12month: 2, playcountAt: null, updatedAt: may },
+  });
+  await runSpotify(now);
+  const numbers = [await shown(kim, A), await shown(kim, B)];
+  eq(numbers, [[101, 40, true], [8, 2, true]], "Last.fm's and Spotify's");
+  const unfollowBoth = async () => { for (const name of [A, B]) await unfollowArtist(kim, artists[name]); };
+  const again = async () => { await recountPlays(kim, now); return [await shown(kim, A), await shown(kim, B)]; };
+  const aside = () => prisma.unfollowedPlays.count({ where: { userId: kim } });
+  await unfollowBoth();
+  eq([await prisma.userArtist.count({ where: { userId: kim } }), await aside()], [0, 2], "Last.fm's are put aside");
+  for (const name of [A, B]) await followArtist(kim, { name });
+  eq([await again(), await aside()], [numbers, 0], 'by hand: the same numbers, also of one without a time');
+  await unfollowBoth();
+  eq((await followFromSpotify(kim, [A, B].map((name) => ({ id: '', name })))).names, [A, B], 'from Spotify');
+  eq([await again(), await aside()], [numbers, 0], 'the same');
+  await followFromSpotify(kim, [{ id: '', name: A }]);
+  await followArtist(kim, { name: A });
+  eq(await again(), numbers, 'following whom they follow changes nothing');
+  await unfollowBoth();
+  await disconnect(kim, { plays: true, follows: true });
+  for (const name of [A, B]) await followArtist(kim, { name });
+  eq(await again(), [[100, 40, true], [7, 2, true]], "without Spotify: Last.fm's numbers aren't Spotify's to delete");
+  await followArtist(ivy, { name: A });
+  await unfollowBoth();
+  await followArtist(ivy, { name: B });
+  eq([await shown(ivy, A), await aside()], [[10, 4, true], 2], "nobody gets another user's");
 
   log('\na hole');
   const cat = await join('cat', [{ artist: A, at: now - 10 * HOUR }]);

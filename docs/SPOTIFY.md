@@ -119,7 +119,8 @@ show the sum (`lib/plays.ts`).
   Spotify, and it is the larger one again.
 
 A play belongs to the followed artist with the same name. Plays of artists nobody follows are kept
-too: whoever follows one later sees them counted at once.
+too: whoever follows one later sees them counted at once. Last.fm's numbers are put aside when the
+user unfollows the artist (`UnfollowedPlays`, #279), and taken back when they follow them again.
 
 ## Artists from Spotify (#179)
 
