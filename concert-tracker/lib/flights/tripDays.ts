@@ -58,6 +58,9 @@ export const readSearched = (text: string | null): Searched =>
 const LANDS_BY = 'T15:00';
 const LEAVES_FROM = 'T05:00';
 
+/** The day one needs a bed from: who lands in the small hours needs one for the night that is ending. */
+export const firstNight = (landsAt: string): string => dayOf(Date.parse(`${landsAt}Z`) / 1000 - 5 * 3600);
+
 /** At most this many days before the first day and after the last one. */
 const SPARE_DAYS = 3;
 

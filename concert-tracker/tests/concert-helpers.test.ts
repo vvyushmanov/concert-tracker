@@ -17,7 +17,7 @@ import {
   parseMonthKey,
   viewerToday,
 } from '@/lib/concertDates';
-import { calendarHref, hotelsUrl, inItsCity, inItsCountry, listHref, routeUrl, venueMapUrl } from '@/lib/concertLinks';
+import { airbnbUrl, bookingUrl, calendarHref, hotelsUrl, inItsCity, inItsCountry, listHref, routeUrl, stayFor, venueMapUrl } from '@/lib/concertLinks';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
 import {
   followedArtistOptions,
@@ -38,6 +38,7 @@ import {
   tourName,
   type RowConcert,
 } from '@/lib/concertRow';
+import type { FlightInfo } from '@/lib/flights/view';
 import { toPageConcert } from '@/lib/pageConcert';
 import { tourKey } from '@/lib/tours';
 import { format } from 'date-fns';
@@ -285,6 +286,23 @@ console.log('\nWhere the facts of a concert lead (#191)');
   eq(routeUrl({ ...c, venue: 'TBD' }), null, 'no way to a venue nobody knows');
   eq(asked(hotelsUrl(c)), 'hotels near Große Halle & Café, 80639 München, Germany', 'hotels near the venue');
   eq(asked(hotelsUrl({ ...c, venue: 'TBD', postalCode: null })), 'hotels in München, Germany', 'or in the city');
+  {
+    const day = (key: string) => Date.parse(`${key}T00:00:00Z`) / 1000;
+    const [one, fest] = [{ dateStart: day('2027-02-28'), dateEnd: day('2027-02-28') }, { dateStart: day('2027-06-10'), dateEnd: day('2027-06-12') }];
+    const flight = (fits: boolean, lands: string | null = null) => ({ flights: { flight: { fits, outDay: day('2027-02-26'), firstNight: lands && day(lands), backDay: day('2027-03-02') }, noneCheckedAt: null } as FlightInfo });
+    const params = (url: string) => Object.fromEntries(new URL(url).searchParams);
+    const nights = (concert: typeof one, today = '2027-01-01') => { const { checkin, checkout } = params(bookingUrl(c, stayFor(concert, day(today)))); return `${checkin} ${checkout}`; };
+    eq(nights(one), '2027-02-28 2027-03-01', 'the night of the concert (#244)');
+    eq(nights(fest), '2027-06-10 2027-06-13', 'all nights of a festival');
+    eq(nights(fest, '2027-06-12'), '2027-06-12 2027-06-13', 'only those that are left of it');
+    eq(nights({ ...one, ...flight(true) }), '2027-02-26 2027-03-02', 'the days of the flight');
+    eq(nights({ ...one, ...flight(true, '2027-02-27') }), '2027-02-27 2027-03-02', 'not the night on the way there');
+    eq(nights({ ...one, ...flight(false) }), '2027-02-28 2027-03-01', 'not of one for other days');
+    const stay = stayFor(one, day('2027-01-01'));
+    eq(params(bookingUrl(c, stay)).ss, 'München, Germany', 'Booking.com gets the city');
+    eq(params(airbnbUrl(c, stay)), { query: 'Große Halle & Café, 80639 München, Germany', checkin: '2027-02-28', checkout: '2027-03-01' }, 'Airbnb the venue');
+    eq(params(airbnbUrl({ ...c, venue: 'TBD' }, stay)).query, '80639 München, Germany', 'or the city');
+  }
   eq(listHref(inItsCity(c)), '/?city=M%C3%BCnchen&cc=de', 'the city, in its country');
   eq(listHref(inItsCountry(c)), '/?cc=de', 'the country');
   eq(listHref(inItsCity({ ...c, countryObj: null })), '/?city=M%C3%BCnchen', 'a city without a country');

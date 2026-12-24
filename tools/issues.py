@@ -37,6 +37,7 @@ NAMES = re.compile(r"\b(?:part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+" +
 COMMIT_ISSUE = re.compile(r"\(#(\d+)\)")
 # The words of a command, joined by \0: git, its own options, commit.
 GIT_COMMIT = re.compile(r"(?:^|[\0/])git(?:\0-[Cc]\0[^\0]*|\0-[^\0]*)*\0commit(?=\0|$)")
+CHECKLIST = "release-checklist"  # the label of a release's checklist (tools/release-checklist.py): only the user ticks it
 PR_URL = re.compile(r"https://github\.com/" + re.escape(REPO) + r"/pull/(\d+)")
 
 
@@ -101,7 +102,8 @@ def merged(number: int) -> None:
         print(f"PR {number} is not merged into the default branch")
         return
     named = named_issues(pr["body"])
-    texts = {n: json.loads(gh("api", f"repos/{REPO}/issues/{n}"))["body"] or "" for n in named}
+    found = {n: json.loads(gh("api", f"repos/{REPO}/issues/{n}")) for n in named}
+    texts = {n: i["body"] or "" for n, i in found.items() if CHECKLIST not in [label["name"] for label in i.get("labels", [])]}
     changed = tick(texts, pr["body"] or "")
     for n, (text, _) in changed.items():
         gh("api", "-X", "PATCH", f"repos/{REPO}/issues/{n}", "--input", "-", stdin=json.dumps({"body": text}))
@@ -188,6 +190,12 @@ def shell():
     return module
 
 
+def is_ours(place: str) -> bool:
+    """Whether a directory is a checkout of this repository."""
+    origin = subprocess.run(["git", "-C", place, "remote", "get-url", "origin"], capture_output=True, text=True)
+    return re.search(rf"[:/]{re.escape(REPO)}(\.git)?/?$", origin.stdout.strip()) is not None
+
+
 def committed(command: str, cwd: str) -> list[int]:
     """The issues in the subjects of the commits made in this repository in the last ten minutes, where
     a Bash command has just run `git commit`. Its own text may be about anything, and it may have made
@@ -213,8 +221,7 @@ def committed(command: str, cwd: str) -> list[int]:
     look(gate.Lexer(command).tokens(), cwd)
     found = set()
     for place in filter(os.path.isdir, places):
-        origin = subprocess.run(["git", "-C", place, "remote", "get-url", "origin"], capture_output=True, text=True)
-        if re.search(rf"[:/]{re.escape(REPO)}(\.git)?/?$", origin.stdout.strip()):
+        if is_ours(place):
             made = subprocess.run(["git", "-C", place, "log", "-g", "-30", "--since=10 minutes ago", "--format=%gs"],
                                   capture_output=True, text=True)
             for entry in made.stdout.splitlines():

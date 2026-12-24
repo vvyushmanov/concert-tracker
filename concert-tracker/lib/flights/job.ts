@@ -26,7 +26,7 @@ import { countPaidRequest, endPause, Guard, PAID_PER_DAY, PAID_PER_MONTH, paidRe
 import { bestOffer, bestPerDays, OTHER_DAYS_EURO, type Offer } from './offers';
 import { flightsEnabled, liveEvery, MONTH_EVERY, tripKey, type Kind } from './rules';
 import { aviasalesMonth, ignavCheapestDays, ignavRoundTrip, type Answer, type Source } from './sources';
-import { dayOf, daysKey, fitsConcert, otherDays, tripDays, tripsOf, unixOf, writeSearched, type Searched } from './tripDays';
+import { dayOf, daysKey, firstNight, fitsConcert, otherDays, tripDays, tripsOf, unixOf, writeSearched, type Searched } from './tripDays';
 
 const DAY = 86_400;
 const HOUR = 3_600;
@@ -109,6 +109,7 @@ async function store(t: Trip, kind: Kind, offer: Offer | null, nextIn: number, s
       outStops: offer?.outStops ?? null,
       backStops: offer?.backStops ?? null,
       outDay: offer ? unixOf(offer.outDay) : null,
+      firstNight: offer?.landsAt ? unixOf(firstNight(offer.landsAt)) : null,
       backDay: offer ? unixOf(offer.backDay) : null,
       fits: offer !== null && fitsConcert(offer, t),
       airline: offer?.airline ?? null,

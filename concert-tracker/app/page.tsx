@@ -4,6 +4,7 @@ import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { getCountryNames } from '@/lib/storedCountryNames';
 import { shortPlace } from '@/lib/distance';
+import { getHints } from '@/lib/hints';
 import { getNews } from '@/lib/news';
 import { getSetup } from '@/lib/setup';
 import { getDigest } from '@/lib/newsDigest';
@@ -13,6 +14,7 @@ import { toPageConcert } from '@/lib/pageConcert';
 import { tourKey } from '@/lib/tours';
 import { getVisit } from '@/lib/visits';
 import ConcertGrid from './ConcertGrid';
+import HintStrip from './HintStrip';
 import SharedConcertDrawer from './SharedConcertDrawer';
 import ViewSwitch from './ViewSwitch';
 import VisitReport from './VisitReport';
@@ -60,10 +62,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   // The visit first: a concert added while the list loads stays new next time.
   const visit = await getVisit(userId, Math.floor(Date.now() / 1000));
   const { concerts: relevant, followedArtistIds, hasFavorites, home } = await getRelevantConcerts(userId);
-  const [news, flights, countryNames] = await Promise.all([
+  const [news, flights, countryNames, hints] = await Promise.all([
     getNews(userId, relevant, visit.seenUntil),
     flightsFor(home.departures, relevant),
     getCountryNames(),
+    // A list from a notification stays about that. And the page is there without the hints, too.
+    digest ? [] : getHints(userId).catch((e) => (console.error('[hints]', e), [])),
   ]);
   const concerts = relevant.map((c) => {
     const flight = flights.get(c.id)?.flight;
@@ -99,6 +103,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           {upcoming.length > 0 && <ViewSwitch />}
         </div>
 
+        <HintStrip hints={hints.filter((h) => h.isNew).map(({ artistId, name }) => ({ artistId, name }))} />
         {followedArtistIds.length === 0 && relevant.length === 0 ? (
           <>
             <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">

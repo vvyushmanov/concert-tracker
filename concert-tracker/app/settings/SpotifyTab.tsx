@@ -83,6 +83,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
       <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
         Counted for the artists you follow: your list is sorted by it. Spotify remembers only
         your last 50 plays, so this counts from the day you connect it, or from the start with your history file.
+        Whom you play a lot and don&apos;t follow is suggested under Artists when they have concerts in your countries.
         {(!account || account.signsIn) && ' Once connected, you can also sign in with it.'}
       </p>
 

@@ -108,7 +108,7 @@ lastfm-parser/
 │   │   ├── jobProgress.ts          # How far a run is (#192), and its words: a new step of lib/metadata/run.ts goes here too
 │   │   ├── pageConcert.ts          # What the browser gets of a concert on the concerts page: a new field of a row goes here (#12)
 │   │   ├── concertDetail.ts        # One concert as its panel, its page and its calendar file need it
-│   │   ├── concertLinks.ts         # Where the facts of a concert lead: the list, the calendar, Google Maps (venue, route, hotels)
+│   │   ├── concertLinks.ts         # Where the facts of a concert lead: the list, the calendar, Google Maps (venue, route, hotels), Booking.com, Airbnb
 │   │   ├── calendarEvent.ts        # A concert as a calendar entry: Google's link and the .ics file. All day: no start time is known
 │   │   ├── news.ts                 # Which concerts are new to a user
 │   │   ├── newsRules.ts            # Which of the new ones they are told about (their choice)
@@ -125,7 +125,8 @@ lastfm-parser/
 │   │   ├── spotify/                # A user's Spotify (docs/SPOTIFY.md): account.ts connects, collect.ts gets plays, count.ts counts them,
 │   │   │                           #   token.ts gives everybody access, sources.ts + artists.ts import artists, follows.ts keeps two lists in step,
 │   │   │                           #   historyFile.ts reads the history file in the browser, history.ts stores it
-│   │   │                           #   playlist.ts + concertSongs.ts: a concert's songs, also as a playlist
+│   │   │                           #   playlist.ts + concertSongs.ts: a concert's songs, also as a playlist; top.ts: whom they listen to most
+│   │   ├── hints.ts                # Artists a user plays a lot and doesn't follow, with concerts in their countries (docs/SPOTIFY.md)
 │   │   ├── oauth/                  # To Google or Spotify and back (docs/SIGN_IN.md): flow.ts for both, ticket.ts opens the session
 │   │   ├── google/api.ts           # Who somebody is at Google
 │   │   ├── googleCalendar/         # The calendar "Concerts" in a user's Google Calendar (docs/GOOGLE_CALENDAR.md): sync.ts keeps it as it should be, account.ts switches it on and off
@@ -327,6 +328,7 @@ SpotifyAccount (#165, docs/SPOTIFY.md)
 ├── state (ok | retry | refused | ended), problem, nextAt (set before asking)
 ├── pullFollows, pushFollows, followsNextAt (#179: compare both lists of followed artists once a day)
 ├── SpotifyFollow (userId, spotifyId): whom the comparison has seen there; it only ever adds
+├── SpotifyTop (userId, spotifyId): their top artists there, read once a day (#243). ArtistHint (userId, artistId): a suggested artist they have seen, or don't want (dismissed)
 ├── SpotifyFileRange (userId, fromAt, toAt): the time the user's own history file covers (#180); no collected play in it
 └── SpotifyPlay (userId, playedAt, trackId): one row per play, collected every half hour or from the file;
     stays when the user disconnects, unless they delete it
@@ -527,6 +529,7 @@ Notifications
 - `POST /api/user-artists` - Follow an artist, by id or by name
 - `PATCH /api/user-artists` - Mark followed artists as favorites, or take the mark off (`{ artistIds, favorite }`)
 - `DELETE /api/user-artists?artistId=` - Unfollow; the mark goes with it
+- `PATCH /api/hints` - What the user did about suggested artists: seen (`{ seen: [id, …] }`), not interested or that taken back (`{ artistId, dismissed }`)
 
 ### Settings & Configuration
 - `GET /api/settings/user` - User settings
@@ -958,6 +961,7 @@ Main branch: `main`
 - Uses conventional commits
 - Test before pushing
 - Deploy: a merge to `main` goes to staging; a GitHub release `vX.Y.Z` promotes that commit's image to production (`.github/workflows/release.yml`, README "Staging and releases"). Check a change on staging before releasing it.
+- **A release waits until the user is through with its checklist. Enforced:** it is an issue, `Release vX.Y.Z: checklist`, and `release.yml` gives production nothing while a box under "Before the release" is open, or when the list is for another build. A hook says so before that, and keeps everybody but the user from ticking. Preparing a release, write it: `tools/release-checklist.py write vX.Y.Z --commit <sha> --items <file>`. Into it goes only what a person has to see (a real account, a phone, how it looks), not what the tests cover: where to go, what to press, what to see. Under "After the release": what the user does in production.
 - **A branch merged into `main` is deleted, always.** GitHub does it on origin: the repo has "Automatically delete head branches" on, so merging a PR removes its branch. Locally, after a merge: `git fetch --prune` and `git branch -d <branch>`, and remove the worktree it was checked out in. `-d` (not `-D`) refuses to delete unmerged work. Never keep a merged branch around "just in case": main has all of it.
 
 Roadmap and backlog: GitHub Issues + the "Concert Tracker Roadmap" Project, not markdown files.

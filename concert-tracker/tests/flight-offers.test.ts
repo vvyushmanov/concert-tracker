@@ -99,7 +99,7 @@ eq(
 // -- as shown -----------------------------------------------------------------
 const flight = (f: Partial<Flight> = {}): Flight => ({
   from: 'LIS', fromCity: 'Lisbon', to: 'BER', toCity: 'Berlin', toKm: 18, price: 141, outMinutes: 225, backMinutes: 252, outStops: 0, backStops: 0,
-  outDay: unixOf('2027-01-14'), backDay: unixOf('2027-01-19'), live: true, fits: true, airline: 'easyJet', pricedAt: unixOf('2026-12-21'), ...f,
+  outDay: unixOf('2027-01-14'), backDay: unixOf('2027-01-19'), firstNight: unixOf('2027-01-14'), live: true, fits: true, airline: 'easyJet', pricedAt: unixOf('2026-12-21'), ...f,
 });
 eq([flightTime(flight()), flightTime(flight({ outMinutes: 1030 })), flightTime(flight({ outMinutes: 594 })), flightTime(flight({ outMinutes: 595 }))], ['4.2 h', '17 h', '9.9 h', '10 h'], 'the longer way, whole hours from ten on');
 eq(
