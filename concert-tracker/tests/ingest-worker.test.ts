@@ -64,7 +64,7 @@ const until = async (what: () => boolean) => {
 };
 
 async function main() {
-  const { drainLoop } = await import('@/app/api/ingest/worker');
+  const { CLEAR_EVERY, drainLoop } = await import('@/app/api/ingest/worker');
   const { DEADLINE_S, GRACE } = await import('@/lib/runScript');
   const { PAGE_DEADLINE, writePage } = await import('@/lib/ingest/page');
   await cleanup(); // of a run that was cut off
@@ -120,7 +120,8 @@ async function main() {
   for (const [id, days] of [['young', 2], ['old', 4], ['failed', 4]] as const) {
     await prisma.ingestBatch.update({ where: { batchId: P + id }, data: { finishedAt: now - days * DAY } });
   }
-  const kept = async () => (await Promise.all(['new', 'young', 'old', 'failed', 'rest'].map(row))).filter((b) => b.payload !== '').map((b) => b.batchId.slice(P.length)).join();
+  Object.assign(CLEAR_EVERY, { seconds: 0 });
+  const kept = async () => (await prisma.ingestBatch.findMany({ where: { batchId: { startsWith: P }, payload: { not: '' } }, orderBy: { id: 'asc' } })).map((b) => b.batchId.slice(P.length)).join();
   await drainLoop();
   check((await kept()) === 'new,young,failed' && (await row('new')).status === 'DONE', `for three days (${await kept()})`);
   check((await row('rest')).status === 'DONE', 'but not what was left of a page');
@@ -128,6 +129,11 @@ async function main() {
   await queue({ id: 'later' });
   await drainLoop();
   check((await kept()) === 'failed', `without the setting they go, and never what waits for a retry (${await kept()})`);
+  Object.assign(CLEAR_EVERY, { seconds: 3600 });
+  await queue({ id: 'over', status: 'DONE' }, { id: 'last' });
+  await prisma.ingestBatch.update({ where: { batchId: `${P}over` }, data: { finishedAt: now - 31 * DAY } });
+  await drainLoop();
+  check((await kept()) === 'failed,over', `it looks for old ones once an hour, not after every page (${await kept()})`);
   await cleanup();
 
   console.log('— INGEST_WRITER=typescript: a write that hangs —');

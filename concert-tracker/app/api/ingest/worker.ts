@@ -35,7 +35,10 @@ const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed 
 const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed; a page is given up after 3 min
 const DONE_RETENTION_S = 30 * 24 * 3600; // DONE rows (without their payload) are kept this long for status history
 
-const state = ((globalThis as { __ingestWorker?: { draining: boolean } }).__ingestWorker ??= { draining: false });
+/** Old batches are cleared this often. It looks at every one there is, and during a crawl a page comes every few seconds. A test shortens it. */
+export const CLEAR_EVERY = { seconds: 3600 };
+
+const state = ((globalThis as { __ingestWorker?: { draining: boolean; clearedAt?: number } }).__ingestWorker ??= { draining: false });
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -170,6 +173,15 @@ async function processBatch(batch: ClaimedBatch, deferred: Set<number>): Promise
   }
 }
 
+/** Delete the batches nobody reads any more, and the pages that aren't kept longer (INGEST_KEEP_PAYLOAD_DAYS). */
+async function clearOld(): Promise<void> {
+  await prisma.ingestBatch.deleteMany({ where: { status: 'DONE', finishedAt: { lt: nowSec() - DONE_RETENTION_S } } });
+  await prisma.ingestBatch.updateMany({
+    where: { status: 'DONE', payload: { not: '' }, finishedAt: { lte: nowSec() - keepPagesFor() } },
+    data: { payload: '' },
+  });
+}
+
 /** Do `work` while no batch is being written: those that come meanwhile wait. false: one is, and nothing was done. */
 export async function betweenBatches(work: () => Promise<unknown>): Promise<boolean> {
   if (state.draining) return false;
@@ -200,13 +212,10 @@ export async function drainLoop(): Promise<void> {
     }
     if (processed > 0) {
       console.log(`[ingest-worker] drain pass complete — ${processed} batch(es) processed`);
-      await prisma.ingestBatch.deleteMany({
-        where: { status: 'DONE', finishedAt: { lt: nowSec() - DONE_RETENTION_S } },
-      });
-      await prisma.ingestBatch.updateMany({
-        where: { status: 'DONE', payload: { not: '' }, finishedAt: { lte: nowSec() - keepPagesFor() } },
-        data: { payload: '' },
-      });
+      if (nowSec() - (state.clearedAt ?? 0) >= CLEAR_EVERY.seconds) {
+        await clearOld();
+        state.clearedAt = nowSec();
+      }
     }
   } catch (e) {
     console.error('[ingest-worker] drain loop error:', e);
