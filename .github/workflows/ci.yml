@@ -138,9 +138,14 @@ jobs:
   # The app in a real browser (tools/ui-tests.sh runs the same locally): the production build
   # against made-up concerts. Its own job, next to `test`: it needs a build and a browser.
   # `image` needs it, so what fails here is neither merged nor deployed (#116).
+  # In two halves side by side: together they take about 15 minutes.
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false # what fails in one half says nothing about the other
+      matrix:
+        half: [1, 2]
     services:
       db:
         image: mariadb:11.8
@@ -168,13 +173,13 @@ jobs:
       - run: npx tsx prisma/seed.ts
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run build
-      - run: npm run test:ui
+      - run: npm run test:ui -- --shard ${{ matrix.half }}/2
       # Screenshots and traces of what failed: open index.html, or a trace at
       # https://trace.playwright.dev
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: ui-report
+          name: ui-report-${{ matrix.half }}
           path: concert-tracker/ui-tests/out/report
           retention-days: 14
           if-no-files-found: ignore
