@@ -71,9 +71,8 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 
 async function isDue({ job, quiet, daily = false, left, good = ['DONE'], scheduledOnly = false }: Rule): Promise<boolean> {
   if (runsHere(job).some(({ scope }) => scope === undefined)) return false;
-  const [waiting, { _max: { finishedAt: lastPage } }, runs] = await Promise.all([
-    prisma.ingestBatch.count({ where: { status: { in: ['PENDING', 'PROCESSING'] } } }),
-    prisma.ingestBatch.aggregate({ _max: { finishedAt: true } }),
+  const [pages, runs] = await Promise.all([
+    prisma.ingestBatch.groupBy({ by: ['status'], _max: { finishedAt: true } }), // from the index alone, a row per status
     prisma.jobRun.findMany({
       where: { job, scope: null, ...(scheduledOnly && { startedBy: 'schedule' }) },
       orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
@@ -82,7 +81,9 @@ async function isDue({ job, quiet, daily = false, left, good = ['DONE'], schedul
     }),
   ]);
   const now = nowSec();
-  if (waiting > 0 || (lastPage !== null && now - lastPage < quiet)) return false;
+  const waiting = pages.some(({ status }) => status === 'PENDING' || status === 'PROCESSING');
+  const lastPage = pages.reduce<number | null>((last, { _max: { finishedAt } }) => (finishedAt === null ? last : Math.max(last ?? 0, finishedAt)), null);
+  if (waiting || (lastPage !== null && now - lastPage < quiet)) return false;
   const [last] = runs;
   if (!last) return daily || lastPage !== null;
   // Of a process that is gone: sweep() (lib/jobRuns.ts) is about to say so
