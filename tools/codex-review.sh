@@ -129,8 +129,17 @@ done < <(git rev-list --skip=1 "$mb..$sha")
 # with the new base merged into it (with its conflicts, if any), and HEAD on top of that.
 if [[ -n "$reviewed_mb" && "$reviewed_mb" != "$mb" ]]; then
   commit() { git -c user.name=review -c user.email=review@localhost commit-tree "$@"; }
-  tree="$(git merge-tree --write-tree "$diff_base" "$mb" 2>/dev/null)" && clean=1 || clean=0
-  tree="${tree%%$'\n'*}"
+  tree="$(git -c core.quotePath=false merge-tree --write-tree --name-only --no-messages "$diff_base" "$mb" 2>/dev/null)" && clean=1 || clean=0
+  conflicts="${tree#*$'\n'}" tree="${tree%%$'\n'*}"
+  # git keeps a file that one side changed and the other deleted, and marks nothing in it. Without
+  # it here, the review sees that the branch kept it.
+  if ((!clean)); then
+    index="$(mktemp -u)"
+    GIT_INDEX_FILE="$index" git read-tree "$tree" 2>/dev/null && while IFS= read -r f; do
+      git cat-file -e "$mb:$f" 2>/dev/null || GIT_INDEX_FILE="$index" git update-index --force-remove -- "$f"
+    done <<<"$conflicts" && tree="$(GIT_INDEX_FILE="$index" git write-tree)"
+    rm -f "$index"
+  fi
   if merged="$(commit "$tree" -p "$diff_base" -p "$mb" -m "$base merged into ${diff_base:0:7}" 2>/dev/null)"; then
     review_sha="$(git log --reverse --format=%B "$merged..$sha" | commit "$sha^{tree}" -p "$merged")"
     diff_base="$merged"

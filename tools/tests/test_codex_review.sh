@@ -210,7 +210,7 @@ git -C "$REPO" add kept.txt
 gc "keep it"
 n="$(calls)"; rc="$(run --base main)"
 kept_marker="$REVIEWS/$(git -C "$REPO" rev-parse HEAD)_$(git -C "$REPO" rev-parse main).md"
-[[ "$rc" == 0 && "$(calls)" == $((n + 1)) ]] && ok "a deleted file that was kept is reviewed" || bad "modify/delete (rc=$rc; calls $n -> $(calls)): $(cat "$TMP/out")"
+[[ "$rc" == 0 && "$(calls)" == $((n + 1)) && "$(tail -n1 "$FAKE_CODEX_FILES")" == "kept.txt " ]] && ok "a deleted file that was kept is reviewed" || bad "modify/delete (rc=$rc; calls $n -> $(calls)): $(tail -n1 "$FAKE_CODEX_FILES")"
 grep -q '^- round: 2 of 3' "$kept_marker" && ok "a detached HEAD goes on with the count" || bad "detached: $(head -8 "$kept_marker")"
 git -C "$REPO" switch -q feat
 git -C "$REPO" branch -q -f main "$MB"
