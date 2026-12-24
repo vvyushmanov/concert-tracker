@@ -80,6 +80,10 @@ export async function PATCH(
     const { password, role } = (await jsonFrom(request)) ?? {};
 
     // Validate inputs
+    if (!password && !role) {
+      return Response.json({ error: 'Nothing to change: send password or role' }, { status: 400 });
+    }
+
     if (password && !(typeof password === 'string' && password.length >= 6)) {
       return Response.json(
         { error: 'Password must be at least 6 characters' },

@@ -63,7 +63,7 @@ test("a user's routes refuse a wrong input", async ({ page, user }) => {
 test.describe('an admin', () => {
   test.use({ role: 'ADMIN' });
 
-  test("an admin's routes refuse a wrong input", async ({ page }) => {
+  test("an admin's routes refuse a wrong input", async ({ page, user }) => {
     expect(await failures(page, [
       ['GET', '/api/settings/audit?limit=abc'],
       ['GET', '/api/settings/audit?limit=-1'],
@@ -82,5 +82,10 @@ test.describe('an admin', () => {
     ])).toEqual([]);
     expect((await page.request.get('/api/settings/audit?limit=abc')).status()).toBe(400);
     expect((await page.request.get('/api/settings/audit?limit=2&offset=1')).status()).toBe(200);
+    // Nothing is changed, so nothing is said to be
+    for (const data of [Buffer.from('nonsense'), {}, { password: 123456 }, { role: 'KING' }]) {
+      expect((await page.request.patch(`/api/admin/users/${user.id}`, { data, headers: { 'Content-Type': 'application/json' } })).status()).toBe(400);
+    }
+    expect(await prisma.settingAuditLog.count({ where: { userId: user.id } })).toBe(0);
   });
 });
