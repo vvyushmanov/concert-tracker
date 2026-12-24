@@ -1,0 +1,71 @@
+/** The good weeks a user sees (weeks.ts), and those they have turned down (#218). Server only. */
+import { DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
+import { prisma } from '@/lib/prisma';
+import { retryWrite } from '@/lib/retryWrite';
+import { planHref } from './address';
+import { costsOf } from './costs';
+import { loadTrip } from './load';
+import { daysOf, type TripDays } from './rules';
+import { citiesOf } from './view';
+import { AHEAD_DAYS, goodWeeks } from './weeks';
+
+export interface GoodWeek extends TripDays {
+  href: string;
+  cities: string[];
+  who: string[];
+  /** The days with a concert on them. */
+  busy: number[];
+  euros: number;
+  /** All of the user's concerts on these days: what they turn down, if they do. */
+  known: number[];
+}
+
+/** Later than any concert that is announced. */
+const FAR_DAYS = 3 * 365;
+
+/** The best for its money first; null without a home city. Worked out each time: a list of 1,000 concerts takes no longer than the concerts page. */
+export async function getGoodWeeks(userId: number, now = Math.floor(Date.now() / 1000)): Promise<GoodWeek[] | null> {
+  const today = serverToday(now);
+  const [trip, saved, known] = await Promise.all([
+    loadTrip(userId, { must: [], length: null, days: { out: today + AHEAD_DAYS * DAY, back: today + FAR_DAYS * DAY }, picks: [] }, now),
+    prisma.trip.findMany({ where: { userId, deletedAt: null, dayBack: { gte: today } }, select: { dayOut: true, dayBack: true } }),
+    turnedDown(userId, today),
+  ]);
+  if ('problem' in trip) return null;
+  return goodWeeks(trip.concerts, trip.rules, saved.map((t) => ({ out: t.dayOut, back: t.dayBack })), known).map((plan) => {
+    const { out, back, picks } = plan;
+    return {
+      out, back,
+      href: planHref({ must: [], length: null, days: { out, back }, picks: picks.map((c) => c.id) }),
+      cities: citiesOf(picks), who: picks.map((c) => c.who), busy: picks.flatMap(daysOf),
+      euros: costsOf(plan, trip.rules).total,
+      known: trip.concerts.filter((c) => c.day <= back && c.last >= out).map((c) => c.id),
+    };
+  });
+}
+
+/** The concerts of the weeks the user has turned down, also under the ids they got when two were merged. */
+async function turnedDown(userId: number, today: number): Promise<Set<number>> {
+  const weeks = await prisma.turnedDownWeek.findMany({ where: { userId, dayBack: { gte: today } }, select: { concertIds: true } });
+  const ids = weeks.flatMap((w) => JSON.parse(w.concertIds) as number[]);
+  const merged = await prisma.concertAlias.findMany({ where: { oldId: { in: ids } }, select: { concertId: true } });
+  return new Set([...ids, ...merged.map((a) => a.concertId)]);
+}
+
+/** More than anybody has in nine days. */
+const MAX_KNOWN = 1000;
+/** As sent by the browser; null when it is no such week. */
+export function parseTurnedDown(v: unknown): { back: number; known: number[] } | null {
+  const { back, known } = (v ?? {}) as Record<string, unknown>;
+  if (!Number.isInteger(back) || Math.abs(back as number) >= 2 ** 31 || !Array.isArray(known) || known.length === 0 || known.length > MAX_KNOWN) return null;
+  return known.every((id) => Number.isInteger(id) && id > 0 && id < 2 ** 31) ? { back: back as number, known } : null;
+}
+
+/** → its id, to take it back. */
+export async function turnDown(userId: number, { back, known }: { back: number; known: number[] }, now = Math.floor(Date.now() / 1000)): Promise<number> {
+  await retryWrite(() => prisma.turnedDownWeek.deleteMany({ where: { userId, dayBack: { lt: serverToday(now) } } }));
+  return (await prisma.turnedDownWeek.create({ data: { userId, dayBack: back, concertIds: JSON.stringify(known), createdAt: now }, select: { id: true } })).id;
+}
+export async function takeBack(userId: number, id: number): Promise<void> {
+  await retryWrite(() => prisma.turnedDownWeek.deleteMany({ where: { id, userId } }));
+}

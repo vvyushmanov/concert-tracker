@@ -108,6 +108,10 @@ export interface Plan extends TripDays {
   /** By day. */
   picks: TripConcert[];
 }
+export interface ScoredPlan extends Plan {
+  /** What the concerts are worth, less a part of what the trip costs: to compare plans, 0 means nothing. */
+  score: number;
+}
 
 /** Before work, on a day whose evening before had a concert, or after work on the day one leaves. */
 const SHORT_RIDE_HOURS = 2;
@@ -210,6 +214,14 @@ const MISSED = 150;
 const LEAVE_ON_WORKDAY = 10;
 const RETURN_ON_WORKDAY = 20;
 
+/** What days off work count, for one who leaves or is back on a work day. */
+export const workdays = (d: TripDays): number => (isWeekend(d.out) ? 0 : LEAVE_ON_WORKDAY) + (isWeekend(d.back) ? 0 : RETURN_ON_WORKDAY);
+
+/** As the page shows it, like isNear() (lib/distance.ts). */
+const shownHours = (hours: number): number => Number(hours.toFixed(1));
+/** Is it near enough for a trip of a few days? */
+export const forShort = (w: Way, { nearHours }: Pick<TripRules, 'nearHours'>): boolean => shownHours(w.hours) <= nearHours;
+
 const wayCost = (w: Way): number => w.euros + EURO_PER_HOUR * doorHours(w);
 
 interface Chain {
@@ -222,7 +234,7 @@ interface Chain {
 const CHAINS = 100;
 
 /** The best concerts for these days, all of `must` among them; null when that can't be done. */
-export function solve(concerts: TripConcert[], rules: TripRules, days: TripDays, must: TripConcert[] = []): (Plan & { score: number }) | null {
+export function solve(concerts: TripConcert[], rules: TripRules, days: TripDays, must: TripConcert[] = []): ScoredPlan | null {
   if (days.out <= rules.today || days.back <= days.out || must.some((c) => !fitsDays(c, days))) return null;
   const needed = new Set(must.map((c) => c.id));
   const list = byDay(concerts.filter((c) => fitsDays(c, days) && (!c.delisted || needed.has(c.id))));
@@ -280,7 +292,7 @@ export function versionOf(length: Length, concerts: TripConcert[], rules: TripRu
   const last = Math.max(...must.map((c) => c.last));
   const span = (last - first) / DAY + 1;
   const best = (list: [out: number, days: number][], cost: (d: TripDays) => number = () => 0): Plan | null => {
-    let top: (Plan & { score: number }) | null = null;
+    let top: ScoredPlan | null = null;
     for (const [out, days] of list) {
       const plan = days <= rules.maxDays ? solve(concerts, rules, { out, back: out + (days - 1) * DAY }, must) : null;
       if (plan && (!top || plan.score - cost(plan) > top.score)) top = { ...plan, score: plan.score - cost(plan) };
@@ -295,11 +307,10 @@ export function versionOf(length: Length, concerts: TripConcert[], rules: TripRu
     plan ? { length, plan } : { length, plan: null, no: tooLate(must, rules) ? 'There is not enough time left before the concert' : no };
   const unfit = (days: string) =>
     apart ? `${apart.a.who} and ${apart.b.who} don’t go together: ${clash(apart.a, apart.b, rules)}` : `${must.length > 1 ? 'Your must-see concerts don’t' : 'The concert doesn’t'} fit into ${days}`;
-  const workdays = (d: TripDays) => (isWeekend(d.out) ? 0 : LEAVE_ON_WORKDAY) + (isWeekend(d.back) ? 0 : RETURN_ON_WORKDAY);
 
   if (length === 'short') {
-    const hours = Number(Math.max(...must.map((c) => c.way.hours)).toFixed(1)); // as shown, like isNear()
-    if (hours > rules.nearHours) return answer(null, `The way there takes ${hours} h, over your ${rules.nearHours} h for a short trip`);
+    const far = must.filter((c) => !forShort(c.way, rules)).map((c) => shownHours(c.way.hours));
+    if (far.length > 0) return answer(null, `The way there takes ${Math.max(...far)} h, over your ${rules.nearHours} h for a short trip`);
     // Three or four days; one more for a festival that takes three itself.
     const nights = span > 2 ? [span + 1] : [2, 3];
     // Of two that are as good, the one that arrives the evening before

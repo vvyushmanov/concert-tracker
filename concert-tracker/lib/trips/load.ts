@@ -89,10 +89,15 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
 
   const flights = await flightsFor(departures, concerts, now);
   const key = (c: any): number => c.cityMapping.cityNormalizedId;
+  const seen = new Map<number, { day: number; flight: Flight }[]>();
+  for (const c of concerts) {
+    const flight = flights.get(c.id)?.flight;
+    if (flight) seen.set(key(c), [...(seen.get(key(c)) ?? []), { day: c.dateStart, flight }]);
+  }
   /** The best flight known for this concert, else for the nearest day of another one in the city. */
   const flightTo = (c: any): Flight | null => {
-    const known = concerts.flatMap((o) => (key(o) === key(c) && flights.get(o.id)?.flight ? [{ days: Math.abs(o.dateStart - c.dateStart), flight: flights.get(o.id)!.flight! }] : []));
-    return known.sort((a, b) => a.days - b.days)[0]?.flight ?? null;
+    const off = (day: number) => Math.abs(day - c.dateStart);
+    return [...(seen.get(key(c)) ?? [])].sort((a, b) => off(a.day) - off(b.day))[0]?.flight ?? null;
   };
 
   // A plan that was made keeps its concerts, also those of a trip that has begun
