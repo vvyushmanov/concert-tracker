@@ -108,7 +108,7 @@ borders: nothing, an online permit, a visa on arrival, a visa the user has, or "
 - **What the user says comes first:** they have a visa until a day, have applied, need none, need one, or won't go there.
 - **What the app does with it.** It adds no concert to a plan in a country where it is too late for a visa, that is closed to the passport, whose rules aren't
   clear, or where the user won't go. Around a concert in such a country it plans all the same, and says so. Good weeks for which it is
-  too late, or whose rules aren't clear, come last and say so; they may overlap others. `/trips?visa=none` has only those that take no new visa.
+  too late, or whose rules aren't clear, come last and say so; they may overlap others, and "Not interested" on one leaves the other. `/trips?visa=none` has only those that take no new visa.
 - **Private.** The passport and the visas are one encrypted `UserSetting` (`TRIP_VISAS`, `lib/secretBox.ts`). No page or route shows them to
   anybody else, they are in no address and no log, and they go with the account or by a button. After a change of `AUTH_SECRET` they can't be read any more, and the
   settings say so.

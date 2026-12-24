@@ -85,7 +85,8 @@ test('a passport puts the word on weeks, plans and saved trips', async ({ page, 
   await expect(page.getByRole('region', { name: 'Make it a trip' })).toContainText(/Schengen countries\s*Visa: apply by/);
 });
 
-test('what the user says of a country counts before the rules', async ({ page, user }) => {
+test('what the user says of a country counts before the rules', async ({ page, user, allowErrors }) => {
+  allowErrors(/ERR_FAILED/);
   await twoWeeks(user);
   await page.goto('/settings#visas');
   await choose(page, 'Turkey');
@@ -108,6 +109,18 @@ test('what the user says of a country counts before the rules', async ({ page, u
   await until.fill(concertDayKey(on(8)));
   await expect(said(page)).toHaveText('Saved.');
   await fine(page);
+  // The day on the page is the one that is stored
+  await page.route('**/api/settings/visas', (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
+  await until.fill(concertDayKey(on(9)));
+  await expect(said(page)).toHaveText("Couldn't save. Try again.");
+  await expect(until).toHaveValue(concertDayKey(on(8)));
+  await page.unroute('**/api/settings/visas');
+  await say.selectOption('I have applied for a visa');
+  await expect(said(page)).toHaveText('Saved.');
+  await say.selectOption('I have a visa');
+  await expect(until).toHaveValue('');
+  await until.fill(concertDayKey(on(8)));
+  await expect(said(page)).toHaveText('Saved.');
   await page.goto('/trips?visa=none');
   await expect(visa).toContainText('You have a visa');
 
@@ -164,4 +177,36 @@ test('any country can be added, and all of it deleted', async ({ page, user, all
   await page.goto('/trips');
   await expect(weeks(page)).toHaveCount(2);
   await expect(weeks(page).first()).not.toContainText(/visa/i);
+});
+
+test('a plan asks for the passport, and has the word on an airport and on other concerts across the border', async ({ page, user }) => {
+  const town = async (name: string, like: string, latitude: number, longitude: number) => {
+    const { id: _, ...city } = await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: like } });
+    return (await prisma.cityMapping.create({ data: { ...city, originalCity: `${user.username} ${name}`, latitude, longitude } })).originalCity;
+  };
+  const edirne = await town('Edirne', 'İstanbul', 41.6771, 26.5557); // its nearest airport is Burgas
+  const burgas = await town('Burgas', 'Sofia', 42.5048, 27.4626);
+  await prisma.userSetting.updateMany({ where: { userId: user.id, key: 'HOME_CITY' }, data: { value: JSON.stringify({ name: 'London, United Kingdom', lat: 51.5074, lon: -0.1278 }) } });
+  // A passport that can't be read any more
+  const at = Math.floor(Date.now() / 1000);
+  await prisma.userSetting.create({ data: { userId: user.id, key: 'TRIP_VISAS', value: 'something else', valueType: 'string', createdAt: at, updatedAt: at } });
+  const { Alder, Birch } = await shows(user, { Alder: { city: edirne, day: 4 }, Birch: { city: 'İstanbul', day: 32 }, Cedar: { city: burgas, day: 32 } });
+
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await fine(page);
+  await card(page).getByRole('link', { name: 'Set your passport' }).click();
+  await expect(settings(page).getByText('can’t be read any more')).toBeVisible();
+  await fine(page);
+  await choose(page, 'Turkey');
+  await expect(settings(page).getByText('can’t be read any more')).toHaveCount(0);
+
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await expect(card(page).getByRole('listitem').filter({ hasText: 'Schengen countries' })).toContainText('The nearest airport, BOJ, is there.');
+  await expect(card(page).getByRole('listitem').filter({ hasText: 'Turkey' })).toContainText('No visa needed');
+  await fine(page);
+
+  await page.goto(`/trips/plan?must=${Birch.id}`);
+  await expect(page.getByRole('list', { name: 'Other concerts of yours' }).getByRole('listitem').filter({ hasText: 'Cedar' })).toContainText('Visa: apply by');
+  await expect(card(page)).not.toContainText('Schengen');
+  await fine(page);
 });

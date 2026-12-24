@@ -122,19 +122,21 @@ function Country({ row, onSay }: { row: Entry; onSay: (own: Own) => void }) {
   const { area, name, rule, own, home } = row;
   /** "I have a visa" says nothing without its last day: it is stored with that. */
   const [asks, setAsks] = useState(false);
-  const [until, setUntil] = useState(own?.until != null ? concertDayKey(own.until) : '');
+  /** A date that isn't one yet. Null: the one that is stored. */
+  const [draft, setDraft] = useState<string | null>(null);
   const choice: Say = asks ? 'have' : own?.say ?? 'rules';
   const weeks = asks || choice === 'free' || choice === 'applied' || choice === 'no' || home ? null : weeksFor(row);
   const [typed, setTyped] = useState<string | null>(null);
 
   const choose = (say: Say) => {
     setAsks(say === 'have');
+    setDraft(null);
     if (say !== 'have') onSay({ say, until: null, weeks: own?.weeks ?? null });
   };
   const saveUntil = (key: string) => {
-    setUntil(key);
     const day = parseDayKey(key);
-    if (day === null || day < 0) return; // half a date
+    if (day === null || day < 0) return setDraft(key); // half a date
+    setDraft(null);
     setAsks(false);
     onSay({ say: 'have', until: day, weeks: own?.weeks ?? null });
   };
@@ -157,7 +159,7 @@ function Country({ row, onSay }: { row: Entry; onSay: (own: Own) => void }) {
         {choice === 'have' && (
           <label className="flex flex-wrap items-center gap-2 text-sm">
             until
-            <input type="date" value={until} onChange={(e) => saveUntil(e.target.value)} className={`${field} min-w-0 flex-1`} aria-label={`${name}: the visa is valid until`} />
+            <input type="date" value={draft ?? (own?.until != null ? concertDayKey(own.until) : '')} onChange={(e) => saveUntil(e.target.value)} onBlur={() => setDraft(null)} className={`${field} min-w-0 flex-1`} aria-label={`${name}: the visa is valid until`} />
           </label>
         )}
         {weeks !== null && (

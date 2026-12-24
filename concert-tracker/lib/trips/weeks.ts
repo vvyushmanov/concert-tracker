@@ -32,21 +32,43 @@ const isWorth = ({ picks }: ScoredPlan): boolean =>
  */
 export function goodWeeks(concerts: TripConcert[], rules: TripRules, taken: TripDays[] = [], known: ReadonlySet<number> = new Set(), easy = false): ScoredPlan[] {
   const sure = weeksWith(concerts, { ...rules, least: easy ? EASY : SURE }, taken, known);
-  const countries = concerts.flatMap((c) => [c.city.country, c.way.lands ?? []].flat());
+  const countries = concerts.flatMap(countriesOf);
   const earliest = rules.today + AHEAD_DAYS * DAY;
   // The least time to apply, and no visa that lasts: when nothing is in doubt then, it never is
   const doubt = !easy && visasOf(rules.visas, countries, { out: earliest, back: Infinity }, rules.today).some(isDoubtful);
   if (!doubt) return sure;
-  return [...sure, ...weeksWith(concerts, { ...rules, least: 'late' }, taken, known).filter((p) => visasFor(p, rules).some(isDoubtful))];
+  // Nor the same concerts once more, from a day on that is too early for the visa
+  const seen = new Set([...known, ...sure.flatMap((p) => p.picks.map((c) => c.id))]);
+  return [...sure, ...weeksWith(concerts, { ...rules, least: 'late' }, taken, known).filter((p) => visasFor(p, rules).some(isDoubtful) && !isOld(p, seen, rules))];
 }
 const isDoubtful = ({ state }: Visa): boolean => atLeast(state, 'late') && !atLeast(state, SURE);
+/** Its own, and that of the airport next to it. */
+const countriesOf = (c: TripConcert): string[] => [c.city.country, c.way.lands ?? []].flat();
+const inDoubt = (c: TripConcert, days: TripDays, rules: TripRules): boolean => visasOf(rules.visas, countriesOf(c), days, rules.today).some(isDoubtful);
+/** Has the user seen what it is about? Of a week in doubt those in doubt count: the others are in one of their own. */
+function isOld(p: ScoredPlan, known: ReadonlySet<number>, rules: TripRules): boolean {
+  const doubt = visasFor(p, rules).some(isDoubtful);
+  return p.picks.every((c) => known.has(c.id) || (doubt && !inDoubt(c, p, rules)));
+}
+
+/**
+ * The concerts the user turns down with one of the good `weeks`: all on its days that it could have been made of. One in
+ * doubt and one that isn't may be on the same days, so with either go only the concerts of its kind, and none of the other's.
+ */
+export function turnedDownWith(week: ScoredPlan, weeks: ScoredPlan[], concerts: TripConcert[], rules: TripRules, easy = false): TripConcert[] {
+  const others = new Set(weeks.flatMap((w) => (w === week ? [] : w.picks)));
+  const there = concerts.filter((c) => c.day <= week.back && c.last >= week.out);
+  if (visasFor(week, rules).some(isDoubtful)) return there.filter((c) => inDoubt(c, week, rules) && !others.has(c));
+  const open = (c: TripConcert) => visasOf(rules.visas, countriesOf(c), week, rules.today).every((v) => atLeast(v.state, easy ? EASY : SURE));
+  return there.filter((c) => week.picks.includes(c) || (open(c) && !others.has(c)));
+}
 
 function weeksWith(concerts: TripConcert[], rules: TripRules, taken: TripDays[], known: ReadonlySet<number>): ScoredPlan[] {
   const earliest = rules.today + AHEAD_DAYS * DAY;
   const list = concerts.filter((c) => !c.delisted && c.day >= earliest);
   const near = list.filter((c) => forShort(c.way, rules));
   const isGood = (p: ScoredPlan) =>
-    isWorth(p) && missed(p, rules.going).length === 0 && !p.picks.every((c) => known.has(c.id)) && visasFor(p, rules).every((v) => atLeast(v.state, rules.least ?? SURE));
+    isWorth(p) && missed(p, rules.going).length === 0 && !isOld(p, known, rules) && visasFor(p, rules).every((v) => atLeast(v.state, rules.least ?? SURE));
   /** Is this plan better with the concert than without it? */
   const pays = (c: TripConcert, plan: ScoredPlan): boolean => {
     const rest = plan.picks.filter((o) => o !== c);
@@ -59,7 +81,7 @@ function weeksWith(concerts: TripConcert[], rules: TripRules, taken: TripDays[],
   const best = (concerts: TripConcert[], days: TripDays, must: TripConcert[] = []): ScoredPlan | null => {
     const plan = solve(concerts, rules, days, must);
     if (!plan || isGood(plan)) return plan;
-    if (plan.picks.every((c) => known.has(c.id))) {
+    if (isOld(plan, known, rules)) {
       const joined = concerts.filter((c) => !known.has(c.id) && fitsDays(c, days)).flatMap((c) => {
         const p = solve(concerts, rules, days, [...must, c]);
         return p && isGood(p) && pays(c, p) ? [p] : [];

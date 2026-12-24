@@ -13,7 +13,7 @@ import {
   type Plan, type TripConcert, type TripDays, type TripRules,
 } from '@/lib/trips/rules';
 import { atLeast, EASY, entries, SURE, WORDS, type Entry, type Own, type State } from '@/lib/trips/visas';
-import { AHEAD_DAYS, goodWeeks } from '@/lib/trips/weeks';
+import { AHEAD_DAYS, goodWeeks, turnedDownWith } from '@/lib/trips/weeks';
 
 /** Mulberry32. */
 let seed = Number(process.env.SEED ?? 1);
@@ -167,6 +167,21 @@ for (let n = 0; n < LISTS; n++) {
     must(['late', 'unknown'].includes(worst(p, rules)), 'good weeks: none where the user won’t go, or that is closed to them', p);
   });
   goodWeeks(concerts, rules, taken, new Set(), true).forEach((p) => must(atLeast(worst(p, rules), EASY), 'good weeks without a new visa: none takes one', p));
+  for (const [easy, shown] of [[false, all], [true, goodWeeks(concerts, rules, taken, new Set(), true)]] as const) {
+    if (shown.length === 0) continue;
+    const down = pick(shown);
+    const known = new Set(turnedDownWith(down, shown, concerts, rules, easy).map((c) => c.id));
+    const key = (p: Plan) => p.picks.map((c) => c.id).join();
+    must(!goodWeeks(concerts, rules, taken, known, easy).some((p) => key(p) === key(down)), 'a week that was turned down stays away', down);
+    // By themselves: those on the days that are free now may be better. And on other days, if a visa is in time for those
+    for (const other of shown) {
+      const comes = (known: Set<number>) => goodWeeks(other.picks, rules, [], known, easy).length > 0;
+      if (other !== down && comes(new Set())) must(comes(known), 'and takes no other one along', other);
+    }
+  }
+  for (const [i, p] of all.entries()) {
+    if (i >= weeks.length) must(p.picks.some((c) => !weeks.some((o) => o.picks.includes(c))), 'good weeks: one the user may not get to has a concert that is in no other', p);
+  }
   weeks.forEach((p, i) => {
     count.weeks++;
     checkMade('good weeks', p, w);

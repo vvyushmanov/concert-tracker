@@ -7,7 +7,7 @@ import { DAY_SECONDS as DAY, parseDayKey } from '@/lib/concertDates';
 import copy from '@/lib/trips/entryRules.json';
 import { otherConcerts, DEFAULT_LIMITS, versions, visasFor, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
 import { entries, SCHENGEN, visaOf, visasOf, visaTag, visaText, type Own, type OwnRules, type Rules, type Word } from '@/lib/trips/visas';
-import { AHEAD_DAYS, goodWeeks } from '@/lib/trips/weeks';
+import { AHEAD_DAYS, goodWeeks, turnedDownWith } from '@/lib/trips/weeks';
 import { pack, readIndex, readPassport, unpack, type Stored } from '@/lib/trips/wikiRules';
 import type { City } from '@/lib/trips/rides';
 
@@ -125,6 +125,19 @@ eq(visasFor(border, tripRules()).map((v) => v.entry.area), [SCHENGEN, 'rs'], 'an
   eq(weeks({}, true), [['Subotica', 'free']], 'only where it takes no new visa');
   eq(weeks({ [SCHENGEN]: own('no') }), [['Subotica', 'free']], 'none where they won’t go');
   eq(weeks({ [SCHENGEN]: own('have', { until: d('2027-04-20') }) }, true).sort(), [['Subotica', 'free'], ['Wien', 'have']], 'a visa they have is no new one');
+}
+{
+  // Two weeks on the same days, and one of them needs a visa
+  const both = [show('2027-04-13', WIEN, 9000), show('2027-04-15', BUDAPEST, 9000), show('2027-04-14', SUBOTICA), show('2027-04-16', NOVI_SAD)];
+  const shown = (r: TripRules, known: TripConcert[] = [], easy = false) => goodWeeks(both, r, [], new Set(known.map((c) => c.id)), easy);
+  const named = (weeks: ReturnType<typeof shown>) => weeks.map((p) => p.picks.map((c) => c.city.name).join('+'));
+  const r = tripRules({ [SCHENGEN]: own('rules', { weeks: 20 }) });
+  const [sure, late] = shown(r);
+  eq(named([sure, late]), ['Subotica+Novi Sad', 'Wien+Budapest'], 'one that is too late may be on the days of another');
+  eq([named(shown(r, turnedDownWith(late, [sure, late], both, r))), named(shown(r, turnedDownWith(sure, [sure, late], both, r)))], [['Subotica+Novi Sad'], ['Wien+Budapest']], 'turned down, either leaves the other');
+  eq(named(shown(r, [...turnedDownWith(late, [sure, late], both, r), ...turnedDownWith(sure, [sure, late], both, r)])), [], 'and both can be');
+  const [easy] = shown(tripRules(), [], true);
+  eq([named([easy]), named(shown(tripRules(), turnedDownWith(easy, [easy], both, tripRules(), true)))], [['Subotica+Novi Sad'], ['Wien+Budapest']], 'turned down among those without a new visa: the one with a visa was never seen, and comes');
 }
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');

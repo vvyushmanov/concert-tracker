@@ -8,7 +8,7 @@ import { loadTrip } from './load';
 import { daysOf, visasFor, type TripDays } from './rules';
 import type { Visa } from './visas';
 import { citiesOf } from './view';
-import { AHEAD_DAYS, goodWeeks } from './weeks';
+import { AHEAD_DAYS, goodWeeks, turnedDownWith } from './weeks';
 
 export interface GoodWeek extends TripDays {
   href: string;
@@ -19,7 +19,7 @@ export interface GoodWeek extends TripDays {
   euros: number;
   /** The worst it takes at a border; null without a passport. */
   visa: Pick<Visa, 'state' | 'by'> | null;
-  /** All of the user's concerts on these days: what they turn down, if they do. */
+  /** The user's concerts on these days: what they turn down, if they do. */
   known: number[];
 }
 
@@ -35,7 +35,8 @@ export async function getGoodWeeks(userId: number, now = Math.floor(Date.now() /
     turnedDown(userId, today),
   ]);
   if ('problem' in trip) return null;
-  return goodWeeks(trip.concerts, trip.rules, saved.map((t) => ({ out: t.dayOut, back: t.dayBack })), known, easy).map((plan) => {
+  const weeks = goodWeeks(trip.concerts, trip.rules, saved.map((t) => ({ out: t.dayOut, back: t.dayBack })), known, easy);
+  return weeks.map((plan) => {
     const { out, back, picks } = plan;
     const [worst] = visasFor(plan, trip.rules);
     return {
@@ -43,7 +44,7 @@ export async function getGoodWeeks(userId: number, now = Math.floor(Date.now() /
       href: planHref({ must: [], length: null, days: { out, back }, picks: picks.map((c) => c.id) }),
       cities: citiesOf(picks), who: picks.map((c) => c.who), busy: picks.flatMap(daysOf),
       euros: costsOf(plan, trip.rules).total, visa: worst ? { state: worst.state, by: worst.by } : null,
-      known: trip.concerts.filter((c) => c.day <= back && c.last >= out).map((c) => c.id),
+      known: turnedDownWith(plan, weeks, trip.concerts, trip.rules, easy).map((c) => c.id),
     };
   });
 }

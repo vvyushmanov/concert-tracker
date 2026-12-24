@@ -38,7 +38,7 @@ export function parseVisas(v: unknown): VisaSettings | null {
   const parsed: OwnRules = {};
   for (const [area, said] of Object.entries(own)) {
     const one = parseOwn(said);
-    if (one === null || (area !== SCHENGEN && resolveCountry(area)?.code !== area)) return null;
+    if (one === null || (area !== SCHENGEN && !isCountry(area))) return null;
     if (one) parsed[area] = one;
   }
   return { passport, own: parsed };
@@ -66,7 +66,10 @@ export async function deleteVisas(userId: number): Promise<void> {
   await retryWrite(() => prisma.userSetting.deleteMany({ where: { userId, key: KEY } }));
 }
 
-const countryName = (code: string): string => resolveCountry(code)?.name ?? code.toUpperCase();
+/** It has no code of ISO's; the rules and the airports have it as this. */
+const KOSOVO = 'xk';
+const isCountry = (code: string): boolean => code === KOSOVO || resolveCountry(code)?.code === code;
+const countryName = (code: string): string => (code === KOSOVO ? 'Kosovo' : resolveCountry(code)?.name ?? code.toUpperCase());
 
 export interface PassportInfo {
   /** "Germany". */
@@ -90,7 +93,7 @@ async function factsOf(userId: number, settings: VisaSettings): Promise<Facts | 
   const entry = entries(settings.passport, found.rules, settings.own, home && homeCountry(home));
   return {
     passport: { name: countryName(settings.passport), article: found.article, asOf: found.asOf },
-    codes: Object.keys(found.rules).filter((code) => resolveCountry(code)),
+    codes: Object.keys(found.rules).filter(isCountry),
     entryFor: (code, alone) => entry(code, countryName(code), alone),
   };
 }

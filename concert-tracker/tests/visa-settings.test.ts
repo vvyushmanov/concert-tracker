@@ -124,7 +124,10 @@ async function refresh() {
   const provider = new FakeProvider();
   const codes = Array.from({ length: 170 }, (_, i) => String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26)));
   const page = (revision: string, status: string) => ({ source_revision: revision, records: codes.map((destination) => ({ destination, area: null, status, alternative_statuses: [], allowed_stay_days: null, notes: null })) });
-  const listed = (code: string, revision: string, at = '2027-01-02T00:00:00Z') => ({ source_url: `https://en.wikipedia.org/wiki/Visa_requirements_for_${code}_citizens`, source_revision: revision, source_timestamp: at });
+  const before = (await passportRules('tr'))!;
+  /** A day after the copy that comes with the app, whenever that is made anew. */
+  const anew = before.asOf + DAY;
+  const listed = (code: string, revision: string) => ({ source_url: `https://en.wikipedia.org/wiki/Visa_requirements_for_${code}_citizens`, source_revision: revision, source_timestamp: new Date(anew * 1000).toISOString() });
   let index: Record<string, object> = {};
   let files: Record<string, unknown> = {};
   provider.answer = (url) => {
@@ -134,14 +137,13 @@ async function refresh() {
   };
   const asked = () => provider.asked.splice(0).map((a) => a.url.pathname.split('/').pop());
   const run = () => refreshEntryRules({ tag: '[t]' }, now);
-  const before = (await passportRules('tr'))!;
 
-  index = { TR: listed('TR', before.asOf ? 'new' : ''), QQ: listed('QQ', '1') };
+  index = { TR: listed('TR', 'new'), QQ: listed('QQ', '1') };
   files = { 'passports/TR.json': page('new', 'visa_free') };
   eq(await run(), { outcome: 'DONE', summary: '1 passports, 1 with a new article, 1 stored', error: null }, 'an article that was read anew is stored');
   eq(asked(), ['index.json', 'TR.json'], 'and only that one is asked for');
   const after = (await passportRules('tr'))!;
-  eq([after.asOf, after.rules.aa?.word, before.asOf < after.asOf], [Date.UTC(2027, 0, 2) / 1000, 'free', true], 'it counts from now on');
+  eq([after.asOf, after.rules.aa?.word], [anew, 'free'], 'it counts from now on');
   await run();
   eq(asked(), ['index.json'], 'the next day: nothing new');
   await prisma.entryRules.update({ where: { passport: 'tr' }, data: { asOf: before.asOf - DAY } });
