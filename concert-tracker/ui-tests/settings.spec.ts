@@ -2,7 +2,7 @@
  * The settings: the privacy switch (#233), and that nothing asks for Last.fm any more (#77). The other
  * tabs have files of their own: home-city, new-concerts, telegram, spotify, accounts, countries.
  */
-import { expect, prisma, test } from './fixtures';
+import { endSession, expect, prisma, test } from './fixtures';
 
 test('the privacy switch is as it was saved', async ({ page, user }) => {
   await page.goto('/settings?tab=privacy');
@@ -24,6 +24,36 @@ test('the privacy switch is as it was saved', async ({ page, user }) => {
   const saved = await page.request.patch('/api/settings/user', { data: [{ key: 'MIN_PLAYCOUNT', value: '40', valueType: 'int' }] });
   expect(saved.status()).toBe(400);
   expect(await prisma.userSetting.count({ where: { userId: user.id, key: 'MIN_PLAYCOUNT' } })).toBe(0);
+});
+
+test('a change is not called saved once the session is over', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 401|Failed to save privacy settings/);
+  await page.goto('/settings?tab=privacy');
+  const hide = page.getByRole('checkbox', { name: 'Hide all my concerts from friends on map' });
+  await expect(hide).not.toBeChecked();
+  await endSession(page);
+  await page.locator('label', { has: hide }).click();
+  await page.getByRole('button', { name: 'Save Privacy Settings' }).click();
+  await expect(page.getByText('Failed to save privacy settings')).toBeVisible();
+  await expect(page.getByText('Privacy settings saved successfully.')).toHaveCount(0);
+  expect(await prisma.userSetting.count({ where: { userId: user.id, key: 'MAP_PRIVACY_GLOBAL', value: 'true' } })).toBe(0);
+});
+
+test('a privacy switch that could not be loaded is not saved as off', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 500|Failed to fetch settings/);
+  const key = { userId: user.id, key: 'MAP_PRIVACY_GLOBAL' };
+  const now = Math.floor(Date.now() / 1000);
+  await prisma.userSetting.deleteMany({ where: key });
+  await prisma.userSetting.create({ data: { ...key, value: 'true', valueType: 'bool', createdAt: now, updatedAt: now } });
+  await page.route('**/api/settings/user', (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, json: { error: 'down' } }) : route.continue()));
+  await page.goto('/settings?tab=privacy');
+  await expect(page.getByText('Failed to load privacy settings')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save Privacy Settings' })).toHaveCount(0);
+
+  await page.unroute('**/api/settings/user');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Hide all my concerts from friends on map' })).toBeChecked();
+  await expect(page.getByText('Failed to load privacy settings')).toHaveCount(0);
 });
 
 test('nothing asks for a Last.fm account', async ({ page }) => {

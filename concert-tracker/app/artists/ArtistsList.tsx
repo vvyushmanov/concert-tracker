@@ -38,6 +38,8 @@ export default function ArtistsList({ artists: loaded, show: opensWith = 'concer
   /** Whose mark came off in this view of the favorites: they stay in it, so that nothing jumps under the finger. */
   const [justRemoved, setJustRemoved] = useState<number[]>([]);
   const [unfollowingId, setUnfollowingId] = useState<number | null>(null);
+  /** Whose unfollow was not saved. */
+  const [failedId, setFailedId] = useState<number | null>(null);
   const router = useRouter();
 
   const { isFavorite, setFavorite, error: favoriteError } = useFavorites();
@@ -58,12 +60,11 @@ export default function ArtistsList({ artists: loaded, show: opensWith = 'concer
     e.preventDefault();
     e.stopPropagation();
     setUnfollowingId(artistId);
-    try {
-      await fetch(`/api/user-artists?artistId=${artistId}`, { method: 'DELETE' });
-      router.refresh();
-    } finally {
-      setUnfollowingId(null);
-    }
+    setFailedId(null);
+    const r = await fetch(`/api/user-artists?artistId=${artistId}`, { method: 'DELETE' }).catch(() => null);
+    setUnfollowingId(null);
+    if (r?.ok) router.refresh();
+    else setFailedId(artistId);
   };
 
   const mark = (id: number, on: boolean) => {
@@ -216,6 +217,7 @@ export default function ArtistsList({ artists: loaded, show: opensWith = 'concer
                   <FavoriteButton name={artist.name} on={artist.favorite} onChange={(on) => mark(artist.id, on)} />
                   <h2 className="min-w-0 break-words text-xl font-bold">{artist.name}</h2>
                 </div>
+                {failedId === artist.id && <p role="alert" className="mb-3 text-sm text-red-700 dark:text-red-400">That didn&apos;t work. Try again.</p>}
 
                 <div className="space-y-2 text-sm text-gray-600 dark:text-gray-400">
                   <div className="flex items-center gap-2">

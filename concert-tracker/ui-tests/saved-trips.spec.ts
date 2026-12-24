@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { retryWrite } from '../lib/retryWrite';
 import { dayText, daysText } from '../lib/trips/view';
-import { expect, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
+import { endSession, expect, noSeriousProblems, panel, prisma, sideways, test, type Account } from './fixtures';
 import { on, shows, span } from './trip-shows';
 
 const has = (page: Page, name: string) => page.getByRole('button', { name: `Take out ${name}` });
@@ -173,14 +173,14 @@ test('come back to the tab: what another device changed is there, also a name th
   await expect(has(page, Alder.name)).toBeVisible();
 });
 
-test('signed out meanwhile: nothing is said to be saved', async ({ page, user }) => {
+test('signed out meanwhile: nothing is said to be saved', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 401/);
   const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
   const id = await trip(user, [Alder, Birch]);
   await page.goto(`/trips/${id}`);
-  await expect(title(page)).toHaveText('Spring');
-  await page.waitForLoadState('networkidle'); // an answer on its way would bring the session back
+  await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible(); // the page runs: only then does it take what is typed
   const cookies = await page.context().cookies();
-  await page.context().clearCookies();
+  await endSession(page);
   await page.getByRole('textbox', { name: 'Notes' }).fill('Hotel by the station');
   await page.getByRole('button', { name: 'Save notes' }).click();
   await expect(page.getByText('Not saved. Try again in a moment.')).toBeVisible();

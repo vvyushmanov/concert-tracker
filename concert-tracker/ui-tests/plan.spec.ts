@@ -1,7 +1,7 @@
 /** From a concert to one's own calendar, the way there and a bed (#232): in its panel and on its page. */
 import { readFile } from 'fs/promises';
 import type { Locator, Page } from '@playwright/test';
-import { concertId, expect, lightInTheDark, noSeriousProblems, panel, prisma, sideways, test } from './fixtures';
+import { concertId, endSession, expect, lightInTheDark, noSeriousProblems, panel, prisma, sideways, test } from './fixtures';
 
 const plan = (page: Page) => page.getByRole('group', { name: 'Plan it' });
 const calendar = (page: Page) => plan(page).getByRole('button', { name: /^Calendar/ });
@@ -56,6 +56,19 @@ test('a festival is a calendar file for all of its days', async ({ page }) => {
     expect(text).toContain('SUMMARY:Rust Valley Open Air 2027\\, Praha\r\n');
     expect(text).toContain(`DTSTART;VALUE=DATE:${day(dateStart)}\r\nDTEND;VALUE=DATE:${day(dateStart + 3 * 86400)}\r\n`);
   }
+});
+
+test('with the session over the calendar file leads to the sign-in, and from there to the file (#296)', async ({ page, user }) => {
+  const id = await concertId('Pale Harbour', 'München');
+  await page.goto(`/concerts/${id}`);
+  await calendar(page).click();
+  await endSession(page);
+  await page.getByRole('link', { name: /^Apple, Outlook, others/ }).click();
+  await page.getByLabel('Username').fill(user.username);
+  await page.getByLabel('Password').fill(user.password);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  expect((await download).suggestedFilename()).toBe(`concert-${id}.ics`);
 });
 
 test('the way to the venue and hotels near it are in Google Maps', async ({ page }) => {
