@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { kickFlights } from '@/lib/flights/job';
-import { changePlan, deleteTrip, describeTrip, parseName, parseNotes, parsePlan, restoreTrip } from '@/lib/trips/saved';
+import { idFrom } from '@/lib/requestInput';
+import { changePlan, changeTells, deleteTrip, describeTrip, parseName, parseNotes, parsePlan, parseTells, restoreTrip, turnDownConcert } from '@/lib/trips/saved';
 
 type Params = { params: Promise<{ id: string }> };
 const no = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -15,7 +16,9 @@ async function whose({ params }: Params) {
 
 /**
  * One change of a saved trip (#217): `{ plan, version }` (what it was made from; 409 when another device
- * changed it since), `{ name }`, `{ notes }`, or `{ deleted: false }` to undo a deletion.
+ * changed it since), `{ name }`, `{ notes }`, `{ deleted: false }` to undo a
+ * deletion; what to tell the user about it (#220), `{ tell: { visa: false } }`, and a concert they don't want in
+ * it, `{ turnDown: 17 }`.
  */
 export async function PATCH(request: Request, params: Params) {
   const { userId, id } = await whose(params);
@@ -30,6 +33,16 @@ export async function PATCH(request: Request, params: Params) {
     if (version === 'changed') return no('The trip was changed elsewhere', 409);
     kickFlights();
     return NextResponse.json({ version });
+  }
+  if (body.tell !== undefined) {
+    const tells = parseTells(body.tell);
+    if (!tells) return no('Send which reminders are on or off', 400);
+    return (await changeTells(userId, id, tells)) ? NextResponse.json({}) : none();
+  }
+  if (body.turnDown !== undefined) {
+    const concert = idFrom(body.turnDown);
+    if (concert === null) return no('Send the number of a concert', 400);
+    return (await turnDownConcert(userId, id, concert)) ? NextResponse.json({}) : none();
   }
   const name = body.name === undefined ? undefined : parseName(body.name);
   const notes = body.notes === undefined ? undefined : parseNotes(body.notes);

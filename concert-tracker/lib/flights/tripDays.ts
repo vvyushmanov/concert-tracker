@@ -73,5 +73,9 @@ const SPARE_DAYS = 3;
 /** Is this a trip to the whole concert? A 25-hour one that leaves the day before may be too late. */
 export function fitsConcert(o: Pick<Offer, 'outDay' | 'backDay' | 'landsAt' | 'leavesAt'>, c: ConcertDays): boolean {
   if (o.outDay < dayOf(c.dateStart, -SPARE_DAYS) || o.backDay > dayOf(lastDay(c), SPARE_DAYS)) return false;
-  return (o.landsAt ?? `${o.outDay}T23:59`) <= dayOf(c.dateStart) + LANDS_BY && (o.leavesAt ?? o.backDay) >= dayOf(lastDay(c), 1) + LEAVES_FROM;
+  return landsFor(o, c.dateStart) && leavesAfter(o, lastDay(c));
 }
+/** Is one there for a concert on this day? */
+export const landsFor = (o: Pick<Offer, 'outDay' | 'landsAt'>, day: number): boolean => (o.landsAt ?? `${o.outDay}T23:59`) <= dayOf(day) + LANDS_BY;
+/** Is this after the evening of that day, and the night? */
+export const leavesAfter = (o: Pick<Offer, 'backDay' | 'leavesAt'>, day: number): boolean => (o.leavesAt ?? o.backDay) >= dayOf(day, 1) + LEAVES_FROM;

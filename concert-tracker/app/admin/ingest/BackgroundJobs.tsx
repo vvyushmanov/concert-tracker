@@ -9,7 +9,7 @@ const NAME: Record<Job, string> = {
   coords: 'City coordinates',
   delisted: 'Vanished concerts',
   duplicates: 'Duplicates',
-  news: 'Messages about new concerts',
+  news: 'Messages to users',
   'data-sanity': 'Data check',
   flights: 'Flights',
   spotify: 'Plays from Spotify',

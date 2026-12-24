@@ -77,6 +77,7 @@ const everything = async () => JSON.stringify([
   await prisma.userConcert.findMany({ orderBy: { id: 'asc' } }),
   await prisma.concertPlaylist.findMany({ orderBy: [{ userId: 'asc' }, { concertId: 'asc' }] }),
   await prisma.tripConcert.findMany({ orderBy: [{ tripId: 'asc' }, { concertId: 'asc' }] }),
+  await prisma.tripTold.findMany({ orderBy: [{ tripId: 'asc' }, { what: 'asc' }] }),
 ]);
 
 /** Run the job → how it ended, and what it logged. */
@@ -183,7 +184,8 @@ async function main() {
   await playlist(ben, m1, 'ben-1');
   await playlist(ben, m2, 'ben-2');
   await trip(anna, 'the later one', [[u2, true], [m1, false]]); // saved trips (#217)
-  await trip(ben, 'both', [[m1, false], [m2, true]]);
+  const { id: bensTrip } = await trip(ben, 'both', [[m1, false], [m2, true]]);
+  await prisma.tripTold.createMany({ data: [`near:${u2}`, `near:${m1}`, `near:${m2}`, `seen:${g2}`, 'visa:14'].map((what) => ({ tripId: bensTrip, what, at: 7 })) }); // what was told (#220)
   same((await findDuplicates()).map(idsOf), [[p1, p2], [u1, u2], [m1, m2], [g1, g2]],
     'a past one, the unknown venue, the later posting, the listing that is gone');
 
@@ -209,6 +211,8 @@ async function main() {
     [[u1, 'anna-2'], [m1, 'ben-1']], "a playlist moves along, unless the kept concert has the user's own");
   same((await prisma.trip.findMany({ where: { userId: { in: [anna, ben] } }, orderBy: { userId: 'asc' }, include: { concerts: { orderBy: { concertId: 'asc' } } } })).map((t) => [t.name, t.version, t.concerts.map((c) => [c.concertId, c.must])]),
     [['the later one', 2, [[u1, true], [m1, false]]], ['both', 2, [[m1, true]]]], 'a saved trip keeps the concert, once, and a must stays one; a page open on it sees another version');
+  same((await prisma.tripTold.findMany({ where: { tripId: bensTrip, OR: [u1, m1, g1].map((id) => ({ what: { endsWith: `:${id}` } })) }, orderBy: { what: 'asc' } })).map((t) => t.what).sort(), [`near:${u1}`, `near:${m1}`, `seen:${g1}`].sort(),
+    'what the user was told about one listing, or turned down, counts for the other');
   let before = await everything();
   ({ result } = await run());
   check(result?.outcome === 'DONE' && result.summary === 'no show is stored more than once' && await everything() === before, 'a second run finds nothing');

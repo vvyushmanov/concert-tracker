@@ -20,6 +20,10 @@ const MAX_CITY = 30;
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const short = (s: string, max: number) => escape(cut(s, max) === s ? s : `${cut(s, max - 1).trimEnd()}…`);
 
+/** Any other message, as it is under the bell. */
+export const noticeText = (message: string, link: string | null): string =>
+  `${escape(message)}${link ? `\n\n<a href="${escape(link)}">Open the trip</a>` : ''}`;
+
 interface Group {
   name: string;
   favorite: boolean;
