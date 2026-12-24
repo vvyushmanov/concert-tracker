@@ -4,8 +4,7 @@
  *
  *   eval "$(tools/test-db.sh up)"
  *
- * It must be set in the shell: Prisma would otherwise take it from a .env file. The Python
- * tests have the same rule in scripts/tests/testenv.py.
+ * It must be set in the shell: Prisma would otherwise take it from a .env file.
  */
 import './no-network';
 

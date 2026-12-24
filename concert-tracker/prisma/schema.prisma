@@ -747,7 +747,7 @@ model ArtistConcert {
 
 // Durable async-ingest queue: the scraper agent POSTs one batch per scraped page
 // to /api/ingest, which enqueues a row here and returns 202 immediately. An
-// in-process worker drains PENDING rows serially (ingest_json.py per batch),
+// in-process worker drains PENDING rows serially (lib/ingest/),
 // decoupling the DB write pace from the HTTP request. Survives a backend
 // restart (rows persist); stale PROCESSING rows are reclaimed on boot.
 model IngestBatch {

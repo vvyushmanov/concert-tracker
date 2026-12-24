@@ -16,7 +16,7 @@ This file has what every task needs, and CI keeps it short (`tools/tests/test_gu
 | `.claude/rules/database.md` | the schema and migrations, writing to the database |
 | `.claude/rules/ingest.md` | how a crawled page is stored (`app/api/ingest/`, `lib/ingest/`, `scripts/`), vanished and double concerts |
 | `.claude/rules/jobs.md` | background jobs, outside providers, messages |
-| `.claude/rules/tests.md` | the unit and database tests, in TypeScript and Python |
+| `.claude/rules/tests.md` | the unit and database tests |
 
 How a feature works is in `docs/`: `SIGN_IN`, `SPOTIFY`, `GOOGLE_CALENDAR`, `TELEGRAM`, `FLIGHTS`, `TRIPS`, `SETLISTS`, `ARTIST_IMAGES`, `CONFIGURATION_HIERARCHY` (which setting is whose), `DEPLOYMENT_DATABASE` (grants, collation). The other files there are notes from when something was built; the code has moved on since. And nearly every file in `lib/` says at its top what it does and why: read that before asking elsewhere.
 
@@ -36,7 +36,7 @@ concert-tracker/          The app: Next.js (App Router), TypeScript, Tailwind, N
 │   ├── googleCalendar/, calendarEvent.ts, concertLinks.ts                  calendars, links to maps and hotels
 │   └── trips/, flights/                                                    trips and what they cost
 ├── prisma/               schema.prisma (the one description of the database), migrations/
-├── scripts/              Python, on its way out (#71): ingest_json.py stores a page; startup.sh, mariadb.cnf
+├── scripts/              startup.sh (development), init-db.sh and mariadb.cnf (the database)
 ├── tests/                Unit and database tests (tsx); ui-tests/: the app in a real browser (Playwright)
 ├── ux/                   Made-up concerts for the UI tests, screenshots, measuring
 └── patches/              A fix of React that Next 15 doesn't have (#189); `npm run build` applies it
@@ -47,12 +47,9 @@ docker-compose.dev.yml    Local development; docker-compose.yml: the production 
 
 ## Commands
 
-Python always through the project's virtual environment, `~/lastfm-parser/venv/bin/python`, never the system's.
-
 ```bash
 tools/ts-tests.sh [word…] [-v]     # all TypeScript tests, or those with the word in their name; starts a database itself, < 1 min
 tools/ui-tests.sh [playwright…]    # production build and UI tests (UI_BUILD=0: the last build again), ~1.5 min
-eval "$(tools/test-db.sh up)" && ~/lastfm-parser/venv/bin/python concert-tracker/scripts/tests/run_tests.py [word…]
 (cd concert-tracker && npm run lint && npm run typecheck)
 
 cp .env.example .env               # then: docker compose -f docker-compose.dev.yml up → http://localhost:3000
@@ -63,7 +60,7 @@ Without Docker's dev setup, `ux/` and `tools/ui-tests.sh` are the fastest way to
 
 ## What holds everywhere
 
-- **One process, one database.** The web process also runs the ingest worker and all background jobs, one copy of them. MariaDB 11.8 is the only database; `DATABASE_URL` (`mysql://…`) is read by Prisma and by Python, so no Prisma-only parameters in it (`connection_limit`): pymysql refuses them.
+- **One process, one database.** The web process also runs the ingest worker and all background jobs, one copy of them. MariaDB 11.8 is the only database.
 - **Concerts belong to everybody, marks to one user.** `UserConcert` (mark, notes, private) and `UserArtist` (followed artists, plays, favorites) are each user's; whose countries count is `UserActiveCountry`. Private marks and `MAP_PRIVACY_GLOBAL` hold wherever friends see something.
 - **Every write that reads first** goes through `retryWrite(() => prisma.$transaction(…))`: the ingest writes at the same time, and MariaDB refuses the slower of two. One piece of work per transaction, nothing in it waits for a network. Why: `.claude/rules/database.md`.
 - **Play counts** are Last.fm's old ones plus Spotify's: read them through `lib/plays.ts` only.

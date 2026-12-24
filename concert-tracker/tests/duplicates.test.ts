@@ -1,17 +1,14 @@
 /**
  * Integration test for lib/duplicates.ts (#89, #135, #162): which stored concerts are one show, what is
- * left of them, when nothing is merged, and that the next crawl (the real ingest_json.py) brings none
- * of them back. Needs a test database (tools/test-db.sh) and a Python with scripts/requirements.txt
- * ($PYTHON_BIN, else python3):
+ * left of them, when nothing is merged, and that the next crawl brings none
+ * of them back. Needs a test database (tools/test-db.sh):
  *   npx tsx tests/duplicates.test.ts
  */
 import './require-test-db';
-import { join } from 'path';
 import type { ConcertStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
 process.env.INGEST_WORKER_ENABLED = 'false'; // the test drains the queue itself
-process.env.SCRIPTS_DIR = join(__dirname, '../scripts'); // read when lib/runScript.ts is imported
 
 const P = '__test_dup_';
 const DAY = 86400;

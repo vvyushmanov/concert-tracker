@@ -128,7 +128,7 @@ export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)
     const byPlace = new Map<string, Upcoming[]>();
     for (const c of concerts) byPlace.set(c.place, [...(byPlace.get(c.place) ?? []), c]);
     // The source posts a show again under a new number. Ingest recognises that when days,
-    // city and headliner are the same (database/same_show.py). Here a wrong guess merges
+    // city and headliner are the same (lib/sameShow.ts). Here a wrong guess merges
     // nothing, so the same day, city and an artist in common are enough: it is on.
     const newerListing = (c: Upcoming) => byPlace.get(c.place)?.find((o) =>
       o.id !== c.id && o.lastSeenAt > c.lastSeenAt && o.delistedAt === null && !isMissing(crawls, o)

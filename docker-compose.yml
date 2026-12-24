@@ -1,5 +1,5 @@
-# Production stack: MariaDB + one Next.js container (which also runs the Python
-# scripts and applies migrations on start). Build + start + cache cleanup:
+# Production stack: MariaDB + one Next.js container (which also stores the crawled
+# pages and applies migrations on start). Build + start + cache cleanup:
 #   ./deploy.sh
 # Alongside the dev stack on one machine: WEB_PORT=3001 docker compose up -d --build
 name: concert-tracker
@@ -54,15 +54,10 @@ services:
     volumes:
       # Mount shared data directory (for backups/exports)
       - ./data:/app/data
-      # Mount .env for the Python scripts' load_dotenv (API keys).
-      # Node never reads this file — its config is the environment block below.
-      - ./.env:/app/scripts/.env:ro
     environment:
       - NODE_ENV=production
-      # No Prisma-only query params here (e.g. connection_limit): the Python
-      # scripts read the same URL and pymysql rejects unknown options
       - DATABASE_URL=mysql://${MYSQL_USER:-concertuser}:${MYSQL_PASSWORD:-concertpass}@db:3306/concerts
-      # Read by the seed on first start (Python gets them from the mounted .env)
+      # Read by the seed on first start
       - COUNTRY_CODES=${COUNTRY_CODES:-}
       - FANART_API_KEY=${FANART_API_KEY:-}
       - TRAVELPAYOUTS_TOKEN=${TRAVELPAYOUTS_TOKEN:-}
@@ -85,7 +80,6 @@ services:
       - SIGN_IN_LIMIT_BY_ADDRESS=${SIGN_IN_LIMIT_BY_ADDRESS:-false}
       # Bearer token for POST /api/ingest (desktop scraper agent)
       - INGEST_TOKEN=${INGEST_TOKEN}
-      - INGEST_WRITER=${INGEST_WRITER:-}
       - METRICS_TOKEN=${METRICS_TOKEN:-}
     restart: unless-stopped
     healthcheck:
@@ -95,7 +89,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
-    # Covers Node plus the Python scripts it spawns (ingest, artist sync)
     mem_limit: 512m
     logging: *logging
     depends_on:

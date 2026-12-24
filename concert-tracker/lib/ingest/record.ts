@@ -88,7 +88,7 @@ export const wasLineupMissing = (record: unknown): boolean => isObject(record) &
 
 /**
  * JSON as it is stored in `performers` and `ticketLinks`: with a space after , and : and everything
- * but ASCII escaped. That is how the Python writer stored them. Spelled in another way, every
+ * but ASCII escaped, as the writer before this one (in Python) spelled them. In another way, every
  * concert would look changed.
  */
 export function storedJson(value: unknown): string {

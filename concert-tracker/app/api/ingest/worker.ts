@@ -20,16 +20,12 @@
  * never spawn a second drain loop (same trick as ./state.ts and lib/prisma.ts).
  */
 import type { Prisma } from '@prisma/client';
-import { writeFile, unlink } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { withDeadline } from '@/lib/deadline';
 import { PAGE_DEADLINE, writePage } from '@/lib/ingest/page';
-import { keepPagesFor, workerEnabled, writesInTypeScript } from '@/lib/ingestSwitch';
+import { keepPagesFor, workerEnabled } from '@/lib/ingestSwitch';
 import { planBatchUpdate } from './outcome';
 import { jobTag } from '@/lib/jobLog';
-import { runScript } from '@/lib/runScript';
 
 const MAX_ATTEMPTS = 4; // batch → ERROR (dead-letter) after this many failed tries
 const STALE_MS = 5 * 60 * 1000; // a PROCESSING row older than this is presumed orphaned (crash) and reclaimed; a page is given up after 3 min
@@ -39,42 +35,11 @@ const state = ((globalThis as { __ingestWorker?: { draining: boolean } }).__inge
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-/** Store the page of a batch, with the writer that is switched on (lib/ingestSwitch.ts). Throws if it wasn't. */
+/** Store the page of a batch. Throws if it wasn't. */
 async function storePage(batch: ClaimedBatch): Promise<Record<string, unknown>> {
-  const tag = jobTag('ingest', batch.id);
-  if (writesInTypeScript()) {
-    return withDeadline(PAGE_DEADLINE, (signal) => writePage(JSON.parse(batch.payload), { observedAt: batch.createdAt, tag, signal }));
-  }
-  const inputPath = join(tmpdir(), `ingest-batch-${batch.id}-${process.pid}.json`);
-  try {
-    await writeFile(inputPath, batch.payload, 'utf-8'); // payload is already a JSON array string
-    return await runIngest(inputPath, tag, batch.createdAt);
-  } finally {
-    await unlink(inputPath).catch(() => {});
-  }
-}
-
-/**
- * Run ingest_json.py on a JSON file and resolve its parsed INGEST_RESULT line;
- * rejects if it failed, or hung and was stopped (lib/runScript.ts).
- * Its log lines (stderr) are forwarded to the server log at their own level and
- * tagged `[job=ingest id=<batch id>]` (lib/jobLog.ts); the INGEST_RESULT line on
- * stdout is parsed, not echoed. How much it logs is LOG_LEVEL on the Deployment
- * (DEBUG: per concert, artist and city); INGEST_VERBOSE=1 still forces DEBUG.
- */
-async function runIngest(inputPath: string, tag: string, observedAt: number): Promise<Record<string, unknown>> {
-  // --observed-at: the records are as of the enqueue time, so a retried (old)
-  // batch never overwrites what a later scrape of the same listing wrote.
-  const args = ['--input-json', inputPath, '--observed-at', String(observedAt)];
-  if (process.env.INGEST_VERBOSE === '1') args.push('--debug');
-  const run = await runScript('ingest_json.py', args, { tag, answers: ['INGEST_RESULT '] });
-  if (run.code !== 0) throw new Error(`ingest_json.py: ${run.ended}${run.stderrTail ? `: ${run.stderrTail.slice(-800)}` : ''}`);
-  if (!run.answer) throw new Error('ingest_json.py produced no INGEST_RESULT line');
-  try {
-    return JSON.parse(run.answer.slice('INGEST_RESULT '.length));
-  } catch {
-    throw new Error('ingest_json.py INGEST_RESULT line was not valid JSON');
-  }
+  // As of the time it was enqueued: a retried (old) batch never overwrites what a later crawl of the same listing wrote
+  const opts = { observedAt: batch.createdAt, tag: jobTag('ingest', batch.id) };
+  return withDeadline(PAGE_DEADLINE, (signal) => writePage(JSON.parse(batch.payload), { ...opts, signal }));
 }
 
 /** Reclaim PROCESSING rows orphaned by a crash/restart so they get retried. */

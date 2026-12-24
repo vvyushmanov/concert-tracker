@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Regenerate database/normalizers/iso3166.json from the pycountry package.
+"""Regenerate concert-tracker/lib/iso3166.json from the pycountry package.
 
 pycountry is NOT a project dependency; run this from a throwaway venv:
 
     python3 -m venv /tmp/pc && /tmp/pc/bin/pip install pycountry
-    /tmp/pc/bin/python concert-tracker/scripts/tools/gen_iso3166.py
+    /tmp/pc/bin/python tools/iso3166.py
 """
 import json
 import os
 
 import pycountry
 
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                   'database', 'normalizers', 'iso3166.json')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'concert-tracker', 'lib', 'iso3166.json')
 
 rows = []
 for c in sorted(pycountry.countries, key=lambda c: c.alpha_2):

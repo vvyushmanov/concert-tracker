@@ -2,8 +2,7 @@
 # Multi-stage build; only the slim runner stage ships. Build cache is pruned
 # after each build by deploy.sh, so nothing from the build stages lingers.
 
-# Alpine 3.23 pinned: it is the last release with Python 3.12 (the scripts'
-# target) and its nodejs package tracks Node 24 LTS
+# Alpine 3.23 pinned: its nodejs package (the runner's) is Node 24, like the builder's
 ARG ALPINE=3.23
 
 # Stage 1: Builder
@@ -54,22 +53,7 @@ RUN PRISMA_VERSION=$(node -p "require('/tmp/package-lock.json').packages['node_m
 FROM alpine:${ALPINE} AS runner
 WORKDIR /app
 
-# Python deps first (rarely change): build-only pip lives in a virtual package
-# that is removed in the same layer, so the image carries no pip/setuptools.
-# Also dropped: greenlet (SQLAlchemy only needs it for asyncio, unused here)
-# and stdlib parts nothing imports at runtime.
-COPY scripts/requirements.txt /tmp/requirements.txt
-RUN apk add --no-cache nodejs openssl ca-certificates python3~=3.12 \
-    && apk add --no-cache --virtual .pip py3-pip \
-    && pip3 install --no-cache-dir --break-system-packages -r /tmp/requirements.txt \
-    && pip3 uninstall -y --break-system-packages greenlet \
-    && apk del .pip \
-    && rm -rf /tmp/requirements.txt /root/.cache \
-    && cd /usr/lib/python3.12 \
-    && rm -rf ensurepip lib2to3 pydoc_data turtledemo site-packages/sqlalchemy/testing \
-    && find . -type d -name tests -prune -exec rm -rf {} + \
-    && cd / \
-    && update-ca-certificates
+RUN apk add --no-cache nodejs openssl ca-certificates
 
 # Add Comodo AAA root certificate (required for Cloudflare certificate chain)
 # This certificate was removed from Alpine's ca-certificates in recent versions
@@ -120,9 +104,6 @@ COPY --from=prisma-cli /opt/prisma/node_modules /opt/prisma/node_modules
 # The CLI insists on its own query engine (and tries to download one at
 # runtime); point it at the app's identical engine instead of shipping two
 RUN ln -s /app/node_modules/.prisma/client/libquery_engine-*.so.node /opt/prisma/node_modules/@prisma/engines/
-
-# Copy Python scripts (spawned by the API routes from /app/scripts)
-COPY --chown=nextjs:nodejs scripts ./scripts
 
 # Create data directory for database and .next cache directory
 RUN mkdir -p /app/data /app/.next/cache && chown -R nextjs:nodejs /app/data /app/.next

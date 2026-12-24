@@ -65,7 +65,7 @@ for (const [bare, full, want] of [[1, 0, false], [9, 0, false], [5, 5, false], [
 same(lineupsMissing(Array(10).fill('x')), false, 'what is no object is not a bare listing');
 same([wasLineupMissing({ _lineups_missing: true }), wasLineupMissing(record), wasLineupMissing(null)], [true, false, false], 'marked as part of such a page');
 
-console.log("— stored JSON is Python's json.dumps —");
+console.log("— JSON as it is stored —");
 // The expected texts are what json.dumps printed
 const dumps: [unknown, string][] = [
   [['A', 'B c'], '["A", "B c"]'],
