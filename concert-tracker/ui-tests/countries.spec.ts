@@ -35,9 +35,9 @@ test('the page of a country filters its concerts by artist and city', async ({ p
   await page.getByLabel('Artist', { exact: true }).selectOption('Pale Harbour');
   await count(4);
   await expect(card('Songs for the Last Train')).toHaveCount(3);
-  await page.getByLabel('City', { exact: true }).selectOption('Berlin');
+  await page.getByLabel('City', { exact: true }).selectOption('berlin');
   await count(1);
-  await expect(page.getByRole('heading', { name: 'Berlin (1 concert)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'berlin (1 concert)' })).toBeVisible();
   // The headliner isn't one of them
   await expect(card('Songs for the Last Train')).toContainText('Your artists:Pale HarbourIron Lullaby');
 
