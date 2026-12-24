@@ -46,17 +46,15 @@ export default function CalendarTab({ isAdmin, ended }: { isAdmin: boolean; ende
   const [end, setEnd] = useState(ended && Object.hasOwn(ENDED, ended) ? ENDED[ended] : null);
 
   /** What went wrong; null: nothing. */
-  const send = async (method: 'GET' | 'POST' | 'DELETE', query = ''): Promise<string | null> => {
-    try {
-      const r = await fetch(`/api/settings/calendar${query}`, { method });
-      const answer = await r.json();
-      if (!r.ok) return answer.error;
-      setState(answer);
-      return null;
-    } catch {
-      return "The server didn't answer. Try again.";
-    }
-  };
+  const send = (method: 'GET' | 'POST' | 'DELETE', query = ''): Promise<string | null> =>
+    fetch(`/api/settings/calendar${query}`, { method })
+      .then(async (r) => {
+        const answer = await r.json();
+        if (!r.ok) return answer.error;
+        setState(answer);
+        return null;
+      })
+      .catch(() => "The server didn't answer. Try again.");
   useEffect(() => {
     void send('GET').then(setError);
     // Said once: a reload, another tab and back, or a bookmark must not say it again.

@@ -28,6 +28,7 @@ export default function SavedTrip({ trip, saved }: { trip: TripData; saved: Save
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const said = takeSaid();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- taking the message empties it, and a status that is on the page from the start isn't read out
     if (said) setMessage(said);
   }, []);
 

@@ -33,7 +33,6 @@ interface ConcertMapProps {
   selectedFriendIds: number[];
   onMarkerClick?: (concertIds: number[]) => void;
   onViewportChange?: (visibleConcertIds: number[]) => void;
-  triggerViewportUpdate?: number;
 }
 
 /** A friend's dot on a marker or a cluster, as in the legend: solid is going, a ring is interested. */
@@ -69,7 +68,7 @@ const fitToMap = (popup: L.Popup) => {
   return popup;
 };
 
-export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange, triggerViewportUpdate }: ConcertMapProps) {
+export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange }: ConcertMapProps) {
   const mapRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.MarkerClusterGroup | null>(null);
 
@@ -466,16 +465,16 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     }
   }, [concerts, currentUserId, selectedFriendIds]);
 
-  // Recalculate viewport when triggered by filter changes
+  // Other concerts in the same view: which of them are in it
   useEffect(() => {
-    if (!mapRef.current || !onViewportChangeRef.current || triggerViewportUpdate === 0) return;
+    if (!mapRef.current || !onViewportChangeRef.current) return;
 
     try {
       onViewportChangeRef.current(idsInView(mapRef.current, concertsRef.current));
     } catch {
       // Map not fully initialized yet: the map's own events follow
     }
-  }, [triggerViewportUpdate]);
+  }, [concerts]);
 
   return (
     <>

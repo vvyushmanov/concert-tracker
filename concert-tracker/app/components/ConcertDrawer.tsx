@@ -161,7 +161,6 @@ export default function ConcertDrawer({
   tourDates = [],
 }: ConcertDrawerProps) {
   const [concert, setConcert] = useState<Concert | null>(null);
-  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -186,6 +185,19 @@ export default function ConcertDrawer({
     onOpenConcertRef.current = onOpenConcert;
   });
 
+  // Another concert, or none: nothing of the one before shows under the new id.
+  const [shownId, setShownId] = useState(concertId);
+  if (shownId !== concertId) {
+    setShownId(concertId);
+    setConcert(null);
+    setSaveError(null);
+    setLoadError(null);
+    setIsSaving(false);
+    setNoteSaved(false);
+    setShowImageModal(false);
+  }
+  const loading = concertId !== null && concert === null && loadError === null;
+
   const closeImage = () => {
     setShowImageModal(false);
     requestAnimationFrame(() => imageButtonRef.current?.focus());
@@ -196,19 +208,11 @@ export default function ConcertDrawer({
   }, [showImageModal]);
 
   useEffect(() => {
-    // Reset on every change, so a previous concert never shows under a new id.
-    setConcert(null);
-    setSaveError(null);
-    setLoadError(null);
-    setIsSaving(false);
-    setNoteSaved(false);
-    setShowImageModal(false);
     if (!concertId) return;
 
     // Abort the previous request: a slow response for the concert opened
     // before must not land after the one for the concert opened now.
     const controller = new AbortController();
-    setLoading(true);
     (async () => {
       try {
         const readAt = performance.now();
@@ -230,8 +234,6 @@ export default function ConcertDrawer({
         setLoadError(
           err instanceof Error && err.message === 'HTTP 404' ? "This concert isn't here any more." : "Couldn't load this concert."
         );
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
       }
     })();
     return () => controller.abort();

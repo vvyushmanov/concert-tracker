@@ -1,19 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { filterPageHref } from '@/lib/concertFilters';
 import type { Digest } from '@/lib/newsDigest';
+import { useBrowserValue } from '@/lib/useBrowserValue';
 import { useFilterQuery } from './useFilterQuery';
 
 /** Over the list that a message about new concerts opens (#9): what it is, and the way to the whole list. */
 export default function DigestBanner({ digest, onList }: { digest: Digest; onList: number }) {
   const total = digest.concertIds.length;
   const query = useFilterQuery();
-  /** In the viewer's time zone, so only after mount. */
-  const [day, setDay] = useState<string | null>(null);
-  useEffect(() => setDay(format(new Date(digest.createdAt * 1000), 'd MMM')), [digest.createdAt]);
+  /** In the viewer's time zone, so only in the browser. */
+  const day = useBrowserValue(() => format(new Date(digest.createdAt * 1000), 'd MMM'), null);
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-4 rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-950/40 px-4 pt-2.5 pb-1 md:pb-2.5 text-sm text-gray-900 dark:text-gray-100">
       <p className="mr-auto">

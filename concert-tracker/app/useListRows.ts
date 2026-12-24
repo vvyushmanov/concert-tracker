@@ -58,6 +58,7 @@ export function useListRows(total: number): { rows: number; end: RefObject<HTMLD
       const back = listUrl(left.url) === listUrl(href) && window.scrollY >= bottom - 1;
       if (left.url === href || back) goTo.current = left.y;
     }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the history entry is the browser's, and the rows have to be there before it scrolls, after the render that matches the server's
     setRows(kept);
   }, []);
   useLayoutEffect(() => {

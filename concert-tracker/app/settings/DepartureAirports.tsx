@@ -37,8 +37,7 @@ export default function DepartureAirports({
   // Our own list answers at once: no search button, only a short wait while typing.
   useEffect(() => {
     const q = query.trim();
-    setFailed(false);
-    if (q.length < 2) return setFound(null);
+    if (q.length < 2) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
       fetch(`/api/settings/home/airports?q=${encodeURIComponent(q)}`, { signal: abort.signal })
@@ -54,8 +53,15 @@ export default function DepartureAirports({
     };
   }, [query]);
 
+  /** What is in the box; what was found stays until the next answer, or until too little is left to ask with. */
+  const type = (value: string) => {
+    setQuery(value);
+    setFailed(false);
+    if (value.trim().length < 2) setFound(null);
+  };
+
   const add = (a: Departure) => {
-    setQuery('');
+    type('');
     inputRef.current?.focus();
     onChange([...codes, a.code], `Added: ${label(a)}.`);
   };
@@ -107,7 +113,7 @@ export default function DepartureAirports({
             maxLength={100}
             autoComplete="off"
             aria-describedby={listId}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => type(e.target.value)}
             placeholder="City or code, like LIS"
             className="mt-1.5 min-h-[44px] w-full sm:max-w-sm px-3 border border-gray-300 bg-white rounded-md text-base text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 dark:placeholder:text-gray-300"
           />

@@ -61,7 +61,12 @@ interface DayInputProps {
 /** A date field that keeps what is typed until it is a day in the range: a year is typed digit by digit. */
 function DayInput({ id, label, day, min, max, onPick }: DayInputProps) {
   const [typed, setTyped] = useState(concertDayKey(day));
-  useEffect(() => setTyped(concertDayKey(day)), [day]);
+  // Another day from outside (the slider, a preset): the field follows.
+  const [shownDay, setShownDay] = useState(day);
+  if (shownDay !== day) {
+    setShownDay(day);
+    setTyped(concertDayKey(day));
+  }
   return (
     <div>
       <label htmlFor={id} className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
@@ -103,15 +108,12 @@ export default function MapClient({ userId, nearHome, hasFavorites, countryNames
   const [friends, setFriends] = useState<MapFriend[] | null>(null);
   /** Codes of every country the map has had concerts in: a shorter period doesn't take its button away. */
   const [seenCountries, setSeenCountries] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   
   // Sidebar state
   const [isSidebarMinimized, setIsSidebarMinimized] = useState(false);
   const [selectedConcertIds, setSelectedConcertIds] = useState<number[]>([]);
   /** Null until the map has said what it shows. */
   const [visibleConcertIds, setVisibleConcertIds] = useState<number[] | null>(null);
-  const [triggerViewportUpdate, setTriggerViewportUpdate] = useState(0);
 
   // Below 1024 px the filters and the list are sheets over the map, one at a time.
   const [sheet, setSheet] = useState<'filters' | 'list' | null>(null);
@@ -132,59 +134,59 @@ export default function MapClient({ userId, nearHome, hasFavorites, countryNames
   const setPeriod = (first: number, last: number) => setFilters({ period: livePeriod([first, last], today) });
   const [showCustomDateRange, setShowCustomDateRange] = useState(typeof filters.period !== 'number');
 
-  const fetchFriends = async () => {
-    try {
-      const response = await fetch('/api/map/friends');
-      if (!response.ok) throw new Error('Failed to fetch friends');
-      const data = await response.json();
-      setFriends(data.friends);
-    } catch (err) {
-      console.error('Error fetching friends:', err);
-      setFriends([]);
-    }
-  };
-
-  const fetchConcerts = async (params: URLSearchParams, signal: AbortSignal) => {
-    setLoading(true);
-    setError(null);
-    
-    try {
-      const response = await fetch(`/api/map/concerts?${params}`, { signal });
-      if (!response.ok) throw new Error('Failed to fetch concerts');
-      
-      const data = await response.json();
-      if (signal.aborted) return;
-      setConcerts(data.concerts.map(toShown));
-      setSeenCountries((codes) => [...new Set([...codes, ...data.concerts.map((c: MapConcert) => c.country.code.toLowerCase())])]);
-    } catch (err) {
-      if (signal.aborted) return;
-      console.error('Error fetching concerts:', err);
-      setError(err instanceof Error ? err.message : 'Failed to load concerts');
-    } finally {
-      if (!signal.aborted) setLoading(false);
-    }
-  };
-
   // Fetch friends list on mount
   useEffect(() => {
-    fetchFriends();
+    (async () => {
+      try {
+        const response = await fetch('/api/map/friends');
+        if (!response.ok) throw new Error('Failed to fetch friends');
+        const data = await response.json();
+        setFriends(data.friends);
+      } catch (err) {
+        console.error('Error fetching friends:', err);
+        setFriends([]);
+      }
+    })();
   }, []);
 
   // Counts "ask again": after a mark, and the Retry button.
   const [asked, setAsked] = useState(0);
   const askAgain = useCallback(() => setAsked((n) => n + 1), []);
 
-  // Fetch concerts when the period or the friends change; the other filters are applied here.
+  // What to ask for: a new one when the period or the friends change, or to ask again. The other
+  // filters are applied here.
+  const friendIds = filters.friends.join(',');
+  const question = useMemo(() => ({ startDate, endDate, friendIds, asked }), [startDate, endDate, friendIds, asked]);
+  /** Which question was answered last, and what went wrong with it. */
+  const [answer, setAnswer] = useState<{ to: typeof question; error: string | null } | null>(null);
+  const loading = answer?.to !== question;
+  const error = loading ? null : answer!.error;
+
   // Only the latest question's answer counts: the one before it is cancelled, or a slow answer
   // would put its period under the new one's button.
-  const friendIds = filters.friends.join(',');
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ startDate: String(startDate), endDate: String(endDate) });
-    if (friendIds) params.set('friendIds', friendIds);
-    fetchConcerts(params, controller.signal);
+    const { signal } = controller;
+    const params = new URLSearchParams({ startDate: String(question.startDate), endDate: String(question.endDate) });
+    if (question.friendIds) params.set('friendIds', question.friendIds);
+    (async () => {
+      try {
+        const response = await fetch(`/api/map/concerts?${params}`, { signal });
+        if (!response.ok) throw new Error('Failed to fetch concerts');
+
+        const data = await response.json();
+        if (signal.aborted) return;
+        setConcerts(data.concerts.map(toShown));
+        setSeenCountries((codes) => [...new Set([...codes, ...data.concerts.map((c: MapConcert) => c.country.code.toLowerCase())])]);
+        setAnswer({ to: question, error: null });
+      } catch (err) {
+        if (signal.aborted) return;
+        console.error('Error fetching concerts:', err);
+        setAnswer({ to: question, error: err instanceof Error ? err.message : 'Failed to load concerts' });
+      }
+    })();
     return () => controller.abort();
-  }, [startDate, endDate, friendIds, asked]);
+  }, [question]);
 
   /** "Saved" counts only who marked it, "shared" asks for more than one of the people on the map. */
   const inScope = useMemo(() => {
@@ -240,15 +242,6 @@ export default function MapClient({ userId, nearHome, hasFavorites, countryNames
   const handleMarkerClick = (concertIds: number[]) => {
     setSelectedConcertIds(concertIds);
   };
-
-  // Trigger viewport recalculation when filtered concerts change
-  useEffect(() => {
-    // When filters change, trigger map to recalculate viewport
-    // Skip initial render (when concerts is empty array on mount)
-    if (concerts.length > 0 || filteredConcerts.length > 0) {
-      setTriggerViewportUpdate(prev => prev + 1);
-    }
-  }, [filteredConcerts, concerts]);
 
   return (
     <div className="flex flex-col bg-gray-50 dark:bg-gray-900 h-page">
@@ -563,7 +556,6 @@ export default function MapClient({ userId, nearHome, hasFavorites, countryNames
                 selectedFriendIds={filters.friends}
                 onMarkerClick={handleMarkerClick}
                 onViewportChange={setVisibleConcertIds}
-                triggerViewportUpdate={triggerViewportUpdate}
               />
               {/* It needs a mouse and room: on a phone the dates are among the filters */}
               <div className="max-lg:hidden">
