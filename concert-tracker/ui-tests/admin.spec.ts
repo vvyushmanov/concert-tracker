@@ -1,4 +1,4 @@
-import { expect, noSeriousProblems, prisma, test } from './fixtures';
+import { expect, fewUsers, noSeriousProblems, prisma, test } from './fixtures';
 
 test.use({ role: 'ADMIN' });
 
@@ -58,6 +58,35 @@ test('the audit log keeps what a deleted user did, under their name', async ({ p
   await expect(page.getByText(`${gone.username} (deleted)`)).toBeVisible();
   // The deletion is an entry too, of who did it
   expect(await prisma.settingAuditLog.count({ where: { userId: user.id, username: user.username, newValue: 'DELETED' } })).toBe(1);
+});
+
+test('nobody takes the admin role from themselves', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 400/);
+  await fewUsers(page, user);
+  page.on('dialog', (d) => void d.accept());
+  await page.goto('/admin/users');
+  await page.getByRole('row').filter({ hasText: user.username }).getByRole('button', { name: 'Change to User' }).click();
+  await expect(page.getByText('Cannot change your own role')).toBeVisible();
+  expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).role).toBe('ADMIN');
+});
+
+test('who is no admin any more, or has no account any more, notices it at once', async ({ page, user, isMobile }) => {
+  test.skip(isMobile, 'the same server');
+  // No page is open while the user changes: what it still asks for would be refused, too.
+  const answer = async (path: string) => {
+    const response = await page.request.get(path, { maxRedirects: 0 });
+    const to = response.headers().location;
+    return to ? new URL(to, 'http://app').pathname : response.status();
+  };
+  expect(await answer('/admin/users')).toBe(200);
+  await prisma.user.update({ where: { id: user.id }, data: { role: 'USER' } });
+  expect(await answer('/api/admin/users'), 'an admin route').toBe(403);
+  expect(await answer('/admin/users'), 'an admin page leads to the concerts').toBe('/');
+  await prisma.user.delete({ where: { id: user.id } });
+  expect(await answer('/api/notifications'), 'any other route').toBe(401);
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByLabel('Username')).toBeVisible();
 });
 
 test('an audit entry opens with the keyboard', async ({ page, user }) => {

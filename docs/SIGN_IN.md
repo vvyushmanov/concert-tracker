@@ -83,6 +83,8 @@ only the browser that began it can finish it. Another site can't begin it.
   of theirs is kept, unless they switch on the calendar "Concerts" ([GOOGLE_CALENDAR.md](GOOGLE_CALENDAR.md)). The email address is stored only to show which account it is.
 - **The session** is Auth.js's, the same as with a password. `flow.ts` gives the provider `identity` in
   `auth.ts` a ticket that never leaves the server and is good for a minute.
+- **A session follows its user** (`lib/sessionUser.ts`): every request takes the name and the role from the
+  database, and the session of a deleted account is over.
 - **No password** is an empty `User.hashedPassword`. The sign-in refuses it like a wrong one.
 - **Spotify asks again** ("Allow…?") when somebody connects or joins, so that a shared computer doesn't
   take the last person's account without a word. To sign in it doesn't, unless the last try went wrong.

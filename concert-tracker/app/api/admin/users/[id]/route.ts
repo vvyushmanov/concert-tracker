@@ -107,6 +107,11 @@ export async function PATCH(
       return Response.json({ error: 'User not found' }, { status: 404 });
     }
 
+    // It would count at once (lib/sessionUser.ts): the only admin could not take it back
+    if (role && role !== existingUser.role && userId === parseInt(session.user.id)) {
+      return Response.json({ error: 'Cannot change your own role' }, { status: 400 });
+    }
+
     // Prepare update data
     const updateData: any = {
       updatedAt: Math.floor(Date.now() / 1000)
