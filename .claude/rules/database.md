@@ -15,7 +15,7 @@ paths:
 ## A change of the schema
 1. Edit `prisma/schema.prisma`. Then, inside the web container (`docker compose -f docker-compose.dev.yml exec web …`), or against a database of `tools/test-db.sh`: `npx prisma migrate dev --create-only --name <what>`. Its name must sort after the last one: some are dated ahead of the calendar.
 2. The first statement of its `migration.sql` is `SET SESSION lock_wait_timeout = 60;`. Without it, a migration can block every reader for a day (#130; `tests/migrations.test.ts` checks). README, "When a table is in use during a migration", has the way back.
-3. **It must not break the release before it**: a new pod migrates while the old one still serves, and the old Prisma client selects every column it knows. So a column is dropped only in the release after the one that stopped using it. Until then `NOT_IN_MODELS` of `test_models_match_schema.py` lists it with its issue, and Prisma offers its `DROP COLUMN` in whatever migration comes next: take out every one you didn't mean.
+3. **It must not break the release before it**: a new pod migrates while the old one still serves, and the old Prisma client selects every column it knows. So a column is dropped only in the release after the one that stopped using it. Until then `NOT_IN_MODELS` of `test_models_match_schema.py` lists it with its issue, and Prisma offers its `DROP COLUMN` in whatever migration comes next: take out every one you didn't mean. CI starts the last release on the migrated database (`tools/image-test.sh`): it migrates, stores a page, follows, marks, and opens the main pages, no more than that.
 4. The same change in `scripts/database/models.py`, or a line in `NOT_IN_MODELS` for a column only the web app uses. CI fails otherwise.
 5. `npx prisma migrate deploy` (`migrate dev` would ask for one more migration, with the same drops), then restart `web`: a running dev server has the old client in memory. No `prisma format`: it moves the comments.
 
@@ -31,4 +31,4 @@ The ingest and a user write at the same time, and each looks for a row before it
 - An old concert ID can be a merged one: `ConcertAlias`, `lib/concertAlias.ts`.
 - `CityMapping.originalCity` has a binary collation, so that "Istanbul" and "İstanbul" are two spellings (`migrations/README_COLLATION.md`).
 - `Friendship` is one row for both directions.
-- `scripts/mariadb.cnf` (16 MB buffer pool, 50 connections) is what development and production run with. CI and `tools/test-db.sh` start MariaDB with its defaults, so a green CI says nothing about those limits.
+- `scripts/mariadb.cnf` (16 MB buffer pool, 50 connections) is what development and production run with. CI and `tools/test-db.sh` start MariaDB with its defaults, so green tests say nothing about those limits; only `tools/image-test.sh` has them.
