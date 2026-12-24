@@ -36,8 +36,9 @@ RUN npm run build \
     && npx esbuild prisma/migrate.ts prisma/seed.ts --bundle --platform=node --external:@prisma/client \
        --outdir=prisma --log-level=warning
 
-# Stage 2: Prisma CLI for `migrate deploy` at container start (~30 MB, vs the
-# full builder node_modules). Its query engine duplicates the app's, so drop it.
+# Stage 2: Prisma CLI for `migrate deploy` at container start (~50 MB, vs the
+# full builder node_modules). Its query engine duplicates the app's, so drop it, and
+# what a migration doesn't use: Studio, engines for other databases, a copy of the client, types.
 FROM node:24-alpine${ALPINE} AS prisma-cli
 WORKDIR /opt/prisma
 RUN apk add --no-cache openssl
@@ -46,8 +47,9 @@ COPY package-lock.json /tmp/package-lock.json
 RUN PRISMA_VERSION=$(node -p "require('/tmp/package-lock.json').packages['node_modules/prisma'].version") \
     && npm init -y >/dev/null \
     && npm install --omit=dev --no-audit --no-fund "prisma@${PRISMA_VERSION}" \
-    && rm -f node_modules/@prisma/engines/libquery_engine-* \
-    && rm -rf node_modules/prisma/build/public
+    && rm -f node_modules/@prisma/engines/libquery_engine-* node_modules/prisma/build/query_* \
+    && rm -rf node_modules/prisma/build/public node_modules/prisma/prisma-client \
+       node_modules/effect/src node_modules/effect/dist/dts node_modules/effect/dist/esm
 
 # Stage 3: Runner — plain Alpine + its nodejs package (shared system libs:
 # ~80 MB smaller than the official node image, and no npm/yarn/corepack).
