@@ -251,7 +251,8 @@ eq(months.map((m) => [m.label, m.items.length]), [['January 2027', 1], ['Februar
 // ── What the concerts page is sent ───────────────────────────────────────────
 console.log('\nThe concert the browser gets (#12)');
 {
-  /** As getRelevantConcerts() returns it. */
+  const HOME = { home: { name: 'Köln, Germany', lat: 50.9, lon: 6.9 }, nearHours: 4 };
+  /** As getRelevantConcerts() returns it, and with what the filters are told of the distance. */
   const stored = (over: object) => ({
     id: 1, eventUrl: EV, imageUrl: null, venue: 'Halle', createdAt: 1, updatedAt: 1, delistedAt: null, status: 'INTERESTED', notes: 'a note', isPrivate: true,
     distanceKm: 100, near: true, ticketLinks: tickets, performers: '[]',
@@ -262,7 +263,7 @@ console.log('\nThe concert the browser gets (#12)');
   });
   const cases = [stored({}), stored({ ...many, id: 2 }), stored({ ...own, id: 3, dateEnd: D + DAY_SECONDS }), stored({ artists: tour.artists!.map((x) => ({ ...x, artist: { ...x.artist, favorite: x.artist.name === 'Small One' } })), id: 4, ticketLinks: '[]' })];
   for (const full of cases) {
-    const slim = toPageConcert(full);
+    const slim = toPageConcert(full, HOME);
     const shown = (c: RowConcert & ListConcert) => [
       isFestival(c), rowArtists(c), rowArtists(c, 'big'), eventLine(c, rowArtists(c)), leadName(c), tourKey(c), userArtistOn(c)?.name, followedArtistOptions([c]),
       ['big head', 'dusseldorf', 'germany', 'halle', 'europe', 'metallica'].map((q) => matchesSearch(c, q)),
@@ -273,14 +274,14 @@ console.log('\nThe concert the browser gets (#12)');
   const filters = ['q=big head', 'q=halle', 'q=metallica', 'city=dusseldorf', 'cc=de', 'cc=fr', 'fav=1', 'wknd=1', 'lens=saved', 'lens=near'].map((f) => parseFilters(new URLSearchParams(f)));
   for (const full of cases) {
     const shown = (c: FilterableConcert) => [leadName(c), followedArtistOptions([c]), filters.map((f) => matchesFilters(c, f, D))];
-    const slim = toCalendarConcert(full);
+    const slim = toCalendarConcert(full, HOME);
     eq(shown(slim), shown(full as FilterableConcert), `"${full.eventName}" is the same on the calendar (#267)`);
     eq(slim.eventUrl, EV, 'with the link to its page');
   }
-  const slim = toPageConcert(cases[0], 'tour');
+  const slim = toPageConcert(cases[0], HOME, null, 'tour');
   check(!/lkt_|a note|normalized/.test(JSON.stringify(slim)), 'no ticket links, notes or city records are sent');
   for (const to of [toCalendarConcert, toCardConcert, toCountryConcert]) {
-    const sent = JSON.stringify(to({ ...cases[0], artist: { id: 8, name: 'Big Head', playcount: 0 } }));
+    const sent = JSON.stringify(to({ ...cases[0], artist: { id: 8, name: 'Big Head', playcount: 0 } }, HOME));
     check(!/lkt_|a note|normalized|latitude|performers/.test(sent), `nor by ${to.name}()`);
   }
   eq(slim.artists[0].artist, { id: 8, name: 'Big Head' }, 'an artist the user does not follow is only a name');

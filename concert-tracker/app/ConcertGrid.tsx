@@ -35,7 +35,7 @@ type ConcertGridProps = {
   homeCity: string | null;
   /** The user has marked an artist as a favorite (#15). */
   hasFavorites: boolean;
-  /** "Closer to home" is a non-stop flight of up to about this many hours. */
+  /** "Closer to home" is a flight of up to this many hours. */
   nearHours: number;
   /** By lower-case code. */
   countryNames: Record<string, string>;

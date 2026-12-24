@@ -1,6 +1,6 @@
 /** The concerts a trip can be made of (#216), and the user's limits. Server only. */
 import { resolveConcertId } from '@/lib/concertAlias';
-import { resolveCountry } from '@/lib/countryNames';
+import { homeAsCity } from '@/lib/closer';
 import { dayWindowWhere, getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS as DAY, lastDay, serverToday } from '@/lib/concertDates';
 import { artistsLabel, eventLine, lowestPrice, rowArtists } from '@/lib/concertRow';
@@ -38,11 +38,8 @@ const guessEuros = (km: number): number => Math.round(30 + km * 0.025);
 /** How far away the other concert in a city may be whose fare counts for this one, too. */
 const FARE_DAYS = 30;
 
-const HOME_KEY = -1;
-
 function wayTo(city: City, km: number, home: Place, departures: Departure[], flight: Flight | null): Way {
-  const country = resolveCountry(home.name.split(',').pop()!)?.code ?? city.country;
-  const from: City = { ...home, key: HOME_KEY, country, countryName: '' };
+  const from = homeAsCity(home, city.country);
   const hours = rideHours(from, city);
   const land: Way | null = hours === Infinity ? null : { by: 'land', hours, hoursOut: hours, euros: rideEuros(from, city), basis: 'guess', from: null, to: null, airportKm: 0, fareDays: null, ahead: 0 };
   const near = arrivalAirports(city);

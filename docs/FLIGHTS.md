@@ -11,8 +11,9 @@ costs (#39). Without an API key the app only estimates the time from the distanc
 
 The time is airport to airport with the waits, of the longer way. The price is a round trip
 for one, without a checked bag. A tour shows the date with the best flight, or the closest
-one when that is within a drive from home. "Closer to home" still goes by the distance, but
-a concert whose real flight takes longer than that isn't green.
+one when that is within a drive from home. "Closer to home" goes by the flight a concert
+shows, or by the ride if that is shorter, and by the distance where no flight is known
+(`lib/closer.ts`): a city with no direct flight can take longer than one twice as far away.
 
 A price opens the same trip on Aviasales: in the wide list and tours, in the panel and on the
 concert's page. In the narrow rows of a phone it is plain text, too small to hit apart from the row.

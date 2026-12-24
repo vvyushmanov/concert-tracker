@@ -28,7 +28,7 @@ import InTrips from './InTrips';
 import PlanButtons from './PlanButtons';
 import { Lineup } from './SpotifyPlayer';
 import TripCard from './TripCard';
-import DistanceFromHome, { distanceColor, FlightDetails, FlightTime, hasFlightDetails, looksNear } from './DistanceFromHome';
+import DistanceFromHome, { distanceColor, FlightDetails, FlightTime, hasFlightDetails } from './DistanceFromHome';
 
 interface Concert {
   id: number;
@@ -488,7 +488,7 @@ export default function ConcertDrawer({
                                 {formatFlight(t.distanceKm) ? (
                                   <FlightTime km={t.distanceKm} flight={t.flight} />
                                 ) : (
-                                  <span className={distanceColor(looksNear(t))}>{formatKm(t.distanceKm)}</span>
+                                  <span className={distanceColor(t.near)}>{formatKm(t.distanceKm)}</span>
                                 )}
                               </span>
                             )}

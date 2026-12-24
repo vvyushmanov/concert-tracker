@@ -36,7 +36,7 @@ export interface MapConcert {
     };
   }[];
   imageUrl: string | null;
-  /** Within the user's "closer to home" distance. */
+  /** Within the user's "Closer to home". */
   near: boolean;
   /** null: the city's coordinates aren't known yet, so the concert has no marker. */
   coordinates: {
