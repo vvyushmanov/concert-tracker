@@ -69,6 +69,25 @@ test('the bell shows the latest notifications, its page all of them', async ({ p
   await expect(page.getByText('Message number 1.', { exact: true })).toBeVisible();
 });
 
+test('"Mark all as read" leaves what came after the list was loaded', async ({ page, user }) => {
+  const now = Math.floor(Date.now() / 1000);
+  const make = (message: string, createdAt: number) => prisma.notification.create({ data: { userId: user.id, type: 'NEW_CONCERTS', message, createdAt } });
+  for (let i = 0; i < 25; i++) await make(`Older ${i}`, now - 100 + i);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Notifications, 25 unread' }).click();
+  await expect(page.getByText('Older 24')).toBeVisible();
+  const late = await make('Came later', now);
+  await page.getByRole('button', { name: 'Mark all read' }).click();
+  await expect(page.getByRole('button', { name: 'Notifications, 1 unread' }), 'the five that the panel has no room for are read, too').toBeVisible();
+  expect((await prisma.notification.findMany({ where: { userId: user.id, read: false } })).map((n) => n.id)).toEqual([late.id]);
+
+  await page.goto('/notifications');
+  await expect(page.getByText('Came later')).toBeVisible();
+  await page.getByRole('button', { name: 'Mark all as read' }).click();
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
+  expect(await prisma.notification.count({ where: { userId: user.id, read: false } })).toBe(0);
+});
+
 test('the bell follows what is read and deleted on the page of notifications', async ({ page, user, allowErrors }) => {
   const now = Math.floor(Date.now() / 1000);
   await prisma.notification.createMany({
