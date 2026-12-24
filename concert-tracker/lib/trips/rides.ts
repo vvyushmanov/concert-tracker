@@ -90,8 +90,19 @@ const zoneOf = ({ country, lat, lon }: City): string =>
 /** The zones on the way to the mainland, its own first. */
 const wayOut = (zone: string): string[] => [zone, ...(EXITS[zone] ? wayOut(EXITS[zone].to) : [])];
 
+interface Overland { km: number; hours: number }
+/** The search for a trip asks for the same two cities hundreds of times. As long as these cities are in memory: a request. */
+const known = new WeakMap<City, WeakMap<City, Overland | null>>();
+
 /** Kilometres over land, and hours lost on the way; null: there is no such way. */
-function overland(a: City, b: City): { km: number; hours: number } | null {
+function overland(a: City, b: City): Overland | null {
+  let from = known.get(a);
+  if (!from) known.set(a, (from = new WeakMap()));
+  let way = from.get(b);
+  if (way === undefined) from.set(b, (way = measure(a, b)));
+  return way;
+}
+function measure(a: City, b: City): Overland | null {
   if (CLOSED_BORDERS.has([a.country, b.country].sort().join('-'))) return null;
   const [from, to] = [wayOut(zoneOf(a)), wayOut(zoneOf(b))];
   const meet = from.find((z) => to.includes(z));
