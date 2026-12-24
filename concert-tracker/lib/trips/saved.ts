@@ -9,7 +9,7 @@ import { costsOf } from './costs';
 import { readFare } from './fareRows';
 import { currentIds, loadTrip } from './load';
 import { daysOf, visasFor, type TripDays } from './rules';
-import { TELL_FIELD, TELLS, type Tells } from './tell';
+import { SEEN, TELL_FIELD, TELLS, type Tells } from './tell';
 import { citiesOf, dayText, nowhereText } from './view';
 import type { Visa } from './visas';
 
@@ -138,8 +138,6 @@ export const changePlan = (userId: number, id: number, version: number, plan: Sa
     });
   });
 
-/** What a TripTold row of a concert they don't want in the trip begins with. */
-const SEEN = 'seen:';
 const turnDownIn = (tx: Prisma.TransactionClient, tripId: number, concertIds: number[], now: number) =>
   tx.tripTold.createMany({ data: concertIds.map((c) => ({ tripId, what: `${SEEN}${c}`, at: now })), skipDuplicates: true });
 
@@ -154,8 +152,9 @@ export const turnDownConcert = (userId: number, id: number, concertId: number): 
 /** What they want to be told; what isn't named stays. false: there is no such trip. */
 export const changeTells = async (userId: number, id: number, tells: Partial<Tells>): Promise<boolean> => {
   const data = Object.fromEntries(TELLS.flatMap((k) => (tells[k] === undefined ? [] : [[TELL_FIELD[k], tells[k]]])));
+  const now = nowSec();
   // What came while they didn't want to know isn't made up for
-  return (await retryWrite(() => prisma.trip.updateMany({ where: { id, userId, deletedAt: null }, data: { ...data, ...(tells.near && { newSince: nowSec() }) } }))).count > 0;
+  return (await retryWrite(() => prisma.trip.updateMany({ where: { id, userId, deletedAt: null }, data: { ...data, updatedAt: now, ...(tells.near && { newSince: now }) } }))).count > 0;
 };
 /** As sent by the browser; null when it is nothing we take. */
 export function parseTells(v: unknown): Partial<Tells> | null {

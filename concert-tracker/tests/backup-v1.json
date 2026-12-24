@@ -15,7 +15,7 @@
     { "concert": "https://en.concerts-metal.com/concert_-_Ashen_Meridian-990000001.html", "status": "GOING", "notes": "Hotel booked", "private": true, "createdAt": 1790000003, "updatedAt": 1790000004 }
   ],
   "trips": [
-    { "name": "Lisbon", "notes": null, "out": "2027-03-05", "back": "2027-03-08", "concerts": [{ "concert": "https://en.concerts-metal.com/concert_-_Ashen_Meridian-990000001.html", "must": true }], "createdAt": 1790000005, "updatedAt": 1790000006 }
+    { "name": "Lisbon", "notes": null, "out": "2027-03-05", "back": "2027-03-08", "concerts": [{ "concert": "https://en.concerts-metal.com/concert_-_Ashen_Meridian-990000001.html", "must": true }], "turnedDown": [], "tells": { "visa": true, "gone": true, "near": false, "price": true }, "visaTold": [{ "days": 14, "by": "2027-02-01" }], "createdAt": 1790000005, "updatedAt": 1790000006 }
   ],
   "weeks": [
     { "back": "2027-03-08", "concerts": ["https://en.concerts-metal.com/concert_-_Ashen_Meridian-990000001.html"] }

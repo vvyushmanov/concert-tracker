@@ -22,7 +22,7 @@ import { openPlan, type OpenPlan } from './address';
 import { currentIds, loadTrip, type TripData } from './load';
 import { otherConcerts, visasFor } from './rules';
 import { tripPlans } from './saved';
-import { holdTrip, tell, telegramAt } from './tell';
+import { holdTrip, SEEN, tell, telegramAt, visaTold } from './tell';
 import { dayText, listed } from './view';
 import { atLeast, SURE } from './visas';
 
@@ -88,7 +88,7 @@ async function tellVisa(trip: Trip, { plan }: OpenPlan, { rules }: TripData, { n
       if (await tx.tripTold.findFirst({ where: { tripId: trip.id, what: { startsWith: `visa:${stage.days}:` }, day: { gt: by - PUT_OFF, lt: by + PUT_OFF } }, select: { what: true } })) return 0;
       // The earlier message would say less than this one
       for (const s of STAGES.filter((s) => s.days >= stage.days)) {
-        const what = { tripId: trip.id, what: `visa:${s.days}:${by / DAY}` };
+        const what = { tripId: trip.id, what: visaTold(s.days, by) };
         await tx.tripTold.upsert({ where: { tripId_what: what }, update: { at: now }, create: { ...what, at: now, day: by } });
       }
       await tell(tx, trip.userId, trip.id, `${text} to apply for a visa for your trip “${trip.name}”: the last day is ${dayText(by)}.`, now, telegramAt);
@@ -113,7 +113,7 @@ async function tellNear(trip: Trip, { plan }: OpenPlan, { concerts, rules, fresh
   return retryWrite(() => prisma.$transaction(async (tx) => {
     if (!(await holdTrip(tx, trip, 'near', today))) return 0;
     const told = new Set((await tx.tripTold.findMany({ where: { tripId: trip.id }, select: { what: true } })).map((t) => t.what));
-    const list = fits.map((f) => f.concert).filter((c) => !announced.has(c.id) && !told.has(`near:${c.id}`) && !told.has(`seen:${c.id}`));
+    const list = fits.map((f) => f.concert).filter((c) => !announced.has(c.id) && !told.has(`near:${c.id}`) && !told.has(`${SEEN}${c.id}`));
     if (list.length === 0) return 0;
     await tx.tripTold.createMany({ data: list.map((c) => ({ tripId: trip.id, what: `near:${c.id}`, at: now })) });
     const names = list.map((c) => `${c.who} in ${c.city.name}, ${dayText(c.day)}`);

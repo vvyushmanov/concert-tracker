@@ -34,6 +34,7 @@ import { countNew, storeCollected, storePart, type PlayRow } from '@/lib/spotify
 import { parts } from '@/lib/spotify/historyFile';
 import { MAX_IDS } from '@/lib/trips/address';
 import { MAX_NOTES_BYTES } from '@/lib/trips/saved';
+import { SEEN, visaTold } from '@/lib/trips/tell';
 import type { BackupArtist, BackupConcert, BackupMark, BackupTrip, ReadBackup } from './format';
 import { SETTINGS } from './settings';
 
@@ -132,7 +133,7 @@ export async function importBackup(userId: number, backup: ReadBackup, { admin, 
   const lostTrips: string[] = [];
   const matched = new Set<number>();
   for (const trip of backup.trips) {
-    const done = await step((tx) => oneTrip(tx, userId, trip, catalogue, matched, dry));
+    const done = await step((tx) => oneTrip(tx, userId, trip, catalogue, matched, dry, now));
     if (done.id !== null) matched.add(done.id);
     for (const url of done.unknown) unknown.add(url);
     if (done.what === 'left out') lostTrips.push(trip.name);
@@ -489,25 +490,42 @@ function together(group: BackupMark[]): BackupMark {
 
 /**
  * Which trip it is, the moment it was saved tells. `matched`: those that other trips of the file are. The
- * newer one says how it is called and when it is, but its concerts are added: one may be missing there
- * only because that server didn't know it.
+ * newer one says how it is called, when it is and what they want to be told, but its concerts are added: one
+ * may be missing there only because that server didn't know it.
+ *
+ * It is planned here now: what this server knew before is no news for it, nor where its concerts are today.
  */
-async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Catalogue, matched: Set<number>, dry: boolean): Promise<{ id: number | null; what: 'added' | 'changed' | 'same' | 'left out'; unknown: string[] }> {
-  const ids = await catalogue.idsOf(tx, trip.concerts.map((c) => c.concert));
-  const unknown = trip.concerts.filter((c) => !ids.has(c.concert)).map((c) => c.concert);
+async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Catalogue, matched: Set<number>, dry: boolean, now: number): Promise<{ id: number | null; what: 'added' | 'changed' | 'same' | 'left out'; unknown: string[] }> {
+  const urls = trip.concerts.map((c) => c.concert);
+  const ids = await catalogue.idsOf(tx, [...urls, ...trip.turnedDown]);
   const concerts = new Map<number, boolean>();
   for (const { concert, must } of trip.concerts) if (ids.has(concert)) concerts.set(ids.get(concert)!, must || (concerts.get(ids.get(concert)!) ?? false));
-  if (concerts.size === 0 && unknown.length > 0) return { id: null, what: 'left out', unknown };
+  if (concerts.size === 0 && urls.length > 0) return { id: null, what: 'left out', unknown: urls };
+  const unknown = [...urls, ...trip.turnedDown].filter((url) => !ids.has(url));
 
   const { name, notes, createdAt, updatedAt } = trip;
   const days = { dayOut: parseDayKey(trip.out)!, dayBack: parseDayKey(trip.back)! };
+  const { visa: remindVisa, gone: remindGone, near: remindNear, price: remindPrice } = trip.tells;
+  const tells = { remindVisa, remindGone, remindNear, remindPrice };
+  const rowsOf = async (list: Map<number, boolean>) =>
+    (await tx.concert.findMany({ where: { id: { in: [...list.keys()] } }, select: { id: true, dateStart: true, cityMappingId: true } }))
+      .map((c) => ({ concertId: c.id, must: list.get(c.id)!, knownDay: c.dateStart, knownCityId: c.cityMappingId }));
+  /** What they were told, and don't want in it, for a trip with these concerts. */
+  const toldOf = (its: Map<number, boolean>): { what: string; at: number; day: number | null }[] => {
+    const turnedDown = [...new Set(trip.turnedDown.flatMap((url) => ids.get(url) ?? []))].filter((id) => !its.has(id));
+    return [
+      ...turnedDown.map((id) => ({ what: `${SEEN}${id}`, at: now, day: null })),
+      ...trip.visaTold.map((v) => ({ what: visaTold(v.days, parseDayKey(v.by)!), at: now, day: parseDayKey(v.by)! })),
+    ];
+  };
+
   // Two can be saved in one second
-  const then = (await tx.trip.findMany({ where: { userId, createdAt }, include: { concerts: true }, orderBy: { id: 'asc' } })).filter((t) => !matched.has(t.id));
+  const then = (await tx.trip.findMany({ where: { userId, createdAt }, include: { concerts: true, told: { select: { what: true } } }, orderBy: { id: 'asc' } })).filter((t) => !matched.has(t.id));
   const mine = then.find((t) => t.name === name && t.dayOut === days.dayOut && t.dayBack === days.dayBack) ?? then[0];
-  const rows = (list: Map<number, boolean>) => [...list].map(([concertId, must]) => ({ concertId, must }));
   if (!mine) {
     if (dry) return { id: null, what: 'added', unknown };
-    const { id } = await tx.trip.create({ data: { userId, name, notes, ...days, createdAt, updatedAt, concerts: { create: rows(concerts) } }, select: { id: true } });
+    const { id } = await tx.trip.create({ data: { userId, name, notes, ...days, ...tells, createdAt, updatedAt, newSince: now, concerts: { create: await rowsOf(concerts) } }, select: { id: true } });
+    await tx.tripTold.createMany({ data: toldOf(concerts).map((t) => ({ tripId: id, ...t })), skipDuplicates: true });
     return { id, what: 'added', unknown };
   }
 
@@ -516,17 +534,23 @@ async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Cata
   const after = new Map(before);
   // Changed here since: what isn't in it was taken out
   if (updatedAt >= mine.updatedAt) for (const [id, must] of concerts) if (newer || !after.has(id)) if (after.has(id) || after.size < MAX_IDS) after.set(id, must);
-  const moved = after.size !== before.size || [...after].some(([id, must]) => before.get(id) !== must);
-  const is = { name: mine.name, notes: mine.notes, dayOut: mine.dayOut, dayBack: mine.dayBack };
-  const will = newer ? { name, notes: notes ?? mine.notes, ...days } : is;
+  const added = new Map([...after].filter(([id]) => !before.has(id)));
+  const other = [...before].filter(([id, must]) => after.get(id) !== must).map(([id]) => id);
+  const is = { name: mine.name, notes: mine.notes, dayOut: mine.dayOut, dayBack: mine.dayBack, remindVisa: mine.remindVisa, remindGone: mine.remindGone, remindNear: mine.remindNear, remindPrice: mine.remindPrice };
+  const will = newer ? { name, notes: notes ?? mine.notes, ...days, ...tells } : is;
+  const told = toldOf(after).filter((t) => !mine.told.some((m) => m.what === t.what));
   // Deleted here less than a day ago: it is in the file, so it comes back, as it would tomorrow
-  const changed = moved || mine.deletedAt !== null || (Object.keys(is) as (keyof typeof is)[]).some((field) => is[field] !== will[field]);
+  const changed = added.size > 0 || other.length > 0 || told.length > 0 || mine.deletedAt !== null || (Object.keys(is) as (keyof typeof is)[]).some((field) => is[field] !== will[field]);
+  const planned = added.size > 0 || is.dayOut !== will.dayOut || is.dayBack !== will.dayBack || (will.remindNear && !is.remindNear);
   if (!dry && (changed || newer)) {
-    await tx.trip.update({ where: { id: mine.id }, data: { ...will, updatedAt: Math.max(updatedAt, mine.updatedAt), deletedAt: null, ...(changed && { version: { increment: 1 } }) } });
-    if (moved) {
-      await tx.tripConcert.deleteMany({ where: { tripId: mine.id } });
-      await tx.tripConcert.createMany({ data: rows(after).map((r) => ({ tripId: mine.id, ...r })) });
-    }
+    await tx.trip.update({ where: { id: mine.id }, data: {
+      ...will, updatedAt: Math.max(updatedAt, mine.updatedAt), deletedAt: null, ...(planned && { newSince: now }), ...(changed && { version: { increment: 1 } }),
+    } });
+    // Those that stay keep what the user knows of them: one that has moved is still to be told
+    for (const concertId of other) await tx.tripConcert.update({ where: { tripId_concertId: { tripId: mine.id, concertId } }, data: { must: after.get(concertId) } });
+    await tx.tripConcert.createMany({ data: (await rowsOf(added)).map((r) => ({ tripId: mine.id, ...r })) });
+    await tx.tripTold.deleteMany({ where: { tripId: mine.id, what: { in: [...added.keys()].map((id) => `${SEEN}${id}`) } } });
+    await tx.tripTold.createMany({ data: told.map((t) => ({ tripId: mine.id, ...t })), skipDuplicates: true });
   }
   return { id: mine.id, what: changed ? 'changed' : 'same', unknown };
 }

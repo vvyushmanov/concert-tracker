@@ -6,8 +6,8 @@ The copy of the whole database is another thing (#171).
 ## What is in it, and what isn't
 
 - **In it:** marks with notes and the private flag, followed artists with favorites and Last.fm's old play counts, countries, settings
-  (home city, airports, news, trips, visas, privacy), saved trips, weeks and artists the user turned down, the plays collected from
-  Spotify, and the concerts all that is about.
+  (home city, airports, news, trips, visas, privacy), saved trips and what the user wants to be told about them, what they turned down
+  (weeks, artists, concerts for a trip), the plays collected from Spotify, and the concerts all that is about.
 - **Not in it:** ways to sign in, connections and their tokens (Spotify, Google Calendar, Telegram), friends, notifications. The list with
   the reasons is `NOT_EXPORTED` in `lib/backup/export.ts`.
 - **It can be read by whoever has it.** The visas are encrypted in the database with this server's secret, which no other server has; in
@@ -40,7 +40,9 @@ First a dry run, which writes nothing and says what would change; then the same 
 - **The same file a second time changes nothing.**
 - **A concert** is found by the number in its address, also when it was merged into another since. One the server doesn't know is left out
   and named; only an admin's import stores it, with the ingest's own writer and in turns with it, because concerts belong to everybody.
-- **Nobody gets a message** about imported concerts and marks: they count as old.
+- **Nobody gets a message** about imported concerts and marks: they count as old. A trip is news-free from its import on, as if it was
+  planned then; what its user was told about a visa is in the file, so it isn't told again. The prices of its flights aren't: they are
+  looked up anew.
 - **Plays both servers have collected count once.** What a history file covers replaces what was collected in that time.
 - **Broken off in the middle:** each piece is a transaction of its own, so what is stored is right, and the same file again does the rest.
 - **It is a stranger's input.** An entry that can't be read is left out and counted; a file whose frame or plays are damaged is refused.

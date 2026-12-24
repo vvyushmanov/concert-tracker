@@ -56,7 +56,7 @@ const left = (change: (f: any) => void) => {
 };
 eq(left((f) => { f.concerts[0].listing.date_start = '2027-02-30'; }), [4, 0, 0, 0, 0, 2], 'a concert on no day, and what is about it');
 eq(left((f) => { f.marks.push({ ...f.marks[0], status: 'MAYBE' }, { ...f.marks[0], concert: 'https://elsewhere.example/' }, { ...f.marks[0], notes: 'x'.repeat(70_000) }, null, 7); }), [5, 1, 1, 1, 1, 2], 'marks');
-eq(left((f) => { f.trips.push({ ...f.trips[0], back: f.trips[0].out }, { ...f.trips[0], back: '2027-09-01' }, { ...f.trips[0], name: ' ' }); }), [3, 1, 1, 1, 1, 2], 'trips without days, too long, without a name');
+eq(left((f) => { f.trips.push({ ...f.trips[0], back: f.trips[0].out }, { ...f.trips[0], back: '2027-09-01' }, { ...f.trips[0], name: ' ' }, { ...f.trips[0], tells: { visa: true } }, { ...f.trips[0], turnedDown: ['https://en.concerts-metal.com/concert_-_Unknown-990000999.html'] }, { ...f.trips[0], visaTold: [{ days: 0, by: '2027-02-01' }] }); }), [6, 1, 1, 1, 1, 2], 'trips without days, too long, without a name');
 eq(left((f) => { f.artists.push({ ...f.artists[0], name: '' }, { ...f.artists[0], name: 'x'.repeat(256) }, { ...f.artists[0], mbid: '../../' }, { ...f.artists[0], lastfm: { plays: -1, year: 0, at: 0 } }); }), [4, 1, 1, 1, 1, 2], 'artists');
 eq(readBackup(JSON.stringify(changed((f) => { f.marks[0].updatedAt = 2_000_000_000; f.settings.HOME_CITY.changedAt = 2_000_000_000; })), now).marks[0].updatedAt, 1_798_000_000, 'nothing in it was changed after it was made');
 eq((readBackup(text.replace('"HOME_CITY"', '"__proto__"'), now).settings as { value?: unknown }).value, undefined, "a setting's key does no harm");

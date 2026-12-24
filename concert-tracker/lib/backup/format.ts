@@ -12,6 +12,7 @@ import { cut } from '@/lib/cut';
 import { given, MAX_CHARS, type ListingRecord } from '@/lib/ingest/record';
 import { MAX_DAYS, MAX_IDS } from '@/lib/trips/address';
 import { MAX_NOTES_BYTES, parseName, parseNotes } from '@/lib/trips/saved';
+import { TELLS, type Tells } from '@/lib/trips/tell';
 
 export const APP = 'concert-tracker';
 export const VERSION = 1;
@@ -50,6 +51,12 @@ export interface BackupTrip {
   out: string;
   back: string;
   concerts: { concert: string; must: boolean }[];
+  /** Concerts they don't want in it. */
+  turnedDown: string[];
+  /** What they want to be told about it. */
+  tells: Tells;
+  /** They were told, so many days before it, which is the last day to apply for a visa: not once more elsewhere. */
+  visaTold: { days: number; by: string }[];
   /** Tells which trip it is on another server. */
   createdAt: number;
   updatedAt: number;
@@ -190,11 +197,15 @@ export function readBackup(text: string, now: number = Math.floor(Date.now() / 1
     trips: each(list('trips', MAX_TRIPS), (t) => {
       const [out, back] = [t.day('out'), t.day('back')];
       const days = (parseDayKey(back)! - parseDayKey(out)!) / DAY;
+      const tells = entryOf(t.get('tells', isObject), latest);
       const [name, notes] = [parseName(t.text('name')), parseNotes(t.text('notes'))];
       if (name === null || notes === undefined || days <= 0 || days >= MAX_DAYS) throw new Unreadable(); // as lib/trips/address.ts takes them
       return {
         name, notes, out, back,
         concerts: t.get('concerts', isList(MAX_IDS)).map((v) => entryOf(v, latest)).map((c) => ({ concert: c.get('concert', isKnown), must: c.get('must', isFlag) })),
+        turnedDown: t.get('turnedDown', (v): v is string[] => isList(MAX_LIST)(v) && v.every(isKnown)),
+        tells: Object.fromEntries(TELLS.map((k) => [k, tells.get(k, isFlag)])) as Tells,
+        visaTold: t.get('visaTold', isList(1000)).map((v) => entryOf(v, latest)).map((v) => ({ days: v.get('days', isStage), by: v.day('by') })),
         createdAt: t.time('createdAt'), updatedAt: t.time('updatedAt'),
       };
     }),
@@ -246,6 +257,7 @@ const isFlag = (v: unknown): v is boolean => typeof v === 'boolean';
 const isText = (v: unknown): v is string => typeof v === 'string';
 /** Any number that its column takes. */
 const isTime = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 2 ** 31;
+const isStage = (v: unknown): v is number => isTime(v) && v > 0 && v <= 366;
 const isDay = (v: string) => (parseDayKey(v) ?? -1) >= 0 && parseDayKey(v)! < 2 ** 31;
 const isAddress = (v: unknown): v is string => isText(v) && given(v) !== null && v.length <= 500;
 const isArtistName = (v: unknown): v is string => isText(v) && given(v) !== null && cut(v, MAX_CHARS.performers) === v;

@@ -9,6 +9,7 @@ import type { Prisma } from '@prisma/client';
 import { concertDayKey, serverToday } from '@/lib/concertDates';
 import { prisma } from '@/lib/prisma';
 import { sourceIdFromUrl } from '@/lib/sameShow';
+import { SEEN, TELL_FIELD, TELLS, type Tells } from '@/lib/trips/tell';
 import { APP, VERSION, type Backup, type BackupArtist, type BackupConcert, type BackupPlays } from './format';
 import { SETTINGS } from './settings';
 
@@ -20,6 +21,7 @@ export const NOT_EXPORTED: Record<string, string> = {
   SpotifyAccount: 'a connection, with its token',
   SpotifyTop: 'read from Spotify, and again once it is connected',
   SpotifyFollow: 'what the connection to Spotify has seen there',
+  TripFare: 'prices of flights, which are looked up again',
   ConcertPlaylist: 'made in the account of that connection',
   TelegramChat: 'a connection',
   Invite: 'a way into this server',
@@ -55,15 +57,19 @@ async function read(tx: Tx, userId: number, now: number): Promise<Backup> {
   const stored = await tx.userSetting.findMany(mine);
   const countries = await tx.userActiveCountry.findMany({ ...mine, select: { country: { select: { code: true } } } });
   const marks = await tx.userConcert.findMany(mine);
-  const trips = await tx.trip.findMany({ where: { userId, deletedAt: null }, include: { concerts: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+  const trips = await tx.trip.findMany({ where: { userId, deletedAt: null }, include: { concerts: true, told: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
   const weeks = await tx.turnedDownWeek.findMany({ where: { userId, dayBack: { gte: serverToday(now) } }, orderBy: { id: 'asc' } });
 
-  // A turned-down week keeps the ids it was stored with, also of a concert that was merged into another since
+  // A turned-down week or concert keeps the ids it was stored with, also of a concert that was merged into another since
   const given = weeks.map((w) => parseList(w.concertIds) as number[]);
-  const merged = new Map((await tx.concertAlias.findMany({ where: { oldId: { in: given.flat() } } })).map((a) => [a.oldId, a.concertId]));
-  const inWeeks = given.map((ids) => ids.map((id) => merged.get(id) ?? id));
-  const concerts = await concertsOf(tx, [...new Set([...marks.map((m) => m.concertId), ...trips.flatMap((t) => t.concerts.map((c) => c.concertId)), ...inWeeks.flat()])]);
+  const notInTrip = trips.map((t) => t.told.filter((r) => r.what.startsWith(SEEN)).map((r) => Number(r.what.slice(SEEN.length))));
+  const merged = new Map((await tx.concertAlias.findMany({ where: { oldId: { in: [...given, ...notInTrip].flat() } } })).map((a) => [a.oldId, a.concertId]));
+  const current = (ids: number[]) => [...new Set(ids.map((id) => merged.get(id) ?? id))];
+  const inWeeks = given.map(current);
+  const turnedDown = notInTrip.map(current);
+  const concerts = await concertsOf(tx, [...new Set([...marks.map((m) => m.concertId), ...trips.flatMap((t) => t.concerts.map((c) => c.concertId)), ...inWeeks.flat(), ...turnedDown.flat()])]);
   const urlOf = (id: number) => concerts.get(id)!.listing.event_url;
+  const urlsOf = (ids: number[]) => ids.filter((id) => concerts.has(id)).map(urlOf).sort();
 
   return {
     app: APP, version: VERSION, madeAt: now,
@@ -74,13 +80,16 @@ async function read(tx: Tx, userId: number, now: number): Promise<Backup> {
     countries: countries.map((c) => c.country.code).sort(),
     artists: await artistsOf(tx, userId),
     marks: marks.map((m) => ({ concert: urlOf(m.concertId), status: m.status, notes: m.notes, private: m.isPrivate, createdAt: m.createdAt, updatedAt: m.updatedAt })).sort(by((m) => m.concert)),
-    trips: trips.map((t) => ({
+    trips: trips.map((t, i) => ({
       name: t.name, notes: t.notes, out: concertDayKey(t.dayOut), back: concertDayKey(t.dayBack),
       concerts: t.concerts.map((c) => ({ concert: urlOf(c.concertId), must: c.must })).sort(by((c) => c.concert)),
+      turnedDown: urlsOf(turnedDown[i]),
+      tells: Object.fromEntries(TELLS.map((k) => [k, t[TELL_FIELD[k]]])) as Tells,
+      visaTold: t.told.flatMap(({ what, day }) => (day !== null && what.startsWith('visa:') ? { days: Number(what.split(':')[1]), by: concertDayKey(day) } : [])).sort(by((v) => `${v.by} ${v.days}`)),
       createdAt: t.createdAt, updatedAt: t.updatedAt,
     })),
     weeks: weeks
-      .map((w, i) => ({ back: concertDayKey(w.dayBack), concerts: [...new Set(inWeeks[i].filter((id) => concerts.has(id)).map(urlOf))].sort() }))
+      .map((w, i) => ({ back: concertDayKey(w.dayBack), concerts: urlsOf(inWeeks[i]) }))
       .filter((w) => w.concerts.length > 0).sort(by((w) => `${w.back} ${w.concerts.join(' ')}`)),
     plays: await playsOf(tx, userId),
     concerts: [...concerts.values()].sort(by((c) => c.listing.event_url)),

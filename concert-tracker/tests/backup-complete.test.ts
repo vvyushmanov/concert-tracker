@@ -28,8 +28,10 @@ const IN_THE_FILE: Record<string, { kept: string; not?: string }> = {
   UserArtist: { kept: 'artistId playcount playcount12month playcountAt favorite viaSpotify updatedAt', not: 'id createdAt extraPlays extraPlays12 recent' }, // lib/spotify/count.ts counts them
   UnfollowedPlays: { kept: 'artistId playcount playcount12month playcountAt' },
   ArtistHint: { kept: 'artistId dismissed', not: 'createdAt' },
-  Trip: { kept: 'name notes dayOut dayBack createdAt updatedAt', not: 'id version deletedAt' }, // a deleted one isn't in it
-  TripConcert: { kept: 'concertId must', not: 'tripId' },
+  // A deleted one isn't in it. What is news for a trip begins anew with the import, and so do the prices of its flights
+  Trip: { kept: 'name notes dayOut dayBack createdAt updatedAt remindVisa remindGone remindNear remindPrice', not: 'id version deletedAt newSince fareKey fareNextAt paidNextAt' },
+  TripConcert: { kept: 'concertId must', not: 'tripId knownDay knownCityId' },
+  TripTold: { kept: 'what day', not: 'tripId at' }, // but for the new concerts they were told about: they are old elsewhere
   TurnedDownWeek: { kept: 'dayBack concertIds', not: 'id createdAt' },
   SpotifyPlay: { kept: 'playedAt trackId artistName artistId source' },
   SpotifyFileRange: { kept: 'fromAt toAt' },
