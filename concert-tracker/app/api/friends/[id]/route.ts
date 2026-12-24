@@ -93,7 +93,7 @@ export async function PATCH(
     return NextResponse.json({ message: 'Friend request accepted' });
   } else {
     // Decline friend request (just delete it)
-    const { count } = await prisma.friendship.deleteMany({ where: open });
+    const { count } = await retryWrite(() => prisma.friendship.deleteMany({ where: open }));
     if (count === 0) return NextResponse.json({ error: 'Friend request not found' }, { status: 404 });
     
     return NextResponse.json({ message: 'Friend request declined' });

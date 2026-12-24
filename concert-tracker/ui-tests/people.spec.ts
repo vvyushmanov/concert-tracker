@@ -21,7 +21,8 @@ const friendship = (a: User, b: User, { id = 1e9 + Math.floor(Math.random() * 1e
 const between = (a: User, b: User) =>
   prisma.friendship.findMany({ where: { OR: [{ userId: a.id, friendId: b.id }, { userId: b.id, friendId: a.id }] }, select: { status: true } }).then((rows) => rows.map((r) => r.status));
 
-test('Unfriend removes the friend it stands beside, also when their number is that of another friendship', async ({ page, user }) => {
+test('Unfriend removes the friend it stands beside, also when their number is that of another friendship', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 404/);
   const [ann, ben, cem] = [await person(), await person(), await person()];
   await friendship(user, ann);
   await friendship(user, cem);
@@ -40,7 +41,42 @@ test('Unfriend removes the friend it stands beside, also when their number is th
   await beside(cem).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('button', { name: 'Friends (1)' })).toBeVisible();
   expect([await between(user, cem), await between(ann, ben)]).toEqual([[], ['ACCEPTED']]);
+
+  // Ben was faster: what the user wanted is done.
+  await page.reload(); // the message of before is gone
+  await expect(page.getByRole('button', { name: 'Friends (1)' })).toBeVisible();
+  await prisma.friendship.deleteMany({ where: { userId: ben.id, friendId: user.id } });
+  await beside(ben).getByRole('button', { name: 'Unfriend' }).click();
+  await beside(ben).getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByText('Friend removed')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Friends (0)' })).toBeVisible();
 });
+
+for (const [answer, sorry] of [['Accept', 'Failed to accept request'], ['Decline', 'Failed to decline request']] as const) {
+  test(`${answer}: a request that was taken back goes, one answered twice at once is answered once`, async ({ page, user, allowErrors }) => {
+    allowErrors(/status of 404/);
+    const gone = await friendship(await person(), user, { status: 'PENDING' });
+    await page.goto('/friends');
+    await expect(requestsBadge(page).first()).toBeVisible(); // a phone has it on More, too
+    await page.getByRole('button', { name: 'Incoming (1)' }).click();
+    await prisma.friendship.delete({ where: { id: gone.id } });
+    await page.getByRole('button', { name: answer, exact: true }).click();
+    await expect(page.getByText(sorry)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Incoming (0)' })).toBeVisible();
+    await expect(requestsBadge(page)).toHaveCount(0);
+
+    for (let i = 0; i < 5; i++) {
+      const ann = await person();
+      const { id } = await friendship(ann, user, { status: 'PENDING' });
+      const say = () => page.request.patch(`/api/friends/${id}`, { data: { action: answer.toLowerCase() } }).then((r) => r.status());
+      const said = await Promise.all([say(), say(), say(), say()]);
+      expect(said.filter((status) => status === 200), said.join()).toHaveLength(1);
+      expect(Math.max(...said), said.join()).toBeLessThan(500);
+      expect(await between(user, ann)).toEqual(answer === 'Accept' ? ['ACCEPTED'] : []);
+      expect(await prisma.notification.count({ where: { userId: ann.id } })).toBe(answer === 'Accept' ? 1 : 0);
+    }
+  });
+}
 
 test('Cancel takes back a request that is still open, and nothing else', async ({ page, user, allowErrors }) => {
   allowErrors(/status of 404/);
