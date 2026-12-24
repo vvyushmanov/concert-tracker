@@ -167,6 +167,5 @@ async function followPart(tx: Prisma.TransactionClient, userId: number, wanted: 
   for (const { artistId } of follows) artists.delete(artistId);
   await tx.userArtist.createMany({ data: [...artists.keys()].map((artistId) => ({ userId, artistId, viaSpotify: true, ...stamps })) });
   await takeBackPlays(tx, userId, [...artists.keys()]);
-  await takeBackPlays(tx, userId, [...artists.keys()]);
   return { names: [...artists.values()], created: unknown.length };
 }
