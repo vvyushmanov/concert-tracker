@@ -95,8 +95,8 @@ export function shortPlace(p: Place): string {
   return p.name.split(',')[0].trim();
 }
 
-/** What "closer to home" means for the user: "up to 4 h by plane from Lisbon". */
-export const nearText = (nearHours: number, city: string): string => `up to ${nearHours} h by plane from ${city}`;
+/** What "closer to home" means for the user: "up to 4 h by plane or train from Lisbon". */
+export const nearText = (nearHours: number, city: string): string => `up to ${nearHours} h by plane or train from ${city}`;
 
 /** The same; null without a home city. */
 export function nearHomeText({ home, nearHours }: Pick<HomeInfo, 'home' | 'nearHours'>): string | null {

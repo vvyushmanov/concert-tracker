@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { concertId, expect, opener, panel, row, test } from './fixtures';
+import { concertId, expect, opener, panel, prisma, row, test } from './fixtures';
 
 const search = (scope: Locator) => scope.getByRole('link', { name: /Aviasales/ });
 const flight = (page: Page) => panel(page).getByRole('definition').filter({ hasText: /round trip|No flights/ });
@@ -70,6 +70,26 @@ test('“Closer to home” goes by the flight, and by the distance where none is
   await page.goto('/?lens=near');
   await expect(row(page, 'Ashen Meridian', 'Wien')).toBeVisible();
   await expect(row(page, 'Glass Cathedral', 'İstanbul')).toBeVisible();
+  await expect(row(page, 'Ashen Meridian', 'Warszawa')).toHaveCount(0);
+});
+
+test('“Closer to home” counts the ride where it is quicker than the flight', async ({ page, user }) => {
+  const now = Math.floor(Date.now() / 1000);
+  const set = (key: string, value: string) => prisma.userSetting.upsert({
+    where: { userId_key: { userId: user.id, key } },
+    update: { value },
+    create: { userId: user.id, key, value, valueType: 'json', createdAt: now, updatedAt: now },
+  });
+  // The seed has flights from Lisbon only. Warszawa: 17 h with two stops, ~7.5 h by train from Praha.
+  await set('HOME_CITY', JSON.stringify({ name: 'Prague, Czechia', lat: 50.0755, lon: 14.4378 }));
+  await set('DEPARTURE_AIRPORTS', '["LIS"]');
+  await set('NEAR_HOURS', '8');
+  await page.goto('/?lens=near');
+  await expect(page.getByText('up to 8 h by plane or train from Prague').filter({ visible: true }).first()).toBeVisible();
+  await expect(row(page, 'Ashen Meridian', 'Warszawa')).toContainText('17 h');
+  await set('NEAR_HOURS', '6');
+  await page.goto('/?lens=near');
+  await expect(row(page, 'Ashen Meridian', 'Wien')).toBeVisible();
   await expect(row(page, 'Ashen Meridian', 'Warszawa')).toHaveCount(0);
 });
 
