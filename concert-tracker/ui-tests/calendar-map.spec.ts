@@ -323,6 +323,30 @@ test("a mark set at a marker leaves its popup and its concerts there", async ({ 
   expect(await box(marker), 'the map is where the user left it').toEqual(there);
 });
 
+test('a marker left far behind takes its popup with it, and the list goes on with what is in view (#327)', async ({ page, isMobile }) => {
+  await page.goto('/map');
+  await expect(page.getByText('39 concerts found')).toBeAttached();
+  if (isMobile) await page.getByRole('button', { name: /^Filters/ }).click();
+  await page.getByRole('button', { name: 'Next 2 Weeks' }).click();
+  await page.getByRole('button', { name: 'Saved', exact: true }).click();
+  if (isMobile) await page.keyboard.press('Escape');
+  await expect(page.locator('.custom-concert-marker')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Glass Cathedral - European Tour' }).click();
+  await expect(page.locator('.leaflet-popup')).toBeVisible();
+  await expect(page.getByText('1 concert at selected location')).toBeAttached();
+  await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
+
+  const map = await box(page.locator('.leaflet-container'));
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.move(map.x + 10, map.y + map.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(map.x + map.width - 10, map.y + map.height / 2, { steps: 4 });
+    await page.mouse.up();
+  }
+  await expect(page.locator('.leaflet-popup')).toHaveCount(0);
+  await expect(page.getByText('0 concerts in this area')).toBeAttached();
+});
+
 test('a period of its own on the map, and a popup longer than the map', async ({ page, isMobile }) => {
   const festival = await prisma.concert.findFirstOrThrow({ where: { eventName: { startsWith: 'Rust Valley Open Air' } } });
   expect((await page.request.patch(`/api/concerts/${festival.id}`, { data: { status: 'GOING' } })).ok()).toBe(true);
