@@ -176,12 +176,12 @@ async function withoutAdmin() {
   const you = await newUser('two');
   const done = await add(you, file);
   eq([done.concerts, await prisma.concert.count({ where: { eventName: { startsWith: P } } })], [0, 1], 'no concert is stored');
-  eq([done.marks.added, done.leftOut.concerts.map((c) => c.name)], [1, [`${P}Tour 3`, `${P}Tour 2`, `${P}Tour 6`]], 'marks of the others are left out, and which ones is said');
+  eq([done.marks.added, done.leftOut.concerts.map((c) => c.name)], [1, ['3', '2', '4', '6'].map((n) => `${P}Tour ${n}`)], 'marks of the others are left out, and which ones is said, also of one they turned down for a trip');
   eq([done.trips.added, done.leftOut.weeks], [2, 1], 'a trip comes with the concerts that are there');
   const row = await prisma.userConcert.findFirstOrThrow({ where: { userId: you } });
   eq([row.isPrivate, row.status, row.updatedAt], [true, 'GOING', now - 10 * DAY], 'a private mark is private, and as old as it was');
   eq((await prisma.artist.findUniqueOrThrow({ where: { name: `${P}Gone` } })).mbid, null, "an artist is stored without the file's MBID: everybody gets them");
-  eq(short(await add(you, file)), { ...NOTHING, leftOut: 3 }, 'a second time there is nothing to do');
+  eq(short(await add(you, file)), { ...NOTHING, leftOut: 4 }, 'a second time there is nothing to do');
   const all = await add(you, file, { admin: true });
   eq(short(all), { ...NOTHING, concerts: 5, marks: [3, 0], trips: [0, 1], weeks: 1 }, 'an admin completes it, the trip too');
   eq((await exportBackup(you, now)).trips, file.trips, 'which is whole then');

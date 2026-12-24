@@ -175,7 +175,7 @@ function NotImported({ concerts, trips, weeks, countries, unreadable }: Outcome[
       <h3 className="font-semibold">Left out</h3>
       {concerts.length > 0 && (
         <>
-          <p className="mt-1">{count(concerts.length, 'concert')} with your marks or in your trips{unknown && ': this server doesn’t know them. Once it does, import the file again'}.</p>
+          <p className="mt-1">{count(concerts.length, 'concert')} from your marks and trips{unknown && ': this server doesn’t know them. Once it does, import the file again'}.</p>
           <ul aria-label="Concerts left out" tabIndex={0} className="mt-2 max-h-60 list-disc space-y-1 overflow-y-auto pl-5">
             {concerts.slice(0, SHOWN).map((c, i) => <li key={i}>{line(c)}</li>)}
             {concerts.length > SHOWN && <li>and {(concerts.length - SHOWN).toLocaleString('en-US')} more</li>}

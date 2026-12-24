@@ -34,7 +34,10 @@ const said = (page: Page, text: string) => expect(page.getByRole('status').filte
 
 /** Other tests look at all concerts there are. */
 const made: string[] = [];
-test.afterEach(async () => void (await prisma.concert.deleteMany({ where: { eventUrl: { in: made } } })));
+test.afterEach(async () => {
+  await prisma.userConcert.deleteMany({ where: { concert: { eventUrl: { in: made } } } }); // a mark holds its concert
+  await prisma.concert.deleteMany({ where: { eventUrl: { in: made } } });
+});
 /** One that this server doesn't know, of an artist nobody follows: it is on nobody's list. */
 const unknown = (file: Backup): Backup['concerts'][number] => {
   const day = new Date((file.madeAt + 200 * DAY) * 1000).toISOString().slice(0, 10);
