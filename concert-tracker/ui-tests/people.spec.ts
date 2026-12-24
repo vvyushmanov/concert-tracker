@@ -57,7 +57,7 @@ for (const [answer, sorry] of [['Accept', 'Failed to accept request'], ['Decline
     allowErrors(/status of 404/);
     const gone = await friendship(await person(), user, { status: 'PENDING' });
     await page.goto('/friends');
-    await expect(requestsBadge(page).first()).toBeVisible(); // a phone has it on More, too
+    await expect(requestsBadge(page).filter({ visible: true })).toHaveCount(1);
     await page.getByRole('button', { name: 'Incoming (1)' }).click();
     await prisma.friendship.delete({ where: { id: gone.id } });
     await page.getByRole('button', { name: answer, exact: true }).click();
