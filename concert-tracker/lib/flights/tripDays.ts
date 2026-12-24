@@ -58,6 +58,12 @@ export const readSearched = (text: string | null): Searched =>
 const LANDS_BY = 'T15:00';
 const LEAVES_FROM = 'T05:00';
 
+/** All that fitsConcert() asks of an offer's times, in one word: the same for two offers that suit the same concerts. */
+export function timesKey(o: Pick<Offer, 'landsAt' | 'leavesAt'>): string {
+  const [lands, leaves] = [o.landsAt ?? '', o.leavesAt ?? ''];
+  return [lands.slice(0, 10), lands.slice(10) <= LANDS_BY, leaves.slice(0, 10), leaves.slice(10) >= LEAVES_FROM].join(' ');
+}
+
 /** The day one needs a bed from: who lands in the small hours needs one for the night that is ending. */
 export const firstNight = (landsAt: string): string => dayOf(Date.parse(`${landsAt}Z`) / 1000 - 5 * 3600);
 

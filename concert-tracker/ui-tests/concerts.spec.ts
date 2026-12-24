@@ -110,6 +110,23 @@ test("the panel leads to the tour's other dates", async ({ page }) => {
   await expect(panel(page).getByRole('definition').getByText('Athens, Greece')).toBeVisible();
 });
 
+test('the panel says how far off a concert is, and of one of several days when it is on', async ({ page }) => {
+  await page.goto('/');
+  const today = await page.evaluate(() => Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) / 1000);
+  const id = await concertId('Glass Cathedral', 'Wien');
+  let days = [0, 0];
+  await page.route(`**/api/concerts/${id}`, async (route) => {
+    const answer = await route.fetch();
+    const [dateStart, dateEnd] = days.map((d) => today + d * 86400);
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), dateStart, dateEnd } });
+  });
+  for (const [first, last, said] of [[1, 3, 'tomorrow'], [0, 0, 'today'], [0, 2, 'on now'], [-2, 1, 'on now'], [-2, 0, 'on now'], [-3, -1, 'yesterday'], [-5, -5, '5 days ago']] as const) {
+    days = [first, last];
+    await page.goto(`/?concert=${id}`);
+    await expect(panel(page).getByRole('definition').first(), `from day ${first} to ${last}`).toContainText(said);
+  }
+});
+
 test('"Mark all as seen" empties the New view', async ({ page }) => {
   await page.goto('/');
   const fresh = page.locator('[data-lens=new]');

@@ -5,10 +5,10 @@
  *   npx tsx tests/flight-offers.test.ts
  */
 import { airport, arrivalAirports, searchAirports, suggestDepartures } from '@/lib/flights/airports';
-import { fitsConcert, otherDays, tripDays, unixOf } from '@/lib/flights/tripDays';
+import { dayOf, fitsConcert, otherDays, tripDays, unixOf } from '@/lib/flights/tripDays';
 import { liveEvery, maxAge } from '@/lib/flights/rules';
 import { bestFlight, briefFlight, flightDays, flightPrice, flightTime, flightWays, isSlow, offerCost, searchDays, searchUrl, type Flight } from '@/lib/flights/view';
-import { bestOffer, bestPerDays, fromAviasales, fromIgnav, type Offer } from '@/lib/flights/offers';
+import { bestOffer, bestPerDays, fromAviasales, fromIgnav, OTHER_DAYS_EURO, type Offer } from '@/lib/flights/offers';
 
 let failed = 0;
 function eq<T>(actual: T, expected: T, msg: string) {
@@ -73,6 +73,29 @@ eq(bestOffer([long], at({}))?.price, 120, 'the only trip there is counts, howeve
 eq(bestOffer([], at({})), null, 'no offers, no choice');
 eq(bestOffer([offer({ price: 100, outDay: '2027-01-02' }), offer({ price: 180 })], at({}), (o) => (o.outDay === '2027-01-14' ? 0 : 100))?.price, 180, 'other days have to be much cheaper');
 eq(bestPerDays([long, quick, offer({ price: 90, outDay: '2027-01-15' })]).map((o) => o.price), [141, 90], 'one offer for each pair of days');
+{
+  // Whatever the concert is, the best offer for it is among those that are kept
+  let seed = 1; // the same ones each time
+  const upTo = (n: number) => Math.floor(((seed = (seed * 48_271) % 0x7fffffff) / 0x7fffffff) * n);
+  const pick = <T>(list: T[]): T => list[upTo(list.length)];
+  const days = Array.from({ length: 9 }, (_, i) => dayOf(unixOf('2027-02-24') + i * 86_400));
+  const lost = Array.from({ length: 1000 }, () => {
+    const offers = Array.from({ length: 40 }, () => {
+      const [out, back] = [upTo(5), 5 + upTo(3)];
+      return offer({
+        price: 40 + upTo(200), outMinutes: pick([150, 250, 900]), backMinutes: pick([150, 250, 900]), outDay: days[out], backDay: days[back],
+        landsAt: pick([undefined, `${days[out]}T14:55`, `${days[out]}T22:10`, `${days[out + 1]}T03:20`, `${days[out + 1]}T16:00`]), leavesAt: pick([undefined, `${days[back]}T01:15`, `${days[back]}T05:00`]),
+      });
+    });
+    const first = unixOf(pick(days)), show = { dateStart: first, dateEnd: first + pick([0, 0, 86_400]) };
+    const cost = (list: Offer[]) => {
+      const best = bestOffer(list, () => 0, (o) => (fitsConcert(o, show) ? 0 : OTHER_DAYS_EURO))!;
+      return offerCost(best, 0) + (fitsConcert(best, show) ? 0 : OTHER_DAYS_EURO);
+    };
+    return cost(bestPerDays(offers)) - cost(offers);
+  }).filter((more) => more > 1e-6);
+  eq(lost.length, 0, 'the best offer for a concert is kept, whichever concert it is');
+}
 eq(Math.round(offerCost({ price: 100, outMinutes: 120, backMinutes: 120 }, 80)), 190, 'the cost: €15 for each of 4 h in the air and 2 h on the ground');
 
 // -- the days -----------------------------------------------------------------

@@ -7,7 +7,7 @@ import { openPlan, readAddress, type Address } from './address';
 import { costsOf } from './costs';
 import { currentIds, loadTrip } from './load';
 import { daysOf, type TripDays } from './rules';
-import { dayText, nowhereText } from './view';
+import { citiesOf, dayText, nowhereText } from './view';
 
 /** What the user made of a trip: always with days. */
 export type SavedPlan = Address & { days: TripDays };
@@ -155,20 +155,20 @@ export async function listTrips(userId: number, now = nowSec()): Promise<{ comin
   const today = serverToday(now);
   const trips = await prisma.trip.findMany({
     where: { userId, deletedAt: null }, orderBy: [{ dayOut: 'asc' }, { id: 'asc' }],
-    select: { ...FIELDS, concerts: { select: { concertId: true, must: true, concert: { select: { dateStart: true, dateEnd: true, cityMapping: { select: { originalCity: true } } } } } } },
+    select: { ...FIELDS, concerts: { select: { concertId: true, must: true, concert: { select: { dateStart: true, dateEnd: true, cityMapping: { select: { originalCity: true, cityNormalizedId: true } } } } } } },
   });
   const rows = await Promise.all(trips.map(async (t): Promise<TripRow> => {
     const days = { out: t.dayOut, back: t.dayBack };
-    const row = (shows: { day: number; last: number; city: string }[], extra: TripRow['now']): TripRow => ({
+    const row = (shows: { day: number; last: number; city: { key: number; name: string } }[], extra: TripRow['now']): TripRow => ({
       id: t.id, name: t.name, ...days, concerts: shows.length, now: extra,
-      cities: shows.map((c) => c.city).filter((city, i, all) => city !== all[i - 1]),
+      cities: citiesOf(shows),
       busy: shows.flatMap(daysOf),
     });
     const plan = planOf(t);
     // As on the trip's own page, so the costs are the same. Nothing is worked out for one that is over.
     const trip = days.back < today ? null : await loadTrip(userId, plan, now);
     if (!trip || 'problem' in trip) {
-      const shows = t.concerts.map(({ concert: c }) => ({ day: c.dateStart, last: lastDay(c), city: c.cityMapping.originalCity }));
+      const shows = t.concerts.map(({ concert: c }) => ({ day: c.dateStart, last: lastDay(c), city: { key: c.cityMapping.cityNormalizedId, name: c.cityMapping.originalCity } }));
       return row(shows.filter((c) => c.day >= days.out && c.last <= days.back).sort((a, b) => a.day - b.day), null);
     }
     const open = openPlan(plan, trip.concerts, trip.rules, () => [], true);
@@ -178,7 +178,7 @@ export async function listTrips(userId: number, now = nowSec()): Promise<{ comin
       ...open.moved.map((c) => `${c.who} is on ${dayText(c.day)} now and no longer fits`),
       ...trip.nowhere.map(nowhereText),
     ];
-    return row(picks.map((c) => ({ day: c.day, last: c.last, city: c.city.name })), { who: picks.map((c) => c.who), euros: costsOf(open.plan!, trip.rules).total, news });
+    return row(picks, { who: picks.map((c) => c.who), euros: costsOf(open.plan!, trip.rules).total, news });
   }));
   return { coming: rows.filter((r) => r.back >= today), over: rows.filter((r) => r.back < today).reverse() };
 }

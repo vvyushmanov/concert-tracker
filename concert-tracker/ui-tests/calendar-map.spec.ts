@@ -1,6 +1,6 @@
 /** The calendar and the map on every screen, and the concerts the map has no place for. */
 import type { Locator, Page } from '@playwright/test';
-import { concertId, expect, noSeriousProblems, prisma, test } from './fixtures';
+import { concertId, expect, mark, noSeriousProblems, pressMark, prisma, test } from './fixtures';
 
 /** Both sides of 1024 px, where the filters move into a sheet: a phone and a tablet, a small and a usual computer. */
 const SCREENS = {
@@ -282,6 +282,44 @@ test("a marker's popup leads to the concert, also on a phone held sideways", asy
     await expect(page.locator('.custom-concert-marker')).toHaveCount(2);
     await followPopup(page, 'Glass Cathedral - European Tour', await concertId('Glass Cathedral', 'İstanbul'));
   }
+});
+
+test("a mark set at a marker leaves its popup and its concerts there", async ({ page, user, isMobile }) => {
+  await prisma.userConcert.updateMany({ where: { userId: user.id, concertId: await concertId('Glass Cathedral', 'İstanbul') }, data: { status: 'INTERESTED' } });
+  await page.goto('/map');
+  await expect(page.getByText('39 concerts found')).toBeAttached();
+  if (isMobile) await page.getByRole('button', { name: /^Filters/ }).click();
+  await page.getByRole('button', { name: 'Next 2 Weeks' }).click();
+  await page.getByRole('button', { name: 'Saved', exact: true }).click();
+  if (isMobile) await page.keyboard.press('Escape');
+  await expect(page.locator('.custom-concert-marker')).toHaveCount(2);
+  const marker = page.getByRole('button', { name: 'Glass Cathedral - European Tour' });
+  await marker.click();
+  const popup = page.locator('.leaflet-popup');
+  await expect(popup).toContainText('Interested: You');
+  await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
+
+  // The map moved by hand, until the marker is at its top and most of the popup above it.
+  const map = await box(page.locator('.leaflet-container'));
+  const up = (await box(marker)).y - map.y - 30;
+  await page.mouse.move(map.x + 20, map.y + (map.height + up) / 2);
+  await page.mouse.down();
+  await page.mouse.move(map.x + 20, map.y + (map.height - up) / 2, { steps: 4 });
+  await page.waitForTimeout(100); // a still hand: the map doesn't slide on
+  await page.mouse.up();
+  const there = await box(marker);
+  expect(Math.abs(there.y - map.y - 30)).toBeLessThan(5);
+
+  if (isMobile) await page.getByRole('button', { name: /^List/ }).click();
+  const here = page.getByText('1 concert at selected location');
+  await expect(here).toBeVisible();
+  await pressMark(page, mark(page, 'Going'));
+  await expect(popup).toContainText('Going: You');
+  await expect(popup).not.toContainText('Interested: You');
+  await expect(here).toBeVisible();
+  await expect(mark(page, 'Going')).toHaveCount(1);
+  await page.waitForTimeout(400); // as long as the map takes to move
+  expect(await box(marker), 'the map is where the user left it').toEqual(there);
 });
 
 test('a period of its own on the map, and a popup longer than the map', async ({ page, isMobile }) => {

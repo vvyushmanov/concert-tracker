@@ -21,7 +21,8 @@ interface Show {
   /** Days after SAT. */
   day: number;
   days?: number;
-  ticket?: string;
+  /** A price, or one of each shop. */
+  ticket?: string | string[];
   favorite?: boolean;
   plays?: number;
 }
@@ -37,7 +38,7 @@ export async function shows<K extends string>(user: Account, list: Record<K, Sho
     await prisma.userArtist.create({ data: { userId: user.id, artistId: artist.id, playcount: s.plays ?? 100, favorite: s.favorite ?? false, ...stamps } });
     const { id } = await prisma.concert.create({ data: {
       eventName: name, eventUrl: `https://example.org/${encodeURIComponent(name)}`, dateStart: on(s.day), dateEnd: on(s.day + (s.days ?? 1) - 1), venue: 'A Hall', cityMappingId, countryId,
-      performers: JSON.stringify([name]), ticketLinks: JSON.stringify(s.ticket ? [{ vendor: 'Shop', price: s.ticket, url: 'https://example.org/ticket' }] : []), ...stamps,
+      performers: JSON.stringify([name]), ticketLinks: JSON.stringify([s.ticket ?? []].flat().map((price, i) => ({ vendor: `Shop ${i}`, price, url: `https://example.org/ticket${i}` }))), ...stamps,
       artists: { create: { artistId: artist.id, isPrimary: true, createdAt: at } },
     } });
     made[key] = { id, name };

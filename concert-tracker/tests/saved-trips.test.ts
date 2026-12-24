@@ -108,6 +108,17 @@ async function run() {
   eq([coming.map((t) => t.name), over.map((t) => t.id)], [['Earlier', 'Wien'], [past]], 'those to come, the next one first, and those that are over');
   const row = coming[1];
   eq([row.cities, row.concerts, row.busy.length], [[`${P}Wien`, `${P}Praha`, `${P}Wien`], 3, 4], 'the cities in their order, the concerts and their days');
+  // Another spelling of the same city: still one city, also while no home is set and in a trip that is over
+  const { cityNormalizedId } = await prisma.cityMapping.findUniqueOrThrow({ where: { id: wien } });
+  const vienna = await prisma.cityMapping.create({ data: { originalCity: `${P}Vienna`, countryId: country.id, cityNormalizedId, latitude: 48.2082, longitude: 16.3738, source: 'manual', ...stamps } });
+  const spelled = (await saveTrip(me, 'Spelled', plan(64, 67, [cedar, dogwood])))!.id;
+  const [ended, begun] = [await show('Elder', wien, -20), await show('Fir', vienna.id, -19)];
+  const spelledPast = (await saveTrip(me, 'Spelled, over', plan(-21, -18, [ended, begun])))!.id;
+  await prisma.concert.update({ where: { id: cedar }, data: { cityMappingId: vienna.id } });
+  const both = await listTrips(me);
+  eq([...both.coming, ...both.over].filter((t) => [spelled, spelledPast].includes(t.id)).map((t) => t.cities), [[`${P}Vienna`], [`${P}Wien`]], 'two spellings are one city');
+  await prisma.concert.update({ where: { id: cedar }, data: { cityMappingId: wien } });
+  await prisma.trip.deleteMany({ where: { id: { in: [spelled, spelledPast] } } });
   eq([row.now!.who.length, row.now!.euros > 100, row.now!.news], [3, true, []], 'the bands and what it costs');
   eq([over[0].concerts, over[0].now], [0, null], 'a concert that was put off is not one of a past trip');
   await prisma.concert.update({ where: { id: dogwood }, data: { delistedAt: now } });

@@ -60,9 +60,10 @@ export function useNotifications({ all = false } = {}) {
         () => send('PATCH', '/api/notifications', { notificationIds: [id] }),
         (now) => now.map((n) => (n.id === id ? { ...n, read: true } : n))
       ),
+    /** All there were when the list was loaded, older ones than it shows too: not one that came since, which nobody has seen. */
     markAllAsRead: () =>
       change(
-        () => send('PATCH', '/api/notifications', { markAllRead: true }),
+        () => send('PATCH', '/api/notifications', { markAllRead: true, upTo: Math.max(...notifications.map((n) => n.id)) }),
         (now) => now.map((n) => ({ ...n, read: true }))
       ),
     deleteNotification: (id: number) =>

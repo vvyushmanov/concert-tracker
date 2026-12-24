@@ -28,7 +28,7 @@ friends (#221), timetables (#222), housing (#223).
   in the evening or, up to 2 hours, in the early morning; at a weekend, or with a free day in between, at any time.
 - **A week and two weeks** go from weekend to weekend (Saturday to Sunday). Where that can't hold the
   concert, a festival that ends on a Sunday say, other days about as long. **A short trip** (three or four
-  days) is only for a way that is "closer to home", as the user set it.
+  days) is only for a way there and a way back that are "closer to home", as the user set it.
 - **The best concerts** for the days are looked for among the chains that can be travelled. A concert is worth more
   with a favorite, more plays or a mark of the user, and with several artists they follow; a band they
   have seen on this trip already counts nothing, or a tour would fill the week. Against that count fares, hours and nights.
@@ -45,8 +45,8 @@ Everything but the tickets is an estimate, and the page says so.
 - **Trains and buses** (`rides.ts`): from the distance over land, slower in the Balkans and the Caucasus. Bridges and
   tunnels are known (Channel Tunnel, Øresund, Sicily), ferries are not: across a sea there is
   "no train or bus". Outside Europe rides stay within a country, or a group of neighbours the file lists.
-- **Housing:** the user's usual price of a night. **Tickets:** the lowest known price in euros. One in another currency, or
-  none, is named and not counted.
+- **Housing:** the user's usual price of a night. **Tickets:** the lowest known price in euros, also when most shops sell in
+  another currency. A ticket nobody sells in euros, or without a price, is named and not counted.
 
 ## The address
 
@@ -94,6 +94,7 @@ The app looks for them among all the concerts of the user's list, with the rules
 - **Nothing else is stored.** The list is made when the page opens. With 1,000 concerts the server
   needs about 200 ms for the page, a bit less than for the concerts page.
 
-`tests/trip-rules.test.ts` checks the calculation and the good weeks, `tests/trip-load.test.ts` what they are made from,
+`tests/trip-rules.test.ts` checks the calculation and the good weeks, `tests/trip-random.test.ts` that hundreds of made-up
+lists keep to the rules, `tests/trip-load.test.ts` what they are made from,
 `tests/saved-trips.test.ts` what is saved, `tests/good-weeks.test.ts` what a user is suggested, and `ui-tests/trips.spec.ts`,
 `ui-tests/saved-trips.spec.ts` and `ui-tests/good-weeks.spec.ts` the pages.

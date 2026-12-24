@@ -51,8 +51,8 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
     notFound();
   }
 
-  // This artist's upcoming concerts that are relevant to the user, by the same rules as on
-  // the /artists list, so the counts are the same.
+  // This artist's upcoming concerts in the user's countries, followed or not: a line-up leads here
+  // from any concert. The /artists list has followed ones only, and counts the same for them.
   const { concerts, followedArtistIds } = await getRelevantConcerts(userId, { withArtist: artistId });
   const isFollowing = followedArtistIds.includes(artistId);
 

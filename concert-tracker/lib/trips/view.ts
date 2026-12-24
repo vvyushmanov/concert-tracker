@@ -3,6 +3,7 @@ import { format } from 'date-fns';
 import { concertDay } from '@/lib/concertDates';
 import { euros, formatHours } from '@/lib/flights/view';
 import { formatPrice } from '@/lib/concertRow';
+import type { City } from './rides';
 import { dayCount, isWeekend, type Going, type Plan, type TripConcert, type TripDays, type Way } from './rules';
 
 /** Its city was changed at the source, and has no coordinates yet. */
@@ -19,15 +20,15 @@ export function daysText({ out, back }: TripDays, year = false): string {
   return `${format(a, format(a, 'yyyy-MM') === format(b, 'yyyy-MM') ? 'd' : 'd MMM')} – ${format(b, year ? 'd MMM yyyy' : 'd MMM')}`;
 }
 
-/** The cities in the order of the trip, each once in a row. */
-export const citiesOf = (picks: TripConcert[]): string[] => picks.map((c) => c.city.name).filter((name, i, all) => name !== all[i - 1]);
+/** The cities in the order of the trip, each once in a row. Two spellings are one city. */
+export const citiesOf = (picks: { city: Pick<City, 'key' | 'name'> }[]): string[] => picks.filter((c, i) => c.city.key !== picks[i - 1]?.city.key).map((c) => c.city.name);
 
 /** "A", "A and B", "A, B and C". */
 export const listed = (words: string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 
 /** What a trip is called until the user says otherwise: "Wien in February", "Wien and Praha", "Wien, Praha and 2 more". */
 export function tripName({ out, picks }: Plan): string {
-  const cities = Array.from(new Set(picks.map((c) => c.city.name)));
+  const cities = picks.filter((c, i) => picks.findIndex((p) => p.city.key === c.city.key) === i).map((c) => c.city.name);
   if (cities.length < 2) return `${cities[0] ?? 'Trip'} in ${format(concertDay(picks[0]?.day ?? out), 'MMMM')}`;
   return listed(cities.length > 3 ? [...cities.slice(0, 2), `${cities.length - 2} more`] : cities);
 }
