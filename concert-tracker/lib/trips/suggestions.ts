@@ -61,11 +61,15 @@ export function parseTurnedDown(v: unknown): { back: number; known: number[] } |
   return known.every((id) => Number.isInteger(id) && id > 0 && id < 2 ** 31) ? { back: back as number, known } : null;
 }
 
-/** → its id, to take it back. Once more is the same as once: the first answer may have been lost. */
-export async function turnDown(userId: number, { back, known }: { back: number; known: number[] }, now = Math.floor(Date.now() / 1000)): Promise<number> {
-  const concertIds = JSON.stringify([...known].sort((a, b) => a - b));
-  await retryWrite(() => prisma.turnedDownWeek.deleteMany({ where: { userId, OR: [{ dayBack: { lt: serverToday(now) } }, { dayBack: back, concertIds }] } }));
-  return (await prisma.turnedDownWeek.create({ data: { userId, dayBack: back, concertIds, createdAt: now }, select: { id: true } })).id;
+/** → its id, to take it back. Once more is the same as once: the first answer may have been lost, or they press it in two tabs. */
+export function turnDown(userId: number, { back, known }: { back: number; known: number[] }, now = Math.floor(Date.now() / 1000)): Promise<number> {
+  const week = { userId, dayBack: back, concertIds: JSON.stringify([...known].sort((a, b) => a - b)) };
+  return retryWrite(() => prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM User WHERE id = ${userId} FOR UPDATE`; // one at a time, or both store it
+    await tx.turnedDownWeek.deleteMany({ where: { userId, dayBack: { lt: serverToday(now) } } });
+    const select = { id: true };
+    return (await tx.turnedDownWeek.findFirst({ where: week, select }) ?? await tx.turnedDownWeek.create({ data: { ...week, createdAt: now }, select })).id;
+  }));
 }
 export async function takeBack(userId: number, id: number): Promise<void> {
   await retryWrite(() => prisma.turnedDownWeek.deleteMany({ where: { id, userId } }));
