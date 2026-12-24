@@ -22,7 +22,7 @@ const fine = async (page: Page) => {
   expect(await sideways(page)).toBe(0);
 };
 
-test('Spotify is connected, its plays are counted, and it is disconnected with or without them', async ({ page, user }) => {
+test('Spotify is connected, and its plays are counted', async ({ page, user }) => {
   await listened(user.username, ['Saint Voltage', 'Saint Voltage', 'Nobody Follows Them']);
   await settings(page);
   await fine(page);
@@ -54,6 +54,15 @@ test('Spotify is connected, its plays are counted, and it is disconnected with o
   await count.click();
   await expect(count).toBeChecked();
   await expect(count).toBeEnabled();
+});
+
+test('Spotify is disconnected, with or without its plays', async ({ page, user }) => {
+  await listened(user.username, ['Saint Voltage', 'Saint Voltage', 'Nobody Follows Them']);
+  await settings(page);
+  await page.getByRole('link', { name: 'Connect Spotify' }).click();
+  await page.getByLabel('Account').fill(user.username);
+  await page.getByRole('button', { name: 'Agree' }).click();
+  await expect(page.getByText(/^3 plays since \d/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Disconnect' }).click();
   await fine(page);
