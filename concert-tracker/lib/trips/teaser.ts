@@ -2,8 +2,9 @@
 import { planHref } from './address';
 import { costsOf } from './costs';
 import { currentIds, loadTrip, type Problem } from './load';
-import { daysOf, firstVersion, missed, tooLate, TWO_WEEKS_DAYS, versionOf, type Length, type TripDays } from './rules';
+import { daysOf, firstVersion, missed, tooLate, TWO_WEEKS_DAYS, versionOf, visasFor, type Length, type TripDays } from './rules';
 import { missedText } from './view';
+import { visaText, type Visa } from './visas';
 
 export type TripTeaser =
   | { problem: Problem; why?: undefined }
@@ -19,6 +20,8 @@ export type TripTeaser =
       euros: number;
       /** What the user is going to on these days, elsewhere; '' if nothing. */
       missed: string;
+      /** Each border, the worst first; empty without a passport. */
+      visas: (Pick<Visa, 'state' | 'by'> & { name: string; text: string })[];
     });
 
 export async function getTripTeaser(userId: number, concertId: number, now?: number): Promise<TripTeaser> {
@@ -39,5 +42,6 @@ export async function getTripTeaser(userId: number, concertId: number, now?: num
     others: plan.picks.filter((c) => !must.includes(c)).map((c) => ({ who: c.who, city: c.city.name })),
     euros: costsOf(plan, rules).total,
     missed: gone.length > 0 ? missedText(gone) : '',
+    visas: visasFor(plan, rules).map((v) => ({ state: v.state, by: v.by, name: v.entry.name, text: visaText(v) })),
   };
 }

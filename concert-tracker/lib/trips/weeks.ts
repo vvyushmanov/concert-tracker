@@ -4,7 +4,8 @@
  */
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { isSaved } from '@/lib/concertStatus';
-import { fitsDays, forShort, missed, solve, versionOf, weekday, workdays, type ScoredPlan, type TripConcert, type TripDays, type TripRules } from './rules';
+import { fitsDays, forShort, missed, solve, versionOf, visasFor, weekday, workdays, type ScoredPlan, type TripConcert, type TripDays, type TripRules } from './rules';
+import { atLeast, EASY, SURE, visasOf, type Visa } from './visas';
 
 /** The app suggests nothing sooner: flights are dear by then, and a visa takes its time. */
 export const AHEAD_DAYS = 60;
@@ -25,12 +26,27 @@ const isWorth = ({ picks }: ScoredPlan): boolean =>
 /**
  * The good ones, the best for its money first. None overlaps another one, nor any of `taken`, and each has a
  * concert that isn't among the `known` ones: those of weeks the user has turned down.
+ *
+ * Last come those for which it is too late to apply for a visa, or nobody knows whether it takes one. They may
+ * overlap the others: the user learns what they miss, and may know better. Not with `easy`: only where it takes no new visa.
  */
-export function goodWeeks(concerts: TripConcert[], rules: TripRules, taken: TripDays[] = [], known: ReadonlySet<number> = new Set()): ScoredPlan[] {
+export function goodWeeks(concerts: TripConcert[], rules: TripRules, taken: TripDays[] = [], known: ReadonlySet<number> = new Set(), easy = false): ScoredPlan[] {
+  const sure = weeksWith(concerts, { ...rules, least: easy ? EASY : SURE }, taken, known);
+  const countries = concerts.flatMap((c) => [c.city.country, c.way.lands ?? []].flat());
+  const earliest = rules.today + AHEAD_DAYS * DAY;
+  // The least time to apply, and no visa that lasts: when nothing is in doubt then, it never is
+  const doubt = !easy && visasOf(rules.visas, countries, { out: earliest, back: Infinity }, rules.today).some(isDoubtful);
+  if (!doubt) return sure;
+  return [...sure, ...weeksWith(concerts, { ...rules, least: 'late' }, taken, known).filter((p) => visasFor(p, rules).some(isDoubtful))];
+}
+const isDoubtful = ({ state }: Visa): boolean => atLeast(state, 'late') && !atLeast(state, SURE);
+
+function weeksWith(concerts: TripConcert[], rules: TripRules, taken: TripDays[], known: ReadonlySet<number>): ScoredPlan[] {
   const earliest = rules.today + AHEAD_DAYS * DAY;
   const list = concerts.filter((c) => !c.delisted && c.day >= earliest);
   const near = list.filter((c) => forShort(c.way, rules));
-  const isGood = (p: ScoredPlan) => isWorth(p) && missed(p, rules.going).length === 0 && !p.picks.every((c) => known.has(c.id));
+  const isGood = (p: ScoredPlan) =>
+    isWorth(p) && missed(p, rules.going).length === 0 && !p.picks.every((c) => known.has(c.id)) && visasFor(p, rules).every((v) => atLeast(v.state, rules.least ?? SURE));
   /** Is this plan better with the concert than without it? */
   const pays = (c: TripConcert, plan: ScoredPlan): boolean => {
     const rest = plan.picks.filter((o) => o !== c);

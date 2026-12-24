@@ -24,6 +24,7 @@ import { enrichAllArtists, unfinishedSince } from '@/lib/metadataJobs';
 import { announceNewConcerts } from '@/lib/newsDigest';
 import { prisma } from '@/lib/prisma';
 import { sendDue } from '@/lib/telegramOutbox';
+import { runEntryRules } from '@/lib/trips/entryRules';
 
 const EVERY_MS = 60_000;
 const DAY = 24 * 3600;
@@ -40,6 +41,8 @@ interface Rule {
   job: Job;
   /** Not before no page has come for this long. */
   quiet: number;
+  /** false: it has nothing to do with the pages. They neither start it nor keep it waiting. */
+  pages?: boolean;
   /** Also a day after the last good run: single lookups fail, and answers become old. */
   daily?: boolean;
   /** Has something been left to do since its last good run that no page tells of? */
@@ -64,6 +67,7 @@ async function mergeWhatIsDouble(): Promise<boolean> {
 }
 
 const RULES: Rule[] = [
+  { job: 'entry-rules', quiet: 0, pages: false, daily: true, long: true, run: runEntryRules },
   { job: 'delisted', quiet: SETTLED, run: checkDelisted },
   { job: 'coords', quiet: SETTLED, daily: true, long: true, run: fillCityCoords },
   { job: 'metadata', quiet: SETTLED, daily: true, long: true, left: unfinishedSince, run: () => enrichAllArtists('schedule') },
@@ -79,10 +83,10 @@ const RULES: Rule[] = [
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 /** `soon`: it is at work, or went wrong once and waits for its next try. */
-async function isDue({ job, quiet, daily = false, left, good = ['DONE'], scheduledOnly = false }: Rule): Promise<boolean | 'soon'> {
+async function isDue({ job, quiet, pages: byPages = true, daily = false, left, good = ['DONE'], scheduledOnly = false }: Rule): Promise<boolean | 'soon'> {
   if (runsHere(job).some(({ scope }) => scope === undefined)) return 'soon';
   const [pages, runs] = await Promise.all([
-    prisma.ingestBatch.groupBy({ by: ['status'], _max: { finishedAt: true } }), // from the index alone, a row per status
+    byPages ? prisma.ingestBatch.groupBy({ by: ['status'], _max: { finishedAt: true } }) : [], // from the index alone, a row per status
     prisma.jobRun.findMany({
       where: { job, scope: null, ...(scheduledOnly && { startedBy: 'schedule' }) },
       orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],

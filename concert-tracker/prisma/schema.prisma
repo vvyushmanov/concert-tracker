@@ -325,6 +325,15 @@ model TurnedDownWeek {
   @@index([userId])
 }
 
+// Who needs a visa where, for one passport (#219): lib/trips/entryRules.ts. Without a row, or with an older one, entryRules.json counts.
+model EntryRules {
+  passport String @id @db.Char(2) // "de"
+  article  String @db.VarChar(255) // Wikipedia's
+  revision String @db.VarChar(32)
+  asOf     Int // when the article was changed last
+  rules    String @db.Text // JSON: the countries of each word
+}
+
 // A link with which one new person can join (#196). Gone once used or taken back.
 model Invite {
   id          Int    @id @default(autoincrement())

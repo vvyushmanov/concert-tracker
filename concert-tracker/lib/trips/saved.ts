@@ -6,8 +6,9 @@ import type { Prisma } from '@prisma/client';
 import { openPlan, readAddress, type Address } from './address';
 import { costsOf } from './costs';
 import { currentIds, loadTrip } from './load';
-import { daysOf, type TripDays } from './rules';
+import { daysOf, visasFor, type TripDays } from './rules';
 import { citiesOf, dayText, nowhereText } from './view';
+import type { Visa } from './visas';
 
 /** What the user made of a trip: always with days. */
 export type SavedPlan = Address & { days: TripDays };
@@ -147,7 +148,14 @@ export interface TripRow extends TripLink {
   /** The days with a concert on them. */
   busy: number[];
   /** Null for a trip that is over, and while there is no home city. */
-  now: { who: string[]; euros: number; /** What has changed since it was saved. */ news: string[] } | null;
+  now: {
+    who: string[];
+    euros: number;
+    /** What has changed since it was saved. */
+    news: string[];
+    /** The worst it takes at a border; null without a passport, and once it has begun. */
+    visa: Pick<Visa, 'state' | 'by'> | null;
+  } | null;
 }
 
 /** All of them: those to come, the next one first, and those that are over, the last one first. */
@@ -178,7 +186,8 @@ export async function listTrips(userId: number, now = nowSec()): Promise<{ comin
       ...open.moved.map((c) => `${c.who} is on ${dayText(c.day)} now and no longer fits`),
       ...trip.nowhere.map(nowhereText),
     ];
-    return row(picks, { who: picks.map((c) => c.who), euros: costsOf(open.plan!, trip.rules).total, news });
+    const [worst] = visasFor(open.plan!, trip.rules);
+    return row(picks, { who: picks.map((c) => c.who), euros: costsOf(open.plan!, trip.rules).total, news, visa: worst ? { state: worst.state, by: worst.by } : null });
   }));
   return { coming: rows.filter((r) => r.back >= today), over: rows.filter((r) => r.back < today).reverse() };
 }

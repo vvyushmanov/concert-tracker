@@ -6,7 +6,7 @@ day by day, on a map, with what it costs. Concerts are added, swapped, taken out
 and the first and the last day can be moved. It needs a home city (Settings).
 
 A plan that is good is saved, and then it is under Trips. Below the saved ones, that page suggests good weeks the app
-has found itself. This is a part of the trip planner (#215). To come: visas (#219), reminders and flight prices (#220),
+has found itself. This is a part of the trip planner (#215). To come: reminders and flight prices (#220),
 friends (#221), timetables (#222), housing (#223).
 
 ## Which concerts (`lib/trips/load.ts`)
@@ -94,7 +94,38 @@ The app looks for them among all the concerts of the user's list, with the rules
 - **Nothing else is stored.** The list is made when the page opens. With 1,000 concerts the server
   needs about 200 ms for the page, a bit less than for the concerts page.
 
+## Visas (#219, `lib/trips/visas.ts`)
+
+With a passport set in the settings, a plan, a saved trip, a good week and the card on a concert say what the trip takes at the
+borders: nothing, an online permit, a visa on arrival, a visa the user has, or "apply by 23 January".
+
+- **By the days of the trip.** A visa that ends before the last day counts as none. The last day to apply is so many weeks before the first
+  day: 6 for a visa, 3 for one online, or the user's own number. No source has processing times, so these are careful guesses.
+- **The Schengen countries are one**, with those one reaches only through them (Andorra, Monaco, San Marino, the Vatican). One with
+  other rules for this passport than the rest stands apart, and so does one the user says something of. Who lives in one of them, or has a passport
+  of one, needs nothing in any. The home city says where the user lives.
+- **An airport counts**, too: the one next to a city near a border may be in another country.
+- **What the user says comes first:** they have a visa until a day, have applied, need none, need one, or won't go there.
+- **What the app does with it.** It adds no concert to a plan in a country where it is too late for a visa, that is closed to the passport, whose rules aren't
+  clear, or where the user won't go. Around a concert in such a country it plans all the same, and says so. Good weeks for which it is
+  too late, or whose rules aren't clear, come last and say so; they may overlap others. `/trips?visa=none` has only those that take no new visa.
+- **Private.** The passport and the visas are one encrypted `UserSetting` (`TRIP_VISAS`, `lib/secretBox.ts`). No page or route shows them to
+  anybody else, they are in no address and no log, and they go with the account or by a button. After a change of `AUTH_SECRET` they can't be read any more, and the
+  settings say so.
+
+**Where the rules come from.** Wikipedia's articles "Visa requirements for … citizens", as
+[Riedel-David/Visa-requirements](https://github.com/Riedel-David/Visa-requirements) reads them once a week, under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). So the page names the article, its date, the licence and that it was shortened,
+and `entryRules.json` keeps that licence. (passport-index-data, the first choice, has had no licence for its data since December 2026.)
+`lib/trips/wikiRules.ts` makes a word for each country out of a file. Where the source says two things the one that asks for more counts, and a
+few countries are put right by hand: an online visa for Britain is a visa like any other, and the United States, Canada and South Korea want a permit before a visa-free visit.
+
+**How they stay fresh.** The app comes with a copy (`lib/trips/entryRules.json`; `tools/entry-rules.ts` makes a new one). Once a day the job
+`entry-rules` looks which articles were read anew and stores those (table `EntryRules`); the later of the two counts. When a run fails, or that project hasn't
+read Wikipedia for two months, the admin's Deliveries page says so, and trips go on with the rules there are. ETIAS, the online permit for the Schengen countries, comes by itself once the articles have it.
+
 `tests/trip-rules.test.ts` checks the calculation and the good weeks, `tests/trip-random.test.ts` that hundreds of made-up
 lists keep to the rules, `tests/trip-load.test.ts` what they are made from,
-`tests/saved-trips.test.ts` what is saved, `tests/good-weeks.test.ts` what a user is suggested, and `ui-tests/trips.spec.ts`,
-`ui-tests/saved-trips.spec.ts` and `ui-tests/good-weeks.spec.ts` the pages.
+`tests/saved-trips.test.ts` what is saved, `tests/good-weeks.test.ts` what a user is suggested, `tests/trip-visas.test.ts` what a trip takes at the
+borders, `tests/visa-settings.test.ts` whose passport that is and how the rules are renewed, and `ui-tests/trips.spec.ts`,
+`ui-tests/saved-trips.spec.ts`, `ui-tests/good-weeks.spec.ts` and `ui-tests/visas.spec.ts` the pages.
