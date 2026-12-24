@@ -83,3 +83,54 @@ test('the links to a concert open its page, and it leads back to the concerts', 
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Concerts' })).toBeVisible();
 });
+
+test('an artist in the line-up leads to their concerts, whomever the user follows', async ({ page, user }) => {
+  const act = await prisma.artist.findFirstOrThrow({ where: { name: 'Copper Teeth' } });
+  const id = await concertId('Ashen Meridian', 'Wien');
+  await prisma.userArtist.deleteMany({ where: { userId: user.id } });
+  await prisma.userConcert.deleteMany({ where: { userId: user.id } });
+  const countries = (await prisma.userActiveCountry.findMany({ where: { userId: user.id } })).map((c) => c.countryId);
+  const theirs = await prisma.concert.count({
+    where: { artists: { some: { artistId: act.id } }, countryId: { in: countries }, dateStart: { gt: Date.now() / 1000 + 86400 } },
+  });
+  expect(theirs).toBeGreaterThan(0);
+
+  await page.goto(`/concerts/${id}`);
+  await page.getByRole('link', { name: act.name }).first().click();
+  await expect(page).toHaveURL(`/artists/${act.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: act.name })).toBeVisible();
+  await expect(page.getByText(`${theirs} upcoming concert${theirs === 1 ? '' : 's'}`, { exact: true })).toBeVisible();
+  await expect(page.locator(`a[href="/concerts/${id}"]`)).toBeVisible();
+});
+
+test('a concert that could not be loaded is not called gone', async ({ page, allowErrors }) => {
+  allowErrors(/50[03]|404|Failed to load/);
+  const heading = page.getByRole('heading', { level: 1 });
+  await page.goto('/concerts/999999999');
+  await expect(heading).toHaveText('Concert Not Found');
+
+  const id = await concertId('Ashen Meridian', 'Wien');
+  await page.route(`**/api/concerts/${id}`, (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto(`/concerts/${id}`);
+  await expect(heading).toHaveText("Couldn't load this concert");
+  await expect(page.getByRole('main')).not.toContainText(/not found/i);
+  await page.unroute(`**/api/concerts/${id}`);
+  await page.reload();
+  await expect(heading).toHaveText(/^Ashen Meridian/);
+});
+
+test('"Hide from friends" that was not saved says so', async ({ page, allowErrors }) => {
+  allowErrors(/503|Failed to (save|update)/);
+  const id = await concertId('Ashen Meridian', 'Wien');
+  await page.goto(`/concerts/${id}`);
+  const hide = page.getByRole('button', { name: 'Hide from friends' });
+  await expect(hide).toHaveAttribute('aria-pressed', 'false');
+  await page.route(`**/api/concerts/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 503, json: {} }) : route.fallback()));
+  await hide.click();
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText("Couldn't save. Try again.");
+  await expect(hide).toHaveAttribute('aria-pressed', 'false');
+  await page.unroute(`**/api/concerts/${id}`);
+  await hide.click();
+  await expect(hide).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
+});

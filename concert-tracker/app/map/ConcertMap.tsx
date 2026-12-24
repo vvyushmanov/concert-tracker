@@ -251,6 +251,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     // one by one, the clusters are counted again for each
     const gone: L.Marker[] = [];
     const added: L.Marker[] = [];
+    const changed: L.Marker[] = [];
     markerMap.forEach((marker, concertId) => {
       if (!currentConcertIds.has(concertId)) {
         gone.push(marker);
@@ -278,12 +279,6 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       // Skip if marker exists AND data hasn't changed
       if (markerMap.has(concert.id) && existingHash === dataHash) {
         return;
-      }
-      
-      // Remove old marker if it exists (data changed)
-      if (markerMap.has(concert.id)) {
-        gone.push(markerMap.get(concert.id)!);
-        markerMap.delete(concert.id);
       }
       
       // Store the new hash
@@ -362,13 +357,6 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         iconAnchor: [15, 15],
       });
 
-      // Create marker with concert data attached
-      const marker = L.marker([lat, lng], { 
-        icon: customIcon,
-        title: concert.eventName, // the marker's name: it has no text of its own
-        concertData: concert,
-      } as any);
-
       // Who is going and who is interested, for the popup
       const people = peopleByStatus(
         [...concert.userInteractions]
@@ -421,6 +409,25 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         </div>
       `;
 
+      // A changed one stays the marker it is: with another in its place its popup would close, and the list
+      // would go from its concerts to all in view, right after a mark set there (#287)
+      const shown = markerMap.get(concert.id);
+      if (shown) {
+        Object.assign(shown.options, { concertData: concert });
+        const { options } = shown.getPopup()!;
+        options.autoPan = false; // an open one would pull the map back to it: the view is the user's
+        shown.setIcon(customIcon).setPopupContent(popupContent);
+        options.autoPan = true;
+        changed.push(shown);
+        return;
+      }
+
+      // Create marker with concert data attached
+      const marker = L.marker([lat, lng], {
+        icon: customIcon,
+        title: concert.eventName, // the marker's name: it has no text of its own
+        concertData: concert,
+      } as any);
       marker.bindPopup(fitToMap(L.popup().setContent(popupContent)));
 
       // Handle marker click - find all concerts at this location
@@ -450,6 +457,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     });
     if (gone.length > 0) markers.removeLayers(gone);
     if (added.length > 0) markers.addLayers(added);
+    if (changed.length > 0) markers.refreshClusters(changed); // the groups they are in show marks, too
 
     const outOfView = () => !mapRef.current!.getBounds().contains(L.latLngBounds(bounds));
     if (bounds.length > 0 && (!fittedRef.current || (!movedRef.current && outOfView()))) {
