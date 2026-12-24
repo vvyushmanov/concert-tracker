@@ -4,10 +4,13 @@ import { isNear, type HomeInfo, type Place } from '@/lib/distance';
 import { shownHours, wayMinutes, type Flight } from '@/lib/flights/view';
 import { rideHours, type City } from '@/lib/trips/rides';
 
+/** The country of a home city: its name ends with it. Null: with none we know. */
+export const homeCountry = (home: Place): string | null => resolveCountry(home.name.split(',').pop()!)?.code ?? null;
+
 const HOME_KEY = -1;
-/** The home city, for a ride from there. `country`: when the name doesn't end with one we know. */
+/** The home city, for a ride from there. `country`: when its own isn't known. */
 export const homeAsCity = (home: Place, country: string): City =>
-  ({ ...home, key: HOME_KEY, country: resolveCountry(home.name.split(',').pop()!)?.code ?? country, countryName: '' });
+  ({ ...home, key: HOME_KEY, country: homeCountry(home) ?? country, countryName: '' });
 
 export interface PlaceFromHome {
   distanceKm: number | null;

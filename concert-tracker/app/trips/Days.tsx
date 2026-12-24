@@ -12,6 +12,7 @@ import { costsOf } from '@/lib/trips/costs';
 import type { TripData } from '@/lib/trips/load';
 import { isWeekend, otherConcerts, ridesOf, wayProblems, waysOf, type Plan, type Ride, type Swap, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
 import { about, listed, rideText, wayText } from '@/lib/trips/view';
+import VisaTag from './VisaTag';
 
 /** Of the other concerts of a day, so many are shown at first. */
 const SHOWN = 2;
@@ -140,13 +141,14 @@ function Others({ list, plan, rules, onAdd }: { list: Swap[]; plan: Plan; rules:
     <div className="grid gap-1.5">
       <ul className="grid gap-1.5" aria-label="Other concerts of yours">
         {(all ? list : list.slice(0, SHOWN)).map((swap) => {
-          const { concert: c, gone, why } = swap;
+          const { concert: c, gone, why, visa } = swap;
           const again = c.acts.length > 0 && c.acts.every((a) => seen.has(a.id));
           const extra = travel({ ...plan, picks: swap.picks }) - now;
           return (
             <li key={c.id} className="flex items-center gap-3 rounded-lg border border-dashed border-gray-400 px-3 py-1.5 text-sm dark:border-gray-500">
               <div className="min-w-0 flex-1 break-words">
                 <span className="font-medium">{c.who}</span>
+                {visa && <> <VisaTag visa={visa} /></>}
                 <p className="text-gray-700 dark:text-gray-300">
                   {c.city.name}
                   {again && gone.length === 0 && ' · again'}

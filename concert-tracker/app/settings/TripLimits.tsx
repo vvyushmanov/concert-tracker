@@ -10,7 +10,7 @@ const label = 'block text-sm font-semibold text-gray-700 dark:text-gray-300';
 const DAYS_TEXT: Record<number, string> = { 9: '9 days, two weekends', 16: '16 days, three weekends' };
 
 /** `settled`: what is above this section has its full height. */
-export default function TripLimits({ settled }: { settled: boolean }) {
+export default function TripLimits({ settled, onLoaded }: { settled: boolean; onLoaded: () => void }) {
   const router = useRouter();
   const [limits, setLimits] = useState<Limits | null>(null);
   const [night, setNight] = useState('');
@@ -25,8 +25,9 @@ export default function TripLimits({ settled }: { settled: boolean }) {
         setLimits(l);
         setNight(String(l.nightEuros));
       })
-      .catch(() => setMessage({ error: true, text: "Couldn't load your limits. Reload the page." }));
-  }, []);
+      .catch(() => setMessage({ error: true, text: "Couldn't load your limits. Reload the page." }))
+      .finally(onLoaded);
+  }, [onLoaded]);
   // The link on a plan leads here. Both sections load on their own, so it is scrolled to once neither moves it any more
   const there = limits !== null && settled;
   useEffect(() => {
