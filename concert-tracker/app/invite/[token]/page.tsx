@@ -15,6 +15,7 @@ const link = 'font-medium text-blue-700 underline underline-offset-2 dark:text-b
 
 export default async function InvitePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ problem?: Query; with?: Query; username?: Query }> }) {
   const [{ token }, query, session, providers] = await Promise.all([params, searchParams, auth(), availableProviders()]);
+  // eslint-disable-next-line react-hooks/purity -- a server component: it renders once for each request
   const invite = await openInvite(token, Math.floor(Date.now() / 1000));
   const problem = problemText(query.problem, query.with);
 

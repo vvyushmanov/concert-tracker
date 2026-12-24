@@ -23,6 +23,12 @@ const tabStorage = () => {
     return null;
   }
 };
+/** The list's address, without the concert that is open beside it. */
+const listUrl = (href: string) => {
+  const url = new URL(href);
+  url.searchParams.delete('concert');
+  return url.href;
+};
 
 /**
  * How many of `total` rows are on the page (#12): the first ones, and more as the user comes
@@ -44,7 +50,14 @@ export function useListRows(total: number): { rows: number; end: RefObject<HTMLD
     tabStorage()?.removeItem(Y_KEY);
     if (!kept) return;
     // After a full load it has tried already, on a page of LIST_STEP rows.
-    if (left?.url === window.location.href && left.y > document.documentElement.scrollHeight - window.innerHeight) goTo.current = left.y;
+    const bottom = document.documentElement.scrollHeight - window.innerHeight;
+    if (left && left.y > bottom) {
+      const { href } = window.location;
+      // Back from an open concert before the page works (#302): the list is where it was beside the concert.
+      // Not if the browser stands above the bottom: it has found the place, and the list was scrolled later.
+      const back = listUrl(left.url) === listUrl(href) && window.scrollY >= bottom - 1;
+      if (left.url === href || back) goTo.current = left.y;
+    }
     setRows(kept);
   }, []);
   useLayoutEffect(() => {

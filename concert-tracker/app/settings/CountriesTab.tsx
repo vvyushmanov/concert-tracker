@@ -29,6 +29,22 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
   const [deleteTarget, setDeleteTarget] = useState<Country | null>(null);
   const [deletingCountryId, setDeletingCountryId] = useState<number | null>(null);
 
+  const fetchCountries = async () => {
+    setLoading(true);
+    try {
+      const response = await fetch('/api/settings/user-countries');
+      if (!response.ok) throw new Error('Failed to fetch countries');
+      const data = await response.json();
+      setCountries(data);
+      setFilteredCountries(data);
+    } catch (error) {
+      console.error('Error fetching countries:', error);
+      setMessage({ type: 'error', text: 'Failed to load countries' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchCountries();
   }, []);
@@ -46,22 +62,6 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
       setFilteredCountries(filtered);
     }
   }, [searchQuery, countries]);
-
-  const fetchCountries = async () => {
-    setLoading(true);
-    try {
-      const response = await fetch('/api/settings/user-countries');
-      if (!response.ok) throw new Error('Failed to fetch countries');
-      const data = await response.json();
-      setCountries(data);
-      setFilteredCountries(data);
-    } catch (error) {
-      console.error('Error fetching countries:', error);
-      setMessage({ type: 'error', text: 'Failed to load countries' });
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleAddCountry = async () => {
     const trimmed = newCountryInput.trim();

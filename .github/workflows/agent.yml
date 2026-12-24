@@ -2,7 +2,7 @@
 #
 # Same pull-based flow as ci.yml, for a second image:
 #
-#   push main (agent/** changed) ─▶ test ─▶ image: build, start it, stop it,
+#   push main (agent/** changed) ─▶ test ─▶ image: build, start it, stop it, crawl,
 #                                            push ghcr.io/vvyushmanov/concert-tracker-agent:main-<sha>-<UTC timestamp>
 #                                              └─▶ Flux ImagePolicy "concert-tracker-agent" rolls it out
 #
@@ -14,7 +14,7 @@
 #
 # What CI cannot test: the Cloudflare/Turnstile check itself. It needs a human,
 # and crawling concerts-metal from GitHub's IP ranges would be rude and flaky.
-# The smoke test stops right before the first page load.
+# The crawl here is one of a stand-in for the site, inside the container.
 name: agent
 
 on:
@@ -50,10 +50,9 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: agent/package-lock.json
-      # Electron's postinstall downloads ~100 MB of Chromium the tests never use.
+      # Without Electron's ~100 MB of Chromium, which the tests never use: only
+      # install-electron or a first start downloads that.
       - run: npm ci --no-audit --no-fund
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: npm test
 
   image:
@@ -69,7 +68,7 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # 1. Build into the local Docker engine, so the next step can run it.
-      #    (Provenance needs a registry push, so it is left to step 3.)
+      #    (Provenance needs a registry push, so it is left to step 4.)
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: agent
@@ -131,7 +130,16 @@ jobs:
           docker logs agent-smoke 2>&1 | grep -q '^\[agent\] profile saved — quitting' \
             || { echo "::error::SIGTERM did not lead to a clean quit"; exit 1; }
 
-      # 3. On main: push it. Same tag scheme as the web image (see ci.yml).
+      # 3. Crawl twice with the real Electron: a new profile, then a restart with
+      #    it. The site and the web app are stand-ins in the same container, which
+      #    has no network (test/image-crawl.js).
+      - name: crawl a stand-in for the site
+        run: |
+          docker run --rm --network none --shm-size=512m \
+            --tmpfs /data:uid=1000,gid=1000 -v "$PWD/test:/test:ro" \
+            agent:ci node /test/image-crawl.js
+
+      # 4. On main: push it. Same tag scheme as the web image (see ci.yml).
       #    The layers come straight from step 1's cache, so this is quick.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: github.event_name != 'pull_request'

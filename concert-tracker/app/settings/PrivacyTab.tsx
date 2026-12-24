@@ -11,10 +11,6 @@ export default function PrivacyTab() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<StatusMessage>(null);
 
-  useEffect(() => {
-    fetchPrivacySetting();
-  }, []);
-
   const fetchPrivacySetting = async () => {
     setLoading(true);
     setMessage(null);
@@ -32,6 +28,10 @@ export default function PrivacyTab() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchPrivacySetting();
+  }, []);
 
   const handleSave = async () => {
     setSaving(true);

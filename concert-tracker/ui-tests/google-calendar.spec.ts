@@ -57,16 +57,21 @@ test('it is switched on from a concert', async ({ page, user }) => {
   expect(await titles(page, user.username)).toEqual(['Pale Harbour, München']);
 });
 
+test('once it is on, the menu of a concert says how it gets into it', async ({ page, user }) => {
+  await going(user);
+  await switchOn(page, user);
+  await page.goto(`/?concert=${await concertId('Ashen Meridian', 'Wien')}`);
+  await panel(page).getByRole('button', { name: /^Calendar: / }).click();
+  await expect(page.getByRole('link', { name: 'Google Calendar Or mark it as Going: it gets into “Concerts” by itself' })).toBeVisible();
+  await fine(page);
+});
+
 test('once it is on, a concert marked as Going gets into it', async ({ page, user }) => {
   const [first, second] = [await concertId('Pale Harbour', 'München'), await concertId('Ashen Meridian', 'Wien')];
   await going(user, first);
   await switchOn(page, user);
   await page.goto(`/?concert=${second}`);
   const calendar = panel(page).getByRole('button', { name: /^Calendar: / });
-  await calendar.click();
-  await expect(page.getByRole('link', { name: 'Google Calendar Or mark it as Going: it gets into “Concerts” by itself' })).toBeVisible();
-  await fine(page);
-  await page.keyboard.press('Escape');
   await pressMark(page, mark(panel(page), 'Going'));
   await expect.poll(() => titles(page, user.username)).toEqual([expect.stringContaining('Ashen Meridian'), 'Pale Harbour, München']);
   await calendar.click();

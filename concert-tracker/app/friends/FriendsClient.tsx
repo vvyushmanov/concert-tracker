@@ -33,10 +33,6 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [unfriendConfirm, setUnfriendConfirm] = useState<number | null>(null);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
   const fetchData = async () => {
     setLoading(true);
     try {
@@ -61,6 +57,10 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
 
   const reloadBadges = useContext(ReloadBadges);
   const changed = () => {
