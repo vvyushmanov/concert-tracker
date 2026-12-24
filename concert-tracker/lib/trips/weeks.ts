@@ -54,14 +54,15 @@ function isOld(p: ScoredPlan, known: ReadonlySet<number>, rules: TripRules): boo
 /**
  * The concerts the user turns down with one of the good `weeks`: all on its days, so that no other week is made of what is
  * left there. But one in doubt and one that isn't may be on the same days, and either leaves the other, which goes on
- * having a concert that isn't known. With `easy`, those that take a new visa aren't known either: they weren't shown.
+ * having a concert that isn't known. Nor are those no week could have had: where the user won't go, with `easy` where it
+ * takes a new visa. They may change their mind.
  */
 export function turnedDownWith(week: ScoredPlan, weeks: ScoredPlan[], concerts: TripConcert[], rules: TripRules, easy = false): TripConcert[] {
   const others = weeks.filter((w) => w !== week);
   const there = concerts.filter((c) => c.day <= week.back && c.last >= week.out);
   if (visasFor(week, rules).some(isDoubtful)) return there.filter((c) => inDoubt(c, week, rules) && !others.some((w) => w.picks.includes(c)));
-  const shown = (c: TripConcert) => !easy || visasOf(rules.visas, countriesOf(c), week, rules.today).every((v) => atLeast(v.state, EASY));
-  return there.filter((c) => week.picks.includes(c) || (shown(c) && !others.some((w) => w.picks.includes(c) && inDoubt(c, w, rules))));
+  const could = (c: TripConcert) => visasOf(rules.visas, countriesOf(c), week, rules.today).every((v) => atLeast(v.state, easy ? EASY : 'late'));
+  return there.filter((c) => week.picks.includes(c) || (could(c) && !others.some((w) => w.picks.includes(c) && inDoubt(c, w, rules))));
 }
 
 function weeksWith(concerts: TripConcert[], rules: TripRules, taken: TripDays[], known: ReadonlySet<number>): ScoredPlan[] {

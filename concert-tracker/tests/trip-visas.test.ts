@@ -149,6 +149,11 @@ eq(visasFor(border, tripRules()).map((v) => v.entry.area), [SCHENGEN, 'rs'], 'an
     return [named(weeks), named(goodWeeks(concerts, r, [], new Set(turnedDownWith(weeks[0], weeks, concerts, r).map((c) => c.id))))];
   };
   eq(after([show('2027-04-13', SUBOTICA), show('2027-04-15', NOVI_SAD), show('2027-04-15', BUDAPEST)]), [['Subotica+Novi Sad'], []], 'turned down: nor does one come that takes a visa, with a concert that was in no week');
+  const both = [show('2027-04-13', SUBOTICA), show('2027-04-15', NOVI_SAD), show('2027-04-14', WIEN), show('2027-04-16', BUDAPEST)];
+  const closed = tripRules({ [SCHENGEN]: own('no') });
+  const [week] = goodWeeks(both, closed);
+  const known = new Set(turnedDownWith(week, [week], both, closed).map((c) => c.id));
+  eq([named([week]), named(goodWeeks(both, tripRules({ [SCHENGEN]: own('have', { until: d('2027-12-31') }) }), [], known))], [['Subotica+Novi Sad'], ['Subotica+Budapest']], 'where they won’t go, nothing is turned down: it comes when they will');
   const favorite = show('2027-04-13', BUDAPEST);
   favorite.acts[0].favorite = true;
   eq(after([show('2027-04-13', NOVI_SAD), show('2027-04-15', BEOGRAD, 5000), show('2027-04-15', SUBOTICA), favorite]), [['Novi Sad+Beograd', 'Budapest+Subotica'], ['Budapest+Subotica']], 'nor one with a concert that one needing a visa has, too');
