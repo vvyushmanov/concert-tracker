@@ -292,7 +292,7 @@ jobs:
             release="$IMAGE:$tag"
             if out=$(docker pull -q "$release" 2>&1); then
               exec tools/image-test.sh concert-tracker:test "$release"
-            elif ! grep -qi 'not found' <<<"$out"; then
+            elif ! grep -qiE 'not found|manifest unknown' <<<"$out"; then
               echo "::error::Could not get $release: $out"; exit 1
             fi
             echo "$release has no image yet"
