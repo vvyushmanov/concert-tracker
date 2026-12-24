@@ -97,8 +97,6 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     if (typeof window === 'undefined') return;
     if (mapRef.current) return; // Already initialized
 
-    console.log('🗺️ Initializing map and cluster layer...');
-
     // Create map centered on Europe
     const map = L.map('concert-map').setView([48.8566, 2.3522], 5);
 
@@ -118,9 +116,8 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     const updateVisibleConcerts = () => {
       try {
         onViewportChangeRef.current?.(idsInView(map, concertsRef.current));
-      } catch (error) {
+      } catch {
         // Map not fully initialized yet, skip this update
-        console.log('Map not ready for viewport calculation');
       }
     };
 
@@ -225,8 +222,6 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     markersLayerRef.current = markers;
     map.addLayer(markers);
 
-    console.log('✅ Map and cluster layer initialized');
-
     return () => {
       resize.disconnect();
       map.remove();
@@ -243,16 +238,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
 
   // Update markers when concerts change (with diffing for smooth transitions)
   useEffect(() => {
-    console.log('🗺️ ConcertMap: concerts changed', { 
-      count: concerts.length, 
-      hasMap: !!mapRef.current, 
-      hasClusterLayer: !!markersLayerRef.current 
-    });
-    
-    if (!mapRef.current || !markersLayerRef.current) {
-      console.log('⚠️ Map or cluster layer not ready yet');
-      return;
-    }
+    if (!mapRef.current || !markersLayerRef.current) return;
 
     const markers = markersLayerRef.current;
     const markerMap = markerMapRef.current;
@@ -261,22 +247,17 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     // Create a set of current concert IDs
     const currentConcertIds = new Set(concerts.map(c => c.id));
     
-    // Remove markers for concerts that are no longer in the list
-    const markersToRemove: number[] = [];
+    // Remove markers for concerts that are no longer in the list. All at once, as they are added:
+    // one by one, the clusters are counted again for each
+    const gone: L.Marker[] = [];
+    const added: L.Marker[] = [];
     markerMap.forEach((marker, concertId) => {
       if (!currentConcertIds.has(concertId)) {
-        markers.removeLayer(marker);
-        markersToRemove.push(concertId);
+        gone.push(marker);
+        markerMap.delete(concertId);
         dataHashMap.delete(concertId);
       }
     });
-    markersToRemove.forEach(id => markerMap.delete(id));
-    console.log('🗑️ Removed markers:', markersToRemove.length);
-
-    if (concerts.length === 0) {
-      console.log('⚠️ No concerts to display');
-      return;
-    }
 
     const bounds: L.LatLngTuple[] = [];
 
@@ -301,8 +282,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       
       // Remove old marker if it exists (data changed)
       if (markerMap.has(concert.id)) {
-        console.log('🔄 Updating marker for concert:', concert.id, concert.eventName);
-        markers.removeLayer(markerMap.get(concert.id)!);
+        gone.push(markerMap.get(concert.id)!);
         markerMap.delete(concert.id);
       }
       
@@ -465,17 +445,11 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
         });
       }
 
-      // Add marker to cluster layer and track it
-      markers.addLayer(marker);
+      added.push(marker);
       markerMap.set(concert.id, marker);
-      console.log('➕ Added marker for concert:', concert.id, concert.eventName);
     });
-
-    console.log('📊 Marker summary:', {
-      totalConcerts: concerts.length,
-      markersInMap: markerMap.size,
-      boundsCount: bounds.length
-    });
+    if (gone.length > 0) markers.removeLayers(gone);
+    if (added.length > 0) markers.addLayers(added);
 
     const outOfView = () => !mapRef.current!.getBounds().contains(L.latLngBounds(bounds));
     if (bounds.length > 0 && (!fittedRef.current || (!movedRef.current && outOfView()))) {
@@ -492,8 +466,8 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
 
     try {
       onViewportChangeRef.current(idsInView(mapRef.current, concertsRef.current));
-    } catch (error) {
-      console.log('Map not ready for viewport calculation');
+    } catch {
+      // Map not fully initialized yet: the map's own events follow
     }
   }, [triggerViewportUpdate]);
 
