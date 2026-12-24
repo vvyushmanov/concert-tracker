@@ -27,7 +27,8 @@ def check(cond, msg):
 
 print('the normalized name')
 for city, want in {'Düsseldorf': 'Dusseldorf', 'İSTANBUL': 'Istanbul', 'St. Pölten': 'Saint Polten', 'Ste Foy': 'Sainte Foy', 'Lyon (Décines-Charpieu)': 'Lyon',
-                   '  New   York ': 'New York', "'s-Hertogenbosch": "'S-Hertogenbosch", '(Nowhere)': '(Nowhere)', 'Αθήνα': 'Athena'}.items():
+                   '  New   York ': 'New York', "'s-Hertogenbosch": "'S-Hertogenbosch", '(Nowhere)': '(Nowhere)', 'Αθήνα': 'Athena',
+                   'Frankfurt (Oder)': 'Frankfurt (Oder)', 'Frankfurt': 'Frankfurt', 'Naumburg (Saale)': 'Naumburg'}.items():
     check(normalize_city_text(city) == want, f'{city!r} → {want!r} (got {normalize_city_text(city)!r})')
 
 P = '__test_city_'
