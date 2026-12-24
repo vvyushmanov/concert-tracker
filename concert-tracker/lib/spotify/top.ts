@@ -11,11 +11,13 @@ import { asUser } from './token';
 
 const HOUR = 3600;
 const DAY = 86_400;
+/** Places up to this one are from the longer lists. Whom only the 4 weeks know comes after them: that may be a single play. */
+export const LONGER = 200;
 /**
- * Spotify's names for them, and how many pages of 50 count (#249). Somebody who follows many artists
- * follows all of the first ones already. In 4 weeks a place further down is soon a single play.
+ * Spotify's names for them, how many pages of 50 count, and after which place (#249). Somebody who
+ * follows many artists follows all of the first 50 already.
  */
-const LISTS = [['short_term', 1], ['medium_term', 4], ['long_term', 4]] as const;
+const LISTS = [['medium_term', 4, 0], ['long_term', 4, 0], ['short_term', 1, LONGER]] as const;
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -30,7 +32,7 @@ export async function readTop(userId: number, now: number = nowSec()): Promise<v
   if (count === 0) return;
 
   const top = new Map<string, { name: string; place: number }>();
-  for (const [range, pages] of LISTS) {
+  for (const [range, pages, after] of LISTS) {
     let offset: number | null = 0;
     for (let page = 0; page < pages && offset !== null; page++) {
       const from: number = offset;
@@ -40,7 +42,7 @@ export async function readTop(userId: number, now: number = nowSec()): Promise<v
         if (answer.kind === 'retry') await prisma.spotifyAccount.updateMany({ where: mine, data: { topNextAt: now + Math.max(HOUR, answer.afterSeconds ?? 0) } });
         return;
       }
-      for (const [i, { id, name }] of answer.value.items.entries()) top.set(id, { name, place: Math.min(from + i + 1, top.get(id)?.place ?? Infinity) });
+      for (const [i, { id, name }] of answer.value.items.entries()) top.set(id, { name, place: Math.min(after + from + i + 1, top.get(id)?.place ?? Infinity) });
       offset = answer.value.next === null ? null : Number(answer.value.next);
     }
   }

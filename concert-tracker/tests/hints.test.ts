@@ -141,7 +141,7 @@ async function main() {
   };
   const before = asked();
   await Promise.all([1, 2, 3].map(() => readTop(cat, now)));
-  eq(asked() - before, 3, 'three processes at once: one of them asks, for the 4 weeks, the half year and the year');
+  eq(asked() - before, 3, 'three processes at once: one of them asks, for the half year, the year and the 4 weeks');
   const stored = async () => (await prisma.spotifyTop.findMany({ where: { userId: cat }, orderBy: [{ place: 'asc' }, { name: 'asc' }] })).map((t) => `${t.place} ${t.name.slice(P.length)}`);
   eq(await stored(), ['1 First', '1 Second', '2 Mine', '2 Unknown', '3 Third'], 'all in one, each with their best place');
   eq((await getHints(cat, now)).map((h) => [h.name.slice(P.length), h.plays]), [['First', 0], ['Second', 0], ['Mine', 0], ['Third', 0]], "suggested without a single stored play, in Spotify's order");
@@ -160,7 +160,7 @@ async function main() {
   eq([(await stored()).length, (await prisma.spotifyAccount.findUniqueOrThrow({ where: { userId: cat } })).topNextAt], [5, now + DAY + 7200], 'no answer: the old list stays, and it is asked again when Spotify says');
   await readTop(cat, now + DAY + 7200);
   eq(await stored(), ['1 Second'], 'then the new one takes its place');
-  // Long lists: the first 50 of the 4 weeks, the first 200 of the others
+  // Long lists: the first 200, and the first 50 of the 4 weeks
   const many = (of: string, count: number) => Array.from({ length: count }, (_, i) => n(`${of} ${i + 1}`));
   Object.assign(spotify.account('cat'), { topMonth: many('Month', 60), top: [...many('Half', 119), n('Third')], topYear: [...many('Year', 149), n('Month 50'), n('Second'), ...many('Later', 99)] });
   const long = asked();
@@ -170,14 +170,23 @@ async function main() {
   await readTop(cat, now + 2 * DAY + 7200 + 3600);
   const deep = await stored();
   const places = (name: string) => deep.filter((t) => t.endsWith(` ${name}`)).map((t) => Number(t.split(' ')[0]));
-  eq([asked() - long, deep.length], [16, 50 + 120 + 149 + 1 + 49], 'an hour later: one page of the 4 weeks, three of the half year (it has no more), four of the year');
-  eq([places('Month 50'), places('Month 51'), places('Third'), places('Second'), places('Later 49'), places('Later 50')], [[50], [], [120], [151], [200], []], 'with their places, over the pages');
+  eq([asked() - long, deep.length], [16, 50 + 120 + 149 + 1 + 49], 'an hour later: three pages of the half year (it has no more), four of the year, one of the 4 weeks');
+  eq(['Third', 'Month 50', 'Second', 'Later 49', 'Later 50', 'Month 1', 'Month 49', 'Month 51'].map(places), [[120], [150], [151], [200], [], [201], [249], []], 'with their places, over the pages; whom only the 4 weeks know comes last');
   eq((await getHints(cat, now)).map((h) => h.name.slice(P.length)), ['Third', 'Second', 'Loud'], 'and they are suggested, however far down');
-  Object.assign(spotify.account('cat'), { topMonth: null, top: [n('Second')], topYear: null });
+  // Somebody else of the same name, first in the 4 weeks for a play or two
+  Object.assign(spotify.account('cat'), { topMonth: [n('Fírst')], top: [n('Second')], topYear: [n('Second'), n('Third'), n('First')] });
   await readTop(cat, now + 4 * DAY);
-  spotify.account('cat').scopes = 'user-read-recently-played';
+  eq([(await stored()).at(-1), (await getHints(cat, now)).map((h) => [h.name.slice(P.length), h.plays])], ['201 Fírst', [['Second', 0], ['Third', 3], ['First', 200], ['Loud', 500]]], 'a namesake of the last 4 weeks takes no plays of a top artist');
+  Object.assign(spotify.account('cat'), { topMonth: [n('Fírst')], top: [n('Second')], topYear: null });
   await readTop(cat, now + 5 * DAY);
-  eq([await stored(), (await prisma.spotifyAccount.findUniqueOrThrow({ where: { userId: cat } })).topNextAt], [['1 Second'], now + 6 * DAY], 'not allowed: asked once a day');
+  await play(cat, 'First', 2);
+  eq((await getHints(cat, now)).map((h) => [h.name.slice(P.length), h.plays]), [['Second', 0], ['Loud', 500], ['First', 202]], 'nor of one they have played more');
+  await prisma.spotifyPlay.deleteMany({ where: { userId: cat, artistId: id('First') } });
+  spotify.account('cat').topMonth = null;
+  await readTop(cat, now + 6 * DAY);
+  spotify.account('cat').scopes = 'user-read-recently-played';
+  await readTop(cat, now + 7 * DAY);
+  eq([await stored(), (await prisma.spotifyAccount.findUniqueOrThrow({ where: { userId: cat } })).topNextAt], [['1 Second'], now + 8 * DAY], 'not allowed: asked once a day');
 
   log('\nseen, not interested, unfollowed');
   await sawHints(ann, [loud, 2_000_000_000]);
