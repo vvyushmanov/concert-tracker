@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { usePathname, useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { ReloadBadges } from './BadgesContext';
+import { useWayToTop } from './BarLink';
 import BottomBar from './BottomBar';
 import TopBar from './TopBar';
 import { useFilterQuery } from '@/app/useFilterQuery';
@@ -83,6 +84,7 @@ function useEarlyInput() {
 /** The bars around every page. The sign-in page, an invitation and the first setup have none: nothing there leads anywhere yet. */
 export default function AppShell({ children }: { children: React.ReactNode }) {
   useEarlyInput();
+  useWayToTop();
   const pathname = usePathname();
   const filters = useFilterQuery();
   const router = useRouter();

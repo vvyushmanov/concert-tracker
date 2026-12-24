@@ -121,6 +121,21 @@ test('a place left behind before is not the one to come back to', async ({ page 
   await expect.poll(() => place(page)).toEqual(there);
 });
 
+test('the link to the page leads to its top with a concert open too, and Back to the place', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'an open concert is over the bars there');
+  await page.goto('/');
+  await scrollTo(page, 6000);
+  await rows(page).nth(30).locator('[data-concert-open]').click();
+  await expect(panel(page)).toBeVisible();
+  const there = await place(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Concerts' }).click();
+  await expect(panel(page)).toBeHidden();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await page.goBack();
+  await expect(panel(page)).toBeVisible();
+  await expect.poll(() => place(page)).toEqual(there);
+});
+
 test('works in a browser that keeps nothing', async ({ page }) => {
   await page.addInitScript(() =>
     Object.defineProperty(window, 'sessionStorage', {

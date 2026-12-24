@@ -46,6 +46,9 @@ const nextConfig = {
   outputFileTracingExcludes: {
     '*': ['node_modules/typescript/**'],
   },
+  // `next dev` opened from another device at home or over Tailscale (docker-compose.dev.yml):
+  // for any address but localhost Next.js wants to be told
+  allowedDevOrigins: ['192.168.*.*', '10.*.*.*', '100.*.*.*', '**.ts.net'],
   // `next dev` would write instructions for coding agents into AGENTS.md, and a reminder to upgrade
   // stops a build that an agent runs. This project has its own.
   agentRules: false,
