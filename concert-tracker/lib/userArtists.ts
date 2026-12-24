@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
+import { dismissHint } from '@/lib/hints';
 
 /**
  * Followed-artist management (M1.4). The `UserArtist` table is a user's followed
@@ -58,9 +59,10 @@ export async function followArtist(
   return { ok: true, artist: { id: artist.id, name: artist.name }, created };
 }
 
-/** Unfollow an artist (idempotent). */
+/** Unfollow an artist (idempotent). Whom somebody unfollows isn't suggested to them for being played a lot (#243). */
 export async function unfollowArtist(userId: number, artistId: number): Promise<void> {
-  await prisma.userArtist.deleteMany({ where: { userId, artistId } });
+  const { count } = await prisma.userArtist.deleteMany({ where: { userId, artistId } });
+  if (count > 0) await dismissHint(userId, artistId, true);
 }
 
 /**

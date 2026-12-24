@@ -14,7 +14,7 @@ export interface Found extends SpotifyArtist {
 
 const RANGES = { month: 'short_term', half: 'medium_term', year: 'long_term' } as const;
 /** Not an artist, though Spotify's albums say so. */
-const VARIOUS = /^various artists$/i;
+export const VARIOUS = /^various artists$/i;
 
 /** One row per artist, the most first. */
 function counted(artists: SpotifyArtist[]): Found[] {

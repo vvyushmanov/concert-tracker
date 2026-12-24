@@ -149,6 +149,24 @@ web process reads the whole list there and compares. It only ever adds, on eithe
 `UserArtist.viaSpotify` marks the follows that came this way. Following the artist by hand or
 marking them as a favorite makes them the user's own.
 
+## Artists they play, but don't follow (#243)
+
+Whom a user plays a lot, doesn't follow, and who has a concert in their countries is suggested to them
+(`lib/hints.ts`): a list on the Artists page, and one line over the concerts until they have seen who it
+is. It is worked out when a page asks. Nobody is followed before the user says so.
+
+- **A lot** is 10 plays (`LEAST_PLAYS`) in the last 12 months, collected or from the history file. Or a
+  place among their top artists on Spotify, of the last half year or the last year: those know what was
+  played before the connection, too. `lib/spotify/top.ts` asks for them once a day and right after
+  connecting, and stores only the last answer (`SpotifyTop`). They come first.
+- **Not suggested:** "Various Artists", an artist whose name here belongs to somebody else ("Who is who"
+  above), and anybody the user pressed "Not interested" for or has unfollowed (`ArtistHint.dismissed`).
+  Following them by hand works as ever.
+- **The history file** has names without IDs. Of two artists with one name it means the one among
+  the user's top artists, else the one they have played most since.
+- **Seen** is an `ArtistHint` row: the line on the Concerts page names only those without one.
+- With "Count what I listen to" off, Spotify's list is no source and isn't asked for. The stored plays are.
+
 ## A playlist for a concert (#182)
 
 "Make a playlist" on an upcoming concert's page, or in its panel over the list, makes a private one in
@@ -171,7 +189,7 @@ the user's Spotify, of the performers they follow or of all (`lib/spotify/playli
 ## Disconnecting
 
 The plays can stay, and are counted on, or go. Then nothing of Spotify's is left in the database
-and only Last.fm's old numbers are left. That is possible later too, without a connection. The artists
+and only Last.fm's old numbers are left. The answers to suggested artists go with the plays, Spotify's list of top artists goes either way. That is possible later too, without a connection. The artists
 taken from Spotify stay followed, unless the user ticks that they go too: then those with
 `viaSpotify`, except favorites and those Last.fm has plays of.
 
@@ -179,10 +197,10 @@ taken from Spotify stay followed, unless the user ticks that they go too: then t
 
 `tests/fake-spotify.ts` stands in for Spotify: `tests/spotify.test.ts` (connecting, collecting,
 counting, failures), `tests/spotify-artists.test.ts` (sources, following, the two lists),
-`tests/concert-playlist.test.ts` (songs and playlists),
+`tests/concert-playlist.test.ts` (songs and playlists), `tests/hints.test.ts` (who is suggested),
 `tests/spotify-history-file.test.ts` and `tests/spotify-history.test.ts` (the history file),
 `ui-tests/spotify.spec.ts` (the settings), `ui-tests/spotify-artists.spec.ts` (picking artists),
-`ui-tests/concert-songs.spec.ts` (a concert's songs),
+`ui-tests/concert-songs.spec.ts` (a concert's songs), `ui-tests/hints.spec.ts` (suggested artists),
 `ui-tests/spotify-history.spec.ts` (loading the file). `SPOTIFY_ACCOUNTS_URL` and
 `SPOTIFY_API_URL` point the app at it.
 

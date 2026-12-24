@@ -6,6 +6,7 @@ import { compareFollows, setFollows } from '@/lib/spotify/follows';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
 import { collectPlays } from '@/lib/spotify/collect';
 import { recountPlays } from '@/lib/spotify/count';
+import { readTop } from '@/lib/spotify/top';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +35,7 @@ export async function PATCH(request: Request) {
   const compared = pull || push ? await compareFollows(userId) : null;
   if (compared && compared.created > 0) enrichUserMetadata(userId);
   if (collect || compared) await recountPlays(userId);
+  if (collect) await readTop(userId);
   return NextResponse.json(await getSpotifyState(userId));
 }
 

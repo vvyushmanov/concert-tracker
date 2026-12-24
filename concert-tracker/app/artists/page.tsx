@@ -2,9 +2,11 @@ import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
+import { getHints, LEAST_PLAYS } from '@/lib/hints';
 import { withPlays } from '@/lib/plays';
 import ArtistsList from './ArtistsList';
 import ArtistManager from './ArtistManager';
+import Hints from './Hints';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +33,10 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
 
   // Personalized read: relevant (upcoming) concerts for this user, then group by
   // the user's FOLLOWED artists that appear on them (see lib/concerts.ts).
-  const { concerts, followedArtistIds } = await getRelevantConcerts(userId, { upcomingFrom: serverToday() });
+  const [{ concerts, followedArtistIds }, hints] = await Promise.all([
+    getRelevantConcerts(userId, { upcomingFrom: serverToday() }),
+    getHints(userId).catch((e) => (console.error('[hints]', e), [])), // the page is there without them, too
+  ]);
   const followedSet = new Set(followedArtistIds);
 
   const artistMap = new Map<number, { artist: any; concerts: any[] }>();
@@ -99,6 +104,7 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
           </p>
         </div>
 
+        <Hints hints={hints} leastPlays={LEAST_PLAYS} />
         <ArtistManager followedCount={allFollowed.length} />
 
         {allFollowed.length === 0 ? (
