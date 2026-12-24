@@ -84,8 +84,13 @@ marker="$reviews/${sha}_${mb}.md"
 
 is_waiver() { grep -q '^- round limit:' "$1"; }
 is_review() { ! grep -qE '^- (round limit|nothing new):' "$1"; }
-# Reviews of a branch this one was started from are no rounds of this one. (Old markers name no branch.)
-is_ours() { ! grep -q '^- branch: ' "$1" || grep -qxF -- "- branch: ${branch:-none}" "$1"; }
+# Reviews of a branch this one was started from are no rounds of this one. Where there is no
+# name to go by (a detached HEAD, now or then, or an old marker), they count.
+is_ours() {
+  local theirs
+  theirs="$(sed -n 's/^- branch: //p' "$1" | head -n1)"
+  [[ -z "$branch" || -z "$theirs" || "$theirs" == none || "$theirs" == "$branch" ]]
+}
 
 if [[ -f "$marker" ]] && ! { ((force)) && is_waiver "$marker"; }; then
   echo "HEAD ${sha:0:7} was already reviewed against ${mb:0:7}: $marker"
@@ -105,6 +110,7 @@ fi
 diff_base="$mb"
 review_sha="$sha"
 reviewed_mb=""
+clean=0
 rounds=0
 while read -r c; do
   found=""
@@ -123,15 +129,16 @@ done < <(git rev-list --skip=1 "$mb..$sha")
 # with the new base merged into it (with its conflicts, if any), and HEAD on top of that.
 if [[ -n "$reviewed_mb" && "$reviewed_mb" != "$mb" ]]; then
   commit() { git -c user.name=review -c user.email=review@localhost commit-tree "$@"; }
-  tree="$(git merge-tree --write-tree "$diff_base" "$mb" 2>/dev/null | head -n1)"
+  tree="$(git merge-tree --write-tree "$diff_base" "$mb" 2>/dev/null)" && clean=1 || clean=0
+  tree="${tree%%$'\n'*}"
   if merged="$(commit "$tree" -p "$diff_base" -p "$mb" -m "$base merged into ${diff_base:0:7}" 2>/dev/null)"; then
     review_sha="$(git log --reverse --format=%B "$merged..$sha" | commit "$sha^{tree}" -p "$merged")"
     diff_base="$merged"
   else
-    diff_base="$mb" reviewed_mb=""
+    diff_base="$mb" reviewed_mb="" clean=0
   fi
 fi
-if [[ -n "$reviewed_mb" && "$reviewed_mb" != "$mb" ]] && git diff --quiet "$diff_base" "$review_sha"; then
+if ((clean)) && git diff --quiet "$diff_base" "$review_sha"; then
   {
     echo "# Nothing new in ${sha:0:7}"
     echo
