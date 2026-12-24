@@ -72,8 +72,6 @@ class Country(TimestampMixin, Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(100), unique=True, nullable=False, index=True)  # Full name: "Turkey", "France"
     code = Column(String(10), unique=True, nullable=False, index=True)  # ISO code: "tr", "fr"
-    # The old `active` column is still in the table (DEFAULT true) until the last step of #70
-    # drops it; nothing reads or writes it. Whose countries count is UserActiveCountry.
 
     normalized_cities = relationship('CityNormalized', back_populates='country', passive_deletes='all')
     user_active_countries = relationship('UserActiveCountry', back_populates='country', passive_deletes='all')
@@ -244,8 +242,7 @@ class UserConcert(TimestampMixin, Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     userId = Column(Integer, ForeignKey('User.id', ondelete='CASCADE'), nullable=False)
     concertId = Column(Integer, ForeignKey('Concert.id'), nullable=False)
-    # Prisma enum ConcertStatus. The old `interested` column is still in the table
-    # (DEFAULT false) until step 3 of #86 drops it; nothing reads or writes it.
+    # Prisma enum ConcertStatus
     status = Column(Enum('NONE', 'INTERESTED', 'GOING', name='ConcertStatus'), nullable=False, default='NONE')
     notes = Column(Text, nullable=True)
     isPrivate = Column(Boolean, nullable=False, default=False)
