@@ -60,6 +60,21 @@ test('the audit log keeps what a deleted user did, under their name', async ({ p
   expect(await prisma.settingAuditLog.count({ where: { userId: user.id, username: user.username, newValue: 'DELETED' } })).toBe(1);
 });
 
+test('who is no admin any more, or has no account any more, notices it at once', async ({ page, user, isMobile }) => {
+  test.skip(isMobile, 'the same server');
+  await page.goto('/admin/users');
+  await expect(page).toHaveURL('/admin/users');
+  await prisma.user.update({ where: { id: user.id }, data: { role: 'USER' } });
+  expect((await page.request.get('/api/admin/users')).status(), 'an admin route').toBe(403);
+  await page.goto('/admin/users');
+  await expect(page).toHaveURL('/');
+  await prisma.user.delete({ where: { id: user.id } });
+  expect((await page.request.get('/api/notifications')).status(), 'any other route').toBe(401);
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByLabel('Username')).toBeVisible();
+});
+
 test('an audit entry opens with the keyboard', async ({ page, user }) => {
   const name = `UI_TEST_${user.username}`;
   await prisma.settingAuditLog.create({ data: { userId: user.id, key: name, oldValue: null, newValue: '40', createdAt: Math.floor(Date.now() / 1000) } });
