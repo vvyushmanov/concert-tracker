@@ -29,6 +29,7 @@ echo "$*" >>"$FAKE_CODEX_LOG"
 # Like the real CLI (0.179.0): --base and a custom prompt are mutually exclusive.
 [[ "$1" == review && "$2" == --base && $# -gt 3 ]] && { echo "error: --base cannot be used with [PROMPT]" >&2; exit 2; }
 echo "model=$model effort=$effort" >>"$FAKE_CODEX_MODEL"
+echo "$(git diff --name-only "$3" HEAD | tr '\n' ' ')" >>"$FAKE_CODEX_FILES"
 echo "head=$(git rev-parse HEAD) dirty=$(git status --porcelain | wc -l | tr -d ' ') top=$(git rev-parse --show-toplevel)" >>"$FAKE_CODEX_SEEN"
 echo "progress noise" >&2
 [[ -n "${FAKE_CODEX_ERROR:-}" ]] && echo "ERROR: $FAKE_CODEX_ERROR" >&2
@@ -53,7 +54,7 @@ esac
 EOF
 chmod +x "$TMP/bin/codex" "$TMP/bin/claude"
 export FAKE_CLAUDE_LOG="$TMP/claude.log" FAKE_CLAUDE_SEEN="$TMP/claude-seen.log" FAKE_CLAUDE_PROMPT="$TMP/claude-prompt.txt"
-export PATH="$TMP/bin:$PATH" FAKE_CODEX_LOG="$TMP/codex.log" FAKE_CODEX_SEEN="$TMP/seen.log" FAKE_CODEX_MODEL="$TMP/model.log"
+export PATH="$TMP/bin:$PATH" FAKE_CODEX_LOG="$TMP/codex.log" FAKE_CODEX_SEEN="$TMP/seen.log" FAKE_CODEX_MODEL="$TMP/model.log" FAKE_CODEX_FILES="$TMP/files.log"
 unset CODEX_REVIEW_MODEL CODEX_REVIEW_EFFORT CODEX_REVIEW_REVIEWER CODEX_REVIEW_MAX_ROUNDS
 
 REPO="$TMP/repo"
@@ -151,6 +152,36 @@ last_review="$(grep '^review' "$FAKE_CODEX_LOG" | tail -n1)"
 [[ "$rc" == 0 && "$(calls)" == $((n + 1)) && "$last_review" == "review --base $head2"* ]] \
   && ok "--force runs one more round, from the last real review" || bad "force (rc=$rc; $last_review)"
 grep -q '^- round: 3' "$REVIEWS/${head4}_${MB}.md" && ok "markers record the round number" || bad "round: $(head -8 "$REVIEWS/${head4}_${MB}.md")"
+
+# The base moves on and is merged in: the count goes on, and only the branch's own changes are reviewed.
+put() { printf '%s\n' "$2" >"$REPO/$1"; git -C "$REPO" add "$1"; gc "$1"; }
+on_main() { git -C "$REPO" switch -q main; put "$@"; git -C "$REPO" switch -q moved; }
+git -C "$REPO" switch -q -c moved main
+export CODEX_REVIEW_MAX_ROUNDS=3
+put ours.txt 1
+run --base main >/dev/null
+on_main theirs.txt 1
+git -C "$REPO" -c user.name=t -c user.email=t@t merge -q --no-edit main
+put fix.txt 1
+moved1="$(git -C "$REPO" rev-parse HEAD)"
+n="$(calls)"; rc="$(run --base main)"
+marker_moved="$REVIEWS/${moved1}_$(git -C "$REPO" rev-parse main).md"
+[[ "$rc" == 0 && "$(calls)" == $((n + 1)) && "$(tail -n1 "$FAKE_CODEX_FILES")" == "fix.txt " ]] \
+  && ok "after the base was merged in, only the branch's new changes are reviewed" || bad "moved base (rc=$rc): $(tail -n1 "$FAKE_CODEX_FILES")"
+grep -q '^- round: 2 of 3' "$marker_moved" && ok "...and it is the next round, not the first" || bad "moved round: $(head -8 "$marker_moved")"
+on_main ours.txt 2
+git -C "$REPO" -c user.name=t -c user.email=t@t merge -q --no-edit main >/dev/null 2>&1
+put ours.txt 3
+rc="$(run --base main)"
+[[ "$rc" == 0 && "$(tail -n1 "$FAKE_CODEX_FILES")" == "ours.txt " ]] && ok "how a conflict was resolved is reviewed" || bad "conflict (rc=$rc): $(tail -n1 "$FAKE_CODEX_FILES")"
+on_main theirs.txt 2
+git -C "$REPO" -c user.name=t -c user.email=t@t merge -q --no-edit main
+put last.txt 1
+n="$(calls)"; rc="$(run --base main)"
+[[ "$rc" == 0 && "$(calls)" == "$n" ]] && grep -q 'round limit reached' "$TMP/err" && grep -q ' last.txt$' "$TMP/out" && ! grep -q ' theirs.txt$' "$TMP/out" \
+  && ok "merging the base in doesn't get around the limit, and its commits aren't listed" || bad "limit after a merge (rc=$rc): $(cat "$TMP/out")"
+git -C "$REPO" switch -q feat
+git -C "$REPO" branch -q -f main "$MB"
 
 gc four
 head3="$(git -C "$REPO" rev-parse HEAD)"

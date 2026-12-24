@@ -11,13 +11,15 @@
 #   origin/ copy, as in the PR.
 # - The reviewer runs in a temporary detached worktree at the HEAD commit, so uncommitted
 #   or untracked files in your checkout can't leak into (or hide from) the review.
-# - If an earlier commit of this branch was already reviewed against the same merge
-#   base, it reviews only the commits after it. Fixing review findings then costs one
-#   short follow-up review, not a full re-review.
+# - If an earlier commit of this branch was already reviewed, it reviews only what came
+#   after it. Fixing review findings then costs one short follow-up review, not a full
+#   re-review. When the base was merged in since, what came with it is left out: only the
+#   branch's own changes are reviewed, and how conflicts were resolved.
 # - On success it stores the review as
 #   <git-common-dir>/codex-reviews/<HEAD sha>_<merge-base sha>.md, the marker that
 #   .claude/hooks/codex-pr-gate.py checks before `gh pr create`.
-# - At most CODEX_REVIEW_MAX_ROUNDS (default 3) real reviews per branch and merge base.
+# - At most CODEX_REVIEW_MAX_ROUNDS (default 3) real reviews per branch; merging the base in
+#   doesn't start the count anew.
 #   Past that it calls no reviewer: it writes a marker that lists the commits since the
 #   last real review as not reviewed (name them in the PR body), so the PR can go
 #   ahead. --force runs one more round anyway; use it only when the user asks.
@@ -93,17 +95,38 @@ if [[ "$mb" == "$sha" ]]; then
   exit 1
 fi
 
-# Real reviews of this branch against the same merge base (HEAD excluded). The newest one
-# is where a follow-up review starts; round-limit markers don't count as reviews.
+# Real reviews of this branch (HEAD excluded). The newest one is where a follow-up review
+# starts; round-limit markers don't count as reviews. A review against another merge base
+# counts when the base has moved on since; one against a stacked parent covered less.
 diff_base="$mb"
+review_sha="$sha"
 mode="full"
 rounds=0
 while read -r c; do
-  m="$reviews/${c}_${mb}.md"
-  [[ -f "$m" ]] && ! is_waiver "$m" || continue
-  ((rounds == 0)) && { diff_base="$c"; mode="follow-up"; }
+  reviewed=""
+  for m in "$reviews/${c}_"*.md; do
+    [[ -f "$m" ]] && ! is_waiver "$m" || continue
+    old_mb="$(basename "$m" .md)" old_mb="${old_mb#*_}"
+    [[ "$old_mb" == "$mb" ]] && { reviewed="$mb"; break; }
+    git merge-base --is-ancestor "$old_mb" "$mb" 2>/dev/null && reviewed="$old_mb"
+  done
+  [[ -n "$reviewed" ]] || continue
+  ((rounds == 0)) && { diff_base="$c"; mode="follow-up"; reviewed_mb="$reviewed"; }
   rounds=$((rounds + 1))
 done < <(git rev-list --skip=1 "$mb..$sha")
+
+# The base was merged in after the last review. What is new is the difference to that commit
+# with the new base merged into it (with its conflicts, if any), and HEAD on top of that.
+if [[ "$mode" == follow-up && "$reviewed_mb" != "$mb" ]]; then
+  commit() { git -c user.name=review -c user.email=review@localhost commit-tree "$@"; }
+  tree="$(git merge-tree --write-tree "$diff_base" "$mb" 2>/dev/null | head -n1)"
+  if merged="$(commit "$tree" -p "$diff_base" -p "$mb" -m "$base merged into ${diff_base:0:7}" 2>/dev/null)"; then
+    review_sha="$(git log --reverse --format=%B "$merged..$sha" | commit "$sha^{tree}" -p "$merged")"
+    diff_base="$merged"
+  else
+    diff_base="$mb" mode="full"
+  fi
+fi
 round=$((rounds + 1))
 
 # Full review: the strongest model, thorough. Follow-up: a small diff, the fast model.
@@ -140,7 +163,7 @@ cleanup() {
   git worktree prune >/dev/null 2>&1
 }
 trap cleanup EXIT
-git worktree add -q --detach "$wt" "$sha" || { echo "could not create a worktree at ${sha:0:7}" >&2; exit 1; }
+git worktree add -q --detach "$wt" "$review_sha" || { echo "could not create a worktree at ${sha:0:7}" >&2; exit 1; }
 
 announce() {
   echo "$1 review round $round of $max_rounds ($mode, $2 at $3 effort): ${sha:0:7} vs ${diff_base:0:12} (branch base $base, merge base ${mb:0:7})" >&2
@@ -155,7 +178,7 @@ opus_prompt() {
   cat <<EOF
 You are the independent reviewer of a pull request. You haven't seen the author's reasoning, and you owe the change no benefit of the doubt.
 
-The change is \`git diff $diff_base $sha\` (commits: \`git log $diff_base..$sha\`). The current directory is a read-only checkout of its last commit.
+The change is \`git diff $diff_base $review_sha\` (commits: \`git log $diff_base..$review_sha\`). The current directory is a read-only checkout of its last commit.
 EOF
   [[ "$mode" == follow-up ]] && cat <<EOF
 Everything before $diff_base was reviewed in an earlier round, and these commits mostly fix its findings. Review only these commits: do they do what they say, and do they break anything?
