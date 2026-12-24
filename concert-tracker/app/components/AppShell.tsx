@@ -64,7 +64,7 @@ function useCounts(signedIn: boolean) {
 
 /** Types text and clicks a button again that came before the page worked. */
 function useEarlyInput() {
-  const early = useRef<ReturnType<typeof takeEarlyInput>>();
+  const early = useRef<ReturnType<typeof takeEarlyInput> | null>(null);
   // Part of the same step that makes the page work: a click is either kept or React's, never both.
   useLayoutEffect(() => {
     early.current = takeEarlyInput();

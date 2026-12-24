@@ -153,7 +153,7 @@ test('text typed before a reloaded list works is searched for (#199)', async ({ 
   await scrollUntil(page, async () => (await rows(page).count()) > 50);
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route('**/_next/static/chunks/**', async (route) => {
+  await page.route('**/_next/static/chunks/**/*.js', async (route) => {
     await held;
     await route.continue();
   });

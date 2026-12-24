@@ -111,7 +111,7 @@ export const test = base.extend<Options & Fixtures>({
     const open = new Set<Request>();
     underway.set(page, open);
     page.on('request', (r) => open.add(r));
-    page.on('requestfinished', (r) => open.delete(r));
+    page.on('response', (r) => open.delete(r.request()));
     page.on('requestfailed', (r) => open.delete(r));
     if (signedIn) await signIn(context, user);
     await use(page);
