@@ -464,6 +464,34 @@ test('the timeline is dragged to whole days', async ({ page, isMobile, user }) =
   await shows(page, 'Map', within);
 });
 
+test('the timeline ends where the mouse is released (#199)', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'It needs a mouse: a phone has the dates among the filters.');
+  const end = page.locator('.cursor-ew-resize').last();
+  /** Drags the end of the period to `x`. */
+  const drag = async (move: (x: number, y: number) => Promise<unknown>) => {
+    await page.goto('/map');
+    await shows(page, 'Map', 39);
+    const box = (await end.boundingBox())!;
+    await end.hover();
+    await page.mouse.down();
+    await move(box.x - 500, box.y);
+    await expect(page).toHaveURL(/period=/);
+    return page.url();
+  };
+  const slowly = await drag(async (x, y) => {
+    await page.mouse.move(x, y, { steps: 5 });
+    await expect(page.locator('.pointer-events-none', { hasText: /^\w{3} \d+, \d{4}$/ })).toBeVisible(); // the day, beside the mouse
+    await page.mouse.up();
+  });
+  // Released right after its last movement, before the page has drawn that one.
+  const fast = await drag((x, y) =>
+    page.evaluate(([clientX, clientY]) => {
+      for (const type of ['mousemove', 'mouseup']) window.dispatchEvent(new MouseEvent(type, { clientX, clientY }));
+    }, [x, y])
+  );
+  expect(fast).toBe(slowly);
+});
+
 test('the filters of the calendar and the map fit the screen and can be read', async ({ page, isMobile }) => {
   for (const path of ['/calendar', '/map']) {
     await page.goto(`${path}?cc=tr,at&lens=near&wknd=1&q=a`);
