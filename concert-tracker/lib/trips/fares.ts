@@ -3,7 +3,7 @@
  * fell enough to tell the user. lib/flights/savedTrips.ts looks them up. Pure functions, for server and browser.
  */
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
-import { waysOf, type Plan } from './rules';
+import { wayProblems, waysOf, type Plan } from './rules';
 
 /** One look for the flights of a trip. */
 export interface Look {
@@ -75,8 +75,12 @@ export const isReturn = (plan: Plan): boolean => {
   const { there, back } = byAir(plan);
   return there && back && plan.picks[0].city.key === plan.picks[plan.picks.length - 1].city.key;
 };
-/** Does anybody look the flights of this plan up? */
-export function isWatched(plan: Plan, { free, live }: FareSources): boolean {
+/** The flights are looked up until so long before the trip. */
+export const LAST_LOOK = 2 * DAY;
+/** Does anybody look the flights of this plan up? Not for a trip that can't be made as it is planned. */
+export function isWatched(plan: Plan, { free, live }: FareSources, today: number): boolean {
+  const problems = wayProblems(plan);
+  if (plan.out < today + LAST_LOOK || problems.there || problems.back) return false;
   const { there, back } = byAir(plan);
   return (live && (there || back)) || (free && isReturn(plan));
 }

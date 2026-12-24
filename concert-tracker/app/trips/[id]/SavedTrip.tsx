@@ -7,7 +7,7 @@ import { daysNeeded, writeAddress, type Address } from '@/lib/trips/address';
 import type { TripData } from '@/lib/trips/load';
 import type { TripConcert } from '@/lib/trips/rules';
 import type { Tells } from '@/lib/trips/tell';
-import { isWatched, type Fare, type FareSources } from '@/lib/trips/fares';
+import { fareNow, isWatched, type Fare, type FareSources } from '@/lib/trips/fares';
 import type { SavedTrip as Saved } from '@/lib/trips/saved';
 import { daysText } from '@/lib/trips/view';
 import Bottom from '../Bottom';
@@ -127,7 +127,7 @@ export default function SavedTrip({ trip, saved, fare, sources }: { trip: TripDa
   const { concerts, rules, loaded } = trip;
   const need = daysNeeded(concerts.filter((c) => address.must.includes(c.id)), address.days, rules.today);
   const days = open.plan!; // a saved trip has days
-  const watched = isWatched(days, sources);
+  const watched = isWatched(days, sources, rules.today);
   return (
     <>
       <Name ref={title} name={saved.name} onSave={(name) => describe({ name })} />
@@ -140,7 +140,7 @@ export default function SavedTrip({ trip, saved, fare, sources }: { trip: TripDa
           fresh: saved.tells.near ? trip.fresh.filter((id) => !saved.turnedDown.includes(id) && !turnedDown.includes(id)) : [],
         }}
       >
-        {watched && <FlightPrice plan={days} fare={fare} savedAt={saved.createdAt} today={rules.today} />}
+        {(watched || fareNow(days, fare, rules.today) !== null) && <FlightPrice plan={days} fare={fare} savedAt={saved.createdAt} today={rules.today} />}
         {days.back >= rules.today && <TellMe tells={saved.tells} withPrice={watched} onChange={(tell) => describe({ tell })} />}
         <Notes notes={saved.notes ?? ''} onSave={(notes) => describe({ notes })} />
         <button type="button" onClick={remove} className="min-h-[44px] justify-self-start rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-red-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-red-400 dark:hover:bg-gray-700">

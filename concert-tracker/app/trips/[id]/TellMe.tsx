@@ -15,11 +15,14 @@ export default function TellMe({ tells, withPrice, onChange }: { tells: Tells; w
   /** Changed here, and not yet on the page as it was loaded. */
   const [now, setNow] = useState(tells);
   const [loaded, setLoaded] = useState(tells);
-  // Another device switched one: only that, the others may be on their way from here
+  /** How many presses of each are on their way. */
+  const [sending, setSending] = useState<Partial<Record<Tell, number>>>({});
+  const count = (key: Tell, by: 1 | -1) => setSending((n) => ({ ...n, [key]: (n[key] ?? 0) + by }));
+  // Another device switched one. What was pressed here since counts more
   const switched = (Object.keys(NAME) as Tell[]).filter((key) => tells[key] !== loaded[key]);
   if (switched.length > 0) {
     setLoaded(tells);
-    setNow((n) => ({ ...n, ...Object.fromEntries(switched.map((key) => [key, tells[key]])) }));
+    setNow((n) => ({ ...n, ...Object.fromEntries(switched.filter((key) => !sending[key]).map((key) => [key, tells[key]])) }));
   }
   const [failed, setFailed] = useState(false);
   /** One after another: the last press counts. */
@@ -27,8 +30,11 @@ export default function TellMe({ tells, withPrice, onChange }: { tells: Tells; w
   const change = (key: Tell, on: boolean) => {
     setNow((n) => ({ ...n, [key]: on }));
     setFailed(false);
+    count(key, 1);
     queue.current = queue.current.then(async () => {
-      if (await onChange({ [key]: on })) return;
+      const done = await onChange({ [key]: on });
+      count(key, -1);
+      if (done) return;
       setNow((n) => ({ ...n, [key]: !on }));
       setFailed(true);
     });

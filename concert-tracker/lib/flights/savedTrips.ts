@@ -16,9 +16,9 @@ import { trimNotifications } from '@/lib/notifications';
 import { retryWrite } from '@/lib/retryWrite';
 import { openPlan } from '@/lib/trips/address';
 import { storedKey } from '@/lib/trips/fareRows';
-import { byAir, dropOf, isReturn } from '@/lib/trips/fares';
+import { byAir, dropOf, isReturn, isWatched, LAST_LOOK } from '@/lib/trips/fares';
 import { loadTrip } from '@/lib/trips/load';
-import { wayProblems, waysOf, type Plan } from '@/lib/trips/rules';
+import { waysOf, type Plan } from '@/lib/trips/rules';
 import { tripPlans } from '@/lib/trips/saved';
 import { holdTrip, tell, telegramAt } from '@/lib/trips/tell';
 import { airport, arrivalAirports } from './airports';
@@ -62,15 +62,14 @@ const routeText = (legs: Leg[]): string => legs.map((l) => `${l.from}-${l.to}`).
 /** The trips to come that take a flight. One that can't be made as it is planned has no price to look up. */
 async function watched(now: number): Promise<Watched[]> {
   const today = serverToday(now);
-  const trips = await prisma.trip.findMany({ where: { deletedAt: null, dayOut: { gte: today + 2 * DAY, lte: today + LAST_DAY_AHEAD * DAY } }, select: { id: true, userId: true }, orderBy: [{ dayOut: 'asc' }, { id: 'asc' }] });
+  const trips = await prisma.trip.findMany({ where: { deletedAt: null, dayOut: { gte: today + LAST_LOOK, lte: today + LAST_DAY_AHEAD * DAY } }, select: { id: true, userId: true }, orderBy: [{ dayOut: 'asc' }, { id: 'asc' }] });
   const list: Watched[] = [];
   for (const { id, userId } of trips) {
     const [saved] = await tripPlans({ id, userId });
     const data = saved && await loadTrip(userId, saved.plan, now);
     if (!data || 'problem' in data) continue;
     const plan = openPlan(saved.plan, data.concerts, data.rules, () => [], true).plan!;
-    const [problems, air] = [wayProblems(plan), byAir(plan)];
-    if (problems.there || problems.back || !(air.there || air.back)) continue;
+    if (!isWatched(plan, { free: true, live: true }, today)) continue;
     const { departures } = await getHome(userId);
     list.push({ id, userId, name: saved.name, version: saved.version, plan, key: storedKey(plan, departures)!, departures: departures.map((d) => d.code) });
   }

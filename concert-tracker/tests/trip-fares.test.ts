@@ -141,14 +141,15 @@ async function watch() {
   const same = 'LIS-VIE VIE-LIS';
 
   console.log('Who looks for them:');
-  const known = async (picks: number[]) => {
-    const p = plan(picks);
+  const known = async (picks: number[], back = 66, today_ = today) => {
+    const p = plan(picks, back);
     const data = await loadTrip(me, p, now);
     if ('problem' in data) throw new Error(data.problem);
     const opened = openPlan(p, data.concerts, data.rules, () => [], true).plan!;
-    return [{ free: true, live: false }, { free: false, live: true }, { free: false, live: false }].map((s) => isWatched(opened, s));
+    return [{ free: true, live: false }, { free: false, live: true }, { free: false, live: false }].map((s) => isWatched(opened, s, today_));
   };
   eq([await known([alder, birch]), await known([alder, cedar]), await known([near])], [[true, true, false], [false, true, false], [false, false, false]], 'there and back: both sources; home from another city: the paid one only; by train: nobody');
+  eq([await known([alder, birch], 64), await known([alder, birch], 66, OUT - DAY)], [[false, false, false], [false, false, false]], 'nobody either when the last concert is on the day of return, or from the day before the trip on');
 
 
   console.log('The looks:');

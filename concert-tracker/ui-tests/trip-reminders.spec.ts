@@ -129,6 +129,17 @@ test('how the price of the flights went, and what it changes in the costs', asyn
   await done;
 });
 
+test('no price where nobody looks the flights up', async ({ page, user }) => {
+  // There and back by train: neither of the two sources is asked
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await prisma.userSetting.updateMany({ where: { userId: user.id, key: 'HOME_CITY' }, data: { value: JSON.stringify({ name: 'Bratislava, Slovakia', lat: 48.15, lon: 17.11 }) } });
+  const id = await trip(user, [Alder]);
+  await page.goto(`/trips/${id}`);
+  await expect(card(page, 'Tell me when').getByRole('checkbox')).toHaveCount(3);
+  await expect(card(page, 'Tell me when').getByRole('checkbox', { name: 'The flights get 15% cheaper' })).toHaveCount(0);
+  await expect(card(page, 'Flight price')).toHaveCount(0);
+});
+
 test('what to be told about is kept, and said when it is not', async ({ page, user, allowErrors }) => {
   allowErrors(/500/);
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
