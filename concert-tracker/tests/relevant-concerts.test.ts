@@ -261,14 +261,13 @@ async function main() {
 
   console.log('\n— distance from the home city (#38) —');
   const only = async () => (await getRelevantConcerts(userA)).concerts.find((c) => c.id === cXA);
-  check((await only())?.distanceKm === null && (await only())?.near === false, 'no home city: no distance, not near');
+  check((await only())?.distanceKm === null, 'no home city: no distance');
   await setHome(userA, { name: 'Lisbon, Portugal', lat: 38.7223, lon: -9.1393 });
   check((await only())?.distanceKm === null, 'a city without coordinates: no distance');
   await prisma.cityMapping.update({ where: { id: A.cityMappingId }, data: { latitude: 52.2297, longitude: 21.0122 } });
   check((await only())?.distanceKm === 2759, `Lisbon to Warsaw: 2759 km (got ${(await only())?.distanceKm})`);
-  check((await only())?.near === false, '4.7 h is over the default 4 h');
+  check((await getHome(userA)).nearHours === 4, 'the default threshold is 4 h');
   await setNearHours(userA, 5);
-  check((await only())?.near === true, 'and within 5 h');
   check((await getRelevantConcerts(userB)).home.home === null, "another user's home is not touched");
   await setHome(userA, null);
   check((await only())?.distanceKm === null && (await getHome(userA)).nearHours === 5, 'home removed: no distance, the threshold stays');

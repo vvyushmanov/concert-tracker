@@ -154,7 +154,7 @@ interface Offer {
 const FLIGHTS: Record<string, Offer[]> = {
   // On sale for the concert's days.
   'Ashen Meridian @ Wien': [{ kind: 'live', to: 'VIE', price: 146, way: [225, 252, 0], days: [1, 1], fits: true, airline: 'Example Air' }],
-  'Glass Cathedral @ İstanbul': [{ kind: 'live', to: 'IST', price: 231, way: [265, 305, 0], days: [1, 1], overnight: true, fits: true, airline: 'Example Air' }],
+  'Glass Cathedral @ İstanbul': [{ kind: 'live', to: 'IST', price: 231, way: [265, 295, 0], days: [1, 1], overnight: true, fits: true, airline: 'Example Air' }],
   // Seen by others for the concert's days.
   'Ashen Meridian @ Berlin': [{ kind: 'month', to: 'BER', price: 141, way: [220, 235, 0], days: [1, 2], fits: true }],
   // On sale is only a dear one with a change; others found a better one a few days longer.

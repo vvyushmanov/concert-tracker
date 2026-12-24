@@ -2,7 +2,7 @@ import type { Concert } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { earliestToday, utcDayStart } from '@/lib/concertDates';
 import type { ConcertStatus } from '@/lib/concertStatus';
-import { distanceFromHome, isNear, type HomeInfo } from '@/lib/distance';
+import { distanceFromHome, type HomeInfo } from '@/lib/distance';
 import { getHome } from '@/lib/homeCity';
 import { withPlays } from '@/lib/plays';
 
@@ -131,8 +131,6 @@ export interface RelevantConcert {
   isPrivate: boolean;
   /** Km from the user's home city (#38); null without a home or without city coordinates. */
   distanceKm: number | null;
-  /** Within the user's "closer to home" threshold. */
-  near: boolean;
   /** Primary-artist convenience fields (backward compat with existing pages). */
   artistId: number | undefined;
   artist: RelevantArtist | null;
@@ -306,7 +304,6 @@ export async function getRelevantConcerts(
       notes: uc?.notes ?? null,
       isPrivate: uc?.isPrivate ?? false,
       distanceKm,
-      near: isNear(distanceKm, home.nearHours),
       artistId: primary?.artistId,
       artist: primary?.artist ?? null,
       artists,

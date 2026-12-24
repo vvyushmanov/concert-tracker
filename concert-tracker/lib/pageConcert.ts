@@ -1,6 +1,8 @@
+import { isCloser } from './closer';
 import { isFestival, lowestPrice, type Price } from './concertRow';
 import type { ConcertStatus } from './concertStatus';
-import type { FlightBrief } from './flights/view';
+import type { HomeInfo } from './distance';
+import { briefFlight, type Flight, type FlightBrief } from './flights/view';
 import type { News } from './news';
 
 /**
@@ -26,6 +28,7 @@ export interface PageConcert {
   price: Price | null;
   status: ConcertStatus;
   distanceKm: number | null;
+  /** Within the user's "Closer to home", by isCloser(). */
   near: boolean;
   /** New since the user's previous visit (#40). */
   news: News | null;
@@ -53,7 +56,10 @@ const lineup = (c: any): PageConcert['artists'] =>
     artist: followed ? { id, name, followed, playcount, favorite } : { id, name },
   }));
 
-export function toPageConcert(c: any, news: News | null = null, flight: FlightBrief | null = null): PageConcert {
+/** Whose list it is; `flight`: the best one there, if one is known. */
+type From = Pick<HomeInfo, 'home' | 'nearHours'>;
+
+export function toPageConcert(c: any, from: From, flight: Flight | null = null, news: News | null = null): PageConcert {
   return {
     ...basics(c),
     createdAt: c.createdAt,
@@ -62,9 +68,9 @@ export function toPageConcert(c: any, news: News | null = null, flight: FlightBr
     festival: isFestival(c),
     price: lowestPrice(c.ticketLinks, c.eventUrl),
     distanceKm: c.distanceKm,
-    near: c.near,
+    near: isCloser(from, c, flight),
     news,
-    flight,
+    flight: flight && briefFlight(flight),
     artists: lineup(c),
   };
 }
@@ -74,7 +80,9 @@ type Basics = Pick<PageConcert, 'id' | 'eventName' | 'dateStart' | 'dateEnd' | '
 /** The same for the calendar: its days, its list and the shared filters. */
 export type CalendarConcert = Basics & Pick<PageConcert, 'near' | 'artists'> & { eventUrl: string };
 
-export const toCalendarConcert = (c: any): CalendarConcert => ({ ...basics(c), eventUrl: c.eventUrl, near: c.near, artists: lineup(c) });
+export const toCalendarConcert = (c: any, from: From, flight: Flight | null = null): CalendarConcert => ({
+  ...basics(c), eventUrl: c.eventUrl, near: isCloser(from, c, flight), artists: lineup(c),
+});
 
 /** For the cards on the page of an artist. */
 export type CardConcert = Basics & Pick<PageConcert, 'imageUrl'>;
