@@ -94,13 +94,15 @@ test('comes back to the same place from a concert that was reloaded', async ({ p
   await expect.poll(() => place(page)).toEqual(there);
 });
 
-test('so it does when Back is pressed before the reloaded page works (#302)', async ({ page, allowErrors }) => {
+for (const beside of [false, true]) test(`so it does when Back is pressed before the reloaded page works (#302)${beside ? ', and the list was scrolled on beside the concert' : ''}`, async ({ page, isMobile, allowErrors }) => {
+  test.skip(beside && isMobile, 'on a phone the concert covers the list');
   allowErrors(/React error #418/); // Gone back before React has compared the page with the server's: it draws it anew.
   await page.goto('/');
-  await scrollTo(page, 8000);
+  await scrollTo(page, beside ? 2000 : 8000);
   const there = await place(page);
   await opener(page.locator('article').filter({ has: page.locator(`[data-concert-open="${there.row}"]`) })).click();
   await expect(panel(page)).toBeVisible();
+  if (beside) await scrollTo(page, 8000);
   // The server's page is there to look at, its scripts still on their way.
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));

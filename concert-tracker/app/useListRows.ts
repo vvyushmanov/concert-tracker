@@ -23,11 +23,11 @@ const tabStorage = () => {
     return null;
   }
 };
-/** The page's address without the open concert: the drawer doesn't move the list, so Back finds it where it was with the concert. */
-const pageUrl = () => {
-  const params = new URLSearchParams(window.location.search);
-  params.delete('concert');
-  return `${window.location.pathname}?${params}`;
+/** The list's address, without the concert that is open beside it. */
+const listUrl = (href: string) => {
+  const url = new URL(href);
+  url.searchParams.delete('concert');
+  return url.href;
 };
 
 /**
@@ -50,7 +50,14 @@ export function useListRows(total: number): { rows: number; end: RefObject<HTMLD
     tabStorage()?.removeItem(Y_KEY);
     if (!kept) return;
     // After a full load it has tried already, on a page of LIST_STEP rows.
-    if (left?.url === pageUrl() && left.y > document.documentElement.scrollHeight - window.innerHeight) goTo.current = left.y;
+    const bottom = document.documentElement.scrollHeight - window.innerHeight;
+    if (left && left.y > bottom) {
+      const { href } = window.location;
+      // Back from an open concert before the page works (#302): the list is where it was beside the concert.
+      // Not if the browser stands above the bottom: it has found the place, and the list was scrolled later.
+      const back = listUrl(left.url) === listUrl(href) && window.scrollY >= bottom - 1;
+      if (left.url === href || back) goTo.current = left.y;
+    }
     setRows(kept);
   }, []);
   useLayoutEffect(() => {
@@ -68,7 +75,7 @@ export function useListRows(total: number): { rows: number; end: RefObject<HTMLD
   // background. Seen again, it was neither, and the place would be an old one later on.
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') tabStorage()?.setItem(Y_KEY, JSON.stringify({ url: pageUrl(), y: window.scrollY }));
+      if (document.visibilityState === 'hidden') tabStorage()?.setItem(Y_KEY, JSON.stringify({ url: window.location.href, y: window.scrollY }));
       else tabStorage()?.removeItem(Y_KEY);
     };
     document.addEventListener('visibilitychange', onVisibility);
