@@ -219,6 +219,31 @@ async function main() {
   eq(await rows(), ['data-sanity DONE', 'metadata DONE'], 'then it has done its work, once');
   await prisma.artist.deleteMany({ where: { name: { startsWith: P } } });
 
+  title('a merge that went wrong');
+  const END: Job[] = ['duplicates', 'calendar', 'news', 'data-sanity'];
+  const after = async (...runs: [JobOutcome, number][]) => {
+    await allRan(12 * HOUR);
+    await page(50 * MIN);
+    for (const job of ['delisted', 'coords', 'metadata'] as const) await ran(job, 'DONE', 45 * MIN);
+    for (const [outcome, ago] of runs) await ran('duplicates', outcome, ago);
+    return look();
+  };
+  eq(await after(['FAILED', 29 * MIN]), [], 'the calendars, the message and the check wait for its second try');
+  eq(await after(['FAILED', 30 * MIN]), END, 'and follow it');
+  eq(await after(['FAILED', 31 * MIN], ['FAILED', 0]), END.slice(1), 'not for a third: a merge that never works keeps nobody from the news');
+  eq(await after(['RUNNING', 4 * MIN]), [], 'nor does anything overtake one that another process is at');
+  eq(await after(['PARTIAL', 11 * MIN]), END.slice(1), 'what waits for an admin holds up nobody');
+  await allRan(12 * HOUR, ...END);
+  await page(20 * MIN);
+  for (const job of ['delisted', 'coords', 'metadata'] as const) await ran(job, 'DONE', 11 * MIN);
+  const { findMany } = prisma.cityMapping;
+  prisma.cityMapping.findMany = (async () => { throw new Error('the database was away for a moment'); }) as any;
+  await startDueJobs(ALONE_AFTER_S);
+  prisma.cityMapping.findMany = findMany;
+  await until(() => atWork().length === 0, 'the merge has ended');
+  eq((await prisma.jobRun.findMany({ where: { job: { in: END } } })).map((r) => `${r.job} ${r.outcome}`), ['duplicates FAILED'], 'one that fails is the last of this look');
+  eq(await look(), [], 'and of the next');
+
   title('when something is in the way');
   await clear();
   await page(20 * MIN);
