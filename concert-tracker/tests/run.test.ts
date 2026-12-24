@@ -38,6 +38,10 @@ async function main() {
   eq([r.status, r.files], [0, ['✅deep/leaves.test.ts', '✅good.test.ts']], 'finds the tests, also one that leaves a process behind; helpers are none');
   eq(r.said.includes('all well'), false, 'a test that passes says nothing');
   eq(run(['unit', '-v', 'good']).said.includes('all well'), true, 'unless asked to');
+  file('asks.test.ts', "fetch('https://provider.invalid/').catch(() => {}).then(() => process.exit(0));");
+  r = run(['unit', 'asks']);
+  eq([r.status, r.files, r.said.includes('REFUSED')], [1, ['❌asks.test.ts'], true], 'one that asks somebody outside fails, though it caught the error');
+  rmSync(join(root, 'tests/asks.test.ts'));
   r = run(['db'], { DATABASE_URL: 'one' });
   eq([r.status, r.files], [0, ['✅stored.test.ts']], 'those of the database apart');
   eq(run(['db', '-v'], { DATABASE_URL: 'one', TEST_DATABASES: 'two ' }).said.includes('database two'), true, 'on a database of its own');

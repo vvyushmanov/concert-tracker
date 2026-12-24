@@ -74,12 +74,18 @@ class Guide(unittest.TestCase):
 
     def test_the_map_is_right(self):
         tree = next(block for block in re.findall(r"```\n(.*?)```", GUIDE.read_text(), re.S) if "├──" in block)
-        # Two spaces end the names of a line, after them comes what they are
-        names = [n for line in tree.splitlines() for n in re.split(r"\s{2,}", line.lstrip("│├└─ "))[0].split(", ")]
-        self.assertGreater(len(names), 40)
-        for name in names:
-            want = re.compile("(?:.*/)?" + matcher(name + "**" if name.endswith("/") else name).pattern)
-            self.assertTrue(any(want.match(f) for f in FILES), f"CLAUDE.md's map names {name}, which isn't there")
+        folders, count = [], 0
+        for line in tree.splitlines():
+            branch = re.match(r"[│├└─ ]*", line)[0]
+            depth = len(branch) // 4
+            # Two spaces end the names of a line, after them comes what they are
+            for name in re.split(r"\s{2,}", line[len(branch):])[0].split(", "):
+                path = "".join(folders[:depth]) + name
+                want = matcher(path + "**" if path.endswith("/") else path)
+                self.assertTrue(any(want.match(f) for f in FILES), f"CLAUDE.md's map names {path}, which isn't there")
+                count += 1
+            folders[depth:] = [name]
+        self.assertGreater(count, 40)
 
 
 if __name__ == "__main__":
