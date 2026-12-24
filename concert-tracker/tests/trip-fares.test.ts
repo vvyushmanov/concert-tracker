@@ -21,8 +21,8 @@ import { loadTrip } from '@/lib/trips/load';
 import { changePlan, changeTells, deleteTrip, listTrips, saveTrip, type SavedPlan } from '@/lib/trips/saved';
 
 const P = '__test_fares_';
-const now = Math.floor(Date.now() / 1000);
-const today = serverToday(now);
+const today = serverToday();
+const now = today + DAY / 2; // not the real hour: some looks are two hours later on the same day
 let failed = 0;
 function eq<T>(actual: T, expected: T, msg: string) {
   const ok = JSON.stringify(actual) === JSON.stringify(expected);
@@ -150,7 +150,6 @@ async function watch() {
   };
   eq([await known([alder, birch]), await known([alder, cedar]), await known([near])], [[true, true, false], [false, true, false], [false, false, false]], 'there and back: both sources; home from another city: the paid one only; by train: nobody');
   eq([await known([alder, birch], 64), await known([alder, birch], 66, OUT - DAY)], [[false, false, false], [false, false, false]], 'nobody either when the last concert is on the day of return, or from the day before the trip on');
-
 
   console.log('The looks:');
   const id = (await saveTrip(me, 'Wien', plan([alder, birch])))!.id;

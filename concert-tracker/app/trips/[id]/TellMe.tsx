@@ -1,5 +1,5 @@
 /** What the user wants to be told about a saved trip (#220). Each one is on the server at once. */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Tell, Tells } from '@/lib/trips/tell';
 
@@ -15,9 +15,8 @@ export default function TellMe({ tells, withPrice, onChange }: { tells: Tells; w
   /** Changed here, and not yet on the page as it was loaded. */
   const [now, setNow] = useState(tells);
   const [loaded, setLoaded] = useState(tells);
-  /** How many presses of each are on their way. */
+  /** The last press of each that is on its way. */
   const [sending, setSending] = useState<Partial<Record<Tell, number>>>({});
-  const count = (key: Tell, by: 1 | -1) => setSending((n) => ({ ...n, [key]: (n[key] ?? 0) + by }));
   // Another device switched one. What was pressed here since counts more
   const switched = (Object.keys(NAME) as Tell[]).filter((key) => tells[key] !== loaded[key]);
   if (switched.length > 0) {
@@ -25,17 +24,28 @@ export default function TellMe({ tells, withPrice, onChange }: { tells: Tells; w
     setNow((n) => ({ ...n, ...Object.fromEntries(switched.filter((key) => !sending[key]).map((key) => [key, tells[key]])) }));
   }
   const [failed, setFailed] = useState(false);
+  /** As the server has them, as far as this page knows. */
+  const server = useRef(tells);
+  useEffect(() => {
+    server.current = tells;
+  }, [tells]);
+  const presses = useRef<Partial<Record<Tell, number>>>({});
   /** One after another: the last press counts. */
   const queue = useRef(Promise.resolve());
   const change = (key: Tell, on: boolean) => {
     setNow((n) => ({ ...n, [key]: on }));
     setFailed(false);
-    count(key, 1);
+    const press = (presses.current[key] ?? 0) + 1;
+    presses.current[key] = press;
+    setSending((n) => ({ ...n, [key]: press }));
     queue.current = queue.current.then(async () => {
       const done = await onChange({ [key]: on });
-      count(key, -1);
+      if (done) server.current = { ...server.current, [key]: on };
+      if (presses.current[key] !== press) return; // pressed again since: that one counts
+      setSending((n) => ({ ...n, [key]: undefined }));
       if (done) return;
-      setNow((n) => ({ ...n, [key]: !on }));
+      const kept = server.current[key];
+      setNow((n) => ({ ...n, [key]: kept }));
       setFailed(true);
     });
   };

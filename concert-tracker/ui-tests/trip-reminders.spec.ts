@@ -102,6 +102,15 @@ test('a plan that isn’t saved is still said, whatever else is pressed', async 
   expect((await prisma.trip.findUniqueOrThrow({ where: { id } })).dayBack).toBe(on(9));
 });
 
+/** The price of its flights, some days ago, as the job stores it. */
+async function fares(user: Account, id: number, concert: number, days: number[], prices: [ago: number, euros: number][]) {
+  const { cityMapping } = await prisma.concert.findUniqueOrThrow({ where: { id: concert }, include: { cityMapping: true } });
+  const city = { key: cityMapping!.cityNormalizedId };
+  const plan = { out: on(0), back: on(8), picks: days.map((n) => ({ city, day: on(n), last: on(n) })) } as unknown as Plan;
+  const key = storedKey(plan, (await getHome(user.id)).departures)!;
+  await prisma.tripFare.createMany({ data: prices.map(([ago, euros]) => ({ tripId: id, key, live: true, day: today - ago * DAY, euros, minutes: 420, route: 'LIS-VIE VIE-LIS' })) });
+}
+
 test('how the price of the flights went, and what it changes in the costs', async ({ page, user }) => {
   const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 6 } });
   const id = await trip(user, [Alder, Birch]);
@@ -109,11 +118,7 @@ test('how the price of the flights went, and what it changes in the costs', asyn
   const price = card(page, 'Flight price');
   await expect(price).toContainText('Not looked up yet for these days.');
 
-  const { cityMapping } = await prisma.concert.findUniqueOrThrow({ where: { id: Alder.id }, include: { cityMapping: true } });
-  const city = { key: cityMapping!.cityNormalizedId };
-  const plan = { out: on(0), back: on(8), picks: [4, 6].map((n) => ({ city, day: on(n), last: on(n) })) } as unknown as Plan;
-  const key = storedKey(plan, (await getHome(user.id)).departures)!;
-  await prisma.tripFare.createMany({ data: [[10, 230], [7, 251], [3, 240], [0, 187]].map(([ago, euros]) => ({ tripId: id, key, live: true, day: today - ago * DAY, euros, minutes: 420, route: 'LIS-VIE VIE-LIS' })) });
+  await fares(user, id, Alder.id, [4, 6], [[10, 230], [7, 251], [3, 240], [0, 187]]);
   await page.reload();
   await expect(price).toContainText('€187 now, €230 when you saved the trip');
   await expect(price).toContainText(`There and back, for exactly these days. On sale, looked up on ${dayText(today)}.`);
@@ -138,6 +143,55 @@ test('no price where nobody looks the flights up', async ({ page, user }) => {
   await expect(card(page, 'Tell me when').getByRole('checkbox')).toHaveCount(3);
   await expect(card(page, 'Tell me when').getByRole('checkbox', { name: 'The flights get 15% cheaper' })).toHaveCount(0);
   await expect(card(page, 'Flight price')).toHaveCount(0);
+});
+
+test('a trip that can’t be made as planned: its price stays, but nobody looks for another', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 8 } }); // on the day of return
+  const id = await trip(user, [Alder, Birch]);
+  await page.goto(`/trips/${id}`);
+  const cheaper = card(page, 'Tell me when').getByRole('checkbox', { name: 'The flights get 15% cheaper' });
+  await expect(card(page, 'Tell me when').getByRole('checkbox')).toHaveCount(3);
+  await expect(cheaper).toHaveCount(0);
+  await expect(card(page, 'Flight price')).toHaveCount(0);
+  await fares(user, id, Alder.id, [4, 8], [[1, 210]]);
+  await page.reload();
+  await expect(card(page, 'Flight price')).toContainText('€210 now');
+  await expect(cheaper).toHaveCount(0);
+});
+
+test('a reminder pressed twice quickly keeps the last press', async ({ page, user, allowErrors }) => {
+  allowErrors(/500/);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const id = await trip(user, [Alder]);
+  await page.goto(`/trips/${id}`);
+  const tell = card(page, 'Tell me when');
+  const visa = tell.getByRole('checkbox', { name: /apply for a visa/ });
+  const near = tell.getByRole('checkbox', { name: /fits into the trip/ });
+  await expect(near).toBeChecked();
+  await prisma.trip.update({ where: { id }, data: { remindNear: false } }); // tells when the page is loaded again
+  let release = () => {};
+  const held = new Promise<void>((go) => (release = go));
+  await page.route('**/api/trips/*', async (route) => {
+    if (route.request().method() === 'PATCH' && route.request().postData()!.includes('true')) await held;
+    await route.continue();
+  });
+  await visa.uncheck();
+  await visa.check();
+  await expect(near).not.toBeChecked();
+  await expect(visa).toBeChecked();
+  const done = saved(page);
+  release();
+  await done;
+  await expect(visa).toBeChecked();
+  expect((await prisma.trip.findUniqueOrThrow({ where: { id } })).remindVisa).toBe(true);
+
+  // And when both fail, it is as the server has it
+  await page.unroute('**/api/trips/*');
+  await page.route('**/api/trips/*', (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: {} }) : route.continue()));
+  await visa.uncheck();
+  await visa.check();
+  await expect(tell.getByRole('alert')).toBeVisible();
+  await expect(visa).toBeChecked();
 });
 
 test('what to be told about is kept, and said when it is not', async ({ page, user, allowErrors }) => {
