@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { idFrom, jsonFrom } from '@/lib/requestInput';
 import { addCountry, addedMessage, UnknownCountryError } from '@/lib/addCountry';
 
 /**
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
   const userId = parseInt(session.user.id);
 
   try {
-    const { input } = await request.json();
+    const { input } = (await jsonFrom(request)) ?? {};
     
     if (!input || typeof input !== 'string') {
       return Response.json({ error: 'Country name or code is required' }, { status: 400 });
@@ -82,10 +83,13 @@ export async function PATCH(request: Request) {
   const userId = parseInt(session.user.id);
 
   try {
-    const { countryId, userActive } = await request.json();
-    
-    if (!countryId || typeof userActive !== 'boolean') {
+    const { countryId: asked, userActive } = (await jsonFrom(request)) ?? {};
+    const countryId = idFrom(asked);
+    if (countryId === null || typeof userActive !== 'boolean') {
       return Response.json({ error: 'countryId and userActive are required' }, { status: 400 });
+    }
+    if (!(await prisma.country.findUnique({ where: { id: countryId }, select: { id: true } }))) {
+      return Response.json({ error: 'Country not found' }, { status: 404 });
     }
 
     const now = Math.floor(Date.now() / 1000);
@@ -94,11 +98,11 @@ export async function PATCH(request: Request) {
       // Add to user's active countries
       await prisma.userActiveCountry.upsert({
         where: {
-          userId_countryId: { userId, countryId: parseInt(countryId) }
+          userId_countryId: { userId, countryId }
         },
         create: {
           userId,
-          countryId: parseInt(countryId),
+          countryId,
           createdAt: now
         },
         update: {} // Already exists
@@ -108,7 +112,7 @@ export async function PATCH(request: Request) {
       await prisma.userActiveCountry.deleteMany({
         where: {
           userId,
-          countryId: parseInt(countryId)
+          countryId
         }
       });
     }
@@ -131,15 +135,9 @@ export async function DELETE(request: Request) {
   }
 
   try {
-    const { id } = await request.json();
-
-    if (!id) {
+    const countryId = idFrom((await jsonFrom(request))?.id);
+    if (countryId === null) {
       return Response.json({ error: 'Country id is required' }, { status: 400 });
-    }
-
-    const countryId = typeof id === 'string' ? parseInt(id, 10) : id;
-    if (Number.isNaN(countryId)) {
-      return Response.json({ error: 'Invalid country id' }, { status: 400 });
     }
 
     const country = await prisma.country.findUnique({

@@ -5,14 +5,13 @@ import { X } from 'lucide-react';
 
 interface AuditLogEntry {
   id: number;
-  userId: number;
+  /** Null: they are deleted. */
+  userId: number | null;
+  username: string;
   key: string;
   oldValue: string | null;
   newValue: string;
   createdAt: number;
-  user: {
-    username: string;
-  };
 }
 
 export default function AuditLog() {
@@ -147,7 +146,7 @@ export default function AuditLog() {
                       </button>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
-                      {log.user.username}
+                      {log.username}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-gray-100">
                       {log.key}
@@ -209,7 +208,7 @@ export default function AuditLog() {
                     User
                   </label>
                   <div className="text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-700 p-3 rounded">
-                    {selectedLog.user.username} (ID: {selectedLog.userId})
+                    {selectedLog.username} ({selectedLog.userId === null ? 'deleted' : `ID: ${selectedLog.userId}`})
                   </div>
                 </div>
 
