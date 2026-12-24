@@ -159,7 +159,7 @@ function Country({ row, onSay }: { row: Entry; onSay: (own: Own) => void }) {
         {choice === 'have' && (
           <label className="flex flex-wrap items-center gap-2 text-sm">
             until
-            <input type="date" value={draft ?? (own?.until != null ? concertDayKey(own.until) : '')} onChange={(e) => saveUntil(e.target.value)} onBlur={() => setDraft(null)} className={`${field} min-w-0 flex-1`} aria-label={`${name}: the visa is valid until`} />
+            <input type="date" value={draft ?? (own?.until != null ? concertDayKey(own.until) : '')} onChange={(e) => saveUntil(e.target.value)} onBlur={() => setDraft(null)} className={`${field} min-w-0 flex-1 dark:[color-scheme:dark]`} aria-label={`${name}: the visa is valid until`} />
           </label>
         )}
         {weeks !== null && (
