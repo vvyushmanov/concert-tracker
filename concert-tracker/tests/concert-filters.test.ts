@@ -249,6 +249,7 @@ check(!matchesFilters(mk({ countryObj: null }), F({ cc: ['fr'] }), TODAY), 'cc r
   check(!passes(at('Halle/Westfalen'), 'Halle') && !passes(at('Venice'), 'Nice'), 'city: nor another city with the name in its own');
   check(passes(at('Lille (Wasquehal)'), 'Lille'), 'city: a suburb belongs to it');
   check(!passes(at('Lille'), 'Lille (Wasquehal)'), 'city: it is not in its suburb');
+  check(!passes(at('Frankfurt (Oder)'), 'Frankfurt') && passes(at('Frankfurt (Oder)'), 'Frankfurt (Oder)'), 'city: Frankfurt (Oder) is no part of Frankfurt');
   check(!passes(mk({ cityMapping: null }), 'Lille'), 'city rejects a concert without one');
 }
 

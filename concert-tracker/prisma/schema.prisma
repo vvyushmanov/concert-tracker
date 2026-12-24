@@ -768,6 +768,6 @@ model IngestBatch {
   startedAt  Int?                                       // claimed (PROCESSING) at
   finishedAt Int?                                       // DONE/ERROR at
 
-  @@index([status])
+  @@index([status, finishedAt]) // the schedule asks once a minute when the last one was finished
   @@index([createdAt])
 }

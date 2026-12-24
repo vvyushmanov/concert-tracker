@@ -56,11 +56,14 @@ export function matchesSearch(c: ListConcert, query: string): boolean {
   return fields.some((f) => normalizeText(f).includes(q));
 }
 
+/** Here the part in brackets says which of two cities it is, not which part of one (#273). */
+export const OWN_CITY = ['Frankfurt (Oder)'];
+
 /** Is it in this city, whatever the accents? "Lille" has the concerts in "Lille (Wasquehal)" too, a suburb as the source writes it. */
 export function inCity(c: Pick<ListConcert, 'cityMapping'>, city: string): boolean {
   const itsCity = normalizeText(c.cityMapping?.originalCity).trim();
   const asked = normalizeText(city).trim();
-  return itsCity === asked || itsCity.startsWith(`${asked} (`);
+  return itsCity === asked || (itsCity.startsWith(`${asked} (`) && !OWN_CITY.some((c) => normalizeText(c) === itsCity));
 }
 
 /**

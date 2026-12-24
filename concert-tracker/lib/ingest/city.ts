@@ -5,6 +5,7 @@
  */
 import type { CityMapping, Prisma } from '@prisma/client';
 import { countryOf } from '@/lib/addCountry';
+import { OWN_CITY } from '@/lib/concertList';
 import { toLatin } from '@/lib/sameShow';
 
 const ABBREVIATIONS = [['St.', 'Saint'], ['St ', 'Saint '], ['Ste.', 'Sainte'], ['Ste ', 'Sainte ']];
@@ -18,6 +19,7 @@ const ABBREVIATIONS = [['St.', 'Saint'], ['St ', 'Saint '], ['Ste.', 'Sainte'], 
 export function normalizeCity(city: string): string {
   const full = ABBREVIATIONS.reduce((name, [short, long]) => name.replaceAll(short, long), city);
   const name = toLatin(full).replace(/[\s\x1c-\x1f]+/g, ' ').trim();
+  if (OWN_CITY.includes(name)) return name;
   const [, beforeBrackets = name] = /^([^(]+?)\s*\([^)]+\)$/.exec(name) ?? [];
   return beforeBrackets.trim().replace(/\p{L}+/gu, (word) => word[0].toUpperCase() + word.slice(1).toLowerCase());
 }

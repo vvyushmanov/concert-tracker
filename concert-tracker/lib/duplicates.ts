@@ -79,25 +79,45 @@ export function storedShow(
   };
 }
 
+/** The concerts that have the days and the city of another one, those of one evening together. Nobody else can be a duplicate. */
+async function sameEvenings(db: Prisma.TransactionClient, where: Prisma.ConcertWhereInput): Promise<number[][]> {
+  const concerts = await db.concert.findMany({ where, orderBy: { id: 'asc' }, select: { id: true, dateStart: true, dateEnd: true, cityMappingId: true } });
+  // After the concerts: then none of them has a city that is missing here
+  const cityOf = new Map((await db.cityMapping.findMany({ select: { id: true, cityNormalizedId: true } })).map((m) => [m.id, m.cityNormalizedId]));
+  const evenings = new Map<string, number[]>();
+  for (const c of concerts) {
+    const key = `${c.dateStart} ${c.dateEnd} ${cityOf.get(c.cityMappingId)}`;
+    const ids = evenings.get(key);
+    if (ids) ids.push(c.id);
+    else evenings.set(key, [c.id]);
+  }
+  return [...evenings.values()].filter((ids) => ids.length > 1);
+}
+
 /** Every group of concerts that are one show. */
 export async function findDuplicates(
   db: Prisma.TransactionClient = prisma, where: Prisma.ConcertWhereInput = {}, crawls?: Map<string, Coverage[]>,
 ): Promise<Duplicates[]> {
   crawls ??= await crawlsByCountry(nowSec());
-  const byDay = new Map<string, Duplicates[]>();
-  for (const c of await db.concert.findMany({ where, orderBy: { id: 'asc' }, select: FIELDS })) {
-    if (!canBeMerged(c)) continue;
-    const show = storedShow(c, crawls);
-    const key = `${c.dateStart} ${c.dateEnd} ${show.cityId}`;
-    const shows = byDay.get(key) ?? [];
-    byDay.set(key, shows);
-    let one: Duplicates = { keep: c, others: [], content: c, show };
-    // Again after each match: two bands' own evenings are one show once the festival with both is there
-    for (let found; (found = findShow(one.show, shows.map((s) => s.show))) !== null; ) one = joined(shows.splice(found, 1)[0], one);
-    shows.push(one);
+  const evenings = await sameEvenings(db, where);
+  const duplicates: Duplicates[] = [];
+  // Whole records only of these, and a part at a time: all concerts at once were 130 MB in memory (#269)
+  while (evenings.length > 0) {
+    const part = evenings.splice(0, 200);
+    const stored = new Map((await db.concert.findMany({ where: { id: { in: part.flat() } }, select: FIELDS })).map((c) => [c.id, c]));
+    for (const ids of part) {
+      const shows: Duplicates[] = [];
+      for (const c of ids.flatMap((id) => stored.get(id) ?? [])) {
+        if (!canBeMerged(c)) continue;
+        let one: Duplicates = { keep: c, others: [], content: c, show: storedShow(c, crawls) };
+        // Again after each match: two bands' own evenings are one show once the festival with both is there
+        for (let found; (found = findShow(one.show, shows.map((s) => s.show))) !== null; ) one = joined(shows.splice(found, 1)[0], one);
+        shows.push(one);
+      }
+      duplicates.push(...shows.filter((d) => d.others.length > 0));
+    }
   }
-  return [...byDay.values()].flat().filter((d) => d.others.length > 0)
-    .sort((a, b) => a.keep.dateStart - b.keep.dateStart || a.keep.id - b.keep.id);
+  return duplicates.sort((a, b) => a.keep.dateStart - b.keep.dateStart || a.keep.id - b.keep.id);
 }
 
 /** Those a person has to look at. Only when the last run left some: it reads every concert. */

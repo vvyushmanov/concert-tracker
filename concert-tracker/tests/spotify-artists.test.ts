@@ -5,10 +5,11 @@
  */
 import './require-test-db';
 import { serverToday } from '@/lib/concertDates';
+import { writePage } from '@/lib/ingest/page';
 import { runsHere } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 import { APP_KEYS, disconnect, getSpotifyState, SCOPES } from '@/lib/spotify/account';
-import { followFromSpotify, standing } from '@/lib/spotify/artists';
+import { followFromSpotify, standing, type Write } from '@/lib/spotify/artists';
 import { nextCollection } from '@/lib/spotify/collect';
 import { compareFollows, setFollows } from '@/lib/spotify/follows';
 import { readPlaylists, readSource } from '@/lib/spotify/sources';
@@ -152,6 +153,39 @@ async function main() {
   await followArtist(ann, { name: n('Plain') });
   await setFavorite(ann, [nobody.id], true);
   eq((await getSpotifyState(ann)).onlyFromSpotify, 2, 'not the ones the user has touched since');
+
+  log('\na long list (#248)');
+  const member = async (name: string) => (await prisma.user.create({ data: { username: n(name), hashedPassword: 'x', createdAt: now, updatedAt: now } })).id;
+  const bands = (from: number, to: number) => wanted(...Array.from({ length: to - from }, (_, i) => `long ${from + i}`));
+  const eve = await member('eve');
+  let transactions = 0;
+  const counted: Write = (work) => { transactions++; return prisma.$transaction(work); };
+  await make('long 3');
+  eq([(await followFromSpotify(eve, bands(0, 250), counted)).created, transactions, (await follows(eve)).length], [249, 3, 250], 'is stored a hundred at a time, not one by one');
+  transactions = 0;
+  eq([await followFromSpotify(eve, bands(0, 250), counted), transactions], [{ names: [], created: 0 }, 3], 'who is followed already is not followed again');
+  const twice = [{ id: id('Twin'), name: n('Twin') }, { id: id('other Twin'), name: n('Twin') }, { id: id('third Twin'), name: n('TWIN') }, { id: '', name: n('Twin') }, { id: id('Twin'), name: n('Twin, renamed') }];
+  eq(await followFromSpotify(eve, [...twice, ...bands(250, 260)]), { names: [n('Twin'), ...bands(250, 260).map((a) => a.name)], created: 11 }, 'one name five times: the first of them');
+  eq((await prisma.artist.findMany({ where: { name: { contains: 'Twin' } } })).map((a) => [a.name, a.spotifyId]), [[n('Twin'), id('Twin')]], 'is the artist we have now');
+  const fine = [...bands(260, 280), { id: id('Fuß'), name: n('Fuß') }, { id: id('Fuss'), name: n('Fuss') }, ...bands(280, 300)];
+  const both = await followFromSpotify(eve, fine);
+  eq([both.created, both.names.length, both.names.includes(n('Fuß')), both.names.includes(n('Fuss'))], [41, 41, true, false], 'two new ones that only the database takes for one: the others do not suffer from it');
+  const cut = [...bands(300, 420), { id: id('too long'), name: n('x'.repeat(255)) }, ...bands(420, 440)];
+  eq([await followFromSpotify(eve, cut).then(() => 'done', (e) => e.code), (await follows(eve)).filter((name) => Number(name.slice(5)) >= 300).length], ['P2000', 120], 'one that cannot be stored: whoever came before it is followed');
+
+  // Three users, somebody who follows by hand and a page of a crawl, all with the same new artists
+  const crowd = bands(500, 560);
+  const [fay, gil, hal] = [await member('fay'), await member('gil'), await member('hal')];
+  const [a, b, c, page] = await Promise.all([
+    followFromSpotify(fay, crowd), followFromSpotify(gil, [...crowd].reverse()), followFromSpotify(hal, crowd),
+    writePage(crowd.map(({ name }, i) => ({
+      event_url: `https://example.org/${P}${9_300_000 + i}.html`, event_name: name, date_start: '2027-05-20', date_end: '2027-05-20', venue: `Hall ${i}`,
+      city: P, country: country.name, performers: [name, crowd[(i + 7) % 60].name], ticket_links: [],
+    })), { observedAt: now, tag: '[job=ingest]' }),
+    ...crowd.slice(0, 20).map(({ name }) => followArtist(eve, { name })),
+  ]);
+  eq([a, b, c].map((r) => r.names.length), [60, 60, 60], 'at the same moment as others who add the same artists: nobody is lost');
+  eq([await prisma.artist.count({ where: { name: { in: crowd.map((x) => x.name) } } }), page.rejected, page.concerts_created], [60, [], 60], 'each is there once, and the page of the crawl is stored');
 
   log('\nevery day: from there to here');
   const bob = await join('bob', { follows: [n('Old')] });

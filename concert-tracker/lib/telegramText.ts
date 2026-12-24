@@ -5,6 +5,7 @@
 import { format } from 'date-fns';
 import { concertDay } from '@/lib/concertDates';
 import { rowArtists, type RowConcert } from '@/lib/concertRow';
+import { cut } from '@/lib/cut';
 import { hasFavorite } from '@/lib/newsRules';
 
 export type MessageConcert = RowConcert & { id: number; cityMapping: { originalCity: string } };
@@ -17,7 +18,7 @@ const MAX_NAME = 60;
 const MAX_CITY = 30;
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const short = (s: string, max: number) => escape(s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const short = (s: string, max: number) => escape(cut(s, max) === s ? s : `${cut(s, max - 1).trimEnd()}…`);
 
 interface Group {
   name: string;

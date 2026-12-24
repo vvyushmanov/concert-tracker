@@ -282,6 +282,10 @@ async function main() {
   await prisma.concert.update({ where: { id: nameless }, data: { eventName: '' } });
   await makePlaylist(user.id, nameless, false, now);
   eq(account.made.at(-1)!.name.startsWith(`${n('Guest')} · ${n('Silent')}, ${P} · `), true, 'a concert without a name: who plays');
+  await prisma.concert.update({ where: { id: nameless }, data: { eventName: `${'x'.repeat(99)}🎸🎸` } });
+  await prisma.concertPlaylist.deleteMany({ where: { concertId: nameless } });
+  await makePlaylist(user.id, nameless, false, now);
+  eq(account.made.at(-1)!.name, `${'x'.repeat(99)}🎸`, 'a long name is not cut in the middle of a character (#274)');
 
   console.log('\nThe end of the connection');
   await prisma.notification.deleteMany({ where: { userId: user.id } });

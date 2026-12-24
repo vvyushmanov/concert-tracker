@@ -7,7 +7,7 @@
 import './require-test-db';
 import type { IngestBatchStatus, JobOutcome } from '@prisma/client';
 import { betweenBatches } from '@/app/api/ingest/worker';
-import { ALONE_AFTER_S, JOBS, type Job } from '@/lib/jobRuns';
+import { ALONE_AFTER_S, JOBS, runsHere, type Job } from '@/lib/jobRuns';
 import { startDueJobs } from '@/lib/jobSchedule';
 import { prisma } from '@/lib/prisma';
 import { FakeProvider } from './fake-provider';
@@ -18,16 +18,24 @@ const HOUR = 3600;
 let passed = 0;
 let bad = 0;
 const real = { log: console.log, error: console.error };
+/** What the jobs have said since the last check: shown when one fails. */
 const said: string[] = [];
 const keep = (...a: unknown[]) => void said.push(a.join(' '));
 Object.assign(console, { log: keep, warn: keep, error: keep });
 const title = (t: string) => real.log(`— ${t} —`);
-const check = (ok: boolean, m: string) => { ok ? passed++ : bad++; real.log(`  ${ok ? '✅' : '❌'} ${m}`); };
+const check = (ok: boolean, m: string) => {
+  ok ? passed++ : bad++;
+  real.log(`  ${ok ? '✅' : '❌'} ${m}`);
+  if (!ok) for (const line of said) real.log(`       | ${line}`);
+  said.length = 0;
+};
 const eq = (got: unknown, want: unknown, m: string) => {
   const [g, w] = [JSON.stringify(got), JSON.stringify(want)];
   check(g === w, g === w ? m : `${m}\n       got  ${g}\n       want ${w}`);
 };
-const nowSec = () => Math.floor(Date.now() / 1000);
+/** Time stands still, for the app too: what is due hangs on seconds, and a busy machine takes some, or sets its clock. */
+const now = Math.floor(Date.now() / 1000);
+Date.now = () => now * 1000;
 
 const http = new FakeProvider();
 /** MusicBrainz knows nobody, and takes until `letGo` to say so. */
@@ -37,10 +45,10 @@ http.answer = async () => { await answered; return { json: { artists: [] } }; };
 /** A page of a crawl, stored that long ago. */
 let pages = 0;
 const page = (ago: number, status: IngestBatchStatus = 'DONE') =>
-  prisma.ingestBatch.create({ data: { batchId: `${P}${pages++}`, status, payload: '', createdAt: nowSec() - ago - 1, finishedAt: status === 'DONE' ? nowSec() - ago : null } });
+  prisma.ingestBatch.create({ data: { batchId: `${P}${pages++}`, status, payload: '', createdAt: now - ago - 1, finishedAt: status === 'DONE' ? now - ago : null } });
 /** A run that ended that long ago. */
 const ran = (job: Job, outcome: JobOutcome, ago: number, scope: string | null = null, startedBy = 'schedule') =>
-  prisma.jobRun.create({ data: { job, outcome, scope, startedBy, startedAt: nowSec() - ago - 1, finishedAt: outcome === 'RUNNING' ? null : nowSec() - ago } });
+  prisma.jobRun.create({ data: { job, outcome, scope, startedBy, startedAt: now - ago - 1, finishedAt: outcome === 'RUNNING' ? null : now - ago } });
 
 async function clear() {
   await prisma.jobRun.deleteMany();
@@ -51,20 +59,25 @@ async function allRan(ago: number, ...but: Job[]) {
   await clear();
   for (const job of JOBS) if (!but.includes(job)) await ran(job, 'DONE', ago);
 }
+/**
+ * What was started and hasn't its end in its row yet. Only this process knows: nobody waits for a long
+ * job, so when startDueJobs() is through, its row may not even be there (#235).
+ */
+const atWork = () => JOBS.flatMap(runsHere);
+async function until(ok: () => boolean, what: string) {
+  for (const end = performance.now() + 30_000; !ok(); await new Promise((r) => setTimeout(r, 10))) {
+    if (performance.now() > end) throw new Error(`waited in vain until ${what}`);
+  }
+}
 /** Look for due jobs → those that were started, in that order, once they have ended. */
 async function look(uptime = ALONE_AFTER_S): Promise<string[]> {
   const { _max: { id: before } } = await prisma.jobRun.aggregate({ _max: { id: true } });
   await startDueJobs(uptime);
-  for (let i = 0; i < 500; i++) {
-    const rows = await prisma.jobRun.findMany({ where: { id: { gt: before ?? 0 } }, orderBy: { id: 'asc' } });
-    if (rows.every((r) => r.outcome !== 'RUNNING')) {
-      const wrong = rows.filter((r) => r.outcome !== 'DONE' || r.startedBy !== 'schedule' || r.scope !== null);
-      if (wrong.length > 0) check(false, `not a good run of the schedule: ${JSON.stringify(wrong)}`);
-      return rows.map((r) => r.job);
-    }
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  throw new Error('a job did not end');
+  await until(() => atWork().length === 0, 'every job has ended');
+  const rows = await prisma.jobRun.findMany({ where: { id: { gt: before ?? 0 } }, orderBy: { id: 'asc' } });
+  const wrong = rows.filter((r) => r.outcome !== 'DONE' || r.startedBy !== 'schedule' || r.scope !== null);
+  if (wrong.length > 0) check(false, `not a good run of the schedule: ${JSON.stringify(wrong)}`);
+  return rows.map((r) => r.job);
 }
 const SETTLED = ['coords', 'delisted', 'metadata'];
 const sorted = (jobs: string[]) => [...jobs].sort();
@@ -184,17 +197,52 @@ async function main() {
   await prisma.artist.create({ data: { name: `${P}artist`, createdAt: 1, updatedAt: 1 } });
   let letGo = () => {};
   answered = new Promise((resolve) => { letGo = resolve; });
+  // The database takes the row of the long one only when it is told to
+  let takeRow = () => {};
+  const taken = new Promise<void>((resolve) => { takeRow = resolve; });
+  const { create } = prisma.jobRun;
+  prisma.jobRun.create = ((args: any) => (args.data.job === 'metadata' ? taken.then(() => create(args)) : create(args))) as any;
   await startDueJobs(ALONE_AFTER_S);
-  const at = async () => (await prisma.jobRun.findMany({ where: { startedAt: { gt: nowSec() - HOUR } }, orderBy: { id: 'asc' } })).filter((r) => r.job === 'metadata' || r.job === 'data-sanity').map((r) => `${r.job} ${r.outcome}`);
-  for (let i = 0; i < 200 && (await at()).length < 2; i++) await new Promise((r) => setTimeout(r, 10));
-  eq(sorted(await at()), ['data-sanity DONE', 'metadata RUNNING'], 'here: the others do not wait for the long ones');
+  await until(() => atWork().every(({ job }) => job === 'metadata'), 'only the long one is at work');
+  const rows = async () => (await prisma.jobRun.findMany({ where: { startedAt: { gt: now - HOUR }, job: { in: ['metadata', 'data-sanity'] } }, orderBy: { id: 'asc' } })).map((r) => `${r.job} ${r.outcome}`);
+  eq(await rows(), ['data-sanity DONE'], 'here: the others do not wait for the long ones');
   await startDueJobs(ALONE_AFTER_S);
-  eq((await at()).length, 2, 'and it is not started again');
+  eq([atWork().length, await rows()], [1, ['data-sanity DONE']], 'it is not started again, though it has no row yet');
+  takeRow();
+  await until(() => atWork().every(({ id }) => id !== null), 'it has a row');
+  prisma.jobRun.create = create;
+  eq(await rows(), ['data-sanity DONE', 'metadata RUNNING'], 'then it has one');
+  await startDueJobs(ALONE_AFTER_S);
+  eq([atWork().length, await rows()], [1, ['data-sanity DONE', 'metadata RUNNING']], 'and it is not started again');
   letGo();
-  await look();
-  for (let i = 0; i < 200 && (await at()).includes('metadata RUNNING'); i++) await new Promise((r) => setTimeout(r, 10));
-  check((await at()).includes('metadata DONE'), 'then it has done its work');
+  await until(() => atWork().length === 0, 'it has ended');
+  eq(await rows(), ['data-sanity DONE', 'metadata DONE'], 'then it has done its work, once');
   await prisma.artist.deleteMany({ where: { name: { startsWith: P } } });
+
+  title('a merge that went wrong');
+  const END: Job[] = ['duplicates', 'calendar', 'news', 'data-sanity'];
+  const after = async (...runs: [JobOutcome, number][]) => {
+    await allRan(12 * HOUR);
+    await page(50 * MIN);
+    for (const job of ['delisted', 'coords', 'metadata'] as const) await ran(job, 'DONE', 45 * MIN);
+    for (const [outcome, ago] of runs) await ran('duplicates', outcome, ago);
+    return look();
+  };
+  eq(await after(['FAILED', 29 * MIN]), [], 'the calendars, the message and the check wait for its second try');
+  eq(await after(['FAILED', 30 * MIN]), END, 'and follow it');
+  eq(await after(['FAILED', 31 * MIN], ['FAILED', 0]), END.slice(1), 'not for a third: a merge that never works keeps nobody from the news');
+  eq(await after(['RUNNING', 4 * MIN]), [], 'nor does anything overtake one that another process is at');
+  eq(await after(['PARTIAL', 11 * MIN]), END.slice(1), 'what waits for an admin holds up nobody');
+  await allRan(12 * HOUR, ...END);
+  await page(20 * MIN);
+  for (const job of ['delisted', 'coords', 'metadata'] as const) await ran(job, 'DONE', 11 * MIN);
+  const { findMany } = prisma.cityMapping;
+  prisma.cityMapping.findMany = (async () => { throw new Error('the database was away for a moment'); }) as any;
+  await startDueJobs(ALONE_AFTER_S);
+  prisma.cityMapping.findMany = findMany;
+  await until(() => atWork().length === 0, 'the merge has ended');
+  eq((await prisma.jobRun.findMany({ where: { job: { in: END } } })).map((r) => `${r.job} ${r.outcome}`), ['duplicates FAILED'], 'one that fails is the last of this look');
+  eq(await look(), [], 'and of the next');
 
   title('when something is in the way');
   await clear();
