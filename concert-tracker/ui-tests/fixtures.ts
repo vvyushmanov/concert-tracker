@@ -111,7 +111,7 @@ export const test = base.extend<Options & Fixtures>({
     const open = new Set<Request>();
     underway.set(page, open);
     page.on('request', (r) => open.add(r));
-    page.on('requestfinished', (r) => open.delete(r));
+    page.on('response', (r) => open.delete(r.request()));
     page.on('requestfailed', (r) => open.delete(r));
     if (signedIn) await signIn(context, user);
     await use(page);
@@ -151,7 +151,7 @@ export async function pressMark(page: Page, button: Locator) {
   expect((await saved).ok(), 'the mark is saved').toBe(true);
 }
 
-/** Ends the session, the page stays open. Every answer renews the cookie: so it is over once no request that had it is underway, and none has brought it back. */
+/** Ends the session, the page stays open. Some answers renew the cookie (proxy.ts): so it is over once no request that had it is underway, and none has brought it back. */
 export const endSession = (page: Page) =>
   expect(async () => {
     await page.context().clearCookies();

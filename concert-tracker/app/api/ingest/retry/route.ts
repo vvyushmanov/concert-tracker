@@ -14,7 +14,7 @@ const USAGE = `Body must be {"batchIds": [1-${MAX_BATCH_IDS} strings]} or {"all"
  * once the cause of their failure is fixed. A PARTIAL batch holds only the
  * records that weren't written; an ERROR batch holds its whole payload.
  *
- * Auth: the agent's bearer token, or a signed-in admin (middleware lets every
+ * Auth: the agent's bearer token, or a signed-in admin (the proxy lets every
  * /api/ingest/* path through, so the check is here).
  *
  * Body: { "batchIds": ["<batchId>", ...] } — only these; or { "all": true } —

@@ -6,10 +6,10 @@
 #   ./deploy.sh
 #   BUILD_MEMORY=2 ./deploy.sh   # Colima only: build with 2 GiB, then back
 #
-# A full build fits in a 1 GiB Colima VM (measured), so BUILD_MEMORY is only a
-# fallback if dependencies ever outgrow it. It restarts the VM twice (the stack
-# is down meanwhile), because a VM never hands touched memory back to macOS —
-# only a restart at the smaller size does.
+# The build of Next.js 16 needs up to 1.5 GiB for itself (measured: 1.25 is too
+# little), so a smaller Colima VM needs BUILD_MEMORY. It restarts the VM twice
+# (the stack is down meanwhile), because a VM never hands touched memory back to
+# macOS — only a restart at the smaller size does.
 set -euo pipefail
 cd "$(dirname "$0")"
 

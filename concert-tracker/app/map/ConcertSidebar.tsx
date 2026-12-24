@@ -27,7 +27,7 @@ interface ConcertSidebarProps {
   /** Below 1024 px the list is a bottom sheet over the map. */
   sheetOpen: boolean;
   onCloseSheet: () => void;
-  sheetButtonRef: RefObject<HTMLElement>;
+  sheetButtonRef: RefObject<HTMLElement | null>;
   isMinimized: boolean;
   onToggleMinimize: () => void;
   onConcertsUpdate: () => void;

@@ -1,7 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { Bell, ChevronDown, LogOut, Settings, ShieldCheck } from 'lucide-react';
+import BarLink from './BarLink';
 import Dropdown from './Dropdown';
 import NotificationPanel from './NotificationPanel';
 import { ADMIN_NAV, NAV, isActive } from './nav';
@@ -23,16 +23,16 @@ export default function TopBar({ pathname, filters, user, isAdmin, unread, reque
   return (
     <header className="shell fixed inset-x-0 top-0 z-40 h-12 bg-shell text-shell-ink">
       <div className="page-column flex h-full items-center gap-2">
-        <Link href={filterPageHref('/', filters)} className="mr-1 xl:mr-5 flex flex-none items-center gap-2 font-head text-[21px] font-bold leading-none">
+        <BarLink href={filterPageHref('/', filters)} className="mr-1 xl:mr-5 flex flex-none items-center gap-2 font-head text-[21px] font-bold leading-none">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-shell-brand" />
           Concert Tracker
-        </Link>
+        </BarLink>
 
         <nav aria-label="Main" className="hidden lg:flex items-center gap-0.5">
           {NAV.map(({ href, label, icon: Icon }) => {
             const active = isActive(href, pathname);
             return (
-              <Link
+              <BarLink
                 key={href}
                 href={filterPageHref(href, filters)}
                 aria-current={active ? 'page' : undefined}
@@ -44,7 +44,7 @@ export default function TopBar({ pathname, filters, user, isAdmin, unread, reque
                 <Icon aria-hidden="true" className={`hidden h-4 w-4 flex-none xl:block ${active ? 'text-shell-brand' : ''}`} />
                 {label}
                 {href === '/friends' && requests > 0 && <Badge count={requests} what="friend requests" />}
-              </Link>
+              </BarLink>
             );
           })}
         </nav>
@@ -65,7 +65,7 @@ export default function TopBar({ pathname, filters, user, isAdmin, unread, reque
                 {(close) => (
                   <nav aria-label="Admin" className={PANEL}>
                     {ADMIN_NAV.map(({ href, label, icon: Icon }) => (
-                      <Link
+                      <BarLink
                         key={href}
                         href={href}
                         onClick={close}
@@ -74,7 +74,7 @@ export default function TopBar({ pathname, filters, user, isAdmin, unread, reque
                       >
                         <Icon aria-hidden="true" className="h-4 w-4 text-gray-500 dark:text-gray-400" />
                         {label}
-                      </Link>
+                      </BarLink>
                     ))}
                   </nav>
                 )}
@@ -120,10 +120,10 @@ export default function TopBar({ pathname, filters, user, isAdmin, unread, reque
                     {user.username}
                     <span className="block text-xs font-normal text-gray-600 dark:text-gray-400">{isAdmin ? 'Admin' : 'User'}</span>
                   </p>
-                  <Link href="/settings" onClick={close} className={`${PANEL_ITEM} mt-1.5`}>
+                  <BarLink href="/settings" onClick={close} className={`${PANEL_ITEM} mt-1.5`}>
                     <Settings aria-hidden="true" className="h-4 w-4 text-gray-500 dark:text-gray-400" />
                     Settings
-                  </Link>
+                  </BarLink>
                   <button type="button" onClick={onLogout} className={PANEL_ITEM}>
                     <LogOut aria-hidden="true" className="h-4 w-4 text-gray-500 dark:text-gray-400" />
                     Log out

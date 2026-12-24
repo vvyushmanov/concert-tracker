@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { CalendarCheck, CalendarX, Headphones, Music, TriangleAlert, UserCheck, UserPlus, X } from 'lucide-react';
 import { NotificationType } from '@prisma/client';
 import { useFilterQuery } from '@/app/useFilterQuery';
+import { toTopIfOpen } from './BarLink';
 import { notificationHref } from './notificationLink';
 import { useNotifications, type Notification } from './useNotifications';
 
@@ -16,12 +17,17 @@ export default function NotificationPanel({ onClose }: NotificationPanelProps) {
   const router = useRouter();
   const filterQuery = useFilterQuery();
 
+  const open = (href: string) => {
+    onClose();
+    toTopIfOpen(href);
+    router.push(href);
+  };
+
   const handleNotificationClick = async (notification: Notification) => {
     if (!notification.read) {
       await markAsRead(notification.id);
     }
-    onClose();
-    router.push(notificationHref(notification, filterQuery));
+    open(notificationHref(notification, filterQuery));
   };
 
   const formatTime = (timestamp: number) => {
@@ -125,10 +131,7 @@ export default function NotificationPanel({ onClose }: NotificationPanelProps) {
       {notifications.length > 0 && (
         <div className="p-3 border-t border-gray-200 dark:border-gray-700 text-center">
           <button
-            onClick={() => {
-              onClose();
-              router.push('/notifications');
-            }}
+            onClick={() => open('/notifications')}
             className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
           >
             View all notifications

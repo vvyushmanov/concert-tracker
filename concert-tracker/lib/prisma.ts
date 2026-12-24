@@ -1,9 +1,6 @@
 import { PrismaClient } from '@prisma/client'
 
-const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined
-}
+/** On globalThis: the routes, the pages, the proxy and the start-up hook are separate bundles, and each client has connections of its own. */
+const shared = globalThis as unknown as { prisma?: PrismaClient }
 
-export const prisma = globalForPrisma.prisma ?? new PrismaClient()
-
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma
+export const prisma = (shared.prisma ??= new PrismaClient())

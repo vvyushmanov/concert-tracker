@@ -186,7 +186,7 @@ export default function TimelineSlider({
         window.removeEventListener('mouseup', handleMouseUp);
       };
     }
-  }, [isDragging, startDate, endDate, minDate, maxDate, dragOffset, onChange]);
+  }); // after each drawing: the two know what is drawn
 
   return (
     <div className="absolute bottom-0 left-0 right-0 bg-white dark:bg-gray-800 border-t border-gray-300 dark:border-gray-600 py-4 z-[1000] overflow-x-hidden">

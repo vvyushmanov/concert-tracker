@@ -415,7 +415,8 @@ test("a link's friends count only when they are the viewer's own", async ({ page
   await expect(page.getByText(/^1 concerts found • Shared only • 1 friend$/)).toBeAttached();
   await inFilters(page, isMobile, async () => {
     await expect(page.getByLabel(friend.username)).toBeChecked();
-    await page.getByLabel(friend.username).uncheck();
+    await page.getByLabel(friend.username).click(); // uncheck() doesn't wait: the box follows the URL
+    await expect(page.getByLabel(friend.username)).not.toBeChecked();
   });
   await shows(page, 'Map', 39);
 });

@@ -64,7 +64,8 @@ export function runScript(script: Script, args: string[], opts: ScriptOptions): 
 
     let proc: ChildProcess;
     try {
-      proc = spawn(PYTHON, ['-u', `${SCRIPTS_DIR}/${script}`, ...args], { cwd: SCRIPTS_DIR });
+      // Without the comment Turbopack takes the call for reading files, and copies the whole project beside the server.
+      proc = spawn(/*turbopackIgnore: true*/ PYTHON, ['-u', `${SCRIPTS_DIR}/${script}`, ...args], { cwd: SCRIPTS_DIR });
     } catch (e) {
       return end(null, `could not start: ${e instanceof Error ? e.message : e}`);
     }

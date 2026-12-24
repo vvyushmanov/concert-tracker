@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { LogOut, Menu, Settings, X } from 'lucide-react';
+import BarLink from './BarLink';
 import { ADMIN_NAV, NAV, isActive, type NavItem } from './nav';
 import { Avatar, Badge } from './TopBar';
 import { filterPageHref } from '@/lib/concertFilters';
@@ -42,13 +42,13 @@ export default function BottomBar({ pathname, filters, user, isAdmin, requests, 
             const active = item === current;
             return (
               <li key={href} className={`flex-1 ${item.phone ? '' : 'max-sm:hidden'}`}>
-                <Link href={filterPageHref(href, filters)} aria-current={active ? 'page' : undefined} className={`${TAB} ${active ? 'text-white' : 'text-shell-mute'}`}>
+                <BarLink href={filterPageHref(href, filters)} aria-current={active ? 'page' : undefined} className={`${TAB} ${active ? 'text-white' : 'text-shell-mute'}`}>
                   <span className={`${ICON_PILL} ${active ? 'bg-shell-active' : ''}`}>
                     <Icon aria-hidden="true" className={`h-5 w-5 ${active ? 'text-shell-brand' : ''}`} />
                     {href === '/friends' && requests > 0 && <TabBadge count={requests} />}
                   </span>
                   {label}
-                </Link>
+                </BarLink>
               </li>
             );
           })}
@@ -121,7 +121,7 @@ function SheetLinks(props: { label: string; items: NavItem[]; pathname: string; 
       <ul>
         {props.items.map(({ href, label, icon: Icon }) => (
           <li key={href} className={NAV.some((item) => item.href === href) ? 'sm:hidden' : ''}>
-            <Link
+            <BarLink
               href={href}
               onClick={props.onNavigate}
               aria-current={isActive(href, props.pathname) ? 'page' : undefined}
@@ -134,7 +134,7 @@ function SheetLinks(props: { label: string; items: NavItem[]; pathname: string; 
                   <Badge count={props.requests} what="requests" />
                 </span>
               )}
-            </Link>
+            </BarLink>
           </li>
         ))}
       </ul>
