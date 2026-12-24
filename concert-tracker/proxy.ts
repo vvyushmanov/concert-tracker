@@ -44,12 +44,12 @@ const gate = auth((req) => {
 /**
  * NextAuth sends the session's cookie anew with every answer, good for another 30 days. Only an opened
  * page gets it here (/api/auth/session, which a tab asks when the user returns to it, sends its own).
- * What a page loads later doesn't: an answer still on its way at a sign-out would undo it.
+ * What a page loads later doesn't: an answer still on its way at a sign-out would undo it. A browser asks
+ * for a page with `Accept: text/html,…`; it says so more clearly in Sec-Fetch-Dest, but only over HTTPS.
  */
 export default async function proxy(req: NextRequest, event: NextFetchEvent) {
   const answer = await gate(req, event as never);
-  const opened = (req.headers.get('sec-fetch-dest') ?? 'document') === 'document';
-  if (answer && !opened) answer.headers.delete('set-cookie');
+  if (answer && !req.headers.get('accept')?.includes('text/html')) answer.headers.delete('set-cookie');
   return answer;
 }
 

@@ -228,6 +228,12 @@ test('the bell shows the latest notifications, its page all of them', async ({ p
   await expect(page.getByRole('button', { name: 'All (30)' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Unread (30)' })).toBeVisible();
   await expect(page.getByText('Message number 1.', { exact: true })).toBeVisible();
+  // From the page itself it leads to its top.
+  await page.evaluate(() => scrollTo(0, 600));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(300);
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  await page.getByRole('button', { name: 'View all notifications' }).click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 
 test('"Mark all as read" leaves what came after the list was loaded', async ({ page, user }) => {
