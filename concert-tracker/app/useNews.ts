@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { format, isSameDay } from 'date-fns';
+import { useBrowserValue } from '@/lib/useBrowserValue';
 import type { Visit } from '@/lib/visits';
 
 const post = (url: string, body: unknown) =>
@@ -21,19 +22,18 @@ let lastSeenAt = 0;
 export function useNews(visit: Visit, whole = true) {
   const [seenAt, setSeenAt] = useState(lastSeenAt);
   const [error, setError] = useState(false);
-  /** In the viewer's time zone, so only after mount. */
-  const [since, setSince] = useState<string | null>(null);
+  /** In the viewer's time zone, so only in the browser. */
+  const since = useBrowserValue(() => {
+    if (visit.first) return null;
+    const d = new Date(visit.seenUntil * 1000);
+    return isSameDay(d, new Date()) ? `today at ${format(d, 'HH:mm')}` : format(d, 'd MMM');
+  }, null);
 
   useEffect(() => {
     if (!whole) return;
     // Lost on a bad connection: the same concerts are new again next time.
     post('/api/visits', { loadedAt: visit.loadedAt }).catch(() => {});
   }, [visit.loadedAt, whole]);
-
-  useEffect(() => {
-    const d = new Date(visit.seenUntil * 1000);
-    setSince(visit.first ? null : isSameDay(d, new Date()) ? `today at ${format(d, 'HH:mm')}` : format(d, 'd MMM'));
-  }, [visit.seenUntil, visit.first]);
 
   const markAllSeen = useCallback(async () => {
     setSeenAt(visit.loadedAt);

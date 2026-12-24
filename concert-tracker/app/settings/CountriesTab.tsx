@@ -19,7 +19,6 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
   /** Back to a list shows it with the new countries. What is said waits for that: Next.js drops a refresh when one goes back during it. */
   const [refreshing, startRefresh] = useTransition();
   const [countries, setCountries] = useState<Country[]>([]);
-  const [filteredCountries, setFilteredCountries] = useState<Country[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<StatusMessage>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -29,39 +28,29 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
   const [deleteTarget, setDeleteTarget] = useState<Country | null>(null);
   const [deletingCountryId, setDeletingCountryId] = useState<number | null>(null);
 
-  const fetchCountries = async () => {
-    setLoading(true);
-    try {
-      const response = await fetch('/api/settings/user-countries');
-      if (!response.ok) throw new Error('Failed to fetch countries');
-      const data = await response.json();
-      setCountries(data);
-      setFilteredCountries(data);
-    } catch (error) {
-      console.error('Error fetching countries:', error);
-      setMessage({ type: 'error', text: 'Failed to load countries' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchCountries();
+    (async () => {
+      try {
+        const response = await fetch('/api/settings/user-countries');
+        if (!response.ok) throw new Error('Failed to fetch countries');
+        const data = await response.json();
+        setCountries(data);
+      } catch (error) {
+        console.error('Error fetching countries:', error);
+        setMessage({ type: 'error', text: 'Failed to load countries' });
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, []);
 
-  useEffect(() => {
-    // Filter countries based on search query
-    if (!searchQuery.trim()) {
-      setFilteredCountries(countries);
-    } else {
-      const query = searchQuery.toLowerCase();
-      const filtered = countries.filter(country =>
+  const query = searchQuery.toLowerCase();
+  const filteredCountries = !searchQuery.trim()
+    ? countries
+    : countries.filter(country =>
         country.name.toLowerCase().includes(query) ||
         country.code.toLowerCase().includes(query)
       );
-      setFilteredCountries(filtered);
-    }
-  }, [searchQuery, countries]);
 
   const handleAddCountry = async () => {
     const trimmed = newCountryInput.trim();

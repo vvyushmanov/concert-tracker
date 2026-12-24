@@ -38,7 +38,7 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
 
   // Asking and saving in one queue: the last choice wins, and no answer is older than what is on screen.
   // Done when the queue is empty.
-  const change = useCallback((part: Partial<NewsRules>): Promise<void> => {
+  const ask = useCallback((part: Partial<NewsRules>): Promise<void> => {
     const work = async () => {
       while (wanted.current) {
         const sent: Partial<NewsRules> = wanted.current;
@@ -58,12 +58,15 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
       queue.current = null;
     };
     wanted.current = { ...wanted.current, ...part };
-    setRules((now) => now && { ...now, ...part });
-    setFailed(null);
     return (queue.current ??= work());
   }, []);
+  const change = useCallback((part: Partial<NewsRules>) => {
+    setRules((now) => now && { ...now, ...part });
+    setFailed(null);
+    return ask(part);
+  }, [ask]);
   const load = useCallback(() => change({}), [change]);
-  useEffect(() => void load(), [load]);
+  useEffect(() => void ask({}), [ask]);
 
   const loadFailed = <p role="alert" className="text-red-700 dark:text-red-400">Couldn&apos;t load your choices. Reload the page.</p>;
   if (failed && !info) return loadFailed;

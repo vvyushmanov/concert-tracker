@@ -148,6 +148,21 @@ const ICONS = {
   pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
 };
 
+/** What the drawer shows and holds for one concert. */
+interface Shown {
+  /** The id it was opened with; null: closed. */
+  of: number | null;
+  concert: Concert | null;
+  loadError: string | null;
+  noteDraft: string;
+  isSaving: boolean;
+  saveError: string | null;
+  noteSaved: boolean;
+  showImageModal: boolean;
+}
+const nothingOf = (of: number | null): Shown =>
+  ({ of, concert: null, loadError: null, noteDraft: '', isSaving: false, saveError: null, noteSaved: false, showImageModal: false });
+
 export default function ConcertDrawer({
   concertId,
   today,
@@ -160,34 +175,30 @@ export default function ConcertDrawer({
   statusError,
   tourDates = [],
 }: ConcertDrawerProps) {
-  const [concert, setConcert] = useState<Concert | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [noteDraft, setNoteDraft] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [noteSaved, setNoteSaved] = useState(false);
-  const [showImageModal, setShowImageModal] = useState(false);
+  const [shown, setShown] = useState(() => nothingOf(concertId));
+  // Another concert, or none: nothing of the one before shows under the new id.
+  if (shown.of !== concertId) setShown(nothingOf(concertId));
+  const { concert, loadError, noteDraft, isSaving, saveError, noteSaved, showImageModal } = shown;
+  const loading = concertId !== null && concert === null && loadError === null;
+  /** What came of a request for `id`: nothing, if the user has moved on to another concert since. */
+  const show = (id: number | null, part: Partial<Shown>) => setShown((now) => (now.of === id ? { ...now, ...part } : now));
+
   const drawerRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const imageButtonRef = useRef<HTMLButtonElement>(null);
   const closeImageButtonRef = useRef<HTMLButtonElement>(null);
   const showImageModalRef = useRef(false);
-  // The concert on screen now: a save that finishes after the user moved on
-  // must not touch the drawer (it still updates the list).
-  const activeIdRef = useRef(concertId);
   const onUpdatedRef = useRef(onUpdated);
   const onOpenConcertRef = useRef(onOpenConcert);
   // A layout effect: it runs before the effects below and before anything can be pressed.
   useLayoutEffect(() => {
     showImageModalRef.current = showImageModal;
-    activeIdRef.current = concertId;
     onUpdatedRef.current = onUpdated;
     onOpenConcertRef.current = onOpenConcert;
   });
 
   const closeImage = () => {
-    setShowImageModal(false);
+    setShown((now) => ({ ...now, showImageModal: false }));
     requestAnimationFrame(() => imageButtonRef.current?.focus());
   };
 
@@ -196,19 +207,11 @@ export default function ConcertDrawer({
   }, [showImageModal]);
 
   useEffect(() => {
-    // Reset on every change, so a previous concert never shows under a new id.
-    setConcert(null);
-    setSaveError(null);
-    setLoadError(null);
-    setIsSaving(false);
-    setNoteSaved(false);
-    setShowImageModal(false);
     if (!concertId) return;
 
     // Abort the previous request: a slow response for the concert opened
     // before must not land after the one for the concert opened now.
     const controller = new AbortController();
-    setLoading(true);
     (async () => {
       try {
         const readAt = performance.now();
@@ -220,18 +223,15 @@ export default function ConcertDrawer({
         // concert. Show it and swap the URL to the canonical id (a replace);
         // the effect then re-runs for that id, and the PATCH uses data.id.
         if (data.id !== concertId) onOpenConcertRef.current(data.id);
-        setConcert(data);
-        setNoteDraft(data.notes || '');
+        show(concertId, { concert: data, noteDraft: data.notes || '' });
         // The list may hold an older state (changed in another tab, say).
         onUpdatedRef.current?.({ id: data.id, status: data.status, notes: data.notes, isPrivate: data.isPrivate, readAt });
       } catch (err) {
         if (controller.signal.aborted) return;
         console.error('Failed to load concert:', err);
-        setLoadError(
-          err instanceof Error && err.message === 'HTTP 404' ? "This concert isn't here any more." : "Couldn't load this concert."
-        );
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        show(concertId, {
+          loadError: err instanceof Error && err.message === 'HTTP 404' ? "This concert isn't here any more." : "Couldn't load this concert.",
+        });
       }
     })();
     return () => controller.abort();
@@ -259,24 +259,24 @@ export default function ConcertDrawer({
 
   /**
    * Save the user's state (the list hears of it from lib/savedMarks.ts) and, if this
-   * concert is still on screen, update the drawer. Returns true when it was updated.
+   * concert is still on screen, update the drawer; `done`: what else it shows then.
    */
-  const patch = async (change: ConcertChange) => {
-    if (!concert) return false;
-    const id = concert.id;
-    setIsSaving(true);
-    setSaveError(null);
+  const patch = async (change: ConcertChange, done: Partial<Shown> = {}) => {
+    if (!concert) return;
+    show(concertId, { isSaving: true, saveError: null });
     try {
-      const updated = await saveConcert(id, change);
-      if (activeIdRef.current !== id) return false;
-      setConcert(updated);
-      return true;
+      const updated = await saveConcert(concert.id, change);
+      setShown((now) => {
+        // Closed and opened again meanwhile: what it asks for now brings the change.
+        if (now.of !== concertId || !now.concert) return now;
+        // Opened again and already loaded, with the note from before the save.
+        const older = !now.isSaving && now.noteDraft === (now.concert.notes || '');
+        const noteDraft = older ? updated.notes || '' : now.noteDraft;
+        return { ...now, concert: updated, noteDraft, isSaving: false, ...done };
+      });
     } catch (err) {
       console.error('Failed to save:', err);
-      if (activeIdRef.current === id) setSaveError("Couldn't save. Try again.");
-      return false;
-    } finally {
-      if (activeIdRef.current === id) setIsSaving(false);
+      show(concertId, { isSaving: false, saveError: "Couldn't save. Try again." });
     }
   };
 
@@ -289,9 +289,7 @@ export default function ConcertDrawer({
     else patch({ status: next });
   };
   const noteDirty = concert !== null && (noteDraft.trim() || null) !== (concert.notes || null);
-  const saveNote = async () => {
-    if (await patch({ notes: noteDraft.trim() || null })) setNoteSaved(true);
-  };
+  const saveNote = () => patch({ notes: noteDraft.trim() || null }, { noteSaved: true });
 
   const open = concertId !== null;
   const start = concert ? concertDay(concert.dateStart) : null;
@@ -350,7 +348,7 @@ export default function ConcertDrawer({
                     type="button"
                     ref={imageButtonRef}
                     aria-label="Enlarge the poster"
-                    onClick={() => setShowImageModal(true)}
+                    onClick={() => show(concertId, { showImageModal: true })}
                     className="relative block w-full h-32 sm:h-60 rounded-xl overflow-hidden bg-gray-950 cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   >
                     <Image src={concert.imageUrl} alt={`Poster: ${concert.eventName}`} fill sizes="460px" className="object-contain" />
@@ -504,10 +502,7 @@ export default function ConcertDrawer({
                   <textarea
                     id="concert-note"
                     value={noteDraft}
-                    onChange={(e) => {
-                      setNoteDraft(e.target.value);
-                      setNoteSaved(false);
-                    }}
+                    onChange={(e) => show(concertId, { noteDraft: e.target.value, noteSaved: false })}
                     rows={3}
                     placeholder="Flights, who's going, anything"
                     className="w-full p-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800"
@@ -520,7 +515,7 @@ export default function ConcertDrawer({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setNoteDraft(concert.notes || '')}
+                          onClick={() => show(concertId, { noteDraft: concert.notes || '' })}
                           className="text-sm font-semibold underline underline-offset-2 text-gray-600 dark:text-gray-400"
                         >
                           Undo changes

@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { Check, Copy, LinkIcon, Share2 } from 'lucide-react';
+import { useBrowserValue } from '@/lib/useBrowserValue';
 
 interface State {
   invites: { id: number; expiresAt: number; by: string }[];
@@ -23,32 +24,33 @@ export default function Invites({ isAdmin, available, everybody = false }: { isA
   /** The new one. Its link is nowhere else, so it stays until another one is made or it stops working. */
   const [made, setMade] = useState<{ id: number; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
-  const [canShare, setCanShare] = useState(false);
+  const canShare = useBrowserValue(() => typeof navigator.share === 'function', false);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  /** From the start: the first question is on its way. */
+  const [busy, setBusy] = useState(true);
 
-  const send = async (method: 'GET' | 'POST' | 'DELETE', id?: number) => {
+  const send = (method: 'GET' | 'POST' | 'DELETE', id?: number) => {
+    const query = new URLSearchParams({ ...(everybody && { all: '1' }), ...(id !== undefined && { id: String(id) }) });
+    return fetch(`/api/invites?${query}`, { method })
+      .then(async (r) => {
+        if (!r.ok && r.status !== 409) throw new Error(`HTTP ${r.status}`);
+        const { made: created, error: refused, ...answer } = await r.json();
+        setState(answer);
+        if (refused) setError(refused);
+        if (created) {
+          setMade(created);
+          setCopied(false);
+        } else setMade((shown) => (answer.invites.some(({ id }: { id: number }) => id === shown?.id) ? shown : null));
+      })
+      .catch(() => setError("That didn't work. Try again."))
+      .finally(() => setBusy(false));
+  };
+  const press = (method: 'POST' | 'DELETE', id?: number) => {
     setBusy(true);
     setError(null);
-    try {
-      const query = new URLSearchParams({ ...(everybody && { all: '1' }), ...(id !== undefined && { id: String(id) }) });
-      const r = await fetch(`/api/invites?${query}`, { method });
-      if (!r.ok && r.status !== 409) throw new Error(`HTTP ${r.status}`);
-      const { made: created, error: refused, ...answer } = await r.json();
-      setState(answer);
-      if (refused) setError(refused);
-      if (created) {
-        setMade(created);
-        setCopied(false);
-      } else setMade((shown) => (answer.invites.some(({ id }: { id: number }) => id === shown?.id) ? shown : null));
-    } catch {
-      setError("That didn't work. Try again.");
-    } finally {
-      setBusy(false);
-    }
+    send(method, id);
   };
   useEffect(() => {
-    setCanShare(typeof navigator.share === 'function');
     send('GET');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at the start
   }, []);
@@ -84,7 +86,7 @@ export default function Invites({ isAdmin, available, everybody = false }: { isA
           <Link href="/admin/settings" className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400">global settings</Link>.
         </p>
       ) : (
-        <button type="button" disabled={busy || (!state && !error)} onClick={() => send('POST')} className={`${button} mt-4 bg-blue-700 text-white hover:bg-blue-800`}>
+        <button type="button" disabled={busy || (!state && !error)} onClick={() => press('POST')} className={`${button} mt-4 bg-blue-700 text-white hover:bg-blue-800`}>
           <LinkIcon aria-hidden="true" className="h-4 w-4 flex-none" />
           {url ? 'Create another link' : 'Create an invitation link'}
         </button>
@@ -118,7 +120,7 @@ export default function Invites({ isAdmin, available, everybody = false }: { isA
             {state.invites.map(({ id, expiresAt, by }) => (
               <li key={id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1 text-sm">
                 <span className="min-w-0 break-words text-gray-600 dark:text-gray-300">{everybody ? `By ${by}, works` : 'Works'} until {format(expiresAt * 1000, 'd MMMM, HH:mm')}</span>
-                <button type="button" disabled={busy} onClick={() => send('DELETE', id)} className={`${button} -ml-4 text-red-700 hover:bg-red-50 sm:ml-0 dark:text-red-300 dark:hover:bg-gray-700`}>Take back</button>
+                <button type="button" disabled={busy} onClick={() => press('DELETE', id)} className={`${button} -ml-4 text-red-700 hover:bg-red-50 sm:ml-0 dark:text-red-300 dark:hover:bg-gray-700`}>Take back</button>
               </li>
             ))}
           </ul>

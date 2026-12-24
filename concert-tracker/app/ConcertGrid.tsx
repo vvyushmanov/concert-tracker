@@ -224,6 +224,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
   // A save that began before this page was left and brought back ends here too,
   // also when it ended while the page was coming back.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- catches up with what an outside store got between the render and this subscription to it
     setConcerts((list) => withSavedMarks(list));
     return onSaved(onConcertUpdated);
   }, [onConcertUpdated]);

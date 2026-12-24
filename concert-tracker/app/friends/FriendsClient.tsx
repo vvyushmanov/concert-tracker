@@ -33,30 +33,22 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [unfriendConfirm, setUnfriendConfirm] = useState<number | null>(null);
 
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const [friendsRes, requestsRes] = await Promise.all([
-        fetch('/api/friends'),
-        fetch('/api/friends/requests')
-      ]);
+  const fetchData = () =>
+    Promise.all([fetch('/api/friends'), fetch('/api/friends/requests')])
+      .then(async ([friendsRes, requestsRes]) => {
+        if (friendsRes.ok) {
+          const data = await friendsRes.json();
+          setFriends(data.friends);
+        }
 
-      if (friendsRes.ok) {
-        const data = await friendsRes.json();
-        setFriends(data.friends);
-      }
-
-      if (requestsRes.ok) {
-        const data = await requestsRes.json();
-        setIncomingRequests(data.incoming);
-        setOutgoingRequests(data.outgoing);
-      }
-    } catch (error) {
-      console.error('Failed to fetch friends data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+        if (requestsRes.ok) {
+          const data = await requestsRes.json();
+          setIncomingRequests(data.incoming);
+          setOutgoingRequests(data.outgoing);
+        }
+      })
+      .catch((error) => console.error('Failed to fetch friends data:', error))
+      .finally(() => setLoading(false));
 
   useEffect(() => {
     fetchData();
@@ -64,6 +56,7 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
 
   const reloadBadges = useContext(ReloadBadges);
   const changed = () => {
+    setLoading(true);
     fetchData();
     reloadBadges();
   };

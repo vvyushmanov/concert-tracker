@@ -80,10 +80,15 @@ export default function MetadataRefresh() {
   const [error, setError] = useState<string | null>(null);
   const running = !!state?.running;
 
-  const load = useCallback(async () => {
-    const r = await fetch(REFRESH).catch(() => null); // the server restarts: what was known stays on the page
-    if (r?.ok) setState(await r.json());
-  }, []);
+  const load = useCallback(
+    () =>
+      fetch(REFRESH)
+        .catch(() => null) // the server restarts: what was known stays on the page
+        .then(async (r) => {
+          if (r?.ok) setState(await r.json());
+        }),
+    []
+  );
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     const id = setInterval(load, running ? BUSY_MS : IDLE_MS);

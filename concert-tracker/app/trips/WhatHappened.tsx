@@ -28,6 +28,7 @@ export default function WhatHappened({ children }: { children: ReactNode }) {
       refresh();
     };
     const undo = said.deleted ? { button: 'Undo', onPress: restore } : {};
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- taking the message empties it, and a status that is on the page from the start isn't read out
     say({ text: said.text, ...undo });
   }, [refresh]);
 
