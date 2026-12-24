@@ -119,7 +119,8 @@ for (const turns of [0, 3]) test(`Back pressed as a reloaded page starts closes 
   }, turns);
   await page.reload({ waitUntil: 'commit' });
   await page.waitForFunction(() => performance.getEntriesByName('back').length === 1);
-  // The menu opens once the page works: by then a lost Back shows.
+  // Once the page works, a lost Back shows. Not sooner: a click just before React draws the page anew would be lost.
+  await page.waitForFunction(() => !('earlyInput' in window));
   await menu(page, isMobile).click();
   await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
   await expect(panel(page)).toBeHidden();
