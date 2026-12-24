@@ -76,7 +76,7 @@ export async function flightsFor(departures: Departure[], concerts: ConcertPlace
       from: from.code, fromCity: from.city, to: to.code, toCity: to.city,
       toKm: lat === null || lon === null ? 0 : Math.round(distanceKm(to, { lat, lon })),
       price: r.price, outMinutes: r.outMinutes, backMinutes: r.backMinutes, outStops: r.outStops, backStops: r.backStops,
-      outDay: r.outDay, landsDay: r.landsDay, backDay: r.backDay, live: r.kind === 'live', fits: r.fits, airline: r.airline, pricedAt: r.pricedAt,
+      outDay: r.outDay, firstNight: r.firstNight, backDay: r.backDay, live: r.kind === 'live', fits: r.fits, airline: r.airline, pricedAt: r.pricedAt,
     };
     const cost = offerCost(flight, flight.toKm) + (flight.fits ? 0 : OTHER_DAYS_EURO);
     if (cost < (best.get(c.id)?.cost ?? Infinity)) best.set(c.id, { flight, cost });

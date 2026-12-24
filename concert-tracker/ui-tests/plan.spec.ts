@@ -75,18 +75,21 @@ test('the way to the venue and hotels near it are in Google Maps', async ({ page
 });
 
 test('Booking.com and Airbnb open with the place and the nights (#244)', async ({ page }) => {
-  // A flight for its days, a flight for other days only, a festival.
+  // A flight for its days, one that lands on the next morning, one for other days only, a festival.
   const flown = await prisma.concert.findUniqueOrThrow({ where: { id: await concertId('Ashen Meridian', 'Berlin') } });
+  const overnight = await prisma.concert.findUniqueOrThrow({ where: { id: await concertId('Glass Cathedral', 'İstanbul') } });
   const notFlown = await prisma.concert.findUniqueOrThrow({ where: { id: await concertId('Ashen Meridian', 'Köln') } });
   const festival = await prisma.concert.findFirstOrThrow({ where: { eventName: 'Rust Valley Open Air 2027' } });
   for (const { concert, city, from, to } of [
     { concert: flown, city: 'Berlin, Germany', from: flown.dateStart - DAY, to: flown.dateStart + 2 * DAY },
+    { concert: overnight, city: 'İstanbul, ', from: overnight.dateStart, to: overnight.dateStart + DAY },
     { concert: notFlown, city: 'Köln, Germany', from: notFlown.dateStart, to: notFlown.dateStart + DAY },
     { concert: festival, city: 'Praha, ', from: festival.dateStart, to: festival.dateStart + 3 * DAY },
   ]) {
     for (const at of places(concert.id)) {
       await page.goto(at);
       await hotels(page).click();
+      await expect(site(page, 'Booking.com')).toContainText(new RegExp(`, ${new Date(from * 1000).getUTCDate()} .*– ${new Date(to * 1000).getUTCDate()} `));
       const booking = await opened(page, () => site(page, 'Booking.com').click(), /booking\.com/);
       expect(booking.origin + booking.pathname).toBe('https://www.booking.com/searchresults.html');
       expect(booking.searchParams.get('ss')).toContain(city);

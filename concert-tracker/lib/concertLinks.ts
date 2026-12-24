@@ -34,10 +34,10 @@ export interface Stay {
   from: number;
   to: number;
 }
-/** With the flight shown for the concert, from the day it lands to the day it leaves; else until the morning after the last show. Not from a day that is over: a festival may have begun. */
+/** With the flight shown for the concert, from the first night there to the day it leaves; else until the morning after the last show. Not from a day that is over: a festival may have begun. */
 export function stayFor(c: { dateStart: number; dateEnd?: number | null; flights?: FlightInfo | null }, today: number): Stay {
   const flight = c.flights?.flight?.fits ? c.flights.flight : null;
-  return { from: Math.max(flight?.landsDay ?? flight?.outDay ?? c.dateStart, today), to: flight?.backDay ?? lastDay(c) + DAY_SECONDS };
+  return { from: Math.max(flight?.firstNight ?? flight?.outDay ?? c.dateStart, today), to: flight?.backDay ?? lastDay(c) + DAY_SECONDS };
 }
 const search = (url: string, { from, to }: Stay, where: Record<string, string>) => `${url}?${new URLSearchParams({ ...where, checkin: concertDayKey(from), checkout: concertDayKey(to) })}`;
 /** In the city: Booking.com doesn't know every venue, and then it finds nothing at all. */

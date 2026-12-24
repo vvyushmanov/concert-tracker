@@ -627,7 +627,7 @@ model FlightOffer {
   outStops    Int?
   backStops   Int?
   outDay      Int?                   // local calendar day of departure, midnight UTC like Concert.dateStart
-  landsDay    Int?                   // the day it lands there; NULL: not known
+  firstNight  Int?                   // the day of the first night there (lib/flights/tripDays.ts, firstNight); NULL: not known
   backDay     Int?
   fits        Boolean @default(false) // there for the whole concert, a few days longer at most
   airline     String? @db.VarChar(64)
