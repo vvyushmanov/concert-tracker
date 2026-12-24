@@ -81,6 +81,7 @@ console.log('— the normalized name of a city —');
 for (const [city, want] of Object.entries({
   Düsseldorf: 'Dusseldorf', İSTANBUL: 'Istanbul', 'St. Pölten': 'Saint Polten', 'Ste Foy': 'Sainte Foy', 'Lyon (Décines-Charpieu)': 'Lyon',
   '  New   York ': 'New York', "'s-Hertogenbosch": "'S-Hertogenbosch", '(Nowhere)': '(Nowhere)', Αθήνα: 'Athena',
+  'Frankfurt (Oder)': 'Frankfurt (Oder)', Frankfurt: 'Frankfurt', 'Naumburg (Saale)': 'Naumburg',
 })) same(normalizeCity(city), want, `${JSON.stringify(city)} → ${want}`);
 
 console.log(`\n${passed} passed, ${failed} failed`);

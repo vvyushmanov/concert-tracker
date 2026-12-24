@@ -6,6 +6,8 @@ import re
 
 from unidecode import unidecode
 
+# Here the part in brackets says which of two cities it is, not which part of one (#273)
+OWN_CITY = ('Frankfurt (Oder)',)
 ABBREVIATIONS = {
     'St.': 'Saint',
     'St ': 'Saint ',
@@ -20,6 +22,8 @@ def normalize_city_text(city: str) -> str:
     for short, full in ABBREVIATIONS.items():
         city = city.replace(short, full)
     name = re.sub(r'\s+', ' ', unidecode(city)).strip()
+    if name in OWN_CITY:
+        return name
     before_brackets = re.match(r'^([^(]+?)\s*\([^)]+\)$', name)
     if before_brackets:
         name = before_brackets.group(1).strip()
