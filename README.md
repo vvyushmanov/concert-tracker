@@ -69,8 +69,14 @@ The deployed app runs in two environments, both rolled out by Flux from the
 fleet repo:
 
 - **Staging** runs every build of `main`, a few minutes after the merge. Its
-  database is a copy of production's, refreshed on demand. Its ingest worker is
-  off (`INGEST_WORKER_ENABLED=false`), so it never processes the copied queue.
+  database began as a copy of production's and has had its own sign-ins, keys
+  and marks since. Its ingest worker is off (`INGEST_WORKER_ENABLED=false`).
+- **The rehearsal** answers what staging can't: does the newest build of `main`
+  work with production's data? Every night one pod loads production's last
+  backup, runs the build's migrations, starts the app and opens every page as
+  production's users; a minute later it is gone. It has no network, so nobody
+  gets a message from it. A failed one alerts. Before a release, start it by
+  hand (the fleet repo's README has the command).
 - **Production** runs releases only. First take a backup of production's
   database (nightly ones exist too; the fleet repo's README has the command
   and the restore steps): a release runs its migrations on production's data,
