@@ -19,7 +19,7 @@ import { checkDelisted } from '@/lib/delisted';
 import { mergeDuplicates } from '@/lib/duplicates';
 import { someCalendarWaits, syncCalendars } from '@/lib/googleCalendar/sync';
 import { workerEnabled } from '@/lib/ingestSwitch';
-import { ALONE_AFTER_S, runsHere, type Job } from '@/lib/jobRuns';
+import { ALONE_AFTER_S, runsHere, type Job, type RunResult } from '@/lib/jobRuns';
 import { enrichAllArtists, unfinishedSince } from '@/lib/metadataJobs';
 import { announceNewConcerts } from '@/lib/newsDigest';
 import { prisma } from '@/lib/prisma';
@@ -50,8 +50,17 @@ interface Rule {
   scheduledOnly?: boolean;
   /** It can take hours: the others don't wait for it. */
   long?: boolean;
-  /** false: it couldn't begin, a page has just come. */
+  /** The ones after it wait while it is at work, and for its second try when it went wrong. Not for a third: what never works must not silence the rest. */
+  first?: boolean;
+  /** false: the ones after it wait. It couldn't begin, a page has just come; or it went wrong. */
   run: () => Promise<unknown>;
+}
+
+/** Between two pages. false: one is being stored, or the merge failed. What couldn't be merged (PARTIAL) holds up nobody. */
+async function mergeWhatIsDouble(): Promise<boolean> {
+  let result: RunResult | null = null;
+  const free = await betweenBatches(async () => { result = await mergeDuplicates(); });
+  return free && (result as RunResult | null)?.outcome !== 'FAILED';
 }
 
 const RULES: Rule[] = [
@@ -60,7 +69,7 @@ const RULES: Rule[] = [
   { job: 'metadata', quiet: SETTLED, daily: true, long: true, left: unfinishedSince, run: () => enrichAllArtists('schedule') },
   // The end of a crawl, in this order: nobody is told about a concert twice, and the check sees what is left.
   // What couldn't be merged waits for the next crawl, or for an admin, who merges what they have seen.
-  { job: 'duplicates', quiet: CRAWL_OVER, good: ['DONE', 'PARTIAL'], scheduledOnly: true, run: () => betweenBatches(mergeDuplicates) },
+  { job: 'duplicates', quiet: CRAWL_OVER, good: ['DONE', 'PARTIAL'], scheduledOnly: true, first: true, run: mergeWhatIsDouble },
   // One that Google refuses has a time of its own (GoogleCalendar.nextAt): the others follow each crawl.
   { job: 'calendar', quiet: CRAWL_OVER, daily: true, good: ['DONE', 'PARTIAL'], left: () => someCalendarWaits(), run: () => syncCalendars() },
   { job: 'news', quiet: CRAWL_OVER, run: () => announceNewConcerts().then(() => sendDue()) },
@@ -69,8 +78,9 @@ const RULES: Rule[] = [
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-async function isDue({ job, quiet, daily = false, left, good = ['DONE'], scheduledOnly = false }: Rule): Promise<boolean> {
-  if (runsHere(job).some(({ scope }) => scope === undefined)) return false;
+/** `soon`: it is at work, or went wrong once and waits for its next try. */
+async function isDue({ job, quiet, daily = false, left, good = ['DONE'], scheduledOnly = false }: Rule): Promise<boolean | 'soon'> {
+  if (runsHere(job).some(({ scope }) => scope === undefined)) return 'soon';
   const [pages, runs] = await Promise.all([
     prisma.ingestBatch.groupBy({ by: ['status'], _max: { finishedAt: true } }), // from the index alone, a row per status
     prisma.jobRun.findMany({
@@ -87,14 +97,14 @@ async function isDue({ job, quiet, daily = false, left, good = ['DONE'], schedul
   const [last] = runs;
   if (!last) return daily || lastPage !== null;
   // Of a process that is gone: sweep() (lib/jobRuns.ts) is about to say so
-  if (last.outcome === 'RUNNING') return false;
+  if (last.outcome === 'RUNNING') return 'soon';
 
   const since = now - (last.finishedAt ?? last.startedAt);
   const lastGood = runs.findIndex(({ outcome }) => good.includes(outcome));
   if (lastGood !== 0) {
     const inARow = lastGood < 0 ? runs.length : lastGood;
     // One that was interrupted goes on at once. Not twice: it may be what takes the server down
-    return since >= (last.outcome === 'INTERRUPTED' && inARow === 1 ? 0 : WAITS[inARow - 1]);
+    return since >= (last.outcome === 'INTERRUPTED' && inARow === 1 ? 0 : WAITS[inARow - 1]) || (inARow === 1 && 'soon');
   }
   if (since < BETWEEN) return false;
   if (lastPage !== null && lastPage >= last.startedAt) return true;
@@ -111,7 +121,9 @@ export async function startDueJobs(uptime = process.uptime()): Promise<void> {
   state.looking = true;
   try {
     for (const rule of RULES) {
-      if (!(await isDue(rule))) continue;
+      const due = await isDue(rule);
+      if (due === 'soon' && rule.first) return;
+      if (due !== true) continue;
       const running = rule.run();
       if (!rule.long && (await running) === false) return;
     }
