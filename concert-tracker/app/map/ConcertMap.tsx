@@ -414,7 +414,10 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       const shown = markerMap.get(concert.id);
       if (shown) {
         Object.assign(shown.options, { concertData: concert });
+        const { options } = shown.getPopup()!;
+        options.autoPan = false; // an open one would pull the map back to it: the view is the user's
         shown.setIcon(customIcon).setPopupContent(popupContent);
+        options.autoPan = true;
         changed.push(shown);
         return;
       }

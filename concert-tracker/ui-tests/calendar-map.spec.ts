@@ -293,9 +293,22 @@ test("a mark set at a marker leaves its popup and its concerts there", async ({ 
   await page.getByRole('button', { name: 'Saved', exact: true }).click();
   if (isMobile) await page.keyboard.press('Escape');
   await expect(page.locator('.custom-concert-marker')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Glass Cathedral - European Tour' }).click();
+  const marker = page.getByRole('button', { name: 'Glass Cathedral - European Tour' });
+  await marker.click();
   const popup = page.locator('.leaflet-popup');
   await expect(popup).toContainText('Interested: You');
+  await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
+
+  // The map moved by hand, until the marker is at its top and most of the popup above it.
+  const map = await box(page.locator('.leaflet-container'));
+  const up = (await box(marker)).y - map.y - 30;
+  await page.mouse.move(map.x + 20, map.y + (map.height + up) / 2);
+  await page.mouse.down();
+  await page.mouse.move(map.x + 20, map.y + (map.height - up) / 2, { steps: 4 });
+  await page.waitForTimeout(100); // a still hand: the map doesn't slide on
+  await page.mouse.up();
+  const there = await box(marker);
+  expect(Math.abs(there.y - map.y - 30)).toBeLessThan(5);
 
   if (isMobile) await page.getByRole('button', { name: /^List/ }).click();
   const here = page.getByText('1 concert at selected location');
@@ -305,6 +318,8 @@ test("a mark set at a marker leaves its popup and its concerts there", async ({ 
   await expect(popup).not.toContainText('Interested: You');
   await expect(here).toBeVisible();
   await expect(mark(page, 'Going')).toHaveCount(1);
+  await page.waitForTimeout(400); // as long as the map takes to move
+  expect(await box(marker), 'the map is where the user left it').toEqual(there);
 });
 
 test('a period of its own on the map, and a popup longer than the map', async ({ page, isMobile }) => {
