@@ -11,8 +11,8 @@
 #                                    └─▶ Flux rolls the newest one out to staging
 #   release vX.Y.Z ─▶ release.yml tags that commit's image vX.Y.Z ─▶ Flux: production
 #
-# Pull requests run the same checks and build the image without pushing it, so
-# a broken Dockerfile is caught before it reaches main.
+# Pull requests run the same checks, build the image and start it once, without pushing it,
+# so an image that doesn't build or doesn't start is caught before it reaches main.
 name: ci
 
 on:
@@ -163,7 +163,9 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npx tsx prisma/seed.ts
-      - run: npx playwright install --with-deps --only-shell chromium
+      # Without --with-deps: the machine has all the libraries, and the fonts it would add (Chinese,
+      # Thai) no page uses. Ubuntu's mirror once took ten minutes for them, and main got no image.
+      - run: npx playwright install --only-shell chromium
       - run: npm run build
       - run: npm run test:ui -- --shard ${{ matrix.part }}/3
       # Screenshots and traces of what failed: open index.html, or a trace at
@@ -183,6 +185,7 @@ jobs:
     # and GitHub counts a skipped one as passed.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20      # main's builds wait for each other
     permissions:
       contents: read
       packages: write        # push to GHCR with the built-in GITHUB_TOKEN, no PAT
@@ -242,7 +245,7 @@ jobs:
       #   sha-<full 40-char sha>       the same, collision-free: release.yml promotes by it
       # No "latest": a moving tag hides what is actually deployed.
       - id: meta
-        if: steps.existing.outputs.built != 'true'
+        if: github.event_name != 'pull_request' && steps.existing.outputs.built != 'true'
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
@@ -250,8 +253,9 @@ jobs:
             type=raw,value=main-{{sha}}-{{date 'YYYYMMDDHHmmss' tz='UTC'}},enable={{is_default_branch}}
             type=sha,prefix=sha-,enable={{is_default_branch}}
             type=sha,prefix=sha-,format=long,enable={{is_default_branch}}
-            type=ref,event=pr
-      - id: build
+      # First into this machine's docker, to be started once: what doesn't start is not pushed,
+      # so staging never gets it. The layers of the build after it come from this one.
+      - name: build it for the test
         if: steps.existing.outputs.built != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -259,12 +263,42 @@ jobs:
           target: runner
           platforms: linux/amd64     # homeserver is x86_64: no QEMU emulation needed
           pull: true                 # fresh base images = current security fixes
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}   # OCI labels: source repo, revision, created
+          load: true
+          tags: concert-tracker:test
           # Layer cache in GitHub's cache service: rebuilds only what changed
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          provenance: false          # docker itself can't hold one
+      # The last release then runs on the database this image has migrated: during a rollout
+      # it still serves, and a rollback goes back to it.
+      - name: does it start and work, and the last release after it?
+        if: steps.existing.outputs.built != 'true'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A release has its image only once release.yml is through, and that may wait for this
+          # very build, or for its checklist: until then the one before it is the last.
+          for tag in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=10" -q '.[] | select((.draft or .prerelease) | not) | .tag_name'); do
+            release="$IMAGE:$tag"
+            if out=$(docker pull -q "$release" 2>&1); then
+              exec tools/image-test.sh concert-tracker:test "$release"
+            elif ! grep -qiE 'not found|manifest unknown' <<<"$out"; then
+              echo "::error::Could not get $release: $out"; exit 1
+            fi
+            echo "$release has no image yet"
+          done
+          echo "::error::No release with an image"; exit 1
+      - id: build
+        if: github.event_name != 'pull_request' && steps.existing.outputs.built != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: concert-tracker
+          target: runner
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}   # OCI labels: source repo, revision, created
           provenance: mode=max
           sbom: true
       # Signed "this image was built by this workflow from this commit" record,

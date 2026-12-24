@@ -32,7 +32,7 @@ interface SheetProps {
   onClose: () => void;
   below: keyof typeof BELOW;
   /** The button that opened it gets the focus back. */
-  openerRef: RefObject<HTMLElement>;
+  openerRef: RefObject<HTMLElement | null>;
   /** How it looks as a part of the page: classes for wide screens only (`lg:w-64`). */
   className: string;
   /** Buttons that stay at the bottom of the sheet. */

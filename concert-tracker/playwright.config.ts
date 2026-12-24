@@ -26,7 +26,8 @@ export default defineConfig({
   outputDir: 'ui-tests/out/results',
   globalSetup: './ui-tests/global-setup.ts',
   fullyParallel: true,
-  workers: ci ? 2 : 6,
+  // 6 are through no sooner on a laptop: each test takes half as long again, and the long ones ran out of their time (#208).
+  workers: ci ? 2 : 4,
   forbidOnly: ci,
   // A second try gets a trace. The report still calls the test flaky: look into it, don't ignore it.
   retries: ci ? 1 : 0,

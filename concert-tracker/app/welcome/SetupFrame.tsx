@@ -57,6 +57,7 @@ export default function SetupFrame({ step, username, filled, children }: { step:
     setWorking(true);
     setFailed(false);
     const r = await fetch('/api/settings/setup', { method: 'DELETE' }).catch(() => null);
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load: until now / led back here
     if (r?.ok) return window.location.assign('/');
     setWorking(false);
     setFailed(true);

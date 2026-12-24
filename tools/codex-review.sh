@@ -11,13 +11,15 @@
 #   origin/ copy, as in the PR.
 # - The reviewer runs in a temporary detached worktree at the HEAD commit, so uncommitted
 #   or untracked files in your checkout can't leak into (or hide from) the review.
-# - If an earlier commit of this branch was already reviewed against the same merge
-#   base, it reviews only the commits after it. Fixing review findings then costs one
-#   short follow-up review, not a full re-review.
+# - If an earlier commit of this branch was already reviewed, it reviews only what came
+#   after it. Fixing review findings then costs one short follow-up review, not a full
+#   re-review. When the base was merged in since, what came with it is left out: only the
+#   branch's own changes are reviewed, and how conflicts were resolved.
 # - On success it stores the review as
 #   <git-common-dir>/codex-reviews/<HEAD sha>_<merge-base sha>.md, the marker that
 #   .claude/hooks/codex-pr-gate.py checks before `gh pr create`.
-# - At most CODEX_REVIEW_MAX_ROUNDS (default 3) real reviews per branch and merge base.
+# - At most CODEX_REVIEW_MAX_ROUNDS (default 3) real reviews per branch; merging the base in
+#   doesn't start the count anew, nor is it a round when that is all that is new.
 #   Past that it calls no reviewer: it writes a marker that lists the commits since the
 #   last real review as not reviewed (name them in the PR body), so the PR can go
 #   ahead. --force runs one more round anyway; use it only when the user asks.
@@ -81,6 +83,14 @@ reviews="$(git rev-parse --path-format=absolute --git-common-dir)/codex-reviews"
 marker="$reviews/${sha}_${mb}.md"
 
 is_waiver() { grep -q '^- round limit:' "$1"; }
+is_review() { ! grep -qE '^- (round limit|nothing new):' "$1"; }
+# Reviews of a branch this one was started from are no rounds of this one. Where there is no
+# name to go by (a detached HEAD, now or then, or an old marker), they count.
+is_ours() {
+  local theirs
+  theirs="$(sed -n 's/^- branch: //p' "$1" | head -n1)"
+  [[ -z "$branch" || -z "$theirs" || "$theirs" == none || "$theirs" == "$branch" ]]
+}
 
 if [[ -f "$marker" ]] && ! { ((force)) && is_waiver "$marker"; }; then
   echo "HEAD ${sha:0:7} was already reviewed against ${mb:0:7}: $marker"
@@ -93,17 +103,63 @@ if [[ "$mb" == "$sha" ]]; then
   exit 1
 fi
 
-# Real reviews of this branch against the same merge base (HEAD excluded). The newest one
-# is where a follow-up review starts; round-limit markers don't count as reviews.
+# Real reviews of the commits before HEAD. The newest one is where this review starts, also
+# when it was another branch's; only this branch's count as rounds. Markers of the round
+# limit, or that there was nothing new, are no reviews. A review against another merge base
+# counts when the base has moved on since; one against a stacked parent covered less.
 diff_base="$mb"
-mode="full"
+review_sha="$sha"
+reviewed_mb=""
+clean=0
 rounds=0
 while read -r c; do
-  m="$reviews/${c}_${mb}.md"
-  [[ -f "$m" ]] && ! is_waiver "$m" || continue
-  ((rounds == 0)) && { diff_base="$c"; mode="follow-up"; }
-  rounds=$((rounds + 1))
+  found=""
+  for m in "$reviews/${c}_"*.md; do
+    [[ -f "$m" ]] && is_review "$m" || continue
+    old_mb="$(basename "$m" .md)" old_mb="${old_mb#*_}"
+    [[ "$old_mb" == "$mb" ]] && { found="$m" found_mb="$mb"; break; }
+    git merge-base --is-ancestor "$old_mb" "$mb" 2>/dev/null && found="$m" found_mb="$old_mb"
+  done
+  [[ -n "$found" ]] || continue
+  [[ -n "$reviewed_mb" ]] || { diff_base="$c"; reviewed_mb="$found_mb"; }
+  is_ours "$found" && rounds=$((rounds + 1))
 done < <(git rev-list --skip=1 "$mb..$sha")
+
+# The base was merged in after the last review. What is new is the difference to that commit
+# with the new base merged into it (with its conflicts, if any), and HEAD on top of that.
+if [[ -n "$reviewed_mb" && "$reviewed_mb" != "$mb" ]]; then
+  commit() { git -c user.name=review -c user.email=review@localhost commit-tree "$@"; }
+  tree="$(git -c core.quotePath=false merge-tree --write-tree --name-only --no-messages "$diff_base" "$mb" 2>/dev/null)" && clean=1 || clean=0
+  conflicts="${tree#*$'\n'}" tree="${tree%%$'\n'*}"
+  # git keeps a file that one side changed and the other deleted, and marks nothing in it. Without
+  # it here, the review sees that the branch kept it.
+  if ((!clean)); then
+    index="$(mktemp -u)"
+    GIT_INDEX_FILE="$index" git read-tree "$tree" 2>/dev/null && while IFS= read -r f; do
+      git cat-file -e "$mb:$f" 2>/dev/null || GIT_INDEX_FILE="$index" git update-index --force-remove -- "$f"
+    done <<<"$conflicts" && tree="$(GIT_INDEX_FILE="$index" git write-tree)"
+    rm -f "$index"
+  fi
+  if merged="$(commit "$tree" -p "$diff_base" -p "$mb" -m "$base merged into ${diff_base:0:7}" 2>/dev/null)"; then
+    review_sha="$(git log --reverse --format=%B "$merged..$sha" | commit "$sha^{tree}" -p "$merged")"
+    diff_base="$merged"
+  else
+    diff_base="$mb" reviewed_mb="" clean=0
+  fi
+fi
+if ((clean)) && git diff --quiet "$diff_base" "$review_sha"; then
+  {
+    echo "# Nothing new in ${sha:0:7}"
+    echo
+    echo "- commit: $sha"
+    echo "- merge base: $mb (branch base $base)"
+    echo "- nothing new: since the last review only $base was merged in, without conflicts"
+    echo "- date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  } >"$marker.tmp" && mv "$marker.tmp" "$marker"
+  cat "$marker"
+  exit 0
+fi
+if ((rounds > 0)) && [[ -n "$reviewed_mb" ]]; then mode=follow-up; else mode=full; fi
 round=$((rounds + 1))
 
 # Full review: the strongest model, thorough. Follow-up: a small diff, the fast model.
@@ -140,7 +196,7 @@ cleanup() {
   git worktree prune >/dev/null 2>&1
 }
 trap cleanup EXIT
-git worktree add -q --detach "$wt" "$sha" || { echo "could not create a worktree at ${sha:0:7}" >&2; exit 1; }
+git worktree add -q --detach "$wt" "$review_sha" || { echo "could not create a worktree at ${sha:0:7}" >&2; exit 1; }
 
 announce() {
   echo "$1 review round $round of $max_rounds ($mode, $2 at $3 effort): ${sha:0:7} vs ${diff_base:0:12} (branch base $base, merge base ${mb:0:7})" >&2
@@ -155,7 +211,7 @@ opus_prompt() {
   cat <<EOF
 You are the independent reviewer of a pull request. You haven't seen the author's reasoning, and you owe the change no benefit of the doubt.
 
-The change is \`git diff $diff_base $sha\` (commits: \`git log $diff_base..$sha\`). The current directory is a read-only checkout of its last commit.
+The change is \`git diff $diff_base $review_sha\` (commits: \`git log $diff_base..$review_sha\`). The current directory is a read-only checkout of its last commit.
 EOF
   [[ "$mode" == follow-up ]] && cat <<EOF
 Everything before $diff_base was reviewed in an earlier round, and these commits mostly fix its findings. Review only these commits: do they do what they say, and do they break anything?
@@ -247,6 +303,7 @@ mkdir -p "$reviews"
   if [[ "$who" == codex ]]; then echo "# Codex review of ${sha:0:7}"; else echo "# Opus review of ${sha:0:7} (instead of Codex)"; fi
   echo
   echo "- commit: $sha"
+  echo "- branch: ${branch:-none}"
   echo "- merge base: $mb (branch base $base)"
   echo "- diff base: $diff_base ($mode review)"
   echo "- round: $round of $max_rounds"

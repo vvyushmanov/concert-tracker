@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import { serverToday } from '../lib/concertDates';
 import { createInvite } from '../lib/invites';
 import { STEPS } from '../lib/setupSteps';
-import { concertId, expect, lightInTheDark, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
+import { concertId, expect, fewUsers, lightInTheDark, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 
 type Url = (user: Account) => string | Promise<string>;
 /** Nine days around a concert in Wien → the trip's id. `later`: so many days after that. */
@@ -152,6 +152,7 @@ const checks = (pages: Record<string, Record<string, Url>>) => {
 test.describe('pages', () => checks(USER));
 test.describe('admin pages', () => {
   test.use({ role: 'ADMIN' });
+  test.beforeEach(({ page, user }) => fewUsers(page, user));
   checks(ADMIN);
 });
 test.describe('signed out', () => {

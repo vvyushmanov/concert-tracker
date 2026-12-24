@@ -80,22 +80,29 @@ test('a month that is over shows what was there', async ({ page }) => {
   await expect(page).toHaveURL(`/concerts/${id}`);
 });
 
-test('the filters hold in a month that is over', async ({ page, isMobile, user }) => {
+const past = (page: Page) => page.getByRole('link', { name: /Iron Lullaby.*Tbilisi/ });
+for (const [what, queries] of [
+  ['the country and the search', [['cc=ge', true], ['cc=tr', false], ['q=iron', true], ['q=glass', false]]],
+  ['favorites, quick views and weekends', [['fav=1', true], ['lens=saved', true], ['lens=near', false], ['wknd=1', 'on a weekend']]],
+] as const) test(`the filters hold in a month that is over: ${what}`, async ({ page, user }) => {
   const { id, dateStart, month } = await oldest();
   expect((await page.request.patch(`/api/concerts/${id}`, { data: { status: 'GOING' } })).ok()).toBe(true);
   await prisma.userArtist.updateMany({ where: { userId: user.id, artist: { name: 'Iron Lullaby' } }, data: { favorite: true } });
   const weekend = [0, 5, 6].includes(new Date(dateStart * 1000).getUTCDay());
   await twoDaysAhead(page);
-  const concert = page.getByRole('link', { name: /Iron Lullaby.*Tbilisi/ });
-  for (const [query, passes] of [['cc=ge', true], ['cc=tr', false], ['q=iron', true], ['q=glass', false], ['fav=1', true], ['lens=saved', true], ['lens=near', false], ['wknd=1', weekend]] as const) {
+  for (const [query, when] of queries) {
+    const passes = when === 'on a weekend' ? weekend : when;
     await page.goto(`/calendar?${query}`);
     await backTo(page, month);
     await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^Concerts in ${month} \\(`) }), query).toBeVisible();
-    await expect(concert, query).toHaveCount(passes ? 1 : 0);
+    await expect(past(page), query).toHaveCount(passes ? 1 : 0);
     await expect(dayOf(page, dateStart), query).toHaveAccessibleName(passes ? /: 1 concert, Iron Lullaby \(going\)$/ : /^\d+ [A-Z][a-z]+$/);
   }
+});
 
-  // Chosen there, with a count of what that month has; and off again where nothing is left.
+test('a filter is chosen in a month that is over, with a count of what it has, and off again where nothing is left', async ({ page, isMobile }) => {
+  const { dateStart, month } = await oldest();
+  await twoDaysAhead(page);
   await page.goto('/calendar');
   await backTo(page, month);
   const filters = page.getByRole('button', { name: /^Filters/ });
@@ -107,7 +114,7 @@ test('the filters hold in a month that is over', async ({ page, isMobile, user }
   if (isMobile) await page.getByRole('button', { name: 'Show 0 concerts' }).click();
   await expect(page.getByText('No concerts match.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
-  await expect(concert).toBeVisible();
+  await expect(past(page)).toBeVisible();
   // Only the month is left.
   await expect(page).toHaveURL(`/calendar?month=${new Date(dateStart * 1000).toISOString().slice(0, 7)}`);
 });

@@ -152,7 +152,7 @@ data over, dump it once with a throwaway `mysql:8.0` container started on
 
 | Layer | Built with |
 |---|---|
-| Web | Next.js 15 (App Router), TypeScript, Tailwind, NextAuth v5 |
+| Web | Next.js 16 (App Router), TypeScript, Tailwind, NextAuth v5 |
 | Data | Prisma and MariaDB 11.8 |
 | Map | Leaflet with marker clustering |
 | Ingest | A queue in the database; the web app stores the pages and asks MusicBrainz, fanart.tv, the Cover Art Archive, Spotify and Nominatim |

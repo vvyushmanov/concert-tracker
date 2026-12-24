@@ -32,7 +32,7 @@ const tabStorage = () => {
  * The history entry remembers how many there were, so Back and a reload find the place again:
  * the browser can only scroll to what is there.
  */
-export function useListRows(total: number): { rows: number; end: RefObject<HTMLDivElement> } {
+export function useListRows(total: number): { rows: number; end: RefObject<HTMLDivElement | null> } {
   const [rows, setRows] = useState(LIST_STEP);
   const end = useRef<HTMLDivElement>(null);
   const goTo = useRef<number | null>(null);

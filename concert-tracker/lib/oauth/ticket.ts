@@ -1,7 +1,7 @@
 /**
  * From the way back from Google or Spotify to a session (#196): the server says to itself who has
  * just proved who they are (the `identity` provider in auth.ts). It never leaves the server, and is
- * good for a minute. No node:crypto: the middleware loads auth.ts too.
+ * good for a minute.
  */
 import { decode, encode } from 'next-auth/jwt';
 
