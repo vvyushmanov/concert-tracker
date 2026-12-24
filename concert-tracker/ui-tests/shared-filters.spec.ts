@@ -481,7 +481,7 @@ test('a marker lists all concerts of its place, also those a filter had hidden',
   await shows(page, 'Map', 3);
   // All in one hall: the group opens into its three markers. Not while they still slide into it:
   // for those 0.2 s the map ignores a click.
-  const group = page.locator('.custom-cluster-icon');
+  const group = page.getByRole('button', { name: '3 concerts', exact: true });
   await expect(group).toHaveText('3');
   await expect(page.locator('.leaflet-cluster-anim')).toHaveCount(0);
   await group.click();
