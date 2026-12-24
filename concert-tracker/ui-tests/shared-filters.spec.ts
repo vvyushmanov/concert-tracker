@@ -177,17 +177,46 @@ test('letters typed faster than the page is drawn all count (#199)', async ({ pa
   const search = page.getByRole('combobox', { name: 'Search' });
   await inFilters(page, isMobile, async () => {
     await search.focus();
-    // As on a busy page: the next letter is there before the last one is drawn.
-    await page.evaluate(async (letters) => {
-      for (const letter of letters) {
-        document.execCommand('insertText', false, letter);
-        await new Promise((next) => setTimeout(next));
+    // As on a busy page: React gets two letters before it can draw one, and has a single task for that before the next two.
+    await page.evaluate(async (pairs) => {
+      const task = () => new Promise((next) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = next;
+        port2.postMessage(null);
+      });
+      for (const [first, second] of pairs) {
+        document.execCommand('insertText', false, first);
+        await null;
+        document.execCommand('insertText', false, second);
+        await task();
       }
-    }, [...'glass cath']);
+    }, ['gl', 'as', 's ', 'ca', 'th']);
     await expect(page).toHaveURL('/calendar?q=glass+cath');
     await expect(search).toHaveValue('glass cath');
   });
   await shows(page, 'Calendar', 7);
+});
+
+test('Back from a concert opened right after a letter has the search with that letter (#199)', async ({ page }) => {
+  await page.goto('/?q=gl');
+  const found = await page.getByRole('article').count();
+  await page.goto('/');
+  const search = page.getByRole('combobox', { name: 'Search' });
+  await search.focus();
+  // Before the page is drawn with it.
+  await page.evaluate(async () => {
+    document.execCommand('insertText', false, 'g');
+    await null;
+    document.execCommand('insertText', false, 'l');
+    for (let i = 0; i < 20; i++) await null;
+    document.querySelector<HTMLElement>('[data-concert-open]')!.click();
+  });
+  await expect(panel(page)).toBeVisible();
+  await page.goBack();
+  await expect(panel(page)).toBeHidden();
+  await expect(page).toHaveURL('/?q=gl');
+  await expect(search).toHaveValue('gl');
+  await expect(page.getByRole('article')).toHaveCount(found);
 });
 
 test('the filters are still there after an artist or a concert', async ({ page, isMobile }) => {

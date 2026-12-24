@@ -56,8 +56,11 @@ function write(params: URLSearchParams, mode: 'push' | 'replace', state: Record<
   const qs = params.toString();
   const url = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
   const entry = { ...state, [QUERY_STATE_KEY]: qs };
-  if (mode === 'push') window.history.pushState(entry, '', url);
-  else window.history.replaceState(entry, '', url);
+  if (mode === 'replace') return window.history.replaceState(entry, '', url);
+  // Back will show what the address of the entry left now says: it must not stay behind.
+  const left = currentParams();
+  if (left.toString() !== new URLSearchParams(window.location.search).toString()) write(left, 'replace');
+  window.history.pushState(entry, '', url);
 }
 
 function currentParams(): URLSearchParams {
