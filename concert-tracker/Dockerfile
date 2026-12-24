@@ -31,8 +31,10 @@ COPY . .
 # Create public directory if it doesn't exist
 RUN mkdir -p public
 
-# Build Next.js application, and the migrate step and the seed to plain JS so the runner needs no tsx
+# Build Next.js application, and the migrate step and the seed to plain JS so the runner needs no tsx.
+# Next puts in what resizes images (sharp) for glibc too; Alpine has musl.
 RUN npm run build \
+    && rm -rf .next/standalone/node_modules/@img/sharp-linux-* .next/standalone/node_modules/@img/sharp-libvips-linux-* \
     && npx esbuild prisma/migrate.ts prisma/seed.ts --bundle --platform=node --external:@prisma/client \
        --outdir=prisma --log-level=warning
 
