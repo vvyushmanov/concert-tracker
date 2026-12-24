@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, mark, opener, panel, row, test } from './fixtures';
 import type { Page } from '@playwright/test';
 
@@ -5,7 +6,7 @@ import type { Page } from '@playwright/test';
  * Opens a page as a slow connection does: there to look at, its scripts still on their way.
  * Or only the page's own: then React runs and has the clicks, but can't make the buttons work.
  */
-async function openWithoutScripts(page: Page, url = '/', scripts = '**/_next/static/chunks/**') {
+async function openWithoutScripts(page: Page, url = '/', scripts: string | ((url: URL) => boolean) = '**/_next/static/chunks/**/*.js') {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route(scripts, async (route) => {
@@ -16,7 +17,9 @@ async function openWithoutScripts(page: Page, url = '/', scripts = '**/_next/sta
   return () => release();
 }
 
-const PAGE_ONLY = '**/_next/static/chunks/app/**/page-*.js';
+/** The scripts each page of the build under test starts with. The page's own are those that not every page has. */
+const pages: string[][] = JSON.parse(readFileSync('.next/diagnostics/route-bundle-stats.json', 'utf8')).map((r: { firstLoadChunkPaths: string[] }) => r.firstLoadChunkPaths);
+const PAGE_ONLY = ({ pathname }: URL) => ((having) => having > 0 && having < pages.length)(pages.filter((p) => p.includes(pathname.replace('/_next/', '.next/'))).length);
 /** React listens to the document by now, and waits for the page's script. */
 const reactRuns = (page: Page) => page.waitForFunction(() => Object.keys(document).some((k) => k.startsWith('_reactListening')));
 

@@ -176,9 +176,11 @@ test('come back to the tab: what another device changed is there, also a name th
 test('signed out meanwhile: nothing is said to be saved', async ({ page, user }) => {
   const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
   const id = await trip(user, [Alder, Birch]);
+  const works = page.waitForResponse('/api/friends/requests');
   await page.goto(`/trips/${id}`);
   await expect(title(page)).toHaveText('Spring');
-  await page.waitForLoadState('networkidle'); // an answer on its way would bring the session back
+  await works; // the page asks for the counts of its badges once it works: signed out, that would be an error
+  await page.waitForLoadState('networkidle');
   const cookies = await page.context().cookies();
   await page.context().clearCookies();
   await page.getByRole('textbox', { name: 'Notes' }).fill('Hotel by the station');

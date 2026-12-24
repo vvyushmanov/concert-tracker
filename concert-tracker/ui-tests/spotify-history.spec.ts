@@ -60,7 +60,7 @@ test('a page older than the app says what to do', async ({ page, allowErrors }) 
   await page.goto('/settings?tab=spotify');
   await expect(page.getByRole('button', { name: 'Choose the file' })).toBeVisible();
   // The code that reads the file is loaded now, and after a new release it is gone
-  await page.route('**/_next/static/chunks/**', (route) => route.abort());
+  await page.route('**/_next/static/chunks/**/*.js', (route) => route.abort());
   await choose(page).setInputFiles(zip(songs(1, 2, 'Glass Cathedral')));
   await expect(page.getByRole('alert').filter({ hasText: 'Reload the page and choose the same file again' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose the file' })).toBeVisible();

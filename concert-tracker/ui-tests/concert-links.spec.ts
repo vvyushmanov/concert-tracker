@@ -59,9 +59,9 @@ test('the city and the country show the concerts there, and Back returns to the 
   const opener = row(page, 'The Quiet Machinery', 'Berlin').locator('[data-concert-open]');
   await opener.click();
   await expect(page).toHaveURL(`/?when=180&sort=recent&concert=${id}`);
-  // The list is on the page already: nothing is loaded again.
+  // The list is on the page already: nothing is loaded again. What Next.js gets ahead for a link, without its data, is no load.
   const loads: string[] = [];
-  page.on('request', (r) => new URL(r.url()).searchParams.has('_rsc') && loads.push(r.url()));
+  page.on('request', (r) => new URL(r.url()).searchParams.has('_rsc') && !r.headers()['next-router-prefetch'] && loads.push(r.url()));
 
   await link(page, 'Berlin').click();
   await expect(page).toHaveURL('/?city=Berlin&cc=de');

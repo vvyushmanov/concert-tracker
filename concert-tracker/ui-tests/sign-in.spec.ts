@@ -78,6 +78,17 @@ test.describe('signed in', () => {
     await expect(page).toHaveURL(/\/login\?callbackUrl=%2Ffriends/);
   });
 
+  test('only an opened page prolongs the session', async ({ page }) => {
+    // An answer that is still on its way at a sign-out must not sign the user in again.
+    const session = async (url: string, dest: string) =>
+      (await page.request.get(url, { headers: { 'sec-fetch-dest': dest } })).headersArray().filter((h) => h.name.toLowerCase() === 'set-cookie' && h.value.startsWith('authjs.session-token='));
+    expect(await session('/', 'document')).toHaveLength(1);
+    expect(await session('/', 'empty')).toEqual([]);
+    expect(await session('/api/notifications', 'empty')).toEqual([]);
+    // What a tab asks for when the user returns to it.
+    expect(await session('/api/auth/session', 'empty')).toHaveLength(1);
+  });
+
   test("somebody else's wrong passwords don't keep a user out", async ({ page, user, isMobile, playwright, baseURL }) => {
     const stranger = await playwright.request.newContext({ baseURL });
     const { csrfToken } = await (await stranger.get('/api/auth/csrf')).json();
