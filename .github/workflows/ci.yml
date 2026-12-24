@@ -172,7 +172,9 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npx tsx prisma/seed.ts
-      - run: npx playwright install --with-deps --only-shell chromium
+      # Without --with-deps: the machine has all the libraries, and the fonts it would add (Chinese,
+      # Thai) no page uses. Ubuntu's mirror once took ten minutes for them, and main got no image.
+      - run: npx playwright install --only-shell chromium
       - run: npm run build
       - run: npm run test:ui -- --shard ${{ matrix.part }}/3
       # Screenshots and traces of what failed: open index.html, or a trace at
@@ -192,6 +194,7 @@ jobs:
     # and GitHub counts a skipped one as passed.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20      # main's builds wait for each other
     permissions:
       contents: read
       packages: write        # push to GHCR with the built-in GITHUB_TOKEN, no PAT
@@ -275,10 +278,17 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false          # docker itself can't hold one
-      - name: does it start, migrate and store a page?
+      # The last release then runs on the database this image has migrated: during a rollout
+      # it still serves, and a rollback goes back to it.
+      - name: does it start and work, and the last release after it?
         if: steps.existing.outputs.built != 'true'
         working-directory: .
-        run: tools/image-test.sh concert-tracker:test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release="$IMAGE:$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)"
+          docker pull -q "$release"
+          tools/image-test.sh concert-tracker:test "$release"
       - id: build
         if: github.event_name != 'pull_request' && steps.existing.outputs.built != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
