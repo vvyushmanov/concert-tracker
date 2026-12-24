@@ -36,10 +36,6 @@ export default function UsersManagement() {
   const [resettingUserId, setResettingUserId] = useState<number | null>(null);
   const [resetPassword, setResetPassword] = useState('');
 
-  useEffect(() => {
-    fetchUsers();
-  }, []);
-
   const fetchUsers = async () => {
     setLoading(true);
     try {
@@ -54,6 +50,10 @@ export default function UsersManagement() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchUsers();
+  }, []);
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();

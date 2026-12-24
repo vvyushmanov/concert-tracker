@@ -7,7 +7,7 @@
  * app/useConcertUrl.ts): Back closes it, and a shared link opens it.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { format } from 'date-fns';
 import { concertDay, DAY_SECONDS, isSingleDay, isUpcoming, lastDay } from '@/lib/concertDates';
@@ -173,15 +173,18 @@ export default function ConcertDrawer({
   const imageButtonRef = useRef<HTMLButtonElement>(null);
   const closeImageButtonRef = useRef<HTMLButtonElement>(null);
   const showImageModalRef = useRef(false);
-  showImageModalRef.current = showImageModal;
   // The concert on screen now: a save that finishes after the user moved on
   // must not touch the drawer (it still updates the list).
   const activeIdRef = useRef(concertId);
-  activeIdRef.current = concertId;
   const onUpdatedRef = useRef(onUpdated);
-  onUpdatedRef.current = onUpdated;
   const onOpenConcertRef = useRef(onOpenConcert);
-  onOpenConcertRef.current = onOpenConcert;
+  // A layout effect: it runs before the effects below and before anything can be pressed.
+  useLayoutEffect(() => {
+    showImageModalRef.current = showImageModal;
+    activeIdRef.current = concertId;
+    onUpdatedRef.current = onUpdated;
+    onOpenConcertRef.current = onOpenConcert;
+  });
 
   const closeImage = () => {
     setShowImageModal(false);

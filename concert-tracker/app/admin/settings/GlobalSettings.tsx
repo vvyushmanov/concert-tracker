@@ -63,24 +63,6 @@ export default function GlobalSettings() {
   const [deletingCountryId, setDeletingCountryId] = useState<number | null>(null);
   const [errorModal, setErrorModal] = useState<{ title: string; message: string } | null>(null);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  useEffect(() => {
-    // Filter countries based on search query
-    if (!searchQuery.trim()) {
-      setFilteredCountries(countries);
-    } else {
-      const query = searchQuery.toLowerCase();
-      const filtered = countries.filter(country =>
-        country.name.toLowerCase().includes(query) ||
-        country.code.toLowerCase().includes(query)
-      );
-      setFilteredCountries(filtered);
-    }
-  }, [searchQuery, countries]);
-
   const fetchData = async () => {
     setLoading(true);
     try {
@@ -111,6 +93,24 @@ export default function GlobalSettings() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  useEffect(() => {
+    // Filter countries based on search query
+    if (!searchQuery.trim()) {
+      setFilteredCountries(countries);
+    } else {
+      const query = searchQuery.toLowerCase();
+      const filtered = countries.filter(country =>
+        country.name.toLowerCase().includes(query) ||
+        country.code.toLowerCase().includes(query)
+      );
+      setFilteredCountries(filtered);
+    }
+  }, [searchQuery, countries]);
 
   const handleAddCountry = async () => {
     const trimmed = newCountryInput.trim();
