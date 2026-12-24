@@ -9,6 +9,6 @@
     "test": "node test/agent-units.test.js && node test/crawl-run.test.js"
   },
   "devDependencies": {
-    "electron": "^33.2.0"
+    "electron": "^45.8.2"
   }
 }

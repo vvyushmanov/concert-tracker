@@ -56,7 +56,7 @@ brand-new empty profile — the same as wiping `userData`.
 
 ```bash
 cd agent
-npm install        # one-time; downloads Electron (bundles Chromium)
+npm install        # one-time; the first start downloads Electron itself (bundles Chromium)
 
 # Point at the backend + authenticate. The token must match the backend's
 # INGEST_TOKEN (in the repo-root .env / the web service's environment).
@@ -350,7 +350,8 @@ A page with concerts on it is used whatever the transport said.
 
 They share the X socket through an `emptyDir` at `/tmp`. `tini` is PID 1 in each, so SIGTERM
 reaches the agent, which saves the profile before it exits (`profile saved — quitting`).
-Chromium renders in software (SwiftShader), no GPU needed, Turnstile included.
+Chromium renders in software (SwiftShader), no GPU needed, Turnstile included. WebGL too, because
+`main.js` asks for it (`enable-unsafe-swiftshader`): without a GPU, Chromium no longer offers it by itself.
 
 When a crawl pauses on the check, open **http://homeserver:6080/** (LAN or tailnet, any browser,
 a phone too), tick the box, done. A VNC app works as well: `homeserver:5901`.
@@ -372,6 +373,18 @@ browser ──> nginx :6080 ─┬─ /            the noVNC page (/opt/novnc)
   and then one of noVNC's modules came back empty and the page never started.
 - x11vnc drops a WebSocket handshake without an `Origin` header. Browsers always send one; Node's
   built-in `WebSocket` doesn't, which is why the CI smoke test does the handshake by hand.
+
+### Updating Electron
+
+Electron supports its latest three majors, about half a year each
+([schedule](https://releases.electronjs.org/schedule)). In `agent/`:
+
+1. `npm install --save-dev electron@<version>`, and read its
+   [breaking changes](https://www.electronjs.org/docs/latest/breaking-changes) for every major in between.
+2. Build the image and crawl a stand-in for the site with it, as CI does. `test/image-crawl.js` says how, and
+   also how to check that a profile written by the old version opens in the new one, and the other way round.
+
+A merge to `main` rolls out to production.
 
 ## Note on WSL
 
