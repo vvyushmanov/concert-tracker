@@ -95,7 +95,8 @@ test('a menu clicked while the page is just coming to life stays open', async ({
   await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
 });
 
-for (const turns of [0, 3]) test(`Back pressed as a reloaded page starts closes the concert (#302), ${turns} turns later`, async ({ page, isMobile }) => {
+for (const turns of [0, 3]) test(`Back pressed as a reloaded page starts closes the concert (#302), ${turns} turns later`, async ({ page, isMobile, allowErrors }) => {
+  allowErrors(/React error #418/); // Gone back before React has compared the page with the server's: it draws it anew.
   await page.goto('/');
   await opener(row(page, 'Saint Voltage', 'Berlin')).click();
   await expect(panel(page)).toBeVisible();
