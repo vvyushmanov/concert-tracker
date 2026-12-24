@@ -8,7 +8,7 @@
  *          request that leaves this machine. Map tiles, Google Maps, Google Calendar and Aviasales get an answer from here.
  */
 import AxeBuilder from '@axe-core/playwright';
-import { test as base, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { test as base, expect, type BrowserContext, type Locator, type Page, type Request } from '@playwright/test';
 import { PrismaClient, type User } from '@prisma/client';
 import { hashSync } from 'bcryptjs';
 
@@ -68,6 +68,9 @@ interface Fixtures {
   allowed: RegExp[];
 }
 
+/** The requests of a page that have no answer yet (`endSession`). */
+const underway = new WeakMap<Page, Set<Request>>();
+
 export const test = base.extend<Options & Fixtures>({
   role: ['USER', { option: true }],
   signedIn: [true, { option: true }],
@@ -105,6 +108,11 @@ export const test = base.extend<Options & Fixtures>({
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => m.type() === 'error' && errors.push(`${m.text()} (${m.location().url})`));
+    const open = new Set<Request>();
+    underway.set(page, open);
+    page.on('request', (r) => open.add(r));
+    page.on('requestfinished', (r) => open.delete(r));
+    page.on('requestfailed', (r) => open.delete(r));
     if (signedIn) await signIn(context, user);
     await use(page);
     expect(errors.filter((e) => !allowed.some((a) => a.test(e))), 'errors in the browser console').toEqual([]);
@@ -130,12 +138,11 @@ export async function pressMark(page: Page, button: Locator) {
   expect((await saved).ok(), 'the mark is saved').toBe(true);
 }
 
-/** Ends the session, the page stays open. Every answer renews the cookie, also one that was on its way: so until none does. */
+/** Ends the session, the page stays open. Every answer renews the cookie: so it is over once no request is underway that still had it. */
 export const endSession = (page: Page) =>
   expect(async () => {
     await page.context().clearCookies();
-    await page.waitForTimeout(700);
-    expect((await page.context().cookies()).filter((cookie) => cookie.name.includes('session-token'))).toEqual([]);
+    expect([...underway.get(page)!].map((r) => r.url()), 'requests without an answer').toEqual([]);
   }).toPass();
 
 /** A concert of the seed by its headliner and city. */
