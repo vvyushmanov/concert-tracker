@@ -60,6 +60,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   // and active countries (see lib/concerts.ts). Reflects preference changes
   // instantly — no re-scan required.
   // The visit first: a concert added while the list loads stays new next time.
+  // eslint-disable-next-line react-hooks/purity -- a server component: it renders once for each request
   const visit = await getVisit(userId, Math.floor(Date.now() / 1000));
   const [{ concerts: relevant, followedArtistIds, hasFavorites, home }, hints] = await Promise.all([
     getRelevantConcerts(userId),

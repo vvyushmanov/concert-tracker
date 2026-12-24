@@ -4,14 +4,9 @@ import nextVitals from 'eslint-config-next/core-web-vitals';
 export default defineConfig([
   ...nextVitals,
   {
-    // New in eslint-config-next 16: what the React Compiler wants of a component. We don't use it, and
-    // 38 places would have to change first.
-    rules: {
-      'react-hooks/immutability': 'off',
-      'react-hooks/purity': 'off',
-      'react-hooks/refs': 'off',
-      'react-hooks/set-state-in-effect': 'off',
-    },
+    // What the React Compiler wants of a component, new in eslint-config-next 16. Off until the 28 places
+    // that set state in an effect are changed, many of them to ask for their data once on the page (#303).
+    rules: { 'react-hooks/set-state-in-effect': 'off' },
   },
   // Playwright's fixtures have a function called `use`
   { files: ['ui-tests/**'], rules: { 'react-hooks/rules-of-hooks': 'off' } },

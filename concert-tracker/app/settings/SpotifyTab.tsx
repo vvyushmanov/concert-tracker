@@ -102,6 +102,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
               {account.trouble === 'refused' ? 'Spotify gives out nothing at the moment. The app asks again once a day.' : "Spotify didn't answer the last time. The app asks again soon."}
               {account.problem && <span className="mt-1 block text-xs">{account.problem}</span>}
             </p>
+          // eslint-disable-next-line react-hooks/purity -- only the browser draws this: the state is asked for once the page is on screen
           ) : account.until * 1000 - Date.now() < SOON * 1000 ? (
             <p role="alert" className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">Spotify ends this connection on {day(account.until)}. Connect again before that.</p>
           ) : null}

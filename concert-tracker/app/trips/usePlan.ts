@@ -8,6 +8,7 @@ import { versions, type TripConcert, type Version } from '@/lib/trips/rules';
 /** The plan an address means. `saved`: a saved trip; its versions only when they are wanted (`withVersions`). */
 export function usePlan({ concerts, rules }: TripData, address: Address, { saved = false, withVersions = true } = {}): OpenPlan {
   /** The versions around the same concerts are worked out once: a phone needs a moment for them. */
+  // eslint-disable-next-line react-hooks/immutability -- a cache that lives as long as this memo; what it holds changes no result
   const around = useMemo(() => {
     const known = new Map<string, Version[]>();
     return (must: TripConcert[]) => {
