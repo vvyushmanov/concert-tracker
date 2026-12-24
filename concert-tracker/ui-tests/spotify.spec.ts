@@ -40,7 +40,7 @@ test('Spotify is connected, and its plays are counted', async ({ page, user }) =
   await fine(page);
   await page.getByRole('button', { name: 'Privacy' }).click();
   await expect(page).toHaveURL('/settings?tab=privacy');
-  await page.getByRole('button', { name: 'Spotify' }).click();
+  await page.getByRole('button', { name: 'Spotify', exact: true }).click();
   await expect(page.getByText(`Connected: ${user.username}`)).toBeVisible();
   await expect(page.getByText('Spotify is connected.')).toHaveCount(0);
 
