@@ -7,7 +7,7 @@ import { ReloadBadges } from './BadgesContext';
 import BottomBar from './BottomBar';
 import TopBar from './TopBar';
 import { useFilterQuery } from '@/app/useFilterQuery';
-import { takeEarlyClick } from '@/lib/earlyClick';
+import { takeEarlyInput, typeAgain } from '@/lib/earlyInput';
 
 export interface ShellProps {
   pathname: string;
@@ -62,23 +62,27 @@ function useCounts(signedIn: boolean) {
   return { unread, requests, reload };
 }
 
-/** Clicks a button again that was clicked before it worked. */
-function useEarlyClick() {
-  const button = useRef<HTMLButtonElement | null>(null);
-  // Part of the same step that makes the buttons work: a click is either kept or React's, never both.
+/** Types text and clicks a button again that came before the page worked. */
+function useEarlyInput() {
+  const early = useRef<ReturnType<typeof takeEarlyInput>>();
+  // Part of the same step that makes the page work: a click is either kept or React's, never both.
   useLayoutEffect(() => {
-    button.current = takeEarlyClick();
+    early.current = takeEarlyInput();
   }, []);
-  // After the effects of everything on the page, which may set a component to its first state.
+  // After the effects of everything on the page, which may set a component to its first state. And
+  // once React is through with them: only then it draws the text before the click, which may send it.
   useEffect(() => {
-    button.current?.click();
-    button.current = null;
+    const { fields, button } = early.current!;
+    queueMicrotask(() => {
+      fields.forEach(typeAgain);
+      button?.click();
+    });
   }, []);
 }
 
 /** The bars around every page. The sign-in page, an invitation and the first setup have none: nothing there leads anywhere yet. */
 export default function AppShell({ children }: { children: React.ReactNode }) {
-  useEarlyClick();
+  useEarlyInput();
   const pathname = usePathname();
   const filters = useFilterQuery();
   const router = useRouter();

@@ -7,7 +7,7 @@ import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import { auth } from "@/auth";
 import AppShell from "./components/AppShell";
 import SessionProvider from "./components/SessionProvider";
-import { KEEP_EARLY_CLICK } from "@/lib/earlyClick";
+import { KEEP_EARLY_INPUT } from "@/lib/earlyInput";
 
 // Downloaded at build time and served by the app. `subsets` is only what is preloaded:
 // the Latin Extended and Cyrillic files are there too, fetched when a page has such letters.
@@ -34,7 +34,7 @@ export default async function RootLayout({
   return (
     <html lang="en" className={`${sans.variable} ${head.variable}`} suppressHydrationWarning>
       <body className="antialiased" id="app-body">
-        <script dangerouslySetInnerHTML={{ __html: KEEP_EARLY_CLICK }} />
+        <script dangerouslySetInnerHTML={{ __html: KEEP_EARLY_INPUT }} />
         <SessionProvider session={session}>
           <AppShell>{children}</AppShell>
         </SessionProvider>

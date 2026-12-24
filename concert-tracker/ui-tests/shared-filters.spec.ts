@@ -171,6 +171,25 @@ test('the search is the same on all three pages', async ({ page, isMobile }) => 
   await shows(page, 'Concerts', 3);
 });
 
+test('letters typed faster than the page is drawn all count (#199)', async ({ page, isMobile }) => {
+  await page.goto('/calendar');
+  await shows(page, 'Calendar', 39);
+  const search = page.getByRole('combobox', { name: 'Search' });
+  await inFilters(page, isMobile, async () => {
+    await search.focus();
+    // As on a busy page: the next letter is there before the last one is drawn.
+    await page.evaluate(async (letters) => {
+      for (const letter of letters) {
+        document.execCommand('insertText', false, letter);
+        await new Promise((next) => setTimeout(next));
+      }
+    }, [...'glass cath']);
+    await expect(page).toHaveURL('/calendar?q=glass+cath');
+    await expect(search).toHaveValue('glass cath');
+  });
+  await shows(page, 'Calendar', 7);
+});
+
 test('the filters are still there after an artist or a concert', async ({ page, isMobile }) => {
   await page.goto('/');
   await inFilters(page, isMobile, () => country(page, 'Turkey').click());
