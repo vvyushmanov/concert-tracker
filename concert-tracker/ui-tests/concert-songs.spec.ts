@@ -1,7 +1,7 @@
 /** The songs of a concert (#17) and the playlist of them (#182). Spotify is tests/fake-spotify.ts; what setlist.fm said is stored here. */
 import type { Page } from '@playwright/test';
 import { concertDay, serverToday } from '../lib/concertDates';
-import { SCOPES } from '../lib/spotify/account';
+import { connect as keep, SCOPES } from '../lib/spotify/account';
 import { idOf } from '../tests/fake-spotify';
 import { expect, noSeriousProblems, opener, panel, prisma, sideways, test } from './fixtures';
 
@@ -35,13 +35,11 @@ async function concertOf(user: { id: number; username: string }) {
   return { id, artist: band, band: band.name, support: support.name };
 }
 
-/** On the settings page, as a user does it. */
-async function connect(page: Page, name: string) {
-  await page.goto('/settings?tab=spotify');
-  await page.getByRole('link', { name: 'Connect Spotify', exact: true }).click();
-  await page.getByLabel('Account').fill(name);
-  await page.getByRole('button', { name: 'Agree' }).click();
-  await expect(page).toHaveURL(/\/settings/);
+/** Connected, as the app does it once Spotify has said yes (the way there: spotify.spec.ts). */
+async function connect({ id, username: name }: { id: number; username: string }) {
+  const refresh = `refresh:${name}:0`;
+  await has({ name, refresh });
+  expect(await keep(id, { accountId: `acc-${name}`, name, refresh, scopes: SCOPES })).toBe(true);
 }
 
 for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], ['the page', (id: number) => `/concerts/${id}`]] as const) {
@@ -64,7 +62,7 @@ for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], [
     const { id, artist, band, support } = await concertOf(user);
     await played(artist);
     await has({ name: user.username, catalog: [`${band}: Opener`, `${band}: Closer`, `${band}: Now and Then`, `${support}: Hit`] });
-    await connect(page, user.username);
+    await connect(user);
     await page.goto(open(id));
     const songs = page.getByRole('region', { name: 'Songs to expect' });
     await songs.getByRole('button', { name: 'Make a playlist on Spotify' }).click();
@@ -83,7 +81,7 @@ test('a playlist that was deleted on Spotify can be made anew', async ({ page, u
   const { id, artist, band, support } = await concertOf(user);
   await played(artist);
   await has({ name: user.username, catalog: [`${band}: Opener`, `${support}: Hit`] });
-  await connect(page, user.username);
+  await connect(user);
   const at = now();
   await prisma.concertPlaylist.create({ data: { userId: user.id, concertId: id, spotifyId: 'x', everybody: true, songs: 4, basis: 'x', gone: true, createdAt: at, updatedAt: at } });
   await page.goto(`/concerts/${id}`);
@@ -144,7 +142,7 @@ test('a playlist that can not be made says why', async ({ page, user, allowError
   const { id, artist } = await concertOf(user);
   await played(artist);
   await has({ name: user.username });
-  await connect(page, user.username);
+  await connect(user);
   await page.goto(`/concerts/${id}`);
   await page.getByRole('button', { name: 'Make a playlist on Spotify' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Spotify has none of their songs.' })).toBeVisible();
