@@ -157,7 +157,7 @@ test('signed out meanwhile: nothing is said to be saved', async ({ page, user, a
   const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
   const id = await trip(user, [Alder, Birch]);
   await page.goto(`/trips/${id}`);
-  await expect(title(page)).toHaveText('Spring');
+  await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible(); // the page runs: only then does it take what is typed
   const cookies = await page.context().cookies();
   await endSession(page);
   await page.getByRole('textbox', { name: 'Notes' }).fill('Hotel by the station');

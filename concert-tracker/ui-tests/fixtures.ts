@@ -138,11 +138,12 @@ export async function pressMark(page: Page, button: Locator) {
   expect((await saved).ok(), 'the mark is saved').toBe(true);
 }
 
-/** Ends the session, the page stays open. Every answer renews the cookie: so it is over once no request is underway that still had it. */
+/** Ends the session, the page stays open. Every answer renews the cookie: so it is over once no request that had it is underway, and none has brought it back. */
 export const endSession = (page: Page) =>
   expect(async () => {
     await page.context().clearCookies();
     expect([...underway.get(page)!].map((r) => r.url()), 'requests without an answer').toEqual([]);
+    expect((await page.context().cookies()).filter((cookie) => cookie.name.includes('session-token')), 'a session brought back').toEqual([]);
   }).toPass();
 
 /** A concert of the seed by its headliner and city. */
