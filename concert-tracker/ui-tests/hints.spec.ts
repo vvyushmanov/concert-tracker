@@ -67,6 +67,9 @@ test("their answers stay, and the line doesn't come back for those they have see
   await line(page).getByRole('link', { name: 'See them' }).click();
   await hint(page, 'Fever Atlas').getByRole('button', { name: 'Not interested in Fever Atlas' }).click();
   await expect(hint(page, 'Fever Atlas')).toContainText('Not suggested again.');
+  await hint(page, 'Drowned Oak').getByRole('button', { name: 'Not interested in Drowned Oak' }).click();
+  await hint(page, 'Drowned Oak').getByRole('button', { name: 'Undo' }).click();
+  await expect(hint(page, 'Drowned Oak').getByRole('button', { name: 'Follow Drowned Oak' })).toBeVisible();
   if (info.project.name !== 'phone') await list(page).getByRole('button', { name: 'Show 1 more' }).click();
   await hint(page, 'Kilometre Zero').getByRole('button', { name: 'Follow Kilometre Zero' }).click();
   await expect(hint(page, 'Kilometre Zero')).toContainText('Following');
@@ -76,12 +79,14 @@ test("their answers stay, and the line doesn't come back for those they have see
   // Not in what the browser has kept, either
   await page.goBack();
   await expect(list(page).getByRole('listitem')).toHaveCount(2);
+  await expect(hint(page, 'Drowned Oak')).toBeVisible(); // taken back
   await expect(hint(page, 'Fever Atlas')).toHaveCount(0);
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Concerts', exact: true })).toBeVisible();
   await expect(line(page)).toHaveCount(0);
   await page.goto('/artists');
   await expect(list(page).getByRole('listitem')).toHaveCount(2);
+  await expect(hint(page, 'Drowned Oak')).toBeVisible();
   await expect(hint(page, 'Fever Atlas')).toHaveCount(0);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Concerts', exact: true })).toBeVisible();

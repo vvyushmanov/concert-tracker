@@ -45,6 +45,9 @@ test('Google is connected in the settings', async ({ page, user }) => {
   await expect(page.getByRole('status').filter({ hasText: 'Google is connected. You can sign in with it from now on.' })).toBeVisible();
   await expect(page.getByText(`Connected: ${user.username}@example.com`)).toBeVisible();
   await expect(page).toHaveURL('/settings?tab=account'); // it isn't said again
+  // The account the next test signs in with
+  expect(await prisma.identity.findMany({ where: { userId: user.id }, select: { provider: true, subject: true } }))
+    .toEqual([{ provider: 'google', subject: `sub-${user.username}` }]);
   await fine(page);
 });
 
