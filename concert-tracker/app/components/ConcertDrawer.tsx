@@ -269,8 +269,9 @@ export default function ConcertDrawer({
       setShown((now) => {
         // Closed and opened again meanwhile: what it asks for now brings the change.
         if (now.of !== concertId || !now.concert) return now;
-        // A note nobody is typing in follows what is saved.
-        const noteDraft = now.noteDraft === (now.concert.notes || '') ? updated.notes || '' : now.noteDraft;
+        // Opened again and already loaded, with the note from before the save.
+        const older = !now.isSaving && now.noteDraft === (now.concert.notes || '');
+        const noteDraft = older ? updated.notes || '' : now.noteDraft;
         return { ...now, concert: updated, noteDraft, isSaving: false, ...done };
       });
     } catch (err) {

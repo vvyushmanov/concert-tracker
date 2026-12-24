@@ -142,11 +142,38 @@ test('an answer for the concert before never shows in the panel', async ({ page 
   await expect(page).toHaveURL(`/?concert=${next}`);
 });
 
-test('a note saved while its concert is closed and opened again is there', async ({ page }) => {
+test('a save that ends late leaves the next concert alone', async ({ page }) => {
+  const first = await concertId('Glass Cathedral', 'Wien');
+  const save = hold();
+  await page.route(`**/api/concerts/${first}`, async (route) => {
+    if (route.request().method() === 'PATCH') await save.until;
+    await route.continue();
+  });
+  await page.goto('/');
+  const before = row(page, 'Glass Cathedral', 'Wien');
+  await opener(before).click();
+  const open = panel(page);
+  await open.getByLabel('Your notes').fill('Hostel booked');
+  await open.getByRole('button', { name: 'Save note' }).click();
+  await expect(open.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await open.getByRole('button', { name: 'Close details' }).click();
+  await opener(row(page, 'Glass Cathedral', 'Athens')).click();
+  await expect(open.getByRole('definition').getByText('Athens, Greece')).toBeVisible();
+  // Marked elsewhere: the row shows it as soon as the save has ended.
+  expect((await page.request.patch(`/api/concerts/${first}`, { data: { status: 'GOING' } })).ok()).toBe(true);
+  save.go();
+  await expect(mark(before, 'Going')).toHaveAttribute('aria-pressed', 'true');
+  await expect(open.getByRole('definition').getByText('Athens, Greece')).toBeVisible();
+  await expect(open.getByLabel('Your notes')).toHaveValue('');
+  await expect(open.getByText('Note saved')).toHaveCount(0);
+});
+
+for (const order of ['before', 'after'] as const) test(`a note is there whose save ends ${order} its concert, opened again, has loaded`, async ({ page }) => {
   const id = await concertId('Glass Cathedral', 'Wien');
   await page.goto(`/?concert=${id}`);
   const open = panel(page);
-  await open.getByLabel('Your notes').fill('Hostel booked');
+  const note = open.getByLabel('Your notes');
+  await note.fill('Hostel booked');
   const [save, load] = [hold(), hold()];
   await page.route(`**/api/concerts/${id}`, async (route) => {
     await (route.request().method() === 'PATCH' ? save : load).until;
@@ -156,13 +183,38 @@ test('a note saved while its concert is closed and opened again is there', async
   await expect(open.getByRole('button', { name: 'Saving…' })).toBeVisible();
   await open.getByRole('button', { name: 'Close details' }).click();
   await opener(row(page, 'Glass Cathedral', 'Wien')).click();
-  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
-  save.go();
-  await (await saved).finished();
-  await expect(open.getByText('Loading the concert…')).toBeVisible();
-  load.go();
-  await expect(open.getByLabel('Your notes')).toHaveValue('Hostel booked');
+  if (order === 'before') {
+    const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+    save.go();
+    await (await saved).finished();
+    await expect(open.getByText('Loading the concert…')).toBeVisible();
+    load.go();
+  } else {
+    load.go();
+    await expect(note).toHaveValue('');
+    save.go();
+  }
+  await expect(note).toHaveValue('Hostel booked');
   await expect(open.getByRole('button', { name: 'Save note' })).toHaveCount(0);
+});
+
+test('a note taken back while it is being saved stays taken back', async ({ page }) => {
+  const id = await concertId('Glass Cathedral', 'Wien');
+  await page.goto(`/?concert=${id}`);
+  const open = panel(page);
+  await open.getByLabel('Your notes').fill('Hostel booked');
+  const save = hold();
+  await page.route(`**/api/concerts/${id}`, async (route) => {
+    await save.until;
+    await route.continue();
+  });
+  await open.getByRole('button', { name: 'Save note' }).click();
+  await expect(open.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await open.getByRole('button', { name: 'Undo changes' }).click();
+  save.go();
+  // The server has the note, the user doesn't want it: that can be saved, too.
+  await expect(open.getByRole('button', { name: 'Save note' })).toBeEnabled();
+  await expect(open.getByLabel('Your notes')).toHaveValue('');
 });
 
 for (const [when, dates] of [
