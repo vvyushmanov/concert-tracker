@@ -1,0 +1,31 @@
+/**
+ * Google and Spotify, connected the way people go, only without its pages: for tests that begin
+ * after it. The pages are tested in accounts.spec.ts, google-calendar.spec.ts and spotify.spec.ts.
+ */
+import type { Page } from '@playwright/test';
+import { expect, prisma, type Account } from './fixtures';
+
+/** Where a request is sent on to. */
+async function sentTo(page: Page, url: string): Promise<URL> {
+  const answer = await page.request.get(url, { maxRedirects: 0 });
+  return new URL(answer.headers().location, answer.url());
+}
+
+/** As the account of the user's name there; tests/fake-spotify.ts says what it has. */
+export async function connectSpotify(page: Page, user: Account) {
+  const asked = (await sentTo(page, '/api/spotify/connect')).searchParams;
+  const said = new URLSearchParams({ state: asked.get('state')!, code: user.username });
+  const back = await sentTo(page, `${asked.get('redirect_uri')}?${said}`);
+  expect(back.searchParams.get('spotify'), 'Spotify is connected').toBe('connected');
+}
+
+/** With the calendar "Concerts", and in it all that they are Going to. */
+export async function connectCalendar(page: Page, user: Account) {
+  const agree = await sentTo(page, '/api/google/connect?to=calendar');
+  agree.pathname = '/agree';
+  for (const [name, value] of Object.entries({ account: user.username, offline: '1', calendar: 'on' })) agree.searchParams.set(name, value);
+  const back = await sentTo(page, (await sentTo(page, agree.href)).href);
+  expect(back.searchParams.get('google'), 'the calendar is on').toBe('connected');
+  await expect.poll(() => prisma.googleCalendar.findUnique({ where: { userId: user.id }, select: { state: true, checkedAt: true } }), 'all is in it')
+    .toEqual({ state: 'ok', checkedAt: expect.any(Number) });
+}

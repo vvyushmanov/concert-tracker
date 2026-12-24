@@ -36,7 +36,7 @@ const fine = async (page: Page) => {
   expect(await sideways(page)).toBe(0);
 };
 
-test('Google is connected in the settings, and then opens the page they wanted', async ({ page, user }) => {
+test('Google is connected in the settings', async ({ page, user }) => {
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Account', exact: true }).click();
   await expect(page.getByText('You have one.')).toBeVisible();
@@ -45,8 +45,14 @@ test('Google is connected in the settings, and then opens the page they wanted',
   await expect(page.getByRole('status').filter({ hasText: 'Google is connected. You can sign in with it from now on.' })).toBeVisible();
   await expect(page.getByText(`Connected: ${user.username}@example.com`)).toBeVisible();
   await expect(page).toHaveURL('/settings?tab=account'); // it isn't said again
+  // The account the next test signs in with
+  expect(await prisma.identity.findMany({ where: { userId: user.id }, select: { provider: true, subject: true } }))
+    .toEqual([{ provider: 'google', subject: `sub-${user.username}` }]);
   await fine(page);
+});
 
+test('who signs in with Google gets the page they wanted', async ({ page, user }) => {
+  await connect(user, 'google');
   await signOut(page);
   const id = await concertId('Ashen Meridian', 'Wien');
   await page.goto(`/?concert=${id}`);
@@ -55,7 +61,10 @@ test('Google is connected in the settings, and then opens the page they wanted',
   await expect(page).toHaveURL(`/?concert=${id}`);
   await expect(panel(page).getByRole('heading', { name: 'Ashen Meridian' })).toBeVisible();
   expect(await whoIsHere(page)).toBe(user.username);
+});
 
+test('Google is disconnected in the settings', async ({ page, user }) => {
+  await connect(user, 'google');
   await page.goto('/settings?tab=account');
   await page.getByRole('button', { name: 'Disconnect Google' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Google is disconnected.' })).toBeVisible();
@@ -78,10 +87,15 @@ test('Spotify, connected by hand, signs in too', async ({ page, user }) => {
   await expect(page.getByRole('link', { name: 'Spotify settings' })).toBeVisible();
 });
 
-test('Spotify, connected before it signed anybody in, has to be connected once more', async ({ page, user }) => {
-  // As such a connection is stored: whose account it is was not asked then
+/** Spotify, connected before it signed anybody in. As such a connection is stored: whose account it is was not asked then. */
+async function connectedBefore(user: Account) {
   const at = now() - 3600;
   await prisma.spotifyAccount.create({ data: { userId: user.id, name: user.username, refreshToken: 'x', scopes: SCOPES, connectedAt: at, nextAt: at + 86_400, checkedAt: at, createdAt: at, updatedAt: at } });
+}
+const CONNECT_AGAIN = 'Connect again to sign in with Spotify: you connected it before that was possible.';
+
+test('Spotify, connected before it signed anybody in, does not sign in, and the settings say why', async ({ page, user }) => {
+  await connectedBefore(user);
   await signOut(page);
   await page.goto('/login');
   await goOn(page, 'Spotify');
@@ -89,10 +103,16 @@ test('Spotify, connected before it signed anybody in, has to be connected once m
   await expect(page.getByRole('alert').filter({ hasText: 'Nobody here has connected this Spotify account yet.' })).toBeVisible();
   await withPassword(page, user);
   await expect(page).toHaveURL('/settings?tab=spotify');
-  const why = page.getByText('Connect again to sign in with Spotify: you connected it before that was possible.');
-  await expect(why).toBeVisible();
+  await expect(page.getByText(CONNECT_AGAIN)).toBeVisible();
   await expect(page.getByText('Once connected, you can also sign in with it.')).toHaveCount(0);
   await fine(page);
+});
+
+test('connected once more, it signs in', async ({ page, user }) => {
+  await connectedBefore(user);
+  await page.goto('/settings?tab=spotify');
+  const why = page.getByText(CONNECT_AGAIN);
+  await expect(why).toBeVisible();
   await page.getByRole('link', { name: 'Connect again' }).click();
   await agree(page, 'Spotify', user.username);
   await expect(page.getByRole('status').filter({ hasText: 'Spotify is connected.' })).toBeVisible();
@@ -380,14 +400,12 @@ test('a link can be made although the list of them did not come', async ({ page,
   await expect(page.getByRole('button', { name: 'Take back' })).toHaveCount(MAX_OPEN_INVITES);
 });
 
-test('everybody invites from the Friends page, and has only their own links', async ({ page, user, allowErrors }) => {
-  allowErrors(/409/);
+test('everybody invites from the Friends page, and has only their own links', async ({ page, user }) => {
   const other = await prisma.user.create({ data: { username: `${user.username}-other`, hashedPassword: '', createdAt: now(), updatedAt: now() } });
   const theirs = await createInvite(other.id, now());
   await page.goto('/friends');
   const card = page.getByRole('region', { name: 'Invite somebody' });
   await card.getByRole('button', { name: 'Create an invitation link' }).click();
-  const url = await card.getByLabel('Your new link').inputValue();
   const mine = card.getByRole('listitem');
   await expect(mine).toHaveCount(1);
   await expect(mine).toContainText(/^Works until/);
@@ -399,20 +417,26 @@ test('everybody invites from the Friends page, and has only their own links', as
   expect((await page.request.delete(`/api/invites?id=${theirs.id}`)).status()).toBe(200);
   expect(await prisma.invite.count({ where: { id: theirs.id } })).toBe(1);
 
-  // Ten at a time
+  await mine.getByRole('button', { name: 'Take back' }).click();
+  await expect(mine).toHaveCount(0);
+  await expect(card.getByLabel('Your new link')).toHaveCount(0);
+});
+
+test('everybody has ten links at a time', async ({ page, user, allowErrors }) => {
+  allowErrors(/409/);
+  await page.goto('/friends');
+  const card = page.getByRole('region', { name: 'Invite somebody' });
+  await card.getByRole('button', { name: 'Create an invitation link' }).click();
+  const url = await card.getByLabel('Your new link').inputValue();
   for (let i = 1; i < MAX_OPEN_INVITES; i++) await createInvite(user.id, now());
   await card.getByRole('button', { name: 'Create another link' }).click();
   await expect(card.getByRole('alert')).toHaveText('You have 10 links that nobody has used yet. Take one back first.');
   await expect(card.getByLabel('Your new link')).toHaveValue(url); // still good
+});
 
-  await prisma.invite.deleteMany({ where: { createdById: user.id } });
-  await page.reload();
-  await card.getByRole('button', { name: 'Create an invitation link' }).click();
-  await mine.getByRole('button', { name: 'Take back' }).click();
-  await expect(mine).toHaveCount(0);
-  await expect(card.getByLabel('Your new link')).toHaveCount(0);
-
-  // The guest is a friend at once
+test('who joins by a link from the Friends page is a friend at once', async ({ page, user }) => {
+  await page.goto('/friends');
+  const card = page.getByRole('region', { name: 'Invite somebody' });
   await card.getByRole('button', { name: 'Create an invitation link' }).click();
   const invitation = new URL(await card.getByLabel('Your new link').inputValue()).pathname;
   await signOut(page);

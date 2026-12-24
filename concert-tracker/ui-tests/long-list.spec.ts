@@ -38,6 +38,15 @@ test('starts with 50 concerts and has them all on the way down', async ({ page }
   expect(all.slice(0, first.length), 'a month counted all its concerts from the start').toEqual(first);
   expect(all.reduce((sum, month) => sum + Number(month.match(/(\d+) concerts?$/)![1]), 0)).toBe(150);
   await expect(page.getByRole('heading', { name: 'Past concerts' })).toBeVisible();
+});
+
+test('all of it can be read, also what was added on the way down', async ({ page, user }) => {
+  // axe looks at every row, and three times as many are no other rows: 30 bands
+  await prisma.userArtist.deleteMany({ where: { userId: user.id, playcount: { gte: 30 } } });
+  await page.goto('/?past=1');
+  await expect(rows(page)).toHaveCount(50);
+  await scrollUntil(page, async () => (await rows(page).count()) >= 60);
+  await expect(page.getByRole('heading', { name: 'Past concerts' })).toBeVisible();
   await noSeriousProblems(page);
 });
 

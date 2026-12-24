@@ -1,5 +1,6 @@
 /** Spotify in the settings (#165). Its server, with the page where people agree, is tests/fake-spotify.ts. */
 import type { Page } from '@playwright/test';
+import { connectSpotify } from './connected';
 import { concertId, expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -58,10 +59,8 @@ test('Spotify is connected, and its plays are counted', async ({ page, user }) =
 
 test('Spotify is disconnected, with or without its plays', async ({ page, user }) => {
   await listened(user.username, ['Saint Voltage', 'Saint Voltage', 'Nobody Follows Them']);
+  await connectSpotify(page, user);
   await settings(page);
-  await page.getByRole('link', { name: 'Connect Spotify' }).click();
-  await page.getByLabel('Account').fill(user.username);
-  await page.getByRole('button', { name: 'Agree' }).click();
   await expect(page.getByText(/^3 plays since \d/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Disconnect' }).click();
@@ -86,10 +85,8 @@ test('every list is sorted by the sum, and who is followed later brings their pl
   await page.goto('/?sort=playcount');
   await expect(page.getByRole('article').first()).toContainText('Ashen Meridian');
   await listened(user.username, [...Array(48).fill('Iron Lullaby'), 'Copper Teeth', 'Copper Teeth']);
+  await connectSpotify(page, user);
   await settings(page);
-  await page.getByRole('link', { name: 'Connect Spotify' }).click();
-  await page.getByLabel('Account').fill(user.username);
-  await page.getByRole('button', { name: 'Agree' }).click();
   await expect(page.getByText(/^50 plays since \d/)).toBeVisible();
 
   await page.goto('/artists');
