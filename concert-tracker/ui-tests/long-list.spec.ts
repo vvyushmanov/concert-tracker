@@ -94,6 +94,29 @@ test('comes back to the same place from a concert that was reloaded', async ({ p
   await expect.poll(() => place(page)).toEqual(there);
 });
 
+test('so it does when Back is pressed before the reloaded page works (#302)', async ({ page, allowErrors }) => {
+  allowErrors(/React error #418/); // Gone back before React has compared the page with the server's: it draws it anew.
+  await page.goto('/');
+  await scrollTo(page, 8000);
+  const there = await place(page);
+  await opener(page.locator('article').filter({ has: page.locator(`[data-concert-open="${there.row}"]`) })).click();
+  await expect(panel(page)).toBeVisible();
+  // The server's page is there to look at, its scripts still on their way.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/_next/static/chunks/**/*.js', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.reload({ waitUntil: 'commit' });
+  await expect(rows(page)).toHaveCount(50);
+  await page.evaluate(() => history.back());
+  await expect(page).toHaveURL('/');
+  release();
+  await expect.poll(() => place(page)).toEqual(there);
+  await expect(panel(page)).toBeHidden();
+});
+
 test('stays in place when the filters change far down', async ({ page }) => {
   await page.goto('/');
   await scrollTo(page, 8000);

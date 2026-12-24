@@ -23,6 +23,12 @@ const tabStorage = () => {
     return null;
   }
 };
+/** The page's address without the open concert: the drawer doesn't move the list, so Back finds it where it was with the concert. */
+const pageUrl = () => {
+  const params = new URLSearchParams(window.location.search);
+  params.delete('concert');
+  return `${window.location.pathname}?${params}`;
+};
 
 /**
  * How many of `total` rows are on the page (#12): the first ones, and more as the user comes
@@ -44,7 +50,7 @@ export function useListRows(total: number): { rows: number; end: RefObject<HTMLD
     tabStorage()?.removeItem(Y_KEY);
     if (!kept) return;
     // After a full load it has tried already, on a page of LIST_STEP rows.
-    if (left?.url === window.location.href && left.y > document.documentElement.scrollHeight - window.innerHeight) goTo.current = left.y;
+    if (left?.url === pageUrl() && left.y > document.documentElement.scrollHeight - window.innerHeight) goTo.current = left.y;
     setRows(kept);
   }, []);
   useLayoutEffect(() => {
@@ -62,7 +68,7 @@ export function useListRows(total: number): { rows: number; end: RefObject<HTMLD
   // background. Seen again, it was neither, and the place would be an old one later on.
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') tabStorage()?.setItem(Y_KEY, JSON.stringify({ url: window.location.href, y: window.scrollY }));
+      if (document.visibilityState === 'hidden') tabStorage()?.setItem(Y_KEY, JSON.stringify({ url: pageUrl(), y: window.scrollY }));
       else tabStorage()?.removeItem(Y_KEY);
     };
     document.addEventListener('visibilitychange', onVisibility);
