@@ -24,7 +24,7 @@ export interface Departure {
 /** What the page needs to know about the user's home. */
 export interface HomeInfo {
   home: Place | null;
-  /** "Closer to home" is a non-stop flight of at most this many hours, by distance. */
+  /** "Closer to home" is a flight of at most this many hours: isCloser() (lib/flights/view.ts). */
   nearHours: number;
   /** Where the user departs from: their own list, or a suggestion from the home city. */
   departures: Departure[];
@@ -72,7 +72,7 @@ export function kmForHours(hours: number): number {
   return Math.max(0, (hours - FLIGHT_FIXED_HOURS) * CRUISE_KM_PER_HOUR);
 }
 
-/** Compares the hours as shown, so a trip that reads "4.0 h" is within 4 h. */
+/** By the distance alone. Compares the hours as shown, so a trip that reads "4.0 h" is within 4 h. */
 export function isNear(km: number | null | undefined, nearHours: number): boolean {
   return km != null && Number(flightHours(km).toFixed(1)) <= nearHours;
 }
@@ -95,9 +95,12 @@ export function shortPlace(p: Place): string {
   return p.name.split(',')[0].trim();
 }
 
-/** What "closer to home" means for the user, "within 2,300 km of Lisbon"; null without a home city. */
+/** What "closer to home" means for the user: "up to 4 h by plane from Lisbon". */
+export const nearText = (nearHours: number, city: string): string => `up to ${nearHours} h by plane from ${city}`;
+
+/** The same; null without a home city. */
 export function nearHomeText({ home, nearHours }: Pick<HomeInfo, 'home' | 'nearHours'>): string | null {
-  return home && `within ${formatKmForHours(nearHours)} of ${shortPlace(home)}`;
+  return home && nearText(nearHours, shortPlace(home));
 }
 
 /** A place as sent by the browser or stored in the settings; null when it isn't one. */

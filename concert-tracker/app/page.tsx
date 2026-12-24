@@ -9,7 +9,6 @@ import { getNews } from '@/lib/news';
 import { getSetup } from '@/lib/setup';
 import { getDigest } from '@/lib/newsDigest';
 import { flightsFor } from '@/lib/flights/read';
-import { briefFlight } from '@/lib/flights/view';
 import { toPageConcert } from '@/lib/pageConcert';
 import { tourKey } from '@/lib/tours';
 import { getVisit } from '@/lib/visits';
@@ -72,10 +71,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
     flightsFor(home.departures, relevant),
     getCountryNames(),
   ]);
-  const concerts = relevant.map((c) => {
-    const flight = flights.get(c.id)?.flight;
-    return toPageConcert(c, news.get(c.id), flight && briefFlight(flight, home.nearHours));
-  });
+  const concerts = relevant.map((c) => toPageConcert(c, home, flights.get(c.id)?.flight, news.get(c.id)));
   const today = serverToday();
 
   // Counts by the server's day: the list itself trims to the viewer's day.

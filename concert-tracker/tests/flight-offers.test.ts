@@ -7,7 +7,7 @@
 import { airport, arrivalAirports, searchAirports, suggestDepartures } from '@/lib/flights/airports';
 import { dayOf, fitsConcert, otherDays, tripDays, unixOf } from '@/lib/flights/tripDays';
 import { liveEvery, maxAge } from '@/lib/flights/rules';
-import { bestFlight, briefFlight, flightDays, flightPrice, flightTime, flightWays, isSlow, offerCost, searchDays, searchUrl, type Flight } from '@/lib/flights/view';
+import { bestFlight, briefFlight, flightDays, flightPrice, flightTime, flightWays, isCloser, offerCost, searchDays, searchUrl, type Flight } from '@/lib/flights/view';
 import { bestOffer, bestPerDays, fromAviasales, fromIgnav, OTHER_DAYS_EURO, type Offer } from '@/lib/flights/offers';
 
 let failed = 0;
@@ -130,8 +130,9 @@ eq(
   ['€141', '~€141', 'from €141', '€1,240'],
   '"~" for a price seen lately, "from" for one of other days'
 );
-eq([isSlow(flight(), 4), isSlow(flight(), 4.2), isSlow(flight(), 5)], [true, false, false], 'slower than "Closer to home", by the hours as shown');
-const listed = (id: number, f: Partial<Flight> | null) => ({ id, flight: f && briefFlight(flight(f), 4) });
+eq([isCloser(900, flight(), 4), isCloser(900, flight(), 4.2), isCloser(9000, flight(), 5)], [false, true, true], '"Closer to home" is by the flight, whatever the distance, by the hours as shown');
+eq([isCloser(2275, null, 4), isCloser(2312, undefined, 4), isCloser(null, null, 10)], [true, false, false], 'and by the distance where none is known');
+const listed = (id: number, f: Partial<Flight> | null) => ({ id, flight: f && briefFlight(flight(f)) });
 eq(
   bestFlight([listed(1, null), listed(2, { price: 60, fits: false }), listed(3, { price: 100, outMinutes: 1000, backMinutes: 1000 }), listed(4, { price: 150 })])?.id,
   4,
@@ -139,7 +140,7 @@ eq(
 );
 eq(bestFlight([listed(1, null), listed(2, { fits: false })]), null, 'no flight for any date');
 eq(bestFlight([listed(1, { price: 60, toKm: 200 }), listed(2, { price: 100, toKm: 5 })])?.id, 2, 'an airport 200 km from the city costs more than €40');
-eq(briefFlight(flight(), 4).search, 'https://www.aviasales.com/search/LIS1401BER19011', 'a price opens the trip it is for');
+eq(briefFlight(flight()).search, 'https://www.aviasales.com/search/LIS1401BER19011', 'a price opens the trip it is for');
 eq([searchDays(unixOf('2027-04-22'), unixOf('2027-04-24')), searchDays(unixOf('2026-12-29'), unixOf('2027-01-01'))], ['22 – 24 Apr', '29 Dec – 1 Jan'], 'the days of a search');
 eq(
   [flightWays(flight()), flightWays(flight({ outStops: 1, backStops: 1 })), flightWays(flight({ outStops: 2, outMinutes: 1030 }))],

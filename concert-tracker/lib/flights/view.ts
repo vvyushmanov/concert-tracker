@@ -1,5 +1,6 @@
 /** A flight as the pages show it (#39). Pure, for server and browser: no airports list here. */
 import { concertDay } from '@/lib/concertDates';
+import { isNear } from '@/lib/distance';
 import { format } from 'date-fns';
 
 /** What a row needs. */
@@ -15,13 +16,11 @@ export interface FlightBrief {
   fits: boolean;
   /** From the arrival airport to the concert's city. */
   toKm: number;
-  /** Longer than the user's "Closer to home". */
-  slow: boolean;
   /** The same trip on Aviasales. */
   search: string;
 }
 
-export interface Flight extends Omit<FlightBrief, 'slow' | 'search'> {
+export interface Flight extends Omit<FlightBrief, 'search'> {
   from: string;
   fromCity: string;
   to: string;
@@ -48,11 +47,16 @@ type Times = Pick<Flight, 'outMinutes' | 'backMinutes'>;
 /** The longer way decides. */
 const longerWay = (f: Times) => Math.max(f.outMinutes, f.backMinutes);
 
-/** Compares the hours as shown, as isNear() does for the distance. */
-export const isSlow = (f: Times, nearHours: number): boolean => Number((longerWay(f) / 60).toFixed(1)) > nearHours;
+/**
+ * "Closer to home" (#38): by the flight the concert shows, where one is known (#39). A city with
+ * no direct flight can be further than one twice as far away. Else by the distance. Compares the
+ * hours as shown, as isNear() does.
+ */
+export const isCloser = (km: number | null, flight: Times | null | undefined, nearHours: number): boolean =>
+  flight ? Number((longerWay(flight) / 60).toFixed(1)) <= nearHours : isNear(km, nearHours);
 
-export const briefFlight = (f: Flight, nearHours: number): FlightBrief => ({
-  price: f.price, outMinutes: f.outMinutes, backMinutes: f.backMinutes, live: f.live, fits: f.fits, toKm: f.toKm, slow: isSlow(f, nearHours),
+export const briefFlight = (f: Flight): FlightBrief => ({
+  price: f.price, outMinutes: f.outMinutes, backMinutes: f.backMinutes, live: f.live, fits: f.fits, toKm: f.toKm,
   search: searchUrl(f.from, f.to, f.outDay, f.backDay),
 });
 

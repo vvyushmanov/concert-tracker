@@ -56,6 +56,23 @@ test('the panel says when nothing is on sale', async ({ page }) => {
   await expect(flight(page)).not.toContainText('Other days');
 });
 
+test('“Closer to home” goes by the flight, and by the distance where none is known', async ({ page }) => {
+  // Up to 4 h. Wien is 4.0 h by the distance, and 4.2 h with its flight.
+  await page.goto('/?lens=near');
+  await expect(row(page, 'Ashen Meridian', 'Hamburg')).toBeVisible();
+  await expect(row(page, 'Saint Voltage', 'Toulouse')).toBeVisible();
+  await expect(row(page, 'Ashen Meridian', 'Wien')).toHaveCount(0);
+
+  await page.goto('/settings');
+  await page.getByLabel('means a flight of up to').selectOption('5');
+  await expect(page.getByText('Saved.')).toBeVisible();
+  // İstanbul is 5.4 h by the distance, and 4.9 h with its flight. Warszawa is 4.7 h, and 17 h with two stops.
+  await page.goto('/?lens=near');
+  await expect(row(page, 'Ashen Meridian', 'Wien')).toBeVisible();
+  await expect(row(page, 'Glass Cathedral', 'İstanbul')).toBeVisible();
+  await expect(row(page, 'Ashen Meridian', 'Warszawa')).toHaveCount(0);
+});
+
 test('the airports you fly from', async ({ page }) => {
   await page.goto('/settings');
   const airports = page.getByRole('list', { name: 'Departure airports' });

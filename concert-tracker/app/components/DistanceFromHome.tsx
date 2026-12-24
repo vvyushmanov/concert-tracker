@@ -68,9 +68,6 @@ export function FlightTime({ km, flight, linked = false }: { km: number; flight?
   );
 }
 
-/** "Closer to home" is by distance. Not green when the real flight takes longer than that. */
-export const looksNear = (c: { near: boolean; flight?: FlightBrief | null }) => c.near && !c.flight?.slow;
-
 /** The ticket price. Always with its icon: next to a flight time, a bare price reads as the flight's. */
 export function TicketPrice({ price }: { price: string }) {
   return (

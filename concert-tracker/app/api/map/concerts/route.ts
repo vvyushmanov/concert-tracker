@@ -5,7 +5,9 @@ import { dayWindowWhere, getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS, earliestToday } from '@/lib/concertDates';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { MAX_FRIENDS } from '@/lib/concertFilters';
-import { distanceFromHome, isNear } from '@/lib/distance';
+import { distanceFromHome } from '@/lib/distance';
+import { flightsFor } from '@/lib/flights/read';
+import { isCloser } from '@/lib/flights/view';
 import { idFrom } from '@/lib/requestInput';
 
 export async function GET(request: Request) {
@@ -131,6 +133,10 @@ export async function GET(request: Request) {
       merged.set(c.id, entry);
     }
 
+    // How far each is from this user's home, a friend's concert too.
+    const kmTo = new Map(Array.from(merged.values()).map(({ concert }) => [concert.id, distanceFromHome(home.home, concert.cityMapping)]));
+    const flights = await flightsFor(home.departures, Array.from(merged.values()).map(({ concert }) => ({ ...concert, distanceKm: kmTo.get(concert.id) ?? null })));
+
     // 4) Shape output + apply privacy filtering.
     const processedConcerts = Array.from(merged.values())
       .map(({ concert, own, interactions }) => {
@@ -174,7 +180,7 @@ export async function GET(request: Request) {
             artist: ac.artist,
           })),
           imageUrl: concert.imageUrl,
-          near: isNear(distanceFromHome(home.home, concert.cityMapping), home.nearHours),
+          near: isCloser(kmTo.get(concert.id) ?? null, flights.get(concert.id)?.flight, home.nearHours),
           coordinates,
           userInteractions: visibleInteractions.map((ui) => ({
             userId: ui.userId,
