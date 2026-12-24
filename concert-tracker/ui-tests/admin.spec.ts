@@ -1,4 +1,4 @@
-import { expect, noSeriousProblems, prisma, test } from './fixtures';
+import { expect, fewUsers, noSeriousProblems, prisma, test } from './fixtures';
 
 test.use({ role: 'ADMIN' });
 
@@ -60,13 +60,24 @@ test('the audit log keeps what a deleted user did, under their name', async ({ p
   expect(await prisma.settingAuditLog.count({ where: { userId: user.id, username: user.username, newValue: 'DELETED' } })).toBe(1);
 });
 
+test('nobody takes the admin role from themselves', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 400/);
+  await fewUsers(page, user);
+  page.on('dialog', (d) => void d.accept());
+  await page.goto('/admin/users');
+  await page.getByRole('row').filter({ hasText: user.username }).getByRole('button', { name: 'Change to User' }).click();
+  await expect(page.getByText('Cannot change your own role')).toBeVisible();
+  expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).role).toBe('ADMIN');
+});
+
 test('who is no admin any more, or has no account any more, notices it at once', async ({ page, user, isMobile }) => {
   test.skip(isMobile, 'the same server');
-  await page.goto('/admin/users');
+  // What the pages ask for is answered before each change: later, those answers would be errors.
+  await page.goto('/admin/users', { waitUntil: 'networkidle' });
   await expect(page).toHaveURL('/admin/users');
   await prisma.user.update({ where: { id: user.id }, data: { role: 'USER' } });
   expect((await page.request.get('/api/admin/users')).status(), 'an admin route').toBe(403);
-  await page.goto('/admin/users');
+  await page.goto('/admin/users', { waitUntil: 'networkidle' });
   await expect(page).toHaveURL('/');
   await prisma.user.delete({ where: { id: user.id } });
   expect((await page.request.get('/api/notifications')).status(), 'any other route').toBe(401);
