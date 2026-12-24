@@ -7,7 +7,7 @@ import re
 from unidecode import unidecode
 
 # Here the part in brackets says which of two cities it is, not which part of one (#273)
-OWN_CITY = ('Frankfurt (Oder)', 'Halle (Westfalen)')
+OWN_CITY = ('Frankfurt (Oder)',)
 ABBREVIATIONS = {
     'St.': 'Saint',
     'St ': 'Saint ',

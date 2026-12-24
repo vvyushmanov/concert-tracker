@@ -5,10 +5,9 @@
  */
 import type { CityMapping, Prisma } from '@prisma/client';
 import { countryOf } from '@/lib/addCountry';
+import { OWN_CITY } from '@/lib/concertList';
 import { toLatin } from '@/lib/sameShow';
 
-/** Here the part in brackets says which of two cities it is, not which part of one (#273). */
-const OWN_CITY = ['Frankfurt (Oder)', 'Halle (Westfalen)'];
 const ABBREVIATIONS = [['St.', 'Saint'], ['St ', 'Saint '], ['Ste.', 'Sainte'], ['Ste ', 'Sainte ']];
 
 /**

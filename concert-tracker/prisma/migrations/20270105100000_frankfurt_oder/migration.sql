@@ -10,3 +10,9 @@ UPDATE `CityMapping` m
 JOIN `CityNormalized` n ON n.`normalizedCity` = m.`originalCity` AND n.`countryId` = m.`countryId`
 SET m.`cityNormalizedId` = n.`id`, m.`latitude` = 52.3412273, m.`longitude` = 14.549452, m.`updatedAt` = UNIX_TIMESTAMP()
 WHERE m.`originalCity` = 'Frankfurt (Oder)';
+
+-- What flights to the other Frankfurt cost: they are searched again.
+DELETE o FROM `FlightOffer` o
+JOIN `Concert` c ON c.`id` = o.`concertId`
+JOIN `CityMapping` m ON m.`id` = c.`cityMappingId`
+WHERE m.`originalCity` = 'Frankfurt (Oder)';
