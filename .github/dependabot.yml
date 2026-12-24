@@ -1,0 +1,44 @@
+# New versions of what this repo uses, as pull requests: every Monday morning, small updates together
+# in one PR for each part. CI tests them like any other PR; nothing merges by itself.
+#
+# Major versions are left out: each is a piece of work with an issue of its own. Electron is the
+# exception, because one major is only supported for some months.
+#
+# A merge under agent/, or of .github/workflows/agent.yml, rolls the agent out to production at once.
+# Some actions run only after a merge or with a release (pushing an image, signing it): a PR's green checks
+# say nothing about those.
+# Node's and Alpine's images need no PR: every build takes the newest of their line.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /concert-tracker
+    schedule: { interval: weekly, day: monday, time: "05:00" }
+    groups:
+      app:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message: { prefix: chore, include: scope }
+    labels: [cleanup, "area:web"]
+
+  - package-ecosystem: npm
+    directory: /agent
+    schedule: { interval: weekly, day: monday, time: "05:00" }
+    groups:
+      agent:
+        patterns: ["*"]
+    commit-message: { prefix: chore, include: scope }
+    labels: [cleanup, "area:agent"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:00" }
+    groups:
+      actions:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message: { prefix: chore, include: scope }
+    labels: [cleanup, "area:infra"]
