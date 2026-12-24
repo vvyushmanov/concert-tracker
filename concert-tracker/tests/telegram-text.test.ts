@@ -29,6 +29,8 @@ eq(text([show('A', 'X', '2027-12-20')]).split('\n')[2], '<b>A</b>: X 20 Dec 2027
 eq(text([show('Tom & <Jerry>', 'X', '2027-05-01')]).split('\n')[2], '<b>Tom &amp; &lt;Jerry&gt;</b>: X 1 May', 'names are text, not tags');
 const long = Array.from({ length: 80 }, (_, i) => show(`${'<&>'.repeat(60)}${i % 16}`, '&'.repeat(100), '2027-12-20', { playcount: 100 - i }));
 eq(plainText(text(long, 'https://concerts.example/?news=123456')).length < 4096, true, 'the longest message is one that Telegram takes');
+eq(text([show(`${'x'.repeat(58)}🎸🎸🎸`, `${'y'.repeat(28)}🎸🎸`, '2027-05-01'), show('🎸'.repeat(60), 'X', '2027-05-01')]).split('\n').slice(2),
+  [`<b>${'x'.repeat(58)}🎸…</b>: ${'y'.repeat(28)}🎸🎸 1 May`, `<b>${'🎸'.repeat(60)}</b>: X 1 May`], 'a long name is never cut in the middle of a character (#274)');
 const crowd = Array.from({ length: 12 }, (_, i) => show(`Artist ${i}`, 'X', '2027-05-01', { playcount: 100 - i }));
 eq(text(crowd).split('\n').slice(-2), ['<b>Artist 9</b>: X 1 May', '…and 2 more artists'], 'ten artists, then how many more');
 eq(plainText(text([show('Tom & <Jerry>', 'X', '2027-05-01')], 'https://c.example/?a=1&b=2')), '🎸 New concert\n\nTom & <Jerry>: X 1 May\n\nOpen it: https://c.example/?a=1&b=2', 'the same without tags');

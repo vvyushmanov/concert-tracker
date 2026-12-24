@@ -8,6 +8,7 @@
  * Server only.
  */
 import type { JobOutcome } from '@prisma/client';
+import { cut } from '@/lib/cut';
 import { redact, stripAnsi } from '@/lib/jobLog';
 import { positionOf, type JobProgress } from '@/lib/jobProgress';
 import { prisma } from '@/lib/prisma';
@@ -71,7 +72,7 @@ const reason = (e: unknown) =>
 /** Fit for the column and for a page: without credentials, and never cut in the middle of a character. */
 function clean(text: string | null | undefined, max: number): string | null {
   const whole = redact(stripAnsi(text ?? '')).toWellFormed().trim();
-  return Array.from(whole).slice(0, max).join('') || null;
+  return cut(whole, max) || null;
 }
 
 /**
