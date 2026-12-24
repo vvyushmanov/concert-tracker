@@ -250,6 +250,8 @@ test('"Mark all as read" leaves what came after the list was loaded', async ({ p
 
   await page.goto('/notifications');
   await expect(page.getByText('Came later')).toBeVisible();
+  // Without a number the bell only hasn't counted yet; once it has, no number means that the server has marked it.
+  await expect(page.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible();
   await page.getByRole('button', { name: 'Mark all as read' }).click();
   await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
   expect(await prisma.notification.count({ where: { userId: user.id, read: false } })).toBe(0);

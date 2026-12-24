@@ -132,27 +132,6 @@ export default function MapClient({ userId, nearHome, hasFavorites, countryNames
   const setPeriod = (first: number, last: number) => setFilters({ period: livePeriod([first, last], today) });
   const [showCustomDateRange, setShowCustomDateRange] = useState(typeof filters.period !== 'number');
 
-  // Fetch friends list on mount
-  useEffect(() => {
-    fetchFriends();
-  }, []);
-
-  // Counts "ask again": after a mark, and the Retry button.
-  const [asked, setAsked] = useState(0);
-  const askAgain = useCallback(() => setAsked((n) => n + 1), []);
-
-  // Fetch concerts when the period or the friends change; the other filters are applied here.
-  // Only the latest question's answer counts: the one before it is cancelled, or a slow answer
-  // would put its period under the new one's button.
-  const friendIds = filters.friends.join(',');
-  useEffect(() => {
-    const controller = new AbortController();
-    const params = new URLSearchParams({ startDate: String(startDate), endDate: String(endDate) });
-    if (friendIds) params.set('friendIds', friendIds);
-    fetchConcerts(params, controller.signal);
-    return () => controller.abort();
-  }, [startDate, endDate, friendIds, asked]);
-
   const fetchFriends = async () => {
     try {
       const response = await fetch('/api/map/friends');
@@ -185,6 +164,27 @@ export default function MapClient({ userId, nearHome, hasFavorites, countryNames
       if (!signal.aborted) setLoading(false);
     }
   };
+
+  // Fetch friends list on mount
+  useEffect(() => {
+    fetchFriends();
+  }, []);
+
+  // Counts "ask again": after a mark, and the Retry button.
+  const [asked, setAsked] = useState(0);
+  const askAgain = useCallback(() => setAsked((n) => n + 1), []);
+
+  // Fetch concerts when the period or the friends change; the other filters are applied here.
+  // Only the latest question's answer counts: the one before it is cancelled, or a slow answer
+  // would put its period under the new one's button.
+  const friendIds = filters.friends.join(',');
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({ startDate: String(startDate), endDate: String(endDate) });
+    if (friendIds) params.set('friendIds', friendIds);
+    fetchConcerts(params, controller.signal);
+    return () => controller.abort();
+  }, [startDate, endDate, friendIds, asked]);
 
   /** "Saved" counts only who marked it, "shared" asks for more than one of the people on the map. */
   const inScope = useMemo(() => {

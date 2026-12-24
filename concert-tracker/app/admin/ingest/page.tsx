@@ -29,6 +29,7 @@ export default async function AdminIngestPage() {
     redirect('/');
   }
 
+  // eslint-disable-next-line react-hooks/purity -- a server component: it renders once for each request
   const now = Math.floor(Date.now() / 1000);
   const [{ workerOn, counts, last, failures, countries }, jobs, duplicates] = await Promise.all([ingestHealth(now), jobHealth(now), waitingDuplicates()]);
   const failed = counts.PARTIAL + counts.ERROR;
