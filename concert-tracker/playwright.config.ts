@@ -20,6 +20,8 @@ process.env.SPOTIFY_API_URL = `http://localhost:${spotifyPort}`;
 /** tests/fake-google.ts, instead of Google (#196). */
 const googlePort = port + 3;
 process.env.GOOGLE_ACCOUNTS_URL = `http://localhost:${googlePort}`;
+/** The specs seal with it what the server opens (lib/secretBox.ts). */
+process.env.AUTH_SECRET = 'ui-tests-only';
 
 export default defineConfig({
   testDir: 'ui-tests',
@@ -70,7 +72,7 @@ export default defineConfig({
       // The image's time zone.
       TZ: 'UTC',
       DATABASE_URL: process.env.DATABASE_URL!,
-      AUTH_SECRET: 'ui-tests-only',
+      AUTH_SECRET: process.env.AUTH_SECRET,
       AUTH_URL: baseURL,
       NEXTAUTH_URL: baseURL,
       AUTH_TRUST_HOST: 'true',

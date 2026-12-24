@@ -78,14 +78,20 @@ test('comes back to the same place', async ({ page }) => {
   await page.goto('/api/auth/session');
   await page.goBack();
   await isThere('Back from another site');
+});
 
+test('comes back to the same place from a concert that was reloaded', async ({ page }) => {
+  await page.goto('/');
+  await scrollTo(page, 8000);
+  const there = await place(page);
+  expect(there.row).toBeTruthy();
   await opener(page.locator('article').filter({ has: page.locator(`[data-concert-open="${there.row}"]`) })).click();
   await expect(panel(page)).toBeVisible();
   await page.reload();
   await expect(panel(page)).toBeVisible();
   await page.goBack();
   await expect(panel(page)).toBeHidden();
-  await isThere('a concert opened, a reload, and Back');
+  await expect.poll(() => place(page)).toEqual(there);
 });
 
 test('stays in place when the filters change far down', async ({ page }) => {

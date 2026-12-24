@@ -268,8 +268,9 @@ async function followPopup(page: Page, name: string, id: number) {
 /** A phone held sideways, with the browser's own bars. */
 const SIDEWAYS = { width: 740, height: 340 };
 
-test("a marker's popup leads to the concert, also on a phone held sideways", async ({ page, isMobile }) => {
-  for (const screen of isMobile ? [...screens(true), SIDEWAYS] : screens(false)) {
+for (const [device, screen] of [...[...SCREENS.phone, SIDEWAYS].map((s) => ['phone', s] as const), ...SCREENS.desktop.map((s) => ['desktop', s] as const)]) {
+  test(`a marker's popup leads to the concert, also on a phone held sideways: ${screen.width} by ${screen.height}`, async ({ page, isMobile }) => {
+    test.skip(isMobile !== (device === 'phone'), 'a screen of the other kind');
     await page.setViewportSize(screen);
     await page.goto('/map');
     await expect(page.getByText('39 concerts found')).toBeAttached();
@@ -281,8 +282,8 @@ test("a marker's popup leads to the concert, also on a phone held sideways", asy
     await expect(page.getByText(/^2 concerts found/)).toBeAttached();
     await expect(page.locator('.custom-concert-marker')).toHaveCount(2);
     await followPopup(page, 'Glass Cathedral - European Tour', await concertId('Glass Cathedral', 'İstanbul'));
-  }
-});
+  });
+}
 
 test("a mark set at a marker leaves its popup and its concerts there", async ({ page, user, isMobile }) => {
   await prisma.userConcert.updateMany({ where: { userId: user.id, concertId: await concertId('Glass Cathedral', 'İstanbul') }, data: { status: 'INTERESTED' } });

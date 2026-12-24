@@ -110,7 +110,10 @@ test("the panel leads to the tour's other dates", async ({ page }) => {
   await expect(panel(page).getByRole('definition').getByText('Athens, Greece')).toBeVisible();
 });
 
-test('the panel says how far off a concert is, and of one of several days when it is on', async ({ page }) => {
+for (const [when, dates] of [
+  ['to come or on', [[1, 3, 'tomorrow'], [0, 0, 'today'], [0, 2, 'on now'], [-2, 1, 'on now']]],
+  ['on its last day or over', [[-2, 0, 'on now'], [-3, -1, 'yesterday'], [-5, -5, '5 days ago']]],
+] as const) test(`the panel says how far off a concert is, and of one of several days when it is on: ${when}`, async ({ page }) => {
   await page.goto('/');
   const today = await page.evaluate(() => Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) / 1000);
   const id = await concertId('Glass Cathedral', 'Wien');
@@ -120,7 +123,7 @@ test('the panel says how far off a concert is, and of one of several days when i
     const [dateStart, dateEnd] = days.map((d) => today + d * 86400);
     await route.fulfill({ response: answer, json: { ...(await answer.json()), dateStart, dateEnd } });
   });
-  for (const [first, last, said] of [[1, 3, 'tomorrow'], [0, 0, 'today'], [0, 2, 'on now'], [-2, 1, 'on now'], [-2, 0, 'on now'], [-3, -1, 'yesterday'], [-5, -5, '5 days ago']] as const) {
+  for (const [first, last, said] of dates) {
     days = [first, last];
     await page.goto(`/?concert=${id}`);
     await expect(panel(page).getByRole('definition').first(), `from day ${first} to ${last}`).toContainText(said);
@@ -139,8 +142,10 @@ test('"Mark all as seen" empties the New view', async ({ page }) => {
   await expect(fresh.locator('b')).toHaveText('0');
 });
 
+const unfollowSaintVoltage = (user: { id: number }) => prisma.userArtist.deleteMany({ where: { userId: user.id, artist: { name: 'Saint Voltage' } } });
+
 test('a marked concert stays when none of its artists is followed, and says so', async ({ page, user }) => {
-  await prisma.userArtist.deleteMany({ where: { userId: user.id, artist: { name: 'Saint Voltage' } } });
+  await unfollowSaintVoltage(user);
   await page.goto('/');
   const marked = row(page, 'Saint Voltage', 'Paris');
   await expect(marked.getByText('None of your artists')).toBeVisible();
@@ -158,7 +163,11 @@ test('a marked concert stays when none of its artists is followed, and says so',
   await expect(note).toBeVisible();
   await page.goto(`/concerts/${await concertId('Saint Voltage', 'Paris')}`);
   await expect(page.getByRole('note')).toContainText('No artist you follow is in the line-up');
+});
 
+test('a marked concert none of whose artists is followed leaves the list once the mark is taken off', async ({ page, user }) => {
+  await unfollowSaintVoltage(user);
+  const marked = row(page, 'Saint Voltage', 'Paris');
   await page.goto('/');
   await pressMark(page, mark(marked, 'Interested'));
   await expect(marked.getByText('None of your artists')).toHaveCount(0);
