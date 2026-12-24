@@ -3,8 +3,10 @@ import type { Page } from '@playwright/test';
 import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 
 // Each of these connects Spotify first and looks at several pages with axe. On a busy machine that alone takes the
-// 30 s a test has, whatever the app does. How long the app may take is the 7 s of each expect (#248).
+// 30 s a test has, whatever the app does (#248). How long the app may take is said for each step: 7 s for an expect,
+// and these, which would wait as long as the whole test otherwise.
 test.describe.configure({ timeout: 120_000 });
+test.use({ actionTimeout: 15_000, navigationTimeout: 30_000 });
 
 const has = (name: string, what: object) => fetch(`${process.env.SPOTIFY_API_URL}/account`, { method: 'POST', body: JSON.stringify({ name, ...what }) });
 const connect = async (page: Page, name: string) => {
