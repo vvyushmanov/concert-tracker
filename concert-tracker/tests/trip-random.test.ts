@@ -172,7 +172,9 @@ for (let n = 0; n < LISTS; n++) {
     const down = pick(shown);
     const known = new Set(turnedDownWith(down, shown, concerts, rules, easy).map((c) => c.id));
     const key = (p: Plan) => p.picks.map((c) => c.id).join();
-    must(!goodWeeks(concerts, rules, taken, known, easy).some((p) => key(p) === key(down)), 'a week that was turned down stays away', down);
+    const after = goodWeeks(concerts, rules, taken, known, easy);
+    must(!after.some((p) => key(p) === key(down)), 'a week that was turned down stays away', down);
+    must(after.every((p) => p.out !== down.out || p.back !== down.back || shown.some((o) => key(o) === key(p))), 'and no other comes on the same days', down);
     // By themselves: those on the days that are free now may be better. And on other days, if a visa is in time for those
     for (const other of shown) {
       const comes = (known: Set<number>) => goodWeeks(other.picks, rules, [], known, easy).length > 0;

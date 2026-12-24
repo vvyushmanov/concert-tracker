@@ -54,6 +54,8 @@ async function settings(me: number, other: number) {
   eq(/tr|gb|schengen|passport/.test(Buffer.from(row.value, 'base64url').toString('latin1')) || row.value.includes('{'), false, 'not readable in a copy of the database');
   const page = (await visaPage(me)).mine!;
   eq([page.info.name, page.rows[0].name, page.rows.map((r) => r.area).filter((a) => ['gb', 'jp'].includes(a)), page.more.some((m) => m.area === 'gb')], ['Turkey', 'Schengen countries', ['jp', 'gb'], false], 'the settings page: Schengen first, then what they say something of');
+  const kosovo: VisaSettings = { passport: 'xk', own: { xk: own('no') } };
+  eq([parseVisas(kosovo), (await visaPage(other)).mine!.more.find((m) => m.area === 'xk')?.name, (await visaPage(me)).passports.find((c) => c.code === 'xk')?.name], [kosovo, 'Kosovo', 'Kosovo'], 'Kosovo has no code of ISO’s, and is a country and a passport all the same');
   eq([page.more.some((m) => m.area === 'fr'), page.rows.some((r) => r.area === 'fr')], [true, false], 'a single Schengen country can be added');
   process.env.AUTH_SECRET = 'another';
   eq([await getVisas(me), (await visaPage(me)).lost, await visaFacts(me)], ['lost', true, null], 'after a change of the secret it is lost, and the page says so');

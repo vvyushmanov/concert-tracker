@@ -139,6 +139,20 @@ eq(visasFor(border, tripRules()).map((v) => v.entry.area), [SCHENGEN, 'rs'], 'an
   const [easy] = shown(tripRules(), [], true);
   eq([named([easy]), named(shown(tripRules(), turnedDownWith(easy, [easy], both, tripRules(), true)))], [['Subotica+Novi Sad'], ['Wien+Budapest']], 'turned down among those without a new visa: the one with a visa was never seen, and comes');
 }
+{
+  // What isn't shown on the days of a week goes with it
+  const BEOGRAD = place(5, 'Beograd', 'rs', 44.8, 20.46);
+  const r = tripRules({ [SCHENGEN]: own('rules', { weeks: 20 }) });
+  const named = (weeks: ReturnType<typeof goodWeeks>) => weeks.map((p) => p.picks.map((c) => c.city.name).join('+'));
+  const after = (concerts: TripConcert[]) => {
+    const weeks = goodWeeks(concerts, r);
+    return [named(weeks), named(goodWeeks(concerts, r, [], new Set(turnedDownWith(weeks[0], weeks, concerts, r).map((c) => c.id))))];
+  };
+  eq(after([show('2027-04-13', SUBOTICA), show('2027-04-15', NOVI_SAD), show('2027-04-15', BUDAPEST)]), [['Subotica+Novi Sad'], []], 'turned down: nor does one come that takes a visa, with a concert that was in no week');
+  const favorite = show('2027-04-13', BUDAPEST);
+  favorite.acts[0].favorite = true;
+  eq(after([show('2027-04-13', NOVI_SAD), show('2027-04-15', BEOGRAD, 5000), show('2027-04-15', SUBOTICA), favorite]), [['Novi Sad+Beograd', 'Budapest+Subotica'], ['Budapest+Subotica']], 'nor one with a concert that one needing a visa has, too');
+}
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

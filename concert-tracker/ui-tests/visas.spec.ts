@@ -5,6 +5,7 @@
 import type { Page } from '@playwright/test';
 import { concertDayKey } from '../lib/concertDates';
 import { retryWrite } from '../lib/retryWrite';
+import rules from '../lib/trips/entryRules.json';
 import { daysText } from '../lib/trips/view';
 import { expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 import { DAY, on, shows } from './trip-shows';
@@ -209,4 +210,23 @@ test('a plan asks for the passport, and has the word on an airport and on other 
   await expect(page.getByRole('list', { name: 'Other concerts of yours' }).getByRole('listitem').filter({ hasText: 'Cedar' })).toContainText('Visa: apply by');
   await expect(card(page)).not.toContainText('Schengen');
   await fine(page);
+});
+
+/** When the article was read, it was another day here than in Greenwich. */
+const { asOf } = rules.passports.tr;
+test.describe('far away, in the dark', () => {
+  test.use({ timezoneId: new Date(asOf * 1000).getUTCHours() < 10 ? 'Pacific/Honolulu' : 'Pacific/Kiritimati', colorScheme: 'dark' });
+
+  test('the rules are of the article’s own day, and the field for a visa’s date is a dark one', async ({ page, user }) => {
+    await twoWeeks(user);
+    await page.goto('/settings#visas');
+    await choose(page, 'Turkey');
+    const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(asOf * 1000);
+    await expect(settings(page)).toContainText(`article of ${day}`);
+    await page.reload();
+    await expect(settings(page)).toContainText(`article of ${day}`);
+    await country(page, 'Schengen countries').getByRole('combobox').selectOption({ label: 'I have a visa' });
+    await expect(country(page, 'Schengen countries').locator('input[type=date]')).toHaveCSS('color-scheme', 'dark');
+    await fine(page);
+  });
 });
