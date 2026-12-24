@@ -146,13 +146,15 @@ interface Offer {
   way?: [number, number, number];
   /** Days before the concert and after it; not `fits`: other days of the month. */
   days?: [number, number];
+  /** Lands in the morning of the next day. */
+  overnight?: boolean;
   fits?: boolean;
   airline?: string;
 }
 const FLIGHTS: Record<string, Offer[]> = {
   // On sale for the concert's days.
   'Ashen Meridian @ Wien': [{ kind: 'live', to: 'VIE', price: 146, way: [225, 252, 0], days: [1, 1], fits: true, airline: 'Example Air' }],
-  'Glass Cathedral @ İstanbul': [{ kind: 'live', to: 'IST', price: 231, way: [265, 305, 0], days: [1, 1], fits: true, airline: 'Example Air' }],
+  'Glass Cathedral @ İstanbul': [{ kind: 'live', to: 'IST', price: 231, way: [265, 305, 0], days: [1, 1], overnight: true, fits: true, airline: 'Example Air' }],
   // Seen by others for the concert's days.
   'Ashen Meridian @ Berlin': [{ kind: 'month', to: 'BER', price: 141, way: [220, 235, 0], days: [1, 2], fits: true }],
   // On sale is only a dear one with a change; others found a better one a few days longer.
@@ -291,7 +293,7 @@ async function main() {
           data: {
             concertId: concert.id, origin: 'LIS', kind: o.kind, tripKey: tripKey(concert), nextAt: now + 30 * DAY, checkedAt: now,
             destination: o.to, price: o.price, outMinutes: o.way?.[0], backMinutes: o.way?.[1], outStops: o.way?.[2], backStops: o.way?.[2],
-            outDay: o.days && dateStart - o.days[0] * DAY, backDay: o.days && concert.dateEnd + o.days[1] * DAY,
+            outDay: o.days && dateStart - o.days[0] * DAY, firstNight: o.days && dateStart - (o.days[0] - Number(o.overnight ?? 0)) * DAY, backDay: o.days && concert.dateEnd + o.days[1] * DAY,
             fits: o.fits ?? false, airline: o.airline, pricedAt: o.price ? now - (o.kind === 'live' ? 0 : 2 * DAY) : null,
           },
         });
