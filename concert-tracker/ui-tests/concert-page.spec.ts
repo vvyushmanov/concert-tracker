@@ -83,3 +83,22 @@ test('the links to a concert open its page, and it leads back to the concerts', 
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Concerts' })).toBeVisible();
 });
+
+test('an artist in the line-up leads to their concerts, whomever the user follows', async ({ page, user }) => {
+  const act = await prisma.artist.findFirstOrThrow({ where: { name: 'Copper Teeth' } });
+  const id = await concertId('Ashen Meridian', 'Wien');
+  await prisma.userArtist.deleteMany({ where: { userId: user.id } });
+  await prisma.userConcert.deleteMany({ where: { userId: user.id } });
+  const countries = (await prisma.userActiveCountry.findMany({ where: { userId: user.id } })).map((c) => c.countryId);
+  const theirs = await prisma.concert.count({
+    where: { artists: { some: { artistId: act.id } }, countryId: { in: countries }, dateStart: { gt: Date.now() / 1000 + 86400 } },
+  });
+  expect(theirs).toBeGreaterThan(0);
+
+  await page.goto(`/concerts/${id}`);
+  await page.getByRole('link', { name: act.name }).first().click();
+  await expect(page).toHaveURL(`/artists/${act.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: act.name })).toBeVisible();
+  await expect(page.getByText(`${theirs} upcoming concert${theirs === 1 ? '' : 's'}`, { exact: true })).toBeVisible();
+  await expect(page.locator(`a[href="/concerts/${id}"]`)).toBeVisible();
+});
