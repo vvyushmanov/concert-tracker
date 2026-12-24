@@ -52,7 +52,7 @@ fi
 # 5. Seed database (create default admin if needed)
 echo ""
 echo "Step 5: Seeding database..."
-if npx prisma db seed; then
+if npx tsx prisma/seed.ts; then
     echo "✓ Database seeding complete"
 else
     echo "⚠️  Seeding failed, but continuing startup..."
