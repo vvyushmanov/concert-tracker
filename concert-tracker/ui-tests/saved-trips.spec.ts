@@ -47,7 +47,7 @@ test('a plan is saved, listed, and linked from its concerts', async ({ page, use
   await expect(said(page)).toHaveCount(0);
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Trips' }).click();
-  await expect(title(page)).toHaveText('My trips');
+  await expect(title(page)).toHaveText('Trips');
   const item = page.getByRole('list', { name: 'Trips to come' }).getByRole('listitem');
   await expect(item).toHaveCount(1);
   await expect(item).toContainText('Wien → Praha → Berlin');
@@ -360,7 +360,7 @@ test('on a phone Trips is in the bottom bar, and Artists under More', async ({ p
   const tabs = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
   await expect(tabs.filter({ visible: true })).toHaveText(['Concerts', 'Calendar', 'Map', 'Trips']);
   await tabs.filter({ hasText: 'Trips' }).click();
-  await expect(title(page)).toHaveText('My trips');
+  await expect(title(page)).toHaveText('Trips');
   await expect(tabs.filter({ hasText: 'Trips' })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('navigation', { name: 'More pages' }).getByRole('link', { name: 'Artists' }).click();

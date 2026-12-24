@@ -134,6 +134,22 @@ async function run() {
   await offer(after, 200);
   const way = async () => ((await load(`must=${main.id}`)) as TripData).concerts.find((c) => c.id === main.id)!.way;
   eq(await way(), { by: 'air', hours: 4, hoursOut: 3.5, euros: 100, basis: 'fare', from: 'LIS', to: 'VIE', airportKm: 18, fareDays: { out: after.dateStart - DAY, back: after.dateStart + DAY }, ahead: 2 }, 'a fare seen for another concert there: half of it, and the longer way');
+  const days = (out: number, back: number) => `out=${concertDayKey(today + out * DAY)}&back=${concertDayKey(today + back * DAY)}`;
+  const few = (await load(`${days(58, 62)}&with=${main.id}`)) as TripData;
+  eq([few.concerts.some((c) => c.id === after.id), few.concerts.find((c) => c.id === main.id)!.way], [false, await way()], 'the same in a plan of a few days, without that other concert');
+  const late = await show('late', wien, 107);
+  const far = async (query: string) => ((await load(query)) as TripData).concerts.find((c) => c.id === late.id)!.way.basis;
+  eq([await far(`${days(105, 110)}&with=${late.id}`), await far(`must=${late.id}`)], ['guess', 'guess'], 'one of more than 30 days before says nothing');
+  await prisma.concert.delete({ where: { id: late.id } });
+  // Two on one evening, each with a fare; and one between two others
+  const [cheaper, dearer] = [await show('cheaper', wien, 140), await show('dearer', wien, 140)];
+  const [between, later] = [await show('between', wien, 145), await show('later', wien, 150)];
+  await offer(cheaper, 100);
+  await offer(dearer, 180);
+  await offer(later, 60);
+  const spring = (await load(`${days(139, 151)}&with=${between.id}`)) as TripData;
+  eq([cheaper, dearer, between].map((c) => spring.concerts.find((o) => o.id === c.id)!.way.euros), [50, 90, 30], 'each its own; between two as near: the cheaper one');
+  await prisma.concert.deleteMany({ where: { id: { in: [cheaper, dearer, between, later].map((c) => c.id) } } });
   await offer(main, 140);
   eq((await way()).euros, 70, 'its own fare comes first');
 

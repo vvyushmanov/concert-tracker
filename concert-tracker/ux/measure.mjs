@@ -54,6 +54,7 @@ for (const route of routes) {
       setTimeout(look, 10);
     });
     await page.goto(`${BASE}${route}`, { waitUntil: 'load' });
+    if (new URL(page.url()).pathname === '/login') throw new Error('not signed in: check UX_PASSWORD, and that the server has its database');
     await page.waitForFunction(() => window.m.works !== null);
     await page.waitForTimeout(1500);
     const first = await page.evaluate(() => ({
@@ -77,12 +78,15 @@ for (const route of routes) {
         await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
         return performance.now() - t;
       }, selector);
-    const lensOn = await tap('[data-lens=saved]');
-    const lensOff = await tap('[data-lens=saved]');
-    const mark = await tap('article [aria-label^="Interested: "]');
-    await tap('article [aria-label^="Interested: "]');
-    await page.waitForTimeout(300);
-    runs.push({ ...first, lensOn, lensOff, mark });
+    const taps = {};
+    if (await page.$('[data-lens=saved]')) { // only the concerts page has them
+      taps.lensOn = await tap('[data-lens=saved]');
+      taps.lensOff = await tap('[data-lens=saved]');
+      taps.mark = await tap('article [aria-label^="Interested: "]');
+      await tap('article [aria-label^="Interested: "]');
+      await page.waitForTimeout(300);
+    }
+    runs.push({ ...first, ...taps });
     await page.close();
   }
   await ctx.close();

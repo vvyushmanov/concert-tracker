@@ -5,8 +5,9 @@ into a trip there. "Plan a trip" opens the plan (`/trips/plan`): a short, a one-
 day by day, on a map, with what it costs. Concerts are added, swapped, taken out or marked as a must by hand,
 and the first and the last day can be moved. It needs a home city (Settings).
 
-A plan that is good is saved, and then it is under Trips. This is a part of the trip planner (#215). To come:
-good weeks the app finds itself (#218), visas (#219), reminders and flight prices (#220), friends (#221), timetables (#222), housing (#223).
+A plan that is good is saved, and then it is under Trips. Below the saved ones, that page suggests good weeks the app
+has found itself. This is a part of the trip planner (#215). To come: visas (#219), reminders and flight prices (#220),
+friends (#221), timetables (#222), housing (#223).
 
 ## Which concerts (`lib/trips/load.ts`)
 
@@ -36,10 +37,11 @@ good weeks the app finds itself (#218), visas (#219), reminders and flight price
 
 Everything but the tickets is an estimate, and the page says so.
 
-- **Flights:** the return fare the app knows for the city ([FLIGHTS.md](FLIGHTS.md)), of the nearest days. A trip that begins
-  in one city and ends in another counts half of each. Without a fare: a guess from the distance. Prices of single and
-  open-jaw tickets come with #220: Ignav, the paid source, has them (`/api/fares/one-way`, `/api/fares/search`);
-  the documentation of Aviasales' price data doesn't say how to get them.
+- **Flights:** the return fare the app knows for the concert ([FLIGHTS.md](FLIGHTS.md)), else for the nearest day of another
+  one in the city, at most 30 days away: a concert has the same fare in every plan. A trip that begins in one city and
+  ends in another counts half of each. Without a fare: a guess from the distance. Prices of single and open-jaw tickets
+  come with #220: Ignav, the paid source, has them (`/api/fares/one-way`, `/api/fares/search`); the documentation of
+  Aviasales' price data doesn't say how to get them.
 - **Trains and buses** (`rides.ts`): from the distance over land, slower in the Balkans and the Caucasus. Bridges and
   tunnels are known (Channel Tunnel, Øresund, Sicily), ferries are not: across a sea there is
   "no train or bus". Outside Europe rides stay within a country, or a group of neighbours the file lists.
@@ -73,5 +75,25 @@ The limits (`TRIP_LIMITS`) are in the settings under Trips.
   longer listed: said too. Two stored concerts that are merged (`lib/duplicates.ts`): the trip keeps the one that is left.
 - **Deleting can be undone.** The row stays for a day (`deletedAt`); the next deletion by anybody removes older ones.
 
-`tests/trip-rules.test.ts` checks the calculation, `tests/trip-load.test.ts` what it is made from, `tests/saved-trips.test.ts`
-what is saved, `ui-tests/trips.spec.ts` and `ui-tests/saved-trips.spec.ts` the pages.
+## Good weeks for a trip (#218, `lib/trips/weeks.ts`)
+
+The app looks for them among all the concerts of the user's list, with the rules and the costs above.
+
+- **From two months ahead**, as far as concerts are known. Flights are dear sooner, and a visa takes its time.
+- **Weeks** from weekend to weekend: Saturday to the Sunday after the next, or Friday evening to Saturday. **Long
+  weekends** of three or four days, only for a way that is "closer to home". A festival no such week can hold gets
+  the days around it.
+- **Worth a trip:** concerts of two of the user's artists, or one with a favorite or a mark.
+- **None overlaps** another one or a saved trip, nor takes the user away from a concert they are going to. Of those that
+  would, the better one stays: what the concerts are worth, less the costs that count against that. That is
+  also the order of the list; the cheapest or the soonest can come first instead (`?first=cheap`, `?first=soon`).
+- **One opens as a plan** and is changed and saved like any other. After that its days are taken.
+- **"Not interested"** (`TurnedDownWeek`) remembers the concerts known for these days, not the days: a week made only of
+  them isn't suggested again, whatever its first and last day. A new concert that fits in, or one of an artist followed
+  since, brings it back. Others on those days have their turn. It can be undone at once, and is forgotten when the week is over.
+- **Nothing else is stored.** The list is made when the page opens. With 1,000 concerts the server
+  needs about 200 ms for the page, a bit less than for the concerts page.
+
+`tests/trip-rules.test.ts` checks the calculation and the good weeks, `tests/trip-load.test.ts` what they are made from,
+`tests/saved-trips.test.ts` what is saved, `tests/good-weeks.test.ts` what a user is suggested, and `ui-tests/trips.spec.ts`,
+`ui-tests/saved-trips.spec.ts` and `ui-tests/good-weeks.spec.ts` the pages.

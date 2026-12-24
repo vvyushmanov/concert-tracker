@@ -1,24 +1,41 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Bottom from './Bottom';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import Bottom, { type Message } from './Bottom';
 import { send } from './send';
-import { takeSaid, useRefresh, type Said } from './useRefresh';
+import { takeSaid, useRefresh } from './useRefresh';
 
-/** On "My trips": a trip was deleted a moment ago, and can come back. */
-export default function WhatHappened() {
+interface List {
+  /** Tells the user something at the bottom of the page, in place of what was said there before. */
+  say: (message: Message | null) => void;
+  /** Loads the lists again. */
+  refresh: () => void;
+}
+const Context = createContext<List>({ say: () => {}, refresh: () => {} });
+export const useList = () => useContext(Context);
+
+/** Around the lists of trips: what has just happened, and a trip that was deleted a moment ago can come back. */
+export default function WhatHappened({ children }: { children: ReactNode }) {
   const { refresh } = useRefresh();
-  const [said, setSaid] = useState<Said | null>(null);
+  const [message, say] = useState<Message | null>(null);
   useEffect(() => {
-    const message = takeSaid();
-    if (message) setSaid(message);
-  }, []);
+    const said = takeSaid();
+    if (!said) return;
+    const restore = async () => {
+      const answer = await send(`/${said.deleted}`, 'PATCH', { deleted: false });
+      if (!answer?.ok) return say({ text: 'The trip is not back yet. Try again in a moment.', ...undo });
+      say(null);
+      refresh();
+    };
+    const undo = said.deleted ? { button: 'Undo', onPress: restore } : {};
+    say({ text: said.text, ...undo });
+  }, [refresh]);
 
-  const restore = async () => {
-    const answer = await send(`/${said!.deleted}`, 'PATCH', { deleted: false });
-    if (!answer?.ok) return setSaid({ ...said!, text: 'The trip is not back yet. Try again in a moment.' });
-    setSaid(null);
-    refresh();
-  };
-  return <Bottom message={said && { text: said.text, onClose: () => setSaid(null), ...(said.deleted && { button: 'Undo', onPress: restore }) }} />;
+  const list = useMemo(() => ({ say, refresh }), [refresh]);
+  return (
+    <Context.Provider value={list}>
+      {children}
+      <Bottom message={message && { ...message, onClose: () => say(null) }} />
+    </Context.Provider>
+  );
 }

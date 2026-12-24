@@ -8,9 +8,10 @@ import { daysNeeded, openPlan, readAddress, writeAddress } from '@/lib/trips/add
 import { costsOf, waysBasis } from '@/lib/trips/costs';
 import { rideEuros, rideHours, type City } from '@/lib/trips/rides';
 import {
-  clash, DEFAULT_LIMITS, firstVersion, fitsDays, missed, moveDays, otherConcerts, parseLimits, ridesOf, solve, swapIn, versions, wayProblems, waysOf, weekday, worth,
+  clash, dayCount, DEFAULT_LIMITS, firstVersion, fitsDays, missed, moveDays, otherConcerts, parseLimits, ridesOf, solve, swapIn, versions, wayProblems, waysOf, weekday, worth,
   type TripConcert, type TripRules, type Way,
 } from '@/lib/trips/rules';
+import { goodWeeks } from '@/lib/trips/weeks';
 
 let failed = 0;
 function eq<T>(actual: T, expected: T, msg: string) {
@@ -272,6 +273,66 @@ console.log('\nthe address');
   eq([at('must=999').plan, at('must=999').versions], [null, []], 'nothing known: no plan');
 }
 
+console.log('\ngood weeks');
+{
+  // Today is 4 January: from 5 March on. 13 March is a Saturday
+  const all = (list: TripConcert[], rules = RULES, ...more: [{ out: number; back: number }[]?, Set<number>?]) => goodWeeks(list, rules, ...more).map((p) => `${days(p)} ${names(p.picks)}`);
+  const a = show('2027-03-16', WIEN), b = show('2027-03-18', PRAHA), c = show('2027-03-20', BERLIN);
+  const week = `2027-03-13 2027-03-21 ${names([a, b, c])}`;
+  eq(all([a, b, c]), [week], 'three concerts in a row: one week, from weekend to weekend');
+  eq(all([]), [], 'nothing without concerts');
+  eq(all([show('2027-02-16', WIEN), show('2027-02-18', PRAHA)]), [], 'nor for the next two months');
+  eq(all([show('2027-03-07', WIEN), show('2027-03-08', WIEN)]).map((w) => w.slice(0, 10)), ['2027-03-06'], 'the first Saturday after them');
+  eq(all([show('2027-03-05', WIEN, { status: 'GOING' })]), [], 'for a concert on the first day one would have to leave before');
+
+  const [sat, sun] = [show('2027-03-20', WIEN), show('2027-03-21', WIEN)];
+  eq(all([sat, sun]), [`2027-03-20 2027-03-22 ${names([sat, sun])}`], 'two evenings near enough: a long weekend');
+  const [farSat, farSun] = [sat, sun].map((o) => ({ ...o, way: fly(5) }));
+  eq(all([farSat, farSun]), [`2027-03-19 2027-03-27 ${names([farSat, farSun])}`], 'a longer flight: a week, from Friday after work to be there on Saturday');
+  eq(all([farSat, farSun], { ...RULES, nearHours: 5 }).map((w) => w.slice(0, 21)), ['2027-03-19 2027-03-22'], 'unless the user calls that near');
+
+  const acts = (favorite: boolean, ...ids: number[]) => ({ acts: ids.map((id) => ({ id, favorite, plays: 100 })) });
+  const one = (more: Partial<TripConcert>) => all([show('2027-03-20', WIEN, more)]).length;
+  eq([one({}), one({ status: 'INTERESTED' }), one({ status: 'GOING' }), one(acts(true, 1)), one(acts(false, 1, 2)), one(acts(false))], [0, 1, 1, 1, 1, 0], 'one concert is enough with a mark, a favorite or two artists');
+  eq(all([show('2027-03-16', WIEN, acts(false, 1)), show('2027-03-18', PRAHA, acts(false, 1))]), [], 'one artist in two cities is one');
+  eq(all([a, { ...b, delisted: true }]), [], 'one that vanished doesn’t count');
+
+  const festival = show('2027-03-19', WIEN, { days: 3, ...acts(false, 1, 2) }); // Friday to Sunday
+  eq(all([festival]), [`2027-03-18 2027-03-22 ${names([festival])}`], 'a festival until Sunday: from the evening before to the day after');
+  const away = { ...festival, way: fly(7) };
+  eq(all([away]).length === 1 && goodWeeks([away], RULES).every((p) => p.back > away.last && p.out < away.day && dayCount(p) >= 8 && dayCount(p) <= 10), true, 'far away: about a week around it');
+
+  const [e, f] = [show('2027-03-23', WIEN), show('2027-03-25', PRAHA)];
+  eq(all([a, b, c, e, f]), [week], 'two weeks that share a weekend: the better one');
+  const [g, h] = [show('2027-03-30', WIEN), show('2027-04-01', PRAHA)];
+  const next = `2027-03-27 2027-04-04 ${names([g, h])}`;
+  eq(all([a, b, c, g, h]), [week, next], 'the best first');
+  eq(all([a, b, c, g, h], RULES, [on('2027-03-16', '2027-03-20')]), [next], 'none on a day of a saved trip');
+  const ids = (list: TripConcert[]) => new Set(list.map((o) => o.id));
+  eq(all([a, b, c, g, h], RULES, [], ids([a, b, c])), [next], 'nor one that was turned down');
+  // Far from them, and dearer: not the best for these days, but the best with something new
+  const [sofia, plovdiv] = [show('2027-03-16', SOFIA, { way: fly(6, 300) }), show('2027-03-18', SOFIA, { way: fly(6, 300) })];
+  eq(all([a, b, c, sofia, plovdiv]).map((w) => w.slice(22)), [String(names([a, b, c]))], 'the best concerts of a week');
+  eq(all([a, b, c, sofia, plovdiv], RULES, [], ids([a, b, c])).map((w) => w.slice(22)), [String(names([sofia, plovdiv]))], 'turned down: new ones elsewhere have their turn');
+  const alone = show('2027-03-17', PARIS);
+  eq(all([a, b, c, sofia, plovdiv, alone], RULES, [], ids([a, b, c])).map((w) => w.slice(22)), [String(names([sofia, plovdiv]))], 'one alone, cheaper but not worth a trip, doesn’t hide them');
+  eq(all([sofia, plovdiv, alone]).map((w) => w.slice(22)), [String(names([sofia, plovdiv]))], 'nor when nothing was turned down');
+  const filler = show('2027-03-23', PRAHA, { acts: [{ id: 9_999, favorite: false, plays: 1 }] });
+  eq([all([sat, sun, filler]).map((w) => w.slice(22)), all([sat, sun, filler], RULES, [], ids([sat, sun]))], [[String(names([sat, sun]))], []], 'a weekend turned down isn’t back as a week with one more that isn’t worth its ride');
+  const instead = show('2027-03-18', PRAHA, { acts: [{ id: 9_998, favorite: false, plays: 50 }] });
+  eq(all([a, b, instead], RULES, [], ids([a, b])).map((w) => w.slice(22)), [String(names([a, instead]))], 'a new one on the evening of a better one that was turned down: it comes with the others');
+  const friday = show('2027-03-19', WIEN, acts(true, 1));
+  eq(all([friday]), [`2027-03-18 2027-03-21 ${names([friday])}`], 'the last concert is on a Friday: a long weekend, no week');
+  const fresh = show('2027-03-14', WIEN);
+  eq(all([a, b, c, fresh], RULES, [], ids([a, b, c])), [`2027-03-13 2027-03-21 ${names([fresh, a, b, c])}`], 'until a new concert joins it');
+  eq(all([a, b, c, e, f], RULES, [], ids([a, b, c])).map((w) => w.slice(0, 21)), ['2027-03-20 2027-03-28'], 'the week after it has its chance then');
+  const going = (city: string, atHome = false) => [{ id: 999_999, who: 'Someone', city, day: d('2027-03-17'), last: d('2027-03-17'), atHome }];
+  eq(all([a, b, c], { ...RULES, going: going('Paris') }), [], 'no trip over a concert they are going to');
+  const [fa, fb, fc] = [a, b, c].map((o, i) => ({ ...o, ...acts(true, 9_000 + i, 9_100 + i), way: fly(4.5) }));
+  const paris = show('2027-03-17', PARIS, { status: 'GOING' });
+  eq(all([fa, fb, fc, paris], { ...RULES, going: [{ ...going('Paris')[0], id: paris.id }] }).map((w) => w.slice(22)), [String(names([paris]))], 'but one to that concert, also when others would be better');
+}
+
 eq(days(daysNeeded([{ day: d('2027-02-09'), last: d('2027-02-10') }], null, RULES.today)), '2027-01-24 2027-02-26', 'concerts of 16 days before and after');
 eq(days(daysNeeded([{ day: d('2027-01-09'), last: d('2027-01-09') }], on('2027-01-07', '2027-02-02'), RULES.today)), '2027-01-04 2027-02-02', 'from today on, and to the end of the trip');
 
@@ -290,6 +351,15 @@ for (const wrong of [null, {}, { ...DEFAULT_LIMITS, rideHours: 7 }, { ...DEFAULT
   versions(many, RULES, [many[40], many[81]]);
   const two = performance.now() - from - ms;
   eq(ms < 1500 && two < 1500, true, `160 concerts: fast enough for a phone (${Math.round(ms)} ms, two musts ${Math.round(two)} ms)`);
+}
+
+{
+  // A year with three concerts a day
+  const year = Array.from({ length: 1000 }, (_, i) => show(concertDayKey(d('2027-03-01') + (i % 340) * DAY), [WIEN, PRAHA, BERLIN, BRATISLAVA, PARIS, SOFIA][i % 6], { days: i % 14 === 0 ? 3 : 1, acts: [{ id: i % 300, favorite: i % 9 === 0, plays: i }] }));
+  const from = performance.now();
+  const found = goodWeeks(year, RULES);
+  const ms = performance.now() - from;
+  eq(found.length > 20 && ms < 1000, true, `1,000 concerts: ${found.length} good weeks in ${Math.round(ms)} ms`);
 }
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');

@@ -227,6 +227,7 @@ model User {
   invites         Invite[]
   googleCalendar  GoogleCalendar?
   trips           Trip[]
+  turnedDownWeeks TurnedDownWeek[]
   artistHints     ArtistHint[]
 }
 
@@ -307,6 +308,19 @@ model TripConcert {
 
   @@id([tripId, concertId])
   @@index([concertId])
+}
+
+// A week the app suggested for a trip, and the user didn't want it (#218). Deleted when it is over.
+model TurnedDownWeek {
+  id         Int    @id @default(autoincrement())
+  userId     Int
+  dayBack    Int
+  concertIds String @db.Text // JSON: all of their concerts on those days. A plan with any other one is suggested again
+  createdAt  Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // A link with which one new person can join (#196). Gone once used or taken back.
