@@ -2,7 +2,7 @@
  * The two flight sources (#39), docs/FLIGHTS.md. Only airports, dates and the
  * currency are sent. Server only.
  */
-import { fromAviasales, fromIgnav, type Offer } from './offers';
+import { fromAviasales, fromIgnav, fromIgnavLegs, type LegsOffer, type Offer } from './offers';
 
 export type Source = 'aviasales' | 'ignav';
 
@@ -68,8 +68,8 @@ export function aviasalesMonth(token: string, from: string, to: string, outMonth
     (body) => listOf((body as { data?: unknown } | null)?.data, fromAviasales), []);
 }
 
-const ignav = <T>(key: string, path: string, body: { origin: string; destination: string; [field: string]: unknown }, read: (body: unknown) => T | null, nothing: T) =>
-  ask('ignav', `${body.origin}–${body.destination} (${path})`, `https://ignav.com/api/fares/${path}`, {
+const ignav = <T>(key: string, path: string, route: string, body: object, read: (body: unknown) => T | null, nothing: T) =>
+  ask('ignav', `${route} (${path})`, `https://ignav.com/api/fares/${path}`, {
     method: 'POST',
     headers: { 'X-Api-Key': key, 'Content-Type': 'application/json' },
     // The market sets the currency: Germany's is the euro.
@@ -78,8 +78,20 @@ const ignav = <T>(key: string, path: string, body: { origin: string; destination
 
 /** Round trips on sale now for these days ("2027-01-23"). One paid request. */
 export const ignavRoundTrip = (key: string, from: string, to: string, out: string, back: string): Promise<Answer<Offer[]>> =>
-  ignav(key, 'round-trip', { origin: from, destination: to, departure_date: out, return_date: back },
+  ignav(key, 'round-trip', `${from}–${to}`, { origin: from, destination: to, departure_date: out, return_date: back },
     (body) => listOf((body as { itineraries?: unknown } | null)?.itineraries, fromIgnav), []);
+
+/** One flight of a trip: "LIS", "PRG", "2027-01-23". */
+export interface Leg {
+  from: string;
+  to: string;
+  day: string;
+}
+
+/** One ticket for these flights, on sale now: into one city and home from another, or one way. One paid request. */
+export const ignavLegs = (key: string, legs: Leg[]): Promise<Answer<LegsOffer[]>> =>
+  ignav(key, 'search', legs.map((l) => `${l.from}–${l.to}`).join(', '), { legs: legs.map((l) => ({ origin: l.from, destination: l.to, departure_date: l.day })) },
+    (body) => listOf((body as { itineraries?: unknown } | null)?.itineraries, (v) => fromIgnavLegs(v, legs.length)), []);
 
 export interface DayPrice {
   out: string;
@@ -89,7 +101,7 @@ export interface DayPrice {
 
 /** The lowest price for each departure day of a range, coming back `nights` later. One paid request. */
 export const ignavCheapestDays = (key: string, from: string, to: string, firstOut: string, lastOut: string, nights: number): Promise<Answer<DayPrice[]>> =>
-  ignav(key, 'cheapest-dates', { origin: from, destination: to, departure_date_range: { start: firstOut, end: lastOut }, stay_days: nights },
+  ignav(key, 'cheapest-dates', `${from}–${to}`, { origin: from, destination: to, departure_date_range: { start: firstOut, end: lastOut }, stay_days: nights },
     (body) => listOf((body as { dates?: unknown } | null)?.dates, (v) => {
       const { departure_date: out, return_date: back, price } = v as { departure_date?: string; return_date?: string; price?: { amount?: number; currency?: string } | null };
       return out && back && price?.currency === 'EUR' && typeof price.amount === 'number' ? { out, back, price: price.amount } : null;

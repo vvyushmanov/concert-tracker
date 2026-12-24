@@ -21,10 +21,10 @@ import { someCalendarWaits, syncCalendars } from '@/lib/googleCalendar/sync';
 import { workerEnabled } from '@/lib/ingestSwitch';
 import { ALONE_AFTER_S, runsHere, type Job, type RunResult } from '@/lib/jobRuns';
 import { enrichAllArtists, unfinishedSince } from '@/lib/metadataJobs';
-import { announceNewConcerts } from '@/lib/newsDigest';
 import { prisma } from '@/lib/prisma';
 import { sendDue } from '@/lib/telegramOutbox';
 import { runEntryRules } from '@/lib/trips/entryRules';
+import { tellUsers } from '@/lib/trips/reminders';
 
 const EVERY_MS = 60_000;
 const DAY = 24 * 3600;
@@ -76,7 +76,8 @@ const RULES: Rule[] = [
   { job: 'duplicates', quiet: CRAWL_OVER, good: ['DONE', 'PARTIAL'], scheduledOnly: true, first: true, run: mergeWhatIsDouble },
   // One that Google refuses has a time of its own (GoogleCalendar.nextAt): the others follow each crawl.
   { job: 'calendar', quiet: CRAWL_OVER, daily: true, good: ['DONE', 'PARTIAL'], left: () => someCalendarWaits(), run: () => syncCalendars() },
-  { job: 'news', quiet: CRAWL_OVER, run: () => announceNewConcerts().then(() => sendDue()) },
+  // Every day: the last day to apply for a visa comes without a page, too
+  { job: 'news', quiet: CRAWL_OVER, daily: true, run: () => tellUsers().then(() => sendDue()) },
   { job: 'data-sanity', quiet: CRAWL_OVER, run: runDataCheck },
 ];
 

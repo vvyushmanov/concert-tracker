@@ -69,7 +69,8 @@ async function run() {
   eq((await prisma.userConcert.findUniqueOrThrow({ where: { userId_concertId: { userId: me, concertId: cedar } } })).notes, 'balcony', 'and the note is still there');
   const id = saved!.id;
   const got = await getTrip(me, id);
-  eq({ ...got, plan: sorted(got?.plan) }, { id, name: 'Two cities', notes: null, plan: plan(59, 66, [alder, birch, cedar]), version: 1 }, 'it is there with its days, concerts and the must');
+  const all = { visa: true, gone: true, near: true, price: true };
+  eq({ ...got, plan: sorted(got?.plan), createdAt: 0 }, { id, name: 'Two cities', notes: null, plan: plan(59, 66, [alder, birch, cedar]), version: 1, createdAt: 0, tells: all, turnedDown: [] }, 'it is there with its days, concerts and the must');
   eq(await saveTrip(me, 'Nothing', plan(59, 66, [2 ** 30])), null, 'a trip of concerts nobody knows is none');
 
   console.log('Nobody else:');

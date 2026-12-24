@@ -29,6 +29,7 @@ enum NotificationType {
   NEW_CONCERTS // what a crawl found for the user, by their own conditions (#9)
   SPOTIFY // the connection is over or about to end, or Spotify gives out nothing any more (#165)
   CALENDAR // the same for the calendar in Google Calendar (#237)
+  TRIP // something about a saved trip (#220)
 }
 
 // What a user decided about a concert (#35). "Saved" is INTERESTED or GOING.
@@ -294,8 +295,22 @@ model Trip {
   createdAt Int
   updatedAt Int
 
-  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  concerts TripConcert[]
+  // What the user is told about it (#220, lib/trips/reminders.ts)
+  remindVisa  Boolean @default(true)
+  remindGone  Boolean @default(true)
+  remindNear  Boolean @default(true)
+  remindPrice Boolean @default(true)
+  // Concerts added since then are news for it: it was planned then, or the user began to want to know
+  newSince    Int     @default(0)
+  // The flights that were asked for last, and when each source may be asked again: moved ahead before asking (lib/flights/savedTrips.ts)
+  fareKey     String  @default("") @db.VarChar(100)
+  fareNextAt  Int     @default(0)
+  paidNextAt  Int     @default(0)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concerts      TripConcert[]
+  told          TripTold[]
+  fares         TripFare[]
 
   @@index([userId, dayBack])
 }
@@ -304,12 +319,44 @@ model TripConcert {
   tripId    Int
   concertId Int
   must      Boolean // the user must see it: other versions of the trip are built around it
+  // The day and the CityMapping the user knows it for: another one is a concert that was moved (#220). Null: nobody has looked yet
+  knownDay    Int?
+  knownCityId Int?
 
   trip    Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
   concert Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
 
   @@id([tripId, concertId])
   @@index([concertId])
+}
+
+// What the user was told about a trip, so that nothing comes twice (#220): "near:<concert>", "visa:14", "visa:7", and
+// "seen:<concert>" for one they don't want in it.
+model TripTold {
+  tripId Int
+  what   String @db.VarChar(64)
+  at     Int
+  day    Int?   // visa: the last day to apply it was about. A trip put off by a week or more has another one
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@id([tripId, what])
+}
+
+// What the flights of a trip cost, a row per look (#220): lib/trips/fares.ts.
+model TripFare {
+  tripId  Int
+  key     String  @db.VarChar(100) // the days, the first and the last concert, the airports at home: prices of other flights aren't compared
+  live    Boolean // on sale that day; false: what others found lately
+  day     Int
+  euros   Int? // null: none was found
+  minutes Int? // all the way, waits included: a cheaper flight that takes a day is no cheaper one
+  route   String  @db.VarChar(100) // "LIS-PRG VIE-LIS"
+  told    Boolean @default(false) // the user had a message about this price
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@id([tripId, key, live, day])
 }
 
 // A week the app suggested for a trip, and the user didn't want it (#218). Deleted when it is over.
@@ -483,6 +530,7 @@ model Notification {
   type       NotificationType
   fromUserId Int?             // User who triggered the notification
   concertId  Int?             // The concert it is about. No relation: a merged duplicate's id still opens (ConcertAlias)
+  tripId     Int?             // The trip it is about: a click leads there (#220). No relation, as for the concert
   concertIds String?          @db.Text // NEW_CONCERTS about several: a JSON array. Merged ids stay (ConcertAlias)
   message    String           @db.Text
   read       Boolean          @default(false)

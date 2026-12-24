@@ -90,7 +90,7 @@ async function look(uptime = ALONE_AFTER_S): Promise<string[]> {
 }
 const SETTLED = ['coords', 'delisted', 'metadata'];
 /** Whatever pages come. */
-const DAILY = ['calendar', 'coords', 'entry-rules', 'metadata'];
+const DAILY = ['calendar', 'coords', 'entry-rules', 'metadata', 'news'];
 const sorted = (jobs: string[]) => [...jobs].sort();
 
 async function main() {

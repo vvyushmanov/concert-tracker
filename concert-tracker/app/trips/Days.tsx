@@ -7,11 +7,10 @@ import { Music, Pin, Plane, TrainFront, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { shortPlace } from '@/lib/distance';
-import { euros } from '@/lib/flights/view';
-import { costsOf } from '@/lib/trips/costs';
+import { swapText } from '@/lib/trips/costs';
 import type { TripData } from '@/lib/trips/load';
 import { isWeekend, otherConcerts, ridesOf, wayProblems, waysOf, type Plan, type Ride, type Swap, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
-import { about, listed, rideText, wayText } from '@/lib/trips/view';
+import { about, rideText, wayText } from '@/lib/trips/view';
 import VisaTag from './VisaTag';
 
 /** Of the other concerts of a day, so many are shown at first. */
@@ -132,18 +131,12 @@ function Concert({ concert: c, day, must, onDrop, onPin }: { concert: TripConcer
 function Others({ list, plan, rules, onAdd }: { list: Swap[]; plan: Plan; rules: TripRules; onAdd: (swap: Swap) => void }) {
   const [all, setAll] = useState(false);
   const seen = new Set(plan.picks.flatMap((c) => c.acts.map((a) => a.id)));
-  const travel = (p: Plan) => {
-    const c = costsOf(p, rules);
-    return c.ways + c.rides;
-  };
-  const now = travel(plan);
   return (
     <div className="grid gap-1.5">
       <ul className="grid gap-1.5" aria-label="Other concerts of yours">
         {(all ? list : list.slice(0, SHOWN)).map((swap) => {
-          const { concert: c, gone, why, visa } = swap;
+          const { concert: c, gone, visa } = swap;
           const again = c.acts.length > 0 && c.acts.every((a) => seen.has(a.id));
-          const extra = travel({ ...plan, picks: swap.picks }) - now;
           return (
             <li key={c.id} className="flex items-center gap-3 rounded-lg border border-dashed border-gray-400 px-3 py-1.5 text-sm dark:border-gray-500">
               <div className="min-w-0 flex-1 break-words">
@@ -152,7 +145,7 @@ function Others({ list, plan, rules, onAdd }: { list: Swap[]; plan: Plan; rules:
                 <p className="text-gray-700 dark:text-gray-300">
                   {c.city.name}
                   {again && gone.length === 0 && ' · again'}
-                  {gone.length > 0 ? ` · instead of ${listed(gone.map((g) => g.who))}: ${why}` : plan.picks.length > 0 && ` · ${extra === 0 ? 'nothing more to travel' : `travel ${extra > 0 ? '+' : '−'}${euros(Math.abs(extra))}`}`}
+                  {plan.picks.length > 0 && ` · ${swapText(swap, plan, rules)}`}
                 </p>
               </div>
               <button type="button" onClick={() => onAdd(swap)} aria-label={`${gone.length > 0 ? 'Swap in' : 'Add'} ${c.who}, ${c.city.name}`} className="min-h-[44px] flex-none rounded-lg border border-gray-300 bg-white px-3 font-medium hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:hover:bg-gray-700">
