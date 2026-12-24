@@ -174,6 +174,7 @@ model Concert {
   flights          FlightOffer[]    // Per departure airport (#39)
   playlists    ConcertPlaylist[]
   calendarEntries CalendarEntry[]
+  trips        TripConcert[]    // Saved trips it is in (#217)
 
   @@index([countryId])
   @@index([dateStart])
@@ -225,6 +226,7 @@ model User {
   identities      Identity[]
   invites         Invite[]
   googleCalendar  GoogleCalendar?
+  trips           Trip[]
   artistHints     ArtistHint[]
 }
 
@@ -273,6 +275,37 @@ model CalendarEntry {
 
   @@id([userId, eventId])
   @@unique([userId, concertId])
+  @@index([concertId])
+}
+
+// A plan the user has saved (#217), docs/TRIPS.md. Nobody else sees it.
+model Trip {
+  id        Int     @id @default(autoincrement())
+  userId    Int
+  name      String  @db.VarChar(100)
+  notes     String? @db.Text
+  dayOut    Int // the day they leave home, and the day they are back: midnight UTC, like a concert's
+  dayBack   Int
+  version   Int     @default(1) // one more with each change of the plan: a change to an older one is refused
+  deletedAt Int? // it can still be undone; a day later the row goes (lib/trips/saved.ts)
+  createdAt Int
+  updatedAt Int
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concerts TripConcert[]
+
+  @@index([userId, dayBack])
+}
+
+model TripConcert {
+  tripId    Int
+  concertId Int
+  must      Boolean // the user must see it: other versions of the trip are built around it
+
+  trip    Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  concert Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
+
+  @@id([tripId, concertId])
   @@index([concertId])
 }
 

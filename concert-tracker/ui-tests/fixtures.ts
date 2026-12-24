@@ -213,3 +213,12 @@ export const textUnderMarks = (page: Page) =>
     }
     return found;
   });
+
+/** To the Artists page by the navigation: a phone has it under "More". */
+export async function goToArtists(page: Page) {
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  const artists = page.getByRole('link', { name: 'Artists', exact: true }).filter({ visible: true });
+  await expect(artists.or(more).first()).toBeVisible();
+  if (!(await artists.isVisible())) await more.click();
+  await artists.click();
+}

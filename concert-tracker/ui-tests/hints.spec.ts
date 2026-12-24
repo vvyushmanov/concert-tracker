@@ -1,6 +1,6 @@
 /** Artists the user plays a lot on Spotify and doesn't follow (#243): the line over the concerts, and the list on the Artists page. */
 import type { Page } from '@playwright/test';
-import { expect, noSeriousProblems, prisma, row, sideways, test, type Account } from './fixtures';
+import { expect, goToArtists, noSeriousProblems, prisma, row, sideways, test, type Account } from './fixtures';
 
 /** What they have played in the last days, by artist. */
 async function plays(user: { id: number }, times: Record<string, number>) {
@@ -89,7 +89,7 @@ test('closed, the line comes back only for somebody new', async ({ page, user })
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/hints'));
   await line(page).getByRole('button', { name: 'Close' }).click();
   await expect(line(page)).toHaveCount(0);
-  await page.getByRole('link', { name: 'Artists', exact: true }).filter({ visible: true }).click();
+  await goToArtists(page);
   await expect(page.getByRole('heading', { name: 'Artists', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Concerts', exact: true })).toBeVisible();

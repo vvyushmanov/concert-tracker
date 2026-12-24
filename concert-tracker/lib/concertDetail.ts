@@ -7,6 +7,7 @@ import { getHome } from '@/lib/homeCity';
 import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
+import { tripsWith } from '@/lib/trips/saved';
 
 /**
  * Load one concert with the user's state (UserConcert) and the user's artist
@@ -59,6 +60,7 @@ export async function loadConcert(concertId: number, userId: number | null) {
     homeCity: home ? shortPlace(home) : null,
     flights: flights ?? null,
     googleCalendar: userId ? await calendarSwitch(userId) : null,
+    trips: userId ? await tripsWith(userId, concert.id) : [],
     userInteractions: undefined, // Remove from response
     artists: concert.artists.map((ac) => ({
       id: ac.id,

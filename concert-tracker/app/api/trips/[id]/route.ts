@@ -1,0 +1,44 @@
+import { NextResponse } from 'next/server';
+import { auth } from '@/auth';
+import { kickFlights } from '@/lib/flights/job';
+import { changePlan, deleteTrip, describeTrip, parseName, parseNotes, parsePlan, restoreTrip } from '@/lib/trips/saved';
+
+type Params = { params: Promise<{ id: string }> };
+const no = (error: string, status: number) => NextResponse.json({ error }, { status });
+/** Of somebody else's trip nobody learns that it exists. */
+const none = () => no('Trip not found', 404);
+
+async function whose({ params }: Params) {
+  const [session, { id }] = [await auth(), await params];
+  return { userId: session && parseInt(session.user.id), id: /^\d{1,9}$/.test(id) ? Number(id) : 0 };
+}
+
+/**
+ * One change of a saved trip (#217): `{ plan, version }` (what it was made from; 409 when another device
+ * changed it since), `{ name }`, `{ notes }`, or `{ deleted: false }` to undo a deletion.
+ */
+export async function PATCH(request: Request, params: Params) {
+  const { userId, id } = await whose(params);
+  if (!userId) return no('Unauthorized', 401);
+  const body = (await request.json().catch(() => null)) ?? {};
+  if (body.deleted === false) return (await restoreTrip(userId, id)) ? NextResponse.json({}) : none();
+  if (body.plan !== undefined) {
+    const plan = parsePlan(body.plan);
+    if (!plan || !Number.isInteger(body.version)) return no('A plan needs days, and the version it was made from', 400);
+    const version = await changePlan(userId, id, body.version, plan);
+    if (version === 'gone') return none();
+    if (version === 'changed') return no('The trip was changed elsewhere', 409);
+    kickFlights();
+    return NextResponse.json({ version });
+  }
+  const name = body.name === undefined ? undefined : parseName(body.name);
+  const notes = body.notes === undefined ? undefined : parseNotes(body.notes);
+  if (name === null || (body.notes !== undefined && notes === undefined) || (name === undefined && notes === undefined)) return no('Send a plan, a name or notes', 400);
+  return (await describeTrip(userId, id, { name, notes })) ? NextResponse.json({ name, notes }) : none();
+}
+
+export async function DELETE(_: Request, params: Params) {
+  const { userId, id } = await whose(params);
+  if (!userId) return no('Unauthorized', 401);
+  return (await deleteTrip(userId, id)) ? NextResponse.json({}) : none();
+}

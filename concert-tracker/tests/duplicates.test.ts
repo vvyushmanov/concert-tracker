@@ -58,6 +58,9 @@ const mark = (userId: number, concertId: number, status: ConcertStatus, notes: s
   prisma.userConcert.create({ data: { userId, concertId, status, notes, isPrivate, createdAt: at, updatedAt: at } });
 const playlist = (userId: number, concertId: number, spotifyId: string) =>
   prisma.concertPlaylist.create({ data: { userId, concertId, spotifyId, everybody: false, createdAt: 0, updatedAt: 0 } });
+/** `musts`: by concert, whether it is one. */
+const trip = (userId: number, name: string, musts: [number, boolean][]) =>
+  prisma.trip.create({ data: { userId, name, dayOut: 0, dayBack: DAY, ...stamp, concerts: { create: musts.map(([concertId, must]) => ({ concertId, must })) } } });
 
 const concerts = (start: number) => prisma.concert.findMany({ where: { dateStart: start }, orderBy: { id: 'asc' } });
 const links = async (concertId: number) =>
@@ -73,6 +76,7 @@ const everything = async () => JSON.stringify([
   await prisma.artistConcert.findMany({ orderBy: { id: 'asc' } }),
   await prisma.userConcert.findMany({ orderBy: { id: 'asc' } }),
   await prisma.concertPlaylist.findMany({ orderBy: [{ userId: 'asc' }, { concertId: 'asc' }] }),
+  await prisma.tripConcert.findMany({ orderBy: [{ tripId: 'asc' }, { concertId: 'asc' }] }),
 ]);
 
 /** Run the job → how it ended, and what it logged. */
@@ -178,6 +182,8 @@ async function main() {
   await playlist(anna, u2, 'anna-2'); // on Spotify (#182)
   await playlist(ben, m1, 'ben-1');
   await playlist(ben, m2, 'ben-2');
+  await trip(anna, 'the later one', [[u2, true], [m1, false]]); // saved trips (#217)
+  await trip(ben, 'both', [[m1, false], [m2, true]]);
   same((await findDuplicates()).map(idsOf), [[p1, p2], [u1, u2], [m1, m2], [g1, g2]],
     'a past one, the unknown venue, the later posting, the listing that is gone');
 
@@ -201,6 +207,8 @@ async function main() {
   same([await alias(u2), await alias(m2), await alias(g2)], [u1, m1, g1], 'the merged ids still lead to it');
   same((await prisma.concertPlaylist.findMany({ where: { userId: { in: [anna, ben] } }, orderBy: { spotifyId: 'asc' } })).map((p) => [p.concertId, p.spotifyId]),
     [[u1, 'anna-2'], [m1, 'ben-1']], "a playlist moves along, unless the kept concert has the user's own");
+  same((await prisma.trip.findMany({ where: { userId: { in: [anna, ben] } }, orderBy: { userId: 'asc' }, include: { concerts: { orderBy: { concertId: 'asc' } } } })).map((t) => [t.name, t.version, t.concerts.map((c) => [c.concertId, c.must])]),
+    [['the later one', 2, [[u1, true], [m1, false]]], ['both', 2, [[m1, true]]]], 'a saved trip keeps the concert, once, and a must stays one; a page open on it sees another version');
   let before = await everything();
   ({ result } = await run());
   check(result?.outcome === 'DONE' && result.summary === 'no show is stored more than once' && await everything() === before, 'a second run finds nothing');
