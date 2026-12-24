@@ -39,8 +39,9 @@ Everything but the tickets is an estimate, and the page says so.
 
 - **Flights:** the return fare the app knows for the concert ([FLIGHTS.md](FLIGHTS.md)), else for the nearest day of another
   one in the city, at most 30 days away: a concert has the same fare in every plan. A trip that begins in one city and
-  ends in another counts half of each. Without a fare: a guess from the distance. Prices of single and open-jaw tickets come with #220: Ignav, the paid source, has them (`/api/fares/one-way`, `/api/fares/search`);
-  the documentation of Aviasales' price data doesn't say how to get them.
+  ends in another counts half of each. Without a fare: a guess from the distance. Prices of single and open-jaw tickets
+  come with #220: Ignav, the paid source, has them (`/api/fares/one-way`, `/api/fares/search`); the documentation of
+  Aviasales' price data doesn't say how to get them.
 - **Trains and buses** (`rides.ts`): from the distance over land, slower in the Balkans and the Caucasus. Bridges and
   tunnels are known (Channel Tunnel, Øresund, Sicily), ferries are not: across a sea there is
   "no train or bus". Outside Europe rides stay within a country, or a group of neighbours the file lists.
@@ -88,8 +89,8 @@ The app looks for them among all the concerts of the user's list, with the rules
   also the order of the list; the cheapest or the soonest can come first instead (`?first=cheap`, `?first=soon`).
 - **One opens as a plan** and is changed and saved like any other. After that its days are taken.
 - **"Not interested"** (`TurnedDownWeek`) remembers the concerts known for these days, not the days: a week made only of
-  them isn't suggested again, whatever its first and last day. A new concert there, or one of an artist followed since,
-  brings it back, also when others would be better. It can be undone at once, and is forgotten when the week is over.
+  them isn't suggested again, whatever its first and last day. A new concert that fits in, or one of an artist followed
+  since, brings it back. Others on those days have their turn. It can be undone at once, and is forgotten when the week is over.
 - **Nothing else is stored.** The list is made when the page opens. With 1,000 concerts the server
   needs about 200 ms for the page, a bit less than for the concerts page.
 

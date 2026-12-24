@@ -30,12 +30,12 @@ export function goodWeeks(concerts: TripConcert[], rules: TripRules, taken: Trip
   const earliest = rules.today + AHEAD_DAYS * DAY;
   const list = concerts.filter((c) => !c.delisted && c.day >= earliest);
   const near = list.filter((c) => forShort(c.way, rules));
-  /** The best for these days that isn't made of known concerts only: then it is built around each new one. */
+  const isGood = (p: ScoredPlan) => isWorth(p) && missed(p, rules.going).length === 0 && !p.picks.every((c) => known.has(c.id));
+  /** The best for these days. When that isn't good, the best without its concerts, and so on: they must not hide others that are. */
   const best = (concerts: TripConcert[], days: TripDays, must: TripConcert[] = []): ScoredPlan | null => {
     const plan = solve(concerts, rules, days, must);
-    if (!plan?.picks.every((c) => known.has(c.id))) return plan;
-    const others = concerts.filter((c) => !known.has(c.id) && fitsDays(c, days)).flatMap((c) => solve(concerts, rules, days, [...must, c]) ?? []);
-    return others.sort((a, b) => b.score - a.score)[0] ?? null;
+    if (!plan || isGood(plan)) return plan;
+    return must.length > 0 ? null : best(concerts.filter((c) => !plan.picks.includes(c)), days);
   };
   const found: (ScoredPlan | null)[] = [];
   const end = Math.max(...list.map((c) => c.last));
@@ -57,7 +57,7 @@ export function goodWeeks(concerts: TripConcert[], rules: TripRules, taken: Trip
 
   const good: ScoredPlan[] = [];
   const sorted = found
-    .flatMap((p) => (p && p.out >= earliest && isWorth(p) && missed(p, rules.going).length === 0 ? { ...p, score: p.score - workdays(p) } : []))
+    .flatMap((p) => (p && p.out >= earliest ? { ...p, score: p.score - workdays(p) } : []))
     .sort((a, b) => b.score - a.score || a.out - b.out || a.back - b.back);
   for (const p of sorted) if (![...taken, ...good].some((t) => overlap(p, t))) good.push(p);
   return good;
