@@ -7,7 +7,8 @@ const artist = (name: string) => prisma.artist.findUniqueOrThrow({ where: { name
 const followed = (user: Account, name: string) => prisma.userArtist.count({ where: { userId: user.id, artist: { name } } });
 const button = (page: Page, name: 'Follow' | 'Following') => page.getByRole('main').getByRole('button', { name, exact: true });
 /** What the search has found, with the row for a new artist. */
-const results = (page: Page) => page.locator('#follow-search + div');
+const results = (page: Page) => page.locator('#follow-search ~ div');
+const notSaved = (page: Page, name: string) => page.getByRole('alert').filter({ hasText: `${name}: that didn't work. Try again.` });
 
 test('the page of an artist says so when a follow or an unfollow is not saved', async ({ page, user, allowErrors }) => {
   allowErrors(/status of 500/);
@@ -54,12 +55,17 @@ test('the search says so when a follow is not saved, and when it found nothing o
   await page.route(/\/api\/user-artists/, (route) => route.fulfill({ status: 500, json: { error: 'down' } }));
   await page.getByLabel('Follow an artist').fill('Glass Cathedral');
   await results(page).getByRole('button', { name: 'Follow', exact: true }).click();
-  await expect(results(page).getByRole('alert')).toHaveText(FAILED);
+  await expect(notSaved(page, 'Glass Cathedral')).toBeVisible();
   await expect(results(page).getByRole('button', { name: 'Follow', exact: true })).toBeEnabled();
+  // The next name is typed already: the answer to it doesn't take the news away.
+  await page.getByLabel('Follow an artist').fill('Ember');
+  await expect(results(page)).toContainText('Ember Protocol');
+  await expect(notSaved(page, 'Glass Cathedral')).toBeVisible();
   await page.unroute(/\/api\/user-artists/);
+  await page.getByLabel('Follow an artist').fill('Glass Cathedral');
   await results(page).getByRole('button', { name: 'Follow', exact: true }).click();
   await expect(results(page).getByRole('button', { name: 'Following' })).toBeVisible();
-  await expect(results(page).getByRole('alert')).toHaveCount(0);
+  await expect(notSaved(page, 'Glass Cathedral')).toHaveCount(0);
   expect(await followed(user, 'Glass Cathedral')).toBe(1);
 
   // Nobody knows whether there is such an artist: it is not offered as a new one.
