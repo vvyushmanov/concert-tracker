@@ -72,15 +72,18 @@ test('nobody takes the admin role from themselves', async ({ page, user, allowEr
 
 test('who is no admin any more, or has no account any more, notices it at once', async ({ page, user, isMobile }) => {
   test.skip(isMobile, 'the same server');
-  // What the pages ask for is answered before each change: later, those answers would be errors.
-  await page.goto('/admin/users', { waitUntil: 'networkidle' });
-  await expect(page).toHaveURL('/admin/users');
+  // No page is open while the user changes: what it still asks for would be refused, too.
+  const answer = async (path: string) => {
+    const response = await page.request.get(path, { maxRedirects: 0 });
+    const to = response.headers().location;
+    return to ? new URL(to, 'http://app').pathname : response.status();
+  };
+  expect(await answer('/admin/users')).toBe(200);
   await prisma.user.update({ where: { id: user.id }, data: { role: 'USER' } });
-  expect((await page.request.get('/api/admin/users')).status(), 'an admin route').toBe(403);
-  await page.goto('/admin/users', { waitUntil: 'networkidle' });
-  await expect(page).toHaveURL('/');
+  expect(await answer('/api/admin/users'), 'an admin route').toBe(403);
+  expect(await answer('/admin/users'), 'an admin page leads to the concerts').toBe('/');
   await prisma.user.delete({ where: { id: user.id } });
-  expect((await page.request.get('/api/notifications')).status(), 'any other route').toBe(401);
+  expect(await answer('/api/notifications'), 'any other route').toBe(401);
   await page.goto('/');
   await expect(page).toHaveURL(/\/login/);
   await expect(page.getByLabel('Username')).toBeVisible();
