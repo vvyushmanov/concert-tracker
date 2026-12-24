@@ -476,7 +476,7 @@ model SpotifyTop {
   userId    Int
   spotifyId String @db.VarChar(22)
   name      String @db.VarChar(255)
-  place     Int // the better one of the two lists; 1 is the first
+  place     Int // the best one of the three lists; 1 is the first
 
   account SpotifyAccount @relation(fields: [userId], references: [userId], onDelete: Cascade)
 

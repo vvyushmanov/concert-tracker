@@ -147,13 +147,13 @@ test("whoever has just connected Spotify is told of their top artists there; wit
   await expect(page.getByRole('heading', { name: 'Your followed artists' })).toBeVisible();
   await expect(list(page)).toHaveCount(0);
 
-  await fetch(`${process.env.SPOTIFY_API_URL}/account`, { method: 'POST', body: JSON.stringify({ name: user.username, top: ['Ashen Meridian', 'Copper Teeth'] }) });
+  await fetch(`${process.env.SPOTIFY_API_URL}/account`, { method: 'POST', body: JSON.stringify({ name: user.username, top: ['Ashen Meridian', 'Copper Teeth'], topMonth: ['Moth Parade'] }) });
   await page.goto('/settings?tab=spotify');
   await page.getByRole('link', { name: 'Connect Spotify' }).click();
   await page.getByLabel('Account').fill(user.username);
   await page.getByRole('button', { name: 'Agree' }).click();
   await expect(page.getByText('Spotify is connected.')).toBeVisible();
   await page.goto('/artists');
-  await expect(list(page).getByRole('listitem')).toHaveCount(1); // Ashen Meridian is followed
-  await expect(hint(page, 'Copper Teeth')).toContainText('One of your top artists on Spotify');
+  await expect(list(page).getByRole('listitem')).toHaveCount(2); // Ashen Meridian is followed
+  for (const name of ['Copper Teeth', 'Moth Parade']) await expect(hint(page, name)).toContainText('One of your top artists on Spotify');
 });
