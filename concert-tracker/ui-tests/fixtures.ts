@@ -111,6 +111,19 @@ export const test = base.extend<Options & Fixtures>({
   },
 });
 
+/**
+ * The Users page with this user, the seed's admin and a few others. Without it, it lists a user for every test that ran
+ * before, and reading the page takes longer with each (#208).
+ */
+export const fewUsers = (page: Page, user: User) =>
+  page.route('**/api/admin/users', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const answer = await route.fetch();
+    const all: { id: number; username: string }[] = await answer.json();
+    const theirs = all.filter((u) => u.id === user.id || u.username === 'admin');
+    await route.fulfill({ response: answer, json: [...theirs, ...all.filter((u) => !theirs.includes(u)).slice(0, 5)] });
+  });
+
 /** A row of the list by its artist and city. */
 export const row = (page: Page, artist: string, city: string): Locator =>
   page.getByRole('article').filter({ has: page.locator('[data-concert-open]', { hasText: artist }), hasText: city });
@@ -155,7 +168,9 @@ export async function noSeriousProblems(page: Page) {
   await expect(page).toHaveTitle(/./);
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
-    const axe = new AxeBuilder({ page }).exclude('.leaflet-container');
+    // Legacy mode is axe.run() in the page itself, and `passes` with a selector for every element are of no use here:
+    // three times as fast (#208). A frame is somebody else's page.
+    const axe = new AxeBuilder({ page }).options({ resultTypes: ['violations', 'incomplete'], iframes: false }).setLegacyMode().exclude('.leaflet-container');
     // Only the contrast depends on the colours.
     const { violations, incomplete } = await (colorScheme === 'light' ? axe.withTags(['wcag2a', 'wcag2aa']) : axe.withRules('color-contrast')).analyze();
     // A rule that crashed has checked nothing, and axe only calls it incomplete.

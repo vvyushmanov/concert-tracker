@@ -148,8 +148,8 @@ test('the line-up leads to the artists, with a player or without', async ({ page
   }
 });
 
-test('the links are easy to hit and to read', async ({ page }) => {
-  for (const [artist, city] of [['Black Orchard', 'Praha'], ['Pale Harbour', 'München']]) {
+for (const [artist, city] of [['Black Orchard', 'Praha'], ['Pale Harbour', 'München']]) {
+  test(`the links are easy to hit and to read: ${artist}, ${city}`, async ({ page }) => {
     await page.goto(`/?concert=${await concertId(artist, city)}`);
     const facts = panel(page).locator('dl, h2').getByRole('link');
     await expect(facts.first()).toBeVisible();
@@ -158,5 +158,5 @@ test('the links are easy to hit and to read', async ({ page }) => {
     for (const b of boxes) expect(b.height).toBeGreaterThanOrEqual(28);
     await noSeriousProblems(page);
     expect(await sideways(page)).toBe(0);
-  }
-});
+  });
+}
