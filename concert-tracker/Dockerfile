@@ -32,9 +32,11 @@ COPY . .
 RUN mkdir -p public
 
 # Build Next.js application, and the migrate step and the seed to plain JS so the runner needs no tsx.
-# Next puts in what resizes images (sharp) for glibc too; Alpine has musl.
+# Next puts in whole packages: what resizes images (sharp) also for glibc, while Alpine has musl, and
+# Prisma's engines as WebAssembly for every kind of database (~55 MB).
 RUN npm run build \
-    && rm -rf .next/standalone/node_modules/@img/sharp-linux-* .next/standalone/node_modules/@img/sharp-libvips-linux-* \
+    && (cd .next/standalone/node_modules && rm -rf @img/sharp-linux-* @img/sharp-libvips-linux-* \
+       @prisma/client/runtime/*_bg.* .prisma/client/*_bg.*) \
     && npx esbuild prisma/migrate.ts prisma/seed.ts --bundle --platform=node --external:@prisma/client \
        --outdir=prisma --log-level=warning
 
@@ -44,13 +46,13 @@ RUN npm run build \
 FROM node:24-alpine${ALPINE} AS prisma-cli
 WORKDIR /opt/prisma
 RUN apk add --no-cache openssl
-# Exact locked version: the runner symlinks this CLI to the app's query engine
-COPY package-lock.json /tmp/package-lock.json
-RUN PRISMA_VERSION=$(node -p "require('/tmp/package-lock.json').packages['node_modules/prisma'].version") \
+# Exactly what is locked, also what the CLI itself needs. The runner symlinks it to the app's query engine
+COPY package-lock.json ./
+RUN PRISMA_VERSION=$(node -p "require('./package-lock.json').packages['node_modules/prisma'].version") \
     && npm init -y >/dev/null \
     && npm install --omit=dev --no-audit --no-fund "prisma@${PRISMA_VERSION}" \
     && rm -f node_modules/@prisma/engines/libquery_engine-* node_modules/prisma/build/query_* \
-    && rm -rf node_modules/prisma/build/public node_modules/prisma/prisma-client \
+    && rm -rf node_modules/typescript node_modules/prisma/build/public node_modules/prisma/prisma-client \
        node_modules/effect/src node_modules/effect/dist/dts node_modules/effect/dist/esm
 
 # Stage 3: Runner — plain Alpine + its nodejs package (shared system libs:
