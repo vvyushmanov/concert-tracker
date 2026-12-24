@@ -104,6 +104,12 @@ async function run() {
   eq([by(main.id).status, by(gone.id).delisted], ['NONE', true], 'another user’s mark is not mine');
   eq(by(main.id).acts, [{ id: mine, favorite: true, plays: 57 }], 'who I follow, with all plays');
   eq(by(main.id).ticket, { amount: 30.5, currency: 'EUR' }, 'the lowest ticket');
+  const sold = async (...prices: string[]) => {
+    await prisma.concert.update({ where: { id: near.id }, data: { ticketLinks: JSON.stringify(prices.map((price, i) => ({ vendor: `Shop ${i}`, price, url: `https://test.local/shop${i}` }))) } });
+    return ((await load(`must=${main.id}`)) as TripData).concerts.find((c) => c.id === near.id)!.ticket;
+  };
+  eq(await sold('900 CZK', '40 EUR', '950 CZK', '36 EUR', '890 CZK'), { amount: 36, currency: 'EUR' }, 'the lowest one in euros, which is what the sum is in, also when most shops sell in another currency');
+  eq(await sold('900 CZK', '890 CZK'), { amount: 890, currency: 'CZK' }, 'or what there is');
   eq(JSON.stringify(trip).includes('secret'), false, 'nobody’s notes');
   eq(names(await load(`must=${main.id},${friends.id}`)), ids(main, before, near, gone, friends, await prisma.concert.findFirstOrThrow({ where: { eventName: `${P}too-late` } }), after), 'a friend’s concert abroad, when the address names it, and the days around both');
 
@@ -118,6 +124,8 @@ async function run() {
   const busy = (await load(`must=${main.id}`)) as TripData;
   eq(busy.rules.going.map((g) => [g.id, g.atHome]), [[elsewhere.id, false], [atHome.id, true]], 'wherever it is, of whatever artist, also at home');
   eq([busy.concerts.some((c) => c.id === elsewhere.id), busy.concerts.some((c) => c.id === atHome.id)], [true, false], 'one away can be a part of the trip');
+  await prisma.concert.update({ where: { id: elsewhere.id }, data: { dateEnd: 0 } });
+  eq(((await load(`must=${main.id}`)) as TripData).rules.going.map((g) => g.id), [elsewhere.id, atHome.id], 'also one stored with a last day before its first');
   const over = await getTripTeaser(me, main.id, now);
   eq(over.problem ?? over.missed.includes(`${P}Mine in ${P}Lisbon`), true, 'the concert says what the trip would miss');
   await prisma.userConcert.deleteMany({ where: { userId: me } });
@@ -183,6 +191,12 @@ async function run() {
   await setTripLimits(me, { rideHours: 3, maxDays: 9, nightEuros: 40 });
   eq(((await load(`must=${main.id}`)) as TripData).rules, { rideHours: 3, maxDays: 9, nightEuros: 40, nearHours: 4, today, going: [] }, 'my own in the plan');
   eq(await getTripLimits(other), DEFAULT_LIMITS, 'and nobody else’s');
+  const atOnce = [];
+  for (let i = 0; i < 5; i++) {
+    await prisma.userSetting.deleteMany({ where: { userId: other, key: 'TRIP_LIMITS' } });
+    atOnce.push(...(await Promise.allSettled([3, 4, 5].map((rideHours) => setTripLimits(other, { ...DEFAULT_LIMITS, rideHours })))));
+  }
+  eq(atOnce.filter((a) => a.status === 'rejected').length, 0, 'the first ones, changed quickly one after another: each is saved');
   await prisma.userSetting.updateMany({ where: { userId: me, key: 'TRIP_LIMITS' }, data: { value: '{"rideHours":7' } });
   eq(await getTripLimits(me), DEFAULT_LIMITS, 'a broken value: the usual ones');
 

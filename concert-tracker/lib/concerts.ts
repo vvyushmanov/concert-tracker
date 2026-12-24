@@ -16,6 +16,7 @@ import { withPlays } from '@/lib/plays';
  *     user marked it Interested / Going (UserConcert). The mark is the user's own word:
  *     the concert stays when the act they follow drops out, or when they unfollow it
  *     (#123). `onlyMarked()` in lib/concertStatus.ts tells those apart.
+ * The page of one artist asks for that artist's concerts instead (`withArtist`, #284).
  *
  * The rest of UserConcert (notes / isPrivate) is user-state and is left-joined in.
  *
@@ -41,8 +42,8 @@ export interface RelevantConcertsOptions {
    */
   artistIds?: number[];
   /**
-   * Only those with this artist on the bill, followed or not: the page of one artist. Unlike
-   * `artistIds` it changes nothing about which concerts are relevant.
+   * The page of one artist: every concert with this artist on the bill, whomever the user follows
+   * (#284). For a followed artist these are the ones of the user's own list.
    */
   withArtist?: number;
   /**
@@ -240,8 +241,8 @@ export async function getRelevantConcerts(
   const followed = { artists: { some: { artistId: { in: queryArtistIds } } } };
   const marked = { userInteractions: { some: { userId, status: { not: 'NONE' } } } };
   // Under AND: the date window below has an OR of its own.
-  const where: any = { AND: [byArtist ? followed : { OR: [followed, marked] }] };
-  if (opts.withArtist !== undefined) where.AND.push({ artists: { some: { artistId: opts.withArtist } } });
+  const ofArtist = opts.withArtist !== undefined && { artists: { some: { artistId: opts.withArtist } } };
+  const where: any = { AND: [ofArtist || (byArtist ? followed : { OR: [followed, marked] })] };
 
   // 4. Date window. Concert dates are calendar days (lib/concertDates.ts), so
   // "upcoming" compares the last day with today, never dateStart with now.

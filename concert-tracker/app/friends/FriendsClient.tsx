@@ -114,6 +114,7 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
         changed();
       } else {
         showMessage('error', 'Failed to accept request');
+        changed(); // they may have taken it back
       }
     } catch (error) {
       showMessage('error', 'Failed to accept request');
@@ -133,6 +134,7 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
         changed();
       } else {
         showMessage('error', 'Failed to decline request');
+        changed();
       }
     } catch (error) {
       showMessage('error', 'Failed to decline request');
@@ -150,19 +152,21 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
         changed();
       } else {
         showMessage('error', 'Failed to cancel request');
+        changed(); // they may have answered it
       }
     } catch (error) {
       showMessage('error', 'Failed to cancel request');
     }
   };
 
-  const handleUnfriend = async (friendshipId: number) => {
+  const handleUnfriend = async (userId: number) => {
     try {
-      const res = await fetch(`/api/friends/${friendshipId}`, {
+      const res = await fetch(`/api/friends?userId=${userId}`, {
         method: 'DELETE'
       });
 
-      if (res.ok) {
+      // 404: no friend any more, by another tab or by them
+      if (res.ok || res.status === 404) {
         showMessage('success', 'Friend removed');
         setUnfriendConfirm(null);
         changed();

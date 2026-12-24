@@ -90,12 +90,13 @@ export default function ConcertDetailPage() {
   const [concert, setConcert] = useState<Concert | null>(null);
   const [loading, setLoading] = useState(true);
   const today = useViewerToday(serverToday());
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<'gone' | 'failed' | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editNotes, setEditNotes] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [statusError, setStatusError] = useState(false);
+  /** The mark or "Hide from friends" wasn't saved. */
+  const [markError, setMarkError] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -103,9 +104,9 @@ export default function ConcertDetailPage() {
     const fetchConcert = async () => {
       try {
         const response = await fetch(`/api/concerts/${params.id}`, { signal: controller.signal });
-        if (!response.ok) {
-          throw new Error('Concert not found');
-        }
+        // 400: what the address has isn't a concert's number.
+        if (response.status === 404 || response.status === 400) return setError('gone');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         if (controller.signal.aborted) return;
         // An old id of a merged duplicate: the API returned the surviving one.
@@ -116,7 +117,8 @@ export default function ConcertDetailPage() {
         setEditNotes(data.notes || '');
       } catch (err) {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Failed to load concert');
+        console.error('Failed to load concert:', err);
+        setError('failed');
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -130,12 +132,12 @@ export default function ConcertDetailPage() {
     if (!concert) return;
     
     setIsSaving(true);
-    setStatusError(false);
+    setMarkError(false);
     try {
       setConcert(await saveConcert(concert.id, { status: next }));
     } catch (err) {
       console.error('Failed to save the status:', err);
-      setStatusError(true);
+      setMarkError(true);
     } finally {
       setIsSaving(false);
     }
@@ -145,10 +147,12 @@ export default function ConcertDetailPage() {
     if (!concert) return;
     
     setIsSaving(true);
+    setMarkError(false);
     try {
       setConcert(await saveConcert(concert.id, { isPrivate: !concert.isPrivate }));
     } catch (err) {
       console.error('Failed to update privacy status:', err);
+      setMarkError(true);
     } finally {
       setIsSaving(false);
     }
@@ -184,8 +188,8 @@ export default function ConcertDetailPage() {
     return (
       <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="text-center">
-          <h1 className="text-3xl font-bold mb-4">Concert Not Found</h1>
-          <p className="text-gray-600 dark:text-gray-400 mb-4">{error}</p>
+          <h1 className="text-3xl font-bold mb-4">{error === 'failed' ? "Couldn't load this concert" : 'Concert Not Found'}</h1>
+          <p className="text-gray-600 dark:text-gray-400 mb-4">{error === 'failed' ? 'Try again later.' : "This concert isn't here any more."}</p>
           <Link
             href={filterPageHref('/', filterQuery)}
             className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline"
@@ -267,7 +271,7 @@ export default function ConcertDetailPage() {
                 >
                   {concert.isPrivate ? <Lock aria-hidden="true" className="h-4 w-4 flex-none" /> : <Users aria-hidden="true" className="h-4 w-4 flex-none" />}
                 </button>
-                {statusError && (
+                {markError && (
                   <p role="alert" className="basis-full text-right text-sm text-red-600 dark:text-red-400">Couldn&apos;t save. Try again.</p>
                 )}
               </div>

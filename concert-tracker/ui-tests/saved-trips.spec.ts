@@ -62,6 +62,27 @@ test('a plan is saved, listed, and linked from its concerts', async ({ page, use
   await expect(page).toHaveURL(url);
 });
 
+test('two spellings are one city, and a ticket in euros counts whatever the other shops take', async ({ page, user }) => {
+  const { id: _, ...wien } = await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: 'Wien' } });
+  const vienna = `${user.username} Vienna`;
+  await prisma.cityMapping.create({ data: { ...wien, originalCity: vienna } });
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4, ticket: ['900 CZK', '950 CZK', '36 EUR'] }, Birch: { city: vienna, day: 6, ticket: '20 EUR' } });
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  const week = page.getByRole('group', { name: 'How long' }).getByRole('button', { name: /^One week/ });
+  await expect(week).toContainText('2 concerts · Wien');
+  await expect(week).not.toContainText(vienna);
+  const costs = page.getByRole('region', { name: 'What it costs' });
+  await expect(costs.getByText('~€56', { exact: true })).toBeVisible();
+  await expect(costs.getByText('Not in the sum')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Save trip' }).click();
+  await expect(title(page)).toHaveText(/^Wien in [A-Z][a-z]+$/);
+  await page.goto('/trips');
+  const item = page.getByRole('list', { name: 'Trips to come' }).getByRole('listitem');
+  await expect(item).toContainText('Wien');
+  await expect(item).not.toContainText(vienna);
+});
+
 test('changes, the name and the notes are there on another device', async ({ page, user, allowErrors }) => {
   allowErrors(/409/); // the change that is refused
   const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 }, Cedar: { city: 'Praha', day: 7 } });

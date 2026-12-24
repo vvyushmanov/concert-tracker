@@ -21,6 +21,7 @@ test("a user's routes refuse a wrong input", async ({ page, user }) => {
     ['PATCH', '/api/notifications', 'nonsense'],
     ['PATCH', '/api/notifications', '{"notificationIds":["1"]}'],
     ['PATCH', '/api/notifications', '{"notificationIds":[99999999999]}'],
+    ['PATCH', '/api/notifications', '{"markAllRead":true,"upTo":99999999999}'],
     ['PATCH', '/api/settings/user', '{}'],
     ['PATCH', '/api/settings/user', '[null]'],
     ['PATCH', '/api/settings/user', 'nonsense'],

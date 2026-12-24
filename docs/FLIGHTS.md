@@ -45,7 +45,8 @@ a few seconds after a concert is saved or an airport or key changes.
 **Month.** For each concert and departure airport, the round trips of the concert's month to
 the airports around its city (up to 220 km), every three days. Concerts in the same month
 share the requests. An offer whose days suit the concert wins over one for other days unless
-that one is €100 better.
+that one is €100 better. Two offers for the same days needn't suit the same concert (one lands at noon, a
+cheaper one late in the evening), so a route keeps the best of each kind.
 
 **Live.** For each saved concert, from the airports where the month's data has a route:
 

@@ -51,12 +51,16 @@ export async function PATCH(request: Request) {
   }
   
   const userId = parseInt(session.user.id);
-  const { notificationIds, markAllRead } = (await jsonFrom(request)) ?? {};
+  const { notificationIds, markAllRead, upTo } = (await jsonFrom(request)) ?? {};
   
   if (markAllRead) {
-    // Mark all as read
+    // Mark all as read, or all up to the newest one the user sees
+    const newest = upTo === undefined ? undefined : idFrom(upTo);
+    if (newest === null) {
+      return NextResponse.json({ error: 'upTo must be the number of a notification' }, { status: 400 });
+    }
     await prisma.notification.updateMany({
-      where: { userId, read: false, inApp: true }, // one for Telegram only may still come here, unread
+      where: { userId, read: false, inApp: true, id: { lte: newest } }, // one for Telegram only may still come here, unread
       data: { read: true }
     });
     return NextResponse.json({ message: 'All notifications marked as read' });

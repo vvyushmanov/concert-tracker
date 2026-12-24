@@ -11,6 +11,7 @@ import {
   clash, dayCount, DEFAULT_LIMITS, firstVersion, fitsDays, missed, moveDays, otherConcerts, parseLimits, ridesOf, solve, swapIn, versions, wayProblems, waysOf, weekday, worth,
   type TripConcert, type TripRules, type Way,
 } from '@/lib/trips/rules';
+import { citiesOf, tripName } from '@/lib/trips/view';
 import { goodWeeks } from '@/lib/trips/weeks';
 
 let failed = 0;
@@ -177,6 +178,14 @@ console.log('\nshort, a week, two weeks');
   }
   const far = show('2027-02-10', WIEN, { way: fly(5.5, 180) });
   eq(versions([far], RULES, [far])[0].no, 'The way there takes 5.5 h, over your 4 h for a short trip', 'no short trip for a long flight');
+  // Nor one that ends in a city with a longer way home, however good the concert there
+  const [near, slow] = [show('2027-02-09', BRATISLAVA), show('2027-02-10', WIEN, { way: fly(5.1), acts: [{ id: 1, favorite: true, plays: 5000 }] })];
+  eq(names(versions([near, slow], RULES, [near])[0].plan?.picks), names([near]), 'nor for a long flight back');
+  eq(names(versions([near, slow], { ...RULES, nearHours: 5.1 }, [near])[0].plan?.picks), names([near, slow]), 'unless the user calls that near');
+  const end = show('2027-02-11', BRATISLAVA);
+  eq(names(versions([near, slow, end], RULES, [near, end])[0].plan?.picks), names([near, slow, end]), 'between two concerts one goes there by train');
+  const same = show('2027-02-10', BRATISLAVA, { way: fly(5.1) });
+  eq(names(versions([near, same], RULES, [near])[0].plan?.picks), names([near, same]), 'another concert in the city of the must is as near as that one');
   eq(versions([must], { ...RULES, maxDays: 9 }, [must])[2].no, 'Longer than your 9 days', 'no two weeks over the limit');
   const festival = show('2027-02-12', WIEN, { days: 3 }); // Friday to Sunday
   const [f1, f2] = versions([festival], RULES, [festival]);
@@ -252,6 +261,7 @@ console.log('\nthe address');
   eq(writeAddress(readAddress(new URLSearchParams(text))), text, 'there and back');
   eq(writeAddress(readAddress(new URLSearchParams('must=5,x,-1,5&len=year&out=2027-02-30&back=2027-02-21&with=9'))), 'must=5', 'what is wrong is left out');
   eq(readAddress(new URLSearchParams('out=2027-02-06&back=2027-05-06')).days, null, 'no trip of three months');
+  eq(['out=9999-12-01&back=9999-12-05', 'out=0001-01-01&back=0001-01-05'].map((q) => readAddress(new URLSearchParams(q)).days), [null, null], 'nor one in a year the database has no days for');
   const a = show('2027-02-09', WIEN);
   const b = show('2027-02-11', PRAHA);
   const at = (query: string) => openPlan(readAddress(new URLSearchParams(query)), [a, b], RULES);
@@ -271,6 +281,15 @@ console.log('\nthe address');
   eq([names(later.plan?.picks), names(later.moved)], [names([a]), names([b])], 'a concert that was put off: left out, and named');
   eq(days(at(`must=${a.id}&out=2026-12-05&back=2026-12-13&with=${a.id}`).plan), '2027-02-06 2027-02-14', 'days that are over: the best version');
   eq([at('must=999').plan, at('must=999').versions], [null, []], 'nothing known: no plan');
+}
+
+console.log('\nin words');
+{
+  // Vienna and Wien are one city, stored as two spellings
+  const [a, b, c] = [show('2027-02-09', { ...WIEN, name: 'Vienna' }), show('2027-02-10', WIEN), show('2027-02-12', PRAHA)];
+  const plan = (...picks: TripConcert[]) => ({ out: d('2027-02-06'), back: d('2027-02-14'), picks });
+  eq([citiesOf([a, b]), citiesOf([a, b, c]), citiesOf([a, c, b])], [['Vienna'], ['Vienna', 'Praha'], ['Vienna', 'Praha', 'Wien']], 'the cities: each once in a row, also with two spellings');
+  eq([tripName(plan(a, b)), tripName(plan(a, c, b)), tripName(plan())], ['Vienna in February', 'Vienna and Praha', 'Trip in February'], 'a name for the trip');
 }
 
 console.log('\ngood weeks');

@@ -230,11 +230,11 @@ async function main() {
   const onlyA = urlsOf(await getRelevantConcerts(userA, { countryName: P + 'CountryA' }));
   check(![...onlyA].some((u) => u.endsWith('XB')), 'countryName=CountryA excludes the CountryB concert');
 
-  console.log('\n— the page of one artist (relevant ∩ this artist) —');
+  console.log('\n— the page of one artist: theirs in the user\'s countries —');
   const pageOf = async (userId: number, artistId: number) => (await getRelevantConcerts(userId, { withArtist: artistId })).concerts.map((c) => c.eventName.slice(P.length)).sort().join();
   check((await pageOf(userA, artistX)) === 'XA,XB,XYA', `artist X: every relevant concert they play (${await pageOf(userA, artistX)})`);
-  check((await pageOf(userA, artistY)) === 'XYA', `artist Y, whom A doesn't follow: the one on A's list for somebody else (${await pageOf(userA, artistY)})`);
-  check((await pageOf(userB, artistX)) === '', 'nothing of X is on the list of B');
+  check((await pageOf(userA, artistY)) === 'XYA,YB', `artist Y, whom A doesn't follow: every one, also what isn't on A's list (${await pageOf(userA, artistY)})`);
+  check((await pageOf(userB, artistX)) === 'XB', `artist X for B: only the one in B's country (${await pageOf(userB, artistX)})`);
 
   console.log('\n— the lineup, the place and the country of each concert (#267) —');
   const cLate = await makeConcert('late', B.countryId, B.cityMappingId, [artistZ, artistY], FUTURE);

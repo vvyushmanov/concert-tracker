@@ -2,6 +2,12 @@
 import type { Page } from '@playwright/test';
 import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 
+// Each of these connects Spotify first and looks at several pages with axe. On a busy machine that alone takes the
+// 30 s a test has, whatever the app does (#248). How long the app may take is said for each step: 7 s for an expect,
+// and these, which would wait as long as the whole test otherwise.
+test.describe.configure({ timeout: 120_000 });
+test.use({ actionTimeout: 15_000, navigationTimeout: 30_000 });
+
 const has = (name: string, what: object) => fetch(`${process.env.SPOTIFY_API_URL}/account`, { method: 'POST', body: JSON.stringify({ name, ...what }) });
 const connect = async (page: Page, name: string) => {
   await page.goto('/settings?tab=spotify');
@@ -147,7 +153,8 @@ test('a long list is picked at once, and what fails can be tried again', async (
   await expect(page.getByText(`Can't be followed here, because another artist has the same name: ${namesake}.`)).toBeVisible();
   await fine(page);
   await page.getByRole('button', { name: 'Artists I follow' }).click();
-  await expect(page.getByRole('heading', { name: "230 artists you don't follow yet" })).toBeVisible();
+  // Spotify gives them 50 at a time: five requests, one after another
+  await expect(page.getByRole('heading', { name: "230 artists you don't follow yet" })).toBeVisible({ timeout: 5 * 7_000 });
   const boxes = page.getByRole('listitem').filter({ has: page.getByRole('checkbox') });
   await expect(boxes).toHaveCount(100);
   await page.getByRole('button', { name: 'Show 100 more' }).click();

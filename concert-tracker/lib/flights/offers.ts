@@ -2,6 +2,7 @@
  * Flight offers (#39): what both sources answer, in one shape, and which offer
  * a concert shows. Pure functions.
  */
+import { timesKey } from './tripDays';
 import { offerCost } from './view';
 
 /** A round trip as offered by a source. */
@@ -147,11 +148,14 @@ export function bestOffer(offers: Offer[], km: (airport: string) => number, extr
   return best;
 }
 
-/** The best offer for each pair of days: all a route has to say, without the 25-hour trips behind it. */
+/**
+ * The best offer for each pair of days: all a route has to say, without the 25-hour trips behind it. Several
+ * for the same days when one is there for a concert that another one is too late for.
+ */
 export function bestPerDays(offers: Offer[]): Offer[] {
   const best = new Map<string, Offer>();
   for (const o of offers) {
-    const key = `${o.outDay} ${o.backDay}`;
+    const key = `${o.outDay} ${o.backDay} ${timesKey(o)}`;
     const known = best.get(key);
     if (!known || offerCost(o, 0) < offerCost(known, 0)) best.set(key, o);
   }
