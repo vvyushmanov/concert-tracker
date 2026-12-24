@@ -4,44 +4,15 @@ import { useState } from 'react';
 import { CalendarDays, Globe, MapPin } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
-import type { ConcertStatus } from '@/lib/concertStatus';
+import type { CardConcert } from '@/lib/pageConcert';
 import { useViewerToday } from '@/lib/useViewerToday';
 import { useSavedMarks } from '@/app/useSavedMarks';
 import { StatusBadge } from '@/app/components/ConcertStatus';
 import Link from 'next/link';
 import Image from 'next/image';
 
-type Concert = {
-  id: number;
-  eventName: string;
-  imageUrl: string | null;
-  dateStart: number;
-  dateEnd: number;
-  venue: string;
-  cityMapping: {
-    id: number;
-    originalCity: string;
-    latitude: string | null;
-    longitude: string | null;
-    cityNormalized: {
-      normalizedCity: string;
-      country: {
-        id: number;
-        name: string;
-        code: string;
-      };
-    };
-  };
-  countryObj?: {
-    id: number;
-    name: string;
-    code: string;
-  } | null;
-  status: ConcertStatus;
-};
-
 type ArtistConcertsProps = {
-  concerts: Concert[];
+  concerts: CardConcert[];
   /** Today as the server sees it; the browser switches to the viewer's own day. */
   serverToday: number;
 };
@@ -57,7 +28,7 @@ export default function ArtistConcerts({ concerts: initialConcerts, serverToday 
   const pastConcerts = concerts.filter(c => !isUpcoming(c, today));
   
   // Group by country
-  const groupByCountry = (concertList: Concert[]) => {
+  const groupByCountry = (concertList: CardConcert[]) => {
     return concertList.reduce((acc, concert) => {
       const countryName = concert.countryObj?.name ?? 'Unknown';
       if (!acc[countryName]) {
@@ -65,13 +36,13 @@ export default function ArtistConcerts({ concerts: initialConcerts, serverToday 
       }
       acc[countryName].push(concert);
       return acc;
-    }, {} as Record<string, Concert[]>);
+    }, {} as Record<string, CardConcert[]>);
   };
   
   const upcomingByCountry = groupByCountry(upcomingConcerts);
   const pastByCountry = groupByCountry(pastConcerts);
   
-  const renderConcertCard = (concert: Concert, isPast: boolean = false) => {
+  const renderConcertCard = (concert: CardConcert, isPast: boolean = false) => {
     const startDate = concertDay(concert.dateStart);
     const endDate = concertDay(concert.dateEnd);
     const isSameDay = isSingleDay(concert);
