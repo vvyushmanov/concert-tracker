@@ -22,14 +22,16 @@ import { resolveCountry } from '@/lib/countryNames';
 import { isMissing, type Coverage } from '@/lib/crawlCoverage';
 import { crawlsByCountry } from '@/lib/delisted';
 import { MARKS } from '@/lib/duplicates';
-import { writeRecord } from '@/lib/ingest/concert';
-import { fitted, given, NO_LINEUP, problemOf } from '@/lib/ingest/record';
+import { normalizeCity } from '@/lib/ingest/city';
+import { showOfStored, STORED, writeRecord } from '@/lib/ingest/concert';
+import { fitted, given, NO_LINEUP, NO_LISTING, problemOf, type ListingRecord } from '@/lib/ingest/record';
+import { saidBy, storeSaid } from '@/lib/ingest/said';
 import { parseNewsRules, type NewsRules } from '@/lib/newsRules';
 import { readTickets, storeTickets, withEnds } from '@/lib/trips/tickets';
 import type { End } from '@/lib/trips/timetable';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import { sourceIdFromUrl } from '@/lib/sameShow';
+import { canBeMerged, findShow, showOf, sourceIdFromUrl } from '@/lib/sameShow';
 import { match } from '@/lib/spotify/artists';
 import { recountPlays } from '@/lib/spotify/count';
 import { countNew, storeCollected, storePart, type PlayRow } from '@/lib/spotify/history';
@@ -92,6 +94,7 @@ const TRANSACTION = { maxWait: 10_000, timeout: 30_000 };
 const IMAGES = 'https://www.concerts-metal.com/images/';
 
 const inParts = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+const IN_WORDS: Record<string, string | undefined> = { [NO_LINEUP]: 'nobody is named as playing there', [NO_LISTING]: "it is from a source this server doesn't read" };
 const isWeb = (url: string) => URL.canParse(url) && /^https?:$/.test(new URL(url).protocol);
 const says = (m: { status: string; notes: string | null }) => m.status !== 'NONE' || !!m.notes?.trim();
 
@@ -137,7 +140,7 @@ export async function importBackup(userId: number, backup: ReadBackup, { admin, 
   for (const trip of backup.trips) {
     const done = await step((tx) => oneTrip(tx, userId, trip, catalogue, matched, dry, now));
     if (done.id !== null) matched.add(done.id);
-    for (const url of done.unknown) unknown.add(url);
+    for (const name of done.unknown) unknown.add(name);
     if (done.what === 'left out') lostTrips.push(trip.name);
     else if (done.what !== 'same') trips[done.what]++;
   }
@@ -149,7 +152,7 @@ export async function importBackup(userId: number, backup: ReadBackup, { admin, 
     settings: taken, countries: countries.added, artists: { added: artists.added, changed: artists.changed }, turnedDown: artists.turnedDown,
     concerts, marks, trips, weeks: weeks.added, plays,
     leftOut: {
-      concerts: [...unknown].map((url) => catalogue.describe(url)).sort((a, b) => a.day.localeCompare(b.day)),
+      concerts: [...unknown].map((name) => catalogue.describe(name)).sort((a, b) => a.day.localeCompare(b.day)),
       trips: lostTrips, weeks: weeks.leftOut, countries: countries.unknown, unreadable: backup.unreadable,
     },
     toSpotify: artists.added > 0 && (await prisma.spotifyAccount.count({ where: { userId, pushFollows: true } })) > 0,
@@ -319,55 +322,84 @@ async function artistIds(tx: Tx, part: BackupArtist[], admin: boolean, dry: bool
 
 /** The file's concerts, and which of the database's each one is. */
 class Catalogue {
-  private readonly byUrl: Map<string, BackupConcert>;
+  private readonly byName: Map<string, BackupConcert>;
   /** Those that a real import would store, with numbers no concert has. */
   readonly coming = new Map<string, number>();
   /** Why one can't be stored. */
   readonly problems = new Map<string, string>();
 
   constructor(concerts: BackupConcert[]) {
-    this.byUrl = new Map(concerts.map((c) => [c.listing.event_url, c]));
+    this.byName = new Map(concerts.map((c) => [c.name, c]));
   }
 
-  /** By the numbers of its listings, as the ingest does, also of one that was merged into another; else by its address and day: a page may have many dates. */
-  async idsOf(db: Tx, urls: string[]): Promise<Map<string, number>> {
+  /** By the numbers of its listings, as the ingest does, also of one that was merged into another; else by what it says: this server may have the show from elsewhere. */
+  async idsOf(db: Tx, names: string[]): Promise<Map<string, number>> {
     const found = new Map<string, number>();
-    for (const part of inParts([...new Set(urls)], LOOK_UP)) {
-      const numbers = part.map((url) => [url, ...this.byUrl.get(url)!.also.map((o) => o.url)].flatMap((u) => sourceIdFromUrl(u) ?? []));
+    for (const part of inParts([...new Set(names)].map((name) => this.byName.get(name)!), LOOK_UP)) {
+      const numbers = part.map((c) => numbersOf(c));
       const sources = new Map((await db.concertSource.findMany({ where: { sourceId: { in: numbers.flat() } }, select: { sourceId: true, concertId: true } })).map((s) => [s.sourceId, s.concertId]));
-      const nameOf = (url: string, day: number) => `${day} ${url.toLowerCase()}`;
-      const dayOf = (url: string) => parseDayKey(this.byUrl.get(url)!.listing.date_start)!;
-      const named = new Map((await db.concert.findMany({ where: { eventUrl: { in: part } }, select: { id: true, eventUrl: true, dateStart: true } })).map((c) => [nameOf(c.eventUrl, c.dateStart), c.id]));
-      for (const [i, url] of part.entries()) {
+      for (const [i, { name }] of part.entries()) {
         const listed = numbers[i].find((n) => sources.has(n));
-        const id = listed ? sources.get(listed) : named.get(nameOf(url, dayOf(url))) ?? this.coming.get(url);
-        if (id !== undefined) found.set(url, id);
+        if (listed) found.set(name, sources.get(listed)!);
       }
+      for (const [name, id] of await sameShows(db, part.filter((c) => !found.has(c.name)))) found.set(name, id);
+      for (const { name } of part) if (!found.has(name) && this.coming.has(name)) found.set(name, this.coming.get(name)!);
     }
     return found;
   }
 
-  describe(url: string): LeftOut {
-    const { listing } = this.byUrl.get(url)!;
-    return { name: given(listing.event_name) ?? artistsLabel(listing.performers), day: listing.date_start!, city: listing.city, why: this.problems.get(url) ?? null };
+  describe(name: string): LeftOut {
+    const { listing } = this.byName.get(name)!;
+    return { name: given(listing.event_name) ?? artistsLabel(listing.performers), day: listing.date_start, city: listing.city, why: this.problems.get(name) ?? null };
   }
+}
+
+const numbersOf = ({ listing, sources }: BackupConcert): string[] => [...new Set([listing.event_url, ...sources.map((s) => s.url)].flatMap((url) => sourceIdFromUrl(url) ?? []))];
+
+/** Those of them that are a show this server has, by the ingest's own rules (lib/sameShow.ts): the same days, city and artists, and no other venue. */
+async function sameShows(db: Tx, concerts: BackupConcert[]): Promise<Map<string, number>> {
+  const found = new Map<string, number>();
+  if (concerts.length === 0) return found;
+  const spelled = await db.cityMapping.findMany({ where: { originalCity: { in: concerts.map((c) => c.listing.city) } }, include: { countryObj: { select: { code: true } } } });
+  const named = await db.cityNormalized.findMany({ where: { normalizedCity: { in: concerts.map((c) => normalizeCity(c.listing.city)) } }, include: { country: { select: { code: true } } } });
+  const cities = new Map([
+    ...named.map((c) => [`${c.country.code} ${c.normalizedCity}`, c.id] as const),
+    ...spelled.map((c) => [`${c.countryObj.code} ${c.originalCity}`, c.cityNormalizedId] as const),
+  ]);
+  const shows = concerts.flatMap((c) => {
+    const { city, country } = c.listing;
+    const cityId = cities.get(`${country} ${city}`) ?? cities.get(`${country} ${normalizeCity(city)}`);
+    if (cityId === undefined) return [];
+    const { dateStart: start, dateEnd, venue, performers } = saidBy(c.listing);
+    const show = showOf({ start, end: dateEnd ?? start, cityId, venue, performers, sourceId: sourceIdFromUrl(c.listing.event_url), listings: numbersOf(c) });
+    return [{ name: c.name, show }];
+  });
+  if (shows.length === 0) return found;
+  const there = await db.concert.findMany({
+    where: { dateStart: { in: shows.map((s) => s.show.start) }, cityMapping: { cityNormalizedId: { in: shows.map((s) => s.show.cityId) } } }, orderBy: { id: 'asc' }, ...STORED,
+  });
+  const stored = there.filter(canBeMerged).map((c) => ({ id: c.id, show: showOfStored(c) }));
+  for (const { name, show } of shows) {
+    const i = findShow(show, stored.map((s) => s.show));
+    if (i !== null) found.set(name, stored[i].id);
+  }
+  return found;
 }
 
 /** → how many this server didn't have. Those it has stay as they are: its own crawls know better. */
 async function addConcerts(catalogue: Catalogue, all: BackupConcert[], dry: boolean, now: number): Promise<number> {
-  const known = await catalogue.idsOf(prisma, all.map((c) => c.listing.event_url));
+  const known = await catalogue.idsOf(prisma, all.map((c) => c.name));
   const missing: BackupConcert[] = [];
   for (const c of all) {
-    const url = c.listing.event_url;
-    if (known.has(url)) continue;
-    const problem = isWeb(url) ? problemOf(c.listing) : 'its address is none';
+    if (known.has(c.name)) continue;
+    const problem = isWeb(c.listing.event_url) ? problemOf(c.listing) : 'its address is none';
     const country = problem || (await prisma.country.count({ where: { code: c.listing.country } })) > 0 || resolveCountry(c.listing.country) !== null;
     if (problem || !country) {
-      catalogue.problems.set(url, problem === NO_LINEUP ? 'nobody is named as playing there' : problem ?? 'nobody knows its country');
+      catalogue.problems.set(c.name, problem === null ? 'nobody knows its country' : IN_WORDS[problem] ?? problem);
       continue;
     }
     missing.push(c);
-    if (dry) catalogue.coming.set(url, -missing.length);
+    if (dry) catalogue.coming.set(c.name, -missing.length);
   }
   if (dry || missing.length === 0) return missing.length;
 
@@ -377,15 +409,14 @@ async function addConcerts(catalogue: Catalogue, all: BackupConcert[], dry: bool
   for (const part of inParts(missing, CONCERTS)) {
     await inTurn(async () => {
       for (const c of part) {
-        const url = c.listing.event_url;
         try {
           added += Number(await retryWrite(() => prisma.$transaction((tx) => addConcert(tx, catalogue, c, crawls.get(c.listing.country) ?? [], now), TRANSACTION)));
           failures = 0;
         } catch (e) {
           const code = (e as { code?: unknown }).code;
-          console.error(`[backup] ${url} not stored: ${typeof code === 'string' ? code : (e as Error).name}`); // no more: what Prisma says has the values in it
+          console.error(`[backup] ${c.listing.event_url} not stored: ${typeof code === 'string' ? code : (e as Error).name}`); // no more: what Prisma says has the values in it
           if (!(e instanceof UnknownCountryError) && ++failures >= FAILURES) throw e;
-          catalogue.problems.set(url, "it couldn't be stored");
+          catalogue.problems.set(c.name, "it couldn't be stored");
         }
       }
     });
@@ -403,21 +434,19 @@ async function inTurn(work: () => Promise<void>): Promise<void> {
 }
 
 /** False: it is here by now, or was as another posting of the same show. */
-async function addConcert(tx: Tx, catalogue: Catalogue, { listing, seenAt, goneAt, also }: BackupConcert, crawls: Coverage[], now: number): Promise<boolean> {
-  const url = listing.event_url;
-  const find = async () => (await catalogue.idsOf(tx, [url])).get(url);
+async function addConcert(tx: Tx, catalogue: Catalogue, { name, listing, seenAt, goneAt, sources }: BackupConcert, crawls: Coverage[], now: number): Promise<boolean> {
+  const find = async () => (await catalogue.idsOf(tx, [name])).get(name);
   if ((await find()) !== undefined) return false;
   const country = await tx.country.findUnique({ where: { code: listing.country }, select: { name: true } }); // ISO may not know its code
-  const { record } = fitted({
-    ...listing, country: country?.name ?? listing.country,
-    image_url: listing.image_url?.startsWith(IMAGES) ? listing.image_url : null,
-    organizer_url: listing.organizer_url && isWeb(listing.organizer_url) ? listing.organizer_url : null,
-  });
-  const { created } = await writeRecord(tx, record, seenAt);
+  const { created } = await writeRecord(tx, asTaken({ ...listing, country: country?.name ?? listing.country }), seenAt);
   const id = (await find())!;
-  for (const other of also) {
-    const sourceId = sourceIdFromUrl(other.url);
-    if (sourceId) await tx.concertSource.upsert({ where: { sourceId }, update: {}, create: { sourceId, concertId: id, eventUrl: other.url, lastSeenAt: other.seenAt } });
+  const own = sourceIdFromUrl(listing.event_url)!;
+  for (const { url, said: text, since, seenAt: lastSeenAt, goneAt: gone } of sources) {
+    const sourceId = sourceIdFromUrl(url);
+    if (!sourceId) continue;
+    const record = text && asTaken({ event_url: url, ...text });
+    const data = { firstSeenAt: since, goneAt: gone, ...(record && { said: storeSaid(saidBy(record), record) }) };
+    await tx.concertSource.upsert({ where: { sourceId }, update: sourceId === own ? data : {}, create: { sourceId, concertId: id, eventUrl: url, lastSeenAt, ...data } });
   }
   if (!created) return false; // it says what it said, or what the ingest makes of the two
 
@@ -425,7 +454,7 @@ async function addConcert(tx: Tx, catalogue: Catalogue, { listing, seenAt, goneA
   let delistedAt = goneAt;
   if (crawls.length > 0 && concert.dateStart >= serverToday(now)) {
     // What lib/delisted.ts would find out within the hour, and tell everybody who has marked it
-    const lastSeenAt = Math.max(seenAt, ...also.map((o) => o.seenAt));
+    const lastSeenAt = Math.max(seenAt, ...sources.map((s) => s.seenAt));
     if (isMissing(crawls, { dateStart: concert.dateStart, lastSeenAt })) delistedAt ??= now;
     const again = delistedAt !== null && await tx.concert.count({
       where: { id: { not: id }, dateStart: concert.dateStart, delistedAt: null, cityMapping: concert.cityMapping, artists: { some: { artist: { concerts: { some: { concertId: id } } } } } },
@@ -435,9 +464,15 @@ async function addConcert(tx: Tx, catalogue: Catalogue, { listing, seenAt, goneA
   // Older than any follow: news to nobody. Its own day would keep it from being merged (canBeMerged)
   await tx.concert.update({ where: { id }, data: { createdAt: 0, updatedAt: seenAt, delistedAt } });
   await tx.artistConcert.updateMany({ where: { concertId: id }, data: { createdAt: 0 } });
-  await tx.concertSource.updateMany({ where: { concertId: id }, data: { firstSeenAt: null } }); // the file doesn't say
   return true;
 }
+
+/** With texts that fit, no picture from elsewhere and no link that is none. */
+const asTaken = (listing: ListingRecord): ListingRecord => fitted({
+  ...listing,
+  image_url: listing.image_url?.startsWith(IMAGES) ? listing.image_url : null,
+  organizer_url: listing.organizer_url && isWeb(listing.organizer_url) ? listing.organizer_url : null,
+}).record;
 
 /** `hide`: what the file hides from friends altogether they would see here, so each mark that is new to them is private. */
 async function marksOf(tx: Tx, userId: number, part: BackupMark[], catalogue: Catalogue, hide: boolean, dry: boolean): Promise<Outcome['marks']> {
@@ -501,12 +536,12 @@ function together(group: BackupMark[]): BackupMark {
  * It is planned here now: what this server knew before is no news for it, nor where its concerts are today.
  */
 async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Catalogue, matched: Set<number>, dry: boolean, now: number): Promise<{ id: number | null; what: 'added' | 'changed' | 'same' | 'left out'; unknown: string[] }> {
-  const urls = trip.concerts.map((c) => c.concert);
-  const ids = await catalogue.idsOf(tx, [...urls, ...trip.turnedDown]);
+  const names = trip.concerts.map((c) => c.concert);
+  const ids = await catalogue.idsOf(tx, [...names, ...trip.turnedDown]);
   const concerts = new Map<number, boolean>();
   for (const { concert, must } of trip.concerts) if (ids.has(concert)) concerts.set(ids.get(concert)!, must || (concerts.get(ids.get(concert)!) ?? false));
-  if (concerts.size === 0 && urls.length > 0) return { id: null, what: 'left out', unknown: urls };
-  const unknown = [...urls, ...trip.turnedDown].filter((url) => !ids.has(url));
+  if (concerts.size === 0 && names.length > 0) return { id: null, what: 'left out', unknown: names };
+  const unknown = [...names, ...trip.turnedDown].filter((name) => !ids.has(name));
 
   const { name, notes, createdAt, updatedAt } = trip;
   const days = { dayOut: parseDayKey(trip.out)!, dayBack: parseDayKey(trip.back)! };
@@ -517,7 +552,7 @@ async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Cata
       .map((c) => ({ concertId: c.id, must: list.get(c.id)!, knownDay: c.dateStart, knownCityId: c.cityMappingId }));
   /** What they were told, and don't want in it, for a trip with these concerts. */
   const toldOf = (its: Map<number, boolean>): { what: string; at: number; day: number | null }[] => {
-    const turnedDown = [...new Set(trip.turnedDown.flatMap((url) => ids.get(url) ?? []))].filter((id) => !its.has(id));
+    const turnedDown = [...new Set(trip.turnedDown.flatMap((name) => ids.get(name) ?? []))].filter((id) => !its.has(id));
     return [
       ...turnedDown.map((id) => ({ what: `${SEEN}${id}`, at: now, day: null })),
       ...trip.visaTold.map((v) => ({ what: visaTold(v.days, parseDayKey(v.by)!), at: now, day: parseDayKey(v.by)! })),
@@ -590,7 +625,7 @@ async function addWeeks(tx: Tx, userId: number, weeks: ReadBackup['weeks'], cata
   const there = new Set(stored.map((w) => keyOf(w.dayBack, (JSON.parse(w.concertIds) as number[]).map((id) => merged.get(id) ?? id))));
   const done = { added: 0, leftOut: 0 };
   for (const { dayBack, concerts } of coming) {
-    const known = concerts.flatMap((url) => ids.get(url) ?? []);
+    const known = concerts.flatMap((name) => ids.get(name) ?? []);
     const key = keyOf(dayBack, known);
     if (known.length === 0) done.leftOut++;
     if (known.length === 0 || there.has(key)) continue;

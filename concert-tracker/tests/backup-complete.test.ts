@@ -38,7 +38,7 @@ const IN_THE_FILE: Record<string, { kept: string; not?: string }> = {
   SpotifyFileRange: { kept: 'fromAt toAt' },
   // Of everybody: what it takes to store a concert elsewhere
   Concert: { kept: 'eventName eventUrl dateStart dateEnd venue cityMappingId countryId postalCode performers imageUrl organizer organizerUrl ticketLinks delistedAt', not: 'id createdAt updatedAt' },
-  ConcertSource: { kept: 'eventUrl lastSeenAt', not: 'sourceId concertId said leads firstSeenAt listedAt goneAt' }, // the number is in the address, and the first of them leads
+  ConcertSource: { kept: 'eventUrl said firstSeenAt lastSeenAt goneAt', not: 'sourceId concertId leads listedAt' }, // the number is in the address, and the one with the concert's address leads
 };
 
 const { models } = Prisma.dmmf.datamodel;
@@ -68,8 +68,8 @@ for (const file of files.filter((f) => !f.startsWith(join('lib', 'backup')))) {
 }
 eq(used.size >= 8, true, 'are found in the code');
 eq([...used].filter((key) => !(key in SETTINGS) && !(key in NOT_IN_IT)), [], 'each is in SETTINGS or in NOT_IN_IT of lib/backup/settings.ts');
-const example = JSON.parse(readFileSync(join(__dirname, 'backup-v1.json'), 'utf8')).settings as Record<string, { value: unknown }>;
-eq(Object.entries(example).filter(([key, { value }]) => JSON.stringify(SETTINGS[key]?.read(SETTINGS[key].store(value) ?? '')) !== JSON.stringify(value)).map(([key]) => key), [], 'those of the example (backup-v1.json) are taken as they are');
+const example = JSON.parse(readFileSync(join(__dirname, 'backup-v2.json'), 'utf8')).settings as Record<string, { value: unknown }>;
+eq(Object.entries(example).filter(([key, { value }]) => JSON.stringify(SETTINGS[key]?.read(SETTINGS[key].store(value) ?? '')) !== JSON.stringify(value)).map(([key]) => key), [], 'those of the example (backup-v2.json) are taken as they are');
 
 console.log(failed ? `\n${failed} failed` : '\nAll passed');
 process.exit(failed ? 1 : 0);
