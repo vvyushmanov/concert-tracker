@@ -1,6 +1,5 @@
 /**
- * What becomes of an ingest batch after its page was stored (lib/ingest/page.ts, or
- * scripts/ingest_json.py, see lib/ingestSwitch.ts).
+ * What becomes of an ingest batch after its page was stored (lib/ingest/page.ts).
  *
  * The writer stores what it can and reports every record it did not write,
  * with the record's index in the input and why (`rejected`). A rejected record is
@@ -46,16 +45,16 @@ const MAX_RESULT_BYTES = 60_000; // under MariaDB TEXT's 65,535
 const clip = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, MAX_FIELD_LENGTH) : null);
 const MAX_ERROR_LENGTH = 1000;
 
-/** The `rejected` list from an INGEST_RESULT, checked. Throws if it is missing or malformed. */
+/** The `rejected` list of a result, checked. Throws if it is missing or malformed. */
 export function parseRejected(result: Record<string, unknown>, received: number): Rejection[] {
   const raw = result.rejected;
-  if (!Array.isArray(raw)) throw new Error('INGEST_RESULT has no rejected list');
+  if (!Array.isArray(raw)) throw new Error('the result has no rejected list');
   const seen = new Set<number>();
   return raw.map((r, i) => {
     const o = (r ?? {}) as Record<string, unknown>;
     const index = o.index;
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= received || seen.has(index)) {
-      throw new Error(`INGEST_RESULT rejected[${i}] has a bad index: ${JSON.stringify(index)}`);
+      throw new Error(`the result's rejected[${i}] has a bad index: ${JSON.stringify(index)}`);
     }
     seen.add(index);
     return {

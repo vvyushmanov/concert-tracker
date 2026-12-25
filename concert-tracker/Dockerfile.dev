@@ -1,13 +1,11 @@
 # Development Dockerfile for Next.js concert tracker
-# Alpine 3.23 pinned: last release with Python 3.12 (matches the prod runner)
+# Alpine 3.23 pinned: matches the prod runner
 FROM node:24-alpine3.23
 
 WORKDIR /app
 
-# Install dependencies for better development experience and Prisma.
-# No C toolchain: the Python DB driver is pure-Python PyMySQL.
-# Pin Python to 3.12.x for consistency
-RUN apk add --no-cache git python3~=3.12 py3-pip openssl ca-certificates \
+# For Prisma, and git for a better development experience
+RUN apk add --no-cache git openssl ca-certificates \
     && update-ca-certificates
 
 # Add Comodo AAA root certificate (required for Cloudflare certificate chain)
@@ -43,17 +41,11 @@ RUN printf '%s\n' \
     > /usr/local/share/ca-certificates/Comodo_AAA_Services_root.crt && \
     update-ca-certificates
 
-# Create scripts directory and set ownership (use existing node user)
-RUN mkdir -p /app/scripts && chown -R node:node /app
-
-COPY scripts/requirements.txt /app/scripts/requirements.txt
-
-RUN pip3 install --no-cache-dir -r /app/scripts/requirements.txt --break-system-packages
+# The existing node user owns the app
+RUN chown -R node:node /app
 
 # Copy package files (will be created during setup)
 # COPY package*.json ./
-
-RUN rm /app/scripts/requirements.txt
 
 # Expose Next.js dev server port
 EXPOSE 3000

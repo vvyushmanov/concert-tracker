@@ -24,10 +24,6 @@ build
 .env.*
 **/.env
 
-# Python
-**/__pycache__
-**/*.pyc
-
 # Vercel
 .vercel
 
@@ -43,12 +39,12 @@ next-env.d.ts
 .vscode
 .idea
 
-# Testing (the TS tests stay for next build's type-check; Python tests never ship)
+# Testing (the TS tests stay for next build's type-check)
 coverage
-scripts/tests
 ui-tests
 playwright.config.ts
 .nyc_output
 
-# Docker
+# Docker, and what the database and the dev container start with
 Dockerfile.dev
+scripts

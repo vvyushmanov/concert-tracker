@@ -6,8 +6,7 @@
  * new one, so its disappearance can't be waited for. And a band posts its own evening at a
  * festival, or two bands of one bill post it each.
  *
- * Pure functions, no database. The writer has the same rules (scripts/database/same_show.py):
- * a change goes into both, and tests/same-show-cases.json holds them together.
+ * Pure functions, no database. Their cases: tests/same-show-cases.json.
  */
 import { utcDayStart } from '@/lib/concertDates';
 import { NO_VENUE } from '@/lib/concertLinks';
