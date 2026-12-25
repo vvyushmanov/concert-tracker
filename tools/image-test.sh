@@ -3,7 +3,7 @@
 # with production's settings (scripts/mariadb.cnf):
 # the migrations and the seed run, the admin signs in and opens the pages, and a crawled page
 # is stored. What only the image has is checked nowhere else: the trimmed Prisma CLI, the
-# standalone server, Alpine's Python. CI runs this before it pushes an image (ci.yml).
+# standalone server, Alpine's Node.js. CI runs this before it pushes an image (ci.yml).
 #
 #   docker build --target runner -t concert-tracker:test concert-tracker
 #   tools/image-test.sh concert-tracker:test [<image of the last release>]
@@ -59,14 +59,13 @@ sql() { docker exec -i "$id-db" mariadb -uroot -proot concerts_test -N -B -e "$1
 answers() { [[ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$url/login")" == 200 ]]; }
 stored() { [[ "$(sql "SELECT status FROM IngestBatch WHERE batchId = '$1'")" == DONE ]]; }
 
-# try <image> <writer> <name of this run>
+# try <image> <name of this run>
 try() {
-  local image="$1" writer="$2" run="$3" concert csrf page code
+  local image="$1" run="$2" concert csrf page code
   docker rm -f "$id-web" >/dev/null 2>&1 || true
   docker run -d --name "$id-web" --network "$id" --memory 512m -p 127.0.0.1::3000 \
     -e DATABASE_URL="mysql://ci:ci@$id-db:3306/concerts_test" -e AUTH_SECRET=image-test-secret -e AUTH_TRUST_HOST=true \
-    -e ADMIN_INITIAL_PASSWORD=image-test-admin -e INGEST_TOKEN="$token" -e FLIGHTS_JOB_ENABLED=false \
-    -e INGEST_WRITER="$writer" "$image" >/dev/null
+    -e ADMIN_INITIAL_PASSWORD=image-test-admin -e INGEST_TOKEN="$token" -e FLIGHTS_JOB_ENABLED=false "$image" >/dev/null
   url="http://127.0.0.1:$(docker port "$id-web" 3000/tcp | head -n1 | sed 's/.*://')"
   wait_for 90 "$run: migrated, seeded, and /login answers" answers
 
@@ -108,8 +107,8 @@ write() {
     || { echo "✗ $1 $2" >&2; return 1; }
 }
 
-try "$image" '' python
+try "$image" first-start
 # This start finds a database that is migrated and seeded already, as every rollout does.
-try "$image" typescript typescript
-if [[ -n "$release" ]]; then try "$release" '' release-before; fi
+try "$image" next-start
+if [[ -n "$release" ]]; then try "$release" release-before; fi
 echo "✓ $image starts and works${release:+, and $release still does with its database}"

@@ -1,26 +1,11 @@
 /** Trains and buses out of the timetables in a plan (#222). Nobody is asked here: what is known is in the table already. */
 import type { Page } from '@playwright/test';
-import { retryWrite } from '../lib/retryWrite';
 import { setHome } from '../lib/homeCity';
-import type { Connection, Part, Times } from '../lib/trips/timetable';
-import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
-import { on, shows } from './trip-shows';
+import { expect, noSeriousProblems, sideways, test } from './fixtures';
+import { conn, known, place, shows } from './trip-shows';
 
 /** Its nth day: they all begin on a Saturday. */
 const dayRow = (page: Page, n: number) => page.getByRole('list', { name: 'Day by day' }).locator('> li').nth(n);
-const round = (n: number) => Number(n.toFixed(2));
-const place = async (city: string) => {
-  const c = await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: city }, orderBy: { id: 'asc' } });
-  return `${round(c.latitude!)},${round(c.longitude!)}`;
-};
-const conn = (leaves: string, arrives: string, minutes: number, line: string, more: Partial<Connection> = {}): Connection =>
-  ({ leaves, arrives, nights: 0, minutes, door: minutes + 40, changes: 0, from: 'Wien Hbf', to: 'Praha hl.n.', lines: [line], ...more });
-/** The table is everybody's, so each test has weeks of its own; the computer's and the phone's write the same. */
-async function known(fromAt: string, toAt: string, day: number, part: Part, connections: Times) {
-  const row = { fromAt, toAt, day: on(day), part };
-  const data = { connections: JSON.stringify(connections), askedAt: Math.floor(Date.now() / 1000) };
-  await retryWrite(() => prisma.rideTimes.upsert({ where: { fromAt_toAt_day_part: row }, update: data, create: { ...row, ...data } }));
-}
 const source = (page: Page) => page.getByRole('link', { name: 'Transitous' });
 
 test('real trains between the cities, with the others and where they come from', async ({ page, user }) => {
@@ -31,8 +16,9 @@ test('real trains between the cities, with the others and where they come from',
   const ride = dayRow(page, 5);
   await expect(ride).toContainText(/Wien → Praha18:10 – 22:23 · 4\.2 h, direct · ~€39RJX 52: Wien Hbf → Praha hl\.n\./);
   await expect(ride).not.toContainText('Estimated');
+  await expect(ride).toContainText('Praha hl.n. · 2 others');
   await expect(ride.getByText('FlixBus N460')).toBeHidden();
-  await ride.getByText('2 others after work').click();
+  await ride.getByRole('button', { name: 'Choose a train or bus' }).click();
   await expect(ride).toContainText('21:00 – 00:55 the next day · 3.9 h, direct');
   await expect(ride).toContainText('17:30 – 21:50 · 4.3 h, 1 change');
   await expect(source(page)).toHaveAttribute('href', 'https://transitous.org/sources/');
@@ -113,7 +99,7 @@ test('before work the train that is short enough is shown, not the one that is e
   await page.goto(`/trips/plan?must=${Alder.id}`);
   const ride = dayRow(page, 5);
   await expect(ride).toContainText(/Wien → Brno06:30 – 08:48 · 2\.3 h, 1 change/);
-  await expect(ride.getByText('1 other early, before work')).toBeVisible();
+  await expect(ride).toContainText('· 1 other');
   await expect(ride).not.toContainText('on a work day');
   await expect(ride.getByRole('button', { name: /^Go without/ })).toHaveCount(0);
 });

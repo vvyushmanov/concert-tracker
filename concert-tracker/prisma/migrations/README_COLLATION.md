@@ -18,8 +18,7 @@ ALTER TABLE `CityMapping`
 
 ### Files Updated
 1. **Database**: `fix_citymapping_collation.sql` (applied to production DB)
-2. **Python Model**: `scripts/database/models.py` (added documentation comments)
-3. **Test**: `scripts/test_city_e2e.py` (verifies both variants create separate mappings)
+2. **Test**: `tests/schema.test.ts` (the column's collation)
 
 ## Behavior After Fix
 
@@ -46,12 +45,7 @@ Prisma doesn't support specifying collation in the schema file. Collation is a d
 - Documentation in code comments
 
 ## Testing
-Run the end-to-end test to verify:
-```bash
-docker compose -f docker-compose.dev.yml exec web python scripts/test_city_e2e.py
-```
-
-Expected: 5/5 tests pass, including verification that both "Dusseldorf" and "Düsseldorf" create separate CityMapping records.
+`tests/schema.test.ts` checks the collation of the column, `tests/ingest-record.test.ts` the names.
 
 ## Notes
 - `normalizedCity` keeps `utf8mb4_unicode_ci` collation (doesn't need to preserve diacritics)

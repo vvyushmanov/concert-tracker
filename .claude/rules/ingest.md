@@ -4,10 +4,8 @@ paths:
   - "concert-tracker/app/admin/ingest/**"
   - "concert-tracker/lib/ingest*/**"
   - "concert-tracker/lib/ingest*.ts"
-  - "concert-tracker/lib/{crawlCoverage,delisted,duplicates,sameShow,dataSanity,runScript}.ts"
-  - "concert-tracker/scripts/**/*.py"
-  - "concert-tracker/scripts/requirements.txt"
-  - "concert-tracker/tests/{compare-writers*,same-show*,run-script*,ingest*}"
+  - "concert-tracker/lib/{crawlCoverage,delisted,duplicates,sameShow,dataSanity}.ts"
+  - "concert-tracker/tests/{same-show*,ingest*}"
   - "agent/**"
 ---
 # From the source site to the database
@@ -18,11 +16,6 @@ paths:
 4. When no page has come for a while, the jobs that look after the catalogue run (`jobs.md`). `/admin/ingest` shows all of it (`lib/ingestHealth.ts`).
 
 `INGEST_WORKER_ENABLED=false` turns the worker off (staging, UI tests). `INGEST_KEEP_PAYLOAD_DAYS=3` keeps stored pages for 3 days.
-
-## Two writers, until #71 is done
-`scripts/ingest_json.py` with `database/writer.py`, and `lib/ingest/` (`INGEST_WRITER=typescript`). They store the same: **a rule changes in both**, also `same_show.py` and `lib/sameShow.ts` (`tests/same-show-cases.json` holds those two together). `tests/compare-writers.ts` runs the same pages through each and compares.
-
-A Python script is started by `lib/runScript.ts` and nowhere else (`tests/run-script.test.ts` checks), with a deadline in `DEADLINE_S`; it can be killed at any moment, so it saves as it goes, and returns 0 or 1. Python logs through `utils/logging_config.py` (`setup_logging()`, `get_logger(__name__)`). By hand: `python ingest_json.py --input-json page.json`; the last line is `INGEST_RESULT {...}`.
 
 ## What a crawled record may overwrite
 - A field the source left out (null or blank) keeps the stored value. `ticket_links: []` is an answer (no offers) and clears it.

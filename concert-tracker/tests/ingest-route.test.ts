@@ -1,20 +1,16 @@
 /**
  * Integration test for what the scraper agent talks to: POST /api/ingest and GET
  * /api/ingest/status (the token, what a body may be, a batch sent twice), and the worker
- * that writes a stored page to the database, with the real ingest_json.py and with
- * INGEST_WRITER=typescript. Needs a test database (tools/test-db.sh) and a Python with scripts/requirements.txt ($PYTHON_BIN,
- * else python3):
+ * that writes a stored page to the database. Needs a test database (tools/test-db.sh):
  *   npx tsx tests/ingest-route.test.ts
  */
 import './require-test-db';
-import { join } from 'path';
 import { prisma } from '@/lib/prisma';
 import { ingestHealth } from '@/lib/ingestHealth';
 
 const TOKEN = 'test-ingest-route-token';
 process.env.INGEST_TOKEN = TOKEN;
 process.env.INGEST_WORKER_ENABLED = 'false'; // a post only stores: the test drains the queue itself
-process.env.SCRIPTS_DIR = join(__dirname, '../scripts'); // read when lib/runScript.ts is imported
 
 const P = 'test-ingest-route-';
 const PAGE = `${P}de-p1`;
@@ -104,7 +100,7 @@ async function main() {
   check(await prisma.ingestBatch.count({ where: { batchId: { startsWith: `${P}twin` } } }) === 3, 'and stored once');
 
   console.log('— the worker —');
-  // Every batch is a Python process of a second or more: two are enough, the page and the bare array
+  // Two batches are enough, the page and the bare array
   await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P, not: PAGE } } });
   const queued = await status();
   check(queued.status === 200 && ['PENDING', 'PROCESSING', 'DONE', 'PARTIAL', 'ERROR'].every((k) => typeof queued.body.counts[k] === 'number'),
@@ -141,8 +137,7 @@ async function main() {
   const late = await post({ batchId: PAGE, concerts: [concert(URL_A)] });
   check(late.status === 202 && late.body.status === 'DONE' && (await batch(PAGE))?.status === 'DONE', 'sent once more: reported done, not processed again');
 
-  console.log('— the same with the writer in TypeScript (#71) —');
-  process.env.INGEST_WRITER = 'typescript';
+  console.log('— a page of which one record can\'t be written —');
   const URL_B = `https://${P}site.example/concert_-_b-951002.html`;
   await post({ batchId: `${P}de-p2`, concerts: [concert(URL_B), { ...concert(URL_B), country: 'Narnia' }] });
   await drainLoop();
@@ -150,13 +145,6 @@ async function main() {
   const second = await batch(`${P}de-p2`);
   check(second?.status === 'PARTIAL' && JSON.parse(second.payload).length === 1 && JSON.parse(second.payload)[0].country === 'Narnia' && !!second.error?.includes("unknown country 'Narnia'"),
     `what can't be written stays in the batch, with the reason (${second?.status}: ${second?.error})`);
-  const [fromScript, fromApp] = await Promise.all([URL_A, URL_B].map(async (eventUrl) => {
-    const { id: _1, eventUrl: _2, createdAt: _3, updatedAt: _4, ...rest } = await prisma.concert.findUniqueOrThrow({
-      where: { eventUrl }, include: { artists: { select: { artistId: true, isPrimary: true } } },
-    });
-    return rest;
-  }));
-  check(JSON.stringify(fromApp) === JSON.stringify(fromScript), `the concert is stored as the script stores it (${JSON.stringify(fromApp)})`);
   const { new: added, concerts_created: created, artists_created: artists, artist_concert_links_created: links } = JSON.parse(second?.result ?? '{}');
   check(JSON.stringify([added, created, artists, links]) === '[1,1,0,1]', `and counted (${second?.result})`);
 }

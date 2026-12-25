@@ -14,12 +14,11 @@ const MAX_CONCERTS = 1000; // a page holds ~25
  *
  * The agent pushes ONE batch per scraped page. We durably ENQUEUE it (an
  * IngestBatch row) and return 202 immediately; an in-process worker (./worker.ts)
- * drains the queue serially via ingest_json.py at its own pace. This replaces the
- * old synchronous model (one giant POST that ran the writer inside the request).
+ * drains the queue serially at its own pace.
  *
  * Idempotent: a batch carries a client `batchId`; re-POSTing the same id (e.g. an
  * agent retry after a network blip) is a no-op — we never double-enqueue. (The
- * Python writer is also idempotent by unique eventUrl, so duplicates are safe
+ * writer is also idempotent by unique eventUrl, so duplicates are safe
  * even if a batchId ever collides across runs.)
  *
  * Body — either the envelope:

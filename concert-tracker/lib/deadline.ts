@@ -1,9 +1,10 @@
+/** For a message: "0.5 s", "2 min". */
+export const span = (s: number) => (s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`);
+
 /**
  * Waits for `work`, but not for ever: after `stop` seconds its signal tells it to end, and after `giveUp`
  * seconds nobody waits any more, whatever it still does. Both throw.
  */
-import { span } from '@/lib/runScript';
-
 export async function withDeadline<T>({ stop, giveUp }: { stop: number; giveUp: number }, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const told = new AbortController();
   const timers: NodeJS.Timeout[] = [];

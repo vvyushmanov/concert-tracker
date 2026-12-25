@@ -10,6 +10,7 @@ import { readFare } from './fareRows';
 import { currentIds, loadTrip } from './load';
 import { daysOf, visasFor, type TripDays } from './rules';
 import { SEEN, TELL_FIELD, TELLS, type Tells } from './tell';
+import { readTickets, storeTickets, type Ticket } from './tickets';
 import { citiesOf, dayText, nowhereText } from './view';
 import type { Visa } from './visas';
 
@@ -21,7 +22,9 @@ export interface SavedTrip {
   name: string;
   notes: string | null;
   plan: SavedPlan;
-  /** Of the plan: a change says which one it was made to. */
+  /** What they chose for its ways (#358). */
+  tickets: Ticket[];
+  /** Of the plan and the tickets: a change says which one it was made to. */
   version: number;
   createdAt: number;
   /** What the user is told about it (#220). */
@@ -74,24 +77,24 @@ async function markInterested(tx: Prisma.TransactionClient, userId: number, conc
 
 /** A new trip of theirs → its id, and how many of its concerts had no mark and are Interested now. `groupId`: of the friend's trip they joined (#221). */
 export async function insertTrip(
-  tx: Prisma.TransactionClient, trip: { userId: number; name: string; days: TripDays; groupId?: number }, rows: Awaited<ReturnType<typeof rowsOf>>, now: number,
+  tx: Prisma.TransactionClient, trip: { userId: number; name: string; days: TripDays; tickets?: Ticket[]; groupId?: number }, rows: Awaited<ReturnType<typeof rowsOf>>, now: number,
 ): Promise<{ id: number; marked: number }> {
-  const { userId, name, days, groupId } = trip;
+  const { userId, name, days, tickets = [], groupId } = trip;
   const { id } = await tx.trip.create({
-    data: { userId, name, groupId, dayOut: days.out, dayBack: days.back, createdAt: now, updatedAt: now, newSince: now, concerts: { create: rows } }, select: { id: true },
+    data: { userId, name, groupId, tickets: storeTickets(tickets), dayOut: days.out, dayBack: days.back, createdAt: now, updatedAt: now, newSince: now, concerts: { create: rows } }, select: { id: true },
   });
   return { id, marked: await markInterested(tx, userId, rows.map((r) => r.concertId), now) };
 }
 
 /** → its id, and how many of its concerts had no mark and are Interested now; null when none of them is left. */
-export const saveTrip = (userId: number, name: string, plan: SavedPlan): Promise<{ id: number; marked: number } | null> =>
+export const saveTrip = (userId: number, name: string, plan: SavedPlan, tickets: Ticket[] = []): Promise<{ id: number; marked: number } | null> =>
   retryWrite(async () => {
     const rows = await rowsOf(plan);
     if (rows.length === 0) return null;
-    return prisma.$transaction((tx) => insertTrip(tx, { userId, name, days: plan.days }, rows, nowSec()));
+    return prisma.$transaction((tx) => insertTrip(tx, { userId, name, days: plan.days, tickets }, rows, nowSec()));
   });
 
-const FIELDS = { id: true, name: true, notes: true, dayOut: true, dayBack: true, version: true, createdAt: true, concerts: { select: { concertId: true, must: true } } } as const;
+const FIELDS = { id: true, name: true, notes: true, tickets: true, dayOut: true, dayBack: true, version: true, createdAt: true, concerts: { select: { concertId: true, must: true } } } as const;
 const planOf = (t: { dayOut: number; dayBack: number; concerts: { concertId: number; must: boolean }[] }): SavedPlan => ({
   must: t.concerts.filter((c) => c.must).map((c) => c.concertId), length: null, days: { out: t.dayOut, back: t.dayBack }, picks: t.concerts.map((c) => c.concertId),
 });
@@ -101,7 +104,7 @@ export async function getTrip(userId: number, id: number): Promise<SavedTrip | n
     where: { id, userId, deletedAt: null }, select: { ...FIELDS, remindVisa: true, remindGone: true, remindNear: true, remindPrice: true, told: { where: { what: { startsWith: SEEN } }, select: { what: true } } },
   });
   return t && {
-    id: t.id, name: t.name, notes: t.notes, plan: planOf(t), version: t.version, createdAt: t.createdAt,
+    id: t.id, name: t.name, notes: t.notes, plan: planOf(t), tickets: readTickets(t.tickets), version: t.version, createdAt: t.createdAt,
     tells: Object.fromEntries(TELLS.map((k) => [k, t[TELL_FIELD[k]]])) as Tells, turnedDown: await currentIds(t.told.map((r) => Number(r.what.slice(SEEN.length)))),
   };
 }
@@ -110,7 +113,7 @@ export async function getTrip(userId: number, id: number): Promise<SavedTrip | n
 export const tripPlans = async (where: Prisma.TripWhereInput) =>
   // The release before this one saves a trip without `newSince`
   (await prisma.trip.findMany({ where: { ...where, deletedAt: null }, select: { ...FIELDS, userId: true, newSince: true }, orderBy: [{ dayOut: 'asc' }, { id: 'asc' }] }))
-    .map((t) => ({ id: t.id, userId: t.userId, name: t.name, version: t.version, createdAt: t.createdAt, newSince: Math.max(t.newSince, t.createdAt), plan: planOf(t) }));
+    .map((t) => ({ id: t.id, userId: t.userId, name: t.name, version: t.version, createdAt: t.createdAt, newSince: Math.max(t.newSince, t.createdAt), plan: planOf(t), tickets: readTickets(t.tickets) }));
 
 const planKey = (days: TripDays, rows: { concertId: number; must: boolean }[]) => [days.out, days.back, ...rows.map((r) => `${r.concertId}${r.must ? '!' : ''}`).sort()].join();
 
@@ -118,19 +121,23 @@ const planKey = (days: TripDays, rows: { concertId: number; must: boolean }[]) =
  * Another plan for it → its new version. A concert that is new to the trip becomes Interested, as when it was
  * saved. `changed`: the trip isn't the version this plan was made from any more, another device was
  * faster; nothing is written. The same plan twice is fine: the browser never got the first answer.
+ * `tickets`: what is chosen for its ways, all of it; undefined: as it was.
  */
-export const changePlan = (userId: number, id: number, version: number, plan: SavedPlan): Promise<number | 'changed' | 'gone'> =>
+export const changePlan = (userId: number, id: number, version: number, plan: SavedPlan, tickets?: Ticket[]): Promise<number | 'changed' | 'gone'> =>
   retryWrite(async () => {
     const rows = await rowsOf(plan);
     const now = nowSec();
     return prisma.$transaction(async (tx) => {
+      const t = await tx.trip.findFirst({ where: { id, userId, deletedAt: null }, select: FIELDS });
+      if (!t) return 'gone';
+      const samePlan = planKey({ out: t.dayOut, back: t.dayBack }, t.concerts) === planKey(plan.days, rows);
+      if (t.version !== version) return samePlan && (!tickets || storeTickets(tickets) === storeTickets(readTickets(t.tickets))) ? t.version : 'changed';
+      // Another ticket is no other plan: what is new for it stays new
       const { count } = await tx.trip.updateMany({
-        where: { id, userId, deletedAt: null, version }, data: { dayOut: plan.days.out, dayBack: plan.days.back, version: { increment: 1 }, updatedAt: now, newSince: now },
+        where: { id, userId, deletedAt: null, version },
+        data: { dayOut: plan.days.out, dayBack: plan.days.back, version: { increment: 1 }, updatedAt: now, ...(!samePlan && { newSince: now }), ...(tickets && { tickets: storeTickets(tickets) }) },
       });
-      if (count === 0) {
-        const t = await tx.trip.findFirst({ where: { id, userId, deletedAt: null }, select: FIELDS });
-        return !t ? 'gone' : planKey({ out: t.dayOut, back: t.dayBack }, t.concerts) === planKey(plan.days, rows) ? t.version : 'changed';
-      }
+      if (count === 0) return 'changed';
       const old = new Map((await tx.tripConcert.findMany({ where: { tripId: id } })).map((c) => [c.concertId, c]));
       await tx.tripConcert.deleteMany({ where: { tripId: id } });
       // One that stays may have moved a moment ago, and the user is still to be told
@@ -242,7 +249,7 @@ export async function listTrips(userId: number, now = nowSec()): Promise<{ comin
     ];
     const [worst] = visasFor(open.plan!, trip.rules);
     const fare = await readFare(t.id, open.plan!, departures, today);
-    return row(picks, { who: picks.map((c) => c.who), euros: costsOf(open.plan!, { ...trip.rules, fare }).total, news, visa: worst ? { state: worst.state, by: worst.by } : null });
+    return row(picks, { who: picks.map((c) => c.who), euros: costsOf(open.plan!, { ...trip.rules, fare, tickets: readTickets(t.tickets) }).total, news, visa: worst ? { state: worst.state, by: worst.by } : null });
   }));
   return { coming: rows.filter((r) => r.back >= today), over: rows.filter((r) => r.back < today).reverse() };
 }

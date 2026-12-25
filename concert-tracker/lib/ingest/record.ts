@@ -83,8 +83,7 @@ export function problemOf(record: unknown): string | null {
 
 /**
  * The record with texts that fit their columns (#274), and what had to go for it. Whatever a concert can
- * live without counts as not given, names are cut. The Python writer refuses such a record instead, until
- * it goes away (#71).
+ * live without counts as not given, names are cut.
  */
 export function fitted(record: ListingRecord): { record: ListingRecord; notes: string[] } {
   const fit = { ...record };
@@ -121,7 +120,7 @@ export const wasLineupMissing = (record: unknown): boolean => isObject(record) &
 
 /**
  * JSON as it is stored in `performers` and `ticketLinks`: with a space after , and : and everything
- * but ASCII escaped. That is how the Python writer stored them. Spelled in another way, every
+ * but ASCII escaped, as the writer before this one (in Python) spelled them. In another way, every
  * concert would look changed.
  */
 export function storedJson(value: unknown): string {

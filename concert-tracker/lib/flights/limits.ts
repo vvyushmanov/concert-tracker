@@ -13,6 +13,9 @@ export const PAID_PER_DAY = 40;
 /** Of these, for the flights of saved trips (#220): many trips must not keep the concerts waiting. */
 export const PAID_FOR_TRIPS = 15;
 export const PAID_PER_MONTH = 300;
+/** Beside those: what somebody who chooses a flight asks for (#357). The jobs mustn't wait for that, nor it for them. */
+export const BY_HAND_PER_DAY = 30;
+export const BY_HAND_PER_MONTH = 300;
 
 const MINUTE = 60;
 const TRIP_AFTER = 3;
@@ -92,16 +95,21 @@ export async function endPause(source: Provider): Promise<void> {
 
 /** Counted once more under this, those for saved trips. */
 const FOR_TRIPS = 'ignav-trips';
+const BY_HAND = 'ignav-by-hand';
 
-export async function paidRequests(forTrips = false): Promise<{ today: number; month: number }> {
+export const paidRequests = (forTrips = false): Promise<{ today: number; month: number }> => used(forTrips ? FOR_TRIPS : 'ignav');
+export const requestsByHand = () => used(BY_HAND);
+async function used(provider: string): Promise<{ today: number; month: number }> {
   const today = utcDayStart(now());
-  const rows = await prisma.providerUsage.findMany({ where: { provider: forTrips ? FOR_TRIPS : 'ignav', day: { gt: today - 30 * 86_400 } } });
+  const rows = await prisma.providerUsage.findMany({ where: { provider, day: { gt: today - 30 * 86_400 } } });
   return { today: rows.find((r) => r.day === today)?.requests ?? 0, month: rows.reduce((sum, r) => sum + r.requests, 0) };
 }
 
 /** Counted before the request is sent: one that fails or is never answered may still be billed. */
-export async function countPaidRequest(forTrips = false): Promise<void> {
-  for (const provider of forTrips ? ['ignav', FOR_TRIPS] : ['ignav']) {
+export const countPaidRequest = (forTrips = false): Promise<void> => count(forTrips ? ['ignav', FOR_TRIPS] : ['ignav']);
+export const countByHand = (): Promise<void> => count([BY_HAND]);
+async function count(providers: string[]): Promise<void> {
+  for (const provider of providers) {
     const key = { provider, day: utcDayStart(now()) };
     await retryWrite(() => prisma.providerUsage.upsert({ where: { provider_day: key }, update: { requests: { increment: 1 } }, create: { ...key, requests: 1 } }));
   }

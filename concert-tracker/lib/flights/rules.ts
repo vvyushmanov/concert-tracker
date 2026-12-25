@@ -7,6 +7,8 @@ const DAY = 86_400;
  */
 export type Kind = 'month' | 'live';
 
+/** Airlines sell about eleven months ahead. */
+export const LAST_DAY_AHEAD = 330;
 export const MONTH_EVERY = 3 * DAY;
 /** The nearer the concert, the more often a live price is worth a request: never later than when the next, shorter interval begins. */
 export const liveEvery = (daysAhead: number): number =>

@@ -3,7 +3,7 @@
  * is taken for one. Nothing in it depends on the server that made it: a concert goes by the address of
  * its page, an artist by name and MBID, a country by its code. Days are YYYY-MM-DD, times unix seconds.
  *
- * What the file holds changes: VERSION goes up, and readBackup() still takes the older ones
+ * What the file holds changes in a way an older server would misread: VERSION goes up, and readBackup() still takes the older ones
  * (tests/backup-v1.json is one). Pure functions, no database.
  */
 import type { ConcertStatus } from '@prisma/client';
@@ -12,6 +12,7 @@ import { cut } from '@/lib/cut';
 import { given, MAX_CHARS, type ListingRecord } from '@/lib/ingest/record';
 import { MAX_DAYS, MAX_IDS } from '@/lib/trips/address';
 import { MAX_NOTES_BYTES, parseName, parseNotes } from '@/lib/trips/saved';
+import { MAX_TICKETS, parseTicket, withEnds, type TicketFor } from '@/lib/trips/tickets';
 import { TELLS, type Tells } from '@/lib/trips/tell';
 
 export const APP = 'concert-tracker';
@@ -45,6 +46,8 @@ export interface BackupArtist {
   /** They don't want them suggested. */
   turnedDown: boolean;
 }
+/** One end of a chosen way: where the user lives, or a city as its concerts name it. */
+export type BackupEnd = 'home' | { city: string; country: string };
 export interface BackupTrip {
   name: string;
   notes: string | null;
@@ -57,6 +60,8 @@ export interface BackupTrip {
   tells: Tells;
   /** They were told, so many days before it, which is the last day to apply for a visa: not once more elsewhere. */
   visaTold: { days: number; by: string }[];
+  /** What they chose for its ways (#358); missing: nothing, or the file is from before there was that. */
+  tickets?: TicketFor<BackupEnd>[];
   /** Tells which trip it is on another server. */
   createdAt: number;
   updatedAt: number;
@@ -200,13 +205,14 @@ export function readBackup(text: string, now: number = Math.floor(Date.now() / 1
       const tells = entryOf(t.get('tells', isObject), latest);
       const [name, notes] = [parseName(t.text('name')), parseNotes(t.text('notes'))];
       if (name === null || notes === undefined || days <= 0 || days >= MAX_DAYS) throw new Unreadable(); // as lib/trips/address.ts takes them
+      const tickets = t.get('tickets', (v): v is unknown[] | undefined => v === undefined || isList(MAX_TICKETS)(v))?.flatMap(ticketOf);
       return {
         name, notes, out, back,
         concerts: t.get('concerts', isList(MAX_IDS)).map((v) => entryOf(v, latest)).map((c) => ({ concert: c.get('concert', isKnown), must: c.get('must', isFlag) })),
         turnedDown: t.get('turnedDown', (v): v is string[] => isList(MAX_LIST)(v) && v.every(isKnown)),
         tells: Object.fromEntries(TELLS.map((k) => [k, tells.get(k, isFlag)])) as Tells,
         visaTold: t.get('visaTold', isList(1000)).map((v) => entryOf(v, latest)).map((v) => ({ days: v.get('days', isStage), by: v.day('by') })),
-        createdAt: t.time('createdAt'), updatedAt: t.time('updatedAt'),
+        createdAt: t.time('createdAt'), updatedAt: t.time('updatedAt'), ...(tickets && { tickets }),
       };
     }),
     weeks: each(list('weeks', MAX_WEEKS), (w) => ({
@@ -215,6 +221,20 @@ export function readBackup(text: string, now: number = Math.floor(Date.now() / 1
     plays: playsOf(file.plays, latest) ?? damaged(),
     unreadable, // last: counted by now
   };
+}
+
+/** Checked like one the browser sends, with a number for each city. One that can't be read costs the trip nothing else. */
+function ticketOf(v: unknown): TicketFor<BackupEnd>[] {
+  if (!isObject(v) || !Array.isArray(v.legs)) return [];
+  const cities: { city: string; country: string }[] = [];
+  const numberOf = (end: unknown) => {
+    if (!isObject(end) || !isText(end.city) || !isText(end.country)) return end === 'home' ? end : null;
+    const { city, country } = end;
+    const known = cities.findIndex((c) => c.city === city && c.country === country);
+    return known >= 0 ? known + 1 : cities.push({ city, country });
+  };
+  const ticket = parseTicket({ ...v, legs: v.legs.map((l) => (isObject(l) ? { ...l, start: numberOf(l.start), end: numberOf(l.end) } : l)) });
+  return ticket ? withEnds([ticket], (end): BackupEnd => (end === 'home' ? end : cities[end - 1])) : [];
 }
 
 /** All or nothing: they are numbers in a row, and one that is missing moves the others. */

@@ -71,6 +71,7 @@ async function run() {
   await describeTrip(ann, trip, { notes: 'secretnotes' });
   await prisma.userConcert.update({ where: { userId_concertId: { userId: ann, concertId: alder } }, data: { notes: 'secretmark', status: 'GOING' } });
   await prisma.tripFare.create({ data: { tripId: trip, key: 'secretkey', live: true, day: today, euros: 123456, minutes: 1, route: 'secretroute' } });
+  await prisma.trip.update({ where: { id: trip }, data: { tickets: 'secretflight' } });
 
   console.log('Who sees it:');
   eq([await ids(ben), await joinTrip(ben, trip)], [[], null], 'nobody, until it is switched on');
@@ -91,7 +92,7 @@ async function run() {
     others: [], mine: null,
   } as typeof seen, 'the days, the cities and the concerts, and no more: a new field has to be thought about here');
   eq(seen.concerts.map((c) => [Object.keys(c.city), c.city.name, c.city.lat !== null]), [['Wien', true], ['Praha', true], ['Brno', false]].map(([n, known]) => [['key', 'name', 'lat', 'lon'], P + n, known]) as any, 'where the cities are, if anybody knows');
-  eq(/secret|987654|123456|38\.7/i.test(JSON.stringify(seen)), false, 'not its name, the notes, the marks, the home, the visas, the prices');
+  eq(/secret|987654|123456|38\.7/i.test(JSON.stringify(seen)), false, 'not its name, the notes, the marks, the home, the visas, the prices, the flights she chose');
   await prisma.userArtist.create({ data: { userId: ben, artistId: artists.get('Support')!, playcount: 5, ...stamps } });
   eq((await bens()).concerts[0].who, `${P}Support`, 'a concert is named after the artists of the one who looks');
   await prisma.userArtist.create({ data: { userId: ben, artistId: artists.get('Alder')!, playcount: 0, extraPlays: 50, ...stamps } });
