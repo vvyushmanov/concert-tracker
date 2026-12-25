@@ -460,10 +460,12 @@ async function elsewhere(db: Tx, file: Catalogue, concert: BackupConcert, { arti
  * What this server's writer makes the concert of: the listing it follows, else another one it has, else what a search
  * has found. The others are added to it afterwards.
  */
-function firstOf({ listing, seenAt, sources }: BackupConcert): { record: ListingRecord | FoundRecord; seenAt: number; source?: BackupSource } {
+function firstOf(concert: BackupConcert): { record: ListingRecord | FoundRecord; seenAt: number; source?: BackupSource } {
+  const { listing, seenAt, sources } = concert;
   if (sourceIdFromUrl(listing.event_url)) return { record: asTaken(listing), seenAt };
   const number = sources.find((s) => s.said && sourceIdFromUrl(s.url));
-  const source = number ?? sources.find((s) => s.said && s.artist !== null && s.url === listing.event_url) ?? sources.find((s) => s.said && s.artist !== null);
+  const answers = askedAbout(concert);
+  const source = number ?? answers.find((s) => s.url === listing.event_url) ?? answers[0];
   if (!source) return { record: asTaken(listing), seenAt };
   return { record: asTaken({ event_url: source.url, ...source.said!, ...(!number && { artist: source.artist!, pages: source.pages }) }), seenAt: source.seenAt, source };
 }

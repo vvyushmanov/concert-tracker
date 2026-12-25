@@ -38,9 +38,9 @@ test.afterEach(async () => {
   await prisma.userConcert.deleteMany({ where: { concert: { eventUrl: { in: made } } } }); // a mark holds its concert
   await prisma.concert.deleteMany({ where: { eventUrl: { in: made } } });
 });
-/** One that this server doesn't know, of an artist nobody follows: it is on nobody's list. */
+/** One that this server doesn't know, of an artist nobody follows: it is on nobody's list. On a day of its own, or it is the show that a test beside this one stores. */
 const unknown = (file: Backup): Backup['concerts'][number] => {
-  const day = new Date((file.madeAt + 200 * DAY) * 1000).toISOString().slice(0, 10);
+  const day = new Date((file.madeAt + (200 + 2 * test.info().parallelIndex) * DAY) * 1000).toISOString().slice(0, 10);
   const number = 700_000_000 + (process.pid % 100_000) * 100 + made.length;
   const event_url = `https://en.concerts-metal.com/concert_-_Copper_Teeth-${number}.html`;
   made.push(event_url);

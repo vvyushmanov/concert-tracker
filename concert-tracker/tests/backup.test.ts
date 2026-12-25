@@ -425,6 +425,22 @@ async function foundOnly(file: Backup, tour: string) {
   eq((await theirs(four)).map((t) => t[3]), ['Lisbon'], 'one of them is where the file says, and the other elsewhere by now: it is the show of the first');
   await wipe();
 
+  // The page of one of them has it no more
+  await find({});
+  const was = await state();
+  const both = birch(show);
+  const [ended, holds] = both.sources;
+  const five = await newUser('five');
+  await add(five, { ...alone, concerts: [{ ...both, sources: [{ ...ended, goneAt: now - DAY }, holds] }] }, { admin: true });
+  const there = await prisma.concert.findMany({ where: { eventUrl: tour }, orderBy: { id: 'asc' }, include: { cityMapping: true } });
+  eq([there.map((c) => c.cityMapping.originalCity.slice(P.length)), JSON.stringify(JSON.parse(await state()).slice(0, 1)) === was], [['Porto', 'Lisbon'], true], 'an answer that is gone takes nothing from what this server has found since');
+  await wipe();
+  await find({ city: `${P}Lisbon`, performers: [`${P}Dogwood`] });
+  const seven = await newUser('seven');
+  await add(seven, { ...alone, concerts: [{ ...show, listing: { ...show.listing, performers: [`${P}Cedar`, `${P}Alder`] }, sources: [{ ...ended, goneAt: now - DAY }] }] });
+  eq((await theirs(seven)).map((t) => t[3]), ['Lisbon'], 'where nothing else is left it still says which show it is');
+  await wipe();
+
   // A band's page names each day of a festival, an answer all of them
   const [source] = show.sources;
   const days = (from: number, to: number | null) => ({ ...source, said: { ...source.said!, date_start: day(from), date_end: to === null ? null : day(to) } });
