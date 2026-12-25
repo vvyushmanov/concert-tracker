@@ -9,7 +9,7 @@
  * between the look-up and the insert of what belongs to it (P2003): a concert that was merged away.
  *
  * `write`: one Prisma call, a look-up and its insert, or one `$transaction`, so that it
- * starts afresh every time. database/transaction.py does this for the Python scripts.
+ * starts afresh every time.
  */
 export async function retryWrite<T>(write: () => Promise<T>, attempts = 4): Promise<T> {
   for (let attempt = 1; ; attempt++) {

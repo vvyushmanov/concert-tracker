@@ -13,7 +13,7 @@ import { redact, stripAnsi } from '@/lib/jobLog';
 import { positionOf, type JobProgress } from '@/lib/jobProgress';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import { span } from '@/lib/runScript';
+import { span } from '@/lib/deadline';
 
 export const JOBS = ['metadata', 'coords', 'delisted', 'duplicates', 'news', 'data-sanity', 'flights', 'spotify', 'calendar', 'entry-rules', 'drive-backup', 'cities'] as const;
 export type Job = (typeof JOBS)[number];

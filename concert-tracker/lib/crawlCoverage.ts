@@ -57,7 +57,7 @@ export function dayToUnix(day: unknown): number | null {
   return Math.abs(ms / 1000) <= MAX_INT ? ms / 1000 : null;
 }
 
-/** Whether the writer can tell which listing this is (source_id_from_url in database/writer.py). */
+/** Whether the writer can tell which listing this is (sourceIdFromUrl in lib/sameShow.ts). */
 function isNumbered(record: unknown): boolean {
   const url = (record as { event_url?: unknown } | null)?.event_url;
   if (typeof url !== 'string' || !URL.canParse(url)) return false;

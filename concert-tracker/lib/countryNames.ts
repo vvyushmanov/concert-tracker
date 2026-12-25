@@ -1,13 +1,10 @@
 /**
- * What people call a country → its name here and its ISO 3166-1 code. The ISO data is the
- * file the Python scripts read, so both sides know the same countries. Pure.
+ * What people call a country → its name here and its ISO 3166-1 code. tools/iso3166.py makes the
+ * file with the ISO data. Pure.
  */
-import iso from '@/scripts/database/normalizers/iso3166.json';
+import iso from '@/lib/iso3166.json';
 
-/**
- * Names already in use where ISO has another. The scripts have them too, in
- * COUNTRY_NAME_TO_CODE (database/normalizers/country.py); country-names.test.ts compares.
- */
+/** Names already in use where ISO has another. */
 const NAMES: Record<string, string> = { tr: 'Turkey', cz: 'Czech Republic', kr: 'South Korea', ru: 'Russia' };
 
 interface IsoCountry {

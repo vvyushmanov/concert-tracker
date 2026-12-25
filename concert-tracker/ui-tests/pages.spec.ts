@@ -112,7 +112,7 @@ const ADMIN: Record<string, Record<string, Url>> = {
     deliveries: async () => {
       const createdAt = Math.floor(Date.now() / 1000) - 3600;
       const page = { received: 25, listings: 25, payload: '', createdAt, finishedAt: createdAt + 60 };
-      const failed = { status: 'ERROR' as const, error: `ingest_json.py exited with code 1: ${'x'.repeat(200)}` };
+      const failed = { status: 'ERROR' as const, error: `the page wasn't stored: ${'x'.repeat(200)}` };
       await prisma.ingestBatch.createMany({
         skipDuplicates: true,
         data: [{ ...page, batchId: 'pages-spec-fr-p1', status: 'DONE' }, { ...page, ...failed, batchId: 'pages-spec-fr-p2' }],
