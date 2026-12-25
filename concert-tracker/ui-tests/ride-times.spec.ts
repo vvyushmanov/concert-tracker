@@ -106,3 +106,14 @@ test('after work to a concert near home is in time', async ({ page, user }) => {
   await expect(dayRow(page, 0)).toContainText('17:16 – 18:22 · 1.1 h, direct');
   await expect(dayRow(page, 0)).not.toContainText('too late');
 });
+
+test('before work the train that is short enough is shown, not the one that is easier', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 60 }, Birch: { city: 'Brno', day: 61 } });
+  await known(await place('Wien'), await place('Brno'), 61, 'early', [conn('06:00', '08:36', 156, 'R 1', { door: 160 }), conn('06:30', '08:48', 138, 'R 2', { door: 150, changes: 1 })]);
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  const ride = dayRow(page, 5);
+  await expect(ride).toContainText(/Wien → Brno06:30 – 08:48 · 2\.3 h, 1 change/);
+  await expect(ride.getByText('1 other early, before work')).toBeVisible();
+  await expect(ride).not.toContainText('on a work day');
+  await expect(ride.getByRole('button', { name: /^Go without/ })).toHaveCount(0);
+});

@@ -47,6 +47,7 @@ const CITIES: Record<string, [string, number | null, number | null, string]> = {
   Wien: ['at', 48.2082, 16.3738, 'Gasometer Nord'],
   Graz: ['at', null, null, 'Murwerk'],
   Praha: ['cz', 50.0755, 14.4378, 'Klub Podzemí'],
+  Brno: ['cz', 49.1951, 16.6068, 'Hala Sever'], // no concerts: for tests of rides before work
   Warszawa: ['pl', 52.2297, 21.0122, 'Hala Wschodnia'],
   Kraków: ['pl', 50.0647, 19.945, 'Klub Kwadrat Dwa'],
   Amsterdam: ['nl', 52.3676, 4.9041, 'De Loods'],

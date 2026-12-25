@@ -171,14 +171,20 @@ async function asking() {
   reply = good;
   await ask({ day: today + 203 * DAY }, now + DAY + 1);
   eq(asked.length, 1, 'for a day');
+  await ask();
+  await age(8 * DAY);
+  reply = () => Response.json({ error: 'query time is outside of loaded timetable window' }, { status: 400 });
+  eq([(await ask())?.length, asked.length, (await ask())?.length, asked.length], [1, 1, 1, 0], 'trains they had before stay');
 
   console.log('Left alone:');
   await prisma.rideTimes.deleteMany();
   reply = () => new Response('', { status: 502 });
   const parts = ['early', 'day', 'evening'] as const;
   let sent = 0;
-  reply = () => new Response('', { status: 400 });
-  eq([await ask({ day: today + 10 * DAY }), await prisma.rideTimes.count({ where: { day: today + 10 * DAY } })], [null, 0], 'a day that must be in them isn’t too far ahead');
+  reply = () => Response.json({ error: 'query time is outside of loaded timetable window' }, { status: 400 });
+  eq(await ask({ day: today + 10 * DAY }), null, 'a day that must be in them isn’t too far ahead');
+  reply = () => Response.json({ error: 'unknown parameter' }, { status: 400 });
+  eq([await ask({ day: today + 200 * DAY }), await prisma.rideTimes.count()], [null, 0], 'nor is any other question they refuse');
   await askRidesNow();
   reply = () => new Response('', { status: 502 });
   for (const part of parts) { eq(await ask({ part }), null, 'no answer: nobody knows'); sent += asked.length; }

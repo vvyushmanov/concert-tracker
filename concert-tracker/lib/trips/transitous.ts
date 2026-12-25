@@ -4,7 +4,7 @@
  */
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import type { Answer } from '@/lib/flights/sources';
-import { ask as askProvider, found, isObject } from '@/lib/providers/lookup';
+import { ask as askProvider, found, isObject, type Lookup } from '@/lib/providers/lookup';
 import { byEffort, WINDOW, type Connection, type Part, type Times } from './timetable';
 
 export type At = { lat: number; lon: number };
@@ -20,7 +20,9 @@ const FAR = new Set(['HIGHSPEED_RAIL', 'LONG_DISTANCE', 'NIGHT_RAIL', 'REGIONAL_
 const STREET = new Set(['WALK', 'BIKE', 'RENTAL', 'CAR', 'CAR_PARKING', 'CAR_DROPOFF', 'ODM', 'RIDE_SHARING', 'FLEX']);
 /** What takes this long is the way itself: a bus between small towns, a suburban train to the next city. */
 const LONG_S = 40 * 60;
-/** They have about three months. For a later day they answer 400, as for a question that is wrong. */
+/** What they answer, with a 400, for a day after the last one they have: about three months from now. */
+const NOT_OUT = /outside of loaded timetable window/;
+/** Until then they must have it. */
 const SURELY_OUT = 30 * DAY;
 /** So many are kept for one part of a day. */
 const KEPT = 12;
@@ -96,9 +98,11 @@ export function readPlan(body: any, day: number, tz: { from: string; to: string 
 
 /** `contact`: an address where they reach whoever runs this server. They ask for that, in every request. */
 export async function askTransitous(contact: string, from: At, to: At, day: number, part: Part, tz: { from: string; to: string }, now: number): Promise<Answer<Times>> {
-  const reply = await askProvider(planUrl(from, to, day, part, tz.from), TIMEOUT_S, (body) => found(readPlan(body, day, tz)), { init: { headers: { 'User-Agent': `ConcertTracker/1.0 (${contact})` } } });
+  const reply = await askProvider(planUrl(from, to, day, part, tz.from), TIMEOUT_S, (body): Lookup<Times> => found(readPlan(body, day, tz)), {
+    init: { headers: { 'User-Agent': `ConcertTracker/1.0 (${contact})` } },
+    explain: (status, body) => (status === 400 && day > now + SURELY_OUT && NOT_OUT.test(String(body?.error)) ? found('later') : null),
+  });
   if (reply.kind === 'found') return { kind: 'ok', value: reply.value };
-  if (reply.kind === 'config_error' && reply.status === 400 && day > now + SURELY_OUT) return { kind: 'ok', value: 'later' };
   if (reply.kind === 'config_error' && (reply.status === 401 || reply.status === 403)) return { kind: 'refused', status: reply.status, detail: reply.detail };
   return { kind: 'retry', detail: reply.detail, ...(reply.kind === 'retryable' && reply.retryAfter && { afterSeconds: reply.retryAfter }) };
 }
