@@ -7,6 +7,7 @@ import { Check, Plus } from 'lucide-react';
 
 type SearchHit = { id: number; name: string; imageUrl: string | null; following: boolean; search?: 'now' | 'later' | null; concerts?: number };
 const LOOK_AGAIN_MS = 4000;
+const ENOUGH_MS = 20_000;
 
 function said({ search, concerts = 0 }: SearchHit): string {
   if (search === 'now') return 'Looking for concerts…';
@@ -27,9 +28,11 @@ export default function FollowSearch() {
   const typed = useRef('');
   /** The search on screen: an answer that a later one has overtaken is dropped. */
   const asked = useRef(0);
+  /** It has no answer yet. */
+  const isOpen = useRef(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const ask = (name: string): Promise<SearchHit[] | null> => fetch(`/api/artists/search?q=${encodeURIComponent(name)}`)
+  const ask = (name: string): Promise<SearchHit[] | null> => fetch(`/api/artists/search?q=${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(ENOUGH_MS) })
     .then(async (r) => (r.ok ? (await r.json()).artists : null))
     .catch(() => null);
 
@@ -39,11 +42,14 @@ export default function FollowSearch() {
     if (v.length < 2) {
       setHits([]);
       setSearching(false);
+      isOpen.current = false;
       return;
     }
     setSearching(true);
+    isOpen.current = true;
     const found = await ask(v);
     if (mine !== asked.current) return;
+    isOpen.current = false;
     setHits(found ?? []);
     setSearchFailed(!found);
     setSearching(false);
@@ -80,15 +86,16 @@ export default function FollowSearch() {
     if (!isLooking) return;
     // What has become of those on screen. One look at a time, and a search of the user's goes before it
     let isAsking = false;
+    let isGone = false;
     const timer = setInterval(async () => {
-      if (document.hidden || isAsking) return;
+      if (document.hidden || isAsking || isOpen.current) return;
       isAsking = true;
       const before = asked.current;
       const found = await ask(typed.current.trim());
       isAsking = false;
-      if (found && asked.current === before) setHits(found);
+      if (found && !isGone && asked.current === before) setHits(found);
     }, LOOK_AGAIN_MS);
-    return () => clearInterval(timer);
+    return () => { isGone = true; clearInterval(timer); };
   }, [isLooking]);
 
   const exactHit = hits.some((h) => h.name.toLowerCase() === q.trim().toLowerCase());

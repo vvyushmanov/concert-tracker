@@ -22,13 +22,13 @@ export default function LookingForConcerts({ search, artistId, className = '' }:
   useEffect(() => {
     if (count === 0) return;
     let isGone = false;
+    const everyMs = count > 3 ? 10_000 : 4000; // a whole list takes some minutes, and each time the page is loaded anew
     const look = async () => {
       if (document.hidden) return;
-      const answer: { search: Looking | null } | null = await fetch('/api/user-artists/looking').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const answer: { search: Looking | null } | null = await fetch('/api/user-artists/looking', { signal: AbortSignal.timeout(everyMs) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (answer && !isGone && key(onlyOf(answer.search, artistId)) !== onPage) router.refresh();
     };
-    // A whole list takes some minutes, and each time the page is loaded anew
-    const timer = setInterval(look, count > 3 ? 10_000 : 4000);
+    const timer = setInterval(look, everyMs);
     return () => { isGone = true; clearInterval(timer); };
   }, [count, onPage, artistId, router]);
 

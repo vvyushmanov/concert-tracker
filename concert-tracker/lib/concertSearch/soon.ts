@@ -9,10 +9,11 @@
  *
  * Server only.
  */
+import { setTimeout as wait } from 'node:timers/promises';
 import { serverToday } from '@/lib/concertDates';
 import { workerEnabled } from '@/lib/ingestSwitch';
 import { jobTag, redact } from '@/lib/jobLog';
-import { runTask, type RunResult } from '@/lib/jobRuns';
+import { runsHere, runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 import { ProviderGuard } from '@/lib/providers/guard';
 import { MUSICBRAINZ } from '@/lib/providers/musicbrainz';
@@ -40,6 +41,11 @@ async function isPaused(): Promise<boolean> {
   const last = await prisma.jobRun.findFirst({ where: { job: 'search', scope: SCOPE, outcome: { not: 'RUNNING' } }, orderBy: { id: 'desc' }, select: { outcome: true, finishedAt: true } });
   const pause = PAUSE_S[last?.outcome as keyof typeof PAUSE_S] ?? 0;
   return last?.finishedAt != null && last.finishedAt + pause > Date.now() / 1000;
+}
+
+/** The end of a run is written down just after it, and says whether to pause: a follow at that moment must not begin another one. */
+async function lastIsWritten(): Promise<void> {
+  for (let i = 0; i < 100 && runsHere('search').some((r) => r.scope === SCOPE); i++) await wait(50);
 }
 
 /** Whom to ask about now, the next one first. `price`: the highest a question can have. */
@@ -168,6 +174,7 @@ export async function searchSoon(asking?: Partial<Omit<Asking, 'tag' | 'guard' |
   try {
     while (state.again) {
       state.again = false;
+      await lastIsWritten();
       const settings = await searchSettings();
       if (!isOn(settings) || await isPaused()) return;
       const { engine = claude(settings.key!), open } = asking ?? {};

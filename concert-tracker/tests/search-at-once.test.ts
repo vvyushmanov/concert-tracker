@@ -73,6 +73,13 @@ async function followed() {
   same([report.asked, report.answered, report.handed, asked().sort()], [2, 2, 2, ['Mire', 'Vale']], 'both are asked about, and what is seen is handed on at once');
   minutes(40);
   same(await withWorker(() => says(fan)), ['Vale', ''], 'the page waits until it is stored, however long the writer has something else to do');
+  const batches = await prisma.searchClaim.findMany({ where: { batchId: { not: null }, answer: { name: `${P}Vale` } }, select: { id: true, batchId: true } });
+  const theirs = { id: { in: batches.map((c) => c.id) } };
+  await prisma.searchClaim.updateMany({ where: theirs, data: { batchId: null } });
+  const before = await withWorker(() => says(fan));
+  await prisma.searchClaim.updateMany({ where: theirs, data: { judged: 'wrong' } });
+  same([before, await withWorker(() => says(fan))], [['Vale', ''], ['', '']], 'but not for what an admin has called wrong: nobody stores that');
+  await prisma.searchClaim.updateMany({ where: theirs, data: { judged: null, batchId: batches[0].batchId } });
   await drain();
   same([await concerts(), await withWorker(() => says(fan))], [['04-10 Berlin Hall: web', '04-12 Hamburg Hall: web', '05-01 Bonn Hall: web'], ['', '']], 'then it is there');
   await storedNow();
