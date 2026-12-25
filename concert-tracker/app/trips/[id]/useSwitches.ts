@@ -14,14 +14,14 @@ export function useSwitches<T extends Switches>(loaded: T, onChange: (changed: P
   const [known, setKnown] = useState(loaded);
   /** The last press of each that is on its way. */
   const [sending, setSending] = useState<Partial<Record<Key, number>>>({});
-  const [failed, setFailed] = useState<{ key: Key; text: string } | null>(null);
+  const [failed, setFailed] = useState<{ key: Key; on: boolean; text: string } | null>(null);
   // Loaded again: another device may have switched one, or a change arrived after all. What is on its way counts more
   if (loaded !== known) {
     setKnown(loaded);
     const free = (Object.keys(loaded) as Key[]).filter((key) => !sending[key]);
     setNow((n) => ({ ...n, ...Object.fromEntries(free.map((key) => [key, loaded[key]])) }));
-    // The same as before the press that failed: then that is still to be said
-    if (failed && free.includes(failed.key) && loaded[failed.key] !== now[failed.key]) setFailed(null);
+    // The server has what was pressed after all: nothing to say any more
+    if (failed && free.includes(failed.key) && loaded[failed.key] === failed.on) setFailed(null);
   }
   /** As the server has them, as far as this page knows. */
   const server = useRef(loaded);
@@ -44,7 +44,7 @@ export function useSwitches<T extends Switches>(loaded: T, onChange: (changed: P
       if (done) return;
       const kept = server.current[key];
       setNow((n) => ({ ...n, [key]: kept }));
-      setFailed({ key, text: done === null ? 'No answer came, so this may not be saved. Press it again.' : 'That is not saved. Try again in a moment.' });
+      setFailed({ key, on, text: done === null ? 'No answer came, so this may not be saved. Press it again.' : 'That is not saved. Try again in a moment.' });
     });
   };
   return { now, change, failed: failed?.text ?? null };

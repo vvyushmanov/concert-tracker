@@ -253,7 +253,7 @@ test('the page loaded again after a press: a later one that failed is still said
     const response = await route.fetch();
     await held;
     await route.fulfill({ response });
-  }, { times: 1 });
+  }); // without `times`: with the last rule gone, Playwright lets go of what is held
   await prisma.trip.update({ where: { id }, data: { name: 'Loaded once' } });
   const first = page.waitForRequest((r) => again(new URL(r.url())));
   await toggle(page).click();
@@ -280,4 +280,62 @@ test('the page loaded again after a press: a later one that failed is still said
   await name('Loaded twice');
   await expect(toggle(page)).not.toBeChecked();
   await expect(alert).toHaveCount(0);
+});
+
+test('the page loaded again has what was pressed: nothing is left to say, whatever became of the answers', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 500|ERR_FAILED/);
+  await friendOf(user);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const id = await savedWith(user, [Alder.id]);
+  const alert = card(page).getByRole('alert');
+  const again = (url: URL) => url.pathname === `/trips/${id}` && url.searchParams.has('_rsc');
+  /** Switched on, which is saved; the page is loaded again only when told to. */
+  const on = async (): Promise<() => void> => {
+    await prisma.trip.update({ where: { id }, data: { shown: false, name: 'Spring' } });
+    await page.goto(`/trips/${id}`);
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await page.route(again, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const reload = page.waitForRequest((r) => again(new URL(r.url())));
+    await toggle(page).click();
+    await reload;
+    await prisma.trip.update({ where: { id }, data: { name: 'Loaded again' } });
+    return release;
+  };
+  const loadedAgain = () => expect(page.getByRole('heading', { level: 1 })).toHaveText('Loaded again');
+
+  // Off arrives, its answers don't: the page says what it said when it was opened, and the switch follows
+  let release = await on();
+  await page.route('**/api/trips/*', async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 2 });
+  await toggle(page).click();
+  await expect(alert).toHaveText(/^No answer came/);
+  await expect(toggle(page)).toBeChecked();
+  release();
+  await loadedAgain();
+  await expect(toggle(page)).not.toBeChecked();
+  await expect(alert).toHaveCount(0);
+
+  // Off and on again, and neither is saved: it is on as before, which is what was pressed last
+  await page.unroute(again);
+  release = await on();
+  let answer = () => {};
+  const both = new Promise<void>((done) => (answer = done));
+  await page.route('**/api/trips/*', async (route) => {
+    await both;
+    await route.fulfill({ status: 500, json: {} });
+  }, { times: 2 });
+  await toggle(page).click();
+  await toggle(page).click();
+  answer();
+  await expect(alert).toHaveText('That is not saved. Try again in a moment.');
+  release();
+  await loadedAgain();
+  await expect(alert).toHaveCount(0);
+  await expect(toggle(page)).toBeChecked();
 });
