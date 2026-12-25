@@ -62,7 +62,8 @@ async function ask<T>(send: (key: string) => Promise<Answer<T>>): Promise<Result
   const answer = await send(key);
   guard.failures = state.failures;
   await guard.record(answer);
-  state.failures = guard.failures;
+  // After a pause, or with another key, it begins anew
+  state.failures = guard.paused ? 0 : guard.failures;
   if (answer.kind === 'ok') return { value: answer.value };
   console.warn(`[trips] ignav: ${answer.detail}`);
   return { why: 'failed' };

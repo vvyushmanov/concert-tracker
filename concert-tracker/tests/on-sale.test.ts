@@ -102,11 +102,13 @@ async function main() {
   [status, asked] = [500, []];
   for (const n of [52, 53, 54, 55]) await numbers(both(n));
   eq(asked.length, 3, 'after three failures in a row nobody is asked for a while');
-  status = 200;
-  await prisma.providerCooldown.deleteMany({ where: { provider: 'ignav' } });
+  await prisma.providerCooldown.deleteMany({ where: { provider: 'ignav' } }); // as another key does
+  await numbers(both(52));
+  eq([asked.length, await prisma.providerCooldown.count({ where: { provider: 'ignav' } })], [4, 0], 'with another key one failure is no pause');
+  [status, asked] = [200, []];
   await prisma.providerUsage.updateMany({ where: { provider: 'ignav-by-hand' }, data: { requests: BY_HAND_PER_DAY - 1 } });
   const last = await Promise.all([56, 57, 58, 59].map((n) => numbers(both(n))));
-  eq([last.filter((a) => a === 'limit').length, asked.length], [3, 4], 'one is left for today: one of four who ask at once gets it');
+  eq([last.filter((a) => a === 'limit').length, asked.length], [3, 1], 'one is left for today: one of four who ask at once gets it');
   eq([await numbers(both(51)), (await numbers()).length], ['limit', 3], 'enough for today; what is known is still there');
   await cleanup();
   console.log(failed ? `\n${failed} failed` : '\nAll passed');
