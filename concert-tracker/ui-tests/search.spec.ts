@@ -19,6 +19,7 @@ test('an admin reads what the search found, and says that a concert is wrong', a
   const answer = page.locator('details').filter({ hasText: artist }).first();
   await answer.locator('summary').click();
   await expect(answer.getByText('Held back: postponed')).toBeVisible();
+  await expect(answer.getByText('Seen on a page, new to the app')).toBeVisible();
   await noSeriousProblems(page);
 
   const it = page.getByRole('group', { name: `${artist}, ${day}` });

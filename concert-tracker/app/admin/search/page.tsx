@@ -18,6 +18,7 @@ const quiet = 'text-sm text-gray-600 dark:text-gray-400';
 const link = 'text-blue-700 underline dark:text-blue-400';
 const MODE = { off: 'Off', keep: 'Only counting', store: 'Storing' } as const;
 const WHY: Record<string, string> = { followed: 'just followed', country: 'a new country', lost: 'a concert vanished', round: 'its turn' };
+const FATE: Record<string, string> = { new: 'new to the app', joined: 'known already', again: 'known already', rejected: 'not taken' };
 const VERDICT: Record<string, string> = { confirmed: 'Seen on a page', 'not there': 'Not on its pages', unopened: 'No page opened', 'held back': 'Held back' };
 /** What a question cost in the trials of December 2026. */
 const USUAL_PRICE = 0.025;
@@ -204,7 +205,7 @@ export default async function AdminSearchPage() {
               <Table label="Sites that can't be read" head={['Site', 'Pages named', 'Readable', 'Mostly']}>
                 {sites.map((s) => (
                   <tr key={s.site}>
-                    <th scope="row" className="break-all py-2 pr-4 font-medium">{s.site}</th>
+                    <th scope="row" className="min-w-40 break-words py-2 pr-4 font-medium">{s.site}</th>
                     <Cells all={[s.pages, share(s.readable, s.pages), s.why[0]?.[0] ?? '–']} />
                   </tr>
                 ))}
@@ -233,7 +234,7 @@ export default async function AdminSearchPage() {
                             {a.claims.map((c) => (
                               <li key={c.id}>
                                 <Concert claim={c} />
-                                <p className={quiet}>{c.verdict === null ? 'Not checked yet' : `${VERDICT[c.verdict] ?? c.verdict}${c.why ? `: ${c.why}` : ''}${c.fate ? `, ${c.fate}` : ''}`}</p>
+                                <p className={quiet}>{c.verdict === null ? 'Not checked yet' : `${VERDICT[c.verdict] ?? c.verdict}${c.why ? `: ${c.why}` : ''}${c.fate ? `, ${FATE[c.fate] ?? c.fate}` : ''}`}</p>
                               </li>
                             ))}
                           </ul>

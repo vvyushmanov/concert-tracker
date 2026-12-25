@@ -14,7 +14,7 @@ import { bySite, byVersion, numbersOf, type AnswerRow, type ClaimRow } from './n
 import { VERSION } from './question';
 import { searchSettings } from './settings';
 
-const CLAIM = { id: true, day: true, city: true, country: true, verdict: true, why: true, pages: true, fate: true, dry: true, concertId: true, judged: true } satisfies Prisma.SearchClaimSelect;
+const CLAIM = { id: true, day: true, city: true, country: true, verdict: true, why: true, pages: true, fate: true, dry: true, concertId: true, judged: true, said: true } satisfies Prisma.SearchClaimSelect;
 const ANSWER = {
   id: true, artistId: true, name: true, model: true, question: true, check: true, state: true, failure: true, askedAt: true, seconds: true, price: true, guessed: true,
   known: true, knownNamed: true, knownSeen: true, claims: { select: CLAIM, orderBy: { id: 'asc' } },
@@ -24,7 +24,7 @@ const pagesOf = (json: string | null): PageSeen[] => (json ? JSON.parse(json) as
 
 export async function answersBetween(from: number, to: number): Promise<AnswerRow[]> {
   const rows = await prisma.searchAnswer.findMany({ where: { askedAt: { gte: from, lt: to } }, orderBy: { id: 'asc' }, select: ANSWER });
-  return rows.map((a) => ({ ...a, claims: a.claims.map((c): ClaimRow => ({ ...c, pages: pagesOf(c.pages) })) }));
+  return rows.map((a) => ({ ...a, claims: a.claims.map(({ said, ...c }): ClaimRow => ({ ...c, venue: (JSON.parse(said) as { venue?: string | null }).venue ?? null, pages: pagesOf(c.pages) })) }));
 }
 
 /** What it is set to, what it has spent and who waits. */
@@ -59,12 +59,12 @@ const LOOK_BACK = 60 * DAY;
 
 /**
  * New concerts that only the search knows, for a person to look at: first those that one page alone has confirmed. Each
- * once, whichever of its answers has it, and none that somebody has judged.
+ * once, whichever of its answers has it (while nothing is stored, once for each artist), and none that somebody has judged.
  */
 export async function toLookAt(now: number, most: number): Promise<ClaimSeen[]> {
   const rows = await prisma.searchClaim.findMany({
     where: { verdict: 'confirmed', fate: 'new', judged: null, day: { gt: serverToday(now) }, seenAt: { gt: now - LOOK_BACK } },
-    orderBy: { id: 'desc' }, select: { id: true, day: true, city: true, country: true, pages: true, dry: true, concertId: true, sourceId: true },
+    orderBy: { id: 'desc' }, select: { id: true, day: true, city: true, country: true, pages: true, dry: true, concertId: true, answer: { select: { artistId: true } } },
   });
   // The crawl has it by now, or somebody has said of another artist's answer that it is wrong
   const settled = new Set((await prisma.concertSource.findMany({
@@ -73,7 +73,7 @@ export async function toLookAt(now: number, most: number): Promise<ClaimSeen[]> 
   const each = new Map<string, { id: number; confirming: number }>();
   for (const r of rows) {
     if (!r.dry && r.concertId !== null && settled.has(r.concertId)) continue;
-    const key = r.dry || r.concertId === null ? `${r.day} ${r.country} ${r.city.toLowerCase()}` : `${r.concertId}`;
+    const key = r.dry || r.concertId === null ? `${r.answer.artistId} ${r.day} ${r.country} ${r.city.toLowerCase()}` : `${r.concertId}`;
     if (!each.has(key)) each.set(key, { id: r.id, confirming: pagesOf(r.pages).filter((p) => p.has).length });
   }
   const ids = [...each.values()].sort((a, b) => a.confirming - b.confirming || b.id - a.id).slice(0, most).map((r) => r.id);

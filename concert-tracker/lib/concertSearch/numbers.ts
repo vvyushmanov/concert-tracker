@@ -1,8 +1,9 @@
 /**
  * What the search asked, found, lost and cost (#348), from the rows of its questions and of the concerts they named. One
- * set of numbers for the admin's page and for whoever improves the search (/api/admin/search/numbers). Pure: rows in,
+ * set of numbers for the admin's page and for whoever improves the search (/api/ingest/search). Pure: rows in,
  * numbers out; numbersData.ts reads them.
  */
+import { fold, noVenue } from '@/lib/sameShow';
 import { DOLLAR } from './engine';
 import type { PageSeen } from './check';
 
@@ -11,6 +12,8 @@ export interface ClaimRow {
   day: number | null;
   city: string;
   country: string | null;
+  /** As the answer has it. */
+  venue: string | null;
   verdict: string | null;
   why: string | null;
   pages: PageSeen[];
@@ -83,13 +86,32 @@ export interface Numbers {
 }
 
 const sum = <T>(all: T[], of: (one: T) => number): number => all.reduce((n, one) => n + of(one), 0);
-const eveningOf = (c: ClaimRow): string => `${c.day} ${c.country} ${c.city.toLowerCase()}`;
+const eveningOf = (c: ClaimRow): string => `${c.day} ${c.country} ${fold(c.city)}`;
+
+/**
+ * How many concerts these would have become. Two artists in one city on one day are one evening only in the same house or
+ * on the same page: in Berlin there are many a night.
+ */
+function evenings(claims: (ClaimRow & { artistId: number | null })[]): number {
+  const all = new Map<string, Set<string>[]>();
+  for (const c of claims) {
+    const signs = [`artist ${c.artistId}`, ...(noVenue(c.venue) ? [] : [`venue ${fold(c.venue)}`]), ...c.pages.filter((p) => p.has).map((p) => `page ${p.url}`)];
+    const there = all.get(eveningOf(c)) ?? [];
+    const [same, others] = [there.filter((e) => signs.some((s) => e.has(s))), there.filter((e) => !signs.some((s) => e.has(s)))];
+    all.set(eveningOf(c), [...others, new Set([...signs, ...same.flatMap((e) => [...e])])]);
+  }
+  return sum([...all.values()], (some) => some.length);
+}
 
 export function numbersOf(answers: AnswerRow[]): Numbers {
   const claims = answers.flatMap((a) => a.claims.map((c) => ({ ...c, artistId: a.artistId })));
   const of = (...verdicts: string[]) => claims.filter((c) => c.verdict !== null && verdicts.includes(c.verdict));
   const [heldBack, confirmed] = [of('held back'), of('confirmed')];
-  const became = (fate: string) => new Set(confirmed.filter((c) => c.fate === fate).map((c) => (c.dry || c.concertId === null ? eveningOf(c) : `${c.concertId}`))).size;
+  const became = (fate: string) => {
+    const some = confirmed.filter((c) => c.fate === fate);
+    const isStored = (c: ClaimRow) => !c.dry && c.concertId !== null;
+    return new Set(some.filter(isStored).map((c) => c.concertId)).size + evenings(some.filter((c) => !isStored(c)));
+  };
   const lost = counted(of('held back', 'unopened', 'not there').map((c) => `${c.verdict}\n${c.why ?? ''}`));
   const seconds = answers.flatMap((a) => (a.seconds !== null && a.state !== 'FAILED' ? [a.seconds] : [])).sort((a, b) => a - b);
   const judged = (word: string) => new Set(claims.filter((c) => c.judged === word).map((c) => `${c.artistId} ${eveningOf(c)}`)).size;

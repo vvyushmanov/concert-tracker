@@ -12,7 +12,7 @@ const same = (got: unknown, want: unknown, m: string) => {
 const DAY = 86400;
 let id = 0;
 const claim = (day: number, city: string, more: Partial<ClaimRow> = {}): ClaimRow =>
-  ({ id: ++id, day: day * DAY, city, country: 'de', verdict: 'confirmed', why: null, pages: [], fate: null, dry: false, concertId: null, judged: null, ...more });
+  ({ id: ++id, day: day * DAY, city, country: 'de', venue: null, verdict: 'confirmed', why: null, pages: [], fate: null, dry: false, concertId: null, judged: null, ...more });
 const answer = (artistId: number, askedAt: number, claims: ClaimRow[], more: Partial<AnswerRow> = {}): AnswerRow =>
   ({ id: ++id, artistId, name: `Band ${artistId}`, model: 'm', question: 4, check: 1, state: 'CHECKED', failure: null, askedAt: askedAt * DAY, seconds: 20, price: 25_000, guessed: false, known: 0, knownNamed: 0, knownSeen: 0, claims, ...more });
 
@@ -33,10 +33,14 @@ same([some.known, some.knownNamed, some.knownConfirmed], [5, 4, 3], 'against wha
 same(numbersOf([]).asked + numbersOf([]).confirmed, 0, 'no questions: zeros');
 
 const dry = numbersOf([
-  answer(1, 0, [claim(20, 'Ulm', { fate: 'new', dry: true })]), answer(2, 0, [claim(20, 'ulm', { fate: 'new', dry: true }), claim(20, 'Bonn', { fate: 'new', dry: true })]),
+  answer(1, 0, [claim(20, 'Ulm', { fate: 'new', dry: true, venue: 'Zelt' })]), answer(2, 0, [claim(20, 'ulm', { fate: 'new', dry: true, venue: 'ZELT' }), claim(20, 'Bonn', { fate: 'new', dry: true })]),
   answer(1, 7, [claim(20, 'Ulm', { fate: 'new', dry: true, judged: 'wrong' }), claim(21, 'Ulm', { judged: 'right' })]),
 ]);
 same([dry.added, dry.dry, dry.judged], [2, true, { right: 1, wrong: 1 }], 'one evening that three answers name would have become one concert');
+const on = (url: string, has = true) => ({ pages: [{ site: 'club.example', url, opened: true, days: true, has }] });
+const night = (...bands: Partial<ClaimRow>[]) => numbersOf(bands.map((more, i) => answer(i + 1, 0, [claim(20, 'Berlin', { fate: 'new', dry: true, ...more })]))).added;
+same([night({}, {}), night({ venue: 'TBA' }, { venue: 'TBA' }), night({ venue: 'Hole' }, { venue: 'Zelt' })], [2, 2, 2], 'two bands in one city are two concerts');
+same([night(on('/a'), on('/a')), night(on('/a', false), on('/a', false)), night({ venue: 'Hole' }, on('/a'), { venue: 'hole', ...on('/a') })], [1, 2, 1], 'but one in the same house, or on the same page');
 
 console.log('— the same artist again —');
 const twice = [
