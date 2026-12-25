@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { Plane, TrainFront } from 'lucide-react';
 import type { Ride, TripConcert, TripRules, Way } from '@/lib/trips/rules';
-import { bestOf, connectionText, lateText, linesText, PART, rideProblem, type Ask, type Connection } from '@/lib/trips/timetable';
+import { bestOf, bestRide, connectionText, lateText, linesText, rideProblem, type Ask, type Connection, type Times } from '@/lib/trips/timetable';
 import { about, plural, rideText, wayText } from '@/lib/trips/view';
 
 const quiet = 'text-sm text-gray-600 dark:text-gray-400';
@@ -10,8 +10,9 @@ const problemText = 'text-sm text-red-700 dark:text-red-400';
 const link = 'text-blue-700 underline underline-offset-2 dark:text-blue-400';
 const train = <TrainFront aria-hidden="true" className="h-5 w-5" />;
 
-/** undefined: being asked for; null: nobody knows; empty: the timetables have none. */
-type Times = Connection[] | null | undefined;
+/** undefined: being asked for; null: nobody knows. */
+type Known = Times | null | undefined;
+export const listed = (times: Known): Connection[] => (Array.isArray(times) ? times : []);
 
 function Move({ icon, from, to, children }: { icon: ReactNode; from: string; to: string; children: ReactNode }) {
   return (
@@ -43,19 +44,23 @@ function Timed({ best, times, when, euros }: { best: Connection; times: Connecti
   );
 }
 
-const Guess = ({ times }: { times: Times }) =>
-  times === undefined ? null : <p className={quiet}>{times === null ? 'Estimated from the distance' : 'No train or bus in the timetables we know: estimated from the distance'}</p>;
+const Guess = ({ times }: { times: Known }) =>
+  times === undefined ? null : (
+    <p className={quiet}>
+      {times === null ? 'Estimated from the distance' : times === 'later' ? 'The timetables of this day aren’t out yet: estimated from the distance' : 'No train or bus in the timetables we know: estimated from the distance'}
+    </p>
+  );
 
 export function WayRow({ from, to, way, when, problem, ask, times, concert = false }: {
   from: string; to: string; way: Way; when: string; problem: string;
   /** By land only. `concert`: there is one that evening. */
-  ask: Ask | null; times: Times; concert?: boolean;
+  ask: Ask | null; times: Known; concert?: boolean;
 }) {
-  const best = ask && times ? bestOf(times, ask.part, concert) : null;
+  const best = ask ? bestOf(listed(times), ask.part, concert) : null;
   const wrong = problem || (best && lateText(best, ask!.part, concert));
   return (
     <Move icon={way.by === 'air' ? <Plane aria-hidden="true" className="h-5 w-5" /> : train} from={from} to={to}>
-      {best ? <Timed best={best} times={times!} when={when} euros={way.euros} /> : (
+      {best ? <Timed best={best} times={listed(times)} when={when} euros={way.euros} /> : (
         <>
           <p className={quiet}>{wayText(way)}, {when} · {about(way.euros)}</p>
           {ask && <Guess times={times} />}
@@ -66,12 +71,12 @@ export function WayRow({ from, to, way, when, problem, ask, times, concert = fal
   );
 }
 
-export function RideRow({ ride, times, rules, onDrop }: { ride: Ride; times: Times; rules: Pick<TripRules, 'rideHours'>; onDrop: (c: TripConcert) => void }) {
-  const best = times ? bestOf(times, PART[ride.when], ride.first && ride.when === 'during the day', rules.rideHours) : null;
+export function RideRow({ ride, times, rules, onDrop }: { ride: Ride; times: Known; rules: Pick<TripRules, 'rideHours'>; onDrop: (c: TripConcert) => void }) {
+  const best = bestRide(ride, listed(times), rules);
   const problem = best ? rideProblem(ride, best, rules) : ride.problem;
   return (
     <Move icon={train} from={ride.from.name} to={ride.to.name}>
-      {best ? <Timed best={best} times={times!} when={ride.when} euros={ride.euros} /> : ride.hours !== Infinity && (
+      {best ? <Timed best={best} times={listed(times)} when={ride.when} euros={ride.euros} /> : ride.hours !== Infinity && (
         <>
           <p className={quiet}>{rideText(ride.hours)} by train or bus, {ride.when} · {about(ride.euros)}</p>
           <Guess times={times} />

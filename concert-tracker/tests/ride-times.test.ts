@@ -11,7 +11,7 @@ import { setHome } from '@/lib/homeCity';
 import { prisma } from '@/lib/prisma';
 import { askRidesNow, CONTACT_KEY, isContact, PER_DAY, rideTimes } from '@/lib/trips/rideTimes';
 import { ridesOf, type TripConcert } from '@/lib/trips/rules';
-import { bestOf, connectionText, lateText, linesText, rideProblem, type Connection } from '@/lib/trips/timetable';
+import { bestOf, bestRide, connectionText, lateText, linesText, rideProblem, type Connection } from '@/lib/trips/timetable';
 import { momentOf, readPlan } from '@/lib/trips/transitous';
 
 let failed = 0;
@@ -47,6 +47,8 @@ function reading() {
     ['11:00 – 12:00 · 1.0 h, direct | REX 2504: A → C', '13:00 – 13:50 · 0.8 h, direct | FlixBus: A → C'], 'no change where one stays in the seat');
   eq(said(read(DAY1, [['BUS', '12', 'Village', '10:00', 'Town', '11:00'], ['BUS', '3', 'Town', '11:05', 'Middle', '11:10']], [['SUBURBAN', 'S 1', 'A', '12:00', 'B', '12:20']])),
     ['11:00 – 12:00 · 1.0 h, direct | 12: Village → Town', '13:00 – 13:20 · 0.3 h, direct | S 1: A → B'], 'a bus of an hour is the way, and so is a suburban train where there is nothing else');
+  eq(said(read(DAY1, [['HIGHSPEED_RAIL', 'ICE 5', 'Berlin', '07:00', 'Leipzig', '08:15'], ['SUBURBAN', 'S5X', 'Leipzig', '08:30', 'Zwickau', '09:50'], ['TRAM', '3', 'Zwickau', '09:55', 'Zwickau Markt', '10:05']])),
+    ['08:00 – 10:50 · 2.8 h, 1 change | ICE 5, S5X: Berlin → Zwickau'], 'nor is a long suburban train to the city itself left out');
   const other: Leg = ['SUBWAY', 'U3', 'Stephansplatz', '07:30', 'Meidling', '07:40'];
   eq(said(read(DAY1, [other, ['HIGHSPEED_RAIL', 'RJX 254', 'Wien Meidling', '08:03', 'Praha hl.n.', '12:23', { tripId: 'RJX 254 08:10' }]], [U1, RJX])).length, 1, 'one train is one connection, whichever station one gets on at');
   eq(said(read(DAY1, [RJX], [['COACH', 'Slow', 'Wien', '08:00', 'Praha', '13:00']], [['COACH', 'Off', 'Wien', '09:00', 'Praha', '12:00', { cancelled: true }]])),
@@ -80,6 +82,8 @@ function choosing() {
   const late = bestOf([conn('16:00', '21:00', 300), conn('15:00', '19:40', 280), conn('16:30', '01:00', 510, { nights: 1 })], 'day', true)!;
   eq([late.leaves, lateText(late, 'day', true)], ['15:00', 'The first one is there at 19:40, too late for the concert'], 'none in time: the first to be there, and it says so');
   eq(lateText(conn('09:00', '11:00', 120), 'early', false), 'The first one is there at 11:00, after work has begun', 'nor before work');
+  const evening = [conn('17:16', '18:22', 66), conn('19:16', '20:22', 66)];
+  eq([bestOf(evening, 'evening', true)?.leaves, lateText(evening[0], 'evening', true), lateText(evening[1], 'evening', true)], ['17:16', '', 'The first one is there at 20:22, too late for the concert'], 'after work to a concert near home');
   eq(bestOf([], 'day', true), null, 'none at all');
 
   console.log('What is wrong with it:');
@@ -93,6 +97,7 @@ function choosing() {
   const early = ridesOf([concert(1, '2027-02-09', wien), concert(2, '2027-02-10', bratislava)], { rideHours: 6 })[0];
   eq([early.when, rideProblem(early, conn('06:00', '08:20', 140), { rideHours: 6 }), rideProblem(early, conn('05:30', '08:30', 180), { rideHours: 6 })],
     ['early, before work', '', '3 h from Wien to Bratislava on a work day'], 'before work a bit more than two hours will do, not three');
+  eq(bestRide(early, [conn('06:00', '08:36', 156, { door: 160 }), conn('06:30', '08:48', 138, { door: 150, changes: 1 })], { rideHours: 6 })?.leaves, '06:30', 'then one of that time is the best, though it has a change');
 }
 
 // -- asking -----------------------------------------------------------------------
@@ -126,7 +131,7 @@ async function asking() {
   eq([await ask(), asked.length], [null, 0], 'nor with one that is none');
   await contact('https://example.org/concerts');
   const first = await ask();
-  eq([first?.map((c) => c.lines[0]), asked.length], [['RJX 254'], 1], 'with one they are');
+  eq([(first as Connection[])?.map((c) => c.lines[0]), asked.length], [['RJX 254'], 1], 'with one they are');
   const q = asked[0].url.searchParams;
   eq([asked[0].agent, q.get('fromPlace'), q.get('toPlace'), q.get('searchWindow')], ['ConcertTracker/1.0 (https://example.org/concerts)', '48.21,16.37', '50.08,14.44', '25200'], 'by name and contact, and about where the cities are');
   eq([(await ask())?.length, asked.length], [1, 0], 'the next one has the same answer');
@@ -158,11 +163,24 @@ async function asking() {
   await ask({ day: today + 5 * DAY });
   eq(asked.length, 1, 'shortly before the day it counts for a day');
 
+  console.log('Too far ahead:');
+  await prisma.rideTimes.deleteMany();
+  reply = () => Response.json({ error: 'query time is outside of loaded timetable window' }, { status: 400 });
+  eq([await ask({ day: today + 200 * DAY }), await ask({ day: today + 201 * DAY }), await ask({ day: today + 202 * DAY }), await ask({ day: today + 203 * DAY })], ['later', 'later', 'later', 'later'], 'the timetables aren’t out, and that is no failure');
+  eq([await ask({ day: today + 203 * DAY }), asked.length], ['later', 0], 'which is kept');
+  reply = good;
+  await ask({ day: today + 203 * DAY }, now + DAY + 1);
+  eq(asked.length, 1, 'for a day');
+
   console.log('Left alone:');
   await prisma.rideTimes.deleteMany();
   reply = () => new Response('', { status: 502 });
   const parts = ['early', 'day', 'evening'] as const;
   let sent = 0;
+  reply = () => new Response('', { status: 400 });
+  eq([await ask({ day: today + 10 * DAY }), await prisma.rideTimes.count({ where: { day: today + 10 * DAY } })], [null, 0], 'a day that must be in them isn’t too far ahead');
+  await askRidesNow();
+  reply = () => new Response('', { status: 502 });
   for (const part of parts) { eq(await ask({ part }), null, 'no answer: nobody knows'); sent += asked.length; }
   reply = good;
   eq([sent, await ask(), asked.length], [3, null, 0], 'after three failures in a row, of three pages, it isn’t asked');

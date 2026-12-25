@@ -11,7 +11,7 @@ import { swapText } from '@/lib/trips/costs';
 import type { TripData } from '@/lib/trips/load';
 import { isWeekend, otherConcerts, ridesOf, wayProblems, waysOf, type Plan, type Swap, type TripConcert, type TripRules } from '@/lib/trips/rules';
 import { PART, type Ask } from '@/lib/trips/timetable';
-import { RideRow, TimesFrom, WayRow } from './Rides';
+import { listed, RideRow, TimesFrom, WayRow } from './Rides';
 import { useRideTimes } from './useRideTimes';
 import VisaTag from './VisaTag';
 
@@ -75,7 +75,7 @@ export default function Days({ plan, must, concerts, rules, home, onDrop, onAdd,
           );
         })}
       </ol>
-      {asks.some((a) => (timesOf(a)?.length ?? 0) > 0) && <TimesFrom />}
+      {asks.some((a) => listed(timesOf(a)).length > 0) && <TimesFrom />}
     </>
   );
 }

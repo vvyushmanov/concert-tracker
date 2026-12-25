@@ -2,9 +2,10 @@
  * One question to Transitous (https://transitous.org/api/), which has the public timetables of trains and
  * buses, for open-source projects that earn nothing (#222). When it may be asked: rideTimes.ts. Server only.
  */
+import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import type { Answer } from '@/lib/flights/sources';
 import { ask as askProvider, found, isObject } from '@/lib/providers/lookup';
-import { byEffort, WINDOW, type Connection, type Part } from './timetable';
+import { byEffort, WINDOW, type Connection, type Part, type Times } from './timetable';
 
 export type At = { lat: number; lon: number };
 
@@ -17,8 +18,10 @@ const MODES = 'RAIL,COACH,BUS,TRAM,FERRY,FUNICULAR';
 /** Those that go from city to city; with the others one gets to the station. */
 const FAR = new Set(['HIGHSPEED_RAIL', 'LONG_DISTANCE', 'NIGHT_RAIL', 'REGIONAL_FAST_RAIL', 'REGIONAL_RAIL', 'RAIL', 'COACH', 'FERRY']);
 const STREET = new Set(['WALK', 'BIKE', 'RENTAL', 'CAR', 'CAR_PARKING', 'CAR_DROPOFF', 'ODM', 'RIDE_SHARING', 'FLEX']);
-/** Between small towns a bus may be the way itself. */
-const FAR_BUS_S = 40 * 60;
+/** What takes this long is the way itself: a bus between small towns, a suburban train to the next city. */
+const LONG_S = 40 * 60;
+/** They have about three months. For a later day they answer 400, as for a question that is wrong. */
+const SURELY_OUT = 30 * DAY;
 /** So many are kept for one part of a day. */
 const KEPT = 12;
 
@@ -60,7 +63,7 @@ function connection(itinerary: any, tz: { from: string; to: string }): Found | n
   const legs: any[] = itinerary.legs.filter((l: any) => !STREET.has(l?.mode));
   if (legs.length === 0 || legs.some((l) => l.cancelled === true)) return null;
   const times = legs.map((l) => ({ out: moment(l.scheduledStartTime ?? l.startTime), in: moment(l.scheduledEndTime ?? l.endTime) }));
-  const far = legs.map((l, i) => FAR.has(l.mode) || (l.mode === 'BUS' && times[i].in - times[i].out >= FAR_BUS_S * 1000));
+  const far = legs.map((l, i) => FAR.has(l.mode) || times[i].in - times[i].out >= LONG_S * 1000);
   const [a, b] = far.includes(true) ? [far.indexOf(true), far.lastIndexOf(true)] : [0, legs.length - 1];
   // One train under two numbers, or a carriage that goes on with another: one stays in one's seat
   const name = (l: any) => text(l.displayName, 40) || text(l.routeShortName, 40) || text(l.agencyName, 40) || (l.mode === 'BUS' || l.mode === 'COACH' ? 'Bus' : 'Train');
@@ -92,9 +95,10 @@ export function readPlan(body: any, day: number, tz: { from: string; to: string 
 }
 
 /** `contact`: an address where they reach whoever runs this server. They ask for that, in every request. */
-export async function askTransitous(contact: string, from: At, to: At, day: number, part: Part, tz: { from: string; to: string }): Promise<Answer<Connection[]>> {
+export async function askTransitous(contact: string, from: At, to: At, day: number, part: Part, tz: { from: string; to: string }, now: number): Promise<Answer<Times>> {
   const reply = await askProvider(planUrl(from, to, day, part, tz.from), TIMEOUT_S, (body) => found(readPlan(body, day, tz)), { init: { headers: { 'User-Agent': `ConcertTracker/1.0 (${contact})` } } });
   if (reply.kind === 'found') return { kind: 'ok', value: reply.value };
+  if (reply.kind === 'config_error' && reply.status === 400 && day > now + SURELY_OUT) return { kind: 'ok', value: 'later' };
   if (reply.kind === 'config_error' && (reply.status === 401 || reply.status === 403)) return { kind: 'refused', status: reply.status, detail: reply.detail };
   return { kind: 'retry', detail: reply.detail, ...(reply.kind === 'retryable' && reply.retryAfter && { afterSeconds: reply.retryAfter }) };
 }

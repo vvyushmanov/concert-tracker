@@ -140,6 +140,7 @@ export const daysOf = (c: Pick<TripConcert, 'day' | 'last'>): number[] => range(
 
 /** A train that takes little longer than an estimate may is still one for the early morning. */
 const TIMED_EXTRA_HOURS = 0.5;
+export const EARLY_RIDE_HOURS = SHORT_RIDE_HOURS + TIMED_EXTRA_HOURS;
 
 /** Why one can't see `b` after `a`, or ''. `timed`: how long the ride takes by the timetable, instead of the estimate. */
 export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'rideHours'>, timed?: number): string {
@@ -149,7 +150,7 @@ export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'ri
   const between = () => `${timed === undefined ? '~' : ''}${Number(hours.toFixed(1))} h from ${a.city.name} to ${b.city.name}`;
   if (hours > rules.rideHours) return `${between()}, over your ${rules.rideHours} h`;
   // A free day in between, or a weekend, has time for any ride.
-  if (hours <= SHORT_RIDE_HOURS + (timed === undefined ? 0 : TIMED_EXTRA_HOURS) || isWeekend(b.day) || b.day - a.last > DAY) return '';
+  if (hours <= (timed === undefined ? SHORT_RIDE_HOURS : EARLY_RIDE_HOURS) || isWeekend(b.day) || b.day - a.last > DAY) return '';
   return `${between()} on a work day`;
 }
 

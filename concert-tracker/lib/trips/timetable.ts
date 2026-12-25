@@ -3,7 +3,7 @@
  * one is the best, and what is wrong with it. Pure functions, for server and browser. Who is asked: rideTimes.ts.
  */
 import { formatHours } from '@/lib/flights/view';
-import { clash, type Ride, type TripRules } from './rules';
+import { clash, EARLY_RIDE_HOURS, type Ride, type TripRules } from './rules';
 import { plural } from './view';
 
 /** The part of the day one leaves in. */
@@ -15,9 +15,9 @@ export const WINDOW: Record<Part, { from: number; hours: number }> = {
   evening: { from: 17, hours: 5 },
 };
 export const PART: Record<Ride['when'], Part> = { 'early, before work': 'early', 'during the day': 'day', 'after work': 'evening' };
-/** The latest one may be there: at one's desk, or in time for a concert that evening. */
+/** The latest one may be there: at one's desk, or in time for a concert that evening; who leaves after work misses the support at worst. */
 const DESK = '10:00';
-const CONCERT = '18:00';
+const CONCERT: Record<Part, string> = { early: DESK, day: '18:00', evening: '20:00' };
 
 /** One end of a ride: a city's CityNormalized.id, or where the user lives. */
 export type End = number | 'home';
@@ -47,6 +47,9 @@ export interface Connection {
   lines: string[];
 }
 
+/** 'later': the timetables of that day aren't out yet. An empty list: they have nothing. */
+export type Times = Connection[] | 'later';
+
 /** A change is worth so many minutes. */
 const PER_CHANGE = 20;
 const effort = (c: Connection): number => c.door + PER_CHANGE * c.changes;
@@ -54,7 +57,7 @@ export const byEffort = (a: Connection, b: Connection): number => effort(a) - ef
 /** As it is shown: 6 h and a minute is not over 6 h. */
 const hoursOf = (c: Connection): number => Math.round(c.minutes / 6) / 10;
 const inTime = (c: Connection, part: Part, concert: boolean): boolean => {
-  const latest = part === 'early' ? DESK : concert ? CONCERT : null;
+  const latest = part === 'early' ? DESK : concert ? CONCERT[part] : null;
   return latest === null || (c.nights === 0 && c.arrives <= latest);
 };
 
@@ -69,6 +72,12 @@ export function bestOf(list: Connection[], part: Part, concert: boolean, rideHou
 
 export const lateText = (c: Connection, part: Part, concert: boolean): string =>
   inTime(c, part, concert) ? '' : `The first one is there at ${c.arrives}${c.nights > 0 ? ' the next day' : ''}${concert ? ', too late for the concert' : ', after work has begun'}`;
+
+/** The best one for a ride between two concerts. Before work there is less time than the user's limit. */
+export const bestRide = (ride: Ride, list: Connection[], { rideHours }: Pick<TripRules, 'rideHours'>): Connection | null => {
+  const part = PART[ride.when];
+  return bestOf(list, part, ride.first && part === 'day', part === 'early' ? Math.min(rideHours, EARLY_RIDE_HOURS) : rideHours);
+};
 
 /** What is wrong with a ride, now that its time is known: the estimate may have been too long or too short. */
 export function rideProblem(ride: Ride, best: Connection, rules: Pick<TripRules, 'rideHours'>): string {

@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { retryWrite } from '../lib/retryWrite';
 import { setHome } from '../lib/homeCity';
-import type { Connection, Part } from '../lib/trips/timetable';
+import type { Connection, Part, Times } from '../lib/trips/timetable';
 import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 import { on, shows } from './trip-shows';
 
@@ -16,7 +16,7 @@ const place = async (city: string) => {
 const conn = (leaves: string, arrives: string, minutes: number, line: string, more: Partial<Connection> = {}): Connection =>
   ({ leaves, arrives, nights: 0, minutes, door: minutes + 40, changes: 0, from: 'Wien Hbf', to: 'Praha hl.n.', lines: [line], ...more });
 /** The table is everybody's, so each test has weeks of its own; the computer's and the phone's write the same. */
-async function known(fromAt: string, toAt: string, day: number, part: Part, connections: Connection[]) {
+async function known(fromAt: string, toAt: string, day: number, part: Part, connections: Times) {
   const row = { fromAt, toAt, day: on(day), part };
   const data = { connections: JSON.stringify(connections), askedAt: Math.floor(Date.now() / 1000) };
   await retryWrite(() => prisma.rideTimes.upsert({ where: { fromAt_toAt_day_part: row }, update: data, create: { ...row, ...data } }));
@@ -86,4 +86,23 @@ test('without an answer the estimate stays and says so', async ({ page, user, al
   await expect(ride).toContainText('Estimated from the distance');
   await expect(dayRow(page, 7)).toContainText('No train or bus in the timetables we know: estimated from the distance');
   await expect(source(page)).toHaveCount(0);
+});
+
+test('a day whose timetables aren’t out yet says so', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 102 }, Birch: { city: 'Praha', day: 104 } });
+  await known(await place('Wien'), await place('Praha'), 103, 'evening', 'later');
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await expect(dayRow(page, 5)).toContainText('~3.8 h by train or bus, after work · ~€39');
+  await expect(dayRow(page, 5)).toContainText('The timetables of this day aren’t out yet: estimated from the distance');
+});
+
+test('after work to a concert near home is in time', async ({ page, user }) => {
+  // Wednesday: two hours at most, and the user leaves on that day
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 109 } });
+  await setHome(user.id, { name: 'Bratislava, Slovakia', lat: 48.151234, lon: 17.112345 });
+  await known('48.15,17.11', await place('Wien'), 109, 'evening', [conn('17:16', '18:22', 66, 'REX 2541', { from: 'Bratislava hl.st.', to: 'Wien Hbf' })]);
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.getByRole('button', { name: /^Short/ }).click();
+  await expect(dayRow(page, 0)).toContainText('17:16 – 18:22 · 1.1 h, direct');
+  await expect(dayRow(page, 0)).not.toContainText('too late');
 });

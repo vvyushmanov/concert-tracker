@@ -8,7 +8,7 @@ const end = (value: string | null): End | null => (value === 'home' ? value : /^
 
 /**
  * The trains and buses of one ride of a trip (#222): `?from=12&to=34&day=2027-02-06&part=evening`, two cities
- * (CityNormalized.id) or `home`, and when one leaves → `{ connections }`; null when nobody knows. It may take a while: others may be asking, too.
+ * (CityNormalized.id) or `home`, and when one leaves → `{ connections }`: a list, 'later' when the timetables aren't out yet, null when nobody knows. It may take a while: others may be asking, too.
  */
 export async function GET(request: Request) {
   const session = await auth();

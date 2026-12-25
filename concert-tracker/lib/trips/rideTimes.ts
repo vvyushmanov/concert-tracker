@@ -10,7 +10,7 @@ import { endPause, Guard } from '@/lib/flights/limits';
 import { getHome } from '@/lib/homeCity';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import type { Ask, Connection, End } from './timetable';
+import type { Ask, End, Times } from './timetable';
 import { askTransitous, type At } from './transitous';
 
 export const CONTACT_KEY = 'TRANSITOUS_CONTACT';
@@ -48,19 +48,19 @@ async function placeOf(userId: number, end: End): Promise<At | null> {
   return city && { lat: round(city.latitude!), lon: round(city.longitude!) };
 }
 
-/** A timetable changes now and then, and more often shortly before. */
-const keptFor = (day: number, now: number): number => (day - now < 14 * DAY ? DAY : 7 * DAY);
-const read = (row: { connections: string }): Connection[] => JSON.parse(row.connections);
+const read = (row: { connections: string }): Times => JSON.parse(row.connections);
+/** A timetable changes now and then, and more often shortly before; one that isn't out yet may come any day. */
+const keptFor = (times: Times, day: number, now: number): number => (times === 'later' || day - now < 14 * DAY ? DAY : 7 * DAY);
 
-/** What the timetables have for a ride. Empty: nothing; null: nobody knows, the estimate stays. */
-export async function rideTimes(userId: number, { from, to, day, part }: Ask, now = Math.floor(Date.now() / 1000)): Promise<Connection[] | null> {
+/** What the timetables have for a ride. null: nobody knows. Without a train or bus in it the estimate stays. */
+export async function rideTimes(userId: number, { from, to, day, part }: Ask, now = Math.floor(Date.now() / 1000)): Promise<Times | null> {
   const [a, b] = await Promise.all([placeOf(userId, from), placeOf(userId, to)]);
   const today = serverToday(now);
   if (!a || !b || distanceKm(a, b) > FARTHEST_KM || day < today || day > today + LAST_DAY_AHEAD * DAY) return null;
   const key = { fromAt: `${a.lat},${a.lon}`, toAt: `${b.lat},${b.lon}`, day, part };
   if (key.fromAt === key.toAt) return null;
   const known = () => prisma.rideTimes.findUnique({ where: { fromAt_toAt_day_part: key } });
-  const fresh = (row: { askedAt: number } | null) => row !== null && row.askedAt > now - keptFor(day, now);
+  const fresh = (row: { askedAt: number; connections: string } | null) => row !== null && row.askedAt > now - keptFor(read(row), day, now);
 
   const row = await known();
   // What was known stays until there is another answer
@@ -70,13 +70,13 @@ export async function rideTimes(userId: number, { from, to, day, part }: Ask, no
   if (!who) return old;
 
   line.waiting++;
-  const asked = line.last.then(async (): Promise<Connection[] | null> => {
+  const asked = line.last.then(async (): Promise<Times | null> => {
     const meanwhile = await known();
     if (meanwhile && fresh(meanwhile)) return read(meanwhile);
     const guard = await Guard.load('transitous');
     if (guard.paused || !(await countRequest(now))) return old;
     guard.failures = line.failures;
-    const answer = await askTransitous(who, a, b, day, part, { from: tzOf(a.lat, a.lon), to: tzOf(b.lat, b.lon) });
+    const answer = await askTransitous(who, a, b, day, part, { from: tzOf(a.lat, a.lon), to: tzOf(b.lat, b.lon) }, now);
     await guard.record(answer);
     line.failures = guard.failures;
     if (answer.kind !== 'ok') return old;

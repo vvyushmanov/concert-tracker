@@ -52,16 +52,17 @@ The rides of a plan or a saved trip that is open, and the ways there and back wh
 when it leaves and arrives, changes, stations, and the others of that part of the day. The rest of the app (which concerts fit, good
 weeks, costs) goes on with the estimate: it compares hundreds of rides. There are no ticket prices in the timetables.
 
-- **From [Transitous](https://transitous.org/api/)**, which has the public timetables of most of Europe and beyond, about three months ahead and more. It is
+- **From [Transitous](https://transitous.org/api/)**, which has the public timetables of most of Europe and beyond, about three months ahead. It is
   free for open-source projects that earn nothing, wants a contact in every request (`TRANSITOUS_CONTACT`, in the global settings), a link
   to its sources, and to be asked before more than 720 requests a day. The app sends 300 at most. It learns two places, to about a kilometre, and a
   day: nothing of the user.
-- **When:** early (from 5, at work by 10), during the day (from 7, there by 18 when there is a concert), after work (from 17, before midnight if possible).
-- **From station to station.** The underground before and the bus after it are left out, but they count for which connection is the best: a
+- **When:** early (from 5, at work by 10), during the day (from 7, there by 18 when there is a concert), after work (from 17, before midnight if possible; there by 20 when there is a concert).
+- **From station to station.** The underground before and the bus after it are left out (what takes 40 minutes or more isn't), but they count for which connection is the best: a
   bus from the airport is no quicker one. A change is worth 20 minutes.
 - **Longer than the user's limit**, or too late for the concert or for work: said in red, with "Go without" either of the two concerts. One the estimate held for
   too long, and that isn't, is fine then.
 - **No answer, or nothing found:** the estimate stays and says that it is one. Nothing found may mean that the line isn't in the timetables.
+- **Not out yet:** for a day beyond the timetables Transitous answers 400. The page says so, the estimate stays, and it is asked again after a day.
 - **Kept for everybody** in `RideTimes`, by the two places, the day and the part of the day: for a week, in the last two weeks for a day. An older answer stays when there is no new one.
   Rows go when their day is over. One question at a time for the whole server; after three failures in a row a pause, as for the other sources.
 
