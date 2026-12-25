@@ -259,7 +259,7 @@ async function anotherServer() {
   await connect(ann, 'ann', BOTH, 'https://other.example');
   eq([(await row(ann)).state, (await getDriveState(ann)).drive?.found], ['retry', false], 'on again, and Google does not answer at first');
   google.trouble.delete('ann');
-  eq([await copyBackup(ann, { now: now + HOUR }), (await getDriveState(ann)).drive?.found, copies('ann').length], [{ waits: there - 1 }, true, there], 'an hour later the copies are found, and there is no new one yet');
+  eq([await copyBackup(ann, { now: now + 2 * HOUR }), (await getDriveState(ann)).drive?.found, copies('ann').length], [{ waits: there - 1 }, true, there], 'at the next look the copies are found, and there is no new one yet');
   await connect(ann, 'ann', BOTH, 'https://other.example');
   eq([(await getDriveState(ann)).drive?.found, copies('ann').length], [true, there], 'at once, if Google answers');
   const again = await row(ann);

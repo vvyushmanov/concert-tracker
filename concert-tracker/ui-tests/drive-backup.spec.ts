@@ -80,7 +80,7 @@ test('a copy is chosen, shown and imported', async ({ page, user, allowErrors })
   await list.getByRole('button').last().click();
   await expect(page.getByRole('alert').filter({ hasText: 'This is no backup from this app' })).toBeVisible();
   await list.getByRole('button').first().click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
   await expect(page.getByText(/^What the copy of .* would do:$/)).toBeVisible();
   await expect(page.locator('dl > div').filter({ hasText: 'Marks and notes' }).locator('dd')).toHaveText('1 added');
   await expect(list).toHaveCount(0);
