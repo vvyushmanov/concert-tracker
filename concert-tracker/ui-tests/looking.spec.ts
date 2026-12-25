@@ -114,6 +114,23 @@ test('a slow answer is waited for, and what is typed meanwhile goes first', asyn
   await expect(page.getByText('Slow Band')).toHaveCount(0);
 });
 
+test('while a search of the user’s is under way there is no look in the background', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'it takes some seconds, and is the same on a phone');
+  const asked: string[] = [];
+  await page.route('**/api/artists/search?*', async (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q')!;
+    asked.push(q);
+    if (q === 'mire') await new Promise((r) => setTimeout(r, 6000)); // a look is due meanwhile
+    await route.fulfill({ json: { artists: [{ id: 1, name: `${q} band`, imageUrl: null, following: true, search: 'now', concerts: 0 }] } });
+  });
+  await page.goto('/artists');
+  await page.getByLabel('Follow an artist').fill('vale');
+  await expect(page.getByText('vale band')).toBeVisible();
+  await page.getByLabel('Follow an artist').fill('mire');
+  await expect(page.getByText('mire band')).toBeVisible({ timeout: 15_000 });
+  expect(asked.filter((q) => q === 'mire')).toHaveLength(1);
+});
+
 test('the page of an artist doesn’t say that there are none while it looks', async ({ page, user }) => {
   const sleet = await asked(user, 'Sleet');
   await asked(user, 'Tarn'); // somebody else's concerts are not what this page is about
