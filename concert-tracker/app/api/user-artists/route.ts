@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
+import { searchSoon } from '@/lib/concertSearch/soon';
 import { followArtist, setFavorite, unfollowArtist } from '@/lib/userArtists';
 import { enrichArtistMetadata } from '@/lib/metadataJobs';
 import { recountPlays } from '@/lib/spotify/count';
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
   if (result.created) {
     enrichArtistMetadata(result.artist.id);
   }
+  void searchSoon(); // their concerts, if nobody was asked about them yet
   return NextResponse.json({ following: true, artist: result.artist, created: result.created });
 }
 

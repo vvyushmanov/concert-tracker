@@ -1,6 +1,7 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { idFrom, jsonFrom } from '@/lib/requestInput';
+import { searchSoon } from '@/lib/concertSearch/soon';
 import { newCountries } from '@/lib/newCountries';
 import { addCountry, addedMessage, UnknownCountryError } from '@/lib/addCountry';
 
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
     }
     
     const added = await addCountry(input, userId);
+    void searchSoon();
     return Response.json({ success: true, country: { ...added.country, userActive: true, coming: (await comingTo(userId)).has(added.country.code) }, message: addedMessage(added) });
   } catch (error) {
     if (error instanceof UnknownCountryError) {
@@ -113,6 +115,7 @@ export async function PATCH(request: Request) {
         },
         update: {} // Already exists
       });
+      void searchSoon();
     } else {
       // Remove from user's active countries
       await prisma.userActiveCountry.deleteMany({

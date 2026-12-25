@@ -243,6 +243,7 @@ model User {
   turnedDownWeeks TurnedDownWeek[]
   artistHints     ArtistHint[]
   unfollowedPlays UnfollowedPlays[]
+  searches        SearchAnswer[]
 }
 
 // A Google or Spotify account that signs in as this user (#196), docs/SIGN_IN.md.
@@ -948,6 +949,8 @@ model SearchAnswer {
   beyond       String      @default("") @db.VarChar(255) // as in ArtistSearch
   crawled      Boolean                        // the crawl has a concert of theirs: metal, more or less
   leftOut      Int         @default(0)        // how many sites it was told not to use
+  atOnce       Boolean     @default(false)    // right after a follow or for a new country, not in the daily run (#350)
+  userId       Int?                           // whose follow or country that was: only to count them (lib/concertSearch/budget.ts)
   state        SearchState @default(ASKED)
   failure      String?     @db.VarChar(20)    // FAILED: lib/concertSearch/engine.ts, or 'interrupted'
   detail       String?     @db.VarChar(500)   // what it said then
@@ -967,9 +970,11 @@ model SearchAnswer {
   missed       String?     @db.Text           // of these: the ids it didn't have, "12,15"
   text         String?     @db.LongText       // the answer as it came
   artist       Artist?     @relation(fields: [artistId], references: [id], onDelete: SetNull)
+  user         User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
   claims       SearchClaim[]
 
   @@index([artistId, askedAt])
+  @@index([userId, askedAt])
   @@index([askedAt])
   @@index([state])
 }

@@ -31,14 +31,14 @@ export async function answersBetween(from: number, to: number): Promise<AnswerRo
 /** What it is set to, what it has spent and who waits. */
 export async function searchState(now: number) {
   const [{ key, mode, month, newPerUser, perDay }, spent, run, artists] = await Promise.all([
-    searchSettings(), spentSince(monthStart(now)), prisma.jobRun.findFirst({ where: { job: 'search' }, orderBy: { id: 'desc' } }), followedArtists(now),
+    searchSettings(), spentSince(monthStart(now)), prisma.jobRun.findFirst({ where: { job: 'search', scope: null }, orderBy: { id: 'desc' } }), followedArtists(now),
   ]);
   const { due, later } = whoIsDue(artists, { now, newPerUser });
   return {
     mode, hasKey: key !== null, storesHere: workerEnabled(), version: VERSION,
     month: { spent: spent / DOLLAR, most: month / DOLLAR }, perDay,
     artists: artists.length, due: due.length + later,
-    isRunning: runsHere('search').length > 0,
+    isRunning: runsHere('search').some((r) => r.scope === undefined),
     last: run && { outcome: run.outcome, startedAt: run.startedAt, finishedAt: run.finishedAt, summary: run.summary, error: run.error },
   };
 }

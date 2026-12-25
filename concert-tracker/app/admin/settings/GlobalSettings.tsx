@@ -328,6 +328,8 @@ export default function GlobalSettings() {
                     {setting.key === 'CONCERT_SEARCH_MONTH_USD' && 'Dollars it may spend in a calendar month. Empty: 20'}
                     {setting.key === 'CONCERT_SEARCH_PER_DAY' && 'Questions a day at most. Empty: 60'}
                     {setting.key === 'CONCERT_SEARCH_NEW_PER_USER' && 'Artists only one user follows: so many of them are asked about for the first time in a day. Empty: 40'}
+                    {setting.key === 'CONCERT_SEARCH_AT_ONCE' && 'Artists that are searched for right after a user follows them or adds a country, per user in 24 hours. Empty: 10'}
+                    {setting.key === 'CONCERT_SEARCH_AT_ONCE_NEW_USER' && 'The same for a new user, once: they come with their whole list. Empty: 100'}
                   </span>
                 </label>
                 {renderInput(setting)}
