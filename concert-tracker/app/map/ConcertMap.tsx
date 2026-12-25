@@ -149,12 +149,18 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     });
 
     // Its size changes with the window and with the list next to it, which may load after the map has
-    // opened (#331). Leaflet keeps the zoom then, and concerts would be out of view. Not while a popup is
-    // open, or a group whose concerts are all in one place, spread out around it: another zoom closes them.
-    const groupOpen = () => map.getContainer().querySelector('.custom-cluster-icon[aria-expanded="true"]') !== null;
+    // opened (#331). Leaflet keeps the zoom then, and concerts would be out of view. Not while one sees a
+    // popup, or a group whose concerts are all in one place, spread out around it: another zoom closes them.
+    const openInView = () => {
+      const open = popup?.getElement() ?? map.getContainer().querySelector('.custom-cluster-icon[aria-expanded="true"]');
+      if (!open) return false;
+      const [at, view] = [open, map.getContainer()].map((el) => el.getBoundingClientRect());
+      const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
+      return x > view.left && x < view.right && y > view.top && y < view.bottom;
+    };
     const resize = new ResizeObserver(() => {
       map.invalidateSize();
-      if (fittedRef.current && !movedRef.current && !popup && !groupOpen()) fit();
+      if (fittedRef.current && !movedRef.current && !openInView()) fit();
     });
     resize.observe(map.getContainer());
 

@@ -457,10 +457,12 @@ test.describe('a map that changes its size', () => {
     else await expect(page.getByRole('button', { name: /^List/ })).toHaveText(`List(${concerts})`);
     // The list may count the concerts before the map has them. Then it takes its size, and groups glide to their places.
     await expect(page.locator('.leaflet-marker-icon').first()).toBeAttached();
-    await page.waitForFunction(async () => {
-      await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
-      return document.querySelector('.leaflet-container')!.getAnimations({ subtree: true }).length === 0;
-    });
+    const gliding = () =>
+      page.locator('.leaflet-container').evaluate(async (map) => {
+        await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+        return map.getAnimations({ subtree: true }).length;
+      });
+    await expect.poll(gliding, 'animations on the map').toBe(0);
   };
 
   test('shows the concerts as if it had opened with that size', async ({ page, isMobile }) => {
@@ -497,26 +499,45 @@ test.describe('a map that changes its size', () => {
     });
   }
 
+  /** Three concerts in İstanbul, two in Tbilisi. */
+  const FIVE = '/map?cc=tr,ge';
+  const three = (page: Page) => page.getByRole('button', { name: '3 concerts', exact: true });
+  /** Clicks the group of three, and its concerts are around it. */
+  const spreadOut = async (page: Page) => {
+    // For a moment after the map has opened, while its groups are being put together, a click does nothing.
+    await expect(async () => {
+      if ((await three(page).getAttribute('aria-expanded')) !== 'true') await three(page).click();
+      expect(await three(page).getAttribute('aria-expanded')).toBe('true');
+    }).toPass();
+    await expect(page.locator('.custom-concert-marker')).toHaveCount(3);
+  };
+
   test('stays where it is while the concerts of one place are spread out', async ({ page, isMobile }) => {
     const [before, sideways] = sizes(isMobile);
     // Another zoom would fit there, and the group is still in view.
     const after = isMobile ? sideways : { width: 1150, height: 800 };
-    // Three in İstanbul, two in Tbilisi.
-    await open(page, before, '/map?cc=tr,ge', 5);
-    const group = page.getByRole('button', { name: '3 concerts', exact: true });
-    const opened = await fromMiddle(page, group);
-    // For a moment after the map has opened, while its groups are being put together, a click does nothing.
-    await expect(async () => {
-      if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
-      expect(await group.getAttribute('aria-expanded')).toBe('true');
-    }).toPass();
-    const spread = page.locator('.custom-concert-marker');
-    await expect(spread).toHaveCount(3);
+    await open(page, before, FIVE, 5);
+    const opened = await fromMiddle(page, three(page));
+    await spreadOut(page);
     await page.setViewportSize(after);
-    await expect.poll(() => awayFrom(page, opened, group)).toBeLessThan(3);
-    await expect(spread).toHaveCount(3);
-    await expect(group).toHaveAttribute('aria-expanded', 'true');
-    await expect(group).toBeInViewport();
+    await expect.poll(() => awayFrom(page, opened, three(page))).toBeLessThan(3);
+    await expect(page.locator('.custom-concert-marker')).toHaveCount(3);
+    await expect(three(page)).toHaveAttribute('aria-expanded', 'true');
+    await expect(three(page)).toBeInViewport();
+  });
+
+  test('shows the concerts again when those spread out would be outside it', async ({ page, isMobile }) => {
+    const [before, after] = isMobile ? sizes(true).reverse() : sizes(false);
+    await open(page, after, FIVE, 5);
+    const there = await fromMiddle(page, three(page));
+    await open(page, before, FIVE, 5);
+    await spreadOut(page);
+    await page.setViewportSize(after);
+    // With another zoom comes another group; for a moment the old one is there, too.
+    await expect(async () => {
+      expect(await three(page).count()).toBe(1);
+      expect(await awayFrom(page, there, three(page))).toBeLessThan(3);
+    }).toPass();
   });
 
   test('stays where it is while a popup is open', async ({ page, isMobile }) => {
