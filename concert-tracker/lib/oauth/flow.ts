@@ -29,7 +29,7 @@ type Purpose =
   | { kind: 'sign-in'; callbackUrl: string; ask: boolean }
   | { kind: 'join'; invite: string; username: string };
 /** How it ended. The pages have a sentence for each (app/login/problems.ts, app/settings). */
-export type Ending = 'connected' | 'found' | 'denied' | 'refused' | 'failed' | 'taken' | 'other' | 'unticked' | 'unknown' | 'late' | 'name' | 'length';
+export type Ending = 'connected' | 'denied' | 'refused' | 'failed' | 'taken' | 'other' | 'unticked' | 'unknown' | 'late' | 'name' | 'length';
 
 type Login = { account: Account; spotify?: SpotifyLogin; grant?: Grant };
 type Answer = { kind: 'ok'; login: Login } | { kind: 'refused' | 'failed'; detail: string };

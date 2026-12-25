@@ -62,20 +62,21 @@ The job says `PARTIAL` for as long as one is in trouble, also between two tries.
 | `retry` | no answer, too many requests, an error at Google | again every hour; after two days the user is told |
 | `refused` | the API isn't switched on, or the app's secret is wrong | again every six hours, and the user is told at once |
 | `gone` | the user deleted the calendar there | left at that; the settings offer to make it again |
-| `off` | switched off, and the calendar left there | switched on again, it goes on with the same one |
+| `off` | switched off | switched on again, it goes on with the same calendar, unless that was deleted |
 | `ended` | the permission was taken back or ran out | the user is told, and has to allow it again; the calendar goes on where it was |
 
 They are told once, by a notification that leads to the settings, and not while it has never worked yet.
 
 Switching it on is the way to Google of [SIGN_IN.md](SIGN_IN.md#how-it-works-liboauthflowts) with
 `?to=calendar`. It asks for the account that signs the user in here, if there is one; else the account
-signs them in from then on. The refresh token is stored encrypted (`lib/secretBox.ts`). Switching it off
-throws the token away, and the user chooses whether the calendar there stays. Disconnecting Google
-under Account switches it off, too; the calendar stays.
+signs them in from then on. The refresh token is stored encrypted (`lib/secretBox.ts`). When they switch
+it off, they choose whether the calendar there stays. Disconnecting Google under Account switches it off,
+too; the calendar stays.
 
 **Only disconnecting Google gives the permission back** (`lib/google/disconnect.ts`). Google takes back
 everything a user has allowed the app, whichever token it is told: if switching the calendar off did
-that, the copies of their backup on Google Drive ([BACKUP.md](BACKUP.md)) would end with it. A user whose
+that, the copies of their backup on Google Drive ([BACKUP.md](BACKUP.md)) would end with it. So the token stays until then, also
+with what is switched off. A user whose
 only way in is Google can't disconnect it here, but take the permission back
 [in their Google account](https://myaccount.google.com/connections). An image from before #326 still
 gives it back when the calendar is switched off.

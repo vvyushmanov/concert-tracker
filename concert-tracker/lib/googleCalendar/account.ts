@@ -103,10 +103,10 @@ export async function lookAgain(userId: number, now = nowSec()): Promise<void> {
 }
 
 /**
- * Switch it off and forget the key to it. The permission stays: Google would take back all this app
- * may do for the user (lib/google/disconnect.ts). `keep`: the calendar stays there with what is in it,
- * and is used again if they switch it on again. `delete`: it goes there, too. `forget`: it stays, but
- * the next one may be another account's. → why nothing was changed; null: it is off.
+ * Switch it off. The permission stays, and the key to give it back with: Google would take back all this
+ * app may do for the user (lib/google/disconnect.ts). `keep`: the calendar stays there with what is in
+ * it, and is used again if they switch it on again. `delete`: it goes there, too. `forget`: it stays, but
+ * nothing about it is kept, for the next one may be another account's. → why nothing was changed; null: it is off.
  */
 export const disconnectCalendar = (userId: number, how: 'keep' | 'delete' | 'forget'): Promise<string | null> => inTurn(userId, async () => {
   const [app, calendar] = await Promise.all([googleApp(), prisma.googleCalendar.findUnique({ where: { userId } })]);
@@ -119,9 +119,12 @@ export const disconnectCalendar = (userId: number, how: 'keep' | 'delete' | 'for
     const reply = access.kind === 'ok' ? await deleteCalendar({ access: access.value }, calendar.calendarId) : access;
     if (reply.kind !== 'ok' && reply.kind !== 'missing') return `Google didn't delete the calendar: ${reply.detail}. Nothing was changed.`;
   }
-  await retryWrite(() => (how === 'keep' && calendar.calendarId && calendar.state !== 'gone'
-    ? prisma.googleCalendar.updateMany({ where: { userId }, data: { state: 'off', refreshToken: '', problem: null, told: null, checkedAt: null, updatedAt: nowSec() } })
-    : prisma.googleCalendar.deleteMany({ where: { userId } }))); // the entries too
+  await retryWrite(() => prisma.$transaction(async (tx) => {
+    if (how === 'forget') return void await tx.googleCalendar.deleteMany({ where: { userId } }); // the entries too
+    const calendarId = how === 'keep' && calendar.state !== 'gone' ? calendar.calendarId : null;
+    await tx.googleCalendar.updateMany({ where: { userId }, data: { state: 'off', calendarId, problem: null, told: null, checkedAt: null, updatedAt: nowSec() } });
+    if (!calendarId) await tx.calendarEntry.deleteMany({ where: { userId } });
+  }));
   console.log(`[job=calendar] user ${userId}: disconnected${remove ? ', calendar deleted' : ''}`);
   return null;
 });

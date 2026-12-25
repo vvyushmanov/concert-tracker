@@ -160,7 +160,7 @@ async function sync(userId: number, { check = false, signal, now = nowSec() }: H
 }
 
 /** Not once the user has connected again meanwhile: that is another pod's work during a rollout, else it would wait. */
-const same = ({ userId, refreshToken }: GoogleCalendar) => ({ userId, refreshToken });
+const same = ({ userId, refreshToken }: GoogleCalendar) => ({ userId, refreshToken, state: { not: 'off' } });
 
 async function make(as: As, userId: number): Promise<string> {
   const calendarId = must(await createCalendar(as, NAME, ABOUT));

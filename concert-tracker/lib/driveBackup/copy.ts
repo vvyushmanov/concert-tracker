@@ -90,8 +90,8 @@ export type Copied =
   | { waits: number }
   | { trouble: string; ours: Stop['ours'] };
 interface How {
-  /** The user waits for it, and reads there how it ended. 'first': they have just switched it on. */
-  asked?: 'first' | 'now';
+  /** The user waits for it, and reads there how it ended. */
+  asked?: boolean;
   signal?: AbortSignal;
   now?: number;
 }
@@ -99,7 +99,7 @@ interface How {
 /** Null: there is nothing to do, or another process is at it. */
 export const copyBackup = (userId: number, how: How = {}): Promise<Copied | null> => inTurn(userId, () => copy(userId, how));
 
-async function copy(userId: number, { asked, signal, now = nowSec() }: How): Promise<Copied | null> {
+async function copy(userId: number, { asked = false, signal, now = nowSec() }: How): Promise<Copied | null> {
   const row = await prisma.driveBackup.findUnique({ where: { userId } });
   if (!row || RESTS.includes(row.state) || (!asked && row.nextAt > now)) return null;
   // First of all: whatever happens now, it doesn't begin again at once, nor in another process
@@ -111,20 +111,22 @@ async function copy(userId: number, { asked, signal, now = nowSec() }: How): Pro
   try {
     const as = await accessFor(row, signal);
     const files = must(await listFiles(as));
-    const server = serverLabel(row.origin);
+    const labels = { server: serverLabel(row.origin), user: String(userId) };
     const all = copiesIn(files);
-    const mine = all.filter((c) => c.server === server);
+    const mine = all.filter((c) => c.server === labels.server && c.user === labels.user);
     copiedAt = mine[0]?.at ?? null;
-    if (asked === 'first' && all.length > 0) {
-      await retryWrite(() => prisma.driveBackup.updateMany({ where: same(row), data: { copiedAt, nextAt: now + DAY, updatedAt: now } }));
-      return { waits: all.length };
+    if (row.firstLook) {
+      // Kept in the row: when Google doesn't answer at first, a later look has to ask the user all the same
+      const waits = all.length > 0 && { state: 'ok', problem: null, told: null, copiedAt, nextAt: now + DAY };
+      await retryWrite(() => prisma.driveBackup.updateMany({ where: same(row), data: { ...waits, firstLook: false, updatedAt: now } }));
+      if (waits) return { waits: all.length };
     }
     const fresh = await whatIsNew(userId, mine[0] && now - mine[0].at < OLD ? mine[0].sum : null, now, signal);
     if (fresh) {
       signal?.throwIfAborted();
-      const folder = files.find((f) => f.folder && f.labels.server === server)?.id ?? must(await makeFolder(as, `Concert Tracker (${hostOf(row.origin)})`, { server }));
+      const folder = files.find((f) => f.folder && f.labels.server === labels.server)?.id ?? must(await makeFolder(as, `Concert Tracker (${hostOf(row.origin)})`, { server: labels.server }));
       const { sum, md5, content } = fresh;
-      made = must(await upload(as, folder, `concert-tracker-${concertDayKey(now)}.json`, { server, sum, md5 }, content));
+      made = must(await upload(as, folder, `concert-tracker-${concertDayKey(now)}.json`, { ...labels, sum, md5 }, content));
       if (made.md5 !== md5) {
         await removeFile(as, made.id);
         throw new Stop('retry', "the copy didn't arrive whole");
@@ -139,7 +141,7 @@ async function copy(userId: number, { asked, signal, now = nowSec() }: How): Pro
   } catch (e) {
     signal?.throwIfAborted();
     const stop = stopOf(e, userId);
-    await trouble(row, stop, now, asked !== undefined);
+    await trouble(row, stop, now, asked);
     return { trouble: stop.detail, ours: stop.ours };
   }
   await retryWrite(() => prisma.driveBackup.updateMany({ where: same(row), data: { state: 'ok', problem: null, told: null, copiedAt, checkedAt: now, nextAt: now + NEXT.good, updatedAt: now } }));
@@ -148,8 +150,8 @@ async function copy(userId: number, { asked, signal, now = nowSec() }: How): Pro
 }
 
 /** Not once the user has switched it off or connected again meanwhile. */
-const same = ({ userId, refreshToken }: DriveBackup) => ({ userId, refreshToken });
-const hostOf = (origin: string) => URL.parse(origin)?.host ?? origin;
+const same = ({ userId, refreshToken }: DriveBackup) => ({ userId, refreshToken, state: { not: 'off' } });
+export const hostOf = (origin: string) => URL.parse(origin)?.host ?? origin;
 
 function stopOf(e: unknown, userId: number): Stop {
   if (e instanceof Stop) return e;

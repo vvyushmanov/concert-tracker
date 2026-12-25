@@ -202,6 +202,7 @@ test('it is switched off, the calendar stays, and the same one goes on', async (
   await expect(page.getByText('Switch it off?')).toHaveCount(0);
   await expect(page.getByText(/^1 concert in it\./)).toBeVisible();
   await off.click();
+  await expect(page.getByText("The app keeps Google's permission until you disconnect Google")).toBeVisible();
   await page.getByRole('button', { name: 'Keep the calendar there' }).click();
   await expect(page.getByRole('link', { name: 'Switch it on' })).toBeVisible();
   expect(await titles(page, user.username)).toEqual(['Pale Harbour, München']);

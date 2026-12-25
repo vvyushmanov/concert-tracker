@@ -12,9 +12,9 @@ import { concertId, expect, lightInTheDark, noSeriousProblems, prisma, sideways,
 const TAB = '/settings?tab=backup';
 const google = process.env.GOOGLE_ACCOUNTS_URL!;
 const trouble = (page: Page, user: Account, what: 'off' | 'down' | 'full' | 'ended' | '') => page.request.post(`${google}/test?account=${user.username}&trouble=${what}`);
-/** The names of the copies on their Drive, without the folder. */
-const there = async (page: Page, user: Account): Promise<string[]> =>
-  (await (await page.request.get(`${google}/test/drive?account=${user.username}`)).json()).filter((f: { parent: string | null }) => f.parent !== null).map((f: { name: string }) => f.name);
+/** The copies on their Drive, without the folder. */
+const there = async (page: Page, user: Account): Promise<{ id: string; name: string }[]> =>
+  (await (await page.request.get(`${google}/test/drive?account=${user.username}`)).json()).filter((f: { parent: string | null }) => f.parent !== null);
 /** A copy that another server has put there, that many days ago. */
 async function copyFrom(page: Page, user: Account, server: string, daysAgo: number, text: string) {
   const key = openToken((await prisma.driveBackup.findUniqueOrThrow({ where: { userId: user.id } })).refreshToken)!;
@@ -23,7 +23,7 @@ async function copyFrom(page: Page, user: Account, server: string, daysAgo: numb
     headers: { Authorization: `Bearer access-${key}`, 'X-Upload-Content-Length': String(content.length) },
     data: {
       name: 'concert-tracker.json', mimeType: 'application/json', createdTime: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
-      appProperties: { server, sum: `${daysAgo}`, md5: createHash('md5').update(content).digest('hex') },
+      appProperties: { server, user: '1', sum: `${daysAgo}`, md5: createHash('md5').update(content).digest('hex') },
     },
   });
   await page.request.put(begun.headers().location, { data: content });
@@ -56,7 +56,7 @@ test('it is switched on, and the first copy is there', async ({ page, user }) =>
   await expect(section(page).getByRole('status')).toHaveText('Your backup is on your Google Drive now.');
   await expect(section(page).getByText(`On: ${user.username}@example.com`)).toBeVisible();
   await expect(section(page).getByText(/^Last copy: \d+ \w+ \d{4}/)).toBeVisible();
-  expect(await there(page, user)).toEqual([expect.stringMatching(/^concert-tracker-\d{4}-\d\d-\d\d\.json$/)]);
+  expect((await there(page, user)).map((f) => f.name)).toEqual([expect.stringMatching(/^concert-tracker-\d{4}-\d\d-\d\d\.json$/)]);
   await fine(page);
   await page.goto('/settings?tab=account');
   await expect(page.getByText('Your backup is copied to its Google Drive.')).toBeVisible();
@@ -92,10 +92,12 @@ test('a copy is chosen, shown and imported', async ({ page, user, allowErrors })
 
 test('something has changed: a copy now, and off again', async ({ page, user }) => {
   await connectDrive(page, user);
+  const [first] = await there(page, user);
   await page.goto(TAB);
   await prisma.userConcert.updateMany({ where: { userId: user.id }, data: { notes: 'Ask Ana' } });
   await section(page).getByRole('button', { name: 'Copy now' }).click();
-  await expect.poll(() => there(page, user).then((names) => names.length)).toBe(1); // the last one of the day stays
+  // The last one of the day stays
+  await expect.poll(() => there(page, user).then((files) => files.map((f) => f.id === first.id))).toEqual([false]);
   await expect(section(page).getByRole('button', { name: 'Copy now' })).toBeEnabled();
 
   await section(page).getByRole('button', { name: 'Switch it off' }).click();
@@ -105,7 +107,7 @@ test('something has changed: a copy now, and off again', async ({ page, user }) 
 
   await section(page).getByRole('link', { name: 'Switch it on' }).click();
   await page.getByRole('button', { name: 'Continue' }).click(); // Google knows the account
-  await expect(section(page).getByRole('status')).toContainText('there are copies on it from before');
+  await expect(section(page).getByRole('status')).toContainText('There are copies on your Google Drive from before.');
   await expect(section(page).getByText(/The next one is made after/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose a copy from Google Drive' })).toBeVisible();
   await fine(page);
@@ -131,6 +133,50 @@ test('when it does not work, the page says so', async ({ page, user, allowErrors
   await expect(section(page).getByRole('link', { name: 'Allow it again' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose a copy from Google Drive' })).toHaveCount(0);
   await fine(page);
+});
+
+test('while the first copy is still on its way, it says that', async ({ page, user }) => {
+  let busy = true;
+  await page.route('**/api/settings/backup/drive', async (route) => {
+    const answer = await route.fetch();
+    const state = await answer.json();
+    await route.fulfill({ response: answer, json: { ...state, drive: state.drive && { ...state.drive, busy } } });
+  });
+  await page.goto(TAB);
+  await section(page).getByRole('link', { name: 'Switch it on' }).click();
+  await page.getByLabel('Account').fill(user.username);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(section(page).getByRole('button', { name: 'Copying…' })).toBeDisabled();
+  const done = section(page).getByText('Your backup is on your Google Drive now.');
+  await expect(done).toHaveCount(0);
+  busy = false;
+  await expect(done).toBeVisible();
+  await expect(section(page).getByRole('button', { name: 'Copy now' })).toBeEnabled();
+});
+
+test('disconnecting Google ends it, too, and the copies stay', async ({ page, user }) => {
+  await connectDrive(page, user);
+  await page.goto('/settings?tab=account');
+  await page.getByRole('button', { name: 'Disconnect Google' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'The copies of your backup stay on your Google Drive, and no new ones are made.' })).toBeVisible();
+  expect(await prisma.driveBackup.count({ where: { userId: user.id } })).toBe(0);
+  expect(await there(page, user)).toHaveLength(1);
+});
+
+test.describe('for an admin', () => {
+  test.use({ role: 'ADMIN' });
+  test('a server without an app at Google says so, and offers nothing', async ({ page }) => {
+    await page.route('**/api/settings/backup/drive', async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, json: { ...(await answer.json()), available: false } });
+    });
+    await page.goto(TAB);
+    await expect(section(page).getByText("Google isn't set up on this server.")).toBeVisible();
+    await expect(section(page).getByRole('link', { name: "Enter the app's ID and secret" })).toHaveAttribute('href', '/admin/settings');
+    await expect(section(page).getByRole('link', { name: 'Switch it on' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Choose a file' })).toBeVisible();
+    await fine(page);
+  });
 });
 
 test('the message about it leads to the settings', async ({ page, user }) => {

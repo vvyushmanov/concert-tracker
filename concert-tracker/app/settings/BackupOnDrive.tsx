@@ -20,7 +20,6 @@ const red = 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-r
 /** What the way back from Google says (lib/oauth/flow.ts). */
 const ENDED: Record<string, { ok: boolean; text: string }> = {
   connected: { ok: true, text: 'Your backup is on your Google Drive now.' },
-  found: { ok: true, text: 'Google Drive is connected, and there are copies on it from before. If you want something back from them, choose one below. The next copy is made tomorrow.' },
   denied: { ok: false, text: "You didn't allow it on Google's page, so nothing was changed." },
   unticked: { ok: false, text: 'Google asked whether the app may put files on your Drive, and that box was left empty. Try again and tick it.' },
   other: { ok: false, text: 'You sign in here with another Google account. Pick that one, or disconnect it first (Settings, Account).' },
@@ -98,6 +97,7 @@ export default function BackupOnDrive({ isAdmin, ended, state, setState }: { isA
               </p>
             </div>
           )}
+          {drive.found && <p role="status" className={`mt-3 rounded-md border p-4 text-sm ${green}`}>There are copies on your Google Drive from before. If you want something back from them, choose one below.</p>}
           {trouble ? (
             <div role="alert" className={`mt-3 rounded-md border p-4 text-sm ${trouble.color}`}>
               {trouble.text}

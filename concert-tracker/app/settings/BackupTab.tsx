@@ -168,7 +168,6 @@ export default function BackupTab({ isAdmin, ended }: { isAdmin: boolean; ended:
 }
 
 const size = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
-const hostOf = (server: string) => server.replace(/^https?:\/\//, '');
 
 /** Those on Google Drive, the newest first; also from other servers of this app, with their address. */
 function Copies({ copies, folder, account, busy, onChoose }: { copies: CopyToChoose[]; folder: string | null; account: string | null; busy: boolean; onChoose: (copy: CopyToChoose) => void }) {
@@ -182,7 +181,7 @@ function Copies({ copies, folder, account, busy, onChoose }: { copies: CopyToCho
             <li key={copy.id}>
               <button type="button" onClick={() => onChoose(copy)} disabled={busy} className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-x-4 px-2 py-2 text-left hover:bg-gray-50 disabled:opacity-60 dark:hover:bg-gray-700">
                 <span className="font-semibold">{moment(copy.at)}</span>
-                <span className="min-w-0 break-words text-gray-600 dark:text-gray-400">{!copy.here && `from ${hostOf(copy.server)} · `}{size(copy.bytes)}</span>
+                <span className="min-w-0 break-words text-gray-600 dark:text-gray-400">{copy.from && `from ${copy.from} · `}{size(copy.bytes)}</span>
               </button>
             </li>
           ))}

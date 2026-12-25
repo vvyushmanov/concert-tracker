@@ -11,7 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { publicUrl } from '@/lib/publicUrl';
 import { retryWrite } from '@/lib/retryWrite';
 import { download, listFiles } from './api';
-import { accessFor, copyBackup, isBusy, must, RESTS, sealToken, SILENCE, Stop } from './copy';
+import { accessFor, copyBackup, hostOf, isBusy, must, RESTS, sealToken, SILENCE, Stop } from './copy';
 import { copiesIn, serverLabel } from './copies';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -28,6 +28,8 @@ export interface DriveState {
     copiedAt: number | null;
     checkedAt: number | null;
     nextAt: number;
+    /** Copies from before are there, and none has been made since: they may want one of them back first. */
+    found: boolean;
     /** No good look for two days. */
     late: boolean;
     trouble: 'retry' | 'refused' | 'ended' | null;
@@ -51,6 +53,7 @@ export async function getDriveState(userId: number, now = nowSec()): Promise<Dri
       copiedAt: row.copiedAt,
       checkedAt: row.checkedAt,
       nextAt: row.nextAt,
+      found: row.state === 'ok' && !row.firstLook && row.checkedAt === null && !busy,
       late: now - (row.checkedAt ?? row.createdAt) >= SILENCE,
       trouble: row.state === 'ok' ? null : (row.state as NonNullable<DriveState['drive']>['trouble']),
       problem: row.problem,
@@ -62,10 +65,10 @@ export async function getDriveState(userId: number, now = nowSec()): Promise<Dri
 /**
  * They have come back from Google with a yes. The account signs them in from now on, too (#196).
  * `taken`: it signs in somebody else. `other`: another one signs them in already. `unticked`: they have left out
- * Drive on Google's page. Nothing is kept then. `found`: copies from before are there, and no new one is made
- * before tomorrow, so that they can bring back what is in them first.
+ * Drive on Google's page. Nothing is kept then. If copies from before are there, no new one is made before
+ * tomorrow, so that they can bring back what is in them first.
  */
-export async function connectDrive(userId: number, account: Account, grant: Grant | undefined, origin: string, now = nowSec()): Promise<'connected' | 'found' | 'taken' | 'other' | 'unticked' | 'failed'> {
+export async function connectDrive(userId: number, account: Account, grant: Grant | undefined, origin: string, now = nowSec()): Promise<'connected' | 'taken' | 'other' | 'unticked' | 'failed'> {
   if (!grant) return 'failed';
   if (!grant.scopes.split(' ').includes(DRIVE_SCOPE)) return 'unticked';
   const problem = await retryWrite(() => prisma.$transaction(async (tx) => {
@@ -75,36 +78,36 @@ export async function connectDrive(userId: number, account: Account, grant: Gran
     // The copies are known by it: another way to the same server is no other server
     const data = {
       refreshToken: sealToken(grant.refresh), origin: (publicUrl() ?? before?.origin ?? origin).slice(0, 255),
-      state: 'ok', problem: null, told: null, copiedAt: null, checkedAt: null, nextAt: now, createdAt: now, updatedAt: now,
+      state: 'ok', problem: null, told: null, firstLook: true, copiedAt: null, checkedAt: null, nextAt: now, createdAt: now, updatedAt: now,
     };
     await tx.driveBackup.upsert({ where: { userId }, update: data, create: { userId, ...data } });
     return null;
   }));
   if (problem) return problem;
   console.log(`[job=drive-backup] user ${userId}: connected`);
-  const done = await soon(copyBackup(userId, { asked: 'first' }), userId);
-  return done && 'waits' in done ? 'found' : 'connected';
+  await soon(copyBackup(userId, { asked: true }), userId);
+  return 'connected';
 }
 
 /** As far as it gets in a moment. It goes on, and the settings say how it ended. */
-const soon = <T>(work: Promise<T>, userId: number): Promise<T | null> => Promise.race([
-  work.catch((e) => (console.error(`[job=drive-backup] user ${userId} failed: ${codeOf(e)}`), null)),
-  new Promise<null>((resolve) => { setTimeout(() => resolve(null), WAIT_MS).unref(); }),
+const soon = (work: Promise<unknown>, userId: number): Promise<unknown> => Promise.race([
+  work.catch((e) => console.error(`[job=drive-backup] user ${userId} failed: ${codeOf(e)}`)),
+  new Promise((resolve) => { setTimeout(resolve, WAIT_MS).unref(); }),
 ]);
 
 /** "Copy now". */
 export async function copyNow(userId: number): Promise<void> {
-  if (!isBusy(userId)) await soon(copyBackup(userId, { asked: 'now' }), userId);
+  if (!isBusy(userId)) await soon(copyBackup(userId, { asked: true }), userId);
 }
 
 /**
- * Switch it off and forget the key to it. The copies stay there, and so does the permission: Google would take
- * back all this app may do for the user, on every server that shares the app (lib/google/disconnect.ts).
+ * Switch it off. The copies stay there, and so does the permission, with the key to give it back: Google would
+ * take back all this app may do for the user, on every server that shares the app (lib/google/disconnect.ts).
  */
 export async function switchDriveOff(userId: number): Promise<void> {
   const { count } = await retryWrite(() => prisma.driveBackup.updateMany({
     where: { userId, state: { not: 'off' } },
-    data: { state: 'off', refreshToken: '', problem: null, told: null, updatedAt: nowSec() },
+    data: { state: 'off', problem: null, told: null, updatedAt: nowSec() },
   }));
   if (count > 0) console.log(`[job=drive-backup] user ${userId}: switched off`);
 }
@@ -133,10 +136,8 @@ export interface CopyToChoose {
   /** Unix seconds. */
   at: number;
   bytes: number;
-  /** The server that made it. */
-  server: string;
-  /** It was this one. */
-  here: boolean;
+  /** Another server, or another profile here. Null: it is of this one. */
+  from: string | null;
 }
 
 /** All copies the app sees there, also those of its other servers, and the folder with this one's. */
@@ -144,7 +145,7 @@ export const listCopies = (userId: number): Promise<{ copies: CopyToChoose[]; fo
   const files = must(await listFiles(as));
   const mine = serverLabel(origin);
   return {
-    copies: copiesIn(files).map(({ id, md5, at, bytes, server }) => ({ id, md5, at, bytes, server, here: server === mine })),
+    copies: copiesIn(files).map(({ id, md5, at, bytes, server, user }) => ({ id, md5, at, bytes, from: server !== mine ? hostOf(server) : user !== String(userId) ? 'another profile here' : null })),
     folder: files.find((f) => f.folder && f.labels.server === mine)?.id ?? null,
   };
 });

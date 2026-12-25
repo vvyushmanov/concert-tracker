@@ -17,8 +17,8 @@ export async function disconnectGoogle(userId: number): Promise<void> {
   ]);
   await disconnectCalendar(userId, 'forget');
   await forgetDrive(userId);
-  // One that is over takes nothing back: then the other one may. If Google doesn't answer, the app stays among those in
-  // their Google account, and nobody here has the key.
+  // Switched off, they have their keys still, for this. One that is over takes nothing back: then the other one may.
+  // If Google doesn't answer, the app stays among those in their Google account, and nobody here has the key.
   for (const refresh of [calendar && openCalendar(calendar.refreshToken), drive && openDrive(drive.refreshToken)]) {
     if (refresh && (await revoke(refresh)).kind === 'ok') return console.log(`[google] user ${userId}: permission given back`);
   }

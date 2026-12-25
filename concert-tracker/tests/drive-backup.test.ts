@@ -79,7 +79,7 @@ const why = (work: Promise<unknown>) => work.then(() => null, (e) => (e instance
 
 function whichStay() {
   title('which copies stay');
-  const day = (n: number, hour = 12): Copy => ({ id: `${n}/${hour}`, at: Date.UTC(2026, 11, 31, hour) / 1000 - n * DAY, bytes: 1, md5: 'm', sum: 's', server: HERE });
+  const day = (n: number, hour = 12): Copy => ({ id: `${n}/${hour}`, at: Date.UTC(2026, 11, 31, hour) / 1000 - n * DAY, bytes: 1, md5: 'm', sum: 's', server: HERE, user: '1' });
   const gone = (all: Copy[]) => tooMany(all).map((c) => c.id);
   eq(gone([]), [], 'of none, none goes');
   eq(gone(Array.from({ length: 10 }, (_, n) => day(n))), [], 'one a day for ten days: all');
@@ -228,7 +228,7 @@ async function readingAgain() {
   title('a copy is read again');
   const { ann, bob } = users;
   const { copies: list, folder } = await listCopies(ann);
-  eq([list.length, folder !== null, list[0].here, list[0].server, list[0].at >= list[1].at], [copies('ann').length - 1, true, true, HERE, true], 'they are listed, the newest first, without the one they have changed');
+  eq([list.length, folder !== null, list[0].from, list[0].at >= list[1].at], [copies('ann').length - 1, true, null, true], 'they are listed, the newest first, without the one they have changed');
   const { id, md5 } = list[0];
   const text = await readCopy(ann, id, md5);
   eq(text, google.files.get(id)!.content.toString(), 'the text of one of them');
@@ -251,29 +251,46 @@ async function anotherServer() {
   const there = copies('ann').length;
   await switchDriveOff(ann);
   const off = await row(ann);
-  eq([(await getDriveState(ann)).drive, off.refreshToken, off.state, copies('ann').length], [null, '', 'off', there], 'off: the key is thrown away, and the copies stay');
-  eq([await copyBackup(ann, { asked: 'now' }), await why(listCopies(ann))], [null, 'Google Drive is not connected.'], 'off is off');
+  eq([(await getDriveState(ann)).drive, off.state, copies('ann').length], [null, 'off', there], 'off: the copies stay');
+  eq([await copyBackup(ann, { asked: true }), await why(listCopies(ann))], [null, 'Google Drive is not connected.'], 'off is off');
   google.clock = () => now + 200 * DAY;
   await change(ann, lisbon(200));
-  eq([await connect(ann, 'ann', BOTH, 'https://other.example'), copies('ann').length], ['found', there], 'on again: the copies are found, and there is no new one yet');
+  google.trouble.set('ann', 'down');
+  await connect(ann, 'ann', BOTH, 'https://other.example');
+  eq([(await row(ann)).state, (await getDriveState(ann)).drive?.found], ['retry', false], 'on again, and Google does not answer at first');
+  google.trouble.delete('ann');
+  eq([await copyBackup(ann, { now: now + HOUR }), (await getDriveState(ann)).drive?.found, copies('ann').length], [{ waits: there - 1 }, true, there], 'an hour later the copies are found, and there is no new one yet');
+  await connect(ann, 'ann', BOTH, 'https://other.example');
+  eq([(await getDriveState(ann)).drive?.found, copies('ann').length], [true, there], 'at once, if Google answers');
   const again = await row(ann);
   eq([again.origin, again.copiedAt !== null, again.checkedAt, again.nextAt - now > 23 * HOUR], [HERE, true, null, true], 'it is the same server, also by another address. The next copy comes tomorrow');
   await copyNow(ann);
-  eq([(await row(ann)).state, (await row(ann)).checkedAt !== null, copies('ann').some((f) => f.content.includes('38.92'))], ['ok', true, true], 'or when they want one');
+  eq([(await row(ann)).state, (await getDriveState(ann)).drive?.found, copies('ann').some((f) => f.content.includes('38.92'))], ['ok', false, true], 'or when they want one');
 
   // The same person on another server
   await prisma.identity.deleteMany({ where: { userId: bob } });
   await prisma.driveBackup.deleteMany({ where: { userId: bob } });
   const mine = (await listCopies(ann)).copies.map((c) => c.id);
   await prisma.identity.deleteMany({ where: { userId: ann } });
-  eq(await connect(bob, 'ann', BOTH, 'https://other.example'), 'found', 'a new server finds the copies of the old one');
+  await connect(bob, 'ann', BOTH, 'https://other.example');
+  eq((await getDriveState(bob)).drive?.found, true, 'a new server finds the copies of the old one');
   const { copies: seen, folder } = await listCopies(bob);
-  eq([seen.length, seen.every((c) => !c.here && c.server === HERE), folder], [mine.length, true, null], 'and says whose they are');
+  eq([seen.length, seen.every((c) => c.from === 'concerts.example'), folder], [mine.length, true, null], 'and says whose they are');
   for (let day = 0; day < 13; day++) {
     await change(bob, lisbon(day));
     await at(now + (300 + day) * DAY, bob);
   }
   eq([mine.every((id) => google.files.has(id)), folders('ann').map((f) => f.name).sort()], [true, ['Concert Tracker (concerts.example)', 'Concert Tracker (concerts.example)', 'Concert Tracker (other.example)']], 'its own copies push out none of them, and have a folder of their own');
+
+  // Another profile of the same person on the same server
+  await prisma.driveBackup.deleteMany({ where: { userId: { in: [ann, bob] } } });
+  await connect(bob, 'ann');
+  eq((await listCopies(bob)).copies.filter((c) => c.from === 'another profile here').length, mine.length, 'another profile here sees them, too');
+  for (let day = 0; day < 13; day++) {
+    await change(bob, lisbon(day));
+    await at(now + (400 + day) * DAY, bob);
+  }
+  eq([mine.every((id) => google.files.has(id)), (await listCopies(bob)).copies.filter((c) => c.from === null).length <= 11], [true, true], 'and deletes none of them, only its own');
 }
 
 async function theEnd() {
@@ -286,7 +303,7 @@ async function theEnd() {
   google.clock = () => now;
   await connect(ann, 'ann');
   google.end('ann');
-  eq(await copyBackup(ann, { asked: 'now', now }), { trouble: 'HTTP 400 (invalid_grant)', ours: 'no' }, 'they have taken it back');
+  eq(await copyBackup(ann, { asked: true, now }), { trouble: 'HTTP 400 (invalid_grant)', ours: 'no' }, 'they have taken it back');
   eq([(await row(ann)).state, await messages(ann)], ['ended', []], 'whoever is in the settings sees it there');
   await connect(ann, 'ann');
   google.end('ann');
@@ -300,12 +317,19 @@ async function theEnd() {
   await connectCalendar(ann, account('ann'), { refresh: calendar, scopes: `openid ${CALENDAR_SCOPE}` }, HERE, now);
   await connectDrive(ann, account('ann'), { refresh: drive, scopes: BOTH }, HERE, now);
   eq(await disconnectCalendar(ann, 'delete'), null, 'the calendar is switched off and deleted');
-  eq([google.holds(drive), await copyBackup(ann, { asked: 'now', now })], [true, { copied: false }], 'the copies go on: Google was not told to take everything back');
+  eq([google.holds(drive), await copyBackup(ann, { asked: true, now })], [true, { copied: false }], 'the copies go on: Google was not told to take everything back');
   await switchDriveOff(ann);
   eq(google.holds(drive), true, 'nor when the copies are switched off');
-  await connectDrive(ann, account('ann'), { refresh: drive, scopes: BOTH }, HERE, now);
   await disconnectGoogle(ann);
   eq([google.holds(drive), google.holds(calendar), await prisma.driveBackup.count({ where: { userId: ann } }), copies('ann').length], [false, false, 0, 1], 'Google disconnected: then it is, nothing is kept here, and the copies stay there');
+  for (const how of ['keep', 'delete'] as const) {
+    const only = google.grant('ann');
+    await connectCalendar(ann, account('ann'), { refresh: only, scopes: `openid ${CALENDAR_SCOPE}` }, HERE, now);
+    await disconnectCalendar(ann, how);
+    eq(google.holds(only), true, `a calendar alone, switched off (${how})`);
+    await disconnectGoogle(ann);
+    eq([google.holds(only), await prisma.googleCalendar.count({ where: { userId: ann } })], [false, 0], 'and then Google disconnected: the permission is given back');
+  }
 }
 
 async function theLogs() {

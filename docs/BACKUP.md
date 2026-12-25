@@ -77,7 +77,7 @@ Once, by the owner of the server, on top of [Setting up Google](SIGN_IN.md#setti
   none: there the user downloads the file from their Drive and imports it.
 - **What stays:** the last copy of each of the last ten days that have one, and the last one of each of the last twelve months that have
   one. So what is lost by mistake can be found for months, also after the next copies are made without it. Each server deletes only
-  its own copies, for good and not into the bin, and only once a new one has arrived.
+  its own copies for this user, for good and not into the bin, and only once a new one has arrived.
 
 ### How a copy is made (`copy.ts`)
 
@@ -99,13 +99,13 @@ A file is a copy if the MD5 it has now is the one this app has written on it.
 | `retry` | no answer, too many requests, an error at Google or here | again every hour; after two days without a good look the user is told |
 | `refused` | their Drive is full, the API isn't switched on, the app's secret is wrong, or the backup is over 40 MB | again every six hours, and the user is told at once |
 | `ended` | the permission was taken back or ran out | the user is told, and has to allow it again |
-| `off` | switched off | the token is gone, the copies stay |
+| `off` | switched off | the copies stay, and so does the token, to give the permission back with |
 
 They are told once, by a notification that leads to the settings. A full Drive or a permission that is over is the user's own affair: the
 job says `DONE`. Anything else is `PARTIAL`, an error of this server's `FAILED`.
 
 **Copies from before** are found when it is switched on, on a new server for example. Then the settings offer them for the import first,
-and the first new copy is made a day later.
+and the first new copy is made a day later. `DriveBackup.firstLook` keeps that question open until Google has answered once.
 
 **Switched off**, the app still has Google's permission, until the user disconnects Google under Account: [why](GOOGLE_CALENDAR.md#how-it-works-libgooglecalendar).
 
