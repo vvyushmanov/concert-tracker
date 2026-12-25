@@ -88,13 +88,25 @@ async function main() {
   eq(asked, [{ path: 'booking-links', body: { ignav_id: 'id-2' } }], 'by the id of the flight, with one request');
   eq([await sellersOf(both(), ['TP 9', 'TP 9'], now), asked.length], [{ sellers: [] }, 1], 'flights that aren’t on sale any more');
 
+  asked = [];
+  flights = [...Array.from({ length: 40 }, (_, i): (typeof flights)[number] => [100 + i, 200, `${10 + i}`]), [900, 200, '99']];
+  eq([(await numbers(both(45))).length, 'sellers' in (await sellersOf(both(45), ['TP 99', 'TP 99'], now)), asked.length], [30, true, 2], 'a dear one that isn’t in the list is still found');
+  flights = flights.slice(0, 3);
+
   console.log('No answer:');
   status = 500;
   eq([await numbers(both(50)), await prisma.flightSearch.count({ where: { legs: { contains: day(50) } } })], ['failed', 0], 'isn’t kept as "no flights"');
   status = 200;
   await prisma.providerCooldown.deleteMany({ where: { provider: 'ignav' } });
   eq((await numbers(both(50))).length, 3, 'and is asked for again');
-  await prisma.providerUsage.updateMany({ where: { provider: 'ignav-by-hand' }, data: { requests: BY_HAND_PER_DAY } });
+  [status, asked] = [500, []];
+  for (const n of [52, 53, 54, 55]) await numbers(both(n));
+  eq(asked.length, 3, 'after three failures in a row nobody is asked for a while');
+  status = 200;
+  await prisma.providerCooldown.deleteMany({ where: { provider: 'ignav' } });
+  await prisma.providerUsage.updateMany({ where: { provider: 'ignav-by-hand' }, data: { requests: BY_HAND_PER_DAY - 1 } });
+  const last = await Promise.all([56, 57, 58, 59].map((n) => numbers(both(n))));
+  eq([last.filter((a) => a === 'limit').length, asked.length], [3, 4], 'one is left for today: one of four who ask at once gets it');
   eq([await numbers(both(51)), (await numbers()).length], ['limit', 3], 'enough for today; what is known is still there');
   await cleanup();
   console.log(failed ? `\n${failed} failed` : '\nAll passed');

@@ -16,7 +16,7 @@ import { offerCost } from './view';
 
 const HOUR = 3_600;
 const KEPT = 6 * HOUR;
-/** The list one chooses from. */
+/** The list one chooses from. All are kept: a chosen flight that got dearer is still sold. */
 const MOST = 30;
 
 /** Why there is no list: no key here, not on sale yet, enough for today, or no answer. */
@@ -33,19 +33,36 @@ export function parseLegs(text: string | null, today: number): Leg[] | null {
   return legs.length > 2 || legs.some((l) => l === null) || (legs[1] && legs[1]!.day < legs[0]!.day) ? null : (legs as Leg[]);
 }
 
-/** On globalThis: they are asked for once in this server, however many wait. */
-const asking = ((globalThis as { __onSale?: Map<string, Promise<Result<StoredOffer[]>>> }).__onSale ??= new Map());
+/** On globalThis, for all of this server: each search is asked for once, however many wait; who may ask is decided one after the other; the failures in a row. */
+interface State {
+  asking: Map<string, Promise<Result<StoredOffer[]>>>;
+  turn: Promise<unknown>;
+  failures: number;
+}
+const state = ((globalThis as { __onSale?: State }).__onSale ??= { asking: new Map(), turn: Promise.resolve(), failures: 0 });
+
+/** False: enough for today, or this month. Counted before it is sent. */
+function countRequest(): Promise<boolean> {
+  const counted = state.turn.then(async () => {
+    const used = await requestsByHand();
+    if (used.today >= BY_HAND_PER_DAY || used.month >= BY_HAND_PER_MONTH) return false;
+    await countByHand();
+    return true;
+  });
+  state.turn = counted.catch(() => {});
+  return counted;
+}
 
 async function ask<T>(send: (key: string) => Promise<Answer<T>>): Promise<Result<T>> {
   const { ignav: key } = await flightKeys();
   if (!key || !flightsEnabled()) return { why: 'off' };
   const guard = await Guard.load('ignav');
   if (guard.paused) return { why: 'failed' };
-  const used = await requestsByHand();
-  if (used.today >= BY_HAND_PER_DAY || used.month >= BY_HAND_PER_MONTH) return { why: 'limit' };
-  await countByHand();
+  if (!(await countRequest())) return { why: 'limit' };
   const answer = await send(key);
+  guard.failures = state.failures;
   await guard.record(answer);
+  state.failures = guard.failures;
   if (answer.kind === 'ok') return { value: answer.value };
   console.warn(`[trips] ignav: ${answer.detail}`);
   return { why: 'failed' };
@@ -58,18 +75,18 @@ async function search(legs: Leg[], now: number): Promise<Result<StoredOffer[]>> 
   const row = await prisma.flightSearch.findUnique({ where: { legs: key } });
   if (row && row.askedAt > now - KEPT) return { value: JSON.parse(row.offers) };
   if (parseDayKey(legs[legs.length - 1].day)! > serverToday(now) + LAST_DAY_AHEAD * DAY) return { why: 'later' };
-  const known = asking.get(key);
+  const known = state.asking.get(key);
   if (known) return known;
   const asked = (async (): Promise<Result<StoredOffer[]>> => {
     const answer = await ask((k) => ignavOnSale(k, legs));
     if ('why' in answer) return answer;
-    const best = answer.value.sort((a, b) => cost(a) - cost(b)).slice(0, MOST);
-    const data = { offers: JSON.stringify(best), askedAt: now };
+    const offers = answer.value.sort((a, b) => cost(a) - cost(b));
+    const data = { offers: JSON.stringify(offers), askedAt: now };
     await retryWrite(() => prisma.flightSearch.upsert({ where: { legs: key }, update: data, create: { legs: key, ...data } }));
     await retryWrite(() => prisma.flightSearch.deleteMany({ where: { askedAt: { lt: now - KEPT } } }));
-    return { value: best };
-  })().finally(() => asking.delete(key));
-  asking.set(key, asked);
+    return { value: offers };
+  })().finally(() => state.asking.delete(key));
+  state.asking.set(key, asked);
   return asked;
 }
 
@@ -78,7 +95,7 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 /** The best first, by price and time. */
 export async function flightsOnSale(legs: Leg[], now = nowSec()): Promise<{ offers: FlightOffer[] } | { why: WhyNot }> {
   const found = await search(legs, now);
-  return 'why' in found ? found : { offers: found.value.map(({ euros, name, legs }) => ({ euros, name, legs })) };
+  return 'why' in found ? found : { offers: found.value.slice(0, MOST).map(({ euros, name, legs }) => ({ euros, name, legs })) };
 }
 
 /** Where the flights with these numbers are sold now; none: they aren't on sale any more. `lines`: "TP 1234+LH 1400", one for each way. */

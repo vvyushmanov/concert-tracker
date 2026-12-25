@@ -3,12 +3,12 @@
  * on sale is in the tables already. Each test has weeks of its own, since those are everybody's.
  */
 import type { Locator, Page } from '@playwright/test';
-import { concertDayKey } from '../lib/concertDates';
+import { concertDayKey, serverToday } from '../lib/concertDates';
 import { euros } from '../lib/flights/view';
 import { retryWrite } from '../lib/retryWrite';
 import type { FlightOffer, Journey } from '../lib/trips/tickets';
 import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
-import { conn, known, on, place, shows } from './trip-shows';
+import { conn, DAY, known, on, place, savedWith, shows } from './trip-shows';
 
 const dayRow = (page: Page, n: number) => page.getByRole('list', { name: 'Day by day' }).locator('> li').nth(n);
 const costs = (page: Page) => page.getByRole('region', { name: 'What it costs' });
@@ -77,22 +77,77 @@ test('a flight there and back is opened from its day, chosen, counted and saved'
   await expect(page.getByRole('list', { name: 'Trips to come' })).toContainText(sum);
 });
 
-test('only the way there: another price, and one that comes too late goes last', async ({ page, user }) => {
+test('only the way there: another price, and one that comes too late for the concert goes last', async ({ page, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 123 } });
-  const direct = (n: string, leaves: string, arrives: string, price: number): FlightOffer => ({ euros: price, name: null, legs: [flight('LIS', 'VIE', [n], leaves, arrives)] });
+  const there = (n: string, leaves: string, arrives: string, nights = 0) => flight('LIS', 'VIE', [n], leaves, arrives, { nights });
+  const back = flight('VIE', 'LIS', ['XX 7'], '17:30', '20:20');
+  const late = there('XX 9', '23:00', '19:30', 3);
   await onSale([['LIS-VIE', 119], ['VIE-LIS', 127]], []);
-  await onSale([['LIS-VIE', 119]], [{ euros: 20, name: null, legs: [flight('LIS', 'VIE', ['XX 9'], '23:00', '19:30', { nights: 3 })] }, direct('XX 1', '08:00', '12:30', 60), direct('XX 2', '14:00', '18:30', 75)]);
+  await onSale([['LIS-VIE', 120], ['VIE-LIS', 127]], [{ euros: 30, name: null, legs: [late, back] }, { euros: 99, name: null, legs: [there('XX 1', '08:00', '12:30'), back] }]);
+  await onSale([['LIS-VIE', 120]], [{ euros: 20, name: null, legs: [late] }, { euros: 60, name: null, legs: [there('XX 1', '08:00', '12:30')] }, { euros: 75, name: null, legs: [there('XX 2', '14:00', '18:30')] }]);
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  const out = dayRow(page, 0);
+  await out.getByRole('button', { name: 'Choose a flight' }).click();
+  await expect(out).toContainText('No flights found for these days.');
+  await page.getByRole('button', { name: 'Leave a day later' }).click();
+
+  // From the day of the way back one sees it, too
+  const home = dayRow(page, 7);
+  await home.getByRole('button', { name: 'Choose a flight' }).click();
+  const both = home.getByRole('list', { name: 'Flights LIS to VIE, VIE to LIS' }).getByRole('listitem');
+  await expect(both).toHaveText([/€99/, /€30.*too late for the concert/]);
+
+  await out.getByRole('button', { name: 'Choose a flight' }).click();
+  await out.getByRole('button', { name: 'Only there' }).click();
+  const offers = out.getByRole('list', { name: 'Flights LIS to VIE' }).getByRole('listitem');
+  await expect(offers).toHaveText([/€60/, /€75/, /€20.*There at 19:30 3 days later, too late for the concert/]);
+  await offers.filter({ hasText: 'XX 2' }).getByRole('button', { name: /^Choose/ }).click();
+  await expect(out).toContainText('14:00 – 18:30 · 3.5 h, direct · €75');
+  await expect(home).not.toContainText('Chosen');
+  await expect(costs(page)).toContainText('The way there costs what you chose, the way back is estimated.');
+});
+
+test('from another airport, and to another one', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 151 } });
+  await onSale([['LIS-VIE', 147], ['VIE-LIS', 155]], []);
+  await onSale([['LIS-BTS', 147], ['BTS-LIS', 155]], []);
+  await onSale([['FAO-BTS', 147], ['BTS-FAO', 155]], [{ euros: 64, name: null, legs: [flight('FAO', 'BTS', ['XX 3']), flight('BTS', 'FAO', ['XX 4'])] }]);
   await page.goto(`/trips/plan?must=${Alder.id}`);
   const there = dayRow(page, 0);
   await there.getByRole('button', { name: 'Choose a flight' }).click();
-  await expect(there).toContainText('No flights found for these days.');
-  await there.getByRole('button', { name: 'Only there' }).click();
-  const offers = there.getByRole('list', { name: 'Flights LIS to VIE' }).getByRole('listitem');
-  await expect(offers).toHaveCount(3);
-  await offers.filter({ hasText: 'XX 2' }).getByRole('button', { name: /^Choose/ }).click();
-  await expect(there).toContainText('14:00 – 18:30 · 3.5 h, direct · €75');
-  await expect(dayRow(page, 8)).not.toContainText('Chosen');
-  await expect(costs(page)).toContainText('The way there costs what you chose, the way back is estimated.');
+  await there.getByLabel('Airport for Wien').selectOption('BTS');
+  await there.getByLabel('Home airport').selectOption('FAO');
+  await expect(there.getByRole('list', { name: 'Flights FAO to BTS, BTS to FAO' })).toContainText('€64');
+  await expect(there.getByRole('link', { name: 'Search on Aviasales' })).toHaveAttribute('href', /\/FAO\d{4}BTS\d{4}1$/);
+  await there.getByRole('button', { name: /^Choose Flight XX 3/ }).click();
+  await expect(there).toContainText('XX 3: FAO → BTS');
+});
+
+test('during the trip the flight back gets its price, on the ticket for both ways', async ({ page, user }) => {
+  const now = (serverToday() - on(0)) / DAY;
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: now + 1 } });
+  const { cityNormalizedId } = await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: 'Wien' } });
+  const legs = [
+    { start: 'home', end: cityNormalizedId, day: on(now - 2), ...flight('LIS', 'VIE', ['TP 1274']) },
+    { start: cityNormalizedId, end: 'home', day: on(now + 3), ...flight('VIE', 'LIS', ['TP 1273'], '17:30', '20:20') },
+  ];
+  const id = await savedWith(user, [Alder.id]);
+  await prisma.trip.update({ where: { id }, data: { dayOut: on(now - 2), dayBack: on(now + 3), tickets: JSON.stringify([{ by: 'air', legs, euros: null, name: null, link: null }]) } });
+  await page.goto(`/trips/${id}`);
+  const back = dayRow(page, 5);
+  await expect(dayRow(page, 0)).toContainText('TP 1274: LIS → VIE');
+  await expect(dayRow(page, 0).getByRole('button')).toHaveCount(0);
+  await back.getByRole('button', { name: 'Add its price' }).click();
+  const form = back.getByRole('form', { name: 'Enter by hand' });
+  await expect(form.getByRole('group')).toHaveCount(3);
+  await form.getByLabel('Price, €').fill('210');
+  const done = saved(page);
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(back).toContainText('17:30 – 20:20 · 3.5 h, direct · €210 for both ways');
+  await done;
+  await back.getByRole('button', { name: 'Choose another' }).click();
+  await back.getByRole('button', { name: 'Enter by hand' }).click();
+  await expect(form.getByRole('checkbox', { name: /^One ticket/ })).toHaveCount(0);
 });
 
 test('a train is chosen and gets its price; on another day it is said to fit no more', async ({ page, user }) => {

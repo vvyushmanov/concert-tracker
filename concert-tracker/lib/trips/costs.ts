@@ -73,12 +73,14 @@ export function waysBasis(plan: Plan, rules: Pick<CostRules, 'fare' | 'today' | 
   const open = pricedWays(plan, rules);
   const { fare } = rules;
   if (!open.there && !open.back) return 'The ways there and back cost what you chose.';
-  if (!open.there || !open.back) return `The way ${open.there ? 'back' : 'there'} costs what you chose, the way ${open.there ? 'there' : 'back'} is estimated.`;
-  if (open.fare !== null) {
-    const { live, prices } = fare!;
-    const on = dayText(prices[prices.length - 1].day);
+  const seen = open.fare === null ? null : `what ${fare!.live ? 'was on sale' : 'others found'} for these days on ${dayText(fare!.prices[fare!.prices.length - 1].day)}`;
+  if (!open.there || !open.back) {
+    const [chosen, left] = open.there ? ['back', 'there'] : ['there', 'back'];
+    return seen ? `The way ${chosen} costs what you chose, the flight ${left} ${seen}.` : `The way ${chosen} costs what you chose, the way ${left} is estimated.`;
+  }
+  if (seen) {
     const air = byAir(plan);
-    return `Flights cost what ${live ? 'was on sale' : 'others found'} for these days on ${on}.${air.there && air.back ? '' : ' The way by train or bus is a guess from the distance.'}`;
+    return `Flights cost ${seen}.${air.there && air.back ? '' : ' The way by train or bus is a guess from the distance.'}`;
   }
   const { there, back } = both;
   if (there.by === 'land' && back.by === 'land') return 'By train or bus, a guess from the distance.';

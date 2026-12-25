@@ -22,8 +22,8 @@ export interface ByAir {
   city: string;
   /** CityNormalized.id. */
   cityId: number;
-  /** The way back, or there, when that is a flight, too. */
-  other: { way: NamedWay; city: string } | null;
+  /** The way back, or there, when that is a flight, too. `concert`: as for a Choice. */
+  other: { way: NamedWay; city: string; concert: number | null } | null;
 }
 export interface Choice {
   way: NamedWay;
@@ -35,6 +35,8 @@ export interface Choice {
   air: ByAir | null;
   /** The other way between home and the trip. */
   other: NamedWay | null;
+  /** Its day is over: nothing new is chosen for it. */
+  otherOver: boolean;
   chosen: ReturnType<Chosen['of']>;
   tickets: Ticket[];
   onTickets: (next: Ticket[], text: string) => void;
@@ -42,7 +44,7 @@ export interface Choice {
 
 /** `rides`: out of the timetables. */
 export default function Choose({ choice, rides }: { choice: Choice; rides: Connection[] }) {
-  const { way, places, part, concert, air, other, chosen, tickets, onTickets } = choice;
+  const { way, places, part, concert, air, other, otherOver, chosen, tickets, onTickets } = choice;
   const [open, setOpen] = useState<'list' | 'new' | 'edit' | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const ticket = chosen?.ticket ?? null;
@@ -79,7 +81,7 @@ export default function Choose({ choice, rides }: { choice: Choice; rides: Conne
               )}
               <button type="button" onClick={() => setOpen('new')} className={`${button} justify-self-start`}>Enter by hand</button>
             </>
-          ) : <ByHand key={open} way={way} other={other} by={air ? 'air' : 'land'} old={open === 'edit' ? ticket : null} onDone={take} onCancel={() => setOpen(null)} />}
+          ) : <ByHand key={open} way={way} other={open === 'edit' || !otherOver ? other : null} by={air ? 'air' : 'land'} old={open === 'edit' ? ticket : null} onDone={take} onCancel={() => setOpen(null)} />}
         </div>
       )}
     </div>
@@ -136,8 +138,9 @@ function Flights({ way, air, concert, alone, onTake }: { way: NamedWay; air: ByA
   // Of one and the same city also the same airport
   const otherCity = other && other.way.start === way.end && other.way.end === way.start ? city : other?.city ?? '';
   const leg = (w: NamedWay, c: string) => ({ from: w.end === 'home' ? c : home, to: w.end === 'home' ? home : c, day: w.day });
-  const mine = { way, leg: leg(way, city) };
-  const list = both && other ? (isBack ? [{ way: other.way, leg: leg(other.way, otherCity) }, mine] : [mine, { way: other.way, leg: leg(other.way, otherCity) }]) : [mine];
+  const mine = { way, leg: leg(way, city), concert };
+  const others = other && { way: other.way, leg: leg(other.way, otherCity), concert: other.concert };
+  const list = both && others ? (isBack ? [others, mine] : [mine, others]) : [mine];
   const legs = list.map(({ leg: l }) => `${l.from}-${l.to}-${concertDayKey(l.day)}`).join(',');
 
   useEffect(() => {
@@ -160,7 +163,7 @@ function Flights({ way, air, concert, alone, onTake }: { way: NamedWay; air: ByA
   };
   const offers = answer && 'offers' in answer ? answer.offers.map((o) => {
     const ticket = ticketOf(o, list.map((l) => l.way));
-    const notes = ticket.legs.map((l) => (concert !== null && l.start === way.start && l.end === way.end ? lateFor(l, concert) : ''));
+    const notes = ticket.legs.map((l, i) => { const by = list[i].concert; return by === null ? '' : lateFor(l, by); });
     return { ticket, late: notes.find(Boolean) ?? '', work: ticket.legs.map(atWork) };
   }) : [];
   // The best stay first among those that are in time, and outside working hours

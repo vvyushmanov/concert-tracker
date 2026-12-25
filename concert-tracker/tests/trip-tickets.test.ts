@@ -6,7 +6,8 @@
 import { DAY_SECONDS as DAY, parseDayKey } from '@/lib/concertDates';
 import { fromIgnavFlights } from '@/lib/flights/offers';
 import { costsOf, ridesBasis, waysBasis } from '@/lib/trips/costs';
-import { isWatched } from '@/lib/trips/fares';
+import { dayText } from '@/lib/trips/view';
+import { fareKey, isWatched, type Fare } from '@/lib/trips/fares';
 import { flightLink, transitLink } from '@/lib/trips/links';
 import type { City } from '@/lib/trips/rides';
 import { DEFAULT_LIMITS, waysOf, type Plan, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
@@ -67,6 +68,10 @@ eq([costs([train(20)]), costs([train(null)]), costs([ticket([there], { euros: nu
 eq(costs([ticket([ride], { euros: 60 })]), [140, 60], 'a flight between two cities is no flight home');
 eq(costsOf({ ...plan, back: plan.back + DAY }, { ...RULES, tickets: [good] }).ways, 140, 'one that is for no way any more costs nothing');
 eq([waysBasis(plan, { ...RULES, tickets: [good] }), waysBasis(plan, { ...RULES, tickets: [later] })], ['The ways there and back cost what you chose.', 'The way there costs what you chose, the way back is estimated.'], 'it says so');
+const byLand: Plan = { ...plan, picks: [{ ...plan.picks[0], way: { ...way, by: 'land', euros: 20, basis: 'guess' } }, plan.picks[1]] };
+const look = { day: RULES.today, live: true, euros: 111, minutes: null, route: '', told: false };
+const known = { ...RULES, fare: { key: fareKey(byLand), live: true, prices: [look] } as unknown as Fare, tickets: [ticket([there], { by: 'land', euros: 25 })] };
+eq([costsOf(byLand, known).ways, waysBasis(byLand, known)], [136, `The way there costs what you chose, the flight back what was on sale for these days on ${dayText(RULES.today)}.`], 'a train there is chosen, and the price of the flight back is known');
 eq([ridesBasis(plan, RULES), ridesBasis(plan, { ...RULES, tickets: [train(20)] })], ['Rides between cities are worked out from the distance.', 'Rides between cities cost what you chose.'], 'of the rides, too');
 const both = { free: true, live: true };
 eq([isWatched(plan, both, RULES.today), isWatched(plan, both, RULES.today, [train(20)]), isWatched(plan, both, RULES.today, [later]), isWatched({ ...plan, back: plan.back + DAY }, both, RULES.today, [good])], [true, true, false, true], 'nobody looks the flights up once one is chosen');
