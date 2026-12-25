@@ -7,7 +7,7 @@ The copy of the whole database is another thing (#171).
 ## What is in it, and what isn't
 
 - **In it:** marks with notes and the private flag, followed artists with favorites and Last.fm's old play counts, countries, settings
-  (home city, airports, news, trips, visas, privacy), saved trips and what the user wants to be told about them, what they turned down
+  (home city, airports, news, trips, visas, privacy), saved trips with the flights, trains and buses chosen for them and what the user wants to be told about them, what they turned down
   (weeks, artists, concerts for a trip), the plays collected from Spotify, and the concerts all that is about.
 - **Not in it:** ways to sign in, connections and their tokens (Spotify, Google Calendar, Google Drive, Telegram), friends, notifications. The list with
   the reasons is `NOT_EXPORTED` in `lib/backup/export.ts`.
@@ -37,6 +37,7 @@ First a dry run, which writes nothing and says what would change; then the same 
   never replaces one, a private mark never becomes public, and hiding the marks from friends is only ever switched on. A trip
   gets the concerts of both sides, whichever is newer: one may be missing only because that server didn't know it. One the user took
   out here, or that doesn't fit into the days and between the concerts it has here now, comes only with a newer file.
+  The flights, trains and buses chosen for it are the newer side's; a file that has none takes none away.
 - **Friends see no mark they didn't see before.** If the file hides all marks from them and this server doesn't, the marks come in private.
 - **Nor a trip:** whether friends see a trip (`Trip.shown`) isn't in the file. An imported one is shown to nobody until the user switches it on; one
   that is here already stays as it is. Who joined whose trip (`Trip.groupId`) is this server's own, so it isn't in the file either.
