@@ -6,7 +6,7 @@
  * The list pushes down what follows it, so that a phone's keyboard hides neither.
  */
 import { useId, useMemo, useRef, useState } from 'react';
-import { findCountries, resolveCountry } from '@/lib/countryNames';
+import { countryCalled, findCountries } from '@/lib/countryNames';
 
 const SHOWN = 6;
 
@@ -59,7 +59,7 @@ export default function CountryField({ label, button, placeholder, disabled, onA
     const typed = text.trim();
     if (!typed) return;
     if (listed && at >= 0) return add(found[at].name);
-    const meant = resolveCountry(typed) ?? (found.length === 1 ? found[0] : null);
+    const meant = countryCalled(typed) ?? (found.length === 1 ? found[0] : null);
     if (meant || found.length === 0) return add(meant?.name ?? typed);
     setOpen(true);
     setUnclear(true);

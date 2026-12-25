@@ -14,7 +14,7 @@ const NAMES: Record<string, string> = {
   bn: 'Brunei', cd: 'DR Congo', fm: 'Micronesia', ps: 'Palestine', va: 'Vatican City', vg: 'British Virgin Islands', vi: 'U.S. Virgin Islands',
 };
 
-/** What else people say (#361). Only here: nobody types a country into the scripts. */
+/** What else people say (#361). Only for what somebody types, countryCalled(): both writers of the crawl know the same names. */
 const ALSO: Record<string, string[]> = {
   ae: ['UAE', 'Emirates'],
   ba: ['Bosnia', 'Herzegovina', 'Bosnia & Herzegovina'],
@@ -67,16 +67,20 @@ for (const [code, name] of Object.entries(NAMES)) {
   learn(code, [code]);
   if (!spoken.has(code)) spoken.set(code, [name]);
 }
+const also = new Map<string, string>();
 for (const [code, texts] of Object.entries(ALSO)) {
-  learn(code, texts);
+  for (const text of texts) also.set(fold(text), code);
   spoken.get(code)!.push(...texts);
 }
 
-/** By a name people use, or a two- or three-letter code; null if there is no such country. */
+/** By name, official name, or two- or three-letter code; null if there is no such country. */
 export function resolveCountry(text: string): { name: string; code: string } | null {
   const code = codes.get(fold(text));
   return code ? { name: names.get(code)!, code } : null;
 }
+
+/** What somebody typed: also by the other names people use, such as "England". */
+export const countryCalled = (text: string) => resolveCountry(also.get(fold(text)) ?? text);
 
 export interface FoundCountry {
   name: string;
@@ -93,7 +97,7 @@ export interface FoundCountry {
 export function findCountries(text: string, limit: number, inOwn?: (code: string) => string | undefined): FoundCountry[] {
   const typed = fold(text);
   if (!typed) return [];
-  const exact = codes.get(typed);
+  const exact = countryCalled(text)?.code;
   const found: (FoundCountry & { rank: number })[] = [];
   for (const [code, known] of spoken) {
     const own = inOwn?.(code);

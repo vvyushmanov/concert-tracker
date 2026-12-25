@@ -1,6 +1,6 @@
 import type { Country, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { resolveCountry } from '@/lib/countryNames';
+import { countryCalled, resolveCountry } from '@/lib/countryNames';
 import { retryWrite } from '@/lib/retryWrite';
 
 /** The text names no country. */
@@ -31,7 +31,7 @@ export async function countryOf(tx: Prisma.TransactionClient, text: string): Pro
 export async function addCountry(text: string, userId?: number): Promise<{ country: Country; created: boolean }> {
   return retryWrite(() =>
     prisma.$transaction(async (tx) => {
-      const { country, created } = await countryOf(tx, text);
+      const { country, created } = await countryOf(tx, countryCalled(text)?.code ?? text);
       if (userId !== undefined) {
         const key = { userId, countryId: country.id };
         const now = Math.floor(Date.now() / 1000);

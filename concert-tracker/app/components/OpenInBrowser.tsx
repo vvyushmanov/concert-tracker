@@ -4,7 +4,7 @@
  * On the pages where somebody signs in with Google: you are in another app's own browser, open this page
  * in the real one (#360). A hint: the buttons below it still work.
  */
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { appOf, isEmbedded, realBrowser } from '@/lib/embeddedBrowser';
 
 /** Null: an ordinary browser. '': some app, nobody knows which. */
@@ -23,6 +23,9 @@ export default function OpenInBrowser({ userAgent }: { userAgent: string }) {
   const [state, setState] = useState<'copied' | 'by hand' | null>(null);
   const [address, setAddress] = useState('');
   const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (state === 'by hand') field.current?.select();
+  }, [state]);
   if (app === null) return null;
 
   const copy = async () => {
@@ -30,12 +33,12 @@ export default function OpenInBrowser({ userAgent }: { userAgent: string }) {
     const url = new URL(window.location.href);
     for (const name of ['problem', 'with']) url.searchParams.delete(name);
     setAddress(url.href);
+    setState(null);
     try {
       await navigator.clipboard.writeText(url.href);
       setState('copied');
     } catch {
       setState('by hand');
-      requestAnimationFrame(() => field.current?.select());
     }
   };
   const browser = realBrowser(userAgent);

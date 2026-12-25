@@ -79,6 +79,8 @@ test('then artists, and sees their concerts', async ({ page, user }) => {
   await expect(page).toHaveURL('/welcome');
   await step(page, ARTISTS);
   await expect(page.getByText('You follow nobody yet.')).toBeVisible();
+  // Not everybody likes what is on stage: the search is not hidden below it
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Search by name', 'On stage in your countries']);
   const soon = page.getByRole('region', { name: 'On stage in your countries' });
   const first = soon.getByRole('button').first();
   await first.click();

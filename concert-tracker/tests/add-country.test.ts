@@ -52,6 +52,9 @@ async function main() {
     check(!found.created && found.country.name === 'Luxemburg', `${text} is that one`);
   }
 
+  const dutch = await addCountry('Holland', b.id);
+  check(dutch.country.code === 'nl' && dutch.country.name === 'Netherlands', 'Holland is the Netherlands');
+
   console.log('— two at the same moment —');
   await prisma.userActiveCountry.deleteMany({ where: { country: { code: 'is' } } });
   await prisma.country.delete({ where: { code: 'is' } });

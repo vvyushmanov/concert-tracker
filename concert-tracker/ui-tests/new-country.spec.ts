@@ -3,15 +3,17 @@ import type { TestInfo } from '@playwright/test';
 import { expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 
 // Tests run at the same time, and a crawl counts for everybody: each worker has a country of its own
-const NAMES = ['Iceland', 'Malta', 'Cyprus', 'Andorra', 'Monaco', 'San Marino', 'Bhutan', 'Tonga', 'Fiji', 'Samoa', 'Palau', 'Nauru', 'Belize', 'Lesotho', 'Malawi', 'Togo'];
-const CODES = ['is', 'mt', 'cy', 'ad', 'mc', 'sm', 'bt', 'to', 'fj', 'ws', 'pw', 'nr', 'bz', 'ls', 'mw', 'tg'];
+const NAMES = ['Iceland', 'Cyprus', 'Andorra', 'Monaco', 'San Marino', 'Bhutan', 'Tonga', 'Fiji', 'Samoa', 'Palau', 'Nauru', 'Belize', 'Lesotho', 'Malawi', 'Togo', 'Chad'];
+const CODES = ['is', 'cy', 'ad', 'mc', 'sm', 'bt', 'to', 'fj', 'ws', 'pw', 'nr', 'bz', 'ls', 'mw', 'tg', 'td'];
 const mine = ({ parallelIndex: i }: TestInfo) => ({ name: NAMES[i % NAMES.length], code: CODES[i % CODES.length] });
 const text = (name: string) => `We haven't looked for concerts in ${name} yet. They come with the next search, usually within half a day.`;
 const now = () => Math.floor(Date.now() / 1000);
 
 /** The crawler's first page of it is stored. */
-const crawled = (code: string) =>
-  prisma.ingestBatch.create({ data: { batchId: `new-country-spec-${process.pid}-${now()}-${code}-p1`, status: 'DONE', payload: '[]', listings: 1, createdAt: now(), finishedAt: now() } });
+const crawled = (code: string) => {
+  const at = now() - 7 * 3600; // not the last page: deliveries.spec.ts has that
+  return prisma.ingestBatch.create({ data: { batchId: `new-country-spec-${process.pid}-${now()}-${code}-p1`, status: 'DONE', payload: '[]', listings: 1, createdAt: at, finishedAt: at } });
+};
 const forget = (code: string) => prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: 'new-country-spec-', contains: `-${code}-p` } } });
 test.beforeEach(async ({}, info) => void (await forget(mine(info).code)));
 test.afterEach(async ({}, info) => void (await forget(mine(info).code)));
@@ -88,4 +90,26 @@ test('an empty list and an empty calendar say so, instead of asking for what is 
   await page.reload();
   await expect(page.getByText('Follow some artists and pick your countries to see relevant concerts.')).toBeVisible();
   await expect(page.getByText("We haven't looked")).toHaveCount(0);
+});
+
+test('what was stays on the list, although nothing is ahead', async ({ page, user }, info) => {
+  const country = mine(info);
+  await onlyThis(user, country);
+  const at = now();
+  const day = at - (at % 86400) - 40 * 86400;
+  const name = `${user.username} Band`;
+  const [{ id: countryId }, { id: cityMappingId }, { id: artistId }] = await Promise.all([
+    prisma.country.findUniqueOrThrow({ where: { code: country.code } }),
+    prisma.cityMapping.findFirstOrThrow({ select: { id: true } }),
+    prisma.artist.create({ data: { name, createdAt: at, updatedAt: at } }), // nobody else's: the other tests here want an empty list
+  ]);
+  await prisma.userArtist.create({ data: { userId: user.id, artistId, createdAt: at, updatedAt: at } });
+  await prisma.concert.create({ data: {
+    eventName: `${name} Farewell`, eventUrl: `https://example.org/${user.username}-farewell`, dateStart: day, dateEnd: day, venue: 'A Hall', cityMappingId, countryId, performers: JSON.stringify([name]),
+    ticketLinks: '[]', createdAt: at, updatedAt: at, artists: { create: { artistId, isPrimary: true, createdAt: at } },
+  } });
+  await page.goto('/?past=1');
+  await expect(page.getByText(text(country.name))).toBeVisible();
+  await expect(page.getByText(`${name} Farewell`).first()).toBeVisible();
+  await noSeriousProblems(page);
 });

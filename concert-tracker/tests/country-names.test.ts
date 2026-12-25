@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { findCountries, resolveCountry } from '../lib/countryNames';
+import { countryCalled, findCountries, resolveCountry } from '../lib/countryNames';
 
 let passed = 0;
 let failed = 0;
@@ -13,8 +13,8 @@ function check(cond: boolean, msg: string) {
   if (cond) { passed++; console.log(`  ✅ ${msg}`); }
   else { failed++; console.error(`  ❌ ${msg}`); }
 }
-const is = (text: string, name: string, code: string) => {
-  const found = resolveCountry(text);
+const is = (text: string, name: string, code: string, find = resolveCountry) => {
+  const found = find(text);
   check(found?.name === name && found.code === code, `${JSON.stringify(text)} is ${name} (${code})${found?.code === code ? '' : `, not ${JSON.stringify(found)}`}`);
 };
 
@@ -30,7 +30,10 @@ for (const [text, name, code] of [
   ['Holland', 'Netherlands', 'nl'], ['The Netherlands', 'Netherlands', 'nl'], ['Bosnia', 'Bosnia and Herzegovina', 'ba'], ['Macedonia', 'North Macedonia', 'mk'],
   ['Korea', 'South Korea', 'kr'], ['UAE', 'United Arab Emirates', 'ae'], ['USA', 'United States', 'us'], ['Vietnam', 'Vietnam', 'vn'], ['Moldova', 'Moldova', 'md'],
   ['Kosovo', 'Kosovo', 'xk'], ['xk', 'Kosovo', 'xk'],
-]) is(text, name, code);
+]) is(text, name, code, countryCalled);
+is('Iceland', 'Iceland', 'is', countryCalled);
+// The crawl is stored by two writers, which know the same names; and "uk" is no code
+for (const text of ['uk', 'England', 'Korea']) check(resolveCountry(text) === null, `${JSON.stringify(text)} only where somebody types`);
 is("Cote d'Ivoire", "Côte d'Ivoire", 'ci');
 for (const text of ['Narnia', '', '  ', 'xx', 'Unknown']) check(resolveCountry(text) === null, `${JSON.stringify(text)} is no country`);
 

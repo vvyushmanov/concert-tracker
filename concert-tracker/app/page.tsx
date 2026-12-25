@@ -11,6 +11,7 @@ import { flightsFor } from '@/lib/flights/read';
 import { toPageConcert } from '@/lib/pageConcert';
 import { tourKey } from '@/lib/tours';
 import { newCountries } from '@/lib/newCountries';
+import { onTheWay } from '@/lib/onTheWay';
 import { getVisit } from '@/lib/visits';
 import NothingYet from './components/NothingYet';
 import ConcertGrid from './ConcertGrid';
@@ -67,7 +68,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
     // A list from a notification stays about that. And the page is there without the hints, too.
     digest ? [] : getHints(userId).catch((e) => (console.error('[hints]', e), [])),
   ]);
-  const coming = relevant.length === 0 ? (await newCountries(userId)).map((c) => c.name) : [];
+  const coming = relevant.length === 0 && !digest ? (await newCountries(userId)).map((c) => c.name) : [];
+  // Nothing ahead is no reason to hide what was: the list has the past concerts, too.
+  const past = coming.length > 0 && followedArtistIds.length > 0 && (await getRelevantConcerts(userId, { upcomingOnly: false, take: 1 })).concerts.length > 0;
   const [news, flights, countryNames] = await Promise.all([
     getNews(userId, relevant, visit.seenUntil),
     flightsFor(home.departures, relevant),
@@ -105,24 +108,27 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         </div>
 
         <HintStrip hints={hints.filter((h) => h.isNew).map(({ artistId, name }) => ({ artistId, name }))} />
-        {relevant.length === 0 && (followedArtistIds.length === 0 || (!digest && coming.length > 0)) ? (
+        {relevant.length === 0 && (followedArtistIds.length === 0 || (coming.length > 0 && !past)) ? (
           <>
             <NothingYet followed={followedArtistIds.length} coming={coming} />
             <SharedConcertDrawer serverToday={today} />
             <VisitReport visit={visit} />
           </>
         ) : (
-          <ConcertGrid
-            key={digest?.id ?? 'all'}
-            digest={digest}
-            initialConcerts={concerts}
-            serverToday={today}
-            homeCity={home.home ? shortPlace(home.home) : null}
-            hasFavorites={hasFavorites}
-            nearHours={home.nearHours}
-            countryNames={countryNames}
-            visit={visit}
-          />
+          <>
+            {past && <p className="mb-4">{onTheWay(coming)}</p>}
+            <ConcertGrid
+              key={digest?.id ?? 'all'}
+              digest={digest}
+              initialConcerts={concerts}
+              serverToday={today}
+              homeCity={home.home ? shortPlace(home.home) : null}
+              hasFavorites={hasFavorites}
+              nearHours={home.nearHours}
+              countryNames={countryNames}
+              visit={visit}
+            />
+          </>
         )}
       </div>
     </div>

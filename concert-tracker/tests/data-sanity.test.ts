@@ -257,7 +257,7 @@ async function main() {
   });
 
   console.log('— country codes —');
-  for (const code of ['xx', 'cz_1', 'IS']) { // Iceland is "is"
+  for (const code of ['xx', 'cz_1', 'IS', 'uk']) { // Iceland is "is"
     const { id } = await prisma.country.create({ data: { name: `${P}land`, code, ...stamp } });
     found = await lines(CODES);
     check(found.length === 1 && found[0] === `${P}land: "${code}"`, `"${code}" is not a code: ${found}`);

@@ -68,8 +68,8 @@ test.describe('the address', () => {
     expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(`${new URL(page.url()).origin}/invite/${token}`);
   });
 
-  test('is selected where an app lets nobody copy', async ({ page, user }) => {
-    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  for (const [how, refuse] of [['has no clipboard', false], ['refuses it', true]] as const) test(`is selected where an app ${how}`, async ({ page, user }) => {
+    await page.addInitScript((refuse) => Object.defineProperty(navigator, 'clipboard', { value: refuse ? { writeText: () => new Promise((_, no) => setTimeout(() => no(new Error('no')), 50)) } : undefined }), refuse);
     const { token } = await createInvite(user.id, now());
     await page.goto(`/invite/${token}`);
     await page.getByRole('button', { name: 'Copy the address' }).click();
