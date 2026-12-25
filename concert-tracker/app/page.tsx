@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
+import { lookingForSafely } from '@/lib/concertSearch/soon';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { getCountryNames } from '@/lib/storedCountryNames';
 import { shortPlace } from '@/lib/distance';
@@ -13,6 +14,7 @@ import { tourKey } from '@/lib/tours';
 import { newCountries } from '@/lib/newCountries';
 import { onTheWay } from '@/lib/onTheWay';
 import { getVisit } from '@/lib/visits';
+import LookingForConcerts from './components/LookingForConcerts';
 import NothingYet from './components/NothingYet';
 import ConcertGrid from './ConcertGrid';
 import HintStrip from './HintStrip';
@@ -63,6 +65,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   // The visit first: a concert added while the list loads stays new next time.
   // eslint-disable-next-line react-hooks/purity -- a server component: it renders once for each request
   const visit = await getVisit(userId, Math.floor(Date.now() / 1000));
+  // Who is looked for before what is there: one that is found in between is said to be on its way, not to have none
+  const search = digest ? null : await lookingForSafely(userId);
   const [{ concerts: relevant, followedArtistIds, hasFavorites, home }, hints] = await Promise.all([
     getRelevantConcerts(userId),
     // A list from a notification stays about that. And the page is there without the hints, too.
@@ -108,6 +112,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         </div>
 
         <HintStrip hints={hints.filter((h) => h.isNew).map(({ artistId, name }) => ({ artistId, name }))} />
+        <LookingForConcerts search={search} className="mb-4" />
         {relevant.length === 0 && (followedArtistIds.length === 0 || (coming.length > 0 && !past)) ? (
           <>
             <NothingYet followed={followedArtistIds.length} coming={coming} />

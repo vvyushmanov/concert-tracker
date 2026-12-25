@@ -1,11 +1,18 @@
 'use client';
 
-/** Looks for artists by name, to follow them or to stop. A name nobody here has yet can be added. */
-import { useRef, useState } from 'react';
+/** Looks for artists by name, to follow them or to stop. A name nobody here has yet can be added. Of whom they follow it says how many concerts there are, or that these are looked for. */
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Plus } from 'lucide-react';
 
-type SearchHit = { id: number; name: string; imageUrl: string | null; following: boolean };
+type SearchHit = { id: number; name: string; imageUrl: string | null; following: boolean; search?: 'now' | 'later' | null; concerts?: number };
+const LOOK_AGAIN_MS = 4000;
+
+function said({ search, concerts = 0 }: SearchHit): string {
+  if (search === 'now') return 'Looking for concerts…';
+  if (concerts > 0) return `${concerts} upcoming ${concerts === 1 ? 'concert' : 'concerts'}`;
+  return search === 'later' ? 'Looked for over the next days' : 'No upcoming concerts in your countries';
+}
 
 export default function FollowSearch() {
   const router = useRouter();
@@ -22,7 +29,8 @@ export default function FollowSearch() {
   const asked = useRef(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  async function runSearch() {
+  /** `again`: only to see what has become of those on screen. */
+  async function runSearch(again = false) {
     const v = typed.current.trim();
     const mine = ++asked.current;
     if (v.length < 2) {
@@ -30,11 +38,11 @@ export default function FollowSearch() {
       setSearching(false);
       return;
     }
-    setSearching(true);
+    if (!again) setSearching(true);
     const found: SearchHit[] | null = await fetch(`/api/artists/search?q=${encodeURIComponent(v)}`)
       .then(async (r) => (r.ok ? (await r.json()).artists : null))
       .catch(() => null);
-    if (mine !== asked.current) return;
+    if (mine !== asked.current || (again && !found)) return;
     setHits(found ?? []);
     setSearchFailed(!found);
     setSearching(false);
@@ -46,7 +54,7 @@ export default function FollowSearch() {
     setSearchFailed(false);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (v.trim().length < 2) runSearch(); // nothing to ask: only drops what is on its way
-    else debounceRef.current = setTimeout(runSearch, 300);
+    else debounceRef.current = setTimeout(() => runSearch(), 300);
   }
 
   async function change(id: number | string, name: string, request: () => Promise<Response>) {
@@ -65,6 +73,13 @@ export default function FollowSearch() {
       fetch('/api/user-artists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(artistId ? { artistId } : { name }) })
     );
   const unfollow = (name: string, artistId: number) => change(artistId, name, () => fetch(`/api/user-artists?artistId=${artistId}`, { method: 'DELETE' }));
+
+  const isLooking = hits.some((h) => h.search === 'now');
+  useEffect(() => {
+    if (!isLooking) return;
+    const timer = setInterval(() => { if (!document.hidden) runSearch(true); }, LOOK_AGAIN_MS);
+    return () => clearInterval(timer);
+  }, [isLooking]);
 
   const exactHit = hits.some((h) => h.name.toLowerCase() === q.trim().toLowerCase());
 
@@ -92,7 +107,10 @@ export default function FollowSearch() {
           )}
           {hits.map((h) => (
             <div key={h.id} className="flex items-center justify-between gap-3 px-4 py-2">
-              <span className="min-w-0 break-words text-sm">{h.name}</span>
+              <span className="min-w-0 break-words text-sm">
+                <span className="block">{h.name}</span>
+                {h.following && <span className="block text-xs text-gray-600 dark:text-gray-400">{said(h)}</span>}
+              </span>
               {h.following ? (
                 <button onClick={() => unfollow(h.name, h.id)} disabled={busyId === h.id} className="min-h-[36px] text-sm px-3.5 rounded-full bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600">
                   <span className="inline-flex items-center gap-1.5">

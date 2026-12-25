@@ -2,8 +2,10 @@ import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import FollowSearch from '@/app/artists/FollowSearch';
 import SpotifyArtists from '@/app/artists/spotify/SpotifyArtists';
+import LookingForConcerts from '@/app/components/LookingForConcerts';
 import HomeCitySection from '@/app/settings/HomeCitySection';
 import NotificationsTab from '@/app/settings/NotificationsTab';
+import { lookingForSafely } from '@/lib/concertSearch/soon';
 import { getHome } from '@/lib/homeCity';
 import { newCountries } from '@/lib/newCountries';
 import { onTheWay } from '@/lib/onTheWay';
@@ -40,8 +42,8 @@ const VIEWS: Record<Step, (asked: Asked) => Promise<View>> = {
   },
   async artists({ userId, ended }) {
     const { friend } = await beginning(userId);
-    const [state, listed, theirs, most, coming, followed] = await Promise.all([
-      getSpotifyState(userId), listedUsers(userId), friend ? fromFriend(userId, friend) : [], playingSoon(userId), newCountries(userId), prisma.userArtist.count({ where: { userId } }),
+    const [state, listed, theirs, most, coming, followed, search] = await Promise.all([
+      getSpotifyState(userId), listedUsers(userId), friend ? fromFriend(userId, friend) : [], playingSoon(userId), newCountries(userId), prisma.userArtist.count({ where: { userId } }), lookingForSafely(userId),
     ]);
     const connected = state.account !== null && state.account.trouble !== 'ended';
     // Whoever had it connected is on Spotify's list, too
@@ -62,6 +64,7 @@ const VIEWS: Record<Step, (asked: Asked) => Promise<View>> = {
           </section>
           <PlayingSoon artists={soon} title="On stage in your countries" about="Mostly metal and rock: those with the most concerts ahead. Press the ones you like." />
           <p role="status" className="text-sm text-gray-600 dark:text-gray-400">{followed === 0 ? 'You follow nobody yet.' : `You follow ${followed.toLocaleString('en-US')} ${followed === 1 ? 'artist' : 'artists'}.`}</p>
+          <LookingForConcerts search={search} />
         </div>
       ),
       filled: followed > 0,

@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
+import LookingForConcerts from '@/app/components/LookingForConcerts';
+import { lookingForSafely } from '@/lib/concertSearch/soon';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
 import { getHints, LEAST_PLAYS } from '@/lib/hints';
@@ -33,6 +35,7 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
 
   // Personalized read: relevant (upcoming) concerts for this user, then group by
   // the user's FOLLOWED artists that appear on them (see lib/concerts.ts).
+  const search = await lookingForSafely(userId); // before what is there: nobody is said to have none who is only just found
   const [{ concerts, followedArtistIds }, hints] = await Promise.all([
     getRelevantConcerts(userId, { upcomingFrom: serverToday() }),
     getHints(userId).catch((e) => (console.error('[hints]', e), [])), // the page is there without them, too
@@ -78,6 +81,7 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
     where: { userId },
     include: { artist: { select: { id: true, name: true, imageUrl: true } } },
   })).map(withPlays).sort((a, b) => b.playcount - a.playcount);
+  const searched = new Map([...(search?.later ?? []).map((a) => [a.id, 'later'] as const), ...(search?.looking ?? []).map((a) => [a.id, 'now'] as const)]);
   const allFollowed = followedRows.map((r) => {
     const up = upcomingStatsMap.get(r.artist.id);
     return {
@@ -91,6 +95,7 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
       upcomingConcertCount: up?.upcomingConcertCount ?? 0,
       countryCount: up?.countryCount ?? 0,
       countries: up?.countries ?? [],
+      search: searched.get(r.artist.id) ?? null,
     };
   });
 
@@ -106,6 +111,7 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
 
         <Hints hints={hints} leastPlays={LEAST_PLAYS} />
         <ArtistManager followedCount={allFollowed.length} />
+        <LookingForConcerts search={search} className="mb-6" />
 
         {allFollowed.length === 0 ? (
           <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-lg shadow">

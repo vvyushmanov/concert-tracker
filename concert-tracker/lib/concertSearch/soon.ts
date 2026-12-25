@@ -226,3 +226,6 @@ export async function lookingFor(userId: number): Promise<Looking | null> {
   return { looking: looking.map(named), later: later.map(named), until: noMoney === 'the month is used up' && later.length > 0 ? monthStart(now, 1) : null };
 }
 const named = ({ id, name }: { id: number; name: string }) => ({ id, name });
+
+/** For a page: it is there without it, too. */
+export const lookingForSafely = (userId: number): Promise<Looking | null> => lookingFor(userId).catch((e) => (console.error('[job=search] who is looked for:', e), null));

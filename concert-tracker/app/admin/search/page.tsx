@@ -30,6 +30,7 @@ const each = (price: number, n: number) => (n === 0 ? '–' : `$${(price / n).to
 type Line = [what: string, of: (n: Numbers) => string | number];
 const LINES: Line[] = [
   ['Questions', (n) => n.asked],
+  ['Asked at once', (n) => share(n.atOnce, n.asked)],
   ['Answered', (n) => share(n.answered, n.asked)],
   ['Cost', (n) => dollars(n.spent)],
   ['Concerts named', (n) => n.named],
@@ -232,7 +233,7 @@ export default async function AdminSearchPage() {
               <ul className="divide-y divide-gray-200 dark:divide-gray-700">
                 {last.map((a) => {
                   const seen = a.claims.filter((c) => c.verdict === 'confirmed').length;
-                  const about = <>{' '}<Ago unix={a.askedAt} now={now} />, {WHY[a.why] ?? a.why}, {dollars(a.price)}</>;
+                  const about = <>{' '}<Ago unix={a.askedAt} now={now} />, {WHY[a.why] ?? a.why}{a.atOnce && ', asked at once'}, {dollars(a.price)}</>;
                   return (
                     <li key={a.id} className="py-3 first:pt-0 last:pb-0">
                       {a.claims.length === 0 ? (

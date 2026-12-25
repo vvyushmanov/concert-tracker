@@ -17,7 +17,7 @@ import { searchSettings } from './settings';
 
 const CLAIM = { id: true, day: true, city: true, country: true, verdict: true, why: true, pages: true, fate: true, dry: true, concertId: true, judged: true, said: true } satisfies Prisma.SearchClaimSelect;
 const ANSWER = {
-  id: true, artistId: true, name: true, model: true, question: true, check: true, state: true, failure: true, askedAt: true, seconds: true, price: true, guessed: true,
+  id: true, artistId: true, name: true, model: true, question: true, check: true, state: true, failure: true, askedAt: true, atOnce: true, seconds: true, price: true, guessed: true,
   known: true, knownNamed: true, knownSeen: true, claims: { select: CLAIM, orderBy: { id: 'asc' } },
 } satisfies Prisma.SearchAnswerSelect;
 
@@ -120,7 +120,7 @@ export async function judgedLately(now: number, most: number): Promise<ClaimSeen
 export async function lastAnswers(most: number) {
   const answers = await prisma.searchAnswer.findMany({
     orderBy: { id: 'desc' }, take: most,
-    select: { id: true, name: true, why: true, state: true, failure: true, detail: true, askedAt: true, price: true, known: true, knownNamed: true },
+    select: { id: true, name: true, why: true, atOnce: true, state: true, failure: true, detail: true, askedAt: true, price: true, known: true, knownNamed: true },
   });
   const claims = await claimsWith({ answerId: { in: answers.map((a) => a.id) } }, 2000);
   const answerOf = new Map((await prisma.searchClaim.findMany({ where: { answerId: { in: answers.map((a) => a.id) } }, select: { id: true, answerId: true } })).map((c) => [c.id, c.answerId]));
