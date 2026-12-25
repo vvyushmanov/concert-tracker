@@ -38,8 +38,11 @@ The address is `PUBLIC_URL`. Without it, it is the one the browser asked for.
 Spotify's app is set up as in [SPOTIFY.md](SPOTIFY.md). It lets in its owner and five more people, each
 put on its list by hand. So for most people an invitation means Google.
 
-Google refuses to sign anybody in inside another app's own browser, such as Telegram's. The link has
-to be opened in the phone's real one.
+Google usually refuses to sign anybody in inside another app's own browser, such as Telegram's. The invitation
+and the sign-in page notice it and say to open the page in Safari or Chrome, with a button that copies the
+address (`lib/embeddedBrowser.ts`, `app/components/OpenInBrowser.tsx`, #360). Most apps give themselves away in the
+user agent; Telegram only by the object `TelegramWebviewProxy` it gives its pages, so without JavaScript it isn't
+noticed. Not every app can be told apart, so it is a hint: the buttons still work.
 
 ## Invitations (`lib/invites.ts`)
 
@@ -67,6 +70,10 @@ what they skipped.
 - **The last step** (`lib/setupMore.ts`) has only what isn't done yet, and with nothing left there is none:
   Google as a second way in, if this server has an app there, and the country of their passport, if they live
   somewhere and look at other countries. It answers at once where that passport takes a visa.
+
+Only countries on somebody's list are crawled, twice a day. One that nobody had before says that its concerts are
+on their way: in the setup, in the settings, and where the list would be empty (`lib/newCountries.ts`, #361). It
+stops with the first page that is stored of it, or after a day and a half.
 
 **Settings → Home and trips** has "Go through the setup again", and so has an empty list of concerts, from
 the artists on. That is how somebody who was here before a step existed gets to see it.

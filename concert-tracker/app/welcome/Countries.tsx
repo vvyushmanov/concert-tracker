@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Plus } from 'lucide-react';
+import { onTheWay } from '@/lib/onTheWay';
 import type { CountryChoice } from '@/lib/setup';
 
 const send = async (method: 'POST' | 'PATCH', body: object) => {
@@ -11,7 +12,8 @@ const send = async (method: 'POST' | 'PATCH', body: object) => {
   return { status: r?.status, body: await r?.json().catch(() => null) };
 };
 
-export default function Countries({ choices }: { choices: CountryChoice[] }) {
+/** `coming`: those of them that no crawl has been to yet, by name (lib/newCountries.ts). */
+export default function Countries({ choices, coming }: { choices: CountryChoice[]; coming: string[] }) {
   const router = useRouter();
   const [countries, setCountries] = useState(choices);
   const [busy, setBusy] = useState<string | null>(null);
@@ -67,6 +69,7 @@ export default function Countries({ choices }: { choices: CountryChoice[] }) {
         </div>
       </form>
       <p role="status" className={`text-sm ${message ? 'mt-3' : ''} ${message?.error ? 'text-red-700 dark:text-red-400' : 'text-gray-600 dark:text-gray-300'}`}>{message?.text}</p>
+      {coming.length > 0 && <p className="mt-3 text-sm">{onTheWay(coming)}</p>}
     </section>
   );
 }

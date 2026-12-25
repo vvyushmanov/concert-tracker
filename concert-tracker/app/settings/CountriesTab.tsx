@@ -2,12 +2,15 @@
 
 import { useState, useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { onTheWay } from '@/lib/onTheWay';
 
 interface Country {
   id: number;
   name: string;
   code: string;
   userActive: boolean;
+  /** No crawl has been there yet (#361). */
+  coming: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -108,7 +111,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
       }
 
       setCountries(prev =>
-        prev.map(c => c.id === countryId ? { ...c, userActive } : c)
+        prev.map(c => c.id === countryId ? { ...c, userActive, coming: result.coming } : c)
       );
       setMessage({ type: 'success', text: userActive ? 'Country activated' : 'Country deactivated' });
       startRefresh(() => router.refresh());
@@ -245,6 +248,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
                   <div>
                     <div className="text-sm font-medium text-gray-900 dark:text-gray-100">{country.name}</div>
                     <div className="text-xs text-gray-600 uppercase dark:text-gray-400">{country.code}</div>
+                    {country.userActive && country.coming && <div className="mt-1 text-sm text-gray-700 dark:text-gray-300">{onTheWay([country.name])}</div>}
                   </div>
                   {country.userActive && (
                     <span className="px-2 py-1 text-xs font-medium bg-blue-600 text-white rounded">

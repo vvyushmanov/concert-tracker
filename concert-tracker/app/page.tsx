@@ -10,8 +10,9 @@ import { getDigest } from '@/lib/newsDigest';
 import { flightsFor } from '@/lib/flights/read';
 import { toPageConcert } from '@/lib/pageConcert';
 import { tourKey } from '@/lib/tours';
+import { newCountries } from '@/lib/newCountries';
 import { getVisit } from '@/lib/visits';
-import SetupAgain from './components/SetupAgain';
+import NothingYet from './components/NothingYet';
 import ConcertGrid from './ConcertGrid';
 import HintStrip from './HintStrip';
 import SharedConcertDrawer from './SharedConcertDrawer';
@@ -66,6 +67,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
     // A list from a notification stays about that. And the page is there without the hints, too.
     digest ? [] : getHints(userId).catch((e) => (console.error('[hints]', e), [])),
   ]);
+  const coming = relevant.length === 0 ? (await newCountries(userId)).map((c) => c.name) : [];
   const [news, flights, countryNames] = await Promise.all([
     getNews(userId, relevant, visit.seenUntil),
     flightsFor(home.departures, relevant),
@@ -103,15 +105,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         </div>
 
         <HintStrip hints={hints.filter((h) => h.isNew).map(({ artistId, name }) => ({ artistId, name }))} />
-        {followedArtistIds.length === 0 && relevant.length === 0 ? (
+        {relevant.length === 0 && (followedArtistIds.length === 0 || (!digest && coming.length > 0)) ? (
           <>
-            <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">
-              <h2 className="text-2xl font-semibold mb-4">No matching concerts yet</h2>
-              <p className="text-gray-600 dark:text-gray-400 mb-6">
-                Follow some artists and pick your countries to see relevant concerts. 🎵
-              </p>
-              <SetupAgain step="artists" className="min-h-[44px] rounded-md bg-blue-700 px-6 py-3 text-white hover:bg-blue-800">Choose artists</SetupAgain>
-            </div>
+            <NothingYet followed={followedArtistIds.length} coming={coming} />
             <SharedConcertDrawer serverToday={today} />
             <VisitReport visit={visit} />
           </>
