@@ -72,10 +72,8 @@ export async function deleteVisas(userId: number): Promise<void> {
   await retryWrite(() => prisma.userSetting.deleteMany({ where: { userId, key: KEY } }));
 }
 
-/** It has no code of ISO's; the rules and the airports have it as this. */
-const KOSOVO = 'xk';
-const isCountry = (code: string): boolean => code === KOSOVO || resolveCountry(code)?.code === code;
-const countryName = (code: string): string => (code === KOSOVO ? 'Kosovo' : resolveCountry(code)?.name ?? code.toUpperCase());
+const isCountry = (code: string): boolean => resolveCountry(code)?.code === code;
+const countryName = (code: string): string => resolveCountry(code)?.name ?? code.toUpperCase();
 
 export interface PassportInfo {
   /** "Germany". */
@@ -125,10 +123,12 @@ export interface VisaPage {
   }) | null;
 }
 
+const byName = <T extends { name: string }>(list: T[]) => list.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+export const passportChoices = () => byName(Array.from(PASSPORTS, (code) => ({ code, name: countryName(code) })));
+
 export async function visaPage(userId: number): Promise<VisaPage> {
   const [settings, active] = await Promise.all([getVisas(userId), prisma.userActiveCountry.findMany({ where: { userId }, select: { country: { select: { code: true } } } })]);
-  const byName = <T extends { name: string }>(list: T[]) => list.sort((a, b) => a.name.localeCompare(b.name, 'en'));
-  const passports = byName(Array.from(PASSPORTS, (code) => ({ code, name: countryName(code) })));
+  const passports = passportChoices();
   const facts = settings && settings !== 'lost' ? await factsOf(userId, settings) : null;
   if (!facts) return { passports, lost: settings !== null, mine: null };
   const { passport: info, codes, entryFor } = facts;

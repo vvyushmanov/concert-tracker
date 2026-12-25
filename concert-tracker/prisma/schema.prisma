@@ -325,6 +325,8 @@ model Trip {
 
   // Friends see its days, cities and concerts, and can join (lib/trips/friends.ts)
   shown     Boolean @default(false)
+  // The flights, trains and buses the user chose for it, JSON (#358, lib/trips/tickets.ts). A change of them is one of the plan, too
+  tickets   String? @db.Text
   // Trips of one group are the original and the copies of those who joined. The id of the original, which may be gone; null: nobody has joined
   groupId   Int?
 
@@ -417,6 +419,13 @@ model RideTimes {
 
   @@id([fromAt, toAt, day, part])
   @@index([day])
+}
+
+// Flights on sale for one way or two (#357, lib/flights/onSale.ts): asked for by hand and kept for some hours, for everybody.
+model FlightSearch {
+  legs    String @id @db.VarChar(64) // "LIS-PRG-2027-02-06,VIE-LIS-2027-02-14"
+  offers  String @db.MediumText // JSON, the best first
+  askedAt Int
 }
 
 // Who needs a visa where, for one passport (#219): lib/trips/entryRules.ts. Without a row, or with an older one, entryRules.json counts.

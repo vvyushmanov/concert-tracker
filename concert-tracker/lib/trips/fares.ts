@@ -4,6 +4,7 @@
  */
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { wayProblems, waysOf, type Plan } from './rules';
+import { flightChosen, type Ticket } from './tickets';
 
 /** One look for the flights of a trip. */
 export interface Look {
@@ -77,10 +78,10 @@ export const isReturn = (plan: Plan): boolean => {
 };
 /** The flights are looked up until so long before the trip. */
 export const LAST_LOOK = 2 * DAY;
-/** Does anybody look the flights of this plan up? Not for a trip that can't be made as it is planned. */
-export function isWatched(plan: Plan, { free, live }: FareSources, today: number): boolean {
+/** Does anybody look the flights of this plan up? Not for a trip that can't be made as it is planned, nor once a flight is chosen. */
+export function isWatched(plan: Plan, { free, live }: FareSources, today: number, tickets: Ticket[] = []): boolean {
   const problems = wayProblems(plan);
-  if (plan.out < today + LAST_LOOK || problems.there || problems.back) return false;
+  if (plan.out < today + LAST_LOOK || problems.there || problems.back || flightChosen(plan, tickets)) return false;
   const { there, back } = byAir(plan);
   return (live && (there || back)) || (free && isReturn(plan));
 }

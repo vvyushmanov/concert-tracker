@@ -1,11 +1,12 @@
-import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
 import { getCountryNames } from '@/lib/storedCountryNames';
 import { nearHomeText } from '@/lib/distance';
 import { flightsFor } from '@/lib/flights/read';
+import { newCountries } from '@/lib/newCountries';
 import { toCalendarConcert } from '@/lib/pageConcert';
+import NothingYet from '@/app/components/NothingYet';
 import CalendarView from './CalendarView';
 
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,7 @@ export default async function CalendarPage() {
 
   // Personalized read: global concerts filtered by the user's followed artists
   // and active countries (see lib/concerts.ts). No re-scan needed on pref change.
-  const [{ concerts: concertsWithUserData, hasFavorites, home }, countryNames] = await Promise.all([getRelevantConcerts(userId), getCountryNames()]);
+  const [{ concerts: concertsWithUserData, followedArtistIds, hasFavorites, home }, countryNames] = await Promise.all([getRelevantConcerts(userId), getCountryNames()]);
   const flights = await flightsFor(home.departures, concertsWithUserData);
   // Nothing ahead is no reason to hide what was: the past months have it.
   const anything = concertsWithUserData.length > 0 || (await getRelevantConcerts(userId, { upcomingOnly: false, take: 1 })).concerts.length > 0;
@@ -49,18 +50,7 @@ export default async function CalendarPage() {
         </div>
 
         {!anything ? (
-          <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-lg shadow">
-            <h2 className="text-2xl font-semibold mb-4">No matching concerts yet</h2>
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Follow some artists and pick your countries to see relevant concerts.
-            </p>
-            <Link
-              href="/artists"
-              className="inline-block px-6 py-3 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
-            >
-              Manage Artists
-            </Link>
-          </div>
+          <NothingYet followed={followedArtistIds.length} coming={(await newCountries(userId)).map((c) => c.name)} />
         ) : (
           <CalendarView
             initialConcerts={concertsWithUserData.map((c) => toCalendarConcert(c, home, flights.get(c.id)?.flight))}

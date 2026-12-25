@@ -1,6 +1,7 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { jsonFrom } from '@/lib/requestInput';
+import { listedUsers } from '@/lib/spotify/account';
 import { addUser, usernameProblem } from '@/lib/users';
 import bcrypt from 'bcryptjs';
 
@@ -38,7 +39,8 @@ export async function GET() {
       }
     });
 
-    return Response.json(users);
+    const listed = await listedUsers();
+    return Response.json(users.map((user) => ({ ...user, spotifyListed: listed.has(user.id) })));
   } catch (error) {
     console.error('Error fetching users:', error);
     return new Response('Internal Server Error', { status: 500 });

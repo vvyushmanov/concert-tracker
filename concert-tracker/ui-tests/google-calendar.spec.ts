@@ -275,3 +275,24 @@ test.describe('for an admin', () => {
     await expect(page.getByRole('link', { name: /^Add them automatically/ })).toHaveCount(0);
   });
 });
+
+test('it is offered once, at the first concert they go to', async ({ page, user }) => {
+  await going(user);
+  const [first, second] = [await concertId('Pale Harbour', 'München'), await concertId('Ashen Meridian', 'Wien')];
+  await page.goto(`/?concert=${first}`);
+  const offer = page.getByRole('region', { name: 'Have it in your Google Calendar?' });
+  await pressMark(page, mark(panel(page), 'Interested'));
+  await pressMark(page, mark(panel(page), 'Going'));
+  await expect(offer).toBeVisible();
+  await fine(page);
+  await expect(offer.getByRole('link', { name: 'Yes, connect it' })).toHaveAttribute('href', '/api/google/connect?to=calendar');
+  await offer.getByRole('button', { name: 'No, thanks' }).click();
+  await expect(offer).toHaveCount(0);
+
+  await going(user);
+  await page.goto(`/?concert=${second}`);
+  const answer = page.waitForResponse('**/api/settings/calendar/offer');
+  await pressMark(page, mark(panel(page), 'Going'));
+  expect(await (await answer).json()).toEqual({ offer: false });
+  await expect(offer).toHaveCount(0);
+});

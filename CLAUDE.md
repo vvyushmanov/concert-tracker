@@ -28,6 +28,7 @@ concert-tracker/          The app: Next.js (App Router), TypeScript, Tailwind, N
 ├── lib/                  Everything the server does
 │   ├── concerts.ts, concertFilters.ts, pageConcert.ts, concertDetail.ts    a user's concerts, what the browser gets of them
 │   ├── ingest/, delisted.ts, duplicates.ts, sameShow.ts, dataSanity.ts     storing the crawl, and looking after it
+│   ├── pageCheck/                                                          is a concert on this page? What a search finds is checked before it is stored (#342)
 │   ├── jobRuns.ts, jobSchedule.ts, jobHealth.ts                            the background jobs
 │   ├── metadata/, providers/, cityCoords.ts, placeSearch.ts                MBIDs, Spotify IDs, images, coordinates
 │   ├── news*.ts, telegram*.ts, notifications.ts                            telling users about new concerts

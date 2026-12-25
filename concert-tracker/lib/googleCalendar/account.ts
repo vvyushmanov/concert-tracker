@@ -64,6 +64,24 @@ export async function calendarSwitch(userId: number): Promise<'on' | 'off' | nul
   return calendar && !RESTS.includes(calendar.state) ? 'on' : 'off';
 }
 
+const OFFERED = 'CALENDAR_OFFERED';
+/**
+ * Offer them the calendar now? Only once, at the first concert ahead that they are Going to (#359):
+ * with none it would be empty. A yes counts as offered: whoever asks has to show it.
+ */
+export async function offerCalendar(userId: number, now = nowSec()): Promise<boolean> {
+  const [app, calendar, going, offered] = await Promise.all([
+    googleApp(),
+    prisma.googleCalendar.count({ where: { userId } }),
+    prisma.userConcert.count({ where: { userId, status: 'GOING', concert: { dateEnd: { gte: earliestToday(now) } } } }),
+    prisma.userSetting.count({ where: { userId, key: OFFERED } }),
+  ]);
+  if (!app || calendar > 0 || going !== 1 || offered > 0) return false;
+  // Of two tabs at once only one makes the row
+  const { count } = await retryWrite(() => prisma.userSetting.createMany({ data: { userId, key: OFFERED, value: 'true', valueType: 'bool', createdAt: now, updatedAt: now }, skipDuplicates: true }));
+  return count === 1;
+}
+
 /**
  * They have come back from Google with a yes. The account signs them in from now on, too (#196).
  * `taken`: it signs in somebody else. `other`: another one signs them in already. `unticked`: they

@@ -18,7 +18,9 @@ test('a flight key is saved in the settings and says how much was used', async (
     await expect(page.getByText('Global settings saved successfully')).toBeVisible();
     await page.reload();
     await expect(key).toHaveValue('made-up-key');
-    await expect(page.getByText('Requests used: 0 of 40 today, 0 of 300 in 30 days')).toBeVisible();
+    await expect(page.getByText('Requests used: 0 of 40 today, 0 of 300 in 30 days. To choose flights for trips: 0 of 30 today, 0 of 300 in 30 days')).toBeVisible();
+    await expect(page.getByText('The regular flight searches are off on this server (FLIGHTS_JOB_ENABLED)').last()).toBeVisible();
+    await expect(page.getByText('Choosing flights for trips is off on this server (FLIGHT_SEARCH_ENABLED)')).toBeVisible();
   } finally {
     await forget();
   }
@@ -112,4 +114,23 @@ test('an audit entry opens with the keyboard', async ({ page, user }) => {
   await expect(page.getByRole('heading', { name: 'Audit Log Details' })).toBeVisible();
   await expect(page.getByText(name)).toHaveCount(2);
   await noSeriousProblems(page);
+});
+
+test('an admin ticks who is on the list at Spotify', async ({ page, user, allowErrors }) => {
+  allowErrors(/500/);
+  await fewUsers(page, user);
+  await page.goto('/admin/users');
+  const listed = page.getByRole('checkbox', { name: `${user.username} is on the list at Spotify` });
+  await page.route(`**/api/admin/users/${user.id}`, (route) => route.fulfill({ status: 500 }), { times: 1 });
+  await listed.click();
+  await expect(page.getByText("Couldn't save. Try again.")).toBeVisible();
+  await expect(listed).not.toBeChecked();
+  await listed.check();
+  await expect(page.getByText(`${user.username} is offered Spotify in the first steps`)).toBeVisible();
+  await noSeriousProblems(page);
+  await page.reload();
+  await expect(listed).toBeChecked();
+  await listed.uncheck();
+  await expect(page.getByText(`${user.username} is not offered Spotify in the first steps any more`)).toBeVisible();
+  expect(await prisma.userSetting.count({ where: { userId: user.id, key: 'SPOTIFY_LISTED' } })).toBe(0);
 });

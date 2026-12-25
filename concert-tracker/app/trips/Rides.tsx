@@ -3,11 +3,12 @@ import type { ReactNode } from 'react';
 import { Plane, TrainFront } from 'lucide-react';
 import type { Ride, TripConcert, TripRules, Way } from '@/lib/trips/rules';
 import { bestOf, bestRide, connectionText, lateText, linesText, rideProblem, type Ask, type Connection, type Times } from '@/lib/trips/timetable';
+import { lateFor } from '@/lib/trips/tickets';
 import { about, plural, rideText, wayText } from '@/lib/trips/view';
+import { ChosenText } from './Chosen';
+import Choose, { type Choice } from './Choose';
+import { link, problemText, quiet } from './styles';
 
-const quiet = 'text-sm text-gray-600 dark:text-gray-400';
-const problemText = 'text-sm text-red-700 dark:text-red-400';
-const link = 'text-blue-700 underline underline-offset-2 dark:text-blue-400';
 const train = <TrainFront aria-hidden="true" className="h-5 w-5" />;
 
 /** undefined: being asked for; null: nobody knows. */
@@ -26,20 +27,11 @@ function Move({ icon, from, to, children }: { icon: ReactNode; from: string; to:
   );
 }
 
-function Timed({ best, times, when, euros }: { best: Connection; times: Connection[]; when: string; euros: number }) {
-  const others = times.filter((c) => c !== best);
+function Timed({ best, others, euros }: { best: Connection; others: number; euros: number }) {
   return (
     <>
       <p className="text-sm tabular-nums">{connectionText(best)} <span className="text-gray-600 dark:text-gray-400">· {about(euros)}</span></p>
-      <p className={quiet}>{linesText(best)}</p>
-      {others.length > 0 && (
-        <details>
-          <summary className={`inline-flex min-h-[44px] cursor-pointer items-center text-sm ${link}`}>{plural(others.length, 'other')} {when}</summary>
-          <ul className="grid gap-2 pb-1">
-            {others.map((c, i) => <li key={i} className="text-sm tabular-nums">{connectionText(c)}<span className={`block ${quiet}`}>{linesText(c)}</span></li>)}
-          </ul>
-        </details>
-      )}
+      <p className={quiet}>{linesText(best)}{others > 0 && ` · ${plural(others, 'other')}`}</p>
     </>
   );
 }
@@ -51,46 +43,64 @@ const Guess = ({ times }: { times: Known }) =>
     </p>
   );
 
-export function WayRow({ from, to, way, when, problem, ask, times, concert = false }: {
+/** `choice`: null when the day is over. */
+interface RowProps {
+  times: Known;
+  chosen: Choice['chosen'];
+  choice: Choice | null;
+  /** The day of the concert it has to be in time for. */
+  concertDay: number | null;
+}
+const iconOf = (by: 'air' | 'land'): ReactNode => (by === 'air' ? <Plane aria-hidden="true" className="h-5 w-5" /> : train);
+
+export function WayRow({ from, to, way, when, problem, ask, times, concert = false, chosen, choice, concertDay }: RowProps & {
   from: string; to: string; way: Way; when: string; problem: string;
   /** By land only. `concert`: there is one that evening. */
-  ask: Ask | null; times: Known; concert?: boolean;
+  ask: Ask | null; concert?: boolean;
 }) {
-  const best = ask ? bestOf(listed(times), ask.part, concert) : null;
-  const wrong = problem || (best && lateText(best, ask!.part, concert));
+  const list = listed(times);
+  const best = ask ? bestOf(list, ask.part, concert) : null;
+  const wrong = chosen ? concertDay !== null && lateFor(chosen.leg, concertDay) : problem || (best && lateText(best, ask!.part, concert));
   return (
-    <Move icon={way.by === 'air' ? <Plane aria-hidden="true" className="h-5 w-5" /> : train} from={from} to={to}>
-      {best ? <Timed best={best} times={listed(times)} when={when} euros={way.euros} /> : (
-        <>
-          <p className={quiet}>{wayText(way)}, {when} · {about(way.euros)}</p>
-          {ask && <Guess times={times} />}
-        </>
-      )}
-      {wrong && <p className={problemText}>{wrong}</p>}
-    </Move>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+      <Move icon={iconOf(chosen?.ticket.by ?? way.by)} from={from} to={to}>
+        {chosen ? <ChosenText {...chosen} /> : best ? <Timed best={best} others={list.length - 1} euros={way.euros} /> : (
+          <>
+            <p className={quiet}>{wayText(way)}, {when} · {about(way.euros)}</p>
+            {ask && <Guess times={times} />}
+          </>
+        )}
+        {wrong && <p className={problemText}>{wrong}</p>}
+      </Move>
+      {choice && <Choose choice={choice} rides={list} />}
+    </div>
   );
 }
 
-export function RideRow({ ride, times, rules, onDrop }: { ride: Ride; times: Known; rules: Pick<TripRules, 'rideHours'>; onDrop: (c: TripConcert) => void }) {
-  const best = bestRide(ride, listed(times), rules);
-  const problem = best ? rideProblem(ride, best, rules) : ride.problem;
+export function RideRow({ ride, times, rules, onDrop, chosen, choice, concertDay }: RowProps & { ride: Ride; rules: Pick<TripRules, 'rideHours'>; onDrop: (c: TripConcert) => void }) {
+  const list = listed(times);
+  const best = bestRide(ride, list, rules);
+  const problem = chosen ? concertDay !== null && lateFor(chosen.leg, concertDay) : best ? rideProblem(ride, best, rules) : ride.problem;
   return (
-    <Move icon={train} from={ride.from.name} to={ride.to.name}>
-      {best ? <Timed best={best} times={listed(times)} when={ride.when} euros={ride.euros} /> : ride.hours !== Infinity && (
-        <>
-          <p className={quiet}>{rideText(ride.hours)} by train or bus, {ride.when} · {about(ride.euros)}</p>
-          <Guess times={times} />
-        </>
-      )}
-      {problem && (
-        <div className={problemText}>
-          <p>{problem}</p>
-          <p className="flex flex-wrap gap-x-4">
-            {[ride.after, ride.before].map((c) => <button key={c.id} type="button" onClick={() => onDrop(c)} className={`min-h-[44px] text-left ${link}`}>Go without {c.who}</button>)}
-          </p>
-        </div>
-      )}
-    </Move>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+      <Move icon={iconOf(chosen?.ticket.by ?? 'land')} from={ride.from.name} to={ride.to.name}>
+        {chosen ? <ChosenText {...chosen} /> : best ? <Timed best={best} others={list.length - 1} euros={ride.euros} /> : ride.hours !== Infinity && (
+          <>
+            <p className={quiet}>{rideText(ride.hours)} by train or bus, {ride.when} · {about(ride.euros)}</p>
+            <Guess times={times} />
+          </>
+        )}
+        {problem && (
+          <div className={problemText}>
+            <p>{problem}</p>
+            <p className="flex flex-wrap gap-x-4">
+              {[ride.after, ride.before].map((c) => <button key={c.id} type="button" onClick={() => onDrop(c)} className={`min-h-[44px] text-left ${link}`}>Go without {c.who}</button>)}
+            </p>
+          </div>
+        )}
+      </Move>
+      {choice && <Choose choice={choice} rides={list} />}
+    </div>
   );
 }
 

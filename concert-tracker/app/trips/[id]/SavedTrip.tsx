@@ -2,7 +2,7 @@
 
 /** A saved trip (#217): the plan, still to be changed, with a name and notes. Every change is on the server at once. */
 import { useEffect, useRef, useState } from 'react';
-import { daysNeeded, writeAddress, type Address } from '@/lib/trips/address';
+import { daysNeeded, writeAddress } from '@/lib/trips/address';
 import type { TripData } from '@/lib/trips/load';
 import type { TripConcert } from '@/lib/trips/rules';
 import type { Sharing } from '@/lib/trips/friends';
@@ -10,7 +10,8 @@ import { fareNow, isWatched, type Fare, type FareSources } from '@/lib/trips/far
 import type { SavedTrip as Saved } from '@/lib/trips/saved';
 import { daysText } from '@/lib/trips/view';
 import Bottom from '../Bottom';
-import PlanEditor from '../PlanEditor';
+import { flightChosen } from '@/lib/trips/tickets';
+import PlanEditor, { type Draft } from '../PlanEditor';
 import { send } from '../send';
 import { usePlan } from '../usePlan';
 import { takeSaid, useRefresh } from '../useRefresh';
@@ -35,10 +36,11 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
   const { id } = saved;
   const { refresh, refreshing } = useRefresh();
   const { describe, remove } = useSaved(saved, refresh);
-  const [address, setAddress] = useState<Address>(saved.plan);
+  const [draft, setDraft] = useState<Draft>({ plan: saved.plan, tickets: saved.tickets });
+  const { plan: address, tickets } = draft;
   const [showVersions, setShowVersions] = useState(false);
   const open = usePlan(trip, address, { saved: true, withVersions: showVersions });
-  const [message, setMessage] = useState<{ text: string; before?: Address } | null>(null);
+  const [message, setMessage] = useState<{ text: string; before?: Draft } | null>(null);
   const [failed, setFailed] = useState<'plan' | 'delete' | 'turn down' | null>(null);
   const [saving, setSaving] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -50,20 +52,20 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
 
   /** The version of the plan on the server, as far as this page knows, and what it is to be next. */
   const server = useRef(saved.version);
-  const wanted = useRef<Address | null>(null);
+  const wanted = useRef<Draft | null>(null);
   /** Sent, and nobody knows whether it arrived. It goes first the next time: that tells the version. */
-  const unanswered = useRef<Address | null>(null);
+  const unanswered = useRef<Draft | null>(null);
   const running = useRef(false);
   // Changed on another device: the page was loaded again, and nothing of this one is on its way.
   useEffect(() => {
     if (saved.version <= server.current || wanted.current) return;
     server.current = saved.version;
-    setAddress(saved.plan);
+    setDraft({ plan: saved.plan, tickets: saved.tickets });
     setMessage((m) => (m?.before ? null : m));
   }, [saved]);
 
   /** One request at a time, always with the latest plan: quick changes can't overtake each other. */
-  const save = async (next: Address) => {
+  const save = async (next: Draft) => {
     wanted.current = next;
     if (running.current) return;
     running.current = true;
@@ -71,8 +73,8 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
     setFailed(null);
     let problem = false;
     while (wanted.current && !problem) {
-      const sent: Address = unanswered.current ?? wanted.current;
-      const answer = await send(`/${id}`, 'PATCH', { plan: writeAddress(sent), version: server.current });
+      const sent: Draft = unanswered.current ?? wanted.current;
+      const answer = await send(`/${id}`, 'PATCH', { plan: writeAddress(sent.plan), tickets: sent.tickets, version: server.current });
       unanswered.current = null;
       if (answer?.ok) {
         server.current = answer.body.version;
@@ -92,15 +94,16 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
     if (problem) setFailed('plan');
     else refresh();
   };
-  const change = (next: Address, text: string) => {
-    setMessage({ text, before: address });
-    setAddress(next);
+  const change = (part: Partial<Draft>, text: string) => {
+    const next = { ...draft, ...part };
+    setMessage({ text, before: draft });
+    setDraft(next);
     save(next);
   };
   const goBack = () => {
     const { before } = message!;
     setMessage(null);
-    setAddress(before!);
+    setDraft(before!);
     save(before!);
     title.current?.focus(); // the button is gone
   };
@@ -128,21 +131,22 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
   const { concerts, rules, loaded } = trip;
   const need = daysNeeded(concerts.filter((c) => address.must.includes(c.id)), address.days, rules.today);
   const days = open.plan!; // a saved trip has days
-  const watched = isWatched(days, sources, rules.today);
+  const watched = isWatched(days, sources, rules.today, tickets);
   return (
     <>
       <Name ref={title} name={saved.name} onSave={(name) => describe({ name })} />
       <p className="mt-1 text-gray-600 dark:text-gray-400">{daysText(days, true)}</p>
       <Company company={sharing.company} />
       <PlanEditor
-        trip={trip} address={address} open={open} onChange={change}
+        trip={trip} address={address} open={open} tickets={tickets}
+        onChange={(plan, text) => change({ plan }, text)} onTickets={(next, text) => change({ tickets: next }, text)}
         loading={(saving || refreshing) && (need.out < loaded.out || need.back > loaded.back)}
         saved={{
           showVersions, onShowVersions: setShowVersions, fare, onTurnDown: turnDown,
           fresh: saved.tells.near ? trip.fresh.filter((id) => !saved.turnedDown.includes(id) && !turnedDown.includes(id)) : [],
         }}
       >
-        {(watched || fareNow(days, fare, rules.today) !== null) && <FlightPrice plan={days} fare={fare} savedAt={saved.createdAt} today={rules.today} />}
+        {(watched || (fareNow(days, fare, rules.today) !== null && !flightChosen(days, tickets))) && <FlightPrice plan={days} fare={fare} savedAt={saved.createdAt} today={rules.today} />}
         {days.back >= rules.today && <TellMe tells={saved.tells} withPrice={watched} onChange={(tell) => describe({ tell })} />}
         {days.back >= rules.today && <ForFriends sharing={sharing} onChange={(shown) => describe({ shown })} />}
         <Notes notes={saved.notes ?? ''} onSave={(notes) => describe({ notes })} />
@@ -152,7 +156,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
       </PlanEditor>
       <Bottom
         message={
-          failed === 'plan' ? { text: 'The last change is not saved.', button: 'Try again', onPress: () => save(address) }
+          failed === 'plan' ? { text: 'The last change is not saved.', button: 'Try again', onPress: () => save(draft) }
           : failed === 'delete' ? { text: 'The trip is not deleted. Try again in a moment.', onClose: () => setFailed(null) }
           : failed === 'turn down' ? { text: 'That is not saved. Try again in a moment.', onClose: () => setFailed(null) }
           : message && { text: message.text, onClose: () => setMessage(null), ...(message.before && { button: 'Undo', onPress: goBack }) }

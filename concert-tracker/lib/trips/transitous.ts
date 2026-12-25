@@ -29,8 +29,9 @@ const KEPT = 12;
 
 /** Offsets change twice a year, so by the moment. */
 function localTime(at: number, tz: string): { day: string; time: string } {
-  const [day, time] = new Intl.DateTimeFormat('sv-SE', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }).format(at).split(' ');
-  return { day, time };
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(at);
+  const p = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
 }
 /** That hour of a day there, in ms. */
 export function momentOf(day: number, hour: number, tz: string): number {

@@ -38,8 +38,11 @@ The address is `PUBLIC_URL`. Without it, it is the one the browser asked for.
 Spotify's app is set up as in [SPOTIFY.md](SPOTIFY.md). It lets in its owner and five more people, each
 put on its list by hand. So for most people an invitation means Google.
 
-Google refuses to sign anybody in inside another app's own browser, such as Telegram's. The link has
-to be opened in the phone's real one.
+Google usually refuses to sign anybody in inside another app's own browser, such as Telegram's. The invitation
+and the sign-in page notice it and say to open the page in Safari or Chrome, with a button that copies the
+address (`lib/embeddedBrowser.ts`, `app/components/OpenInBrowser.tsx`, #360). Most apps give themselves away in the
+user agent; Telegram only by the object `TelegramWebviewProxy` it gives its pages, so without JavaScript it isn't
+noticed. Not every app can be told apart, so it is a hint: the buttons still work.
 
 ## Invitations (`lib/invites.ts`)
 
@@ -54,21 +57,42 @@ gets no second profile.
 
 ## The first visit (`lib/setup.ts`, #198)
 
-A new user, invited or made by an admin, is taken through four questions at `/welcome`: home city,
-countries, artists, messages. Each can be skipped, and so can all of them: the answers are ordinary
-settings, saved at once, and stay where they always were. Somebody who joined with Spotify picks from
-the artists they follow there; the others can connect it on the way, pick from who plays soon in their
-countries, or search.
+A new user, invited or made by an admin, is taken through at most five steps at `/welcome`: home city,
+countries, artists, messages, and what is left (#359). Each can be skipped, and so can all of them: the
+answers are ordinary settings, saved at once, and stay where they always were. Nobody is reminded of
+what they skipped.
+
+- **Artists:** from their Spotify, from the concerts that whoever invited them shows to friends (nothing
+  private, and nothing of a friend who hides them), from who plays soon in their countries, or by a search.
+- **Spotify is offered only to those it lets in.** Spotify doesn't say who is on its app's list, so an admin
+  ticks them on the **Users** page, too (`SPOTIFY_LISTED` of `UserSetting`). Whoever joined with Spotify has it
+  connected already. In the settings everybody can still try.
+- **The last step** (`lib/setupMore.ts`) has only what isn't done yet, and with nothing left there is none:
+  Google as a second way in, if this server has an app there, and the country of their passport, if they live
+  somewhere and look at other countries. It answers at once where that passport takes a visa.
+
+Only countries on somebody's list are crawled, twice a day. One that nobody had before says that its concerts are
+on their way: in the setup, in the settings, and where the list would be empty (`lib/newCountries.ts`, #361). It
+stops with the first page that is stored of it, or after a day and a half.
+A country is found by the name people use ("England", "Holland") or its name in the browser's language, from a list
+that narrows down while one types (`app/components/CountryField.tsx`, `lib/countryNames.ts`).
+
+**Settings → Home and trips** has "Go through the setup again", and so has an empty list of concerts, from
+the artists on. That is how somebody who was here before a step existed gets to see it.
+
+The calendar "Concerts" ([GOOGLE_CALENDAR.md](GOOGLE_CALENDAR.md)) isn't in the setup, where it would be empty. It is
+offered once, when somebody marks their first concert as Going (`offerCalendar`, `CALENDAR_OFFERED`).
 
 The row `SETUP` of `UserSetting` says at which question they are, so a closed tab goes on there. It is
-made with the user and deleted at the end: whoever has none never sees the setup. Until then `/` leads
+made with the user, or when they go through it again, and deleted at the end: whoever has none doesn't see the setup. Until then `/` leads
 to it, and every other page and a link to a concert open as usual.
 
 ## How it works (`lib/oauth/flow.ts`)
 
 `GET /api/<provider>/connect` sends the browser there, `GET /api/<provider>/callback` takes it back. What
 it is for (connect, sign in, join) and the attempt's secrets are in an encrypted cookie, for ten minutes:
-only the browser that began it can finish it. Another site can't begin it.
+only the browser that began it can finish it. Another site can't begin it. The way back leads to where it
+began: in the setup to the step that offers the provider, also when the ten minutes are over.
 
 | Came back | Then |
 |---|---|

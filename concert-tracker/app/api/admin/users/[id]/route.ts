@@ -1,6 +1,7 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { idFrom, jsonFrom } from '@/lib/requestInput';
+import { setListed } from '@/lib/spotify/account';
 import bcrypt from 'bcryptjs';
 
 /**
@@ -57,7 +58,7 @@ export async function GET(
 
 /**
  * PATCH /api/admin/users/[id]
- * Update user (reset password, change role) - admin only
+ * Update user (reset password, change role, `spotifyListed`: on the app's list at Spotify) - admin only
  */
 export async function PATCH(
   request: Request,
@@ -77,11 +78,14 @@ export async function PATCH(
       return Response.json({ error: 'Invalid user ID' }, { status: 400 });
     }
 
-    const { password, role } = (await jsonFrom(request)) ?? {};
+    const { password, role, spotifyListed } = (await jsonFrom(request)) ?? {};
 
     // Validate inputs
-    if (!password && !role) {
-      return Response.json({ error: 'Nothing to change: send password or role' }, { status: 400 });
+    if (!password && !role && spotifyListed === undefined) {
+      return Response.json({ error: 'Nothing to change: send password, role or spotifyListed' }, { status: 400 });
+    }
+    if (spotifyListed !== undefined && typeof spotifyListed !== 'boolean') {
+      return Response.json({ error: 'spotifyListed must be true or false' }, { status: 400 });
     }
 
     if (password && !(typeof password === 'string' && password.length >= 6)) {
@@ -138,11 +142,14 @@ export async function PATCH(
       }
     });
 
+    if (spotifyListed !== undefined) await setListed(userId, spotifyListed);
+
     // Log the action
     const now = Math.floor(Date.now() / 1000);
     const actions = [];
     if (password) actions.push('reset password');
     if (role) actions.push(`changed role to ${role}`);
+    if (spotifyListed !== undefined) actions.push(spotifyListed ? "on the app's list at Spotify" : "not on the app's list at Spotify");
 
     await prisma.settingAuditLog.create({
       data: {

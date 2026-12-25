@@ -2,7 +2,8 @@
  * The two flight sources (#39), docs/FLIGHTS.md. Only airports, dates and the
  * currency are sent. Server only.
  */
-import { fromAviasales, fromIgnav, fromIgnavLegs, type LegsOffer, type Offer } from './offers';
+import { linkFrom } from '@/lib/trips/tickets';
+import { fromAviasales, fromIgnav, fromIgnavFlights, fromIgnavLegs, type LegsOffer, type Offer, type StoredOffer } from './offers';
 
 export type Source = 'aviasales' | 'ignav';
 
@@ -68,17 +69,18 @@ export function aviasalesMonth(token: string, from: string, to: string, outMonth
     (body) => listOf((body as { data?: unknown } | null)?.data, fromAviasales), []);
 }
 
+/** The market sets the currency: Germany's is the euro. */
+const SEARCH = { max_stops: 2, market: 'DE' };
 const ignav = <T>(key: string, path: string, route: string, body: object, read: (body: unknown) => T | null, nothing: T) =>
   ask('ignav', `${route} (${path})`, `https://ignav.com/api/fares/${path}`, {
     method: 'POST',
     headers: { 'X-Api-Key': key, 'Content-Type': 'application/json' },
-    // The market sets the currency: Germany's is the euro.
-    body: JSON.stringify({ ...body, max_stops: 2, market: 'DE' }),
+    body: JSON.stringify(body),
   }, read, nothing);
 
 /** Round trips on sale now for these days ("2027-01-23"). One paid request. */
 export const ignavRoundTrip = (key: string, from: string, to: string, out: string, back: string): Promise<Answer<Offer[]>> =>
-  ignav(key, 'round-trip', `${from}–${to}`, { origin: from, destination: to, departure_date: out, return_date: back },
+  ignav(key, 'round-trip', `${from}–${to}`, { origin: from, destination: to, departure_date: out, return_date: back, ...SEARCH },
     (body) => listOf((body as { itineraries?: unknown } | null)?.itineraries, fromIgnav), []);
 
 /** One flight of a trip: "LIS", "PRG", "2027-01-23". */
@@ -88,10 +90,50 @@ export interface Leg {
   day: string;
 }
 
+const routeOf = (legs: Leg[]): string => legs.map((l) => `${l.from}–${l.to}`).join(', ');
+const byLegs = (legs: Leg[]) => ({ legs: legs.map((l) => ({ origin: l.from, destination: l.to, departure_date: l.day })) });
+
 /** One ticket for these flights, on sale now: into one city and home from another, or one way. One paid request. */
 export const ignavLegs = (key: string, legs: Leg[]): Promise<Answer<LegsOffer[]>> =>
-  ignav(key, 'search', legs.map((l) => `${l.from}–${l.to}`).join(', '), { legs: legs.map((l) => ({ origin: l.from, destination: l.to, departure_date: l.day })) },
+  ignav(key, 'search', routeOf(legs), { ...byLegs(legs), ...SEARCH },
     (body) => listOf((body as { itineraries?: unknown } | null)?.itineraries, (v) => fromIgnavLegs(v, legs.length)), []);
+
+/** The same with all about each flight, for one who chooses. One paid request. */
+export const ignavOnSale = (key: string, legs: Leg[]): Promise<Answer<StoredOffer[]>> => {
+  const [out, back] = legs;
+  const isReturn = legs.length === 2 && out.from === back.to && out.to === back.from;
+  return ignav(key, isReturn ? 'round-trip' : 'search', routeOf(legs), { ...(isReturn ? { origin: out.from, destination: out.to, departure_date: out.day, return_date: back.day } : byLegs(legs)), ...SEARCH },
+    (body) => listOf((body as { itineraries?: unknown } | null)?.itineraries, (v) => fromIgnavFlights(v, legs.length)), []);
+};
+
+/** Where a flight is sold. */
+export interface Seller {
+  name: string;
+  href: string;
+  euros: number | null;
+  /** The way it sells, when it isn't all of them: 0 or 1. */
+  leg: number | null;
+}
+/** Of each kind of ticket so many sellers. */
+const SELLERS = 3;
+/** Where what ignavOnSale() found is sold: the airline first, then the cheapest. One paid request. */
+export const ignavSellers = (key: string, id: string, legs: number): Promise<Answer<Seller[]>> =>
+  ignav(key, 'booking-links', 'a chosen flight', { ignav_id: id }, (body) => {
+    const options = (body as { booking_options?: unknown } | null)?.booking_options;
+    if (!Array.isArray(options)) return null;
+    return options.slice(0, 4).flatMap((o) => {
+      const ways: number[] = Array.isArray(o?.leg_indexes) ? o.leg_indexes : Array.isArray(o?.legs) ? o.legs.map((l: unknown) => (l === 'inbound' ? 1 : 0)) : [];
+      const all = (Array.isArray(o?.links) ? o.links : []).flatMap((l: any) => {
+        const href = linkFrom(l?.url);
+        if (!href || typeof l.provider_name !== 'string') return [];
+        const euros = l.price?.currency === 'EUR' && typeof l.price.amount === 'number' ? Math.round(l.price.amount) : null;
+        return [{ name: l.provider_name.slice(0, 60), href, euros, leg: ways.length === 1 && legs > 1 ? ways[0] : null, airline: l.provider_type === 'airline' }];
+      });
+      all.sort((a: any, b: any) => Number(b.airline) - Number(a.airline) || (a.euros ?? Infinity) - (b.euros ?? Infinity));
+      const once = all.filter((l: any, i: number) => all.findIndex((m: any) => m.name === l.name) === i);
+      return once.slice(0, SELLERS).map(({ name, href, euros, leg }: Seller) => ({ name, href, euros, leg }));
+    });
+  }, []);
 
 export interface DayPrice {
   out: string;
@@ -101,7 +143,7 @@ export interface DayPrice {
 
 /** The lowest price for each departure day of a range, coming back `nights` later. One paid request. */
 export const ignavCheapestDays = (key: string, from: string, to: string, firstOut: string, lastOut: string, nights: number): Promise<Answer<DayPrice[]>> =>
-  ignav(key, 'cheapest-dates', `${from}–${to}`, { origin: from, destination: to, departure_date_range: { start: firstOut, end: lastOut }, stay_days: nights },
+  ignav(key, 'cheapest-dates', `${from}–${to}`, { origin: from, destination: to, departure_date_range: { start: firstOut, end: lastOut }, stay_days: nights, ...SEARCH },
     (body) => listOf((body as { dates?: unknown } | null)?.dates, (v) => {
       const { departure_date: out, return_date: back, price } = v as { departure_date?: string; return_date?: string; price?: { amount?: number; currency?: string } | null };
       return out && back && price?.currency === 'EUR' && typeof price.amount === 'number' ? { out, back, price: price.amount } : null;

@@ -4,7 +4,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
-import { STEPS, type Step } from '@/lib/setupSteps';
+import type { Step } from '@/lib/setupSteps';
 import { BeforeNext } from './beforeNext';
 
 const TEXT: Record<Step, { title: string; about: string }> = {
@@ -12,16 +12,26 @@ const TEXT: Record<Step, { title: string; about: string }> = {
   countries: { title: 'Where would you go to a concert?', about: 'You see the concerts in these countries. If you choose none, you see all of them.' },
   artists: { title: 'Whom do you want to see?', about: 'Your list shows the concerts of the artists you follow.' },
   news: { title: 'Should we tell you about new concerts?', about: 'Which ones you hear about can be narrowed down in the settings: by country, by distance, or only your favorites.' },
+  more: { title: 'Before you go', about: 'If you like: it makes the app better for you.' },
 };
 const button = 'inline-flex min-h-[44px] items-center gap-2 rounded-md px-4 text-sm font-semibold';
 const plain = `${button} text-gray-800 hover:bg-gray-200 dark:text-gray-200 dark:hover:bg-gray-700`;
 
-export default function SetupFrame({ step, username, filled, children }: { step: Step; username: string; filled: boolean; children: ReactNode }) {
+export default function SetupFrame({ step, steps, welcome, filled, children }: {
+  step: Step;
+  /** Those this user has (lib/setupMore.ts). */
+  steps: Step[];
+  /** On the first of them, above the question. */
+  welcome: ReactNode;
+  filled: boolean;
+  children: ReactNode;
+}) {
   const router = useRouter();
   const [moving, move] = useTransition();
   const [working, setWorking] = useState(false);
   const [failed, setFailed] = useState(false);
-  const at = STEPS.indexOf(step);
+  const at = steps.indexOf(step);
+  const last = at === steps.length - 1;
 
   // For when they come back. If it isn't stored, they come back a step earlier.
   useEffect(() => {
@@ -51,7 +61,8 @@ export default function SetupFrame({ step, username, filled, children }: { step:
       setWorking(false);
       if (!done) return; // the step says why
     }
-    go(STEPS[at + 1]);
+    if (last) await leave();
+    else go(steps[at + 1]);
   };
   const leave = async () => {
     setWorking(true);
@@ -64,7 +75,6 @@ export default function SetupFrame({ step, username, filled, children }: { step:
   };
 
   const { title, about } = TEXT[step];
-  const last = at === STEPS.length - 1;
   const busy = moving || working;
   const answered = filled || pending;
   return (
@@ -79,10 +89,10 @@ export default function SetupFrame({ step, username, filled, children }: { step:
       </header>
       <div className="mx-auto w-full max-w-3xl flex-1 px-4 pb-8 pt-4">
         <div aria-hidden="true" className="flex gap-1.5">
-          {STEPS.map((s, i) => <span key={s} className={`h-1 flex-1 rounded-full ${i <= at ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-700'}`} />)}
+          {steps.map((s, i) => <span key={s} className={`h-1 flex-1 rounded-full ${i <= at ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-700'}`} />)}
         </div>
-        {at === 0 && <p className="mt-5 break-words">Welcome, {username}! Four short questions. Skip what you like: all of it is in the settings, too.</p>}
-        <p className="mt-5 text-sm text-gray-600 dark:text-gray-400">Step {at + 1} of {STEPS.length}</p>
+        {at === 0 && <div className="mt-5 space-y-2 break-words">{welcome}</div>}
+        <p className="mt-5 text-sm text-gray-600 dark:text-gray-400">Step {at + 1} of {steps.length}</p>
         <h1 ref={heading} tabIndex={-1} className="mt-1 text-balance text-3xl font-bold outline-none sm:text-4xl">{title}</h1>
         <p className="mb-6 mt-2 text-gray-600 dark:text-gray-400">{about}</p>
         <BeforeNext.Provider value={announce}>
@@ -93,11 +103,11 @@ export default function SetupFrame({ step, username, filled, children }: { step:
         {failed && <p role="alert" className="mx-auto max-w-3xl px-4 pt-3 text-sm text-red-700 dark:text-red-400">That didn&apos;t work. Try again.</p>}
         <div className="mx-auto flex h-[4.25rem] max-w-3xl items-center justify-between gap-3 px-4">
           {at > 0 ? (
-            <button type="button" onClick={() => go(STEPS[at - 1])} disabled={busy} className={`${plain} -ml-4`}>
+            <button type="button" onClick={() => go(steps[at - 1])} disabled={busy} className={`${plain} -ml-4`}>
               <ArrowLeft aria-hidden="true" className="h-4 w-4 flex-none" />Back
             </button>
           ) : <span />}
-          <button type="button" onClick={last ? leave : next} disabled={busy} className={`${button} px-6 ${answered ? 'bg-blue-700 text-white hover:bg-blue-800 disabled:bg-gray-600' : 'border border-gray-400 bg-white text-gray-900 hover:bg-gray-50 dark:border-gray-500 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600'}`}>
+          <button type="button" onClick={next} disabled={busy} className={`${button} px-6 ${answered ? 'bg-blue-700 text-white hover:bg-blue-800 disabled:bg-gray-600' : 'border border-gray-400 bg-white text-gray-900 hover:bg-gray-50 dark:border-gray-500 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600'}`}>
             {last ? 'Show my concerts' : answered ? 'Next' : 'Skip'}
             <ArrowRight aria-hidden="true" className="h-4 w-4 flex-none" />
           </button>

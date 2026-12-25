@@ -12,6 +12,8 @@ fills a global key the database doesn't have yet.
 | `TRIP_LIMITS` | the user's | rides of 6 hours, 16 days, €70 a night (`lib/trips/rules.ts`, [TRIPS.md](TRIPS.md)) |
 | `TRIP_VISAS` | the user's, encrypted: their passport and visas | trips say nothing of visas (`lib/trips/visaSettings.ts`) |
 | `SETUP` | the user's | none: the setup of the first visit is over (`lib/setup.ts`). No setting to choose, only where a new user is in it |
+| `SPOTIFY_LISTED` | an admin's, about the user | none: not on the list of this server's app at Spotify, as far as anybody said (`lib/spotify/account.ts`). The setup offers Spotify only to who is |
+| `CALENDAR_OFFERED` | the user's | none: the calendar "Concerts" wasn't offered to them yet (`lib/googleCalendar/account.ts`). No setting to choose |
 | `FANART_API_KEY` | global | artists get a release cover at best |
 | `TRAVELPAYOUTS_TOKEN`, `IGNAV_API_KEY` | global | that flight source is off ([FLIGHTS.md](FLIGHTS.md)) |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | global | nobody can connect Spotify ([SPOTIFY.md](SPOTIFY.md)) or sign in with it |

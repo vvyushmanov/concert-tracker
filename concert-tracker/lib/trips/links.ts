@@ -1,37 +1,23 @@
-/** Where to look up a flight, a train or a bus of a trip (#216). Pure functions. */
-import { DAY_SECONDS as DAY } from '@/lib/concertDates';
+/** Where to look a flight, a train or a bus of a trip up elsewhere, on its day (#216, #357). Pure functions. */
 import { searchUrl } from '@/lib/flights/view';
 import type { City } from './rides';
-import { ridesOf, waysOf, type Plan, type TripRules } from './rules';
-
-export interface SearchLink {
-  text: string;
-  href: string;
-}
+import { WINDOW, type Part } from './timetable';
 
 const ddmm = (day: number): string => new Date(day * 1000).toISOString().slice(5, 10).split('-').reverse().join('');
-/** One way on Aviasales, for one person. */
-const oneWay = (from: string, day: number, to: string): string => `https://www.aviasales.com/search/${from}${ddmm(day)}${to}1`;
-const transit = (from: string, to: string): string =>
-  `https://www.google.com/maps/dir/?${new URLSearchParams({ api: '1', origin: from, destination: to, travelmode: 'transit' })}`;
-/** "Wien, Austria": there is a Praha in more than one country. */
-const place = (c: City): string => [c.name, c.countryName].filter(Boolean).join(', ');
 
-/** Every way of the plan, in its order. `home`: "Lisbon, Portugal". */
-export function searchLinks(plan: Plan, home: string, rules: Pick<TripRules, 'rideHours'>): SearchLink[] {
-  const both = waysOf(plan);
-  if (!both) return [];
-  const [first, last] = [plan.picks[0], plan.picks[plan.picks.length - 1]];
-  const { there, back } = both;
-  const rides = ridesOf(plan.picks, rules).map((r) => ({ text: `${r.from.name} to ${r.to.name}`, href: transit(place(r.from), place(r.to)) }));
-  if (there.from && there.to && there.from === back.from && there.to === back.to) {
-    return [{ text: 'Flights there and back', href: searchUrl(there.from, there.to, plan.out, plan.back) }, ...rides];
-  }
-  const outward = there.by === 'land' ? transit(home, place(first.city)) : there.from && there.to && oneWay(there.from, plan.out, there.to);
-  const homeward = back.by === 'land' ? transit(place(last.city), home) : back.from && back.to && oneWay(back.to, plan.back, back.from);
-  return [
-    ...(outward ? [{ text: there.by === 'land' ? `Home to ${first.city.name}` : 'Flight there', href: outward }] : []),
-    ...rides,
-    ...(homeward ? [{ text: back.by === 'land' ? `${last.city.name} to home` : 'Flight back', href: homeward }] : []),
-  ];
+/** A flight on the user's page: airports by their code, days at midnight UTC. */
+export interface FlightLeg {
+  from: string;
+  to: string;
+  day: number;
 }
+/** On Aviasales, for one person: there and back between the same airports, else the first one alone. */
+export const flightLink = ([out, back]: FlightLeg[]): string =>
+  back && back.from === out.to && back.to === out.from ? searchUrl(out.from, out.to, out.day, back.day) : `https://www.aviasales.com/search/${out.from}${ddmm(out.day)}${out.to}1`;
+
+/** Trains and buses on Google Maps from this part of the day on. The day is in a part of the address Google doesn't describe; without it, it is today. */
+export const transitLink = (from: string, to: string, day: number, part: Part): string =>
+  `https://www.google.com/maps/dir/${encodeURIComponent(from)}/${encodeURIComponent(to)}/data=!4m6!4m5!2m3!6e0!7e2!8j${day + WINDOW[part].from * 3600}!3e3?hl=en`;
+
+/** "Wien, Austria": there is a Praha in more than one country. */
+export const place = (c: Pick<City, 'name' | 'countryName'>): string => [c.name, c.countryName].filter(Boolean).join(', ');

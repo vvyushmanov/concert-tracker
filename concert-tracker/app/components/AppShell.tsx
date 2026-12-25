@@ -6,6 +6,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { ReloadBadges } from './BadgesContext';
 import { useWayToTop } from './BarLink';
 import BottomBar from './BottomBar';
+import CalendarOffer from './CalendarOffer';
 import TopBar from './TopBar';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { takeEarlyInput, typeAgain } from '@/lib/earlyInput';
@@ -124,6 +125,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       {bars && <BottomBar {...props} />}
+      {bars && <CalendarOffer />}
     </ReloadBadges.Provider>
   );
 }

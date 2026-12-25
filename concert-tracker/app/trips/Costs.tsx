@@ -1,19 +1,18 @@
-/** What the trip costs one person (#216), what that is based on, and where to look it up. */
+/** What the trip costs one person (#216), and what that is based on. */
 import Link from 'next/link';
-import { ExternalLink } from 'lucide-react';
 import { euros } from '@/lib/flights/view';
-import { costsOf, waysBasis } from '@/lib/trips/costs';
+import { costsOf, ridesBasis, waysBasis } from '@/lib/trips/costs';
 import type { Fare } from '@/lib/trips/fares';
-import { searchLinks } from '@/lib/trips/links';
 import type { TripData } from '@/lib/trips/load';
 import { waysOf, type Plan } from '@/lib/trips/rules';
+import type { Ticket } from '@/lib/trips/tickets';
 import { about, listed, plural, unpricedText } from '@/lib/trips/view';
 
 const link = 'text-blue-700 underline underline-offset-2 dark:text-blue-400';
 
-/** `fare`: of a saved trip, the price of its flights. */
-export default function Costs({ plan, home, fare, ...props }: { plan: Plan; fare?: Fare | null } & Pick<TripData, 'rules' | 'home'>) {
-  const rules = { ...props.rules, fare };
+/** `fare`: of a saved trip, the price of its flights. `tickets`: what is chosen for its ways. */
+export default function Costs({ plan, fare, tickets, ...props }: { plan: Plan; fare?: Fare | null; tickets: Ticket[] } & Pick<TripData, 'rules'>) {
+  const rules = { ...props.rules, fare, tickets };
   const ways = waysOf(plan);
   if (!ways) return null;
   const costs = costsOf(plan, rules);
@@ -44,16 +43,8 @@ export default function Costs({ plan, home, fare, ...props }: { plan: Plan; fare
       {costs.unpriced.length > 0 && (
         <p className="mt-3 text-sm">Not in the sum: {costs.unpriced.length === 1 ? 'the ticket' : 'the tickets'} for {listed(costs.unpriced.map(unpricedText))}. {costs.unpriced.some((c) => c.ticket) ? 'Only prices in euros are added up.' : 'No price is known yet.'}</p>
       )}
-      <h3 className="mt-4 text-sm font-semibold">Look it up</h3>
-      <ul className="mt-1 grid">
-        {searchLinks(plan, home.name, rules).map((l, i) => (
-          <li key={`${i} ${l.text}`}>
-            <a href={l.href} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-[44px] items-center gap-1.5 text-sm ${link}`}>{l.text}<ExternalLink aria-hidden="true" className="h-3.5 w-3.5 flex-none" /></a>
-          </li>
-        ))}
-      </ul>
       <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
-        {waysBasis(plan, rules)} Rides between cities are worked out from the distance. Housing is your usual {euros(rules.nightEuros)} a night. <Link href="/settings#trips" className={link}>Change</Link>
+        {waysBasis(plan, rules)} {ridesBasis(plan, rules)} Housing is your usual {euros(rules.nightEuros)} a night. <Link href="/settings#trips" className={link}>Change</Link>
       </p>
     </section>
   );

@@ -7,6 +7,8 @@ const DAY = 86_400;
  */
 export type Kind = 'month' | 'live';
 
+/** Airlines sell about eleven months ahead. */
+export const LAST_DAY_AHEAD = 330;
 export const MONTH_EVERY = 3 * DAY;
 /** The nearer the concert, the more often a live price is worth a request: never later than when the next, shorter interval begins. */
 export const liveEvery = (daysAhead: number): number =>
@@ -17,6 +19,8 @@ export const maxAge = (kind: Kind, daysAhead: number): number => (kind === 'mont
 /** The city and days a search was for: a concert that moved is asked again. */
 export const tripKey = (c: { cityMappingId: number; dateStart: number; dateEnd: number }) => `${c.cityMappingId}:${c.dateStart}:${c.dateEnd}`;
 
-/** FLIGHTS_JOB_ENABLED=false: no searches, whatever keys are in the settings. For a copy of production, which has production's keys. */
-export const flightsEnabled = (env: Record<string, string | undefined> = process.env): boolean =>
-  env.FLIGHTS_JOB_ENABLED?.trim().toLowerCase() !== 'false';
+const isOn = (value: string | undefined): boolean => value?.trim().toLowerCase() !== 'false';
+/** FLIGHTS_JOB_ENABLED=false: the job asks nobody, whatever keys are in the settings. For a copy of production, which has production's keys. */
+export const flightsEnabled = (): boolean => isOn(process.env.FLIGHTS_JOB_ENABLED);
+/** FLIGHT_SEARCH_ENABLED=false: nor is anybody asked when a user looks for a flight of a trip. */
+export const searchEnabled = (): boolean => isOn(process.env.FLIGHT_SEARCH_ENABLED);

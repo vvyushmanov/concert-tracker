@@ -8,6 +8,7 @@ import './require-test-db';
 import { DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
 import { setDepartures, setHome } from '@/lib/homeCity';
 import { prisma } from '@/lib/prisma';
+import type { Ticket } from '@/lib/trips/tickets';
 import { changePlan, deleteTrip, describeTrip, getTrip, listTrips, MAX_NAME, parseName, parseNotes, parsePlan, restoreTrip, saveTrip, tripsWith, type SavedPlan } from '@/lib/trips/saved';
 
 const P = '__test_saved_trip_';
@@ -70,7 +71,7 @@ async function run() {
   const id = saved!.id;
   const got = await getTrip(me, id);
   const all = { visa: true, gone: true, near: true, price: true };
-  eq({ ...got, plan: sorted(got?.plan), createdAt: 0 }, { id, name: 'Two cities', notes: null, plan: plan(59, 66, [alder, birch, cedar]), version: 1, createdAt: 0, tells: all, turnedDown: [] }, 'it is there with its days, concerts and the must');
+  eq({ ...got, plan: sorted(got?.plan), createdAt: 0 }, { id, name: 'Two cities', notes: null, plan: plan(59, 66, [alder, birch, cedar]), tickets: [], version: 1, createdAt: 0, tells: all, turnedDown: [] }, 'it is there with its days, concerts and the must');
   eq(await saveTrip(me, 'Nothing', plan(59, 66, [2 ** 30])), null, 'a trip of concerts nobody knows is none');
 
   console.log('Nobody else:');
@@ -92,6 +93,14 @@ async function run() {
   eq(await changePlan(me, id, 2, plan(59, 67, [])), 3, 'all concerts may go');
   eq(await changePlan(me, id, 3, next), 4, 'and come back');
   eq([await describeTrip(me, id, { name: 'Wien' }), await describeTrip(me, id, { name: 'Wien' }), await describeTrip(me, id, { notes: 'Hotel Post' })], [true, true, true], 'a name, the same again, and notes');
+  const flight: Ticket = { by: 'air', legs: [{ start: 'home', end: 1, day: next.days!.out, leaves: '12:10', arrives: '16:40', nights: 0, minutes: 210, changes: 0, from: 'LIS', to: 'VIE', lines: ['TP 1'] }], euros: 90, name: null, link: null };
+  await prisma.trip.update({ where: { id }, data: { newSince: 5 } });
+  const since = async () => (await prisma.trip.findUniqueOrThrow({ where: { id } })).newSince;
+  eq([await changePlan(me, id, 4, next, [flight]), (await getTrip(me, id))?.tickets, await since()], [5, [flight], 5], 'a chosen flight is a change, but what is new for the trip stays new');
+  eq([await changePlan(me, id, 4, next, [flight]), await changePlan(me, id, 4, next, []), await changePlan(me, id, 4, next)], [5, 'changed', 5], 'the same again is fine, another choice from an old version is not');
+  eq([await changePlan(me, id, 5, next), (await getTrip(me, id))?.tickets], [6, [flight]], 'a page from before there was that keeps it');
+  eq([await changePlan(me, id, 6, next, []), (await getTrip(me, id))?.tickets], [7, []], 'and it can be taken away');
+  await prisma.trip.update({ where: { id }, data: { version: 4 } });
   const described = await getTrip(me, id);
   eq([described?.name, described?.notes, described?.version], ['Wien', 'Hotel Post', 4], 'are kept, and a plan open elsewhere stays valid');
 

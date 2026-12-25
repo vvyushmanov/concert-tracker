@@ -15,6 +15,7 @@ export default async function AdminUsersPage() {
     redirect('/');
   }
 
+  const available = await availableProviders();
   return (
     <div className="py-6 sm:py-8 bg-gray-50 dark:bg-gray-900 min-h-page">
       <div className="page-column">
@@ -25,8 +26,8 @@ export default async function AdminUsersPage() {
           </p>
         </div>
 
-        <div className="mb-8"><Invites isAdmin everybody available={await availableProviders()} /></div>
-        <UsersManagement />
+        <div className="mb-8"><Invites isAdmin everybody available={available} /></div>
+        <UsersManagement spotify={available.includes('spotify')} />
       </div>
     </div>
   );
