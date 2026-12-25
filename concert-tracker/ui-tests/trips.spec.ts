@@ -212,8 +212,8 @@ test('many concerts on one day, one that vanished, and flights on the day of a c
 
 test('a concert no trip can hold says why', async ({ page, user }) => {
   const tomorrow = (serverToday() + DAY - SAT) / DAY;
-  // İstanbul is too far from Lisbon to leave on the day itself, whatever weekday it is
-  const { Alder, Birch } = await shows(user, { Alder: { city: 'İstanbul', day: tomorrow }, Birch: { city: 'Wien', day: 0, days: 20 } });
+  // Yerevan is too far from Lisbon to leave on the day itself, also on a Saturday
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Yerevan', day: tomorrow }, Birch: { city: 'Wien', day: 0, days: 20 } });
   await page.goto(`/?concert=${Alder.id}`);
   await expect(panel(page).getByText('There is not enough time left before the concert.')).toBeVisible();
   await expect(panel(page).getByRole('link', { name: 'Your limits' })).toBeHidden();

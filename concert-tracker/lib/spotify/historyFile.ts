@@ -125,6 +125,8 @@ export function apart(ranges: Range[]): Range[] {
 /** What one request takes: a stretch of time and all plays in it. */
 export interface Part extends Range {
   artists: string[];
+  /** Beside `artists` Spotify's IDs of them, where a backup has them (lib/backup/import.ts): the file itself hasn't. */
+  artistIds?: (string | null)[];
   /** [Unix seconds, index in `artists`, track] */
   plays: [number, number, string][];
 }
