@@ -532,7 +532,7 @@ async function addConcert(tx: Tx, catalogue: Catalogue, concert: BackupConcert, 
     if ((await find()) !== undefined) return false;
   }
   const { created, source: own } = await writeRecord(tx, { ...first.record, country, ...(search && { also: catalogue.also(concert, search.artist) }) }, first.seenAt);
-  const { concertId: id } = await tx.concertSource.findUniqueOrThrow({ where: { sourceId: own! }, select: { concertId: true } });
+  const { concertId: id, wrongAt } = await tx.concertSource.findUniqueOrThrow({ where: { sourceId: own! }, select: { concertId: true, wrongAt: true } });
   const added = new Set([own!]);
   for (const source of sources) {
     const { url, said: text, since, seenAt: lastSeenAt, goneAt: gone, artist, pages } = source;
@@ -545,7 +545,7 @@ async function addConcert(tx: Tx, catalogue: Catalogue, concert: BackupConcert, 
       firstSeenAt: since, goneAt: gone, ...(record && { said: storeSaid(saidBy(record), record) }),
       ...(isFoundId(sourceId) && { pages: JSON.stringify(pages.length > 0 ? pages : [url]) }),
     };
-    await tx.concertSource.upsert({ where: { sourceId }, update: sourceId === own ? data : {}, create: { sourceId, concertId: id, eventUrl: url, lastSeenAt, ...data } });
+    await tx.concertSource.upsert({ where: { sourceId }, update: sourceId === own && wrongAt === null ? data : {}, create: { sourceId, concertId: id, eventUrl: url, lastSeenAt, ...data } });
   }
   await retell(tx, id, nothingYet());
   if (!created) return false; // it says what it said, or what the ingest makes of the two
