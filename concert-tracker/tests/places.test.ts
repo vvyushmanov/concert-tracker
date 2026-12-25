@@ -1,0 +1,66 @@
+/**
+ * Which place a spelling of the source means (lib/places.ts, #346), by the list that comes with the app:
+ *   npx tsx tests/places.test.ts
+ */
+import { placeById, placeKey, placeOf, suburbOf } from '@/lib/places';
+
+let passed = 0;
+let failed = 0;
+const eq = (got: unknown, want: unknown, msg: string) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  ok ? passed++ : failed++;
+  console.log(ok ? `  ✅ ${msg}` : `  ❌ ${msg}\n     got  ${JSON.stringify(got)}\n     want ${JSON.stringify(want)}`);
+};
+const means = (country: string, spelling: string, name: string | undefined) => eq(placeOf(country, spelling)?.name, name, `${country} "${spelling}": ${name ?? 'nobody knows'}`);
+
+console.log('\n== one place, whatever the language ==');
+for (const spelling of ['München', 'Munich', 'MUNCHEN', 'Мюнхен']) means('de', spelling, 'Munich');
+for (const spelling of ['Köln', 'Koln', 'Cologne', 'Colonia']) means('de', spelling, 'Köln');
+means('at', 'Wien / Vienna', 'Vienna');
+means('at', 'St. Pölten', 'Sankt Pölten');
+means('at', 'Saint Polten', 'Sankt Pölten');
+means('ge', 'თბილისი', 'Tbilisi');
+means('ge', 'Тбилиси', 'Tbilisi');
+means('am', 'Երևան', 'Yerevan');
+
+console.log('\n== several of one name ==');
+means('de', 'Frankfurt', 'Frankfurt am Main');
+means('de', 'Frankfurt (Oder)', 'Frankfurt (Oder)');
+means('de', 'Frankfurt (Main)', 'Frankfurt am Main');
+means('de', 'Halle (Saale)', 'Halle (Saale)');
+means('de', 'Halle/Westfalen', 'Halle');
+eq([placeOf('de', 'Halle/Westfalen')!.latitude > 52, placeOf('de', 'Halle (Saale)')!.latitude < 52], [true, true], 'and they are two places');
+means('de', 'Halle', 'Halle (Saale)'); // ten times as big as the other
+eq(placeOf('de', 'Halle', { latitude: 52.06, longitude: 8.36 })?.name, 'Halle (Saale)', 'wherever it was stored to be');
+means('de', 'Neunkirchen', undefined);
+means('de', 'Neunkirchen (no such part)', undefined);
+eq(placeOf('de', 'Neunkirchen', { latitude: 49.35, longitude: 7.18 })?.inhabitants! > 40_000, true, 'the one at its stored coordinates');
+eq(placeOf('fr', 'Montreuil', { latitude: 50.46, longitude: 1.76 })?.latitude! < 49, true, 'the Montreuil beside Paris, wherever it was stored to be');
+
+console.log('\n== a part in brackets, a suburb, what the list does not know ==');
+means('fr', 'Lyon (Villeurbanne)', 'Lyon');
+means('fr', 'Lyon (Décines-Charpieu)', 'Lyon');
+means('fr', 'Villeurbanne', 'Villeurbanne');
+means('fr', 'Paris, France', 'Paris');
+means('de', 'Testville', undefined);
+means('de', '', undefined);
+means('xx', 'Paris', undefined);
+
+console.log('\n== whose suburb ==');
+const cityOf = (country: string, spelling: string) => suburbOf(country, placeOf(country, spelling)!)?.name;
+for (const [spelling, city] of [['Saint-Denis', 'Paris'], ['Montreuil', 'Paris'], ['Cergy', 'Paris'], ['Le Haillan', 'Bordeaux'], ['Bron', 'Lyon'], ['Roubaix', 'Lille']]) eq(cityOf('fr', spelling), city, `${spelling} is ${city}`);
+for (const spelling of ['Heidelberg', 'Mainz', 'Memmingen']) eq(cityOf('de', spelling), undefined, `${spelling} stays itself`);
+eq([cityOf('fr', 'Paris'), cityOf('fr', 'Bordeaux'), cityOf('de', 'Lindau')], [undefined, undefined, undefined], 'and so do a big city and a town near a border');
+eq(suburbOf('fr', { latitude: 48.9, longitude: 2.36 })?.name, 'Paris', 'a village the list does not know, by its coordinates');
+
+console.log('\n== what is told about a place ==');
+const lyon = placeOf('fr', 'Lyon')!;
+eq([lyon.id, Math.round(lyon.latitude), Math.round(lyon.longitude), lyon.inhabitants > 400_000], [2996944, 46, 5, true], 'its number, coordinates and inhabitants');
+eq([placeById('fr', 2996944)?.name, placeById('de', 2996944)], ['Lyon', undefined], 'found by its number too');
+eq(placeKey(' Ste-Foy /  St.Étienne '), 'ste foy saint etienne', 'a name as it is looked up');
+// Both ends of the list
+eq(placeOf('ad', 'Andorra la Vella')?.name, 'Andorra la Vella', 'the first country');
+eq(placeOf('zw', 'Harare')?.name, 'Harare', 'the last one');
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

@@ -46,6 +46,9 @@ wait_for() {
   echo "✓ $what"
 }
 
+# Read at run time (lib/places.ts): the build's tracer has to be told about it
+docker run --rm --entrypoint test "$image" -f /app/lib/places.tsv.gz || { echo '✗ the list of places is not in the image' >&2; exit 1; }
+
 docker network create "$id" >/dev/null
 docker run -d --name "$id-db" --network "$id" --memory 512m --tmpfs /var/lib/mysql \
   -v "$top/concert-tracker/scripts/mariadb.cnf:/etc/mysql/conf.d/zz-low-memory.cnf:ro" \

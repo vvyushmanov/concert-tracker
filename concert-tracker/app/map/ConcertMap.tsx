@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import L from 'leaflet';
+import { MAP_CREDITS } from '@/app/components/mapCredits';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
@@ -114,7 +115,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
 
     // Add OpenStreetMap tiles
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© OpenStreetMap contributors',
+      attribution: MAP_CREDITS,
       maxZoom: 19,
     }).addTo(map);
 

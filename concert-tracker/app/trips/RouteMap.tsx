@@ -3,6 +3,7 @@
 /** The cities of a trip on a map (#216), in their order. The ways from home and back leave it as dashed lines; a friend's home is nobody's business (#221). */
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
+import { MAP_CREDITS } from '@/app/components/mapCredits';
 import type { Place } from '@/lib/distance';
 import type { City } from '@/lib/trips/rides';
 
@@ -16,7 +17,7 @@ export default function RouteMap({ cities, home }: { cities: Spot[]; home: Place
   useEffect(() => {
     // One finger scrolls the page, and so does the wheel: the buttons and two fingers move the map.
     const m = L.map(box.current!, { scrollWheelZoom: false, dragging: !L.Browser.mobile, zoomSnap: 0.5 }).setView([50, 12], 4);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(m);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: MAP_CREDITS, maxZoom: 19 }).addTo(m);
     map.current = { map: m, route: L.layerGroup().addTo(m) };
     const resize = new ResizeObserver(() => m.invalidateSize());
     resize.observe(box.current!);
