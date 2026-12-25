@@ -61,6 +61,10 @@ or more days, and in any case when the next, shorter interval begins. At most 40
 **Saved trips** (#220, `lib/flights/savedTrips.ts`): the flights of the trip as a whole, one request a week, at most 15 of the 40 a day ([TRIPS.md](TRIPS.md)). A concert
 that is only Interested and in a saved trip to come has no paid search of its own; one the user is going to does.
 
+**Chosen for a trip** (#357, `lib/flights/onSale.ts`): when a user opens the flights of a trip's day, Ignav is asked for that way, or for both on
+one ticket, and once more for who sells a chosen one. The answer is kept six hours for everybody (`FlightSearch`). These requests have limits of
+their own, 30 a day and 300 in 30 days, so that neither the job nor the user waits for the other.
+
 **Which offer.** The cheapest one is often a 25-hour trip. Offers are compared by price plus
 €15 for every hour on the way, the ride from the airport included (80 km/h). A live offer has
 to land by 15:00 on the first day and leave after 05:00 on the morning after the last.

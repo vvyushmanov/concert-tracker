@@ -30,7 +30,7 @@ const IN_THE_FILE: Record<string, { kept: string; not?: string }> = {
   ArtistHint: { kept: 'artistId dismissed', not: 'createdAt' },
   // A deleted one isn't in it. What is news for a trip begins anew with the import, and so do the prices of its flights.
   // A file shows no trip to friends (`shown`), and who joined whose (`groupId`) is an id of the server
-  Trip: { kept: 'name notes dayOut dayBack createdAt updatedAt remindVisa remindGone remindNear remindPrice', not: 'id version deletedAt newSince fareKey fareNextAt paidNextAt shown groupId' },
+  Trip: { kept: 'name notes dayOut dayBack createdAt updatedAt remindVisa remindGone remindNear remindPrice tickets', not: 'id version deletedAt newSince fareKey fareNextAt paidNextAt shown groupId' },
   TripConcert: { kept: 'concertId must', not: 'tripId knownDay knownCityId' },
   TripTold: { kept: 'what day', not: 'tripId at' }, // but for the new concerts they were told about: they are old elsewhere
   TurnedDownWeek: { kept: 'dayBack concertIds', not: 'id createdAt' },
