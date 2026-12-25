@@ -121,6 +121,18 @@ async function week() {
   site.set(tourOf('Vale'), []);
   same(await later(7), '2027-04-12 elsewhere', 'the day before it isn’t looked for: a page may have cleared it away');
 
+  await section('two bands of one evening');
+  await find('Vale', [A, B]);
+  await find('Other', [A, B], { performers: [`${P}vale`] });
+  const bill = async () => JSON.parse((await prisma.concert.findUniqueOrThrow({ where: { id: await idOf(B[0]) }, select: { performers: true } })).performers).length;
+  same([(await all()).length, await bill()], [2, 2], 'are one concert');
+  for (const band of ['Vale', 'Other']) site.set(tourOf(band), [A]);
+  await later(7);
+  const time = Date.now;
+  let ticks = 0;
+  Date.now = () => time() + 1000 * ticks++; // each look at the clock is a second later
+  try { await later(7); } finally { Date.now = time; }
+  same([(await all())[1], await bill()], ['04-12 Hamburg gone (gone) (gone)', 2], 'dropped by both pages in one run: gone, and still of both');
   await section('when it was noticed');
   await find('Vale', [A, B]);
   site.set(tourOf('Vale'), [A]);
@@ -215,6 +227,11 @@ async function moved() {
   await later(7);
   await find('Vale', [A, ['2027-09-20', 'Hamburg']]);
   same(await later(7), '2027-04-10 there, 2027-04-12 moved, 2027-09-20 there', 'the old one moves there, too (lib/duplicates.ts makes one of them)');
+  await section('while another of its pages doesn’t open');
+  await find('Vale', [A, B], { pages: ['https://hall.example/shows'] });
+  site.set('https://hall.example/shows', 'HTTP 503');
+  site.set(tourOf('Vale'), [A, ['2027-09-20', 'Hamburg']]);
+  same([await later(7), await later(7), await all()], ['2027-04-10 there, 2027-04-12 elsewhere', '2027-04-10 there, 2027-04-12 moved', ['04-10 Berlin', '09-20 Hamburg']], 'the one that does says where to');
   await section('nobody knows where to');
   await find('Vale', [A, B]);
   site.set(tourOf('Vale'), [A, ['2027-09-20', 'Hamburg'], ['2027-09-21', 'Hamburg']]);

@@ -133,7 +133,7 @@ async function lookFor(artistId: number, all: Row[], now: number, open: typeof o
     const claim: Claim = { artist, day: concertDayKey(row.from), cities: [...found.cityNames, readSaid(row.said)?.city_on_pages ?? []].flat(), venue: found.venue || undefined, longerNames };
     let finding = await find(claim, row, read);
     // The second time in a row, or the page says so: where is it now?
-    if (finding.kind === 'cancelled' || (finding.kind === 'missing' && row.missedAt !== null)) {
+    if (finding.kind === 'cancelled' || (['missing', 'elsewhere'].includes(finding.kind) && row.missedAt !== null)) {
       const to = await newDay(claim, row, found, read, now);
       if (to) finding = { kind: 'moved', to };
     }
@@ -219,9 +219,10 @@ export async function lookAtFound(now: number, tag: string, signal?: AbortSignal
 
   const recent = over.filter(({ row }) => (row.missedAt ?? now) > now - LONG);
   const isHeld = new Set(recent.map((l) => artistOf(l.row.sourceId))).size > Math.max(MOST_ARTISTS_AT_ONCE, due.length / 5);
+  const at = clock(); // the same for all: lib/tell.ts takes those of the last moment together
   for (const l of over) {
     const wait = isHeld && recent.includes(l);
-    await mark(l.row, { lookedAt: now, missedAt: l.row.missedAt ?? now, ...(!wait && { goneAt: clock() }) });
+    await mark(l.row, { lookedAt: now, missedAt: l.row.missedAt ?? now, ...(!wait && { goneAt: at }) });
     if (wait) report.held++;
     else report.gone.push(l);
   }
