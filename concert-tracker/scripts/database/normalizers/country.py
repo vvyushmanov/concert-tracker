@@ -62,6 +62,14 @@ COUNTRY_NAME_TO_CODE = {
     'Ukraine': 'ua',
     'Israel': 'il',
     'South Africa': 'za',
+    'Brunei': 'bn',
+    'DR Congo': 'cd',
+    'Micronesia': 'fm',
+    'Palestine': 'ps',
+    'Vatican City': 'va',
+    'British Virgin Islands': 'vg',
+    'U.S. Virgin Islands': 'vi',
+    'Kosovo': 'xk',  # not in ISO 3166-1; the source and the crawler know it by this code
 }
 
 
@@ -93,13 +101,14 @@ def _load_index():
     by_text, names = {}, {}
     for r in rows:
         code = r['alpha_2']
-        names[code] = r['name']
+        names[code] = r.get('common_name') or r['name']
         for key in ('name', 'official_name', 'common_name', 'alpha_2', 'alpha_3'):
             if r.get(key):
                 by_text.setdefault(_fold(r[key]), code)
     for alias, code in COUNTRY_NAME_TO_CODE.items():
         by_text[_fold(alias)] = code
         names[code] = alias  # keep the names already in use ("Turkey", "Czech Republic")
+        by_text.setdefault(code, code)
     _INDEX = (by_text, names)
     return _INDEX
 

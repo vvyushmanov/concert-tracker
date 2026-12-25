@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import CountryField from '@/app/components/CountryField';
 import { onTheWay } from '@/lib/onTheWay';
 
 interface Country {
@@ -25,7 +26,6 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<StatusMessage>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [newCountryInput, setNewCountryInput] = useState('');
   const [addingCountry, setAddingCountry] = useState(false);
   const [updatingCountryId, setUpdatingCountryId] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Country | null>(null);
@@ -55,13 +55,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
         country.code.toLowerCase().includes(query)
       );
 
-  const handleAddCountry = async () => {
-    const trimmed = newCountryInput.trim();
-    if (!trimmed) {
-      setMessage({ type: 'error', text: 'Please enter a country name or code' });
-      return;
-    }
-
+  const handleAddCountry = async (input: string): Promise<boolean> => {
     setAddingCountry(true);
     setMessage(null);
 
@@ -69,7 +63,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
       const response = await fetch('/api/settings/user-countries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input: trimmed })
+        body: JSON.stringify({ input })
       });
 
       const result = await response.json();
@@ -82,12 +76,13 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
         const filtered = prev.filter(c => c.id !== result.country.id);
         return [...filtered, result.country].sort((a, b) => a.name.localeCompare(b.name));
       });
-      setNewCountryInput('');
       setMessage({ type: 'success', text: result.message || 'Country added and activated for you' });
       startRefresh(() => router.refresh());
+      return true;
     } catch (error: any) {
       console.error('Error adding country:', error);
       setMessage({ type: 'error', text: error.message || 'Failed to add country' });
+      return false;
     } finally {
       setAddingCountry(false);
     }
@@ -195,26 +190,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
 
         {/* Add Country Section */}
         <div className="mb-6 pb-6 border-b border-gray-200 dark:border-gray-700">
-          <label className="block text-sm font-medium text-gray-700 mb-2 dark:text-gray-300">
-            Add New Country
-          </label>
-          <div className="flex flex-wrap gap-3">
-            <input
-              type="text"
-              value={newCountryInput}
-              onChange={(e) => setNewCountryInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleAddCountry()}
-              placeholder="Country name or ISO code (e.g., Germany or DE)"
-              className="min-w-0 flex-1 basis-48 px-3 py-2 border border-gray-300 bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder:text-gray-500 dark:placeholder:text-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-            />
-            <button
-              onClick={handleAddCountry}
-              disabled={addingCountry}
-              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors dark:disabled:bg-gray-600"
-            >
-              {addingCountry ? 'Adding...' : 'Add Country'}
-            </button>
-          </div>
+          <CountryField label="Add New Country" button={addingCountry ? 'Adding...' : 'Add Country'} placeholder="Country name or ISO code (e.g., Germany or DE)" disabled={addingCountry} onAdd={handleAddCountry} />
         </div>
 
         {/* Search Bar */}

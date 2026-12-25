@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Plus } from 'lucide-react';
+import CountryField from '@/app/components/CountryField';
 import { onTheWay } from '@/lib/onTheWay';
 import type { CountryChoice } from '@/lib/setup';
 
@@ -17,18 +18,23 @@ export default function Countries({ choices, coming }: { choices: CountryChoice[
   const router = useRouter();
   const [countries, setCountries] = useState(choices);
   const [busy, setBusy] = useState<string | null>(null);
-  const [other, setOther] = useState('');
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
 
   const put = (country: CountryChoice) => setCountries((old) => (old.some((c) => c.code === country.code) ? old.map((c) => (c.code === country.code ? country : c)) : [...old, country]));
-  const failed = () => setMessage({ error: true, text: "Couldn't save. Try again." });
+  const failed = () => {
+    setMessage({ error: true, text: "Couldn't save. Try again." });
+    return false;
+  };
 
-  const add = async (input: string, code: string) => {
+  const add = async (input: string, code: string): Promise<boolean> => {
     setBusy(code);
     setMessage(null);
     const { status, body } = await send('POST', { input });
     setBusy(null);
-    if (status === 400) return setMessage({ error: true, text: `No country is called “${input}”. Try its English name.` });
+    if (status === 400) {
+      setMessage({ error: true, text: `No country is called “${input}”. Try its English name.` });
+      return false;
+    }
     if (!body?.success) return failed();
     put({ id: body.country.id, name: body.country.name, code: body.country.code, chosen: true });
     setMessage({ error: false, text: `${body.country.name} is on your list.` });
@@ -60,14 +66,9 @@ export default function Countries({ choices, coming }: { choices: CountryChoice[
           </li>
         ))}
       </ul>
-      <form className="mt-6" onSubmit={async (e) => { e.preventDefault(); if (other.trim() && (await add(other.trim(), ''))) setOther(''); }}>
-        <label htmlFor="other-country" className="block text-sm font-semibold">Another country</label>
-        <div className="mt-1.5 flex flex-wrap gap-2">
-          <input id="other-country" value={other} onChange={(e) => setOther(e.target.value)} maxLength={100} autoComplete="off" placeholder="Norway"
-            className="min-h-[44px] min-w-0 flex-1 basis-52 rounded-md border border-gray-400 bg-white px-3 text-base text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-500 dark:bg-gray-700 dark:text-gray-100 dark:placeholder:text-gray-300" />
-          <button type="submit" disabled={busy !== null || !other.trim()} className="min-h-[44px] rounded-md bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 disabled:bg-gray-200 disabled:text-gray-600 dark:disabled:bg-gray-700 dark:disabled:text-gray-300">Add</button>
-        </div>
-      </form>
+      <div className="mt-6">
+        <CountryField label="Another country" button="Add" placeholder="Norway" disabled={busy !== null} onAdd={(text) => add(text, '')} />
+      </div>
       <p role="status" className={`text-sm ${message ? 'mt-3' : ''} ${message?.error ? 'text-red-700 dark:text-red-400' : 'text-gray-600 dark:text-gray-300'}`}>{message?.text}</p>
       {coming.length > 0 && <p className="mt-3 text-sm">{onTheWay(coming)}</p>}
     </section>
