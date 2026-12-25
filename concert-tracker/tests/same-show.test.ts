@@ -1,6 +1,5 @@
 /**
- * Which listings are one show (lib/sameShow.ts). The Python writer has the same rules, and
- * scripts/tests/test_same_show.py runs the same cases:
+ * Which listings are one show (lib/sameShow.ts).
  *   npx tsx tests/same-show.test.ts
  */
 import { findShow, fold, knowsBetter, lineupOf, noVenue, partOf, samePlace, sameShow, showOf, sourceIdFromUrl } from '@/lib/sameShow';

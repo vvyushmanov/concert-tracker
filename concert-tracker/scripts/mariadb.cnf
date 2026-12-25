@@ -27,7 +27,7 @@ skip_name_resolve
 log_warnings = 1
 
 # Headroom, not cost: memory is per open connection, not per slot. Prisma's
-# pool is 2×CPUs+1 and each Python script has its own SQLAlchemy pool
+# pool is 2×CPUs+1, and twice that while a new version takes over
 max_connections        = 50
 thread_cache_size      = 4
 table_open_cache       = 64

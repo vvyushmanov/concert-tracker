@@ -1,5 +1,5 @@
 # Dev stack: hot reload, otherwise mirrors docker-compose.yml (same MariaDB image
-# + profile + limits, same Node/Python base, same env contract). Only the web
+# + profile + limits, same Node base, same env contract). Only the web
 # server differs: `next dev` instead of the standalone build, and no mem_limit
 # (the dev compiler needs far more than prod's 512 MB). To test the real prod
 # image next to it: WEB_PORT=3001 docker compose up -d --build
@@ -84,11 +84,8 @@ services:
       # As in prod: secret from env, any Host trusted (LAN/Tailscale testing)
       - AUTH_SECRET=${AUTH_SECRET}
       - AUTH_TRUST_HOST=true
-      # Bearer token for POST /api/ingest (desktop scraper agent). Read by the
-      # Next.js process env here — the mounted /app/.env is only seen by Python's
-      # load_dotenv, not Node, so this MUST be in the environment block.
+      # Bearer token for POST /api/ingest (desktop scraper agent)
       - INGEST_TOKEN=${INGEST_TOKEN}
-      - INGEST_WRITER=${INGEST_WRITER:-}
       - METRICS_TOKEN=${METRICS_TOKEN:-}
       - WATCHPACK_POLLING=true
     command: sh scripts/startup.sh

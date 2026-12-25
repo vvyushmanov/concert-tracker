@@ -1,5 +1,5 @@
 /**
- * The parts of an address as the Python scripts read them (urllib.parse.urlsplit), which is
+ * The parts of an address as they are written (Python's urlsplit reads them the same), which is
  * not what `new URL()` does: that repairs what it is given, and here a broken address has to
  * stay broken. Server only.
  */

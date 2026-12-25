@@ -60,8 +60,7 @@ To try the production image locally next to the dev stack (its own database,
 port 3001): `WEB_PORT=3001 docker compose up -d --build`.
 
 It is sized for a small always-on box. Measured with real
-data, the web container peaks around 180 MB (plus ~55 MB while a Python ingest
-runs) and MariaDB sits near 110 MB; the images are about 360 MB (web) and
+data, the web container peaks around 180 MB and MariaDB sits near 110 MB; the images are about 360 MB (web) and
 460 MB (MariaDB). Each container also has a hard `mem_limit`.
 
 ## Staging and releases
@@ -163,7 +162,7 @@ data over, dump it once with a throwaway `mysql:8.0` container started on
 | Web | Next.js 16 (App Router), TypeScript, Tailwind, NextAuth v5 |
 | Data | Prisma and MariaDB 11.8 |
 | Map | Leaflet with marker clustering |
-| Ingest | A queue in the database; Python 3.12 stores the pages; the web app asks MusicBrainz, fanart.tv, the Cover Art Archive, Spotify and Nominatim |
+| Ingest | A queue in the database; the web app stores the pages and asks MusicBrainz, fanart.tv, the Cover Art Archive, Spotify and Nominatim |
 | Agent | Electron desktop scraper, pushing to `POST /api/ingest` |
 | API | Next.js route handlers under `app/api` |
 
@@ -178,10 +177,9 @@ Both compose files pair a database healthcheck with
 on a cold start.
 
 `concert-tracker/Dockerfile` builds in three stages (builder, Prisma CLI,
-runner). The runner is plain Alpine 3.23 with its own `nodejs` package (Node 24)
-and Python 3.12 without pip, which is about 80 MB lighter than the official Node
-image. It drops to a non-root `nextjs` user and carries the Python ingest scripts
-alongside the standalone Next.js build.
+runner). The runner is plain Alpine 3.23 with its own `nodejs` package (Node 24),
+which is about 80 MB lighter than the official Node image. It drops to a non-root
+`nextjs` user and runs the standalone Next.js build.
 
 `.env.example` lists what a deployment sets. API keys can also be entered in the
 app; `docs/CONFIGURATION_HIERARCHY.md` says which setting is global and which is
@@ -200,7 +198,7 @@ which throw the profile away.
 ## Status
 
 A personal project running on my own hardware, with no public instance. Every
-pull request runs the typecheck, the Python and TypeScript test suites against
+pull request runs the typecheck, the test suite against
 MariaDB, and the app in a real browser (Playwright) in GitHub Actions
 (`.github/workflows/ci.yml`); a merge to `main` publishes an image that Flux
 rolls out to the cluster.
