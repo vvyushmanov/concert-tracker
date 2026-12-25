@@ -78,7 +78,7 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
       ) : activeTab === 'calendar' ? (
         <CalendarTab isAdmin={isAdmin} ended={params.get('google')} />
       ) : activeTab === 'backup' ? (
-        <BackupTab isAdmin={isAdmin} />
+        <BackupTab isAdmin={isAdmin} ended={params.get('google')} />
       ) : (
         <>
           <HomeCitySection onLoaded={onHomeLoaded} />

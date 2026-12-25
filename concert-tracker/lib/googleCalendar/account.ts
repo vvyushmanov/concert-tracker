@@ -4,10 +4,11 @@
  */
 import { earliestToday } from '@/lib/concertDates';
 import { CALENDAR_SCOPE, googleApp, type Grant } from '@/lib/google/api';
-import { type Account, link } from '@/lib/identities';
+import { newAccess } from '@/lib/google/http';
+import { type Account, linkSame } from '@/lib/identities';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import { deleteCalendar, newAccess, revoke } from './api';
+import { deleteCalendar } from './api';
 import { inTurn, isBusy, openToken, RESTS, sealToken, syncCalendar } from './sync';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -73,9 +74,8 @@ export async function connectCalendar(userId: number, account: Account, grant: G
   if (!grant.scopes.split(' ').includes(CALENDAR_SCOPE)) return 'unticked';
   const data = { refreshToken: sealToken(grant.refresh), origin: origin.slice(0, 255), state: 'ok', problem: null, told: null, nextAt: null, updatedAt: now };
   const ended = await retryWrite(() => prisma.$transaction(async (tx) => {
-    const known = await tx.identity.findUnique({ where: { userId_provider: { userId, provider: 'google' } }, select: { subject: true } });
-    if (known && known.subject !== account.subject) return 'other';
-    if (!(await link(tx, userId, 'google', account, now))) return 'taken';
+    const problem = await linkSame(tx, userId, 'google', account, now);
+    if (problem) return problem;
     await tx.googleCalendar.upsert({ where: { userId }, update: data, create: { userId, createdAt: now, ...data } });
     return 'connected';
   }));
@@ -103,7 +103,8 @@ export async function lookAgain(userId: number, now = nowSec()): Promise<void> {
 }
 
 /**
- * Switch it off and give the permission back. `keep`: the calendar stays there with what is in it, and
+ * Switch it off and forget the key to it. The permission stays: Google would take back all this app may do for
+ * the user, on every server that shares the app (lib/google/disconnect.ts). `keep`: the calendar stays there with what is in it, and
  * is used again if they switch it on again. `delete`: it goes there, too. `forget`: it stays, but the
  * next one may be another account's. → why nothing was changed; null: it is off.
  */
@@ -121,8 +122,6 @@ export const disconnectCalendar = (userId: number, how: 'keep' | 'delete' | 'for
   await retryWrite(() => (how === 'keep' && calendar.calendarId && calendar.state !== 'gone'
     ? prisma.googleCalendar.updateMany({ where: { userId }, data: { state: 'off', refreshToken: '', problem: null, told: null, checkedAt: null, updatedAt: nowSec() } })
     : prisma.googleCalendar.deleteMany({ where: { userId } }))); // the entries too
-  // If Google doesn't answer, it stays among the apps in their Google account, and nobody here has the key to it.
-  const gone = refresh && (await revoke(refresh));
-  console.log(`[job=calendar] user ${userId}: disconnected${remove ? ', calendar deleted' : ''}${gone && gone.kind === 'ok' ? '' : ', permission not given back'}`);
+  console.log(`[job=calendar] user ${userId}: disconnected${remove ? ', calendar deleted' : ''}`);
   return null;
 });

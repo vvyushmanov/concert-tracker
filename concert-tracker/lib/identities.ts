@@ -40,6 +40,16 @@ export async function link(tx: Prisma.TransactionClient, userId: number, provide
 }
 
 /** False, and nothing changes: they would have no way to sign in any more. */
+/**
+ * For more than signing in, such as a calendar (#237): the account signs them in from then on, too.
+ * 'other': another one does already. 'taken': it signs in somebody else. Null: it is theirs.
+ */
+export async function linkSame(tx: Prisma.TransactionClient, userId: number, provider: ProviderId, account: Account, now: number): Promise<'other' | 'taken' | null> {
+  const known = await tx.identity.findUnique({ where: { userId_provider: { userId, provider } }, select: { subject: true } });
+  if (known && known.subject !== account.subject) return 'other';
+  return (await link(tx, userId, provider, account, now)) ? null : 'taken';
+}
+
 export async function unlink(tx: Prisma.TransactionClient, userId: number, provider: ProviderId): Promise<boolean> {
   // The locks: of two at once, each would count on the other's.
   const [user] = await tx.$queryRaw<{ hashedPassword: string }[]>`SELECT hashedPassword FROM User WHERE id = ${userId} FOR UPDATE`;

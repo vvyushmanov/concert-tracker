@@ -1,6 +1,7 @@
 /**
  * Google, to know who somebody is (#196), docs/SIGN_IN.md. Nothing of theirs is read, and no
- * token is kept, unless they want the calendar "Concerts" (#237, lib/googleCalendar/).
+ * token is kept, unless they want the calendar "Concerts" (#237, lib/googleCalendar/) or a copy of
+ * their backup on Google Drive (#326, lib/driveBackup/).
  * oauth4webapi checks what comes back, also that the ID token is for this app and for this
  * attempt; the token's signature is not checked, because it comes from Google itself over TLS
  * (OpenID Connect Core, 3.1.3.7). Server only.
@@ -13,6 +14,8 @@ export const APP_KEYS = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'];
 const SCOPES = 'openid email';
 /** To make calendars of its own and change what is in them. It sees none of the user's others. */
 export const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created';
+/** To put files there and see those it has put there, no others. */
+export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const TIMEOUT_MS = 15_000;
 
 export interface GoogleApp {
@@ -50,15 +53,15 @@ export const newSecrets = (): Secrets => ({ state: oauth.generateRandomState(), 
 
 /**
  * Where they pick an account. They always do: the one signed in at Google may be another than they mean.
- * `calendar`: also the permission for it, for good. `subject`: the account it is to be, if it is known already.
+ * `more`: also this permission, for good. `subject`: the account it is to be, if it is known already.
  */
-export async function authorizeUrl(app: GoogleApp, secrets: Secrets, redirectUri: string, calendar?: { subject?: string }): Promise<string> {
+export async function authorizeUrl(app: GoogleApp, secrets: Secrets, redirectUri: string, more?: { scope: string; subject?: string }): Promise<string> {
   return `${google().authorization_endpoint}?${new URLSearchParams({
     client_id: app.clientId, response_type: 'code', redirect_uri: redirectUri, scope: SCOPES, state: secrets.state, nonce: secrets.nonce,
     code_challenge: await oauth.calculatePKCECodeChallenge(secrets.verifier), code_challenge_method: 'S256', prompt: 'select_account',
     // `consent`: Google gives a refresh token only to somebody who has just said yes.
-    ...(calendar && { scope: `${SCOPES} ${CALENDAR_SCOPE}`, access_type: 'offline', prompt: calendar.subject ? 'consent' : 'select_account consent' }),
-    ...(calendar?.subject && { login_hint: calendar.subject }),
+    ...(more && { scope: `${SCOPES} ${more.scope}`, access_type: 'offline', prompt: more.subject ? 'consent' : 'select_account consent' }),
+    ...(more?.subject && { login_hint: more.subject }),
   })}`;
 }
 

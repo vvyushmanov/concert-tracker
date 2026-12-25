@@ -2,14 +2,14 @@
 paths:
   - "concert-tracker/instrumentation.ts"
   - "concert-tracker/lib/{job*,deadline,metadataJobs,cityCoords,placeSearch,news*,hints,plays,notifications,telegram*}.ts"
-  - "concert-tracker/lib/{metadata,providers,spotify,flights,setlists,googleCalendar}/**"
+  - "concert-tracker/lib/{metadata,providers,spotify,flights,setlists,googleCalendar,driveBackup}/**"
   - "concert-tracker/tests/fake-*.ts"
 ---
 # Background jobs, outside providers, messages
 
 ## Jobs
 - Every run has a row in `JobRun` (`lib/jobRuns.ts`): RUNNING, then DONE | PARTIAL | FAILED, or INTERRUPTED when its process is gone. `runTask()` gives it a deadline and lets one run at a time.
-- `lib/jobSchedule.ts` looks once a minute which job is due, in those rows and the pages, so a restart forgets nothing. A new job's rule goes into `RULES` there, its name into `JOBS`. Due is a job with pages since its last good run, one that ended badly (after 30 min, 1, 2, 4, then 6 h; INTERRUPTED at once), and metadata, coords, the calendars, the messages to users and the entry rules for visas every day (the last have nothing to do with pages: `pages: false`). Nothing is while a page waits, or in a process's first 5 minutes. Flights and Spotify have a time of their own per concert and account (`nextAt`, set before asking, so nothing is asked twice).
+- `lib/jobSchedule.ts` looks once a minute which job is due, in those rows and the pages, so a restart forgets nothing. A new job's rule goes into `RULES` there, its name into `JOBS`. Due is a job with pages since its last good run, one that ended badly (after 30 min, 1, 2, 4, then 6 h; INTERRUPTED at once), and metadata, coords, the calendars, the messages to users, the entry rules for visas and the copies of backups on Google Drive every day (the last two have nothing to do with pages: `pages: false`). Nothing is while a page waits, or in a process's first 5 minutes. Flights, Spotify and the copies have a time of their own per concert and account (`nextAt`, set before asking, so nothing is asked twice).
 - After a crawl, a minute after its last page: vanished concerts, coordinates, metadata. 15 minutes after it: double concerts are merged (more than 10 at once wait for an admin), the Google Calendars follow, the message about new concerts, the data check. When the merge went wrong, those three wait for its second try, not longer.
 - How far a run is (`lib/jobProgress.ts`, #192) is only in memory. A new step of `lib/metadata/run.ts` goes there too.
 - During a rollout two processes overlap for some minutes: a job must bear that.

@@ -16,9 +16,8 @@ Once, by the owner of the server, on top of [Setting up Google](SIGN_IN.md#setti
    shows a warning first ("Google hasn't verified this app"), and people go on by **Advanced**.
 3. **Audience** has to say "In production". In "Testing" each permission ends after seven days.
 
-Two servers can share the app. Then a user who switches the calendar off on one of them takes the
-permission from the other, too: Google knows only the app. A Google project for each server keeps them
-apart.
+Two servers can share the app. Then a user who disconnects Google on one of them takes the permission
+from the other, too: Google knows only the app. A Google project for each server keeps them apart.
 
 ## What gets there
 
@@ -71,7 +70,14 @@ They are told once, by a notification that leads to the settings, and not while 
 Switching it on is the way to Google of [SIGN_IN.md](SIGN_IN.md#how-it-works-liboauthflowts) with
 `?to=calendar`. It asks for the account that signs the user in here, if there is one; else the account
 signs them in from then on. The refresh token is stored encrypted (`lib/secretBox.ts`). Switching it off
-gives the permission back, and the user chooses whether the calendar there stays. Disconnecting Google
+throws the token away, and the user chooses whether the calendar there stays. Disconnecting Google
 under Account switches it off, too; the calendar stays.
+
+**Only disconnecting Google gives the permission back** (`lib/google/disconnect.ts`). Google takes back
+everything a user has allowed the app, whichever token it is told: if switching the calendar off did
+that, the copies of their backup on Google Drive ([BACKUP.md](BACKUP.md)) would end with it. A user whose
+only way in is Google can't disconnect it here, but take the permission back
+[in their Google account](https://myaccount.google.com/connections). An image from before #326 still
+gives it back when the calendar is switched off.
 
 Tests: `tests/google-calendar.test.ts`, `ui-tests/google-calendar.spec.ts`. Google is `tests/fake-google.ts`.

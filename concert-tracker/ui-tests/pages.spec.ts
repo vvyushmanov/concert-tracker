@@ -68,7 +68,7 @@ const USER: Record<string, Record<string, Url>> = {
   }])),
   '/notifications': {
     notifications: async (user) => {
-      const types = ['NEW_CONCERTS', 'CONCERT_GONE', 'CONCERT_BACK', 'SPOTIFY', 'CALENDAR'] as const;
+      const types = ['NEW_CONCERTS', 'CONCERT_GONE', 'CONCERT_BACK', 'SPOTIFY', 'CALENDAR', 'BACKUP'] as const;
       const message = '14 new concerts. Favorites: Vow of Salt (11). Also: Pale Harbour, Saint Voltage and Hollow Kin.';
       await prisma.notification.createMany({ data: types.map((type) => ({ userId: user.id, type, message, createdAt: Math.floor(Date.now() / 1000) })) });
       return '/notifications';

@@ -11,6 +11,7 @@ export function notificationHref(n: { id: number; type: string; concertId: numbe
   if (n.type === NotificationType.NEW_CONCERTS) return `/?news=${n.id}`;
   if (n.type === NotificationType.SPOTIFY) return '/settings?tab=spotify';
   if (n.type === NotificationType.CALENDAR) return '/settings?tab=calendar';
+  if (n.type === NotificationType.BACKUP) return '/settings?tab=backup';
   if (n.type === NotificationType.TRIP) return '/trips';
   return '/friends';
 }

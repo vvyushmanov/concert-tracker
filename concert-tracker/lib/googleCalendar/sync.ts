@@ -7,6 +7,8 @@ import { randomBytes } from 'node:crypto';
 import { type CalendarEntry, type GoogleCalendar, NotificationType } from '@prisma/client';
 import { earliestToday, isUpcoming } from '@/lib/concertDates';
 import { googleApp } from '@/lib/google/api';
+import { type As, newAccess, type Reply } from '@/lib/google/http';
+import { turnsFor } from '@/lib/inTurn';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { trimNotifications } from '@/lib/notifications';
@@ -14,7 +16,7 @@ import { prisma } from '@/lib/prisma';
 import { publicUrl } from '@/lib/publicUrl';
 import { retryWrite } from '@/lib/retryWrite';
 import { open, seal } from '@/lib/secretBox';
-import { type As, createCalendar, deleteCalendar, deleteEvent, insertEvent, lookAtCalendar, newAccess, patchEvent, type Reply } from './api';
+import { createCalendar, deleteCalendar, deleteEvent, insertEvent, lookAtCalendar, patchEvent } from './api';
 import { type Entry, entryOf, eventFor } from './entries';
 
 export const NAME = 'Concerts';
@@ -34,20 +36,7 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 /** Nothing is done in these states until the user says so. */
 export const RESTS = ['ended', 'gone', 'off'];
 
-/** The last work on each user's calendar. On globalThis: the start-up hook and the routes are separate bundles. */
-const last = ((globalThis as { __googleCalendars?: Map<number, Promise<unknown>> }).__googleCalendars ??= new Map());
-export const isBusy = (userId: number) => last.has(userId);
-/** One after the other for one user: two at once would each put the same concert there. */
-export async function inTurn<T>(userId: number, work: () => Promise<T>): Promise<T> {
-  const before = last.get(userId) ?? Promise.resolve();
-  const mine = before.catch(() => {}).then(work);
-  last.set(userId, mine);
-  try {
-    return await mine;
-  } finally {
-    if (last.get(userId) === mine) last.delete(userId);
-  }
-}
+export const { isBusy, inTurn } = turnsFor('calendar');
 
 /** Nothing more can be done in this round. */
 class Stop extends Error {

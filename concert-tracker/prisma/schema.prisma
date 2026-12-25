@@ -30,6 +30,7 @@ enum NotificationType {
   SPOTIFY // the connection is over or about to end, or Spotify gives out nothing any more (#165)
   CALENDAR // the same for the calendar in Google Calendar (#237)
   TRIP // something about a saved trip (#220)
+  BACKUP // the copy of the user's backup on their Google Drive doesn't get there any more (#326)
 }
 
 // What a user decided about a concert (#35). "Saved" is INTERESTED or GOING.
@@ -228,6 +229,7 @@ model User {
   identities      Identity[]
   invites         Invite[]
   googleCalendar  GoogleCalendar?
+  driveBackup     DriveBackup?
   trips           Trip[]
   turnedDownWeeks TurnedDownWeek[]
   artistHints     ArtistHint[]
@@ -280,6 +282,24 @@ model CalendarEntry {
   @@id([userId, eventId])
   @@unique([userId, concertId])
   @@index([concertId])
+}
+
+/// A copy of the user's backup on their Google Drive, once a day (#326, lib/driveBackup/, docs/BACKUP.md).
+/// The copies themselves are only there: Google is asked for them.
+model DriveBackup {
+  userId       Int     @id
+  refreshToken String  @db.Text // sealed with this server's AUTH_SECRET (lib/secretBox.ts); '' when 'off'
+  origin       String  @db.VarChar(255) // this server's address as the user opened it: the copies carry it, and it stays when they switch it off and on
+  state        String  @default("ok") @db.VarChar(8) // 'ok' | 'retry': no answer lately | 'refused': also a full Drive | 'ended': the permission is over | 'off'
+  problem      String? @db.VarChar(255) // what is wrong, unless 'ok'
+  told         String? @db.VarChar(8) // the state the user was told of; null again once all is well
+  copiedAt     Int? // Unix ts of the newest copy
+  checkedAt    Int? // Unix ts: the last time the newest copy had all that is the user's
+  nextAt       Int // not looked at before this; set before the work, so a crash doesn't begin it again at once
+  createdAt    Int // when it was switched on, the last time
+  updatedAt    Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // A plan the user has saved (#217), docs/TRIPS.md. Nobody else sees it.

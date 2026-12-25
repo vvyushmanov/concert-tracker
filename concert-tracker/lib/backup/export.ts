@@ -18,6 +18,7 @@ export const NOT_EXPORTED: Record<string, string> = {
   Identity: 'a way to sign in',
   GoogleCalendar: 'a connection, with its token',
   CalendarEntry: 'what is in the calendar of that connection',
+  DriveBackup: 'a connection, with its token',
   SpotifyAccount: 'a connection, with its token',
   SpotifyTop: 'read from Spotify, and again once it is connected',
   SpotifyFollow: 'what the connection to Spotify has seen there',
