@@ -121,6 +121,13 @@ async function week() {
   site.set(tourOf('Vale'), []);
   same(await later(7), '2027-04-12 elsewhere', 'the day before it isn’t looked for: a page may have cleared it away');
 
+  await section('a page that calls them otherwise');
+  await find('Vale', [A]);
+  const { id: artistId } = await prisma.artist.findFirstOrThrow({ where: { name: `${P}vale` } });
+  await prisma.artistSearch.create({ data: { artistId, nextAt: now, names: JSON.stringify([`Вейл ${P}`]) } });
+  site.set(tourOf('Vale'), `<html><head><title>Вейл ${P}</title></head><body><h1>Вейл ${P}</h1><p>10.04.2027 ${P}Berlin, Hall</p></body></html>`);
+  same(await later(7), '2027-04-10 there', 'has them all the same, if that is a name of theirs');
+
   await section('two bands of one evening');
   await find('Vale', [A, B]);
   await find('Other', [A, B], { performers: [`${P}vale`] });

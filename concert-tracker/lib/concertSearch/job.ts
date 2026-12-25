@@ -17,22 +17,23 @@ import { jobTag, redact } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { findMbids } from '@/lib/metadata/mbids';
 import { openPage } from '@/lib/pageCheck/openPage';
-import { isClosedSite, isNotForTickets } from '@/lib/pageCheck/sites';
 import { reader, type Reader } from '@/lib/pageCheck/verify';
 import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
 import { clock } from '@/lib/providers/clock';
 import { ProviderGuard } from '@/lib/providers/guard';
+import { failed } from '@/lib/providers/lookup';
 import { MUSICBRAINZ, profileOf } from '@/lib/providers/musicbrainz';
 import { retryWrite } from '@/lib/retryWrite';
 import { fold } from '@/lib/sameShow';
 import { book, monthStart, spentSince, type NoMoney } from './budget';
 import { CHECK_VERSION, checkOne, heldBack, isAskedFor, type PageSeen } from './check';
-import { longerNamesOf, namesOfCity } from './claim';
+import { longerNamesOf, namesOfArtist, namesOfCity } from './claim';
 import { claude } from './claude';
 import { DEAD_AFTER_S, nextAfter, whoIsDue, type Due, type Followed } from './due';
 import { DOLLAR, type Engine, type Failure } from './engine';
 import { isUsual, VERSION, type Named } from './question';
+import { profileRow } from './profile';
 import { searchSettings } from './settings';
 import { attemptsOf, sitesToLeaveOut } from './sites';
 import { storeWaiting, tryWaiting, waiting } from './store';
@@ -113,20 +114,21 @@ export async function followedArtists(now: number, userId?: number): Promise<Fol
   return [...artists.values()];
 }
 
-/** Which one of that name, and their own site: MusicBrainz knows both, for nothing. Without an answer the question does without. */
-async function profile(id: number, { tag, signal, guard }: Asking): Promise<{ site: string | null; about: string | null }> {
-  const { mbid, search } = await prisma.artist.findUniqueOrThrow({ where: { id }, select: { mbid: true, search: { select: { site: true, about: true, lookedUpAt: true } } } });
-  const known = { site: search?.site ?? null, about: search?.about ?? null };
-  if (!mbid || (search?.lookedUpAt && search.lookedUpAt > nowS() - PROFILE_FOR_S)) return known;
-  if (await guard?.blocked(signal)) return known;
-  const found = await profileOf(mbid, { tag, signal });
-  await guard?.record(found, signal);
-  if (found.kind === 'retryable' || found.kind === 'config_error') return known;
-  const { sites = [], about = null } = found.kind === 'found' ? found.value : {};
-  const own = sites.find((s) => s.length <= 500 && /^https?:\/\//.test(s) && URL.canParse(s) && !isClosedSite(new URL(s).hostname) && !isNotForTickets(new URL(s).hostname)); // no "site" that is a page on Facebook
-  const fresh = { site: own ?? null, about: about && cut(about, 255) };
-  await retryWrite(() => prisma.artistSearch.updateMany({ where: { artistId: id }, data: { ...fresh, lookedUpAt: nowS() } }));
-  return fresh;
+/** Which one of that name, their other names, and their own site: MusicBrainz knows all that, for nothing. Without an answer the question does without. */
+async function profile(id: number, { tag, signal, guard }: Asking): Promise<{ site: string | null; about: string | null; names: string[] }> {
+  const { name, mbid, search } = await prisma.artist.findUniqueOrThrow({ where: { id }, select: { name: true, mbid: true, search: { select: { site: true, about: true, names: true, lookedUpAt: true } } } });
+  const isKnown = !mbid || (search?.lookedUpAt && search.lookedUpAt > nowS() - PROFILE_FOR_S);
+  let row: { site: string | null; about: string | null; names: string | null } | null = search;
+  if (!isKnown && !await guard?.blocked(signal)) {
+    const found = await profileOf(mbid, { tag, signal });
+    await guard?.record(found, signal);
+    if (!failed(found)) {
+      const fresh = profileRow(found.kind === 'found' ? found.value : null, name, nowS());
+      await retryWrite(() => prisma.artistSearch.updateMany({ where: { artistId: id }, data: fresh }));
+      row = fresh;
+    }
+  }
+  return { site: row?.site ?? null, about: row?.about ?? null, names: row?.names ? JSON.parse(row.names) : [] };
 }
 
 /** Who MusicBrainz says they are: for an artist that came with a follow just now, before the metadata job gets to them. */
@@ -152,7 +154,7 @@ export async function askAbout({ artist, why, userId }: Due, leftOut: string[], 
   await retryWrite(() => prisma.artistSearch.createMany({ data: [{ artistId: artist.id, nextAt: 0 }], skipDuplicates: true }));
   const crawled = await prisma.concertSource.count({ where: { sourceId: { startsWith: 'cm:' }, concert: { artists: { some: { artistId: artist.id } } } } }) > 0;
   if (userId !== undefined) await lookUpMbid(artist.id, asking);
-  const { site, about } = await profile(artist.id, asking);
+  const { site, about, names } = await profile(artist.id, asking);
   const failures = artist.search?.failures ?? 0;
   let askedAt = nowS();
   /** Whoever took it back while this waited (for MusicBrainz, or for money) has nothing asked for them. */
@@ -182,7 +184,7 @@ export async function askAbout({ artist, why, userId }: Due, leftOut: string[], 
   }
   if (typeof id !== 'number') return id;
 
-  const answer = await engine.ask({ artist: artist.name, about: about ?? undefined, site: site ?? undefined, beyond, today: serverToday(askedAt) }, { leftOut, signal });
+  const answer = await engine.ask({ artist: artist.name, names, about: about ?? undefined, site: site ?? undefined, beyond, today: serverToday(askedAt) }, { leftOut, signal });
   const seconds = Math.max(0, nowS() - askedAt);
   const text = answer.text ?? null;
   return retryWrite(() => prisma.$transaction(async (tx) => {
@@ -217,6 +219,7 @@ export const namedOf = (c: SearchClaim): Named =>
 async function checkClaims(answer: Pick<SearchAnswer, 'artistId' | 'name' | 'beyond'>, claims: SearchClaim[], read: Reader, signal?: AbortSignal): Promise<void> {
   const today = serverToday(nowS());
   const beyond = listOf(answer.beyond);
+  const names = answer.artistId === null ? [] : await namesOfArtist(answer.artistId);
   let longerNames: string[] | undefined;
   for (const claim of claims) {
     signal?.throwIfAborted();
@@ -231,8 +234,8 @@ async function checkClaims(answer: Pick<SearchAnswer, 'artistId' | 'name' | 'bey
       await prisma.searchClaim.update({ where: { id: claim.id }, data: { verdict: 'held back', why: 'judged wrong', again: false } });
       continue;
     }
-    longerNames ??= await longerNamesOf(answer.name);
-    const { pages, confirmed, ...checked } = await checkOne({ ...named, day: named.day! }, { artist: answer.name, longerNames, cities }, read);
+    longerNames ??= await longerNamesOf([answer.name, ...names]);
+    const { pages, confirmed, ...checked } = await checkOne({ ...named, day: named.day! }, { artist: answer.name, names, longerNames, cities }, read);
     signal?.throwIfAborted(); // a page that didn't open because of that says nothing
     await prisma.searchClaim.update({ where: { id: claim.id }, data: {
       ...checked, why: checked.why && cut(checked.why, 100), tries: { increment: 1 }, seenAt: nowS(), pages: JSON.stringify(pages), confirmed: confirmed && JSON.stringify(confirmed),

@@ -1,15 +1,19 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
+import { artistByMbid } from '@/lib/artistLookup';
 import { searchSoon } from '@/lib/concertSearch/soon';
 import { followArtist, setFavorite, unfollowArtist } from '@/lib/userArtists';
 import { enrichArtistMetadata } from '@/lib/metadataJobs';
+import { isMbid } from '@/lib/providers/musicbrainz';
 import { recountPlays } from '@/lib/spotify/count';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * POST /api/user-artists  — follow an artist for the current user.
- * Body: { artistId: number } OR { name: string } (creates the Artist if new).
+ * Body: { artistId: number }, { mbid: string, name: string } (one of /api/artists/lookup, and what was typed) or
+ * { name: string, noneOfThese?: true } (just as it is; none of those the look-up had). The last two create the Artist
+ * if new. 409: another artist has that name here; 503: MusicBrainz is busy.
  */
 export async function POST(request: Request) {
   const session = await auth();
@@ -25,18 +29,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const result = await followArtist(userId, { artistId: body.artistId, name: body.name });
+  const chosen = isMbid(body.mbid) ? await artistByMbid(body.mbid, String(body.name ?? '')) : null;
+  if (typeof chosen === 'string') return NextResponse.json({ error: chosen }, { status: { busy: 503, unknown: 404, namesake: 409 }[chosen] });
+  const result = await followArtist(userId, chosen ? { artistId: chosen.id } : { artistId: body.artistId, name: body.name, noneOfThese: body.noneOfThese === true });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
   // What the user listened to before they followed
   await recountPlays(userId).catch((e) => console.error(`[job=spotify] user ${userId}: not counted:`, e));
   // Auto-enrich brand-new artists (MBID + image) so they don't sit metadata-less.
-  if (result.created) {
+  const created = result.created || chosen?.created === true;
+  if (created) {
     enrichArtistMetadata(result.artist.id);
   }
   void searchSoon(); // their concerts, if nobody was asked about them yet
-  return NextResponse.json({ following: true, artist: result.artist, created: result.created });
+  return NextResponse.json({ following: true, artist: result.artist, created });
 }
 
 /**

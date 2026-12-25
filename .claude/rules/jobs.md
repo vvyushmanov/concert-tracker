@@ -25,7 +25,7 @@ const answer = await askAgain(() => ask(url, timeoutS, read), what, { tag, signa
 - Tests play a provider with `tests/fake-provider.ts`, which has the clock too, so nobody waits; the UI tests with `tests/fake-spotify.ts`. A test that asks a real one fails.
 
 ## Which source for what
-- MBIDs: MusicBrainz's search by exact name. Spotify IDs: MusicBrainz's link for the MBID, never a search by name. Images: Fanart.tv, Spotify, then a Cover Art Archive front cover (`docs/ARTIST_IMAGES.md`). Coordinates: Nominatim. Last.fm isn't asked any more (#77).
+- MBIDs: MusicBrainz's search by exact name; of a typed name nobody here has, the one the user chooses there (`lib/artistLookup.ts`). Spotify IDs: MusicBrainz's link for the MBID, never a search by name. Images: Fanart.tv, Spotify, then a Cover Art Archive front cover (`docs/ARTIST_IMAGES.md`). Coordinates: Nominatim. Last.fm isn't asked any more (#77).
 
 ## Telling users
 - `lib/news.ts` says which concerts are new to a user since `User.notifiedUntil`, `lib/newsRules.ts` which of them they are told about (`NEWS_RULES`), `lib/newsDigest.ts` makes one `Notification` of it all, and `/?news=<id>` opens exactly those. The concerts page itself stays as wide as it is.

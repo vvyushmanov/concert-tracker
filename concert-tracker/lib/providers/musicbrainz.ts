@@ -2,6 +2,7 @@
  * MusicBrainz: who an artist is, which one they are on Spotify, and their releases. It allows one
  * request a second, and at times it turns away two of three (#157).
  */
+import type { Alias, Named } from '@/lib/artistNames';
 import { takeTurn } from './clock';
 import { ask, askAgain, found, isObject, notFound, retryable, type Asker, type Lookup } from './lookup';
 
@@ -39,24 +40,34 @@ export const isMbid = (text: unknown): text is string => typeof text === 'string
 // -- by name ----------------------------------------------------------------------
 
 /** What its search has found for a name. */
-export interface Candidate {
+export interface Candidate extends Named {
   id: string;
-  name: string;
   /** 0 to 100 */
   score: number;
-  aliases: string[];
+  /** Which one of that name: "US metalcore band", or "metalcore, United States". */
+  about: string | null;
 }
+
+/** "US metalcore band", as somebody there has put it, else what they play and where they are from. */
+function aboutOf(a: any, genres: any): string | null {
+  const [genre] = Array.isArray(genres) ? genres.filter((g) => typeof g?.name === 'string').sort((x, y) => y.count - x.count).map((g) => g.name as string) : [];
+  const area = typeof a.area?.name === 'string' ? a.area.name : null;
+  return String(a.disambiguation ?? '').trim() || [genre, area].filter(Boolean).join(', ') || null;
+}
+
+/** Of each language the one that is marked as the artist's: the others are spellings of it, and mistakes. */
+const aliasesOf = (a: any): Alias[] => (a.aliases ? listOf(a, 'aliases') : []).map((alias: any) => {
+  if (!isObject(alias) || !['string', 'undefined'].includes(typeof alias.name)) throw new Error('an alias without a name');
+  const isTheirs = alias.type === 'Artist name' && alias.primary === true && typeof alias.locale === 'string';
+  return { name: (alias.name as string | undefined) ?? '', language: isTheirs ? alias.locale as string : null };
+});
 
 function candidateOf(a: any): Candidate {
   if (!isMbid(a?.id)) throw new Error(`a candidate without a valid id: ${JSON.stringify(a?.id)}`);
   if (typeof a.name !== 'string') throw new Error('a candidate without a name');
   const score = typeof a.score === 'string' && /^\d+$/.test(a.score) ? Number(a.score) : a.score;
   if (!Number.isInteger(score)) throw new Error(`a candidate's score is ${JSON.stringify(score)}`);
-  const aliases = (a.aliases ? listOf(a, 'aliases') : []).map((alias: any) => {
-    if (!isObject(alias) || !['string', 'undefined'].includes(typeof alias.name)) throw new Error('an alias without a name');
-    return (alias.name as string | undefined) ?? '';
-  });
-  return { id: a.id, name: a.name, score, aliases };
+  return { id: a.id, name: a.name, score, aliases: aliasesOf(a), about: aboutOf(a, a.tags) };
 }
 
 /** It writes typographic punctuation (Maple’s, Jay‐Z), the listings plain. */
@@ -79,7 +90,7 @@ export function pickMatch(artist: string, candidates: Candidate[], byAlias = tru
   if (!wanted) return notFound('empty name');
   const good = candidates.filter((c) => c.score >= MIN_SCORE);
   let named = good.filter((c) => normalizeName(c.name) === wanted);
-  if (named.length === 0 && byAlias) named = good.filter((c) => c.aliases.some((alias) => normalizeName(alias) === wanted));
+  if (named.length === 0 && byAlias) named = good.filter((c) => c.aliases.some((alias) => normalizeName(alias.name) === wanted));
   const top = (of: Candidate[]) => of.reduce((best, c) => (c.score > best.score ? c : best));
   if (named.length === 0) {
     const closest = candidates.length > 0 && top(candidates);
@@ -94,6 +105,12 @@ export function pickMatch(artist: string, candidates: Candidate[], byAlias = tru
 export async function mbidByName(artist: string, byAlias: boolean, who: Asker): Promise<Lookup<string>> {
   const query = `artist:"${artist.replace(/["\\]/g, '\\$&')}"`;
   return get('artist', [['query', query]], `'${artist}'`, (body) => pickMatch(artist, listOf(body, 'artists').map(candidateOf), byAlias), who);
+}
+
+/** Everybody that name may mean, also as another name of theirs: for a user to choose from. */
+export function artistsNamed(name: string, who: Asker): Promise<Lookup<Candidate[]>> {
+  const quoted = `"${name.replace(/["\\]/g, '\\$&')}"`;
+  return get('artist', [['query', `artist:${quoted} OR alias:${quoted}`], ['limit', '25']], `everybody named '${name}'`, (body) => found(listOf(body, 'artists').map(candidateOf)), who);
 }
 
 // -- on Spotify -------------------------------------------------------------------
@@ -162,19 +179,17 @@ export function spotifyIdOf(mbid: string, who: Asker): Promise<Lookup<string>> {
 
 // -- about them ---------------------------------------------------------------------
 
-export interface Profile {
+export interface Profile extends Named {
   /** Their official sites, the first one first. */
   sites: string[];
-  /** Which one of that name: "US metalcore band", or "metalcore, United States". */
-  about: string | null;
+  about: Candidate['about'];
 }
 
 export function profileOf(mbid: string, who: Asker): Promise<Lookup<Profile>> {
-  return get(`artist/${mbid}`, [['inc', 'url-rels+genres']], `profile of ${mbid}`, (body) => {
+  return get(`artist/${mbid}`, [['inc', 'url-rels+genres+aliases']], `profile of ${mbid}`, (body) => {
     const sites = listOf(body, 'relations').filter((r) => r.type === 'official homepage' && !r.ended && typeof r.url?.resource === 'string').map((r) => r.url.resource as string);
-    const [genre] = listOf(body, 'genres').sort((a, b) => b.count - a.count).map((g) => String(g.name));
-    const area = typeof body.area?.name === 'string' ? body.area.name : null;
-    return found({ sites, about: String(body.disambiguation ?? '').trim() || [genre, area].filter(Boolean).join(', ') || null });
+    if (typeof body.name !== 'string' || !body.name) throw new Error('an artist without a name');
+    return found({ name: body.name, aliases: aliasesOf(body), sites, about: aboutOf(body, listOf(body, 'genres')) });
   }, who);
 }
 

@@ -62,6 +62,8 @@ export interface Asker {
   tag: string;
   /** Of the job. It ends a request on its way and a pause, and what asks throws then: nobody wants the answer. */
   signal?: AbortSignal;
+  /** A person waits for it: one that is only busy is asked again as soon as it allows, until `signal` ends it. */
+  isWaitedFor?: boolean;
 }
 
 interface AskOptions<T> {
@@ -115,7 +117,7 @@ const LONGEST_BUSY_WAIT_S = 4;
 export async function askAgain<T>(
   call: () => Promise<Lookup<T>>,
   what: string,
-  { tag, signal }: Asker,
+  { tag, signal, isWaitedFor }: Asker,
   { attempts = 3, whenBusy = attempts }: { attempts?: number; whenBusy?: number } = {},
 ): Promise<Lookup<T>> {
   let [busyTries, tries] = [0, 0];
@@ -123,10 +125,10 @@ export async function askAgain<T>(
     const result = await call();
     if (result.kind !== 'retryable' || (result.retryAfter ?? 0) > MAX_INLINE_WAIT_S) return result;
     const busy = whenBusy > attempts && isBusy(result);
-    const [tried, most] = busy ? [++busyTries, whenBusy] : [++tries, attempts];
+    const [tried, most] = busy ? [++busyTries, isWaitedFor ? Infinity : whenBusy] : [++tries, attempts];
     if (tried >= most) return result;
-    const wait = Math.max(Math.min(2 ** (tried - 1), busy ? LONGEST_BUSY_WAIT_S : Infinity), result.retryAfter ?? 0);
-    console.warn(`${tag} ${what}: ${result.detail}; try ${tried + 1} of ${most} in ${Math.ceil(wait)} s`);
+    const wait = Math.max(Math.min(2 ** (tried - 1), !busy ? Infinity : isWaitedFor ? 1 : LONGEST_BUSY_WAIT_S), result.retryAfter ?? 0);
+    console.warn(`${tag} ${what}: ${result.detail}; try ${tried + 1}${most === Infinity ? '' : ` of ${most}`} in ${Math.ceil(wait)} s`);
     await clock.sleep(wait * 1000, signal);
   }
 }

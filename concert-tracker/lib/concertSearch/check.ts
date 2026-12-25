@@ -13,7 +13,7 @@ import { isUsual, type Named } from './question';
 import { countedSite } from './sites';
 
 /** Goes up with every change of lib/pageCheck, or of this file, that changes what is confirmed: the numbers are told apart by it (#348). */
-export const CHECK_VERSION = 1;
+export const CHECK_VERSION = 2;
 
 /** How it went with one page. */
 export interface PageSeen {
@@ -57,14 +57,15 @@ export function heldBack({ day, to, city, country, status, byOthers, urls }: Nam
 
 export interface OfArtist {
   artist: string;
+  names?: string[];
   longerNames: string[];
   /** All names of the claim's city. */
   cities: string[];
 }
 
-export async function checkOne(named: Named & { day: number }, { artist, longerNames, cities }: OfArtist, read: Reader): Promise<Checked> {
+export async function checkOne(named: Named & { day: number }, { artist, names, longerNames, cities }: OfArtist, read: Reader): Promise<Checked> {
   const { day, from, to, venue, event, urls } = named;
-  const claim: Claim = { artist, longerNames, cities, venue, eventName: event, lineup: named.with, day: concertDayKey(day) };
+  const claim: Claim = { artist, names, longerNames, cities, venue, eventName: event, lineup: named.with, day: concertDayKey(day) };
   // The days of a festival where its page has them all, else the artist's own
   let days = from !== undefined && to !== undefined ? { from: concertDayKey(from), to: concertDayKey(to) } : null;
   let verdict = days && await verify({ ...claim, day: days.from, lastDay: days.to }, urls, read);

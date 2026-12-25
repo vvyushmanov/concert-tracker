@@ -73,6 +73,7 @@ export async function findMbids(run: Run): Promise<{ found: number; without: num
 
 /** By name. An artist that had a stranger's MBID (#78) gets a new one only by its name itself, not by an alias. */
 async function lookUp(run: Run, artist: Todo): Promise<Lookup<string>> {
+  if (artist.mbidSource === 'none') return notFound('whoever added them has said so');
   const result = await mbidByName(artist.name, artist.mbidSource !== 'rejected', run);
   await run.musicbrainz.record(result, run.signal);
   if (result.kind !== 'found' || !artist.spotifyId) return result;

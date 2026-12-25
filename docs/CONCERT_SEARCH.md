@@ -36,12 +36,12 @@ One run a day (the job `search`), when no page of a crawl waits:
    have, and corrected by what the answer says it used. So one that never comes back counts as well. A failed
    question is never repeated at once: it may be on the bill.
 3. **The question** (`question.ts`, `claude.ts`): one per artist, for Europe and its neighbours and the
-   countries far away that a follower has on their list, with the artist's own site if MusicBrainz knows one.
-   Any change of it needs a new `VERSION`: a test sees to that. Sites whose pages our check can't read are
-   left out for a while (`sites.ts`).
-4. **The check** (`check.ts`, `lib/pageCheck/`): opens the pages the answer names and looks for artist, day and
-   city. Stored is what was seen there, never what the answer says besides: a venue that isn't on the page is
-   left out. A page that is down is tried in three runs.
+   countries far away that a follower has on their list, with the artist's own site if MusicBrainz knows one,
+   and the names other alphabets have for them (below). Any change of it needs a new `VERSION`: a test sees to
+   that. Sites whose pages our check can't read are left out for a while (`sites.ts`).
+4. **The check** (`check.ts`, `lib/pageCheck/`): opens the pages the answer names and looks for artist, day
+   and city, under any of the artist's names. Stored is what was seen there, never what the answer says
+   besides: a venue that isn't on the page is left out. A page that is down is tried in three runs.
 5. **Storing** (`store.ts`): through the ingest queue, in batches whose id begins with `web-`. With `keep` the
    same writer does it in a transaction that is taken back.
 
@@ -60,6 +60,15 @@ of…" until the answer is checked and stored. That takes about a minute for one
 - With `keep`, or where no job runs (`INGEST_WORKER_ENABLED=false`), nobody is asked at once.
 - When the API is busy it tries again after five minutes; when the key is refused, or three questions in a row fail,
   after an hour.
+
+**Who is meant** (`lib/artistLookup.ts`, `lib/artistNames.ts`, #350). A name typed in "Follow an artist" that nobody
+here has is looked up at MusicBrainz before it becomes an artist: the only one of that name is followed at once, of
+several the user chooses, and whom it doesn't know can be added as typed. So a typo isn't paid for, and the question
+says which Gojira. Whoever is "none of these" never gets the MBID of one later (`Artist.mbidSource` = `none`). The
+artist is kept under the name MusicBrainz has, or, if that is in another alphabet than what was typed, under the one
+it has in those letters: Mgzavrebi, not მგზავრები. That and their names in other languages then go with the question
+and the page check (`ArtistSearch.names`). Artists with a Latin name have none: it is on every poster. Names that are
+other people's misspellings only help to find somebody.
 
 Only the artist's name, the countries and what MusicBrainz knows of them are sent, never who follows them.
 

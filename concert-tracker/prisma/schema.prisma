@@ -54,10 +54,11 @@ model Artist {
   id        Int       @id @default(autoincrement())
   name      String    @unique @db.VarChar(255)
   mbid      String?   @db.VarChar(255)
-  // Where the MBID came from: 'musicbrainz' (an exact-name match) | 'lastfm' (until #77).
+  // Where the MBID came from: 'musicbrainz' (an exact-name match, or a user chose the artist there, #350) | 'lastfm' (until #77).
   // null = set before #64, when MusicBrainz's top-scored artist was taken even
   // without a name match. 'rejected' = no MBID: it was a stranger's and was
-  // dropped (#78); only an exact MusicBrainz name match refills it.
+  // dropped (#78); only an exact MusicBrainz name match refills it. 'none' = no MBID: who added the
+  // artist said that it is nobody MusicBrainz has of that name (#350); never looked up by name.
   mbidSource String?  @db.VarChar(20)
   // Unix ts of the most recent MBID lookup that found NOTHING. null = never
   // looked up. Lets the metadata pass skip artists it has already failed to
@@ -929,7 +930,8 @@ model ArtistSearch {
   beyond     String  @default("") @db.VarChar(255) // the countries that one was asked for besides the usual ones: "jp,us"
   site       String? @db.VarChar(500)            // the artist's own, from MusicBrainz
   about      String? @db.VarChar(255)            // "metalcore, United States": which one of that name
-  lookedUpAt Int?                                // when MusicBrainz was asked for these two
+  names      String? @db.VarChar(1000)           // what else pages call them (lib/artistNames.ts): ["Мгзавреби"]
+  lookedUpAt Int?                                // when MusicBrainz was asked for these three
   artist     Artist  @relation(fields: [artistId], references: [id], onDelete: Cascade)
 
   @@index([nextAt])

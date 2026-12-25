@@ -6,6 +6,7 @@
  *
  * GET  /authorize               the page where a person agrees, or doesn't. They say who they are
  * POST /musicbrainz {name, mbid}  an artist it knows, for the UI tests; mbid null: it doesn't answer before it is told again
+ * POST /musicbrainz {name, artists}  or everybody it finds by that name, with their fields there; null as above
  * POST /account {name, refused?, ...}  what that person has there: the fields of Account from `plays` to `scopes`; not one of the app's people
  */
 import { createHash } from 'node:crypto';
@@ -63,8 +64,8 @@ export class FakeSpotify {
   catalog: string[] = [];
   /** Whose a song is, by its ID. */
   songs = new Map<string, string>();
-  /** Whom MusicBrainz knows (UI tests), by name. null: it takes its time. */
-  musicbrainz = new Map<string, string | null>();
+  /** Whom MusicBrainz knows (UI tests), by the name that is searched for. null: it takes its time. */
+  musicbrainz = new Map<string, { id: string; name: string }[] | null>();
   /** What else happens while a request is answered. */
   meanwhile: ((path: string) => Promise<unknown>) | null = null;
   calls: string[] = [];
@@ -113,13 +114,19 @@ export class FakeSpotify {
     if (url.pathname.startsWith('/rest/1.0/')) return { status: 404, body: { code: 404, status: 'Not Found', message: 'not found' } };
     // And their MusicBrainz: nobody's releases, and no links
     if (url.pathname.startsWith('/ws/2/')) {
-      const mbid = this.musicbrainz.get(searched(url));
+      const all = [...this.musicbrainz.values()].flatMap((artists) => artists ?? []);
+      const mbid = url.pathname.split('/')[4];
+      if (mbid) {
+        const one = all.find((a) => a.id === mbid);
+        return one ? { status: 200, body: { relations: [], genres: [], aliases: [], ...one } } : { status: 404, body: { error: 'Not Found' } };
+      }
+      const artists = (this.musicbrainz.get(searched(url)) ?? []).map((a) => ({ score: 100, ...a }));
       if (url.searchParams.has('resource')) return { status: 404, body: { error: 'Not Found' } };
-      return { status: 200, body: { artists: mbid ? [{ id: mbid, name: searched(url), score: 100 }] : [], urls: [], relations: [], releases: [], 'release-count': 0 } };
+      return { status: 200, body: { artists, urls: [], relations: [], releases: [], 'release-count': 0 } };
     }
     if (url.pathname === '/musicbrainz') {
-      const { name, mbid } = JSON.parse(raw);
-      this.musicbrainz.set(name, mbid);
+      const { name, mbid, artists = mbid && [{ id: mbid, name }] } = JSON.parse(raw);
+      this.musicbrainz.set(name, artists);
       return { status: 200 };
     }
     // And their Nominatim: it knows Lisbon
@@ -234,7 +241,7 @@ export class FakeSpotify {
 }
 
 /** The name MusicBrainz is asked for. */
-const searched = (url: URL) => /^artist:"(.*)"$/.exec(url.searchParams.get('query') ?? '')?.[1] ?? '';
+const searched = (url: URL) => /^artist:"(.*?)"(?: OR alias:.*)?$/.exec(url.searchParams.get('query') ?? '')?.[1] ?? '';
 /** ux/seed.ts makes them the same way. */
 export const idOf = (name: string) => createHash('sha1').update(name).digest('hex').slice(0, 22);
 const artistOf = (name: string) => ({ id: idOf(name), name, images: [], type: 'artist' });

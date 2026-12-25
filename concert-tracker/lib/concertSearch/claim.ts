@@ -23,8 +23,14 @@ export async function namesOfCity(countryCode: string, city: string): Promise<st
   return [...new Set([city, ...same.flatMap((m) => m.cityNormalized.cityMappings.map((c) => c.originalCity)), ...inOtherLanguages])];
 }
 
-/** Other artists whose names contain this one. */
-export async function longerNamesOf(artist: string): Promise<string[]> {
-  const all = await prisma.artist.findMany({ where: { name: { contains: artist } }, select: { name: true } });
-  return all.map((a) => a.name).filter((name) => fold(name) !== fold(artist));
+/** Other artists whose names contain one of these, which are all of one artist. */
+export async function longerNamesOf(names: string[]): Promise<string[]> {
+  const all = await prisma.artist.findMany({ where: { OR: names.map((name) => ({ name: { contains: name } })) }, select: { name: true } });
+  return all.map((a) => a.name).filter((name) => !names.some((own) => fold(name) === fold(own)));
+}
+
+/** What pages call an artist besides the name we have (lib/artistNames.ts), as MusicBrainz said when it was last asked. */
+export async function namesOfArtist(artistId: number): Promise<string[]> {
+  const row = await prisma.artistSearch.findUnique({ where: { artistId }, select: { names: true } });
+  return row?.names ? JSON.parse(row.names) : [];
 }
