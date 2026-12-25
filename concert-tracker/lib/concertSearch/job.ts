@@ -8,7 +8,7 @@
  *
  * Server only.
  */
-import type { SearchAnswer, SearchClaim } from '@prisma/client';
+import type { Prisma, SearchAnswer, SearchClaim } from '@prisma/client';
 import { concertDayKey, DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
 import { cut } from '@/lib/cut';
 import { artistOf, isFoundId } from '@/lib/ingest/evenings';
@@ -155,7 +155,14 @@ export async function askAbout({ artist, why, userId }: Due, leftOut: string[], 
   const { site, about } = await profile(artist.id, asking);
   const failures = artist.search?.failures ?? 0;
   let askedAt = nowS();
+  /** Whoever took it back while this waited (for MusicBrainz, or for money) has nothing asked for them. */
+  const isStillWanted = async (tx: Prisma.TransactionClient) => {
+    if (await tx.userArtist.count({ where: { artistId: artist.id, userId } }) === 0) return false;
+    const missing = beyond.filter((country) => !artist.search?.beyond.includes(country));
+    return userId === undefined || why !== 'country' || await tx.userActiveCountry.count({ where: { userId, country: { code: { in: missing } } } }) > 0;
+  };
   const booked = () => book(engine.highestPrice, askedAt, async (tx) => {
+    if (!await isStillWanted(tx)) return null;
     const { count } = await tx.artistSearch.updateMany({
       where: { artistId: artist.id, askedAt: artist.search?.askedAt ?? null },
       data: { askedAt, nextAt: nextAfter(askedAt, { failures: failures + 1, isActive: artist.isActive }) },

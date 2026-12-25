@@ -106,12 +106,14 @@ export interface Allowance {
   today: number;
 }
 
+/** What the last answer said still holds. */
+export const isKnown = (search: Followed['search'], now: number): boolean => search !== null && search.answeredAt !== null && now - search.answeredAt < FOUR_WEEKS;
+
 /** What this follower has done lately that nobody was asked for yet. */
 function whySoon(artist: Followed, { since, beyond = new Map() }: Follower, now: number, choosing: number): Why | null {
   const { search } = artist;
   const isNew = (at: number) => at > now - NEW_FOR;
-  const isKnown = search !== null && search.answeredAt !== null && now - search.answeredAt < FOUR_WEEKS;
-  if (!isKnown && isNew(since)) return 'followed';
+  if (!isKnown(search, now) && isNew(since)) return 'followed';
   const missing = [...beyond].filter(([country]) => artist.beyond.includes(country) && !search?.beyond.includes(country));
   return missing.some(([, at]) => isNew(Math.max(at, since))) && Math.max(...beyond.values()) <= now - choosing ? 'country' : null;
 }

@@ -11,7 +11,7 @@ import { DAY_SECONDS as DAY, utcDayStart } from '@/lib/concertDates';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { DEAD_AFTER_S, type Allowance } from './due';
-import { SEARCH_MODE, searchSettings, type SearchSettings } from './settings';
+import { isOnAtOnce, SEARCH_MODE, searchSettings, type SearchSettings } from './settings';
 
 type Tx = Prisma.TransactionClient;
 /** 'the rest is booked': by questions under way. Most of it comes back when they are answered. */
@@ -65,7 +65,8 @@ export function book<T>(price: number, now: number, write: (tx: Tx) => Promise<T
   return retryWrite(() => prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM Setting WHERE \`key\` = ${SEARCH_MODE} FOR UPDATE`;
     const settings = await searchSettings(tx);
-    if (settings.mode === 'off') return 'off';
+    // The run may have begun before an admin changed it
+    if (settings.mode === 'off' || settings.key === null || (forUser !== undefined && !isOnAtOnce(settings))) return 'off';
     if (forUser !== undefined && !(await allowanceOf([forUser], now, settings, tx)).get(forUser)?.left) return 'the user has had theirs';
     const noMoney = await noMoneyFor(price, now, forUser !== undefined, settings, tx);
     if (noMoney && noMoney !== 'the rest is booked') return noMoney;

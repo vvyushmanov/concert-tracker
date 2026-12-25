@@ -29,8 +29,11 @@ export default function FollowSearch() {
   const asked = useRef(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /** `again`: only to see what has become of those on screen. */
-  async function runSearch(again = false) {
+  const ask = (name: string): Promise<SearchHit[] | null> => fetch(`/api/artists/search?q=${encodeURIComponent(name)}`)
+    .then(async (r) => (r.ok ? (await r.json()).artists : null))
+    .catch(() => null);
+
+  async function runSearch() {
     const v = typed.current.trim();
     const mine = ++asked.current;
     if (v.length < 2) {
@@ -38,11 +41,9 @@ export default function FollowSearch() {
       setSearching(false);
       return;
     }
-    if (!again) setSearching(true);
-    const found: SearchHit[] | null = await fetch(`/api/artists/search?q=${encodeURIComponent(v)}`)
-      .then(async (r) => (r.ok ? (await r.json()).artists : null))
-      .catch(() => null);
-    if (mine !== asked.current || (again && !found)) return;
+    setSearching(true);
+    const found = await ask(v);
+    if (mine !== asked.current) return;
     setHits(found ?? []);
     setSearchFailed(!found);
     setSearching(false);
@@ -77,7 +78,16 @@ export default function FollowSearch() {
   const isLooking = hits.some((h) => h.search === 'now');
   useEffect(() => {
     if (!isLooking) return;
-    const timer = setInterval(() => { if (!document.hidden) runSearch(true); }, LOOK_AGAIN_MS);
+    // What has become of those on screen. One look at a time, and a search of the user's goes before it
+    let isAsking = false;
+    const timer = setInterval(async () => {
+      if (document.hidden || isAsking) return;
+      isAsking = true;
+      const before = asked.current;
+      const found = await ask(typed.current.trim());
+      isAsking = false;
+      if (found && asked.current === before) setHits(found);
+    }, LOOK_AGAIN_MS);
     return () => clearInterval(timer);
   }, [isLooking]);
 

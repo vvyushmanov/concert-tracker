@@ -32,6 +32,9 @@ export interface SearchSettings {
   atOnceNewUser: number;
 }
 
+/** Who has just followed somebody waits for concerts, not for numbers: with `keep` nobody would see anything of a question at once (#350). */
+export const isOnAtOnce = ({ key, mode }: SearchSettings): boolean => key !== null && mode === 'store';
+
 const DEFAULTS = { [MONTH_USD]: 20, [PER_DAY]: 60, [NEW_PER_USER]: 40, [AT_ONCE]: 10, [AT_ONCE_NEW_USER]: 100 };
 /** More is a slip of the finger. */
 const MOST = { [MONTH_USD]: 500, [PER_DAY]: 1000, [NEW_PER_USER]: 1000, [AT_ONCE]: 1000, [AT_ONCE_NEW_USER]: 1000 };

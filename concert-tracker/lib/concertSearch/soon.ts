@@ -18,9 +18,9 @@ import { ProviderGuard } from '@/lib/providers/guard';
 import { MUSICBRAINZ } from '@/lib/providers/musicbrainz';
 import { allowanceOf, monthStart, noMoneyFor } from './budget';
 import { claude, HIGHEST } from './claude';
-import { DEAD_AFTER_S, soonDue, type Due } from './due';
+import { DEAD_AFTER_S, isKnown, soonDue, type Due } from './due';
 import { askAbout, checkAnswer, dollars, followedArtists, leftOutNow, nowS, sweep, TOO_MANY, type Asking } from './job';
-import { searchSettings, type SearchSettings } from './settings';
+import { isOnAtOnce as isOn, searchSettings } from './settings';
 import { storeWaiting, waiting } from './store';
 
 const DAY = 24 * 3600;
@@ -34,9 +34,6 @@ const SIDE_BY_SIDE = 5;
 const PAUSE_S = { PARTIAL: 5 * 60, FAILED: 3600 };
 /** What wasn't asked at once is named on the pages for so long: the daily run has asked by then, or the money is gone. */
 const NAMED_FOR = 14 * DAY;
-
-/** Does it run at all here? */
-const isOn = ({ key, mode }: SearchSettings) => key !== null && mode === 'store';
 
 /** The last run went wrong, and it isn't tried again yet. */
 async function isPaused(): Promise<boolean> {
@@ -95,7 +92,9 @@ export async function searchAtOnce(given: Omit<Asking, 'guard'>, woken: () => Pr
   };
   const store = async (id: number) => {
     await checkAnswer(id, asking);
-    if ((await searchSettings()).mode === 'store') report.handed += await storeWaiting(nowS(), tag, id);
+    if ((await searchSettings()).mode !== 'store') return;
+    const handed = await storeWaiting(nowS(), tag, id); // before the sum is read: five do this at the same time
+    report.handed += handed;
   };
   const ask = async (next: Due) => {
     const asked = await askAbout(next, leftOut, asking);
@@ -204,13 +203,17 @@ export async function lookingFor(userId: number): Promise<Looking | null> {
 
   const artists = await followedArtists(now, userId);
   const answers = await prisma.searchAnswer.findMany({
-    where: { atOnce: true, askedAt: { gt: now - DEAD_AFTER_S }, state: { not: 'FAILED' }, artist: { userStats: { some: { userId } } } },
-    select: { artistId: true, state: true, claims: { where: { verdict: 'confirmed', day: { gt: serverToday(now) } }, select: { batchId: true, fate: true } } },
+    where: {
+      atOnce: true, artist: { userStats: { some: { userId } } },
+      // Once it is answered it isn't lost: the check may take long, the writer may have a crawl to store first, and what a restart cut off is taken up again (leftovers())
+      OR: [{ state: 'ASKED', askedAt: { gt: now - DEAD_AFTER_S } }, { state: { in: ['ANSWERED', 'CHECKED'] }, askedAt: { gt: now - (isOn(settings) ? DAY : DEAD_AFTER_S) } }],
+    },
+    select: { artistId: true, state: true, claims: { where: { verdict: 'confirmed', day: { gt: serverToday(now) } }, select: { batchId: true, fate: true, judged: true } } },
   });
   const batches = answers.flatMap((a) => a.claims.flatMap((c) => c.batchId ?? []));
   const queued = new Set((await prisma.ingestBatch.findMany({ where: { batchId: { in: batches }, status: { in: ['PENDING', 'PROCESSING'] } }, select: { batchId: true } })).map((b) => b.batchId));
   // Asked, or answered and not on the pages yet
-  const underWay = new Set(answers.filter((a) => a.state !== 'CHECKED' || a.claims.some((c) => (c.batchId === null ? c.fate === null : queued.has(c.batchId)))).map((a) => a.artistId));
+  const underWay = new Set(answers.filter((a) => a.state !== 'CHECKED' || a.claims.some((c) => (c.batchId === null ? c.fate === null && c.judged !== 'wrong' : queued.has(c.batchId)))).map((a) => a.artistId));
   const looking = artists.filter((a) => underWay.has(a.id));
   if (!isOn(settings)) return looking.length > 0 ? { ...nobody, looking: looking.map(named) } : null;
 
@@ -221,7 +224,7 @@ export async function lookingFor(userId: number): Promise<Looking | null> {
   const later = artists.filter(({ id, search, followers: [{ since, beyond = new Map<string, number>() }], beyond: asked }) => {
     if (isLooking.has(id)) return false;
     const missing = [...beyond].filter(([country]) => asked.includes(country) && !search?.beyond.includes(country)).map(([, at]) => Math.max(at, since));
-    return Math.max(search?.answeredAt == null ? since : 0, ...missing) > now - NAMED_FOR;
+    return Math.max(isKnown(search, now) ? 0 : since, ...missing) > now - NAMED_FOR;
   });
   return { looking: looking.map(named), later: later.map(named), until: noMoney === 'the month is used up' && later.length > 0 ? monthStart(now, 1) : null };
 }

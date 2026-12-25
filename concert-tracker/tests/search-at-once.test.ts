@@ -20,7 +20,7 @@ const until = async (isSo: () => boolean | Promise<boolean>) => { for (let i = 0
 
 async function begin(title: string, how = 'store', settings: Record<string, string> = {}) {
   await section(title, how);
-  await mode(how, { CONCERT_SEARCH_KEY: 'made-up', ...settings });
+  await mode(how, settings);
   musicbrainz.answer = () => ({ json: { artists: [] } }); // it doesn't know them
 }
 /** Somebody who has been here for long follows these now. */
@@ -71,7 +71,8 @@ async function followed() {
   same(await withWorker(() => says(fan)), ['Vale Mire', ''], 'the page says so before the first question');
   const report = await now();
   same([report.asked, report.answered, report.handed, asked().sort()], [2, 2, 2, ['Mire', 'Vale']], 'both are asked about, and what is seen is handed on at once');
-  same(await withWorker(() => says(fan)), ['Vale', ''], 'the page waits until it is stored');
+  minutes(40);
+  same(await withWorker(() => says(fan)), ['Vale', ''], 'the page waits until it is stored, however long the writer has something else to do');
   await drain();
   same([await concerts(), await withWorker(() => says(fan))], [['04-10 Berlin Hall: web', '04-12 Hamburg Hall: web', '05-01 Bonn Hall: web'], ['', '']], 'then it is there');
   await storedNow();
@@ -83,6 +84,13 @@ async function followed() {
   const second = await user('second', []);
   await follow(second, ['Vale']);
   same([(await now()).asked, await withWorker(() => says(second)), await news(second)], [0, ['', ''], 0], 'the next one who follows them finds the concerts, and nobody is asked again');
+
+  later(35);
+  await mode('store', { CONCERT_SEARCH_AT_ONCE: '0' });
+  await prisma.artistSearch.updateMany({ data: { nextAt: at() + DAY } });
+  const third = await user('third', []);
+  await follow(third, ['Vale']);
+  same(await withWorker(() => says(third)), ['', 'Vale'], 'after five weeks an answer is old: whoever may not have a new one at once reads that it comes later');
 
   await begin('two at the same moment');
   plays('Vale', ['2027-04-10', 'Berlin']);
@@ -203,6 +211,43 @@ async function wrong() {
   same((await runs()).length, 2, 'without anybody to ask about there is no run');
   await drain();
 
+  await begin('many answers at the same moment');
+  const five = bands(5);
+  for (const band of five) plays(band, ['2027-04-10', 'Berlin']);
+  await follow(await user('five', []), five);
+  engine.together = 5;
+  same((await now()).handed, 5, 'each concert is counted');
+
+  for (const [what, how, settings] of [['turns it off', 'off', {}], ['only wants it counted', 'keep', {}], ['takes the key away', 'store', { CONCERT_SEARCH_KEY: '' }]] as const) {
+    await begin(`an admin ${what} while it is at work`);
+    await follow(await user('seven', []), bands(7));
+    const ask = engine.ask.bind(engine);
+    engine.ask = async (...args) => { await mode(how, settings); return ask(...args); };
+    engine.together = 5;
+    const { stopped, asked: count } = await now();
+    same([stopped?.why, count <= 5], ['off', true], 'nobody else is asked'); // five are side by side: some may have been booked by then
+  }
+
+  await begin('taken back while it waits for MusicBrainz');
+  const back = await user('back', []);
+  await follow(back, ['Vale']);
+  musicbrainz.answer = () => 'unreachable';
+  const { sleep } = clock;
+  clock.sleep = async (...args) => { await prisma.userArtist.deleteMany({ where: { userId: back } }); return sleep(...args); };
+  same([(await now()).asked, (await answers()).length], [0, 0], 'an artist nobody follows any more isn’t asked about');
+  clock.sleep = sleep;
+  musicbrainz.answer = () => ({ json: { artists: [] } });
+  await follow(back, ['Mire']);
+  await now();
+  later(2);
+  await country(back, 'jp', 'Japan');
+  minutes(2);
+  await prisma.artist.updateMany({ where: { name: `${P}Mire` }, data: { mbidCheckedAt: null } });
+  musicbrainz.answer = () => 'unreachable';
+  clock.sleep = async (...args) => { await prisma.userActiveCountry.deleteMany({ where: { userId: back } }); return sleep(...args); };
+  same([(await now()).asked, (await answers()).length], [0, 1], 'nor a country nobody wants any more');
+  clock.sleep = sleep;
+
   await begin('somebody comes while it is at work');
   const first = await user('first', []);
   await follow(first, ['Vale']);
@@ -224,7 +269,11 @@ async function wrong() {
   plays('Vale', ['2027-04-10', 'Berlin']);
   const stop = new AbortController();
   await now({ signal: stop.signal, open: async (url) => { stop.abort(new Error('stopped')); return open(url); } }).catch(() => {});
-  same([(await answers()).map((a) => a.state), await withWorker(() => says(cut))], [['ANSWERED'], ['Vale', '']], 'it is paid for, and not checked');
+  minutes(40);
+  same([(await answers()).map((a) => a.state), await withWorker(() => says(cut))], [['ANSWERED'], ['Vale', '']], 'it is paid for, and not checked: the page still waits');
+  await mode('keep');
+  same(await withWorker(() => says(cut)), null, 'but not once it is only counted');
+  await mode('store');
   same([(await now()).handed, engine.asked.length], [1, 1], 'the next run goes on, and asks nobody');
   await drain();
   same(await concerts(), ['04-10 Berlin Hall: web'], 'and the concert is there');

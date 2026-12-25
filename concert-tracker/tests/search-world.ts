@@ -82,7 +82,7 @@ export function plays(band: string, ...shows: Show[]) {
   site.set(tour(band), shows);
 }
 
-export const mode = (value: string, more: Record<string, string> = {}) => Promise.all(Object.entries({ CONCERT_SEARCH: value, ...more }).map(([key, v]) =>
+export const mode = (value: string, more: Record<string, string> = {}) => Promise.all(Object.entries({ CONCERT_SEARCH: value, CONCERT_SEARCH_KEY: 'made-up', ...more }).map(([key, v]) =>
   prisma.setting.upsert({ where: { key }, update: { value: v }, create: { key, value: v, valueType: 'string', createdAt: 0, updatedAt: 0 } })));
 export async function user(name: string, bands: string[], since = START - 100 * DAY) {
   const { id } = await prisma.user.create({ data: { username: P + name, hashedPassword: 'x', createdAt: since, updatedAt: since } });
@@ -138,9 +138,9 @@ export async function finish(main: () => Promise<void>): Promise<never> {
   await main().catch((e) => { tally.failed++; console.error(e); });
   await wipe();
   await mode('off');
-  await prisma.country.deleteMany({ where: { name: { startsWith: P } } });
   await prisma.cityMapping.deleteMany({ where: { originalCity: { startsWith: P } } });
   await prisma.cityNormalized.deleteMany({ where: { normalizedCity: { startsWith: normalizeCity(P) } } });
+  await prisma.country.deleteMany({ where: { name: { startsWith: P } } }); // after its cities
   await prisma.$disconnect();
   console.log(`\n${tally.passed} passed, ${tally.failed} failed`);
   process.exit(tally.failed ? 1 : 0);

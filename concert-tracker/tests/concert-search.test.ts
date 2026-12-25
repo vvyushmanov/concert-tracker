@@ -27,7 +27,7 @@ async function money() {
   const off = await search();
   same([off.asked, engine.asked.length, off.stopped?.why], [0, 0, 'off'], 'off: nobody is asked');
   same([await quietly(searchDaily), await prisma.jobRun.count({ where: { job: 'search' } })], [null, 0], 'and there is no run, either');
-  await mode('keep');
+  await mode('keep', { CONCERT_SEARCH_KEY: '' });
   same([await quietly(searchDaily), await prisma.jobRun.count({ where: { job: 'search' } })], [null, 0], 'nor without a key');
 
   const write = (tx: Prisma.TransactionClient) => tx.searchAnswer.create({ data: { name: P, engine: 'e', model: 'm', question: 1, check: 1, why: 'round', beyond: '', crawled: false, leftOut: 0, askedAt: START, price: PRICE } }).then(() => 'asked');

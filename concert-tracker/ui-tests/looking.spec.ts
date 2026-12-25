@@ -28,6 +28,7 @@ async function answered({ id, name, answer }: Awaited<ReturnType<typeof asked>>,
       ticketLinks: '[]', createdAt: at, updatedAt: at, artists: { create: { artistId: id, isPrimary: true, createdAt: at } },
     } })).id);
   }
+  await prisma.artistSearch.create({ data: { artistId: id, nextAt: at + 7 * DAY, askedAt: at, answeredAt: at } });
   await prisma.searchAnswer.update({ where: { id: answer }, data: { state: 'CHECKED' } });
 }
 const line = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
@@ -74,6 +75,43 @@ test('the list has them as soon as they are there', async ({ page, user }) => {
   await answered(rust, 1);
   await expect(page.getByText(`${rust.name} Live 1`).first()).toBeVisible();
   await expect(page.getByText('Looking for')).toHaveCount(0);
+});
+
+test('the artists page doesn’t say that none have concerts while it looks', async ({ page, user }) => {
+  await prisma.userArtist.deleteMany({ where: { userId: user.id } });
+  const moss = await asked(user, 'Moss');
+  await page.goto('/artists');
+  await expect(page.getByText('No upcoming concerts yet. Switch to All followed')).toBeVisible();
+  await answered(moss, 0);
+  await expect(page.getByText('None of your followed artists have upcoming concerts.')).toBeVisible();
+  await expect(page.getByText('No upcoming concerts yet.')).toHaveCount(0);
+});
+
+test('a slow answer is waited for, and what is typed meanwhile goes first', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'it takes some seconds, and is the same on a phone');
+  let count = 0;
+  await page.route('**/api/artists/search?*', async (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    if (q === 'other') return route.fulfill({ json: { artists: [{ id: 2, name: 'Other Band', imageUrl: null, following: false }] } });
+    const isFirst = count++ === 0;
+    if (!isFirst) await new Promise((r) => setTimeout(r, 5000)); // longer than until the next look
+    await route.fulfill({ json: { artists: [{ id: 1, name: 'Slow Band', imageUrl: null, following: true, ...(isFirst ? { search: 'now', concerts: 0 } : { search: null, concerts: 2 }) }] } });
+  });
+  await page.goto('/artists');
+  await page.getByLabel('Follow an artist').fill('slow');
+  await expect(page.getByText('Looking for concerts…')).toBeVisible();
+  await expect(page.getByText('2 upcoming concerts', { exact: true })).toBeVisible({ timeout: 25_000 });
+
+  count = 0;
+  await page.getByLabel('Follow an artist').fill('slow band');
+  await expect(page.getByText('Looking for concerts…')).toBeVisible();
+  await page.waitForRequest((r) => r.url().includes('q=slow')); // the next look is on its way
+  const late = page.waitForResponse((r) => r.url().includes('q=slow'));
+  await page.getByLabel('Follow an artist').fill('other');
+  await expect(page.getByText('Other Band')).toBeVisible();
+  await late;
+  await expect(page.getByText('Other Band')).toBeVisible();
+  await expect(page.getByText('Slow Band')).toHaveCount(0);
 });
 
 test('the page of an artist doesn’t say that there are none while it looks', async ({ page, user }) => {
