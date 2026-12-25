@@ -158,7 +158,7 @@ async function run() {
     await look(1);
     await look(2);
     eq(await told(me), [`Moved: Birch is on ${on(62)} now, it was planned for ${on(61)}. Check your trip “Birch trip”.`], 'on another day: once');
-    await move({ dateStart: today + 61 * DAY, cityMappingId: linz.id });
+    await move({ dateStart: today + 61 * DAY, dateEnd: today + 61 * DAY, cityMappingId: linz.id });
     await look(2);
     eq((await told(me))[1], `Moved: Birch is on ${on(61)} in Linz now, it was planned for ${on(62)}. Check your trip “Birch trip”.`, 'on another day and in another city: one message');
     eq(await told(other), [], 'who switched it off hears nothing');
@@ -167,9 +167,15 @@ async function run() {
     eq(await told(other), [], 'nor about it later, when it is on again');
     const [n] = await prisma.notification.findMany({ where: { userId: me } });
     eq([n.type, n.tripId, n.concertId], ['TRIP', id, null], 'it leads to the trip');
-    await move({ dateStart: today + 90 * DAY });
+    await move({ dateStart: today + 60 * DAY, dateEnd: today + 62 * DAY });
+    await look(2);
+    await move({ dateEnd: today + 60 * DAY });
+    await look(2);
+    eq((await told(me)).slice(2), [`Moved: Birch is on ${on(60)} now, it was planned for ${on(61)}. Check your trip “Birch trip”.`],
+      'a page names more days of it, the planned one among them (#345): nothing. Without that day: moved');
+    await move({ dateStart: today + 90 * DAY, dateEnd: today + 90 * DAY });
     await look(64);
-    eq((await told(me)).length, 2, 'a trip that is over: nothing');
+    eq((await told(me)).length, 3, 'a trip that is over: nothing');
   }
 
   console.log('A new concert fits:');

@@ -82,10 +82,15 @@ export function tell(sources: Source[], order: readonly string[] = ORDER): Telli
   const [leader, ...others] = inOrder(sources.filter((s) => isListing(s.sourceId) || isThere(s)), order, isThere);
   if (!leader) return null;
   const { said, city } = leader;
-  const from = said.dateStart;
-  // A band's page names the first day of a festival, or its own, and no last one
-  const to = [leader, ...others].find((s) => s.said.dateStart === from && s.said.dateEnd !== null)?.said.dateEnd ?? from;
   const itsKind = (s: Source) => kindOf(s.sourceId) === kindOf(leader.sourceId);
+  // Two bands of one festival, and each page may name only the band's own day: it lasts as long as they say together
+  const days = isListing(leader.sourceId) ? [leader] : [leader, ...others.filter(itsKind)];
+  const from = Math.min(...days.map((s) => s.said.dateStart));
+  // A band's page names the first day of a festival, or its own, and no last one
+  const to = Math.max(
+    ...days.map((s) => s.said.dateEnd ?? s.said.dateStart),
+    days.some((s) => s.said.dateEnd !== null) ? from : others.find((s) => s.said.dateStart === from && s.said.dateEnd !== null)?.said.dateEnd ?? from,
+  );
   // One of another kind that says another day is wrong or late, and so may be all it says
   const all = [leader, ...others.filter((s) => itsKind(s) || (s.said.dateStart <= to && (s.said.dateEnd ?? s.said.dateStart) >= from))];
   const filled: Telling['filled'] = {};

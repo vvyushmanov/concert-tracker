@@ -51,7 +51,7 @@ const unknown = (file: Backup): Backup['concerts'][number] => {
       event_url, event_name: `Copper Teeth, the night no. ${number}`, date_start: day, date_end: day, venue: 'Salão Nove',
       city: 'Berlin', country: 'de', postal_code: null, performers: ['Copper Teeth'], image_url: null, organizer: null, organizer_url: null, ticket_links: [],
     },
-    seenAt, goneAt: null, sources: [{ url: event_url, said: null, since: null, seenAt, goneAt: null }],
+    seenAt, goneAt: null, sources: [{ url: event_url, said: null, since: null, seenAt, goneAt: null, artist: null, pages: [] }],
   };
 };
 

@@ -22,7 +22,8 @@ JSON, `{ app: "concert-tracker", version: 2, madeAt, settings, countries, artist
 
 - **No ids of a server.** An artist is named by name and MBID, a country by its code, a day as `2027-03-05`. Times are Unix seconds.
 - `concerts` has each concert as it is shown (`listing`, in the form the ingest takes), when the source last had it, whether it is gone,
-  and its `sources`: every listing it has, with what that one says itself and since when (#345).
+  and its `sources`: every listing it has, with what that one says itself and since when (#345). One that a search has found has the
+  `artist` it was asked about by name, for the number in its id is this server's own, and the `pages` it was seen on.
 - **A concert has a `name`**, by which the marks, trips and weeks call it: its day and address, and a number if that isn't enough. The
   address alone won't do, for a band's tour page is the page of all its dates (#345). The name means nothing outside the file.
 - `plays`: `at` and `track` are as long as each other, `track` is a place in `tracks`. `files` are the times a history file covers.
@@ -48,7 +49,8 @@ First a dry run, which writes nothing and says what would change; then the same 
 - **The same file a second time changes nothing.**
 - **A concert** is found by the number of one of its listings, also when it was merged into another since. Else by its
   days, city, venue and artists, by the ingest's own rules for what is one show (`lib/sameShow.ts`): this server may have it from
-  elsewhere. Without a number the venue may have changed since: then its page, day, city and headliner say it. One the server doesn't
+  elsewhere. Without a number the venue may have changed since: then its page, day, city and headliner say it. What a search has found
+  is compared as a new answer of it would be (`lib/sameEvening.ts`). One the server doesn't
   know is left out and named; only an admin's import stores it, with the ingest's own writer and in turns with it, because concerts belong to everybody.
 - **Nobody gets a message** about imported concerts and marks: they count as old. A trip is news-free from its import on, as if it was
   planned then; what its user was told about a visa is in the file, so it isn't told again. The prices of its flights aren't: they are

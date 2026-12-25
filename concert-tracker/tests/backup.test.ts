@@ -76,7 +76,7 @@ const empty = (more: Partial<Backup> = {}): Backup => ({
   app: APP, version: VERSION, madeAt: now, settings: {}, countries: [], artists: [], marks: [], trips: [], weeks: [], plays: { files: [], tracks: [], at: [], track: [] }, concerts: [], ...more,
 });
 const from = (record: BackupConcert['listing'], more: Partial<BackupConcert> = {}): BackupConcert =>
-  ({ name: record.event_url, listing: record, seenAt: now - DAY, goneAt: null, sources: [{ url: record.event_url, said: null, since: null, seenAt: more.seenAt ?? now - DAY, goneAt: null }], ...more });
+  ({ name: record.event_url, listing: record, seenAt: now - DAY, goneAt: null, sources: [{ url: record.event_url, said: null, since: null, seenAt: more.seenAt ?? now - DAY, goneAt: null, artist: null, pages: [] }], ...more });
 const mark = (concert: string, more: Partial<Backup['marks'][number]> = {}): Backup['marks'][number] => ({ concert, status: 'GOING', notes: null, private: false, createdAt: now - 50 * DAY, updatedAt: now - 50 * DAY, ...more });
 
 const ALL = { visa: true, gone: true, near: true, price: true };
@@ -342,12 +342,14 @@ async function shows() {
   const me = await newUser('one');
   const tour = `https://band.example/${P}tour`;
   const dates: [number, string][] = [[30, 'Lisbon'], [30, 'Porto'], [31, 'Lisbon']];
+  const alder = await artist('Alder');
   const ids: number[] = [];
   for (const [i, [days, city]] of dates.entries()) {
-    const id = await store(listing(i + 1, days, ['Alder'], { city: P + city }));
-    await prisma.concertSource.updateMany({ where: { concertId: id }, data: { sourceId: `web:${P}${i}`, eventUrl: tour } });
+    ids.push(await store(listing(i + 1, days, ['Alder'], { city: P + city })));
+  }
+  for (const [i, id] of ids.entries()) {
+    await prisma.concertSource.updateMany({ where: { concertId: id }, data: { sourceId: `web:${alder}:${day(dates[i][0])}${i === 1 ? ':2' : ''}`, eventUrl: tour } });
     await prisma.concert.update({ where: { id }, data: { eventUrl: tour } });
-    ids.push(id);
   }
   await prisma.userConcert.createMany({ data: ids.map((concertId, i) => ({ userId: me, concertId, status: 'GOING', notes: `no. ${i}`, createdAt: now - DAY, updatedAt: now - DAY })) });
   const file = await exportBackup(me, now);
@@ -362,7 +364,9 @@ async function shows() {
   eq((await marks(third)).map(([id]) => id), ids, 'also when its page has another venue by now');
   // A hall's page has two shows that evening, and this server knows only the first
   const two = structuredClone(file);
-  two.concerts[1] = { ...two.concerts[0], name: two.concerts[1].name, listing: { ...two.concerts[0].listing, performers: [`${P}Birch`], venue: 'Cellar' } };
+  const cellar = { performers: [`${P}Birch`], venue: 'Cellar' };
+  const [first, { name }] = two.concerts;
+  two.concerts[1] = { ...first, name, listing: { ...first.listing, ...cellar }, sources: first.sources.map((s) => ({ ...s, artist: cellar.performers[0], said: { ...s.said!, ...cellar } })) };
   const fourth = await newUser('four');
   const halls = await add(fourth, two);
   eq([(await marks(fourth)).map(([id, notes]) => [id, notes]), halls.leftOut.concerts.length], [[[ids[0], 'no. 0'], [ids[2], 'no. 2']], 1], 'another show on that page is not it');

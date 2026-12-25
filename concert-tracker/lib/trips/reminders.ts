@@ -42,15 +42,17 @@ interface Context {
 async function tellMoved(trip: Trip, { now, today, telegramAt }: Context): Promise<number> {
   const rows = await prisma.tripConcert.findMany({
     where: { tripId: trip.id, concert: { delistedAt: null } }, // of one that is gone they are told when it is back
-    include: { concert: { select: { dateStart: true, cityMappingId: true, eventName: true, performers: true, cityMapping: { select: { originalCity: true, cityNormalizedId: true } } } } },
+    include: { concert: { select: { dateStart: true, dateEnd: true, cityMappingId: true, eventName: true, performers: true, cityMapping: { select: { originalCity: true, cityNormalizedId: true } } } } },
   });
   const known = new Map((await prisma.cityMapping.findMany({ where: { id: { in: rows.flatMap((r) => r.knownCityId ?? []) } }, select: { id: true, cityNormalizedId: true } })).map((c) => [c.id, c.cityNormalizedId]));
   let messages = 0;
   for (const { concertId, knownDay, knownCityId, concert: c } of rows) {
-    if (knownDay === c.dateStart && knownCityId === c.cityMappingId) continue;
-    const next = { knownDay: c.dateStart, knownCityId: c.cityMappingId };
+    // A festival of which a page has named only one day so far, or names one more now, wasn't moved (#345)
+    const stays = knownDay !== null && knownDay >= c.dateStart && knownDay <= c.dateEnd;
+    const next = { knownDay: stays ? knownDay : c.dateStart, knownCityId: c.cityMappingId };
+    if (next.knownDay === knownDay && next.knownCityId === knownCityId) continue;
     const what = [
-      knownDay !== null && knownDay !== c.dateStart && `on ${dayText(c.dateStart)}`,
+      knownDay !== null && !stays && `on ${dayText(c.dateStart)}`,
       // Another spelling is the same city, and one that nobody knows any more is no news
       knownCityId !== null && known.has(knownCityId) && known.get(knownCityId) !== c.cityMapping.cityNormalizedId && `in ${c.cityMapping.originalCity}`,
     ].filter(Boolean).join(' ');

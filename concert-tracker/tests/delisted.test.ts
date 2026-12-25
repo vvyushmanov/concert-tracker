@@ -129,7 +129,7 @@ async function main() {
   await crawl('r6', -12, cut, ['a']);
   await crawl('r7', -24, cut, ['a']);
   // A concert on a day they looked at has two more listings, one of which says a day behind the limit
-  const second = (sourceId: string, day: string) => ({ sourceId, concertId: ids.a, eventUrl: `https://en.concerts-metal.com/${P}-${sourceId.slice(3)}.html`, lastSeenAt: NOW - H, said: JSON.stringify({ date_start: day }) });
+  const second = (sourceId: string, day: string) => ({ sourceId, concertId: ids.a, eventUrl: `https://en.concerts-metal.com/${P}-${sourceId.slice(3)}.html`, lastSeenAt: NOW - H, said: JSON.stringify({ date_start: day, city: `${P}city`, country: `${P}land`, performers: ['X'] }) });
   await prisma.concertSource.createMany({ data: [second('cm:941021', DAYS.a), second('cm:941022', DAYS.d)] });
   r = await run(25);
   const goneListings = await prisma.concertSource.findMany({ where: { concertId: ids.a, goneAt: { not: null } } });
