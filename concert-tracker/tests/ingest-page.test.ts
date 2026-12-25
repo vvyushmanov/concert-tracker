@@ -226,7 +226,7 @@ async function sources() {
 
   await fresh('rows from before (#345): the migration fills in what the writer would have');
   await up(data(url('x', 'A'), { venue: 'TBD', image_url: 'https://img.example/"1".jpg', ticket_links: [{ vendor: 'Shop', url: 'https://t.example/1', price: '45 EUR' }] }), seen);
-  await up(data(url('x', 'B'), { performers: [head, 'Mötley "X"', 'Кино'], organizer: 'O\\B' }), seen + 60);
+  await up(data(url('x', 'B'), { performers: [head, P + 'Mötley "X"', P + 'Кино'], organizer: 'O\\B' }), seen + 60);
   await up(data(url('alone', 'X'), { event_name: null, venue: null, date_start: '2027-06-01', date_end: '2027-06-03' }), seen);
   const byWriter = await saids();
   await prisma.concertSource.updateMany({ where: ours, data: { said: null, leads: false, firstSeenAt: null } });
