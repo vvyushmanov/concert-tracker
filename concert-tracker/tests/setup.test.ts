@@ -165,6 +165,7 @@ async function lastStep() {
   console.log('\nthe last step');
   const APP = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'];
   const had = await prisma.setting.findMany({ where: { key: { in: APP } } });
+  const hadPortugal = await prisma.country.count({ where: { code: 'pt' } });
   const app = async (value: string) => {
     for (const key of APP) await prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value, valueType: 'string', ...stamps } });
   };
@@ -198,6 +199,10 @@ async function lastStep() {
     await setListed(user, false);
     eq((await listedUsers()).has(user), false, '  or takes it back');
   } finally {
+    if (!hadPortugal) { // other tests make it themselves
+      await prisma.userActiveCountry.deleteMany({ where: { country: { code: 'pt' } } });
+      await prisma.country.deleteMany({ where: { code: 'pt' } });
+    }
     await prisma.setting.deleteMany({ where: { key: { in: APP } } });
     if (had.length) await prisma.setting.createMany({ data: had });
   }

@@ -18,6 +18,8 @@ export default function Passport({ passports, countries }: PassportQuestion) {
   /** One request after another, or an older one could arrive last. */
   const queue = useRef<Promise<boolean>>(Promise.resolve(true));
   const newest = useRef(0);
+  /** What is stored: back to it when a choice couldn't be, or the same one couldn't be chosen again. */
+  const stored = useRef('');
 
   const save = (passport: string) => {
     const number = ++newest.current;
@@ -26,7 +28,9 @@ export default function Passport({ passports, countries }: PassportQuestion) {
     queue.current = queue.current.then(async () => {
       const r = await fetch('/api/settings/visas', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passport, own: {} }) }).catch(() => null);
       const page: VisaPage | null = r?.ok ? await r.json().catch(() => null) : null;
+      if (page) stored.current = passport;
       if (number === newest.current) {
+        setChosen(stored.current);
         setMine(page?.mine ?? null);
         setState(page ? 'saved' : 'failed');
       }
@@ -40,7 +44,8 @@ export default function Passport({ passports, countries }: PassportQuestion) {
   const words = new Map<Word, string[]>();
   for (const { code, name } of mine ? countries : []) {
     const entry = entries.get(code) ?? (isSchengen(code) ? entries.get(SCHENGEN) : undefined);
-    const word = entry?.home ? 'free' : entry?.rule.word ?? 'unknown';
+    // Its own country is in no passport's rules
+    const word = entry?.home || code === chosen ? 'free' : entry?.rule.word ?? 'unknown';
     words.set(word, [...(words.get(word) ?? []), name]);
   }
   return (
