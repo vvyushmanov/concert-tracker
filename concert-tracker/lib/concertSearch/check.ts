@@ -13,7 +13,7 @@ import { isUsual, type Named } from './question';
 import { countedSite } from './sites';
 
 /** Goes up with every change of lib/pageCheck, or of this file, that changes what is confirmed: the numbers are told apart by it (#348). */
-export const CHECK_VERSION = 1;
+export const CHECK_VERSION = 2;
 
 /** How it went with one page. */
 export interface PageSeen {
