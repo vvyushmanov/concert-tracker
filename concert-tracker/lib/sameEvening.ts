@@ -45,7 +45,7 @@ const FILLERS = new Set(('the le la les l of am im der die das de du des del und
   + 'sold out tickets anniversary years tribute metal rock not listed tba tbd tbc').split(' '));
 /** Every town has them. They tell two halls of one house apart, but two houses that both have a "sala" aren't one. */
 const KINDS = new Set(('o2 02 club klub clubs hall halle hala arena academy theatre theater teatro teatr zenith centre center centro centrum zentrum cultural kulturhaus kulturzentrum culture '
-  + 'house haus maison casa sala salle saal room rooms stage bar pub cafe park parc stadium stadion stade garden square place plaza north south main small big').split(' '));
+  + 'house haus maison casa sala salle saal room rooms stage bar pub cafe park parc stadium stadion stade garden square place plaza city town village stadt ville north south main small big').split(' '));
 
 const FESTIVAL = new Set(['open', 'air', 'fest', 'festival', 'festivals']);
 

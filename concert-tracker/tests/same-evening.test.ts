@@ -81,6 +81,7 @@ is(found('Third Band', BERLIN, evening(30), 'Columbiahalle'), [
 is(found('Third Band', BERLIN, evening(30)), [], null, 'nothing is stored that day');
 const other = (venue: string, eventName = '') => answered(BERLIN, evening(30), venue, eventName, 'old moon');
 is(found('Third Band', BERLIN, evening(30), 'Sala Razzmatazz', 'Farewell Tour'), [other('Sala Apolo', 'Old Moon - Farewell Tour')], null, 'nor do a "sala" and a farewell');
+is(found('Third Band', BERLIN, evening(30), 'Rock City'), [other('City Hall')], null, 'nor a "city"');
 is(found('Third Band', BERLIN, evening(30), 'Backstage Werk'), [other('Backstage Halle')], null, 'two halls of one house');
 is(found('Third Band', BERLIN, evening(30), 'The O2'), [other('the o2')], 0, 'a name of nothing but such words, when it is the very same');
 is(found('Third Band', BERLIN, evening(30), 'TBA', 'Tour 2027'), [other('TBA', 'Tour 2027')], null, 'but not when it says nothing');
