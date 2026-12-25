@@ -55,7 +55,8 @@ class Hook(unittest.TestCase):
                         f'R={REPO}; gh pr merge 7 --repo $R --merge --match-head-commit "$H"', f"gh -R {REPO} pr merge 7", "gh pr merge --merge", "gh pr merge agent -s",
                         "gh pr merge -t 8 7", "gh pr merge 8 --merge && gh pr merge 7 --merge", "bash -c 'gh pr merge 7 --merge'", "x=$(gh pr merge 7 -m)",
                         f"gh api -X PUT repos/{REPO}/pulls/7/merge", "gh api --method=PUT repos/{owner}/{repo}/pulls/7/merge -f merge_method=merge",
-                        'gh api -XPUT "repos/$R/pulls/7/merge"']:
+                        'gh api -XPUT "repos/$R/pulls/7/merge"', "gh api -X PUT repos/:owner/:repo/pulls/7/merge", f"cd /tmp && gh pr -R {REPO} merge 7 --merge",
+                        f"cd /tmp && gh --repo={REPO} pr merge 7", f"cd /tmp && gh pr merge 7 --repo github.com/{REPO}", f"cd /tmp && gh pr merge 7 -R https://github.com/{REPO}.git"]:
             code, asked, _ = self.run_hook(command)
             self.assertEqual(code, 0, command)
             self.assertIn("PRODUCTION", asked or "", command)
@@ -65,12 +66,16 @@ class Hook(unittest.TestCase):
     def test_goes_on(self):
         for command in ["gh pr merge 8 --merge", "gh pr merge 9 --merge", "gh pr merge 7 --disable-auto", "gh pr merge --help", "gh pr view 7 --json mergedAt",
                         "gh pr merge 7 -R someone/else", "cd /tmp && gh pr merge 7", "gh pr merge https://github.com/a/b/pull/7", f"gh api repos/{REPO}/pulls/7/merge",
-                        "gh api -X PUT repos/a/b/pulls/7/merge", "echo 'gh pr merge 7'", "git commit -m 'gh pr merge 7'", "cat <<'EOF'\ngh pr merge 7\nEOF", "git merge origin/main", "ls"]:
+                        "gh api -X PUT repos/a/b/pulls/7/merge", "echo 'gh pr merge 7'", "git commit -m 'gh pr merge 7'", "cat <<'EOF'\ngh pr merge 7\nEOF", "git merge origin/main", "ls",
+                        "gh api graphql -f query='{viewer{login}}' # no merge", "gh pr -R someone/else merge 7", "gh pr view 7 --json body -q .body | grep mergePullRequest"]:
             self.assertEqual(self.run_hook(command), (0, None, ""), command)
 
     def test_blocked_when_it_cant_tell(self):
         for command in ['for n in 7 8; do gh pr merge "$n" --merge; done', "gh pr merge $(cat n) --merge", f'gh api -X PUT "repos/{REPO}/pulls/$n/merge"',
-                        "gh api graphql -f query='mutation{enablePullRequestAutoMerge(input:{}){clientMutationId}}'", "gh pr merge 7 --merge 'open"]:
+                        "gh api graphql -f query='mutation{enablePullRequestAutoMerge(input:{}){clientMutationId}}'", "gh pr merge 7 --merge 'open",
+                        f'for n in 7 8; do gh pr merge "{URL}/$n" --merge; done', 'gh pr merge "https://github.com/$R/pull/7" --merge',
+                        "gh api graphql --input - <<'EOF'\n{\"query\":\"mutation{mergePullRequest(input:{}){clientMutationId}}\"}\nEOF",
+                        "Q='mutation{enablePullRequestAutoMerge(input:{}){clientMutationId}}'; gh api graphql -f query=\"$Q\""]:
             code, asked, said = self.run_hook(command)
             self.assertEqual((code, asked), (2, None), command)
             self.assertIn("gh pr merge <number>", said, command)
