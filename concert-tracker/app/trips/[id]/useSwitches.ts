@@ -15,12 +15,13 @@ export function useSwitches<T extends Switches>(loaded: T, onChange: (changed: P
   /** The last press of each that is on its way. */
   const [sending, setSending] = useState<Partial<Record<Key, number>>>({});
   const [failed, setFailed] = useState<{ key: Key; text: string } | null>(null);
-  const switched = (Object.keys(loaded) as Key[]).filter((key) => loaded[key] !== known[key]);
-  // Another device switched one, or a change arrived after all. What was pressed here since counts more
-  if (switched.length > 0) {
-    if (failed && switched.includes(failed.key)) setFailed(null);
+  // Loaded again: another device may have switched one, or a change arrived after all. What is on its way counts more
+  if (loaded !== known) {
     setKnown(loaded);
-    setNow((n) => ({ ...n, ...Object.fromEntries(switched.filter((key) => !sending[key]).map((key) => [key, loaded[key]])) }));
+    const free = (Object.keys(loaded) as Key[]).filter((key) => !sending[key]);
+    setNow((n) => ({ ...n, ...Object.fromEntries(free.map((key) => [key, loaded[key]])) }));
+    // The same as before the press that failed: then that is still to be said
+    if (failed && free.includes(failed.key) && loaded[failed.key] !== now[failed.key]) setFailed(null);
   }
   /** As the server has them, as far as this page knows. */
   const server = useRef(loaded);

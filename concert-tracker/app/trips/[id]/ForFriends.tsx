@@ -24,7 +24,7 @@ export function Company({ company }: Pick<Sharing, 'company'>) {
 
 /** `onChange`: as useSwitches() takes it. */
 export default function ForFriends({ sharing, onChange }: { sharing: Sharing; onChange: (shown: boolean) => Promise<boolean | null> }) {
-  const loaded = useMemo(() => ({ shown: sharing.shown }), [sharing.shown]);
+  const loaded = useMemo(() => ({ shown: sharing.shown }), [sharing]);
   const { now: { shown }, change, failed } = useSwitches(loaded, (changed) => onChange(changed.shown!));
   const kept = sharing.concerts.filter((c) => sharing.keptPrivate.includes(c.id)).map((c) => c.who);
   const all = sharing.concerts.length;

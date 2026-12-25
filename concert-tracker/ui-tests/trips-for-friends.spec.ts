@@ -175,7 +175,8 @@ test('a concert whose place nobody knows yet: friends see it, and the owner isn�
   await expect(card(page)).toContainText(`You keep ${Alder.name} private: friends don’t see it here.`);
 });
 
-test('without a home city: a trip can be joined and looked at, no longer shown, and deleted', async ({ page, user }) => {
+test('without a home city: a trip can be joined and looked at, no longer shown, and deleted', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 500/);
   await prisma.userSetting.deleteMany({ where: { userId: user.id, key: 'HOME_CITY' } });
   const friend = await friendOf(user);
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
@@ -194,6 +195,11 @@ test('without a home city: a trip can be joined and looked at, no longer shown, 
     await done;
     expect(await shown()).toBe(next);
   }
+  const url = page.url();
+  await page.route('**/api/trips/*', (route) => route.fulfill({ status: 500, json: {} }), { times: 1 });
+  await page.getByRole('button', { name: 'Delete trip' }).click();
+  await expect(page.getByText('The trip is not deleted. Try again in a moment.')).toBeVisible();
+  await expect(page).toHaveURL(url);
   await page.getByRole('button', { name: 'Delete trip' }).click();
   await expect(page).toHaveURL(/\/trips$/);
   await expect(page.getByText(/^“Wien in .*” deleted$/)).toBeVisible();
@@ -229,4 +235,49 @@ test('the switch when the answer gets lost: sent again, and never “not saved�
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(card(page).getByRole('alert')).toHaveCount(0);
   await expect(toggle(page)).not.toBeChecked();
+});
+
+test('the page loaded again after a press: a later one that failed is still said, and one that arrived is there', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 500|ERR_FAILED/);
+  await friendOf(user);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const id = await savedWith(user, [Alder.id]);
+  await page.goto(`/trips/${id}`);
+  const name = (text: string) => expect(page.getByRole('heading', { level: 1 })).toHaveText(text);
+  const again = (url: URL) => url.pathname === `/trips/${id}` && url.searchParams.has('_rsc');
+
+  // As it was after the first press, but it comes after the second one
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(again, async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await prisma.trip.update({ where: { id }, data: { name: 'Loaded once' } });
+  const first = page.waitForRequest((r) => again(new URL(r.url())));
+  await toggle(page).click();
+  await first;
+  await page.route('**/api/trips/*', (route) => route.fulfill({ status: 500, json: {} }), { times: 1 });
+  await toggle(page).click();
+  const alert = card(page).getByRole('alert');
+  await expect(alert).toHaveText('That is not saved. Try again in a moment.');
+  release();
+  await name('Loaded once');
+  await expect(alert).toBeVisible();
+  await expect(toggle(page)).toBeChecked();
+
+  // Off, and nobody heard that it arrived. The page then says what the server has
+  await page.route('**/api/trips/*', async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 2 });
+  await toggle(page).click();
+  await expect(alert).toHaveText(/^No answer came/);
+  await expect(toggle(page)).toBeChecked();
+  await prisma.trip.update({ where: { id }, data: { name: 'Loaded twice' } });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await name('Loaded twice');
+  await expect(toggle(page)).not.toBeChecked();
+  await expect(alert).toHaveCount(0);
 });
