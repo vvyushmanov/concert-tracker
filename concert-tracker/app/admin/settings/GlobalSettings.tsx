@@ -40,7 +40,7 @@ function FlightSourceStatus({ source, status }: { source: string; status: Flight
         </p>
       )}
       {!status.enabled && <p>The regular flight searches are off on this server (FLIGHTS_JOB_ENABLED)</p>}
-      {source === 'ignav' && !status.byHandEnabled && <p>So is choosing flights for trips (FLIGHT_SEARCH_ENABLED)</p>}
+      {source === 'ignav' && !status.byHandEnabled && <p>Choosing flights for trips is off on this server (FLIGHT_SEARCH_ENABLED)</p>}
       {pause && (
         <p className="font-medium text-amber-800 dark:text-amber-200">
           Not answering ({pause.reason}): asked again after {new Date(pause.until * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, or as soon as you save another key

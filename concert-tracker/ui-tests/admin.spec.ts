@@ -20,7 +20,7 @@ test('a flight key is saved in the settings and says how much was used', async (
     await expect(key).toHaveValue('made-up-key');
     await expect(page.getByText('Requests used: 0 of 40 today, 0 of 300 in 30 days. To choose flights for trips: 0 of 30 today, 0 of 300 in 30 days')).toBeVisible();
     await expect(page.getByText('The regular flight searches are off on this server (FLIGHTS_JOB_ENABLED)').last()).toBeVisible();
-    await expect(page.getByText('So is choosing flights for trips (FLIGHT_SEARCH_ENABLED)')).toBeVisible();
+    await expect(page.getByText('Choosing flights for trips is off on this server (FLIGHT_SEARCH_ENABLED)')).toBeVisible();
   } finally {
     await forget();
   }
