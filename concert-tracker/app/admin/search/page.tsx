@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { concertDayKey, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { bySite, byVersion, numbersOf, type Numbers } from '@/lib/concertSearch/numbers';
-import { answersBetween, lastAnswers, searchState, toLookAt, type ClaimSeen } from '@/lib/concertSearch/numbersData';
+import { answersBetween, judgedLately, lastAnswers, searchState, toLookAt, type ClaimSeen } from '@/lib/concertSearch/numbersData';
 import { leftOutNow } from '@/lib/concertSearch/job';
 import { CLOSED_SITES } from '@/lib/pageCheck/sites';
 import Ago from '../ingest/Ago';
@@ -81,6 +81,21 @@ function Concert({ claim: c }: { claim: ClaimSeen }) {
   );
 }
 
+function ToJudge({ claims }: { claims: ClaimSeen[] }) {
+  return (
+    <ul className="divide-y divide-gray-200 dark:divide-gray-700">
+      {claims.map((c) => (
+        <li key={c.id} className="py-3 first:pt-0 last:pb-0">
+          <Concert claim={c} />
+          {c.concertId !== null && <p className={`mt-1 ${quiet}`}><Link href={`/concerts/${c.concertId}`} className={link}>As the app shows it</Link></p>}
+          {c.judgedWhy && <p className={`mt-1 ${quiet}`}>What is wrong: {c.judgedWhy}</p>}
+          <Judge id={c.id} name={`${c.artist}, ${c.day === null ? 'no day' : concertDayKey(c.day)}`} was={c.judged as 'right' | 'wrong' | null} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default async function AdminSearchPage() {
   const session = await auth();
   if (!session) redirect('/login?callbackUrl=/admin/search');
@@ -88,7 +103,7 @@ export default async function AdminSearchPage() {
 
   // eslint-disable-next-line react-hooks/purity -- a server component: it renders once for each request
   const now = Math.floor(Date.now() / 1000);
-  const [state, answers, claims, last, leftOut] = await Promise.all([searchState(now), answersBetween(now - 60 * DAY, now + 1), toLookAt(now, 10), lastAnswers(15), leftOutNow(now)]);
+  const [state, answers, claims, judged, last, leftOut] = await Promise.all([searchState(now), answersBetween(now - 60 * DAY, now + 1), toLookAt(now, 10), judgedLately(now, 10), lastAnswers(15), leftOutNow(now)]);
   const between = (from: number, to: number) => answers.filter((a) => a.askedAt >= now - from * DAY && a.askedAt < now - to * DAY + (to === 0 ? 1 : 0));
   const month = between(30, 0);
   const columns = [between(7, 0), between(14, 7), month, between(60, 30)].map(numbersOf);
@@ -153,18 +168,14 @@ export default async function AdminSearchPage() {
             <h2 id="look" className={heading}>To look at</h2>
             <p className={`mb-4 ${quiet}`}>
               New concerts that only the search knows, those with a single page first. Open the page: is the concert there, with this artist, on this day?
-              A wrong one is taken off, and no later search brings it back.
+              A wrong one no longer counts, and no later search for this artist brings it back. If another artist&apos;s page has it, too, that one comes next.
             </p>
-            {claims.length === 0 ? <p className="text-gray-600 dark:text-gray-400">Nothing to look at.</p> : (
-              <ul className="divide-y divide-gray-200 dark:divide-gray-700">
-                {claims.map((c) => (
-                  <li key={c.id} className="py-3 first:pt-0 last:pb-0">
-                    <Concert claim={c} />
-                    {c.concertId !== null && <p className={`mt-1 ${quiet}`}><Link href={`/concerts/${c.concertId}`} className={link}>As the app shows it</Link></p>}
-                    <Judge id={c.id} name={`${c.artist}, ${c.day === null ? 'no day' : concertDayKey(c.day)}`} />
-                  </li>
-                ))}
-              </ul>
+            {claims.length === 0 ? <p className="text-gray-600 dark:text-gray-400">Nothing to look at.</p> : <ToJudge claims={claims} />}
+            {judged.length > 0 && (
+              <details className="mt-4">
+                <summary className="cursor-pointer font-medium">Looked at in the last two weeks ({judged.length === 10 ? 'the last 10' : judged.length})</summary>
+                <div className="mt-3"><ToJudge claims={judged} /></div>
+              </details>
             )}
           </section>
 

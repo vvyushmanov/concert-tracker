@@ -5,9 +5,9 @@ import { useState } from 'react';
 type Word = 'right' | 'wrong';
 const button = 'rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-100 disabled:opacity-60 dark:border-gray-600 dark:hover:bg-gray-700';
 
-/** Is this concert right? `name` says which one, for whoever can't see the row. */
-export default function Judge({ id, name }: { id: number; name: string }) {
-  const [judged, setJudged] = useState<Word | null>(null);
+/** Is this concert right? `name` says which one, for whoever can't see the row; `was` is what somebody has said before. */
+export default function Judge({ id, name, was = null }: { id: number; name: string; was?: Word | null }) {
+  const [judged, setJudged] = useState<Word | null>(was);
   const [why, setWhy] = useState('');
   const [asksWhy, setAsksWhy] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -28,7 +28,7 @@ export default function Judge({ id, name }: { id: number; name: string }) {
     <div className="mt-2" role="group" aria-label={name}>
       {judged ? (
         <p role="status" className="text-sm">
-          {judged === 'right' ? 'Marked as right.' : "Marked as wrong: the app doesn't show it."}{' '}
+          {judged === 'right' ? 'Marked as right.' : 'Marked as wrong: this answer no longer counts.'}{' '}
           <button type="button" onClick={() => say(null)} disabled={busy} className="text-blue-700 underline dark:text-blue-400">Undo</button>
         </p>
       ) : asksWhy ? (

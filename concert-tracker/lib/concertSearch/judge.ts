@@ -1,12 +1,14 @@
 /**
  * An admin has opened the page of a concert that only the search has found (#348): it is right, or there is no such
  * concert. Our check reads pages and can be taken in: in the trial of December 2026 at least ten concerts that it had
- * confirmed were wrong, and no number had shown it. What is wrong is gone from its sources for good, though its page
- * still has it: the weekly look leaves it alone (lib/lookAgain.ts), and so does the next answer (job.ts, lib/ingest/found.ts).
- * Who has saved it is told that it is no longer listed, as with every other (lib/delisted.ts).
+ * confirmed were wrong, and no number had shown it. What is wrong is gone from this artist's source for good, though its
+ * page still has it: the weekly look leaves it alone (lib/lookAgain.ts), and so does the next answer about that place
+ * (job.ts, lib/ingest/found.ts). What another artist's page says stands, until somebody has looked at that, too
+ * (toLookAt in numbersData.ts). When nobody else has it, who has saved it is told that it is no longer listed, as with
+ * every other (lib/delisted.ts).
  */
 import { cut } from '@/lib/cut';
-import { FOUND } from '@/lib/ingest/evenings';
+import { artistOf, FOUND } from '@/lib/ingest/evenings';
 import { nothingYet, retell, TRANSACTION } from '@/lib/ingest/retell';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
@@ -23,11 +25,16 @@ export function judge(id: number, word: Word | null, why: string | null, now: nu
     await tx.searchClaim.updateMany({ where: same, data: { judged: word, judgedAt: word && now, judgedWhy: word && why ? cut(why, 255) : null } });
     const row = claim.sourceId === null || claim.dry ? null : await tx.concertSource.findUnique({ where: { sourceId: claim.sourceId }, select: { concertId: true } });
     if (!row) return { isStored: false };
-    const found = { concertId: row.concertId, sourceId: { startsWith: FOUND } };
-    const { count } = word === 'wrong'
-      ? await tx.concertSource.updateMany({ where: { ...found, wrongAt: null }, data: { wrongAt: now, goneAt: now } })
-      : await tx.concertSource.updateMany({ where: { ...found, wrongAt: { not: null } }, data: { wrongAt: null, goneAt: null } });
-    if (count > 0) await retell(tx, row.concertId, nothingYet());
-    return { isStored: count > 0 };
+    const found = await tx.concertSource.findMany({
+      where: { concertId: row.concertId, sourceId: { startsWith: `${FOUND}${artistOf(claim.sourceId!)}:` }, wrongAt: word === 'wrong' ? null : { not: null } },
+      select: { sourceId: true, goneAt: true, wrongAt: true },
+    });
+    for (const { sourceId, goneAt, wrongAt } of found) {
+      await tx.concertSource.update({ where: { sourceId }, data: word === 'wrong' ? { wrongAt: now, goneAt: goneAt ?? now }
+        // Seen now, by a person: a source that nobody has seen for two weeks says nothing (lib/standing.ts). One that its page had dropped before stays gone
+        : { wrongAt: null, ...(goneAt === wrongAt && { goneAt: null, listedAt: now }) } });
+    }
+    if (found.length > 0) await retell(tx, row.concertId, nothingYet());
+    return { isStored: found.length > 0 };
   }, TRANSACTION));
 }

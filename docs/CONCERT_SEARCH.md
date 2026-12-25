@@ -67,8 +67,10 @@ What to look at:
   once says little.
 - **Wrong, of those looked at**: no number finds a concert that our check has taken for right though it isn't.
   Somebody has to open the page. So **To look at** lists the new concerts that only the search knows, those with a
-  single page first. "Wrong" (`judge.ts`) takes a concert off for good, also when its page still has it, and tells
-  who had saved it that it is no longer listed. "Undo" brings it back.
+  single page first. "Wrong" (`judge.ts`) ends what was found for this artist there for good, also when its page
+  still has it. If another artist's page has the concert, too, it stays, and is the next to look at; else who had
+  saved it is told that it is no longer listed. "Undo" brings it back: what was judged in the last two weeks stands
+  below the list.
 
 The same numbers as JSON, with the newest cases of each way a concert is lost, for whoever improves the question
 or the check: `tools/search-numbers.sh`, or `GET /api/ingest/search?days=30&examples=3` with the bearer

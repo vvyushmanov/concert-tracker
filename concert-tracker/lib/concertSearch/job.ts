@@ -46,6 +46,8 @@ const TOO_MANY = 3;
 const DEAD_AFTER_S = 15 * 60;
 /** A page that didn't open but may is tried in so many runs. */
 const TRIES = 3;
+/** Not in each of a few runs by hand: a page that is down for a minute would have used up its tries. */
+const AGAIN_AFTER_S = 12 * 3600;
 /** What was seen longer ago is looked at again before it is stored. */
 const FRESH_S = 7 * DAY;
 /** An answer's text and the words it cites are other people's: long enough to find out what went wrong. */
@@ -290,7 +292,7 @@ export async function searchNow(given: Omit<Asking, 'guard'>, { most = Infinity,
     await checkAnswer(id, asking).catch((e) => failed(name, e));
   });
   const stillAhead = { day: { gt: serverToday(started) }, answer: { state: 'CHECKED' as const } };
-  await checkAgain(await prisma.searchClaim.findMany({ where: { ...stillAhead, verdict: 'unopened', again: true, tries: { lt: TRIES } }, include: { answer: true } }), asking);
+  await checkAgain(await prisma.searchClaim.findMany({ where: { ...stillAhead, verdict: 'unopened', again: true, tries: { lt: TRIES }, seenAt: { lt: started - AGAIN_AFTER_S } }, include: { answer: true } }), asking);
 
   const { newPerUser } = await searchSettings();
   const { due, later } = whoIsDue(await followedArtists(started), { now: started, newPerUser });

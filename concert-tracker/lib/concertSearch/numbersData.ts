@@ -5,6 +5,7 @@ import { workerEnabled } from '@/lib/ingestSwitch';
 import { runsHere } from '@/lib/jobRuns';
 import type { SearchMetrics } from '@/lib/metricsText';
 import { prisma } from '@/lib/prisma';
+import { isListing } from '@/lib/sameShow';
 import { monthStart, spentSince } from './budget';
 import type { PageSeen } from './check';
 import { whoIsDue } from './due';
@@ -56,27 +57,53 @@ async function claimsWith(where: Prisma.SearchClaimWhereInput, take: number) {
 export type ClaimSeen = Awaited<ReturnType<typeof claimsWith>>[number];
 
 const LOOK_BACK = 60 * DAY;
+const TAKE_BACK = 14 * DAY;
 
 /**
  * New concerts that only the search knows, for a person to look at: first those that one page alone has confirmed. Each
- * once, whichever of its answers has it (while nothing is stored, once for each artist), and none that somebody has judged.
+ * once, whichever of its answers has it (while nothing is stored, once for each artist), and none that somebody has
+ * judged. Where another artist's answer about it was wrong, what is left isn't new, but has to be looked at, too.
  */
 export async function toLookAt(now: number, most: number): Promise<ClaimSeen[]> {
   const rows = await prisma.searchClaim.findMany({
-    where: { verdict: 'confirmed', fate: 'new', judged: null, day: { gt: serverToday(now) }, seenAt: { gt: now - LOOK_BACK } },
-    orderBy: { id: 'desc' }, select: { id: true, day: true, city: true, country: true, pages: true, dry: true, concertId: true, answer: { select: { artistId: true } } },
+    where: { verdict: 'confirmed', fate: { in: ['new', 'joined'] }, judged: null, day: { gt: serverToday(now) }, seenAt: { gt: now - LOOK_BACK } },
+    orderBy: { id: 'desc' }, select: { id: true, fate: true, day: true, city: true, country: true, pages: true, dry: true, sourceId: true, answer: { select: { artistId: true } } },
   });
-  // The crawl has it by now, or somebody has said of another artist's answer that it is wrong
-  const settled = new Set((await prisma.concertSource.findMany({
-    where: { concertId: { in: rows.flatMap((r) => (r.dry ? [] : r.concertId ?? [])) }, OR: [{ sourceId: { startsWith: 'cm:' } }, { wrongAt: { not: null } }] }, select: { concertId: true },
-  })).map((s) => s.concertId));
+  const stored = await prisma.concertSource.findMany({
+    where: { sourceId: { in: rows.flatMap((r) => (r.dry ? [] : r.sourceId ?? [])) } },
+    select: { sourceId: true, goneAt: true, concertId: true, concert: { select: { sources: { select: { sourceId: true, wrongAt: true } } } } },
+  });
+  const sourceOf = new Map(stored.map((s) => [s.sourceId, s]));
   const each = new Map<string, { id: number; confirming: number }>();
   for (const r of rows) {
-    if (!r.dry && r.concertId !== null && settled.has(r.concertId)) continue;
-    const key = r.dry || r.concertId === null ? `${r.answer.artistId} ${r.day} ${r.country} ${r.city.toLowerCase()}` : `${r.concertId}`;
+    let key = `${r.answer.artistId} ${r.day} ${r.country} ${r.city.toLowerCase()}`;
+    let isLeft = false;
+    if (!r.dry) {
+      const source = r.sourceId === null ? undefined : sourceOf.get(r.sourceId);
+      if (!source || source.goneAt !== null || source.concert.sources.some((s) => isListing(s.sourceId))) continue; // wrong, off its page, or the crawl has it by now
+      key = `${source.concertId}`;
+      isLeft = source.concert.sources.some((s) => s.wrongAt !== null);
+    }
+    if (r.fate !== 'new' && !isLeft) continue;
     if (!each.has(key)) each.set(key, { id: r.id, confirming: pagesOf(r.pages).filter((p) => p.has).length });
   }
   const ids = [...each.values()].sort((a, b) => a.confirming - b.confirming || b.id - a.id).slice(0, most).map((r) => r.id);
+  const claims = await claimsWith({ id: { in: ids } }, most);
+  return ids.flatMap((id) => claims.find((c) => c.id === id) ?? []);
+}
+
+/** What somebody has judged lately, the last first, each once: a slip of the finger is taken back here. */
+export async function judgedLately(now: number, most: number): Promise<ClaimSeen[]> {
+  const rows = await prisma.searchClaim.findMany({
+    where: { judged: { not: null }, judgedAt: { gt: now - TAKE_BACK } }, orderBy: [{ judgedAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, day: true, city: true, country: true, answer: { select: { name: true } } },
+  });
+  const each = new Map<string, number>();
+  for (const r of rows) {
+    const key = `${r.answer.name} ${r.day} ${r.country} ${r.city}`.toLowerCase();
+    if (!each.has(key)) each.set(key, r.id);
+  }
+  const ids = [...each.values()].slice(0, most);
   const claims = await claimsWith({ id: { in: ids } }, most);
   return ids.flatMap((id) => claims.find((c) => c.id === id) ?? []);
 }

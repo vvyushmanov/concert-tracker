@@ -730,7 +730,7 @@ model ConcertSource {
   leads       Boolean @default(false)   // of several listings the one the concert follows (leadingOf in lib/sameShow.ts)
   firstSeenAt Int?                      // Unix ts it first had the concert; null: nobody wrote it down
   lastSeenAt  Int                       // Unix ts the writer last met it
-  listedAt    Int?                      // Unix ts it was last on a crawled page, written or not (#92); of a search: when our own look last found it on its pages
+  listedAt    Int?                      // Unix ts it was last on a crawled page, written or not (#92); of a search: when our own look last found it on its pages, or an admin took back that it is wrong
   goneAt      Int?                      // Unix ts it was found to be gone from there (lib/delisted.ts, lib/lookAgain.ts); null while it is there
   pages       String? @db.Text          // JSON list, the pages that name it, eventUrl first; of a search only (lib/ingest/found.ts)
   lookedAt    Int?                      // of a search only: Unix ts its pages were last looked at, opened or not (lib/lookAgain.ts)
