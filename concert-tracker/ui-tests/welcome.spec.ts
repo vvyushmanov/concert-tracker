@@ -228,9 +228,6 @@ test('without countries of their own, the passport is asked for all of them, and
   await expect(passport.getByRole('term').last()).toHaveText('No visa needed');
   await expect(passport.getByRole('definition').last()).toContainText('Georgia');
 });
-  await expect(free).toHaveCount(1);
-  await expect(passport.locator('div', { has: page.getByRole('definition') }).filter({ has: free }).getByRole('term').last()).toHaveText('No visa needed');
-});
 
 test('the passport says at once where it takes a visa', async ({ page, user, allowErrors }) => {
   allowErrors(/500/);
