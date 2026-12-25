@@ -36,7 +36,7 @@ test.describe('one after the other', () => {
     const stored = async () => (await prisma.setting.findMany({ where: { key: { in: ['CONCERT_SEARCH', 'CONCERT_SEARCH_MONTH_USD'] } }, orderBy: { key: 'asc' } })).map((s) => s.value).join();
     const save = () => page.getByRole('button', { name: 'Save Global Settings' }).click();
     await page.goto('/admin/settings');
-    const [what, money] = [page.getByLabel(/^CONCERT SEARCH What/), page.getByLabel(/^CONCERT SEARCH MONTH USD/)];
+    const [what, money] = [page.getByRole('combobox', { name: /^CONCERT SEARCH/ }), page.getByLabel(/^CONCERT SEARCH MONTH USD/)];
     await expect(what).toHaveValue('off');
     try {
       await money.fill('a lot');
