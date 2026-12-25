@@ -20,7 +20,9 @@ interface Country {
 
 /** GET /api/admin/flights. */
 interface FlightsStatus {
+  /** The job; and the searches by hand. */
   enabled: boolean;
+  byHandEnabled: boolean;
   paid: { today: number; month: number; perDay: number; perMonth: number };
   /** Asked for by those who choose a flight for a trip (#357). */
   byHand: { today: number; month: number; perDay: number; perMonth: number };
@@ -37,7 +39,8 @@ function FlightSourceStatus({ source, status }: { source: string; status: Flight
           Requests used: {status.paid.today} of {status.paid.perDay} today, {status.paid.month} of {status.paid.perMonth} in 30 days. To choose flights for trips: {status.byHand.today} of {status.byHand.perDay} today, {status.byHand.month} of {status.byHand.perMonth} in 30 days
         </p>
       )}
-      {!status.enabled && <p>Flight searches are off on this server (FLIGHTS_JOB_ENABLED)</p>}
+      {!status.enabled && <p>The regular flight searches are off on this server (FLIGHTS_JOB_ENABLED)</p>}
+      {source === 'ignav' && !status.byHandEnabled && <p>So is choosing flights for trips (FLIGHT_SEARCH_ENABLED)</p>}
       {pause && (
         <p className="font-medium text-amber-800 dark:text-amber-200">
           Not answering ({pause.reason}): asked again after {new Date(pause.until * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, or as soon as you save another key

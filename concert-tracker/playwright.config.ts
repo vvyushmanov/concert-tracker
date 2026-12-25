@@ -80,6 +80,7 @@ export default defineConfig({
       INGEST_TOKEN: 'ui-tests-only',
       INGEST_WORKER_ENABLED: 'false',
       FLIGHTS_JOB_ENABLED: 'false',
+      FLIGHT_SEARCH_ENABLED: 'false',
       TELEGRAM_BOT_TOKEN: '1:fake',
       TELEGRAM_API_URL: process.env.TELEGRAM_API_URL,
       ...Object.fromEntries(PROVIDER_URLS.map((name) => [name, process.env.SPOTIFY_API_URL!])),

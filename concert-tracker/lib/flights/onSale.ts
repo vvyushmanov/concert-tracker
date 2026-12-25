@@ -10,7 +10,7 @@ import { airport } from './airports';
 import { flightKeys } from './job';
 import { BY_HAND_PER_DAY, BY_HAND_PER_MONTH, countByHand, Guard, requestsByHand } from './limits';
 import type { StoredOffer } from './offers';
-import { flightsEnabled, LAST_DAY_AHEAD } from './rules';
+import { LAST_DAY_AHEAD, searchEnabled } from './rules';
 import { ignavOnSale, ignavSellers, type Answer, type Leg, type Seller } from './sources';
 import { offerCost } from './view';
 
@@ -55,7 +55,7 @@ function countRequest(): Promise<boolean> {
 
 async function ask<T>(send: (key: string) => Promise<Answer<T>>): Promise<Result<T>> {
   const { ignav: key } = await flightKeys();
-  if (!key || !flightsEnabled()) return { why: 'off' };
+  if (!key || !searchEnabled()) return { why: 'off' };
   const guard = await Guard.load('ignav');
   if (guard.paused) return { why: 'failed' };
   if (!(await countRequest())) return { why: 'limit' };
