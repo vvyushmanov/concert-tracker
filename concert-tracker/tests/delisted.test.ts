@@ -55,6 +55,7 @@ async function cleanup() {
   await prisma.userConcert.deleteMany({ where: { user: { username: { startsWith: P } } } });
   await prisma.user.deleteMany({ where: { username: { startsWith: P } } }); // notifications cascade
   await prisma.concert.deleteMany({ where: { eventUrl: { contains: P } } }); // sources cascade
+  await prisma.artist.deleteMany({ where: { name: { in: ['X', 'T'] } } });
   if (mappingId) await prisma.cityMapping.delete({ where: { id: mappingId } });
   if (normalizedId) await prisma.cityNormalized.delete({ where: { id: normalizedId } });
   if (countryId) await prisma.country.delete({ where: { id: countryId } });

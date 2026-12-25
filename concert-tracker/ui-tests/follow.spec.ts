@@ -8,6 +8,8 @@ const followed = (user: Account, name: string) => prisma.userArtist.count({ wher
 const button = (page: Page, name: 'Follow' | 'Following') => page.getByRole('main').getByRole('button', { name, exact: true });
 /** What the search has found, with the row for a new artist. */
 const results = (page: Page) => page.locator('#follow-search ~ div');
+/** One of them, not whoever is still there from the last name that was typed (#376). */
+const row = (page: Page, name: string) => results(page).locator('> div').filter({ has: page.getByText(name, { exact: true }) });
 const notSaved = (page: Page, name: string) => page.getByRole('alert').filter({ hasText: `${name}: that didn't work. Try again.` });
 
 test('the page of an artist says so when a follow or an unfollow is not saved', async ({ page, user, allowErrors }) => {
@@ -54,17 +56,17 @@ test('the search says so when a follow is not saved, and when it found nothing o
   await page.goto('/artists');
   await page.route(/\/api\/user-artists/, (route) => route.fulfill({ status: 500, json: { error: 'down' } }));
   await page.getByLabel('Follow an artist').fill('Glass Cathedral');
-  await results(page).getByRole('button', { name: 'Follow', exact: true }).click();
+  await row(page, 'Glass Cathedral').getByRole('button', { name: 'Follow', exact: true }).click();
   await expect(notSaved(page, 'Glass Cathedral')).toBeVisible();
-  await expect(results(page).getByRole('button', { name: 'Follow', exact: true })).toBeEnabled();
+  await expect(row(page, 'Glass Cathedral').getByRole('button', { name: 'Follow', exact: true })).toBeEnabled();
   // The next name is typed already: the answer to it doesn't take the news away.
   await page.getByLabel('Follow an artist').fill('Ember');
   await expect(results(page)).toContainText('Ember Protocol');
   await expect(notSaved(page, 'Glass Cathedral')).toBeVisible();
   await page.unroute(/\/api\/user-artists/);
   await page.getByLabel('Follow an artist').fill('Glass Cathedral');
-  await results(page).getByRole('button', { name: 'Follow', exact: true }).click();
-  await expect(results(page).getByRole('button', { name: 'Following' })).toBeVisible();
+  await row(page, 'Glass Cathedral').getByRole('button', { name: 'Follow', exact: true }).click();
+  await expect(row(page, 'Glass Cathedral').getByRole('button', { name: 'Following' })).toBeVisible();
   await expect(notSaved(page, 'Glass Cathedral')).toHaveCount(0);
   expect(await followed(user, 'Glass Cathedral')).toBe(1);
 
