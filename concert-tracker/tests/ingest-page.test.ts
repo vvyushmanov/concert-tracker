@@ -232,7 +232,8 @@ async function sources() {
   await prisma.concertSource.updateMany({ where: ours, data: { said: null, leads: false, firstSeenAt: null } });
   const created = (await concerts()).map((c) => c.createdAt);
   const migration = readFileSync(path.join(__dirname, '../prisma/migrations/20270114000000_what_sources_say/migration.sql'), 'utf8');
-  for (const statement of migration.split(/;\n/).map((s) => s.replace(/^--.*$/gm, '').trim()).filter((s) => s.startsWith('UPDATE'))) await prisma.$executeRawUnsafe(statement);
+  // All of it: it has run on this database, and one that failed halfway is run again
+  for (const statement of migration.replace(/^--.*$/gm, '').split(/;\n/).filter((s) => s.trim())) await prisma.$executeRawUnsafe(statement);
   same((await prisma.concertSource.findMany({ where: ours, orderBy: { sourceId: 'asc' } })).map((s) => [s.sourceId, JSON.parse(s.said ?? 'null'), s.leads, s.firstSeenAt]), [
     [`cm:${N.A}`, null, false, null],
     // The one the concert follows is given what the concert shows, so also what only the other listing said
@@ -275,6 +276,9 @@ async function sources() {
   } })).id;
   for (const performers of [[head], [head], [P + 'Fest', head]]) await up(data(url('x', 'A'), on(dates[0], { performers, venue: hall })));
   same([(await one()).id, (await one()).eventUrl, names(await one())], [fest, tour, bill], 'a listing that names fewer people takes nobody off the bill, on the next crawl neither');
+  await prisma.concertSource.updateMany({ where: { sourceId: web(0) }, data: { lastSeenAt: { decrement: 8 * DAY } } });
+  await up(data(url('x', 'A'), on(dates[1], { performers: [head], venue: hall })));
+  same([(await one()).id, (await one()).dateStart], [fest, day(dates[1])], 'but it says the day of one whose page was not seen for a week');
 }
 
 async function venues() {

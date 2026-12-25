@@ -356,6 +356,10 @@ async function shows() {
   const done = await add(you, file);
   const marks = async (userId: number) => (await prisma.userConcert.findMany({ where: { userId }, orderBy: { concertId: 'asc' } })).map((m) => [m.concertId, m.notes]);
   eq([done.marks.added, await marks(you)], [3, ids.map((id, i) => [id, `no. ${i}`])], 'and its mark comes to that date');
+  await prisma.concert.updateMany({ where: { id: { in: ids } }, data: { venue: 'Club' } });
+  const third = await newUser('three');
+  await add(third, file);
+  eq((await marks(third)).map(([id]) => id), ids, 'also when its page has another venue by now');
   await wipe();
 
   const here = [await store(listing(1, 30, ['Alder', 'Birch'], { city: `${P}Köln`, country: 'de', venue: 'Hall' })), await store(listing(2, 31, ['Cedar'], { venue: 'Hall' }))];

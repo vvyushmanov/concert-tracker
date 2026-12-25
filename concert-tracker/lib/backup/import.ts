@@ -356,7 +356,11 @@ class Catalogue {
 
 const numbersOf = ({ listing, sources }: BackupConcert): string[] => [...new Set([listing.event_url, ...sources.map((s) => s.url)].flatMap((url) => sourceIdFromUrl(url) ?? []))];
 
-/** Those of them that are a show this server has, by the ingest's own rules (lib/sameShow.ts): the same days, city and artists, and no other venue. */
+/**
+ * Those of them that are a show this server has. One that no listing has a number for: the only one of its page on that
+ * day in that city, whatever the venue is by now. Else by the ingest's own rules (lib/sameShow.ts): the same days, city
+ * and artists, and no other venue.
+ */
 async function sameShows(db: Tx, concerts: BackupConcert[]): Promise<Map<string, number>> {
   const found = new Map<string, number>();
   if (concerts.length === 0) return found;
@@ -372,16 +376,18 @@ async function sameShows(db: Tx, concerts: BackupConcert[]): Promise<Map<string,
     if (cityId === undefined) return [];
     const { dateStart: start, dateEnd, venue, performers } = saidBy(c.listing);
     const show = showOf({ start, end: dateEnd ?? start, cityId, venue, performers, sourceId: sourceIdFromUrl(c.listing.event_url), listings: numbersOf(c) });
-    return [{ name: c.name, show }];
+    return [{ name: c.name, show, pages: numbersOf(c).length ? [] : [c.listing.event_url, ...c.sources.map((s) => s.url)] }];
   });
   if (shows.length === 0) return found;
   const there = await db.concert.findMany({
     where: { dateStart: { in: shows.map((s) => s.show.start) }, cityMapping: { cityNormalizedId: { in: shows.map((s) => s.show.cityId) } } }, orderBy: { id: 'asc' }, ...STORED,
   });
   const stored = there.filter(canBeMerged).map((c) => ({ id: c.id, show: showOfStored(c) }));
-  for (const { name, show } of shows) {
+  for (const { name, show, pages } of shows) {
+    const onPage = there.filter((c) => c.dateStart === show.start && c.cityMapping.cityNormalizedId === show.cityId && [c, ...c.sources].some((s) => pages.includes(s.eventUrl)));
     const i = findShow(show, stored.map((s) => s.show));
-    if (i !== null) found.set(name, stored[i].id);
+    const id = onPage.length === 1 ? onPage[0].id : i === null ? undefined : stored[i].id;
+    if (id !== undefined) found.set(name, id);
   }
   return found;
 }

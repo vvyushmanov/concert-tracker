@@ -23,7 +23,7 @@ const STALE_S = 7 * 86400;
 const ONE_CRAWL_S = 6 * 3600;
 
 /** What showOfStored() needs. */
-export const STORED = { include: { cityMapping: true, sources: { select: { sourceId: true, leads: true, lastSeenAt: true } } } } satisfies Prisma.ConcertDefaultArgs;
+export const STORED = { include: { cityMapping: true, sources: { select: { sourceId: true, eventUrl: true, leads: true, lastSeenAt: true } } } } satisfies Prisma.ConcertDefaultArgs;
 type Stored = Prisma.ConcertGetPayload<typeof STORED>;
 type Own = Stored['sources'][number];
 
@@ -218,7 +218,7 @@ const mayAgreeYet = (own: Own, second: ConcertSource, now: number): boolean =>
  * Another venue is no reason: whether this listing has just learned it, or missed that the other one
  * changed, can't be told. It is logged (disagreements).
  *
- * A concert that follows a page of another kind takes what a listing says, unless that one names only a part of the bill.
+ * A concert that follows a page of another kind takes what a listing says at once, unless that one names only a part of the bill.
  */
 function decides(concert: Stored, source: ConcertSource, listing: Show): boolean {
   const own = leadingOf(concert);
@@ -230,7 +230,7 @@ function decides(concert: Stored, source: ConcertSource, listing: Show): boolean
   const bandsOwn = part && !all && listing.lineup[0] !== stored.lineup[0];
   if (noVenue(stored.venue) && !noVenue(listing.venue) && !bandsOwn) return true;
   if (noVenue(listing.venue) && !noVenue(stored.venue) && stored.start === listing.start) return false;
-  if (own && !isListing(own.sourceId)) return !part || all;
+  if (own && !isListing(own.sourceId) && (!part || all)) return true;
   return !own || own.lastSeenAt < source.lastSeenAt - STALE_S;
 }
 
