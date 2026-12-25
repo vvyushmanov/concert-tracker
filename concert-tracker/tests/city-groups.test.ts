@@ -67,6 +67,7 @@ function thePlan() {
   ], 'the moves; Libourne, Oberhausen with Dusseldorf and Frankfurt stay');
   eq(plan.corrections.map((c) => c.spelling), ['Montreuil', 'Frankfurt (Oder)'], 'the coordinates of another place');
   eq(plan.left, [], 'nothing the list does not know');
+  eq(plan.apart.map((a) => [a.spelling, a.city]), [['Oberhausen', 'Dusseldorf']], 'kept, though the rule would not make it');
 }
 
 const COUNTRY = { fr: 'France', de: 'Germany' } as const;

@@ -11,7 +11,7 @@
 import { createCity, STEPS } from '@/lib/cityGroups';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
-import { kmBetween, placeById, placeKey, placeOf, placesNamed, SAME_AREA_KM, suburbOf, type Place, type Point } from '@/lib/places';
+import { BIG_SUBURB_FROM, kmBetween, placeById, placeKey, placeOf, placesNamed, SAME_AREA_KM, suburbOf, type Place, type Point } from '@/lib/places';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { toLatin } from '@/lib/sameShow';
@@ -82,7 +82,18 @@ export interface Correction {
   km: number | null;
   concerts: number;
 }
+/** A big place in another's city by the groups of before, which the rule would keep apart. It stays: the owner decides. */
+export interface Apart {
+  mappingId: number;
+  code: string;
+  spelling: string;
+  inhabitants: number;
+  city: string;
+  km: number;
+  concerts: number;
+}
 export interface Plan {
+  apart: Apart[];
   changes: Change[];
   corrections: Correction[];
   /** Spellings the list doesn't know, in a city of another name: they stay. */
@@ -156,6 +167,17 @@ function planCountry(countryId: number, code: string, mappings: MappingRow[], ci
     return city;
   };
 
+  /** The same by the rule alone, whatever is grouped today. */
+  const byRule = (place: Place): Place => {
+    let city = place;
+    for (let step = 0; step < STEPS; step++) {
+      const next = suburbOf(code, city);
+      if (!next || kmBetween(place, next) > SAME_AREA_KM) break;
+      city = next;
+    }
+    return city;
+  };
+
   /** → the place whose city a spelling goes to; `alone`: a village under its own name; undefined: it stays. */
   const target = (m: MappingRow): Place | 'alone' | undefined => {
     const at = where(m);
@@ -203,6 +225,10 @@ function planCountry(countryId: number, code: string, mappings: MappingRow[], ci
       }
     }
 
+    if (place && place.inhabitants >= BIG_SUBURB_FROM && typeof to === 'object' && to.id !== place.id && belongs(m) && byRule(place).id !== to.id) {
+      plan.apart.push({ mappingId: m.id, code, spelling: m.spelling, inhabitants: place.inhabitants, city: toLatin(to.name), km: Math.round(kmBetween(place, to)), concerts: m.concerts });
+    }
+
     const city = typeof to === 'object' ? cityByPlace.get(to.id) : undefined;
     const village = to === 'alone' ? cities.find((c) => placeKey(c.name) === placeKey(toLatin(m.spelling))) : undefined;
     const into = to === undefined ? m.cityId : (city ?? village)?.id ?? null;
@@ -241,7 +267,7 @@ function planCountry(countryId: number, code: string, mappings: MappingRow[], ci
 
 /** What regrouping would change. Pure: the rows and the list of places. */
 export function planRegroup({ mappings, cities, codes }: Stored): Plan {
-  const plan: Plan = { changes: [], corrections: [], left: [], unknown: 0, spellings: [], named: [], emptied: [] };
+  const plan: Plan = { apart: [], changes: [], corrections: [], left: [], unknown: 0, spellings: [], named: [], emptied: [] };
   for (const [countryId, code] of codes) {
     const theirs = cities.filter((c) => c.countryId === countryId);
     if (theirs.length) planCountry(countryId, code, mappings.filter((m) => m.countryId === countryId), theirs, plan);

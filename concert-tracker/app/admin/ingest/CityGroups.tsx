@@ -17,6 +17,11 @@ export default function CityGroups({ plan }: { plan: Plan }) {
     lines: moves.filter((m) => m.kind === kind).sort((a, b) => b.concerts - a.concerts)
       .map((m) => ({ key: m.mappingId, text: `${m.spelling} (${m.code}): ${m.from} → ${m.to}, ${concerts(m.concerts)}${m.km === null ? '' : `, ${m.km} km`}, ${m.reason}` })),
   }));
+  lists.unshift({
+    title: 'Grouped today, a city of its own by the rule: they stay',
+    lines: [...plan.apart].sort((a, b) => b.concerts - a.concerts)
+      .map((a) => ({ key: a.mappingId, text: `${a.spelling} (${a.code}), ${a.inhabitants.toLocaleString('en')} inhabitants, in ${a.city}, ${a.km} km, ${concerts(a.concerts)}` })),
+  });
   lists.push({
     title: 'Put in their place on the map',
     lines: [...plan.corrections].sort((a, b) => b.concerts - a.concerts)

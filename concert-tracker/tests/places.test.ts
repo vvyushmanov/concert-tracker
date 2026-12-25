@@ -47,9 +47,16 @@ means('de', '', undefined);
 means('xx', 'Paris', undefined);
 
 console.log('\n== whose suburb ==');
-const cityOf = (country: string, spelling: string) => suburbOf(country, placeOf(country, spelling)!)?.name;
+const cityOf = (country: string, spelling: string) => {
+  const found = placeOf(country, spelling);
+  return found ? suburbOf(country, found)?.name : 'no such place';
+};
 for (const [spelling, city] of [['Saint-Denis', 'Paris'], ['Montreuil', 'Paris'], ['Cergy', 'Paris'], ['Le Haillan', 'Bordeaux'], ['Bron', 'Lyon'], ['Roubaix', 'Lille']]) eq(cityOf('fr', spelling), city, `${spelling} is ${city}`);
 for (const spelling of ['Heidelberg', 'Mainz', 'Memmingen']) eq(cityOf('de', spelling), undefined, `${spelling} stays itself`);
+// Neighbouring cities stay apart: from 100,000 inhabitants a place is a suburb only within half the circle
+for (const spelling of ['Bonn', 'Potsdam', 'Hagen', 'Solingen', 'Recklinghausen', 'Moers', 'Erlangen']) eq(cityOf('de', spelling), undefined, `${spelling} stays itself`);
+for (const spelling of ['Wolverhampton', 'Chesterfield']) eq(cityOf('gb', spelling), undefined, `${spelling} stays itself`);
+for (const [country, spelling, city] of [['fr', 'Boulogne-Billancourt', 'Paris'], ['fr', 'Argenteuil', 'Paris'], ['de', 'Leverkusen', 'Köln'], ['de', 'Neuss', 'Düsseldorf'], ['de', 'Fürth', 'Nuremberg'], ['rs', 'Zemun', 'Belgrade'], ['gb', 'Newcastle-under-Lyme', 'Stoke-on-Trent']]) eq(cityOf(country, spelling), city, `${spelling} is ${city}`);
 eq([cityOf('fr', 'Paris'), cityOf('fr', 'Bordeaux'), cityOf('de', 'Lindau')], [undefined, undefined, undefined], 'and so do a big city and a town near a border');
 eq(suburbOf('fr', { latitude: 48.9, longitude: 2.36 })?.name, 'Paris', 'a village the list does not know, by its coordinates');
 

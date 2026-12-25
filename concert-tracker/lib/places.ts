@@ -32,14 +32,16 @@ const NEARBY_KM = 25;
 /** Farther than this from a spelling's coordinates, a place is another one than meant. Also how far a city's spellings can be from it. */
 export const SAME_AREA_KM = 40;
 
-// Whose suburb a place is. The owner counts Saint-Denis as Paris: one takes the metro there. The two numbers in
-// capitals are those of the old Python rule, which made today's groups.
+// Whose suburb a place is. The owner counts Saint-Denis as Paris: one takes the metro there. But neighbouring cities
+// stay apart (Bonn and Köln). MAX_RADIUS_KM and OWN_CITY_FROM are those of the old rule, which made today's groups.
 /** A city reaches no farther than this, however big it is. */
 const MAX_RADIUS_KM = 35;
 /** A place this big is nobody's suburb. */
 const OWN_CITY_FROM = 400_000;
 /** How far a city of so many inhabitants reaches: MAX_RADIUS_KM from about 2 million. */
 const radiusKm = (inhabitants: number): number => Math.min(MAX_RADIUS_KM, 25 * Math.sqrt(inhabitants / 1_000_000));
+/** A place this big is a city people know: a suburb only within half of the other's reach (Bonn, Potsdam stay apart). */
+export const BIG_SUBURB_FROM = 100_000;
 /** Smaller places have no suburbs, and a city is more than twice its suburb. */
 const HAS_SUBURBS_FROM = 20_000;
 const TIMES_ITS_SUBURB = 2;
@@ -162,11 +164,12 @@ function citiesOf(country: string): Place[] {
 export function suburbOf(country: string, of: Point & { id?: number; inhabitants?: number }): Place | undefined {
   const own = of.inhabitants ?? 0;
   if (own >= OWN_CITY_FROM) return;
+  const reach = own >= BIG_SUBURB_FROM ? 0.5 : 1;
   let best: Place | undefined;
   for (const city of citiesOf(country)) {
     if (city.id === of.id || city.inhabitants <= TIMES_ITS_SUBURB * own || (best && city.inhabitants <= best.inhabitants)) continue;
     // A degree of latitude is 111 km: most are far enough away to see that without a sine
-    if (Math.abs(city.latitude - of.latitude) * 110 <= MAX_RADIUS_KM && kmBetween(of, city) <= radiusKm(city.inhabitants)) best = city;
+    if (Math.abs(city.latitude - of.latitude) * 110 <= MAX_RADIUS_KM && kmBetween(of, city) <= reach * radiusKm(city.inhabitants)) best = city;
   }
   return best;
 }
