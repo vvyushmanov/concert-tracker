@@ -47,7 +47,7 @@ async function write(tx: Tx, record: FoundRecord, now: number, done: Written): P
     done.log.push(`${sourceId} was seen after this record was found; keeping the newer data`);
     return { fate: 'again', concertId: row.concertId, sourceId, changed: [] };
   }
-  done.brought = { artistId, tellSince: record.tell_since ?? null, isNewSource: !row };
+  done.brought = { artistId, tellSince: record.tell_since ?? null, isNewSource: !row, seenAt: now };
 
   const before = row && without(readSaid(row.said)!, record.dropped ?? {});
   const known = before && await foundBy(tx, row);
