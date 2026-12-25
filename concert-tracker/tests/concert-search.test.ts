@@ -13,9 +13,11 @@ import { searchDaily, searchNow } from '@/lib/concertSearch/job';
 import type { Named, Question } from '@/lib/concertSearch/question';
 import { SEARCH_KEYS } from '@/lib/concertSearch/settings';
 import { parseDayKey } from '@/lib/concertDates';
+import { getRelevantConcerts } from '@/lib/concerts';
 import { SEARCH_BATCH } from '@/lib/crawlCoverage';
 import { normalizeCity } from '@/lib/ingest/city';
 import { writePage } from '@/lib/ingest/page';
+import { getNews } from '@/lib/news';
 import type { Opened } from '@/lib/pageCheck/openPage';
 import { prisma } from '@/lib/prisma';
 import { FakeProvider } from './fake-provider';
@@ -218,6 +220,17 @@ async function stored() {
   same(await concerts(), ['04-10 Berlin Hall: cm web', '04-12 Hamburg Hall: web', '04-20 Ulm Hall: web'], 'the next answer adds one');
   same([await since('2027-04-20'), (await claims()).slice(2)], [lastAsked + 8 * DAY, ['Vale Berlin: confirmed, again', 'Vale Hamburg: confirmed, again', 'Vale Ulm: confirmed, new']], 'for who follows them since the answer that hadn’t got it, or before');
   same(await prisma.userArtist.count({ where: { userId: fan } }), 1, 'and nobody’s list has changed');
+  // Somebody new follows an artist nobody was asked about yet: their tour may be months old
+  const early = await user('early', ['Mire']);
+  const late = await user('late', ['Mire'], at() - 3600);
+  plays('Mire', ['2027-05-01', 'Kiel']);
+  await search();
+  await drain();
+  // The writer has the clock of the computer, this test one of its own
+  await prisma.concert.updateMany({ where: ours, data: { createdAt: at() } });
+  await prisma.artistConcert.updateMany({ where: { concertId: { in: (await prisma.concert.findMany({ where: ours })).map((c) => c.id) } }, data: { createdAt: at() } });
+  const news = async (id: number) => (await getNews(id, (await getRelevantConcerts(id)).concerts, START)).size;
+  same([await news(early), await news(late)], [1, 0], 'the first answer about somebody: news to who waited when the search began to store, not to who has just come');
 }
 
 async function wrong() {
@@ -295,6 +308,21 @@ async function asking() {
   later(29);
   await search();
   same([engine.asked.length > 2, musicbrainz.asked.length], [true, before], 'MusicBrainz isn’t asked again for 90 days');
+  await prisma.artistSearch.updateMany({ where: { artist: { name: { startsWith: P } } }, data: { lookedUpAt: null } });
+  await prisma.providerCooldown.create({ data: { provider: 'musicbrainz', nextAttemptAt: at() + 40 * DAY, reason: 'made up', updatedAt: at() } });
+  later(29);
+  engine.asked = [];
+  await search();
+  same([engine.asked.length > 0, of('Vale').question.site, musicbrainz.asked.length], [true, 'https://vale.example/', before], 'nor while it is paused: what is known of the artist has to do');
+  await prisma.providerCooldown.deleteMany({ where: { provider: 'musicbrainz' } });
+  const far = Array.from({ length: 45 }, (_, i) => `z${i + 10}`);
+  await prisma.country.createMany({ data: far.map((code) => ({ code, name: `${P}${code}`, createdAt: 0, updatedAt: 0 })), skipDuplicates: true });
+  const all = await prisma.country.findMany({ where: { code: { in: far } } });
+  await prisma.userActiveCountry.createMany({ data: all.map((c) => ({ userId: fan, countryId: c.id, createdAt: START })) });
+  later(29);
+  engine.asked = [];
+  await search();
+  same([of('Vale').question.beyond.length, (later(7), await search()).asked], [40, 0], 'more countries than fit into a question don’t make anybody due again');
   if (jp.createdAt === 0) await prisma.country.delete({ where: { id: jp.id } }).catch(() => {});
 
   await section('old answers');
@@ -319,6 +347,7 @@ main()
   .finally(async () => {
     await wipe();
     await mode('off');
+    await prisma.country.deleteMany({ where: { name: { startsWith: P } } });
     await prisma.cityMapping.deleteMany({ where: { originalCity: { startsWith: P } } });
     await prisma.cityNormalized.deleteMany({ where: { normalizedCity: { startsWith: normalizeCity(P) } } });
     await prisma.$disconnect();

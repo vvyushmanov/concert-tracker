@@ -37,8 +37,8 @@ export interface Written {
   changes: Map<number, string[]>;
   /** What became of a record of a search. */
   fate?: Fate;
-  /** Of such a record: whom the links it adds are news to (ArtistConcert.tellSince), and the artist whose source it has just made. */
-  brought?: { tellSince: number | null; newSourceOf?: number };
+  /** Of such a record: the artist that was asked about, whom a new link of theirs is news to (ArtistConcert.tellSince), and whether it has just made their source. */
+  brought?: { artistId: number; tellSince: number | null; isNewSource: boolean };
 }
 export interface Fate {
   /** `new`: nobody had the concert. `joined`: a source more of one that others had. `again`: a search had found it before. */
@@ -228,10 +228,13 @@ async function linkArtists(tx: Tx, concert: { id: number; eventName: string }, s
   const missing = ids.filter((id) => !links.some((link) => link.artistId === id));
   if (missing.length > 0) {
     const since = new Map(sources.flatMap((s) => (isListing(s.sourceId) || s.firstSeenAt === null ? [] : [[artistOf(s.sourceId), s.firstSeenAt] as const])));
+    const asked = done.brought;
     await tx.artistConcert.createMany({
       data: missing.map((artistId) => ({
-        artistId, concertId: concert.id, isPrimary: artistId === ids[0], updatedAt: now, tellSince: done.brought?.tellSince ?? null,
-        createdAt: artistId === done.brought?.newSourceOf ? now : Math.min(now, since.get(artistId) ?? now),
+        artistId, concertId: concert.id, isPrimary: artistId === ids[0], updatedAt: now,
+        // Who else plays wasn't asked about: nothing says since when their followers could have known
+        tellSince: artistId === asked?.artistId ? asked.tellSince : null,
+        createdAt: artistId === asked?.artistId && asked.isNewSource ? now : Math.min(now, since.get(artistId) ?? now),
       })),
     });
   }

@@ -25,7 +25,6 @@ type Tx = Prisma.TransactionClient;
 type Row = SourceRow & { concert: StoredConcert };
 
 export async function writeFound(tx: Tx, record: FoundRecord, now: number, done: Written): Promise<void> {
-  done.brought = { tellSince: record.tell_since ?? null };
   done.fate = await write(tx, record, now, done);
   if (record.claim === undefined) return;
   const { changed, ...fate } = done.fate;
@@ -48,7 +47,7 @@ async function write(tx: Tx, record: FoundRecord, now: number, done: Written): P
     done.log.push(`${sourceId} was seen after this record was found; keeping the newer data`);
     return { fate: 'again', concertId: row.concertId, sourceId, changed: [] };
   }
-  if (!row) done.brought!.newSourceOf = artistId;
+  done.brought = { artistId, tellSince: record.tell_since ?? null, isNewSource: !row };
 
   const before = row && without(readSaid(row.said)!, record.dropped ?? {});
   const known = before && await foundBy(tx, row);
