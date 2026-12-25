@@ -36,19 +36,32 @@ class Problem(Exception):
     """Why it can't tell what would be merged."""
 
 
-def merged_by(args: list[str], dynamic: list[bool], place: str) -> str | None:
+def without_repo(args: list[str], dynamic: list[bool]) -> tuple[str | None, list[str], list[bool]]:
+    """gh takes -R anywhere: what it names, as owner/name, and the other arguments."""
+    repo, k = None, 0
+    args, dynamic = list(args), list(dynamic)
+    while k < len(args):
+        name, eq, rest = args[k].partition("=")
+        if name in ("-R", "--repo"):
+            repo, take = (rest, 1) if eq else ("".join(args[k + 1:k + 2]), 2)
+            del args[k:k + take], dynamic[k:k + take]
+        else:
+            k += 1
+    return repo and re.sub(r"^(https?://)?(github\.com/)?|(\.git)?/?$", "", repo), args, dynamic
+
+
+def merged_by(args: list[str], dynamic: list[bool], place: str, command: str) -> str | None:
     """The PR of this repository one call of gh merges: its number, address or branch. None: it merges none."""
-    repo = commands.value(args, "-R", "--repo")
-    if args[:1] in (["-R"], ["--repo"]):
-        args, dynamic = args[2:], dynamic[2:]
+    repo, args, dynamic = without_repo(args, dynamic)
     if args[:1] == ["api"]:
-        if any(re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b", a) for a in args):
+        # The mutation may be in a variable or come on stdin, so it is looked for in the whole command
+        if "graphql" in args and re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b", command):
             raise Problem("can't tell which PR this merges")
         method = next((a for a in args if re.fullmatch(r"(-X=?|--method=)put", a, re.I)), None) or commands.value(args, "-X", "--method") or ""
         path = next((m for a in args if (m := re.fullmatch(r"/?repos/(.+)/pulls/([^/]+)/merge", a))), None)
         if not path or not method.lower().endswith("put"):
             return None
-        if path[1] == "{owner}/{repo}":
+        if path[1] in ("{owner}/{repo}", ":owner/:repo"):
             ours = issues.is_ours(place)
         else:
             ours = path[1] == REPO or COMPUTED.search(path[1])
@@ -58,7 +71,9 @@ def merged_by(args: list[str], dynamic: list[bool], place: str) -> str | None:
             return None
         at = commands.positional(args, SWITCHES)[2:]
         which = args[at[0]] if at else None
-        if which and which.startswith("https://"):
+        if which and re.match(r"https?://", which):
+            if COMPUTED.search(which):
+                raise Problem("the shell computes which PR this merges")
             return which if PR_URL.match(which) else None
         # A repository in a variable is most likely this one
         if not (repo == REPO or COMPUTED.search(repo) if repo else issues.is_ours(place)):
@@ -100,7 +115,7 @@ def merges(event: dict) -> list[str]:
         if re.search(r"\bgh\b.*\bmerge\b", command):
             raise Problem(f"can't read this command ({e})")
         return []
-    return [which for call in calls if (which := merged_by(*call))]
+    return [which for call in calls if (which := merged_by(*call, command))]
 
 
 def question(event: dict) -> str | None:
