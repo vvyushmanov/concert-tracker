@@ -200,8 +200,9 @@ test('an admin merges the concerts that are one show, after a look at them', asy
 });
 
 // The cities of everybody, too: the test presses the button for its own only
-test('an admin sees how the cities would be regrouped, and only the button does it', async ({ page }, info) => {
+test('an admin sees how the cities would be regrouped, and only the button does it', async ({ page, allowErrors }, info) => {
   test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
+  allowErrors(/status of 409/); // refused while another test's backup is being read
   const now = Math.floor(Date.now() / 1000);
   const stamps = { createdAt: now, updatedAt: now };
   const { id: countryId } = await prisma.country.findUniqueOrThrow({ where: { code: 'fr' } });
@@ -226,7 +227,7 @@ test('an admin sees how the cities would be regrouped, and only the button does 
     await noSeriousProblems(page);
     expect(await lightInTheDark(page)).toEqual([]);
 
-    await expect(async () => { // refused while another test's backup is being read
+    await expect(async () => {
       await section.getByRole('button', { name: /^Regroup \(\d+ moved\)$/ }).click();
       await expect(section.getByRole('status')).toContainText('1 spelling(s) moved', { timeout: 2000 });
     }).toPass();
