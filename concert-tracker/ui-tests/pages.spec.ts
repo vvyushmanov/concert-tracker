@@ -6,16 +6,17 @@ import { serverToday } from '../lib/concertDates';
 import { createInvite } from '../lib/invites';
 import { STEPS } from '../lib/setupSteps';
 import { concertId, expect, fewUsers, lightInTheDark, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
+import { friendOf } from './trip-shows';
 
 type Url = (user: Account) => string | Promise<string>;
 /** Nine days around a concert in Wien → the trip's id. `later`: so many days after that. */
-async function savedTrip(user: Account, later = 0): Promise<number> {
+async function savedTrip(user: Account, later = 0, shown = false): Promise<number> {
   const wien = await concertId('Ashen Meridian', 'Wien');
   const { dateStart } = await prisma.concert.findUniqueOrThrow({ where: { id: wien } });
   const [out, back] = [-3, 5].map((n) => dateStart + (n + later) * 86_400);
   const stamps = { createdAt: serverToday(), updatedAt: serverToday() };
   const { id } = await prisma.trip.create({
-    data: { userId: user.id, name: 'Wien and a very long way through the whole of Mitteleuropa', notes: 'Hotel by the station', dayOut: out, dayBack: back, ...stamps, concerts: { create: { concertId: wien, must: true } } },
+    data: { userId: user.id, name: 'Wien and a very long way through the whole of Mitteleuropa', notes: 'Hotel by the station', dayOut: out, dayBack: back, shown, ...stamps, concerts: { create: { concertId: wien, must: true } } },
   });
   return id;
 }
@@ -48,16 +49,23 @@ const USER: Record<string, Record<string, Url>> = {
   '/map': { map: () => '/map' },
   '/countries': { countries: () => '/countries' },
   '/countries/[country]': { country: () => '/countries/Germany' },
-  '/friends': { friends: () => '/friends' },
+  '/friends': {
+    friends: async (user) => {
+      await savedTrip(await friendOf(user), 0, true);
+      return '/friends';
+    },
+  },
   '/trips': {
-    'trips, saved and past': async (user) => {
+    'trips, saved, past and a friend\'s': async (user) => {
       await savedTrip(user);
       await savedTrip(user, -400);
+      await savedTrip(await friendOf(user), 0, true);
       return '/trips';
     },
     'trips before the first one': () => '/trips',
   },
   '/trips/[id]': { 'a saved trip': async (user) => `/trips/${await savedTrip(user)}` },
+  '/trips/shared/[id]': { 'a friend\'s trip': async (user) => `/trips/shared/${await savedTrip(await friendOf(user), 0, true)}` },
   '/trips/plan': {
     'a trip': async () => `/trips/plan?must=${await concertId('Ashen Meridian', 'Wien')}`,
     'a trip that can\'t be': () => '/trips/plan',

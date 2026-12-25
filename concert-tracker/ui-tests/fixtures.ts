@@ -27,7 +27,7 @@ export interface Account extends User {
 let addresses = 0;
 let made = 0;
 /** A copy of the seed's admin under a new name. */
-async function createUser(worker: number, role: 'USER' | 'ADMIN'): Promise<Account> {
+export async function createUser(worker: number, role: 'USER' | 'ADMIN' = 'USER'): Promise<Account> {
   const now = Math.floor(Date.now() / 1000);
   const stamps = { createdAt: now, updatedAt: now };
   const like = await prisma.user.findUniqueOrThrow({
@@ -47,8 +47,9 @@ async function createUser(worker: number, role: 'USER' | 'ADMIN'): Promise<Accou
   return { ...user, password: PASSWORD };
 }
 
-/** Signs in without the form (sign-in.spec.ts tests that one). */
-async function signIn(context: BrowserContext, user: Account) {
+/** Signs in without the form (sign-in.spec.ts tests that one). As somebody else: first `page.goto('about:blank')`, or an answer still underway may bring the first one back. */
+export async function signIn(context: BrowserContext, user: Account) {
+  await context.clearCookies();
   const { csrfToken } = await (await context.request.get('/api/auth/csrf')).json();
   await context.request.post('/api/auth/callback/credentials', { form: { csrfToken, username: user.username, password: user.password } });
   const session = await (await context.request.get('/api/auth/session')).json();

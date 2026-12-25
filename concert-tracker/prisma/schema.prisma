@@ -302,7 +302,7 @@ model DriveBackup {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
-// A plan the user has saved (#217), docs/TRIPS.md. Nobody else sees it.
+// A plan the user has saved (#217), docs/TRIPS.md. Nobody else sees it, but friends see a part of one that is `shown` (#221).
 model Trip {
   id        Int     @id @default(autoincrement())
   userId    Int
@@ -314,6 +314,11 @@ model Trip {
   deletedAt Int? // it can still be undone; a day later the row goes (lib/trips/saved.ts)
   createdAt Int
   updatedAt Int
+
+  // Friends see its days, cities and concerts, and can join (lib/trips/friends.ts)
+  shown     Boolean @default(false)
+  // Trips of one group are the original and the copies of those who joined. The id of the original, which may be gone; null: nobody has joined
+  groupId   Int?
 
   // What the user is told about it (#220, lib/trips/reminders.ts)
   remindVisa  Boolean @default(true)
@@ -333,6 +338,7 @@ model Trip {
   fares         TripFare[]
 
   @@index([userId, dayBack])
+  @@index([groupId])
 }
 
 model TripConcert {
@@ -350,8 +356,8 @@ model TripConcert {
   @@index([concertId])
 }
 
-// What the user was told about a trip, so that nothing comes twice (#220): "near:<concert>", "visa:14", "visa:7", and
-// "seen:<concert>" for one they don't want in it.
+// What the user was told about a trip, so that nothing comes twice (#220): "near:<concert>", "visa:14", "visa:7", "joined:<user>",
+// and "seen:<concert>" for one they don't want in it.
 model TripTold {
   tripId Int
   what   String @db.VarChar(64)

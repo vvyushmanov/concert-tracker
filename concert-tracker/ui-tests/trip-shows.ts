@@ -4,7 +4,7 @@
  */
 import { concertDay, serverToday } from '../lib/concertDates';
 import { daysText } from '../lib/trips/view';
-import { prisma, type Account } from './fixtures';
+import { createUser, prisma, test, type Account } from './fixtures';
 
 export const DAY = 86_400;
 /** The first Saturday after 240 days: nothing of the seed is near. */
@@ -46,3 +46,15 @@ export async function shows<K extends string>(user: Account, list: Record<K, Sho
   return made;
 }
 export const span = (out: number, back: number) => daysText({ out: on(out), back: on(back) });
+
+/** Another user, and the two are friends. */
+export async function friendOf(user: Account): Promise<Account> {
+  const friend = await createUser(test.info().parallelIndex);
+  await prisma.friendship.create({ data: { userId: friend.id, friendId: user.id, status: 'ACCEPTED', createdAt: 0, updatedAt: 0 } });
+  return friend;
+}
+/** A saved trip with these concerts: 8 nights from SAT. */
+export const savedWith = async (user: Account, concerts: number[], more: { name?: string; notes?: string; shown?: boolean } = {}) =>
+  (await prisma.trip.create({ data: {
+    userId: user.id, name: 'Spring', dayOut: on(0), dayBack: on(8), createdAt: serverToday(), updatedAt: serverToday(), ...more, concerts: { create: concerts.map((concertId) => ({ concertId, must: false })) },
+  } })).id;

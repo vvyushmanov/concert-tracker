@@ -405,3 +405,16 @@ test.describe('an admin', () => {
     }
   });
 });
+
+test('a trip that couldn’t be deleted is still there, and says so', async ({ page, user, allowErrors }) => {
+  allowErrors(/status of 500/);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const id = await trip(user, [Alder]);
+  await page.goto(`/trips/${id}`);
+  await page.route('**/api/trips/*', (route) => route.fulfill({ status: 500, json: {} }), { times: 1 });
+  await page.getByRole('button', { name: 'Delete trip' }).click();
+  await expect(page.getByText('The trip is not deleted. Try again in a moment.')).toBeVisible();
+  await expect(page).toHaveURL(`/trips/${id}`);
+  await page.getByRole('button', { name: 'Delete trip' }).click();
+  await expect(page).toHaveURL(/\/trips$/);
+});

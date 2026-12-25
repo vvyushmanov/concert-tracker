@@ -103,10 +103,10 @@ export async function lookAgain(userId: number, now = nowSec()): Promise<void> {
 }
 
 /**
- * Switch it off and forget the key to it. The permission stays: Google would take back all this app may do for
- * the user, on every server that shares the app (lib/google/disconnect.ts). `keep`: the calendar stays there with what is in it, and
- * is used again if they switch it on again. `delete`: it goes there, too. `forget`: it stays, but the
- * next one may be another account's. → why nothing was changed; null: it is off.
+ * Switch it off and forget the key to it. The permission stays: Google would take back all this app
+ * may do for the user (lib/google/disconnect.ts). `keep`: the calendar stays there with what is in it,
+ * and is used again if they switch it on again. `delete`: it goes there, too. `forget`: it stays, but
+ * the next one may be another account's. → why nothing was changed; null: it is off.
  */
 export const disconnectCalendar = (userId: number, how: 'keep' | 'delete' | 'forget'): Promise<string | null> => inTurn(userId, async () => {
   const [app, calendar] = await Promise.all([googleApp(), prisma.googleCalendar.findUnique({ where: { userId } })]);
