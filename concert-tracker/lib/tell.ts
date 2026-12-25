@@ -61,17 +61,41 @@ export interface Telling {
 const namesOf = (said: Said): string[] => JSON.parse(said.performers) as string[];
 const headliner = (said: Said): string => fold(namesOf(said)[0]);
 
-/** Those that count more first. The listings are gone when all of them are: a second one may still be up. */
+const daysOf = ({ said }: Source) => ({ from: said.dateStart, to: said.dateEnd ?? said.dateStart });
+type Days = ReturnType<typeof daysOf>;
+const meet = (a: Days, b: Days): boolean => a.from <= b.to && b.from <= a.to;
+const spanOf = (all: Days[]): Days => ({ from: Math.min(...all.map((d) => d.from)), to: Math.max(...all.map((d) => d.to)) });
+
+/**
+ * Those that count more first. The listings are gone when all of them are: a second one may still be up. Of the answers
+ * of a search first those that agree with the listing about the day: when a show was put off, the old row is still there.
+ */
 function inOrder(sources: Source[], order: readonly string[], isThere: (s: Source) => boolean): Source[] {
   const there = new Set(sources.filter(isThere).map((s) => kindOf(s.sourceId)));
+  const listing = sources.filter((s) => isListing(s.sourceId)).sort((a, b) => Number(b.leads) - Number(a.leads))[0];
   const rank = (s: Source): number[] => {
     const kind = kindOf(s.sourceId);
     const at = order.indexOf(kind);
-    return [there.has(kind) ? 0 : 1, at < 0 ? order.length : at, s.leads ? 0 : 1];
+    return [there.has(kind) ? 0 : 1, at < 0 ? order.length : at, listing && !isListing(s.sourceId) && !meet(daysOf(s), daysOf(listing)) ? 1 : 0, s.leads ? 0 : 1];
   };
   const by = sources.map((source) => ({ source, rank: rank(source) }));
   by.sort((a, b) => a.rank.map((n, i) => n - b.rank[i]).find((d) => d !== 0) ?? (a.source.sourceId < b.source.sourceId ? -1 : 1));
   return by.map((s) => s.source);
+}
+
+/**
+ * The answers of a search that are about the leader's show, and it: those that share a day with it, or with one of these.
+ * Two bands may play a festival on days of their own; then what a source that is gone has said of it holds them together.
+ */
+function ofOneShow(leader: Source, answers: Source[], gone: Source[]): Source[] {
+  const its = [leader];
+  for (let before = 0; before < its.length; ) {
+    before = its.length;
+    const days = spanOf(its.map(daysOf));
+    const reach = spanOf([days, ...gone.map(daysOf).filter((d) => meet(d, days))]);
+    its.push(...answers.filter((s) => !its.includes(s) && meet(daysOf(s), reach)));
+  }
+  return its;
 }
 
 /** Null: there is no source. */
@@ -84,7 +108,7 @@ export function tell(sources: Source[], order: readonly string[] = ORDER): Telli
   const { said, city } = leader;
   const itsKind = (s: Source) => kindOf(s.sourceId) === kindOf(leader.sourceId);
   // Two bands of one festival, and each page may name only the band's own day: it lasts as long as they say together
-  const days = isListing(leader.sourceId) ? [leader] : [leader, ...others.filter(itsKind)];
+  const days = isListing(leader.sourceId) ? [leader] : ofOneShow(leader, others.filter(itsKind), sources.filter((s) => !isThere(s)));
   const from = Math.min(...days.map((s) => s.said.dateStart));
   // A band's page names the first day of a festival, or its own, and no last one
   const to = Math.max(
@@ -92,7 +116,7 @@ export function tell(sources: Source[], order: readonly string[] = ORDER): Telli
     days.some((s) => s.said.dateEnd !== null) ? from : others.find((s) => s.said.dateStart === from && s.said.dateEnd !== null)?.said.dateEnd ?? from,
   );
   // One of another kind that says another day is wrong or late, and so may be all it says
-  const all = [leader, ...others.filter((s) => itsKind(s) || (s.said.dateStart <= to && (s.said.dateEnd ?? s.said.dateStart) >= from))];
+  const all = [leader, ...others.filter((s) => (itsKind(s) && isListing(s.sourceId)) || meet(daysOf(s), { from, to }))];
   const filled: Telling['filled'] = {};
   /** The first of them that says it. */
   const first = <T>(field: keyof Telling['filled'], from: Source[], what: (s: Source) => T | null): T | null => {

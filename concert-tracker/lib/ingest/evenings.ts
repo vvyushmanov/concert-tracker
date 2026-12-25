@@ -3,7 +3,7 @@
  */
 import type { CityMapping, Prisma } from '@prisma/client';
 import { resolveCountry } from '@/lib/countryNames';
-import { findEvening, type Evening, type Found, type StoredShow } from '@/lib/sameEvening';
+import { findEvening, mayBe, type Evening, type Found, type StoredShow } from '@/lib/sameEvening';
 import { fold, isListing, lineupOf } from '@/lib/sameShow';
 import { readSaid, saidBy, type StoredSaid } from './said';
 
@@ -98,6 +98,18 @@ export function placeOf(found: Found, artistId: number, shows: Shown[]): number 
   return i === null ? null : may[i].id;
 }
 
+/** Which of an artist's rows is about this evening? Not one in a city that the same answer names, too: that is the other show's. */
+export async function rowOf<R extends Row>(db: Db, found: Found, rows: R[], elsewhere: number[]): Promise<R | null> {
+  const those: { row: R; show: StoredShow }[] = [];
+  for (const row of rows) {
+    const evening = await foundBy(db, row);
+    if (evening && !elsewhere.includes(evening.cityId)) those.push({ row, show: { ...evening, lineup: [fold(evening.artist)], wholeBill: false } });
+  }
+  // Two of their rows for one evening, when an answer had named two days of a festival and this one names them all: the first
+  const [first] = mayBe(found, those.map((t) => t.show));
+  return first === undefined ? null : those[first].row;
+}
+
 /** What somebody has said of an artist's concert, as if it were found now. Null: its city isn't stored. */
 export async function foundOf(db: Db, artist: string, said: StoredSaid): Promise<Found | null> {
   const city = await db.cityMapping.findFirst({ where: { originalCity: said.city, countryObj: { OR: [{ name: said.country }, { code: resolveCountry(said.country)?.code ?? '' }] } } });
@@ -105,7 +117,7 @@ export async function foundOf(db: Db, artist: string, said: StoredSaid): Promise
 }
 
 /** The same of a stored row. Null: its artist is gone, too. */
-export async function foundBy(db: Db, row: { sourceId: string; said: string | null }): Promise<Found | null> {
+export async function foundBy(db: Db, row: Row): Promise<Found | null> {
   const said = readSaid(row.said);
   const artist = said && await db.artist.findUnique({ where: { id: artistOf(row.sourceId) }, select: { name: true } });
   return artist && foundOf(db, artist.name, said);

@@ -13,10 +13,10 @@
 import type { CityMapping, Prisma } from '@prisma/client';
 import { UnknownCountryError } from '@/lib/addCountry';
 import { concertDayKey } from '@/lib/concertDates';
-import { isNear, mayBe, type Found, type StoredShow } from '@/lib/sameEvening';
+import { isNear, type Found } from '@/lib/sameEvening';
 import { fold } from '@/lib/sameShow';
 import { cityOf, leftTown } from './city';
-import { eveningOf, FOUND, foundBy, foundId, placeOf, shownAs, showsBetween, type Shown } from './evenings';
+import { eveningOf, FOUND, foundBy, foundId, placeOf, rowOf, shownAs, showsBetween, type Shown } from './evenings';
 import { storedJson, type FoundRecord } from './record';
 import { artistNamed, newConcert, retell, toldBy, WITH_SOURCES, type SourceRow, type StoredConcert, type Written } from './retell';
 import { keepKnown, readSaid, saidBy, storeSaid, without, type Said, type StoredSaid } from './said';
@@ -93,18 +93,6 @@ async function citiesOf(tx: Tx, { also = [] }: FoundRecord, here: CityMapping, l
     }
   }
   return ids.filter((id) => id !== here.cityNormalizedId);
-}
-
-/** The artist's row for this evening. Not one in a city that the same answer names, too: that is the other show's. */
-async function rowOf(tx: Tx, found: Found, rows: Row[], elsewhere: number[]): Promise<Row | null> {
-  const those: { row: Row; show: StoredShow }[] = [];
-  for (const row of rows) {
-    const evening = await foundBy(tx, row);
-    if (evening && !elsewhere.includes(evening.cityId)) those.push({ row, show: { ...evening, lineup: [fold(evening.artist)], wholeBill: false } });
-  }
-  // Two of their rows for one evening, when an answer had named two days of a festival and this one names them all: the first
-  const [first] = mayBe(found, those.map((t) => t.show));
-  return first === undefined ? null : those[first].row;
 }
 
 function freeId(artistId: number, day: string, rows: Row[]): string {

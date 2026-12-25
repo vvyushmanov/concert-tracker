@@ -129,6 +129,12 @@ eq(t.dateEnd, DAY + 2 * 86_400, 'a page without one leads: the festival stays as
 eq(told([listing(fest), page({ date_start: '2027-05-22', date_end: null })], WEB_FIRST).dateEnd, DAY + 2 * 86_400, 'not that of a source that begins on another day');
 eq(bill(told([listing(fest, gone), page({ date_end: null }), page({ date_start: '2027-05-22', performers: ['Closer'] }, { leads: false }, 8)])),
   ['Head', 'Support', 'Closer'], 'who plays on the last day is on the bill');
+const put = { date_start: '2027-05-25' };
+const both = [page(), page(put, { leads: false, sourceId: 'web:7:2' })];
+t = told([listing(put, gone), ...both]);
+eq([t.dateStart, t.dateEnd], [DAY + 5 * 86_400, DAY + 5 * 86_400], 'put off, and then the listing goes: the answer of before is no first day of a festival');
+t = told([listing({ date_end: '2027-05-25' }, gone), ...both]);
+eq([t.dateStart, t.dateEnd], [DAY, DAY + 5 * 86_400], 'the first and the last day of one, as the listing had it');
 
 eq(told([page({ venue: 'TBA' }), page({ venue: 'Olympia', performers: ['Other'] }, { leads: false }, 8)]).venue, 'Olympia', '"TBA" of one page says nothing about another');
 

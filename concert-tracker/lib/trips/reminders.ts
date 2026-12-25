@@ -11,6 +11,8 @@
 import { NotificationType } from '@prisma/client';
 import { DAY_SECONDS as DAY, serverToday, utcDayStart } from '@/lib/concertDates';
 import { artistsLabel, rowArtists } from '@/lib/concertRow';
+import { FOUND } from '@/lib/ingest/evenings';
+import { readSaid, saidBy } from '@/lib/ingest/said';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { tellEverybody } from '@/lib/newsDigest';
@@ -42,13 +44,20 @@ interface Context {
 async function tellMoved(trip: Trip, { now, today, telegramAt }: Context): Promise<number> {
   const rows = await prisma.tripConcert.findMany({
     where: { tripId: trip.id, concert: { delistedAt: null } }, // of one that is gone they are told when it is back
-    include: { concert: { select: { dateStart: true, dateEnd: true, cityMappingId: true, eventName: true, performers: true, cityMapping: { select: { originalCity: true, cityNormalizedId: true } } } } },
+    include: { concert: { select: { dateStart: true, dateEnd: true, cityMappingId: true, eventName: true, performers: true, cityMapping: { select: { originalCity: true, cityNormalizedId: true } },
+      sources: { where: { sourceId: { startsWith: FOUND }, goneAt: null }, select: { said: true } } } } },
   });
   const known = new Map((await prisma.cityMapping.findMany({ where: { id: { in: rows.flatMap((r) => r.knownCityId ?? []) } }, select: { id: true, cityNormalizedId: true } })).map((c) => [c.id, c.cityNormalizedId]));
   let messages = 0;
   for (const { concertId, knownDay, knownCityId, concert: c } of rows) {
-    // A festival of which a page has named only one day so far, or names one more now, wasn't moved (#345)
-    const stays = knownDay !== null && knownDay >= c.dateStart && knownDay <= c.dateEnd;
+    // A festival of which a band's page has named only that day so far, or names one more now, wasn't moved (#345). A
+    // listing has all its days: when it begins on another one, it was
+    const stays = knownDay !== null && (knownDay === c.dateStart || c.sources.some((s) => {
+      const said = readSaid(s.said);
+      if (!said) return false;
+      const { dateStart: from, dateEnd } = saidBy(said);
+      return from <= knownDay && (dateEnd ?? from) >= knownDay && from >= c.dateStart && (dateEnd ?? from) <= c.dateEnd;
+    }));
     const next = { knownDay: stays ? knownDay : c.dateStart, knownCityId: c.cityMappingId };
     if (next.knownDay === knownDay && next.knownCityId === knownCityId) continue;
     const what = [

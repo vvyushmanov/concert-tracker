@@ -274,12 +274,17 @@ async function moves() {
   same((await told()).map((t) => [t[3], t[4]]), [['Support', cm(1)], ['Headliner Guest', `${cm(2)} web:Headliner:${D1}`]], 'a show of its own is stored since: it goes there, and the first one is as it was');
 
   await section('who was found for longer than the concert is there is no news');
-  await write(found(head));
+  const later = clock;
+  clock = Math.floor(Date.now() / 1000) - 10 * DAY; // the clock of this test is in the future by now, and no link is
+  await write(listing(1, { performers: [support], event_name: P + 'Ironwood Fest' }));
+  await write(found(head, { event_name: P + 'Ironwood Fest' }));
   const since = clock;
-  await write(listing(1, { performers: [support], city: away }));
-  await write(found(head, { city: away, performers: [support], event_name: P + 'Night' }));
-  const c = (await all()).find((x) => x.artists.some((a) => a.artist.name === head))!;
-  same(c.artists.find((a) => a.artist.name === head)!.createdAt <= since + 60 * DAY, true, 'the link is as old as its source');
+  await write(listing(2, { performers: [guest], city: away, event_name: P + 'Blackmoor Fest' }));
+  await write(found(head, { city: away, event_name: P + 'Blackmoor Fest' }));
+  same((await told()).map((t) => [t[1], t[3]]), [['City', 'Support'], ['Faraway', 'Guest Headliner']], 'it is another festival');
+  const link = (await all())[1].artists.find((a) => a.artist.name === head)!;
+  same([link.createdAt, since < Date.now() / 1000 - DAY], [since, true], 'the link is as old as its source');
+  clock = later;
 }
 
 async function rejected() {

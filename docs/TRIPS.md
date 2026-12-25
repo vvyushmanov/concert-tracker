@@ -135,7 +135,8 @@ trips" on their Trips page, beside the friend's name on the Friends page, and on
 Under the bell, and in Telegram for those who connected it. "Tell me when" on the trip's page switches each kind off for this trip.
 
 - **The visa** (`lib/trips/reminders.ts`): two weeks and one week before the last day to apply.
-- **A concert of the trip is moved** to another day or city. One that is no longer listed, or is again, is told by
+- **A concert of the trip is moved** to another day or city. A band's page may name one day of a festival and later all of them: that is
+  no move while such a page still has it on the planned day. One that is no longer listed, or is again, is told by
   `lib/delisted.ts` as ever: one message, which names the trip.
 - **Another concert of the user's artists fits** into the trip. The page has them under "New since you saved it": Add, Swap, or "Not
   for this trip". It is told only when nothing has to leave the trip for it, and the message about new concerts leaves it out then.

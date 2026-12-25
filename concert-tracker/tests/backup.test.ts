@@ -371,6 +371,7 @@ async function shows() {
   const halls = await add(fourth, two);
   eq([(await marks(fourth)).map(([id, notes]) => [id, notes]), halls.leftOut.concerts.length], [[[ids[0], 'no. 0'], [ids[2], 'no. 2']], 1], 'another show on that page is not it');
   await wipe();
+  await foundOnly(file, tour);
 
   const here = [await store(listing(1, 30, ['Alder', 'Birch'], { city: `${P}Köln`, country: 'de', venue: 'Hall' })), await store(listing(2, 31, ['Cedar'], { venue: 'Hall' }))];
   const they = await newUser('one');
@@ -381,6 +382,39 @@ async function shows() {
   there.marks = there.concerts.map((c) => mark(c.name));
   const outcome = await add(they, there);
   eq([await marks(they), outcome.leftOut.concerts.length], [[[here[0], null]], 3], 'a show this server has under another number is that one; not one at another hall, in another country or on another day');
+  await wipe();
+}
+
+/** What only a search has found, into a server that doesn't have it, or knows better. `file`: of three dates of one page. */
+async function foundOnly(file: Backup, tour: string) {
+  const [one, two] = [await newUser('one'), await newUser('two')];
+  const theirs = async (userId: number) => (await prisma.userConcert.findMany({ where: { userId }, orderBy: { notes: 'asc' }, include: { concert: { include: { cityMapping: true, sources: true } } } }))
+    .map(({ notes, concert: c }) => [notes, concertDayKey(c.dateStart), concertDayKey(c.dateEnd), c.cityMapping.originalCity.slice(P.length), c.sources.length]);
+  const all = [[30, 'Lisbon'], [30, 'Porto'], [31, 'Lisbon']].map(([d, city], i) => [`no. ${i}`, day(d as number), day(d as number), city, 1]);
+  eq([(await add(one, file, { admin: true, dry: true })).concerts, (await add(one, file, { admin: true })).concerts, await theirs(one)], [3, 3, all], 'a band that plays twice on one day: both are stored, each with its mark');
+  eq([(await add(two, file, { admin: true })).concerts, await theirs(two)], [0, all], 'and found again');
+  await wipe();
+
+  // Its search has found since that the show is in Porto
+  const [show] = file.concerts;
+  const alone = { ...file, concerts: [show], marks: file.marks.filter((m) => m.concert === show.name) };
+  const find = (more: object) => prisma.$transaction((tx) => writeRecord(tx, { artist: `${P}Alder`, event_url: tour, date_start: day(30), city: `${P}Porto`, country: 'pt', performers: [], ...more }, now - 60));
+  await find({});
+  const state = async () => JSON.stringify(await prisma.concert.findMany({ where: { eventUrl: tour }, include: { sources: true, artists: true } }));
+  const was = await state();
+  const [four, five] = [await newUser('four'), await newUser('five')];
+  for (const [who, what] of [[four, 'a city this server has never heard of'], [five, 'and one it knows']] as const) {
+    eq([(await add(who, alone, { admin: true })).concerts, await theirs(who), await state() === was], [0, [['no. 0', day(30), day(30), 'Porto', 1]], true], `the show has moved to another city here: it stays there, and the mark comes to it (${what})`);
+  }
+  await wipe();
+
+  // A band's page names each day of a festival, an answer all of them
+  const [source] = show.sources;
+  const days = (from: number, to: number | null) => ({ ...source, said: { ...source.said!, date_start: day(from), date_end: to === null ? null : day(to) } });
+  const fest = { ...alone, concerts: [{ ...show, listing: { ...show.listing, date_end: day(32) }, sources: [days(30, 32), days(31, null), days(32, null)] }] };
+  const six = await newUser('six');
+  await add(six, fest, { admin: true });
+  eq(await theirs(six), [['no. 0', day(30), day(32), 'Lisbon', 3]], 'three answers from one page: each has a row of its own, and the festival its days');
   await wipe();
 }
 
