@@ -55,7 +55,7 @@ def merged_by(args: list[str], dynamic: list[bool], place: str, command: str) ->
     repo, args, dynamic = without_repo(args, dynamic)
     if args[:1] == ["api"]:
         # The mutation may be in a variable or come on stdin, so it is looked for in the whole command
-        if "graphql" in args and re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b", command):
+        if any(a.endswith("graphql") for a in args) and re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b", command):
             raise Problem("can't tell which PR this merges")
         method = next((a for a in args if re.fullmatch(r"(-X=?|--method=)put", a, re.I)), None) or commands.value(args, "-X", "--method") or ""
         path = next((m for a in args if (m := re.fullmatch(r"/?repos/(.+)/pulls/([^/]+)/merge", a))), None)
@@ -71,10 +71,12 @@ def merged_by(args: list[str], dynamic: list[bool], place: str, command: str) ->
             return None
         at = commands.positional(args, SWITCHES)[2:]
         which = args[at[0]] if at else None
-        if which and re.match(r"https?://", which):
+        if which and (address := re.match(r"https?://github\.com/(.+)/pull/", which)):
+            if address[1] != REPO and not COMPUTED.search(address[1]):
+                return None
             if COMPUTED.search(which):
                 raise Problem("the shell computes which PR this merges")
-            return which if PR_URL.match(which) else None
+            return which
         # A repository in a variable is most likely this one
         if not (repo == REPO or COMPUTED.search(repo) if repo else issues.is_ours(place)):
             return None
