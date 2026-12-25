@@ -77,6 +77,18 @@ eq(days('News\nMay\n1. Song\n2. Other\n' + 'Text\n'.repeat(20) + '3. Third'), ['
 eq(days('MAR\n12\nFRI\nBerlin\nMAR\n14\nSUN\nHamburg'), ['12.3.', '14.3.'], 'calendar sheets are read as before');
 eq(days('JUN\n20\nSUN\nHurricane\n4-day pass\nJUN\n24\nTHU\nWerchter\n2 – Extra\n5 – Extra'), ['20.6.', '24.6.'], 'whatever stands below them');
 eq(days('April\n12.04. Berlin\n14.04. Hamburg'), ['12.4.', '14.4.'], 'whole dates below a heading, too');
+eq(days('MARCH\n29 — Dublin\n31 — Glasgow'), ['29.3.', '31.3.'], 'with a long dash');
+eq(days('MARCH\n29 – Dublin\nEinlass: 18:30\nBeginn: 19:30\n31 – Glasgow\nEinlass: 18:30\nBeginn: 19:30\nTickets: 25'), ['29.3.', '31.3.'], 'the minutes of a door time are no day');
+eq(days('Iron Vale\n12\nMAR\nBerlin, Lido\nEinlass: 18:30\nBeginn: 19:30\nReihe – 3\nReihe – 4'), ['12.3.'], 'nor is anything below a single date');
+eq(days('March 2027\n12.03.2027\nBerlin\nPlatz – 3\nPlatz – 4\n13.03.2027\nHamburg\nPlatz – 5'), ['12.3.2027', '13.3.2027'], 'nor between whole dates');
+eq(days('MARCH\nThu\n12 – Berlin\nFri\n13 – Hamburg'), ['12.3.', '13.3.'], 'the day of the week in the line above');
+eq(is('MARCH\nThu\n12 – Berlin\nFri\n13 – Hamburg', '2027-03-12'), ['other year', 'no'], 'tells last year’s tour');
+eq(days('Juli 2027\nMo\n31 – Leipzig\nJuli 2027\n3 – Ulm\n4 – Bonn'), ['3.7.2027', '4.7.2027'], 'or that the number is none');
+const spanish = 'OCTUBRE\nLUN\n11 – Bilbao\nMAR\n12 – Madrid\nMIÉ\n13 – Barcelona\nJUE\n14 – Sevilla';
+eq([days(spanish), days(spanish.replace('LUN\n11 – Bilbao\n', ''))], [['11.10.', '12.10.', '13.10.', '14.10.'], ['12.10.', '13.10.', '14.10.']], '"MAR" is a Tuesday in Spanish');
+eq(days('FEB\nSat\n27 – Ulm\nSun\n28 – Bonn\nMAR\n1 – Kiel\nTue\n2 – Hof'), ['27.2.', '28.2.', '1.3.', '2.3.'], 'and a month where the days begin again');
+
+eq(days('MARCH\nMarch 12 – 14\nUlm\nMarch 20 – 21'), ['12.3.-14.3.', '20.3.-21.3.'], 'a date in the line is no town');
 
 console.log('— no day —');
 for (const text of ['19.30 Uhr', 'um 20.15', 'Doors 7:30 pm', '€ 27.10', '£27.10', 'EUR 20.11', '27.10 €', '27.10 zł', 'um 20.10', 'kl. 19.10', '20.10 Uhr', '21:30', '1.10.4', '31.02.2027', '45.13.', 'Halle 7', '5 out of 10', 'Section 12 on sale', '192.168.10.12', '10.000 fans', '+49 30 12 34 56']) {
