@@ -41,6 +41,8 @@ const on = (url: string, has = true) => ({ pages: [{ site: 'club.example', url, 
 const night = (...bands: Partial<ClaimRow>[]) => numbersOf(bands.map((more, i) => answer(i + 1, 0, [claim(20, 'Berlin', { fate: 'new', dry: true, ...more })]))).added;
 same([night({}, {}), night({ venue: 'TBA' }, { venue: 'TBA' }), night({ venue: 'Hole' }, { venue: 'Zelt' })], [2, 2, 2], 'two bands in one city are two concerts');
 same([night(on('/a'), on('/a')), night(on('/a', false), on('/a', false)), night({ venue: 'Hole' }, on('/a'), { venue: 'hole', ...on('/a') })], [1, 2, 1], 'but one in the same house, or on the same page');
+const gone = numbersOf(['Vale', 'Mire'].map((name) => answer(0, 0, [claim(20, 'Berlin', { fate: 'new', dry: true, judged: 'wrong' })], { artistId: null, name })));
+same([gone.added, gone.judged.wrong], [2, 2], 'artists that are gone from the app are told apart by their names');
 
 console.log('— the same artist again —');
 const twice = [

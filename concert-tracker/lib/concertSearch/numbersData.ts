@@ -11,7 +11,7 @@ import type { PageSeen } from './check';
 import { whoIsDue } from './due';
 import { DOLLAR } from './engine';
 import { followedArtists, leftOutNow, namedOf } from './job';
-import { bySite, byVersion, numbersOf, type AnswerRow, type ClaimRow } from './numbers';
+import { bySite, byVersion, numbersOf, whoOf, type AnswerRow, type ClaimRow } from './numbers';
 import { VERSION } from './question';
 import { searchSettings } from './settings';
 
@@ -67,7 +67,7 @@ const TAKE_BACK = 14 * DAY;
 export async function toLookAt(now: number, most: number): Promise<ClaimSeen[]> {
   const rows = await prisma.searchClaim.findMany({
     where: { verdict: 'confirmed', fate: { in: ['new', 'joined'] }, judged: null, day: { gt: serverToday(now) }, seenAt: { gt: now - LOOK_BACK } },
-    orderBy: { id: 'desc' }, select: { id: true, fate: true, day: true, city: true, country: true, pages: true, dry: true, sourceId: true, answer: { select: { artistId: true } } },
+    orderBy: { id: 'desc' }, select: { id: true, fate: true, day: true, city: true, country: true, pages: true, dry: true, sourceId: true, answer: { select: { artistId: true, name: true } } },
   });
   const stored = await prisma.concertSource.findMany({
     where: { sourceId: { in: rows.flatMap((r) => (r.dry ? [] : r.sourceId ?? [])) } },
@@ -76,7 +76,7 @@ export async function toLookAt(now: number, most: number): Promise<ClaimSeen[]> 
   const sourceOf = new Map(stored.map((s) => [s.sourceId, s]));
   const each = new Map<string, { id: number; confirming: number }>();
   for (const r of rows) {
-    let key = `${r.answer.artistId} ${r.day} ${r.country} ${r.city.toLowerCase()}`;
+    let key = `${whoOf(r.answer)} ${r.day} ${r.country} ${r.city.toLowerCase()}`;
     let isLeft = false;
     if (!r.dry) {
       const source = r.sourceId === null ? undefined : sourceOf.get(r.sourceId);

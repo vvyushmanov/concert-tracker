@@ -420,6 +420,10 @@ async function judged() {
   plays('Vale', ['2027-04-12', 'Hamburg'], ['2027-04-14', 'Bonn']);
   await search();
   same((await toLookAt(at(), 10)).map((c) => [short(c.city), c.concertId]).sort(), [['Bonn', null], ['Hamburg', null]], 'what would be new can be looked at, too');
+  const { id: _, ...asked } = await prisma.searchAnswer.findFirstOrThrow({ where: { name: `${P}Vale` } });
+  for (const name of ['Rust', 'Mire']) await prisma.searchAnswer.create({ data: { ...asked, artistId: null, name: `${P}${name}`, claims: { create: [{ day: day('2027-04-12'), city: `${P}Hamburg`, country: 'de', status: 'on', said: '{}', verdict: 'confirmed', fate: 'new', dry: true, seenAt: at() }] } } });
+  same((await toLookAt(at(), 10)).length, 4, 'each artist’s own, also of those who are gone from the app');
+  await prisma.searchAnswer.deleteMany({ where: { artistId: null } });
   await judge((await prisma.searchClaim.findFirstOrThrow({ where: { day: day('2027-04-14') } })).id, 'wrong', null, at());
   await mode('store');
   same((await search()).handed, 1, 'and what is wrong is never stored');
