@@ -283,10 +283,16 @@ test('the same ride twice: its search goes with it', async ({ page, user }) => {
   const { Alder, Birch, Cedar, Dogwood } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 }, Cedar: { city: 'Wien', day: 8 }, Dogwood: { city: 'Praha', day: 10 } });
   const all = [Alder, Birch, Cedar, Dogwood].map((c) => c.id).join();
   await page.goto(`/trips/plan?must=${Birch.id}&out=${concertDayKey(on(0))}&back=${concertDayKey(on(14))}&with=${all}`);
-  const link = page.getByRole('region', { name: 'What it costs' }).getByRole('link', { name: 'Wien to Praha' });
+  const rides = page.getByRole('group', { name: 'Choose for Wien → Praha' });
+  await expect(rides).toHaveCount(2);
+  for (const n of [0, 1]) await rides.nth(n).getByRole('button', { name: 'Choose a train or bus' }).click();
+  const link = rides.getByRole('link', { name: 'Search on Google Maps' });
   await expect(link).toHaveCount(2);
+  const later = (await link.nth(1).getAttribute('href'))!;
+  expect(later, 'each on its own day').not.toBe(await link.first().getAttribute('href'));
   await page.getByRole('button', { name: `Take out ${Alder.name}` }).click();
   await expect(link).toHaveCount(1);
+  await expect(link, 'the later one stays open').toHaveAttribute('href', later);
 });
 
 test('the only concert is taken out and comes back', async ({ page, user }) => {
