@@ -61,9 +61,13 @@ is(found('Iron Fog', BERLIN, evening(21), 'SO36', 'Iron Fog - Tour 2027'), [ring
 is(found('Iron Fog', BERLIN, evening(21), 'SO36', 'Iron Fog + Other Band'), [ring], null, 'though its support plays the festival too');
 is(found('Iron Fog', BERLIN, evening(23)), [ring], null, 'the day after');
 is(found('Iron Fog', BERLIN, evening(21), '', 'Iron Fog - Tour 2027'), [listed(FRANKFURT, evening(20, 21), '', 'Iron Fog - Tour 2027', 'iron fog')], null, 'two nights elsewhere: that both are called after the artist says nothing');
+is(found('Iron Fog', BERLIN, evening(21), 'Zénith de Berlin'), [listed(FRANKFURT, evening(20, 21), 'Zénith de Frankfurt', '', 'iron fog')], null, 'nor that every city has such a house');
 const WACKEN = { countryId: 1, cityId: 8, cityNames: ['Wacken'], at: { lat: 54.02, lon: 9.37 } };
 is(found('Late Addition', WACKEN, evening(21), 'Festival grounds', 'Wacken Open Air'), [listed(WACKEN, evening(20, 23), 'Wacken Open Air', 'Wacken Open Air 2027', 'big name')], 0, 'one that is called after its town');
 is(found('Late Addition', WACKEN, evening(21), 'Wacken Open Air', 'Late Addition live'), [listed(WACKEN, evening(20, 23), '', 'Wacken Open Air 2027', 'big name')], 0, 'also where the answer takes it for the venue');
+is(found('Late Addition', WACKEN, evening(21), 'Wacken Open Air'), [answered(WACKEN, evening(21), 'Wacken Open Air', 'Big Name', 'big name')], 0, 'or both do');
+const RIO = { countryId: 3, cityId: 9, cityNames: ['Rio de Janeiro'], at: { lat: -22.91, lon: -43.17 } };
+is(found('Late Addition', RIO, evening(21), '', 'Rock in Rio'), [listed(RIO, evening(20, 23), 'Olympic Park', 'Rock in Rio 2027', 'big name')], 0, 'and one that has only its town and "rock" in its name');
 
 console.log('\n== the artist is not on the bill ==');
 const co = listed(BERLIN, evening(30), 'Columbiahalle', 'Iron Fog & Old Moon - Tour 2027', 'old moon');
@@ -92,6 +96,10 @@ is(found('Third Band', BERLIN, evening(30), 'Backstage'), [other('Backstage Hall
 is(found('Third Band', { ...BERLIN, cityNames: ['Munich', 'München'] }, evening(30), 'Muffathalle München'), [{ ...other('München'), cityNames: ['Munich', 'München'] }], null, 'the city in its own language is no house');
 is(found('Third Band', BERLIN, evening(30), 'Berlin'), [other('Berlin')], null, 'nor is it in any other');
 is(found('Third Band', BERLIN, evening(30), 'Le Zénith'), [other('Zénith de Berlin')], 0, 'a house with nothing but a common word and the city in its name');
+is(found('Third Band', BERLIN, evening(30), 'Rock Club'), [other('Live Club')], null, 'two clubs, each with a common word of its own');
+is(found('Third Band', BERLIN, evening(30), 'Live Club'), [other('Live Club Berlin')], 0, 'and one of them, called the same');
+is(found('Third Band', BERLIN, evening(30), 'Columbiahalle'), [
+  answered(BERLIN, evening(30), 'Columbiahalle', 'Old Moon - Live at Columbiahalle', 'old moon'), answered(BERLIN, evening(30), 'Columbiahalle', '', 'other band')], null, 'a house that is named twice is one likeness');
 is(found('Third Band', BERLIN, evening(30), 'SO36', 'Club Tour 2027'), [other('Lido', 'Club Tour 2027')], null, 'an event of such words is none');
 is(found('Third Band', BERLIN, evening(31), 'Columbiahalle', 'Third Band - Tour 2027'), [listed(BERLIN, evening(30, 31), 'Columbiahalle', 'Old Moon', 'old moon')], null, 'two nights of one band are no festival: the house is not enough');
 is(found('Third Band', BERLIN, evening(30), 'Columbiahalle', 'Third Band - Tour 2027'), [listed(BERLIN, evening(30), '', 'Old Moon - Live at Columbiahalle', 'old moon')], null,

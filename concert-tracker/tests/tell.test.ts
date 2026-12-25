@@ -75,6 +75,8 @@ eq([t.venue, bill(t), links(t)], ['TBA', ['Head', 'Support'], []], 'a page that 
 t = told([listing({ date_end: '2027-05-22', venue: null }), page({ date_start: '2027-05-21', venue: 'Main stage' })]);
 eq([t.dateStart < t.dateEnd, t.venue], [true, 'Main stage'], 'but one day of a festival is a part of it');
 
+eq(bill(told([listing({ performers: ['Head', 'Stab', 'Stab'] }), page({ performers: ['stab', 'Guest'] })])), ['Head', 'Stab', 'Stab', 'Guest'], 'a listing may name two bands that are called the same');
+
 console.log('\n== a page leads, the crawl fills its gaps ==');
 t = told([listing(), page()], WEB_FIRST);
 eq([t.eventName, t.venue, t.eventUrl, t.imageUrl, t.organizer, bill(t), links(t)],

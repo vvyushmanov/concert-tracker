@@ -38,21 +38,22 @@ export interface StoredShow extends Evening {
   wholeBill: boolean;
 }
 
+const ARTICLES = 'the le la les l of am im der die das de du des del und and et at in on a an'.split(' ');
 /** They say nothing about which one it is. */
-const FILLERS = new Set(('the le la les l of am im der die das de du des del und and et at in on with for from a an open air fest festival festivals live music musik musique venue '
+const FILLERS = new Set([...ARTICLES, ...('with for from open air fest festival festivals live music musik musique venue '
   + 'tour tournee tourne world europe european uk ireland germany deutschland france winter spring summer autumn fall night nights day days '
   + 'show shows concert concerts konzert presents present special guest guests support headline headliner headlining co farewell final last reunion album release new '
-  + 'sold out tickets anniversary years tribute metal rock not listed tba tbd tbc').split(' '));
+  + 'sold out tickets anniversary years tribute metal rock not listed tba tbd tbc').split(' ')]);
 /** Every town has them. They tell two halls of one house apart, but two houses that both have a "sala" aren't one. */
 const KINDS = new Set(('o2 02 club klub clubs hall halle hala arena academy theatre theater teatro teatr zenith centre center centro centrum zentrum cultural kulturhaus kulturzentrum culture '
   + 'house haus maison casa sala salle saal room rooms stage bar pub cafe park parc stadium stadion stade garden square place plaza city town village stadt ville north south main small big').split(' '));
 
-const FESTIVAL = new Set(['open', 'air', 'fest', 'festival', 'festivals']);
+const FESTIVAL = new Set(['open', 'air', 'fest', 'festival', 'festivals', 'rock', 'metal', 'days']);
 
 const split = (text: string): string[] => fold(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** The words of a venue or an event, without numbers, and those that are known: of the city, of who plays. */
-const wordsOf = (text: string, known: Set<string>): Set<string> => new Set(split(text).filter((w) => !/^\d+$/.test(w) && !FILLERS.has(w) && !known.has(w)));
+const wordsOf = (text: string, known: Set<string>, without = FILLERS): Set<string> => new Set(split(text).filter((w) => !/^\d+$/.test(w) && !without.has(w) && !known.has(w)));
 
 const same = (a: Set<string>, b: Set<string>): boolean => a.size === b.size && [...a].every((w) => b.has(w));
 
@@ -62,13 +63,13 @@ function shared(a: string, b: string, known: Set<string>): number {
   return [...few].every((w) => many.has(w)) ? [...few].filter((w) => w.length > 2 && !KINDS.has(w)).length : 0;
 }
 
-/** Two houses of one city: there "The O2" and "Zénith de Paris" are names, too, when nothing else is in them. */
-function sameHouse(a: string, b: string, known: Set<string>): number {
-  const [ours, theirs] = [wordsOf(a, known), wordsOf(b, known)];
-  return shared(a, b, known) || (ours.size > 0 && same(ours, theirs) ? 1 : 0);
+/** Two houses of one city: there "The O2" and "Zénith de Paris" are names, too. But a "Rock Club" isn't the "Live Club". */
+function sameHouse(a: string, b: string, known: Set<string>): boolean {
+  const [ours, theirs] = [a, b].map((text) => wordsOf(text, known, new Set(ARTICLES)));
+  return same(ours, theirs) && [...ours].some((w) => !FILLERS.has(w));
 }
 
-/** A festival is often called after its town: "Wacken Open Air". The artist's own name says nothing here either. */
+/** A festival is often called after its town: "Wacken Open Air", "Rock in Rio". The artist's own name says nothing here either. */
 function sameFestival(a: string, b: string, artist: Set<string>): boolean {
   const plain = (text: string) => new Set(split(text).filter((w) => !/^\d+$/.test(w) && !artist.has(w)));
   return same(plain(a), plain(b)) && split(a).some((w) => FESTIVAL.has(w)) && [...wordsOf(a, artist)].some((w) => !KINDS.has(w));
@@ -112,9 +113,9 @@ export function findEvening(found: Found, stored: StoredShow[]): number | null {
     const alike = (a: string, b: string) => shared(a, b, known) || (sameFestival(a, b, own) ? 1 : 0);
     // Half a tour may be on the bill of the festival it stops at
     const others = oneEvening(stored[i]) ? lineup.filter((name) => !names(artist, name)) : [];
+    const house = () => alike(found.venue, venue) || (stored[i].cityId === found.cityId && sameHouse(found.venue, venue, known) ? 1 : 0);
     return alike(found.eventName, eventName)
-      + (by !== 'event' ? alike(found.venue, eventName) : 0)
-      + (by === 'house' ? alike(found.eventName, venue) + sameHouse(found.venue, venue, known) : 0)
+      + Math.max(by !== 'event' ? alike(found.venue, eventName) : 0, ...(by === 'house' ? [alike(found.eventName, venue), house()] : []))
       + (names(eventName, artist) && !lineup.some((name) => names(name, artist)) ? 1 : 0)
       + others.filter((name) => names(found.eventName, name)).length;
   };

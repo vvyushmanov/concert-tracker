@@ -109,9 +109,10 @@ export function tell(sources: Source[], order: readonly string[] = ORDER): Telli
 
   const speaker = all.find((s) => isListing(s.sourceId)); // one listing for all of them
   const adding = all.filter((s) => !isListing(s.sourceId) || s === speaker);
-  // The listing's first, whoever leads: an answer names the artist it was asked about, a listing says who is the headliner
-  const bill: string[] = [];
-  for (const name of [speaker, ...adding].flatMap((s) => (s ? namesOf(s.said) : []))) if (!bill.some((n) => fold(n) === fold(name))) bill.push(name);
+  // The listing's first, whoever leads: an answer names the artist it was asked about, a listing says who is the
+  // headliner. And as it is: it may name two bands that are called the same
+  const bill = speaker ? namesOf(speaker.said) : [];
+  for (const name of adding.flatMap((s) => namesOf(s.said))) if (!bill.some((n) => fold(n) === fold(name))) bill.push(name);
   // A band's own evening has another organizer than its festival (#135)
   const sameHeadliner = all.filter((s) => s === leader || headliner(s.said) === fold(bill[0]));
   const organizer = first('organizer', sameHeadliner, (s) => s.said.organizer);
