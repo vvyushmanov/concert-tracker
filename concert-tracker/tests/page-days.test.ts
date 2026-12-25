@@ -83,12 +83,19 @@ eq(days('Iron Vale\n12\nMAR\nBerlin, Lido\nEinlass: 18:30\nBeginn: 19:30\nReihe 
 eq(days('March 2027\n12.03.2027\nBerlin\nPlatz – 3\nPlatz – 4\n13.03.2027\nHamburg\nPlatz – 5'), ['12.3.2027', '13.3.2027'], 'nor between whole dates');
 eq(days('MARCH\nThu\n12 – Berlin\nFri\n13 – Hamburg'), ['12.3.', '13.3.'], 'the day of the week in the line above');
 eq(is('MARCH\nThu\n12 – Berlin\nFri\n13 – Hamburg', '2027-03-12'), ['other year', 'no'], 'tells last year’s tour');
-eq(days('Juli 2027\nMo\n31 – Leipzig\nJuli 2027\n3 – Ulm\n4 – Bonn'), ['3.7.2027', '4.7.2027'], 'or that the number is none');
+eq(days('Juli 2027\nMo\n31 – Leipzig\nAugust 2027\nSo\n1 – Ulm\nSa\n7 – Bonn'), ['1.8.2027', '7.8.2027'], 'or that the number is none');
 const spanish = 'OCTUBRE\nLUN\n11 – Bilbao\nMAR\n12 – Madrid\nMIÉ\n13 – Barcelona\nJUE\n14 – Sevilla';
 eq([days(spanish), days(spanish.replace('LUN\n11 – Bilbao\n', ''))], [['11.10.', '12.10.', '13.10.', '14.10.'], ['12.10.', '13.10.', '14.10.']], '"MAR" is a Tuesday in Spanish');
 eq(days('FEB\nSat\n27 – Ulm\nSun\n28 – Bonn\nMAR\n1 – Kiel\nTue\n2 – Hof'), ['27.2.', '28.2.', '1.3.', '2.3.'], 'and a month where the days begin again');
 
 eq(days('MARCH\nMarch 12 – 14\nUlm\nMarch 20 – 21'), ['12.3.-14.3.', '20.3.-21.3.'], 'a date in the line is no town');
+eq(days('March\nApril\nMay\nFri 12 March\nBerlin\nSat 13 March 2027\nHamburg'), ['12.3.', '13.3.2027'], 'nor is one with the day of the week, below a row of months');
+eq([days('MARCH\nMar 12 – Berlin\nMar 14 – Hamburg'), is('MARCH\nMar 12 – Berlin\nMar 14 – Hamburg', '2027-03-12')], [['12.3.', '14.3.'], ['yes, without a year', 'no']], '"Mar 12" is no Tuesday');
+eq(days('April 2027\n2 – Manchester\n3 – London, The O2\nMay 2027\n7 – Munich\n9 – Vienna'), ['2.4.2027', '3.4.2027', '7.5.2027', '9.5.2027'], 'a number at the end of the line above a month');
+eq([days('MARCH 2027\n29 – Paris\nFR\n31 – Lyon'), is('MARCH\n29 – Paris\nFR\n31 – Lyon', '2027-03-31')], [['29.3.2027', '31.3.2027'], ['no', 'yes, without a year']], '"FR" is a country, too');
+eq(days('Mon\n10:00 – 18:00\nFEB\n2 – Ulm\n5 – Bonn\nMAR\n12 – Kiel\n14 – Hof'), ['2.2.', '5.2.', '12.3.', '14.3.'], 'opening hours say nothing about "MAR"');
+eq([days('MARS\n29 : Paris\n31 : Lyon'), days('MARCH\n29\n:\nDublin\n31\n:\nGlasgow')], [['29.3.', '31.3.'], ['29.3.', '31.3.']], 'a colon by itself');
+eq(findDays('march\n3 & 4: berlin\n06: hamburg').map((d) => [d.from, d.to]), [[6, 11], [20, 22]], 'where each of them ends');
 
 console.log('— no day —');
 for (const text of ['19.30 Uhr', 'um 20.15', 'Doors 7:30 pm', '€ 27.10', '£27.10', 'EUR 20.11', '27.10 €', '27.10 zł', 'um 20.10', 'kl. 19.10', '20.10 Uhr', '21:30', '1.10.4', '31.02.2027', '45.13.', 'Halle 7', '5 out of 10', 'Section 12 on sale', '192.168.10.12', '10.000 fans', '+49 30 12 34 56']) {
