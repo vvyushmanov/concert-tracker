@@ -95,6 +95,15 @@ eq(days('April 2027\n2 – Manchester\n3 – London, The O2\nMay 2027\n7 – Mun
 eq([days('MARCH 2027\n29 – Paris\nFR\n31 – Lyon'), is('MARCH\n29 – Paris\nFR\n31 – Lyon', '2027-03-31')], [['29.3.2027', '31.3.2027'], ['no', 'yes, without a year']], '"FR" is a country, too');
 eq(days('Mon\n10:00 – 18:00\nFEB\n2 – Ulm\n5 – Bonn\nMAR\n12 – Kiel\n14 – Hof'), ['2.2.', '5.2.', '12.3.', '14.3.'], 'opening hours say nothing about "MAR"');
 eq([days('MARS\n29 : Paris\n31 : Lyon'), days('MARCH\n29\n:\nDublin\n31\n:\nGlasgow')], [['29.3.', '31.3.'], ['29.3.', '31.3.']], 'a colon by itself');
+eq(days('OCTUBRE\nLun 11 – Bilbao\nMar 12 – Madrid\nMié 13 – Barcelona\nJue 14 – Sevilla'), ['11.10.', '12.10.', '13.10.', '14.10.'], 'a Tuesday in the line, among other days of the week');
+eq(days('OCTUBRE\nLUN\n11 – Bilbao\nMIÉ\n13 – Barcelona\nNOVIEMBRE\nMAR\n2 – Madrid'), ['11.10.', '13.10.', '2.11.'], 'a Tuesday that is all a month has');
+eq(days('OCTUBRE\nMAR\n5 – Madrid\nMAR\n12 – Bilbao\nMIÉ\n20 – Sevilla'), ['5.10.', '12.10.', '20.10.'], 'and one after the other');
+eq(days('JULI\nFr\n16\n25. Rockharz Open Air\nBallenstedt\nSa\n31\nLeipzig\nAUGUST\nSo\n1\nDresden\nFr\n6\nUlm'), ['16.7.', '25.7.', '31.7.', '1.8.', '6.8.'], 'the number of a festival costs no other day');
+eq(days('MARCH\nDublin\nSat 27\nGlasgow\nSun 28\nAPRIL\nLeeds\nThu 1\nYork\nFri 2'), ['27.3.', '28.3.', '1.4.', '2.4.'], 'the town above its day');
+eq(days('Wed\n31\nMAR\nBerlin\nThu\n1\nAPR\nUlm\nFri\n2\nAPR\nBonn'), ['31.3.', '1.4.', '2.4.'], 'but a month below each day is that day’s');
+eq(days('MAI\nParis – 3\nLondon, The O2 – 24\nJUNI\nParis – 9\nBari – 25'), ['3.5.', '24.5.', '9.6.', '25.6.'], 'nor does "The O2" with the next month below it');
+eq(days('JUNE\n21 – London\nFR\nJULY\n5 – York\n14 – Marburg'), ['21.6.', '5.7.', '14.7.'], 'nor a country above a month');
+eq(days('MARCH\n2 – Berlin\n12. bis 14. März\n20 – Ulm'), ['12.3.-14.3.'], 'a whole date in a row says that it is no such list');
 eq(findDays('march\n3 & 4: berlin\n06: hamburg').map((d) => [d.from, d.to]), [[6, 11], [20, 22]], 'where each of them ends');
 
 console.log('— no day —');
