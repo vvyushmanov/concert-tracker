@@ -119,7 +119,7 @@ async function fill(): Promise<number> {
   ];
   await prisma.userSetting.createMany({ data: settings.map(([key, value, valueType], i) => ({ userId: me, key, value, valueType, ...at(40 + i) })) });
   await setVisas(me, { passport: 'pt', own: { us: { say: 'have', until: today + 300 * DAY, weeks: null } } });
-  await prisma.trip.create({ data: { userId: me, name: 'Wien 🎻', notes: 'Zug', dayOut: today + 29 * DAY, dayBack: today + 35 * DAY, ...at(9), remindNear: false, concerts: { create: [{ concertId: ids[0], must: true }, { concertId: ids[1], must: false }] }, told: { create: [{ what: `seen:${ids[3]}`, at: now }, { what: `near:${ids[4]}`, at: now }, { what: visaTold(14, today + 5 * DAY), at: now, day: today + 5 * DAY }] } } });
+  await prisma.trip.create({ data: { userId: me, name: 'Wien 🎻', notes: 'Zug', dayOut: today + 29 * DAY, dayBack: today + 35 * DAY, ...at(9), remindNear: false, shown: true, groupId: 1, concerts: { create: [{ concertId: ids[0], must: true }, { concertId: ids[1], must: false }] }, told: { create: [{ what: `seen:${ids[3]}`, at: now }, { what: `near:${ids[4]}`, at: now }, { what: visaTold(14, today + 5 * DAY), at: now, day: today + 5 * DAY }] } } });
   await prisma.trip.create({ data: { userId: me, name: 'Nothing left', dayOut: today + 2 * DAY, dayBack: today + 3 * DAY, ...at(9) } });
   await prisma.trip.create({ data: { userId: me, name: 'Deleted', dayOut: today + 2 * DAY, dayBack: today + 3 * DAY, ...at(8), deletedAt: now } });
   await prisma.turnedDownWeek.create({ data: { userId: me, dayBack: today + 62 * DAY, concertIds: JSON.stringify([ids[3], ids[4]]), createdAt: now } });
@@ -149,6 +149,7 @@ async function roundTrip() {
   eq([before.marks.length, before.artists.length, before.settings, await prisma.concert.count({ where: { eventName: { startsWith: P } } })], [0, 0, {}, 0], 'the preview writes nothing');
   const done = await add(you, file, { admin: true });
   eq(short(done), { settings: 6, countries: 2, artists: [3, 1], turnedDown: 1, concerts: 6, marks: [4, 0], trips: [2, 0], weeks: 1, plays: 5, leftOut: 0 }, 'all of it is added');
+  eq(await prisma.trip.count({ where: { userId: you, OR: [{ shown: true }, { groupId: { not: null } }] } }), 0, 'friends see no trip because of a file');
   eq(dry, done, 'as the preview said');
   eqFile(await exportBackup(you, now), file, 'and the file is the same');
   eq(short(await add(you, file, { admin: true })), NOTHING, 'a second time there is nothing to do');
@@ -274,7 +275,9 @@ async function mergedAndTrips() {
   await prisma.trip.updateMany({ where: { userId: me }, data: { notes: 'Fly', updatedAt: now - 3 * DAY } });
   await prisma.tripConcert.create({ data: { tripId: (await prisma.trip.findFirstOrThrow({ where: { userId: me } })).id, concertId: other, must: false } });
   eq([short(await add(me, trip({ name: 'Old name' }))).trips, await trips()], [[0, 0], [['Lisbon', 'Fly', [kept, other], 1]]], 'changed here since: it stays');
+  await prisma.trip.updateMany({ where: { userId: me }, data: { shown: true } });
   await add(me, trip({ name: 'New name', updatedAt: now - DAY }));
+  eq((await prisma.trip.findFirstOrThrow({ where: { userId: me } })).shown, true, 'a trip they show here stays shown');
   eq(await trips(), [['New name', 'Fly', [kept, other], 2]], 'changed there since: its name, and no concert goes');
 
   const [{ id }] = await prisma.trip.findMany({ where: { userId: me } });
