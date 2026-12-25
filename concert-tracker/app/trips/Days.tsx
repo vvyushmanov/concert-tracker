@@ -1,16 +1,18 @@
 'use client';
 
 /** The plan, day by day (#216): the ways, the concerts, and what else one could see on each day. */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Music, Pin, Plane, TrainFront, X } from 'lucide-react';
+import { Music, Pin, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { shortPlace } from '@/lib/distance';
 import { swapText } from '@/lib/trips/costs';
 import type { TripData } from '@/lib/trips/load';
-import { isWeekend, otherConcerts, ridesOf, wayProblems, waysOf, type Plan, type Ride, type Swap, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
-import { about, rideText, wayText } from '@/lib/trips/view';
+import { isWeekend, otherConcerts, ridesOf, wayProblems, waysOf, type Plan, type Swap, type TripConcert, type TripRules } from '@/lib/trips/rules';
+import { PART, type Ask } from '@/lib/trips/timetable';
+import { RideRow, TimesFrom, WayRow } from './Rides';
+import { useRideTimes } from './useRideTimes';
 import VisaTag from './VisaTag';
 
 /** Of the other concerts of a day, so many are shown at first. */
@@ -37,6 +39,12 @@ export default function Days({ plan, must, concerts, rules, home, onDrop, onAdd,
   const ways = waysOf(plan);
   const problems = wayProblems(plan);
   const from = shortPlace(home);
+  /** The ways there and back by land are asked about like a ride. */
+  const there: Ask | null = ways?.there.by === 'land' ? { from: 'home', to: first.city.key, day: plan.out, part: isWeekend(plan.out) ? 'day' : 'evening' } : null;
+  const back: Ask | null = ways?.back.by === 'land' ? { from: last.city.key, to: 'home', day: plan.back, part: isWeekend(plan.back) ? 'day' : 'evening' } : null;
+  const askOf = (r: (typeof rides)[number]): Ask => ({ from: r.from.key, to: r.to.key, day: r.day, part: PART[r.when] });
+  const asks = [there, ...rides.filter((r) => r.hours !== Infinity).map(askOf), back].flatMap((a) => a ?? []);
+  const timesOf = useRideTimes(asks);
 
   return (
     <>
@@ -44,7 +52,7 @@ export default function Days({ plan, must, concerts, rules, home, onDrop, onAdd,
       <ol aria-label="Day by day" className="mt-3 grid gap-2">
         {Array.from({ length: (plan.back - plan.out) / DAY + 1 }, (_, i) => plan.out + i * DAY).map((day) => {
           const today = plan.picks.find((c) => c.day <= day && day <= c.last);
-          const rideOn = (first: boolean) => rides.filter((r) => r.day === day && r.first === first).map((r) => <RideRow key={r.to.key} ride={r} />);
+          const rideOn = (first: boolean) => rides.filter((r) => r.day === day && r.first === first).map((r) => <RideRow key={r.to.key} ride={r} times={timesOf(askOf(r))} rules={rules} onDrop={onDrop} />);
           const [before, after] = [rideOn(true), rideOn(false)];
           const more = others.get(day);
           const free = !today && after.length === 0 && day !== plan.out && day !== plan.back;
@@ -55,47 +63,22 @@ export default function Days({ plan, must, concerts, rules, home, onDrop, onAdd,
                 <span className="text-xs text-gray-700 dark:text-gray-300">{format(concertDay(day), 'EEE')}</span>
               </div>
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-center gap-3">
-                {day === plan.out && ways && <WayRow from={from} to={first.city.name} way={ways.there} problem={problems.there} when={!isWeekend(day) ? 'after work' : first.day === day ? 'in the morning' : 'during the day'} />}
+                {day === plan.out && ways && <WayRow from={from} to={first.city.name} way={ways.there} ask={there} times={there && timesOf(there)} concert={first.day === day} problem={problems.there} when={!isWeekend(day) ? 'after work' : first.day === day ? 'in the morning' : 'during the day'} />}
                 {before}
                 {today && <Concert concert={today} day={day} must={must.includes(today)} onDrop={() => onDrop(today)} onPin={() => onPin(today)} />}
                 {free && <p className={quiet}>{isWeekend(day) ? 'Free day' : 'Work day, free evening'}</p>}
                 {more && <Others key={plan.out} list={more} plan={plan} rules={rules} onAdd={onAdd} />}
                 {after}
-                {day === plan.back && ways && <WayRow from={last.city.name} to={from} way={ways.back} problem={problems.back} when={isWeekend(day) ? 'during the day' : 'after work'} />}
+                {day === plan.back && ways && <WayRow from={last.city.name} to={from} way={ways.back} ask={back} times={back && timesOf(back)} problem={problems.back} when={isWeekend(day) ? 'during the day' : 'after work'} />}
               </div>
             </li>
           );
         })}
       </ol>
+      {asks.some((a) => (timesOf(a)?.length ?? 0) > 0) && <TimesFrom />}
     </>
   );
 }
-
-function Move({ icon, from, to, children }: { icon: ReactNode; from: string; to: string; children: ReactNode }) {
-  return (
-    <div className="flex gap-2.5">
-      <span className="mt-0.5 text-gray-600 dark:text-gray-400">{icon}</span>
-      <div className="min-w-0">
-        <b className="font-semibold">{from} → {to}</b>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-const WayRow = ({ from, to, way, when, problem }: { from: string; to: string; way: Way; when: string; problem: string }) => (
-  <Move icon={way.by === 'air' ? <Plane aria-hidden="true" className="h-5 w-5" /> : <TrainFront aria-hidden="true" className="h-5 w-5" />} from={from} to={to}>
-    <p className={quiet}>{wayText(way)}, {when} · {about(way.euros)}</p>
-    {problem && <p className="text-sm text-red-700 dark:text-red-400">{problem}</p>}
-  </Move>
-);
-
-const RideRow = ({ ride }: { ride: Ride }) => (
-  <Move icon={<TrainFront aria-hidden="true" className="h-5 w-5" />} from={ride.from.name} to={ride.to.name}>
-    {ride.hours !== Infinity && <p className={quiet}>{rideText(ride.hours)} by train or bus, {ride.when} · {about(ride.euros)}</p>}
-    {ride.problem && <p className="text-sm text-red-700 dark:text-red-400">{ride.problem}</p>}
-  </Move>
-);
 
 function Concert({ concert: c, day, must, onDrop, onPin }: { concert: TripConcert; day: number; must: boolean; onDrop: () => void; onPin: () => void }) {
   const days = (c.last - c.day) / DAY + 1;

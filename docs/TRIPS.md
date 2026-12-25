@@ -6,7 +6,7 @@ day by day, on a map, with what it costs. Concerts are added, swapped, taken out
 and the first and the last day can be moved. It needs a home city (Settings).
 
 A plan that is good is saved, and then it is under Trips. Below the saved ones, that page suggests good weeks the app
-has found itself. This is a part of the trip planner (#215). To come: timetables (#222), housing (#223).
+has found itself. This is a part of the trip planner (#215). To come: housing (#223).
 
 ## Which concerts (`lib/trips/load.ts`)
 
@@ -45,6 +45,25 @@ Everything but the tickets is an estimate, and the page says so.
   "no train or bus". Outside Europe rides stay within a country, or a group of neighbours the file lists.
 - **Housing:** the user's usual price of a night. **Tickets:** the lowest known price in euros, also when most shops sell in
   another currency. A ticket nobody sells in euros, or without a price, is named and not counted.
+
+## Real trains and buses (#222, `lib/trips/rideTimes.ts`)
+
+The rides of a plan or a saved trip that is open, and the ways there and back when they are by land, show a real connection:
+when it leaves and arrives, changes, stations, and the others of that part of the day. The rest of the app (which concerts fit, good
+weeks, costs) goes on with the estimate: it compares hundreds of rides. There are no ticket prices in the timetables.
+
+- **From [Transitous](https://transitous.org/api/)**, which has the public timetables of most of Europe and beyond, about three months ahead and more. It is
+  free for open-source projects that earn nothing, wants a contact in every request (`TRANSITOUS_CONTACT`, in the global settings), a link
+  to its sources, and to be asked before more than 720 requests a day. The app sends 300 at most. It learns two places, to about a kilometre, and a
+  day: nothing of the user.
+- **When:** early (from 5, at work by 10), during the day (from 7, there by 18 when there is a concert), after work (from 17, before midnight if possible).
+- **From station to station.** The underground before and the bus after it are left out, but they count for which connection is the best: a
+  bus from the airport is no quicker one. A change is worth 20 minutes.
+- **Longer than the user's limit**, or too late for the concert or for work: said in red, with "Go without" either of the two concerts. One the estimate held for
+  too long, and that isn't, is fine then.
+- **No answer, or nothing found:** the estimate stays and says that it is one. Nothing found may mean that the line isn't in the timetables.
+- **Kept for everybody** in `RideTimes`, by the two places, the day and the part of the day: for a week, in the last two weeks for a day. An older answer stays when there is no new one.
+  Rows go when their day is over. One question at a time for the whole server; after three failures in a row a pause, as for the other sources.
 
 ## The address
 
@@ -168,5 +187,5 @@ read Wikipedia for two months, the admin's Deliveries page says so, and trips go
 `tests/trip-rules.test.ts` checks the calculation and the good weeks, `tests/trip-random.test.ts` that hundreds of made-up
 lists keep to the rules, `tests/trip-load.test.ts` what they are made from,
 `tests/saved-trips.test.ts` what is saved, `tests/trip-reminders.test.ts` and `tests/trip-fares.test.ts` the reminders and the price, `tests/good-weeks.test.ts` what a user is suggested, `tests/trip-visas.test.ts` what a trip takes at the
-borders, `tests/visa-settings.test.ts` whose passport that is and how the rules are renewed, and `ui-tests/trips.spec.ts`,
-`ui-tests/saved-trips.spec.ts`, `ui-tests/trip-reminders.spec.ts`, `ui-tests/good-weeks.spec.ts` and `ui-tests/visas.spec.ts` the pages.
+borders, `tests/visa-settings.test.ts` whose passport that is and how the rules are renewed, `tests/ride-times.test.ts` the trains and buses, and `ui-tests/trips.spec.ts`,
+`ui-tests/saved-trips.spec.ts`, `ui-tests/trip-reminders.spec.ts`, `ui-tests/good-weeks.spec.ts`, `ui-tests/visas.spec.ts` and `ui-tests/ride-times.spec.ts` the pages.

@@ -121,6 +121,7 @@ async function main() {
     { key: 'GOOGLE_CLIENT_ID', envVar: process.env.GOOGLE_CLIENT_ID, valueType: 'string', description: 'Client ID of the Google app' },
     { key: 'GOOGLE_CLIENT_SECRET', envVar: process.env.GOOGLE_CLIENT_SECRET, valueType: 'string', description: 'Client secret of the Google app' },
     { key: 'SETLISTFM_API_KEY', envVar: process.env.SETLISTFM_API_KEY, valueType: 'string', description: 'setlist.fm API key for the songs to expect' },
+    { key: 'TRANSITOUS_CONTACT', envVar: process.env.TRANSITOUS_CONTACT, valueType: 'string', description: 'Where Transitous reaches whoever runs this server' },
   ]
 
   let seededSettings = 0

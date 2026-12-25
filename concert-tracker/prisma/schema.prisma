@@ -378,6 +378,19 @@ model TurnedDownWeek {
   @@index([userId])
 }
 
+// The trains and buses of one ride (#222, lib/trips/rideTimes.ts): of nobody in particular, and gone when the day is over.
+model RideTimes {
+  fromAt      String @db.VarChar(16) // "48.21,16.37": about where the city is
+  toAt        String @db.VarChar(16)
+  day         Int
+  part        String @db.VarChar(8) // early | day | evening
+  connections String @db.Text // JSON (lib/trips/timetable.ts); an empty list: the timetables have none
+  askedAt     Int
+
+  @@id([fromAt, toAt, day, part])
+  @@index([day])
+}
+
 // Who needs a visa where, for one passport (#219): lib/trips/entryRules.ts. Without a row, or with an older one, entryRules.json counts.
 model EntryRules {
   passport String @id @db.Char(2) // "de"
@@ -685,7 +698,7 @@ model ConcertSource {
 // breaker trips on repeated provider failures (429, 5xx, timeouts); every job
 // reads it before calling the provider, so the pause holds across processes.
 model ProviderCooldown {
-  provider      String @id @db.VarChar(32) // 'musicbrainz' | 'fanart' | 'coverartarchive' | 'spotify' | 'nominatim' | 'aviasales' | 'ignav'
+  provider      String @id @db.VarChar(32) // 'musicbrainz' | 'fanart' | 'coverartarchive' | 'spotify' | 'nominatim' | 'aviasales' | 'ignav' | 'setlistfm' | 'transitous'
   nextAttemptAt Int                        // Unix ts
   reason        String @db.VarChar(255)
   updatedAt     Int

@@ -6,9 +6,10 @@ import { APP_KEYS as GOOGLE_KEYS } from '@/lib/google/api';
 import { APP_KEYS as SPOTIFY_KEYS } from '@/lib/spotify/account';
 import { checkSpotifyNow } from '@/lib/spotify/job';
 import { checkSetlistsNow, SETLIST_KEY } from '@/lib/setlists/store';
+import { askRidesNow, CONTACT_KEY, isContact } from '@/lib/trips/rideTimes';
 
 /** Every global setting there is: the page shows these, and no other can be stored. */
-const KEYS = ['FANART_API_KEY', 'TRAVELPAYOUTS_TOKEN', 'IGNAV_API_KEY', ...SPOTIFY_KEYS, ...GOOGLE_KEYS, SETLIST_KEY];
+const KEYS = ['FANART_API_KEY', 'TRAVELPAYOUTS_TOKEN', 'IGNAV_API_KEY', ...SPOTIFY_KEYS, ...GOOGLE_KEYS, SETLIST_KEY, CONTACT_KEY];
 
 export async function GET() {
   const session = await auth();
@@ -34,6 +35,10 @@ export async function PATCH(request: Request) {
   if (unknown) {
     // A page from before the setting was removed
     return Response.json({ error: `There is no setting ${unknown.key} any more. Reload the page.` }, { status: 400 });
+  }
+  const contact = String(updates.find((u) => u.key === CONTACT_KEY)?.value ?? '').trim();
+  if (contact && !isContact(contact)) {
+    return Response.json({ error: 'TRANSITOUS CONTACT is an address on the web, beginning with https://, or for mail' }, { status: 400 });
   }
   const userId = parseInt(session.user.id);
   const now = Math.floor(Date.now() / 1000);
@@ -75,6 +80,7 @@ export async function PATCH(request: Request) {
   if (changed.has('IGNAV_API_KEY')) await checkFlightsNow('ignav');
   if (SPOTIFY_KEYS.some((key) => changed.has(key))) await checkSpotifyNow();
   if (changed.has(SETLIST_KEY)) await checkSetlistsNow();
+  if (changed.has(CONTACT_KEY)) await askRidesNow();
 
   return Response.json({ success: true });
 }
