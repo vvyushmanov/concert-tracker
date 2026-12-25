@@ -212,6 +212,13 @@ async function wrong() {
   await prisma.jobRun.updateMany({ where: { job: 'search' }, data: { finishedAt: { decrement: 3700 } } });
   plays('Vale', ['2027-04-10', 'Berlin']);
   engine.says.set('Mire', []);
+  // A run is over, and the database hasn't taken yet how it ended
+  const { own } = (globalThis as unknown as { __jobRuns: { own: Set<object> } }).__jobRuns;
+  const unwritten = { job: 'search', scope: 'at-once', startedBy: 'user', startedAt: 0, id: null, stopsAt: null, progress: null };
+  own.add(unwritten);
+  await soon();
+  own.delete(unwritten);
+  same([engine.asked.length, await runs()], [before, ['at-once FAILED']], 'nor before it is known how the last run ended');
   await soon();
   same([await runs(), (await answers()).filter((a) => a.state === 'CHECKED').length], [['at-once FAILED', 'at-once DONE'], 2], 'and tries again after an hour');
   await soon();

@@ -10,6 +10,9 @@ import { Clock, Loader2 } from 'lucide-react';
 import type { Looking } from '@/lib/concertSearch/soon';
 import { lookingText, onlyOf } from '@/lib/lookingText';
 
+/** An answer that hasn't come by then doesn't hold up the next look. */
+const ENOUGH_MS = 20_000;
+
 const key = (search: Looking | null) => JSON.stringify([search?.looking, search?.later].map((all) => all?.map((a) => a.id)));
 
 /** `artistId`: only of this artist. */
@@ -22,13 +25,15 @@ export default function LookingForConcerts({ search, artistId, className = '' }:
   useEffect(() => {
     if (count === 0) return;
     let isGone = false;
-    const everyMs = count > 3 ? 10_000 : 4000; // a whole list takes some minutes, and each time the page is loaded anew
+    let isAsking = false; // one look at a time, however slow the answer is
     const look = async () => {
-      if (document.hidden) return;
-      const answer: { search: Looking | null } | null = await fetch('/api/user-artists/looking', { signal: AbortSignal.timeout(everyMs) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (document.hidden || isAsking) return;
+      isAsking = true;
+      const answer: { search: Looking | null } | null = await fetch('/api/user-artists/looking', { signal: AbortSignal.timeout(ENOUGH_MS) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      isAsking = false;
       if (answer && !isGone && key(onlyOf(answer.search, artistId)) !== onPage) router.refresh();
     };
-    const timer = setInterval(look, everyMs);
+    const timer = setInterval(look, count > 3 ? 10_000 : 4000); // a whole list takes some minutes, and each time the page is loaded anew
     return () => { isGone = true; clearInterval(timer); };
   }, [count, onPage, artistId, router]);
 

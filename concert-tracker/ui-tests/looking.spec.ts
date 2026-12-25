@@ -77,6 +77,26 @@ test('the list has them as soon as they are there', async ({ page, user }) => {
   await expect(page.getByText('Looking for')).toHaveCount(0);
 });
 
+test('the list waits for a slow answer, and doesn’t ask twice meanwhile', async ({ page, user }, info) => {
+  test.skip(info.project.name !== 'desktop', 'it takes some seconds, and is the same on a phone');
+  await prisma.userArtist.deleteMany({ where: { userId: user.id } });
+  const flint = await asked(user, 'Flint');
+  let [open, most] = [0, 0];
+  await page.route('**/api/user-artists/looking', async (route) => {
+    most = Math.max(most, ++open);
+    const response = await route.fetch();
+    await new Promise((r) => setTimeout(r, 5000)); // longer than until the next look
+    open--;
+    await route.fulfill({ response }).catch(() => {}); // nobody waits for it any more
+  });
+  await page.goto('/');
+  await expect(line(page, `Looking for concerts of ${flint.name}…`)).toBeVisible();
+  await answered(flint, 1);
+  await expect(page.getByText(`${flint.name} Live 1`).first()).toBeVisible({ timeout: 25_000 });
+  expect(most).toBe(1);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('the artists page doesn’t say that none have concerts while it looks', async ({ page, user }) => {
   await prisma.userArtist.deleteMany({ where: { userId: user.id } });
   const moss = await asked(user, 'Moss');
@@ -129,6 +149,21 @@ test('while a search of the user’s is under way there is no look in the backgr
   await page.getByLabel('Follow an artist').fill('mire');
   await expect(page.getByText('mire band')).toBeVisible({ timeout: 15_000 });
   expect(asked.filter((q) => q === 'mire')).toHaveLength(1);
+});
+
+test('a search that is never answered says so, and the next one works', async ({ page }) => {
+  await page.addInitScript(() => { // twenty seconds are one here
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => timeout(ms / 20);
+  });
+  await page.route('**/api/artists/search?*', (route) => (route.request().url().endsWith('q=mute') ? undefined : route.fulfill({ json: { artists: [{ id: 1, name: 'Loud Band', imageUrl: null, following: false }] } })));
+  await page.goto('/artists');
+  await page.getByLabel('Follow an artist').fill('mute');
+  await expect(page.getByText('Searching…')).toBeVisible();
+  await expect(page.getByText("The search didn't work. Try again.")).toBeVisible();
+  await expect(page.getByText('Searching…')).toHaveCount(0);
+  await page.getByLabel('Follow an artist').fill('loud');
+  await expect(page.getByText('Loud Band')).toBeVisible();
 });
 
 test('the page of an artist doesn’t say that there are none while it looks', async ({ page, user }) => {

@@ -43,9 +43,11 @@ async function isPaused(): Promise<boolean> {
   return last?.finishedAt != null && last.finishedAt + pause > Date.now() / 1000;
 }
 
-/** The end of a run is written down just after it, and says whether to pause: a follow at that moment must not begin another one. */
-async function lastIsWritten(): Promise<void> {
-  for (let i = 0; i < 100 && runsHere('search').some((r) => r.scope === SCOPE); i++) await wait(50);
+/** The end of a run is written down just after it, and says whether to pause: a follow at that moment must not begin another one. False: it still isn't, the database is away. */
+async function lastIsWritten(): Promise<boolean> {
+  const isOpen = () => runsHere('search').some((r) => r.scope === SCOPE);
+  for (let i = 0; i < 40 && isOpen(); i++) await wait(50);
+  return !isOpen();
 }
 
 /** Whom to ask about now, the next one first. `price`: the highest a question can have. */
@@ -174,7 +176,7 @@ export async function searchSoon(asking?: Partial<Omit<Asking, 'tag' | 'guard' |
   try {
     while (state.again) {
       state.again = false;
-      await lastIsWritten();
+      if (!await lastIsWritten()) return; // the look in a minute goes on
       const settings = await searchSettings();
       if (!isOn(settings) || await isPaused()) return;
       const { engine = claude(settings.key!), open } = asking ?? {};
