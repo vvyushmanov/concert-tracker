@@ -11,8 +11,9 @@ import { readFare } from '@/lib/trips/fareRows';
 import { loadTrip } from '@/lib/trips/load';
 import { getSharing } from '@/lib/trips/friends';
 import { getTrip } from '@/lib/trips/saved';
-import { daysText } from '@/lib/trips/view';
+import WhatHappened from '../WhatHappened';
 import SavedTrip from './SavedTrip';
+import WithoutHome from './WithoutHome';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Your trip' };
@@ -42,12 +43,8 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
       <div className="page-column">
         {back}
         {problem ? (
-          // With days there is always a plan, unless the home city was taken out of the settings
-          <>
-            <h1 className="break-words text-4xl font-bold">{saved.name}</h1>
-            <p className="mt-1 text-gray-600 dark:text-gray-400">{daysText(saved.plan.days, true)}</p>
-            <p className="mt-4"><Link href="/settings" className="text-blue-700 underline underline-offset-2 dark:text-blue-400">Set your home city</Link> to see this trip: the way there and what it costs depend on it.</p>
-          </>
+          // With days there is always a plan, unless there is no home city
+          <WhatHappened><WithoutHome saved={saved} sharing={sharing} over={saved.plan.days.back < serverToday()} /></WhatHappened>
         ) : (
           <SavedTrip key={saved.id} trip={trip} saved={saved} fare={fare} sources={{ free: keys.aviasales !== null, live: keys.ignav !== null }} sharing={sharing} />
         )}

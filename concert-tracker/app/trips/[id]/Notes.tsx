@@ -3,7 +3,7 @@
 import { useState } from 'react';
 
 /** The user's notes on a saved trip, like those on a concert. */
-export default function Notes({ notes, onSave }: { notes: string; onSave: (notes: string) => Promise<boolean> }) {
+export default function Notes({ notes, onSave }: { notes: string; onSave: (notes: string) => Promise<boolean | null> }) {
   /** What is on the server: from the page, or saved here a moment ago. */
   const [stored, setStored] = useState(notes);
   const [draft, setDraft] = useState(notes);

@@ -10,8 +10,8 @@ const NAME: Record<Tell, string> = {
   price: 'The flights get 15% cheaper',
 };
 
-/** `withPrice`: somebody looks the flights up. `onChange`: false when it isn't saved. */
-export default function TellMe({ tells, withPrice, onChange }: { tells: Tells; withPrice: boolean; onChange: (tell: Partial<Tells>) => Promise<boolean> }) {
+/** `withPrice`: somebody looks the flights up. `onChange`: as useSwitches() takes it. */
+export default function TellMe({ tells, withPrice, onChange }: { tells: Tells; withPrice: boolean; onChange: (tell: Partial<Tells>) => Promise<boolean | null> }) {
   const { now, change, failed } = useSwitches<Tells>(tells, onChange);
   return (
     <section aria-labelledby="tell-title" className="rounded-xl bg-white p-4 dark:bg-gray-800">
@@ -24,7 +24,7 @@ export default function TellMe({ tells, withPrice, onChange }: { tells: Tells; w
           </label>
         ))}
       </div>
-      {failed && <p role="alert" className="mt-1 text-red-700 dark:text-red-400">That is not saved. Try again in a moment.</p>}
+      {failed && <p role="alert" className="mt-1 text-red-700 dark:text-red-400">{failed}</p>}
       <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
         Under the bell, and in Telegram if you <Link href="/settings?tab=notifications" className="text-blue-700 underline underline-offset-2 dark:text-blue-400">connected it</Link>.
         {!now.gone && ' When a concert you marked is cancelled, you still hear of it as usual.'}

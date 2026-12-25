@@ -1,7 +1,7 @@
 /** A trip that friends see and join (#221). Who sees what: tests/trips-for-friends.test.ts. */
 import type { Page } from '@playwright/test';
 import { expect, noSeriousProblems, prisma, sideways, signIn, test, type Account } from './fixtures';
-import { friendOf, savedWith, shows, span } from './trip-shows';
+import { friendOf, on, savedWith, shows, span } from './trip-shows';
 
 const card = (page: Page) => page.getByRole('region', { name: 'Friends', exact: true });
 const toggle = (page: Page) => page.getByRole('checkbox', { name: 'Show this trip to my friends' });
@@ -149,4 +149,84 @@ test('the switch: what friends don’t see and why, and one that isn’t saved g
   await prisma.userConcert.create({ data: { userId: user.id, concertId: Alder.id, status: 'GOING', isPrivate: true, createdAt: 0, updatedAt: 0 } });
   await page.reload();
   await expect(card(page)).toContainText('You keep all its concerts private, so friends don’t see the trip.');
+});
+
+test('a friend’s trip says who else is in, and what the user and the source say about its concerts', async ({ page, user }) => {
+  const [friend, other] = [await friendOf(user), await friendOf(user)];
+  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 }, Cedar: { city: 'Berlin', day: 7 } });
+  const id = await savedWith(friend, [Alder.id, Birch.id, Cedar.id], { shown: true });
+  const copy = await savedWith(other, [Alder.id]);
+  await prisma.trip.updateMany({ where: { id: { in: [id, copy] } }, data: { groupId: id } });
+  await prisma.userConcert.createMany({ data: ([[Alder, 'GOING'], [Birch, 'INTERESTED']] as const).map(([c, status]) => ({ userId: user.id, concertId: c.id, status, createdAt: 0, updatedAt: 0 })) });
+  await prisma.concert.update({ where: { id: Cedar.id }, data: { delistedAt: 1 } });
+  await page.goto(`/trips/shared/${id}`);
+  await expect(page.getByText(`Also in: ${other.username}`)).toBeVisible();
+  const concerts = page.getByRole('list', { name: 'Concerts' }).getByRole('listitem');
+  await expect(concerts).toHaveText([/Alder.*You are going$/, /Birch.*You are interested$/, /Cedar.*No longer listed at the source, it may be cancelled$/]);
+  await fine(page);
+});
+
+test('a concert whose place nobody knows yet: friends see it, and the owner isn’t told otherwise', async ({ page, user }) => {
+  await friendOf(user);
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Graz', day: 6 } });
+  const id = await savedWith(user, [Alder.id, Birch.id], { shown: true });
+  await prisma.userConcert.create({ data: { userId: user.id, concertId: Alder.id, status: 'GOING', isPrivate: true, createdAt: 0, updatedAt: 0 } });
+  await page.goto(`/trips/${id}`);
+  await expect(card(page)).toContainText(`You keep ${Alder.name} private: friends don’t see it here.`);
+});
+
+test('without a home city: a trip can be joined and looked at, no longer shown, and deleted', async ({ page, user }) => {
+  await prisma.userSetting.deleteMany({ where: { userId: user.id, key: 'HOME_CITY' } });
+  const friend = await friendOf(user);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await page.goto(`/trips/shared/${await savedWith(friend, [Alder.id], { shown: true })}`);
+  await page.getByRole('button', { name: 'Join this trip' }).click();
+  await expect(page.getByText('You are in, and this trip is yours')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Set your home city' })).toBeVisible();
+  await expect(page.getByText(`With ${friend.username}`)).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Concerts' }).getByRole('link', { name: Alder.name })).toBeVisible();
+  await fine(page);
+
+  const shown = async () => (await prisma.trip.findFirstOrThrow({ where: { userId: user.id } })).shown;
+  for (const next of [true, false]) {
+    const done = saved(page);
+    await toggle(page).setChecked(next);
+    await done;
+    expect(await shown()).toBe(next);
+  }
+  await page.getByRole('button', { name: 'Delete trip' }).click();
+  await expect(page).toHaveURL(/\/trips$/);
+  await expect(page.getByText(/^“Wien in .*” deleted$/)).toBeVisible();
+
+  const over = await savedWith(user, [Alder.id]);
+  await prisma.trip.update({ where: { id: over }, data: { dayOut: on(-400), dayBack: on(-392) } });
+  await page.goto(`/trips/${over}`);
+  await expect(page.getByRole('button', { name: 'Delete trip' })).toBeVisible();
+  await expect(toggle(page)).toHaveCount(0);
+});
+
+test('the switch when the answer gets lost: sent again, and never “not saved” for what friends see', async ({ page, user, allowErrors }) => {
+  allowErrors(/ERR_FAILED/);
+  await friendOf(user);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const id = await savedWith(user, [Alder.id]);
+  const lose = (times: number) => page.route('**/api/trips/*', async (route) => {
+    await route.fetch(); // it arrives
+    await route.abort();
+  }, { times });
+  await page.goto(`/trips/${id}`);
+  await lose(1);
+  const done = saved(page);
+  await toggle(page).click();
+  await done;
+  await expect(toggle(page)).toBeChecked();
+  await expect(card(page).getByRole('alert')).toHaveCount(0);
+
+  await lose(2);
+  await toggle(page).click();
+  await expect(card(page).getByRole('alert')).toHaveText('No answer came, so this may not be saved. Press it again.');
+  // Back in the tab, the page has what the server has
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(card(page).getByRole('alert')).toHaveCount(0);
+  await expect(toggle(page)).not.toBeChecked();
 });

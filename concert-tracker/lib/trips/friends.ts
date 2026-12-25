@@ -4,19 +4,21 @@
  * notes, what it costs, where they live, their passport. Nor a concert they keep private, and nothing at all of
  * somebody who shows friends nothing. Server only.
  */
-import type { ConcertStatus } from '@prisma/client';
+import type { ConcertStatus, Prisma } from '@prisma/client';
 import { lastDay, serverToday } from '@/lib/concertDates';
 import { artistsLabel, eventLine, rowArtists } from '@/lib/concertRow';
+import { cut } from '@/lib/cut';
 import { friendsOf, hiding } from '@/lib/friends';
 import { trimNotifications } from '@/lib/notifications';
+import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import type { TripDays } from './rules';
-import { insertTrip, rowsOf } from './saved';
+import { insertTrip, MAX_NAME, rowsOf } from './saved';
 import { telegramAt, tell } from './tell';
 import { tripName } from './view';
 
-export interface FriendConcert {
+export interface SeenConcert {
   id: number;
   who: string;
   what: string | null;
@@ -37,7 +39,7 @@ export interface FriendTrip extends TripDays {
   friend: string;
   /** Made of its cities. */
   title: string;
-  concerts: FriendConcert[];
+  concerts: SeenConcert[];
   /** Others who are in, by name: friends of the one who looks. */
   others: string[];
   /** The trip of the one who looks, when they are in. */
@@ -54,6 +56,41 @@ async function groupsOf(groupIds: (number | null)[]) {
   return rows.map((t) => ({ ...t, open: t.shown || t.id !== t.groupId }));
 }
 
+/** The concerts of trips, as `userId` knows them, and who of `people` keeps one private. */
+const concertsFor = (userId: number, people: number[]) => ({ select: { concert: { select: {
+  id: true, eventName: true, dateStart: true, dateEnd: true, venue: true, performers: true, delistedAt: true,
+  artists: {
+    select: { isPrimary: true, artist: { select: { id: true, name: true, userStats: { where: { userId }, select: { playcount: true, playcount12month: true, recent: true, extraPlays: true, extraPlays12: true, favorite: true } } } } },
+    orderBy: { isPrimary: 'desc' },
+  },
+  cityMapping: { select: { originalCity: true, cityNormalizedId: true, latitude: true, longitude: true } },
+  userInteractions: { where: { userId: { in: [userId, ...people] } }, select: { userId: true, status: true, isPrivate: true } },
+} } } }) satisfies Prisma.Trip$concertsArgs;
+type Row = Prisma.TripConcertGetPayload<ReturnType<typeof concertsFor>>['concert'];
+
+/** Those the trip can hold, as on its own page (openPlan() in address.ts), also without a place on the map. */
+function heldBy({ dayOut, dayBack, concerts }: { dayOut: number; dayBack: number; concerts: { concert: Row }[] }): Row[] {
+  let until = -Infinity;
+  return concerts.map(({ concert }) => concert).sort((a, b) => a.dateStart - b.dateStart || a.id - b.id).filter((c) => {
+    const fits = c.dateStart >= dayOut && lastDay(c) <= dayBack && c.dateStart > until;
+    if (fits) until = lastDay(c);
+    return fits;
+  });
+}
+const keeps = (ownerId: number) => (c: Row) => c.userInteractions.some((i) => i.userId === ownerId && i.isPrivate);
+
+/** As the one who looks knows it: their own artists first. */
+function seenBy(userId: number, c: Row): SeenConcert {
+  const row = { ...c, artists: c.artists.map(({ isPrimary, artist: { userStats: [own], ...a } }) => ({ isPrimary, artist: { ...a, followed: own !== undefined, ...(own && withPlays(own)) } })) };
+  const artists = rowArtists(row);
+  const { cityMapping: city } = c;
+  return {
+    id: c.id, who: artistsLabel(artists) || c.eventName, what: eventLine(row, artists), day: c.dateStart, last: lastDay(c), venue: c.venue, delisted: c.delistedAt !== null,
+    city: { key: city.cityNormalizedId, name: city.originalCity, lat: city.latitude, lon: city.longitude },
+    status: c.userInteractions.find((i) => i.userId === userId)?.status ?? 'NONE',
+  };
+}
+
 /** The trips their friends show them, the next one first, without those that are over. `id`: only this one. */
 export async function friendTrips(userId: number, { id, now = nowSec() }: { id?: number; now?: number } = {}): Promise<FriendTrip[]> {
   const friends = new Map((await friendsOf(userId)).filter((f) => !f.hides).map((f) => [f.id, f.username]));
@@ -64,36 +101,14 @@ export async function friendTrips(userId: number, { id, now = nowSec() }: { id?:
     orderBy: [{ dayOut: 'asc' }, { id: 'asc' }],
     select: {
       id: true, userId: true, dayOut: true, dayBack: true, groupId: true,
-      concerts: { select: { concert: { select: {
-        id: true, eventName: true, dateStart: true, dateEnd: true, venue: true, performers: true, delistedAt: true,
-        artists: { select: { isPrimary: true, artist: { select: { id: true, name: true, userStats: { where: { userId }, select: { playcount: true, favorite: true } } } } }, orderBy: { isPrimary: 'desc' } },
-        cityMapping: { select: { originalCity: true, cityNormalizedId: true, latitude: true, longitude: true } },
-        userInteractions: { where: { userId: { in: [userId, ...people] } }, select: { userId: true, status: true, isPrivate: true } },
-      } } } },
+      concerts: concertsFor(userId, people),
     },
   });
   const groups = await groupsOf(trips.map((t) => t.groupId));
 
   return trips.flatMap((t): FriendTrip | [] => {
     const days = { out: t.dayOut, back: t.dayBack };
-    // Those the trip can hold, as on its own page (openPlan() in address.ts); then the private ones go
-    let until = -Infinity;
-    const held = t.concerts.map(({ concert }) => concert).sort((a, b) => a.dateStart - b.dateStart || a.id - b.id).filter((c) => {
-      const fits = c.dateStart >= days.out && lastDay(c) <= days.back && c.dateStart > until;
-      if (fits) until = lastDay(c);
-      return fits;
-    });
-    const concerts = held.filter((c) => !c.userInteractions.some((i) => i.userId === t.userId && i.isPrivate)).map((c): FriendConcert => {
-      // As the one who looks knows them: their own artists first
-      const row = { ...c, artists: c.artists.map(({ isPrimary, artist: { userStats: [own], ...a } }) => ({ isPrimary, artist: { ...a, followed: own !== undefined, ...own } })) };
-      const artists = rowArtists(row);
-      const { cityMapping: city } = c;
-      return {
-        id: c.id, who: artistsLabel(artists) || c.eventName, what: eventLine(row, artists), day: c.dateStart, last: lastDay(c), venue: c.venue, delisted: c.delistedAt !== null,
-        city: { key: city.cityNormalizedId, name: city.originalCity, lat: city.latitude, lon: city.longitude },
-        status: c.userInteractions.find((i) => i.userId === userId)?.status ?? 'NONE',
-      };
-    });
+    const concerts = heldBy(t).filter((c) => !keeps(t.userId)(c)).map((c) => seenBy(userId, c));
     if (concerts.length === 0) return []; // nothing to see, and nothing to join
     const group = groups.filter((g) => t.groupId !== null && g.groupId === t.groupId);
     return {
@@ -110,9 +125,11 @@ const namesOf = (group: { userId: number }[], friends: Map<number, string>): str
 /** What the owner sees of all this on their trip's page. */
 export interface Sharing {
   shown: boolean;
+  /** All that it holds, for its owner. */
+  concerts: SeenConcert[];
   /** They show friends nothing (Settings, Privacy), so not this trip either. */
   hidesAll: boolean;
-  /** Its concerts that friends don't see. */
+  /** Those of them that friends don't see. */
   keptPrivate: number[];
   friends: number;
   /** Friends who are in. `trip`: theirs, when they show it. */
@@ -121,19 +138,19 @@ export interface Sharing {
 
 /** null: no trip of theirs. */
 export async function getSharing(userId: number, id: number): Promise<Sharing | null> {
-  const trip = await prisma.trip.findFirst({ where: { id, userId, deletedAt: null }, select: { shown: true, groupId: true, concerts: { select: { concertId: true } } } });
+  const trip = await prisma.trip.findFirst({ where: { id, userId, deletedAt: null }, select: { shown: true, groupId: true, dayOut: true, dayBack: true, concerts: concertsFor(userId, []) } });
   if (!trip) return null;
-  const [friends, hidden, kept, group, theirs] = await Promise.all([
+  const concerts = heldBy(trip);
+  const [friends, hidden, group, theirs] = await Promise.all([
     friendsOf(userId),
     hiding([userId]),
-    prisma.userConcert.findMany({ where: { userId, isPrivate: true, concertId: { in: trip.concerts.map((c) => c.concertId) } }, select: { concertId: true } }),
     groupsOf([trip.groupId]),
     trip.groupId === null ? [] : friendTrips(userId),
   ]);
   const names = new Map(friends.filter((f) => !f.hides).map((f) => [f.id, f.username]));
   const inIt = group.filter((g) => g.open && g.userId !== userId);
   return {
-    shown: trip.shown, hidesAll: hidden.has(userId), keptPrivate: kept.map((c) => c.concertId), friends: friends.length,
+    shown: trip.shown, concerts: concerts.map((c) => seenBy(userId, c)), hidesAll: hidden.has(userId), keptPrivate: concerts.filter(keeps(userId)).map((c) => c.id), friends: friends.length,
     company: namesOf(inIt, names).map((name) => ({ name, trip: theirs.find((t) => t.friend === name && inIt.some((g) => g.id === t.id))?.id ?? null })),
   };
 }
@@ -164,7 +181,7 @@ export async function joinTrip(userId: number, id: number, now = nowSec()): Prom
       const mine = await tx.trip.findFirst({ where: { userId, groupId, deletedAt: null }, select: { id: true } });
       if (mine) return { id: mine.id, marked: 0 };
       if (original.groupId === null) await tx.trip.update({ where: { id }, data: { groupId } });
-      const made = await insertTrip(tx, { userId, name: trip.title, days: { out: trip.out, back: trip.back }, groupId }, rows, now);
+      const made = await insertTrip(tx, { userId, name: cut(trip.title, MAX_NAME), days: { out: trip.out, back: trip.back }, groupId }, rows, now);
       // Who shows friends nothing isn't named to them here either
       const told = hidden.has(userId) || (await tx.tripTold.createMany({ data: [{ tripId: id, what: `joined:${userId}`, at: now }], skipDuplicates: true })).count === 0;
       if (!told) await tell(tx, friendId, id, `${username} joined your trip “${original.name}”`, now, telegram, userId);

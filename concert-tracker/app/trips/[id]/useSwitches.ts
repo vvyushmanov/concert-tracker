@@ -4,22 +4,24 @@ type Switches = Record<string, boolean>;
 
 /**
  * Switches that are on the server at once, one request after another: the last press of each counts.
- * `loaded`: as the page was loaded, the same object until it is loaded again. `onChange`: false when it isn't saved.
+ * `loaded`: as the page was loaded, the same object until it is loaded again. `onChange`: false when it isn't saved,
+ * null when nobody knows. `failed`: what to say then.
  */
-export function useSwitches<T extends Switches>(loaded: T, onChange: (changed: Partial<T>) => Promise<boolean>) {
+export function useSwitches<T extends Switches>(loaded: T, onChange: (changed: Partial<T>) => Promise<boolean | null>) {
   type Key = keyof T & string;
   /** Changed here, and not yet on the page as it was loaded. */
   const [now, setNow] = useState(loaded);
   const [known, setKnown] = useState(loaded);
   /** The last press of each that is on its way. */
   const [sending, setSending] = useState<Partial<Record<Key, number>>>({});
-  // Another device switched one. What was pressed here since counts more
+  const [failed, setFailed] = useState<{ key: Key; text: string } | null>(null);
   const switched = (Object.keys(loaded) as Key[]).filter((key) => loaded[key] !== known[key]);
+  // Another device switched one, or a change arrived after all. What was pressed here since counts more
   if (switched.length > 0) {
+    if (failed && switched.includes(failed.key)) setFailed(null);
     setKnown(loaded);
     setNow((n) => ({ ...n, ...Object.fromEntries(switched.filter((key) => !sending[key]).map((key) => [key, loaded[key]])) }));
   }
-  const [failed, setFailed] = useState(false);
   /** As the server has them, as far as this page knows. */
   const server = useRef(loaded);
   useEffect(() => {
@@ -29,7 +31,7 @@ export function useSwitches<T extends Switches>(loaded: T, onChange: (changed: P
   const queue = useRef(Promise.resolve());
   const change = (key: Key, on: boolean) => {
     setNow((n) => ({ ...n, [key]: on }));
-    setFailed(false);
+    setFailed(null);
     const press = (presses.current[key] ?? 0) + 1;
     presses.current[key] = press;
     setSending((n) => ({ ...n, [key]: press }));
@@ -41,8 +43,8 @@ export function useSwitches<T extends Switches>(loaded: T, onChange: (changed: P
       if (done) return;
       const kept = server.current[key];
       setNow((n) => ({ ...n, [key]: kept }));
-      setFailed(true);
+      setFailed({ key, text: done === null ? 'No answer came, so this may not be saved. Press it again.' : 'That is not saved. Try again in a moment.' });
     });
   };
-  return { now, change, failed };
+  return { now, change, failed: failed?.text ?? null };
 }

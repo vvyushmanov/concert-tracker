@@ -86,6 +86,7 @@ trips" on their Trips page, beside the friend's name on the Friends page, and on
   trip. A trip with nothing left isn't shown. The owner's page says all of this.
 - **Join** makes a trip of the friend's own, with what they saw; its concerts become Interested. The two are apart from then on: a change
   of one doesn't change the other. The owner gets one message, under the bell and in Telegram, also if the friend leaves and joins again.
+- **Without a home city** there is no plan, but a trip can still be joined, looked at, shown or not, and deleted (`WithoutHome.tsx`).
 - **Who is in:** the original and its copies have the same `Trip.groupId`. Each sees those who are their own friends, and the owner only while
   the trip is shown. A deleted copy is out. Who hides from friends is not seen here either, and the owner isn't told that they joined.
 - **Switched off, deleted, over, or no longer friends:** the trip is gone for them, at the next look. A copy stays its owner's.

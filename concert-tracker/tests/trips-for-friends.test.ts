@@ -94,12 +94,16 @@ async function run() {
   eq(/secret|987654|123456|38\.7/i.test(JSON.stringify(seen)), false, 'not its name, the notes, the marks, the home, the visas, the prices');
   await prisma.userArtist.create({ data: { userId: ben, artistId: artists.get('Support')!, playcount: 5, ...stamps } });
   eq((await bens()).concerts[0].who, `${P}Support`, 'a concert is named after the artists of the one who looks');
+  await prisma.userArtist.create({ data: { userId: ben, artistId: artists.get('Alder')!, playcount: 0, extraPlays: 50, ...stamps } });
+  eq((await bens()).concerts[0].who, `${P}Alder · ${P}Support`, 'the most played first, plays from Spotify included');
 
   console.log('Private:');
   await prisma.userConcert.update({ where: { userId_concertId: { userId: ann, concertId: birch } }, data: { isPrivate: true } });
   const less = await bens();
   eq([less.title, less.concerts.map((c) => c.id), JSON.stringify(less).includes('Praha')], [`${P}Wien and ${P}Brno`, [alder, cedar], false], 'a private concert is left out, and its city with it');
-  eq(await getSharing(ann, trip), { shown: true, hidesAll: false, keptPrivate: [birch], friends: 2, company: [] }, 'the owner is told which');
+  const { concerts: held, ...sharing } = (await getSharing(ann, trip))!;
+  eq(sharing, { shown: true, hidesAll: false, keptPrivate: [birch], friends: 2, company: [] }, 'the owner is told which');
+  eq(held.map((c) => [c.id, c.status]), [[alder, 'GOING'], [birch, 'INTERESTED'], [cedar, 'INTERESTED']], 'of all that it holds, also what has no place on the map yet: friends see that too');
   await prisma.userConcert.updateMany({ where: { userId: ben, concertId: birch }, data: { isPrivate: true } });
   await setting(ann, 'MAP_PRIVACY_GLOBAL', 'true');
   eq([await ids(ben), await joinTrip(ben, trip), (await getSharing(ann, trip))!.hidesAll], [[], null, true], 'who hides all concerts from friends shows no trip');
@@ -153,6 +157,9 @@ async function run() {
   eq([await ids(ben), (await getSharing(ben, again))!.company.map((c) => c.name)], [[], [`${P}cem`]], 'deleted: gone too, and those who joined are still together');
   await restoreTrip(ann, trip);
   eq(await ids(ben), [trip], 'and back, with Undo');
+  await deleteTrip(ben, again);
+  await prisma.cityMapping.update({ where: { id: wien }, data: { originalCity: 'W'.repeat(150) } });
+  eq((await getTrip(ben, (await joinTrip(ben, trip))!.id))!.name, 'W'.repeat(100), 'cities with long names make a name that can be stored');
   await prisma.trip.update({ where: { id: trip }, data: { dayOut: at(-9), dayBack: at(-1) } });
   eq([await ids(ben), await joinTrip(cem, trip)], [[], null], 'a trip that is over is nobody’s to join');
 }

@@ -22,10 +22,12 @@ export function Company({ company }: Pick<Sharing, 'company'>) {
   );
 }
 
-/** `kept`: concerts of the plan that friends don't see, `all`: how many it has. `onChange`: false when it isn't saved. */
-export default function ForFriends({ sharing, kept, all, onChange }: { sharing: Sharing; kept: string[]; all: number; onChange: (shown: boolean) => Promise<boolean> }) {
+/** `onChange`: as useSwitches() takes it. */
+export default function ForFriends({ sharing, onChange }: { sharing: Sharing; onChange: (shown: boolean) => Promise<boolean | null> }) {
   const loaded = useMemo(() => ({ shown: sharing.shown }), [sharing.shown]);
   const { now: { shown }, change, failed } = useSwitches(loaded, (changed) => onChange(changed.shown!));
+  const kept = sharing.concerts.filter((c) => sharing.keptPrivate.includes(c.id)).map((c) => c.who);
+  const all = sharing.concerts.length;
   return (
     <section aria-labelledby="friends-title" className="rounded-xl bg-white p-4 dark:bg-gray-800">
       <h2 id="friends-title" className="text-lg font-semibold">Friends</h2>
@@ -33,7 +35,7 @@ export default function ForFriends({ sharing, kept, all, onChange }: { sharing: 
         <input type="checkbox" checked={shown} onChange={(e) => change('shown', e.target.checked)} className="h-5 w-5 flex-none accent-blue-700" />
         <span>Show this trip to my friends</span>
       </label>
-      {failed && <p role="alert" className="mt-1 text-red-700 dark:text-red-400">That is not saved. Try again in a moment.</p>}
+      {failed && <p role="alert" className="mt-1 text-red-700 dark:text-red-400">{failed}</p>}
       <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
         They see its days, cities and concerts, and can join. Never its name, your notes, the costs or anything about visas.
         {sharing.company.length > 0 && ' Whoever joined keeps a trip of their own.'}
