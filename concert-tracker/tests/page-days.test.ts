@@ -1,0 +1,73 @@
+/**
+ * The days a page names (lib/pageCheck/days.ts): how the languages and sites write them, and which numbers
+ * aren't days. No database, no network.
+ *
+ *   npx tsx tests/page-days.test.ts
+ */
+import { findDays, isThatDay } from '@/lib/pageCheck/days';
+import { fold } from '@/lib/sameShow';
+
+let passed = 0;
+let bad = 0;
+const eq = (got: unknown, want: unknown, m: string) => {
+  const [g, w] = [JSON.stringify(got), JSON.stringify(want)];
+  g === w ? passed++ : bad++;
+  console.log(g === w ? `  ✅ ${m}` : `  ❌ ${m}\n       got  ${g}\n       want ${w}`);
+};
+/** Every day in short: "12.3.2027", "12.3." without a year, "3.4.|4.3." where both are possible, "4.6.-6.6.2027" for one event. */
+const read = (text: string) => findDays(text.split('\n').map(fold).join('\n'));
+const days = (text: string) => read(text).map(({ ends }) => ends.map(({ options, year }) => options.map(([d, m]) => `${d}.${m}.${year ?? ''}`).join('|')).join('-'));
+const is = (text: string, day: string) => read(text).map((d) => isThatDay(d, day));
+
+console.log('— one day, as the languages write it —');
+for (const text of ['12.03.2027', '12. 3. 2027', '12/03/2027 13/03/2027', '2027-03-12', '2027. 3. 12.', '12.03.27', '12 March 2027', 'March 12, 2027', 'Mar 12th, 2027', '12th of March 2027', 'FRI 12 MAR 2027',
+  'Fr., 12. März 2027', 'vendredi 12 mars 2027', 'viernes, 12 de marzo de 2027', 'venerdì 12 marzo 2027', 'sexta-feira, 12 de março de 2027', '12 maart 2027', 'pátek 12. března 2027', 'piątek, 12 marca 2027',
+  '2027. március 12.', '12 Mart 2027 Cuma', 'пятница, 12 марта 2027', '12 март 2027 г.', '12. marts 2027', '12. maaliskuuta 2027', '12 martie 2027', '12. ožujka 2027', 'Παρασκευή 12 Μαρτίου 2027', '12 მარტი 2027', '12 березня 2027']) {
+  eq(days(text)[0], '12.3.2027', text);
+}
+eq(days('1er mars 2027'), ['1.3.2027'], 'the first of a month in French');
+eq([days('12.03. Berlin'), days('FR 12.03. | Berlin'), days('Fri 12 Mar Berlin')], [['12.3.'], ['12.3.'], ['12.3.']], 'without a year');
+eq(days('MAR\n12\nFRI\nBerlin'), ['12.3.'], 'a calendar sheet, its parts in elements of their own');
+eq(days('12\nMar\n2027'), ['12.3.2027'], 'and the other way round');
+
+console.log('— which number is the month —');
+eq(days('03/04/2027'), ['3.4.2027|4.3.2027'], 'nobody can tell from 03/04');
+eq(days('03/04/2027, 03/14/2027'), ['4.3.2027', '14.3.2027'], '03/14 on the same page tells');
+eq(days('03/04/2027, 14/03/2027'), ['3.4.2027', '14.3.2027'], '14/03 does, too');
+eq(days('03/14/2027, 02/02/2027')[1], '2.2.2027', 'the same twice needs no telling');
+eq([days('5 May Berlin, Blink 27 March 18')[1], days('May 5 Berlin, Blink 27 March 18')[1]], ['27.3.', '18.3.'], 'a number on each side of the month: as the other dates have it');
+
+console.log('— several days —');
+eq(days('4-6 June 2027'), ['4.6.2027-6.6.2027'], '4-6 June');
+eq(days('June 4-6, 2027'), ['4.6.2027-6.6.2027'], 'June 4-6');
+eq(days('Fri - Sun\n04 - 06\nJun'), ['4.6.-6.6.'], 'with the days of the week before');
+eq(days('30.06. - 03.07.2027'), ['30.6.2027-3.7.2027'], 'over the end of a month: the first has the year of the last');
+eq(days('30 December - 2 January 2028'), ['30.12.2027-2.1.2028'], 'and over the end of a year the one before');
+eq(days('28. und 29.07.2027'), ['28.7.2027-29.7.2027'], 'two evenings');
+eq(days('du 17 au 20 juin 2027'), ['17.6.2027-20.6.2027'], 'in French');
+eq(is('4-6 June 2027', '2027-06-05'), ['no'], 'a day between isn\'t named: which day a band plays is another question');
+
+console.log('— the year —');
+eq(is('12 March 2026', '2027-03-12'), ['other year'], 'last year\'s');
+eq(is('12 March', '2027-03-12'), ['yes, without a year'], 'none');
+eq(is('Fri 12 March', '2027-03-12'), ['yes, without a year'], 'none, and the day of the week is right');
+eq(is('Thu 12 March', '2027-03-12'), ['other year'], 'none, and the day of the week is another year\'s');
+eq(days('Tour 2027\nMarch 14\nBerlin'), ['14.3.'], 'a year in the line above belongs to that line');
+eq(is('Lisbon (PT) Fr. 12.03.', '2027-03-12'), ['yes, without a year'], 'the short names of the days');
+eq(read('Lyon (FR)\n21 October').map((d) => d.weekdays), [undefined], 'a country in brackets isn\'t a Friday');
+
+console.log('— no day —');
+for (const text of ['19.30 Uhr', 'um 20.15', 'Doors 7:30 pm', '€ 12.50', '12.50 €', '21:30', '1.10.4', '31.02.2027', '45.13.', 'Halle 7', '5 out of 10', 'Section 12 on sale', '192.168.10.12', '10.000 fans', '+49 30 12 34 56']) {
+  eq(days(text), [], text);
+}
+
+console.log('— a page from outside can\'t keep it busy —');
+for (const [what, text] of [['numbers', '1.1.'.repeat(250_000)], ['a list of days', '1 & 2 & 3 & '.repeat(80_000)], ['months', 'march '.repeat(200_000)], ['no spaces', '9'.repeat(1_000_000)], ['spaces', `12${' '.repeat(1_000_000)}march`]]) {
+  const from = Date.now();
+  findDays(text);
+  const ms = Date.now() - from;
+  eq(ms < 5_000, true, `${what}${ms < 5_000 ? '' : `: ${ms} ms`}`);
+}
+
+console.log(`\n${passed} passed, ${bad} failed`);
+process.exit(bad ? 1 : 0);
