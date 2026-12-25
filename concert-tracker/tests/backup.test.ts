@@ -338,7 +338,18 @@ async function tripsAndNews() {
   await add(me, file);
   const now2 = await trip();
   eq([now2.concerts.map((r) => r.concertId), now2.remindPrice], [[inIt, late], false], 'the same file adds a concert that was unknown, also when a reminder was switched since, which stays as it is');
-  await changePlan(me, id, now2.version, { must: [], length: null, days: { out: now2.dayOut, back: now2.dayBack }, picks: [inIt] });
+  // As if it had been unknown again, while the trip here was planned anew
+  const again = async (data: { dayBack?: number }, more: number[] = []) => {
+    await prisma.tripConcert.deleteMany({ where: { tripId: id, concertId: { not: inIt } } });
+    await prisma.tripConcert.createMany({ data: more.map((concertId) => ({ tripId: id, concertId, must: false })) });
+    await prisma.trip.update({ where: { id }, data: { dayBack: now2.dayBack, ...data } });
+    return [short(await add(me, file)).trips, (await trip()).concerts.map((r) => r.concertId)];
+  };
+  const other = await store(listing(4, 32, ['Dogwood'], wien));
+  eq(await again({ dayBack: today + 31 * DAY }), [[0, 0], [inIt]], 'not when the trip here ends before it by now');
+  eq(await again({}, [other]), [[0, 0], [inIt, other]], 'nor when another one is on that day');
+  eq(await again({}), [[0, 1], [inIt, late]], 'else it does');
+  await changePlan(me, id, (await trip()).version, { must: [], length: null, days: { out: now2.dayOut, back: now2.dayBack }, picks: [inIt] });
   eq([short(await add(me, file)), (await trip()).concerts.map((r) => r.concertId)], [NOTHING, [inIt]], 'one that they took out here stays out');
 
   await prisma.trip.update({ where: { id }, data: { newSince: now - 2 * DAY } });
@@ -410,12 +421,12 @@ async function brokenOff() {
 
 async function main() {
   await wipe();
-  const had = (await prisma.country.findMany({ where: { code: { in: ['pt', 'de'] } }, select: { code: true } })).map((c) => c.code);
+  const had = (await prisma.country.findMany({ select: { id: true } })).map((c) => c.id);
   try {
     for (const part of [roundTrip, withoutAdmin, twoStates, mergedAndTrips, tripsAndNews, catalogue, plays, brokenOff]) await part();
   } finally {
     await wipe();
-    await prisma.country.deleteMany({ where: { code: { in: ['pt', 'de'].filter((code) => !had.includes(code)) } } });
+    await prisma.country.deleteMany({ where: { id: { notIn: had } } }); // the next file has the same database
     await prisma.$disconnect();
   }
   console.log(failed ? `\n${failed} failed` : '\nAll passed');

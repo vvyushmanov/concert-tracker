@@ -35,7 +35,7 @@ First a dry run, which writes nothing and says what would change; then the same 
 - **The newer one wins, nothing is deleted.** For marks, settings, follows and trips the time of the last change decides. An empty note
   never replaces one, a private mark never becomes public, and hiding the marks from friends is only ever switched on. A trip
   gets the concerts of both sides, whichever is newer: one may be missing only because that server didn't know it. One the user took
-  out here comes back only with a newer file.
+  out here, or that doesn't fit into the days and between the concerts it has here now, comes only with a newer file.
 - **Friends see no mark they didn't see before.** If the file hides all marks from them and this server doesn't, the marks come in private.
 - **News in Telegram alone** become news under the bell in the file, because the chat isn't in it. A chat that is connected here stays on.
 - **The same file a second time changes nothing.**

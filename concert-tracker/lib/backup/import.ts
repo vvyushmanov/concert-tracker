@@ -15,7 +15,7 @@
 import type { Prisma } from '@prisma/client';
 import { betweenBatches } from '@/app/api/ingest/worker';
 import { countryOf, UnknownCountryError } from '@/lib/addCountry';
-import { parseDayKey, serverToday } from '@/lib/concertDates';
+import { lastDay, parseDayKey, serverToday } from '@/lib/concertDates';
 import { normalizeText } from '@/lib/concertList';
 import { artistsLabel } from '@/lib/concertRow';
 import { resolveCountry } from '@/lib/countryNames';
@@ -532,9 +532,15 @@ async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Cata
   const newer = updatedAt > mine.updatedAt;
   const before = new Map(mine.concerts.map((c) => [c.concertId, c.must]));
   const after = new Map(before);
-  // One that isn't in it was unknown here until now, unless they took it out
+  const all = await tx.concert.findMany({ where: { id: { in: [...before.keys(), ...concerts.keys()] } }, select: { id: true, dateStart: true, dateEnd: true } });
+  const its = new Map(all.map((c) => [c.id, { from: c.dateStart, to: lastDay(c) }]));
+  // One that isn't in it was unknown here until now, unless they took it out. The plan here may be another one by now
   const isOut = (id: number) => mine.told.some((t) => t.what === `${SEEN}${id}`);
-  for (const [id, must] of concerts) if (newer || (!after.has(id) && !isOut(id))) if (after.has(id) || after.size < MAX_IDS) after.set(id, must);
+  const fits = (id: number) => {
+    const { from, to } = its.get(id)!;
+    return from >= mine.dayOut && to <= mine.dayBack && [...after.keys()].every((o) => its.get(o)!.to < from || its.get(o)!.from > to);
+  };
+  for (const [id, must] of concerts) if (newer || (!after.has(id) && !isOut(id) && fits(id))) if (after.has(id) || after.size < MAX_IDS) after.set(id, must);
   const added = new Map([...after].filter(([id]) => !before.has(id)));
   const other = [...before].filter(([id, must]) => after.get(id) !== must).map(([id]) => id);
   const is = { name: mine.name, notes: mine.notes, dayOut: mine.dayOut, dayBack: mine.dayBack, remindVisa: mine.remindVisa, remindGone: mine.remindGone, remindNear: mine.remindNear, remindPrice: mine.remindPrice };
