@@ -44,17 +44,23 @@ export function parseVisas(v: unknown): VisaSettings | null {
   return { passport, own: parsed };
 }
 
-/** Null: they have set no passport. 'lost': they have, but it can't be read any more (secretBox.ts). */
+/** As they are stored. */
+export const sealVisas = (visas: VisaSettings): string => seal(JSON.stringify(visas), PURPOSE);
+/** Null: they can't be read any more (secretBox.ts). */
+export function openVisas(stored: string): VisaSettings | null {
+  const text = open(stored, PURPOSE);
+  return text === null ? null : parseVisas(JSON.parse(text));
+}
+
+/** Null: they have set no passport. 'lost': they have, but it can't be read any more. */
 export async function getVisas(userId: number): Promise<VisaSettings | 'lost' | null> {
   const row = await prisma.userSetting.findUnique({ where: { userId_key: { userId, key: KEY } } });
-  if (!row) return null;
-  const text = open(row.value, PURPOSE);
-  return (text !== null && parseVisas(JSON.parse(text))) || 'lost';
+  return row && (openVisas(row.value) ?? 'lost');
 }
 
 export async function setVisas(userId: number, visas: VisaSettings): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
-  const value = seal(JSON.stringify(visas), PURPOSE);
+  const value = sealVisas(visas);
   await retryWrite(() => prisma.userSetting.upsert({
     where: { userId_key: { userId, key: KEY } },
     update: { value, updatedAt: now },

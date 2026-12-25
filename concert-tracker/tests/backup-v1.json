@@ -1,0 +1,40 @@
+{
+  "app": "concert-tracker",
+  "version": 1,
+  "madeAt": 1798000000,
+  "settings": {
+    "HOME_CITY": { "value": { "name": "Lisbon, Portugal", "lat": 38.7223, "lon": -9.1393 }, "changedAt": 1790000000 },
+    "MAP_PRIVACY_GLOBAL": { "value": true, "changedAt": 1790000001 }
+  },
+  "countries": ["de", "pt"],
+  "artists": [
+    { "name": "Ashen Meridian", "mbid": "11111111-2222-4333-8444-555555555555", "follow": { "favorite": true, "viaSpotify": false, "changedAt": 1790000002 }, "lastfm": { "plays": 120, "year": 7, "at": 1780000000 }, "turnedDown": false },
+    { "name": "Glass Cathedral", "mbid": null, "follow": null, "lastfm": null, "turnedDown": true }
+  ],
+  "marks": [
+    { "concert": "https://en.concerts-metal.com/concert_-_Ashen_Meridian-990000001.html", "status": "GOING", "notes": "Hotel booked", "private": true, "createdAt": 1790000003, "updatedAt": 1790000004 }
+  ],
+  "trips": [
+    { "name": "Lisbon", "notes": null, "out": "2027-03-05", "back": "2027-03-08", "concerts": [{ "concert": "https://en.concerts-metal.com/concert_-_Ashen_Meridian-990000001.html", "must": true }], "turnedDown": [], "tells": { "visa": true, "gone": true, "near": false, "price": true }, "visaTold": [{ "days": 14, "by": "2027-02-01" }], "createdAt": 1790000005, "updatedAt": 1790000006 }
+  ],
+  "weeks": [
+    { "back": "2027-03-08", "concerts": ["https://en.concerts-metal.com/concert_-_Ashen_Meridian-990000001.html"] }
+  ],
+  "plays": {
+    "files": [[1700000000, 1700000300]],
+    "tracks": [["0000000000000000000001", "Ashen Meridian", "aaaaaaaaaaaaaaaaaaaaaa"], ["local", "Glass Cathedral", null]],
+    "at": [1700000000, 1700000300, 1797000000],
+    "track": [0, 1, 0]
+  },
+  "concerts": [
+    {
+      "listing": {
+        "event_url": "https://en.concerts-metal.com/concert_-_Ashen_Meridian-990000001.html", "event_name": "Ashen Meridian", "date_start": "2027-03-06", "date_end": "2027-03-06", "venue": "Hall",
+        "city": "Lisbon", "country": "pt", "postal_code": null, "performers": ["Ashen Meridian", "Glass Cathedral"], "image_url": null, "organizer": null, "organizer_url": null, "ticket_links": []
+      },
+      "seenAt": 1797900000,
+      "goneAt": null,
+      "also": [{ "url": "https://en.concerts-metal.com/concert_-_Ashen_Meridian-990000002.html", "seenAt": 1797000000 }]
+    }
+  ]
+}
