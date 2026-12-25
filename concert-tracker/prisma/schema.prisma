@@ -735,6 +735,7 @@ model ConcertSource {
   pages       String? @db.Text          // JSON list, the pages that name it, eventUrl first; of a search only (lib/ingest/found.ts)
   lookedAt    Int?                      // of a search only: Unix ts its pages were last looked at, opened or not (lib/lookAgain.ts)
   missedAt    Int?                      // of a search only: Unix ts since when those looks don't find it; null while they do
+  wrongAt     Int?                      // of a search only: Unix ts an admin said that there is no such concert, whatever its pages say; it stays gone
   concert     Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
 
   @@index([concertId])
@@ -943,7 +944,7 @@ model SearchAnswer {
   model        String      @db.VarChar(60)
   question     Int                            // VERSION in lib/concertSearch/question.ts
   check        Int                            // CHECK_VERSION in lib/concertSearch/check.ts
-  why          String      @db.VarChar(20)    // followed | country | lost | round | hand (lib/concertSearch/due.ts)
+  why          String      @db.VarChar(20)    // followed | country | lost | round (lib/concertSearch/due.ts)
   beyond       String      @default("") @db.VarChar(255) // as in ArtistSearch
   crawled      Boolean                        // the crawl has a concert of theirs: metal, more or less
   leftOut      Int         @default(0)        // how many sites it was told not to use
@@ -1005,10 +1006,14 @@ model SearchClaim {
   concertId Int?                       // may have been merged since: ConcertAlias
   sourceId  String? @db.VarChar(64)    // ConcertSource
   storedAt  Int?
+  judged    String? @db.VarChar(10)    // right | wrong: an admin has looked at its page (lib/concertSearch/judge.ts)
+  judgedAt  Int?
+  judgedWhy String? @db.VarChar(255)   // what they found
   answer    SearchAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
 
   @@index([answerId])
   @@index([day])
   @@index([concertId])
   @@index([storedAt])
+  @@index([judged])
 }

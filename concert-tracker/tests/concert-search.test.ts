@@ -9,13 +9,16 @@ import type { Prisma } from '@prisma/client';
 import { drainLoop } from '@/app/api/ingest/worker';
 import { book, monthStart, spentSince } from '@/lib/concertSearch/budget';
 import type { Answer, Bill, Engine, Failure } from '@/lib/concertSearch/engine';
-import { searchDaily, searchNow } from '@/lib/concertSearch/job';
+import { followedArtists, searchDaily, searchNow } from '@/lib/concertSearch/job';
+import { judge } from '@/lib/concertSearch/judge';
+import { allNumbers, lastAnswers, toLookAt } from '@/lib/concertSearch/numbersData';
 import type { Named, Question } from '@/lib/concertSearch/question';
 import { SEARCH_KEYS } from '@/lib/concertSearch/settings';
 import { parseDayKey } from '@/lib/concertDates';
 import { SEARCH_BATCH } from '@/lib/crawlCoverage';
 import { normalizeCity } from '@/lib/ingest/city';
 import { writePage } from '@/lib/ingest/page';
+import { lookAtFound } from '@/lib/lookAgain';
 import type { Opened } from '@/lib/pageCheck/openPage';
 import { prisma } from '@/lib/prisma';
 import { FakeProvider } from './fake-provider';
@@ -307,12 +310,64 @@ async function asking() {
   same([(await answers()).map((a) => a.text), (await prisma.searchClaim.findMany()).map((c) => c.evidence)], [[null], [null]], 'lose the words of other people after 90 days, and keep the numbers');
 }
 
+async function judged() {
+  await section('an admin looks at it', 'store');
+  await user('fan', ['Vale', 'Mire']);
+  plays('Vale', ['2027-04-10', 'Berlin'], ['2027-04-12', 'Hamburg']);
+  plays('Mire', ['2027-04-12', 'Hamburg']);
+  await crawl(1, 'Vale', '2027-04-10', 'Berlin');
+  await search();
+  await drain();
+  const gone = async () => (await prisma.concertSource.findMany({ where: { sourceId: { startsWith: 'web:' }, concert: { dateStart: day('2027-04-12') } } })).map((s) => [s.goneAt !== null, s.wrongAt !== null]);
+  const listed = (await toLookAt(at(), 10)).map((c) => `${short(c.artist)} ${short(c.city)} ${c.pages.filter((p) => p.has).length}`);
+  same([await concerts(), listed.length, listed[0].endsWith(' Hamburg 1')], [['04-10 Berlin Hall: cm web', '04-12 Hamburg Hall: web web'], 1, true], 'what only the search knows is to be looked at, once, though two artists have it');
+  const vale = (await prisma.searchClaim.findFirstOrThrow({ where: { day: day('2027-04-12'), answer: { name: `${P}Vale` } } })).id;
+  same([await judge(vale, 'right', null, at()), await gone(), (await prisma.searchClaim.findUniqueOrThrow({ where: { id: vale } })).judged], [{ isStored: false }, [[false, false], [false, false]], 'right'], 'right: nothing changes');
+  same([await judge(vale, 'wrong', 'a cover band', at()), await gone()], [{ isStored: true }, [[true, true], [true, true]]], 'wrong: it is gone from all that searches have said');
+  same((await toLookAt(at(), 10)).length, 0, 'and nobody has to look at it again');
+  same((await followedArtists(at())).map((a) => a.lostAt), [null, null], 'nor is it a concert that has vanished: nobody is asked where it is');
+  later(7);
+  await search();
+  await drain();
+  same([(await claims()).slice(-3).sort(), await gone(), (await concerts()).length], [['Mire Hamburg: confirmed, again', 'Vale Berlin: confirmed, again', 'Vale Hamburg: held back (judged wrong)'], [[true, true], [true, true]], 2], 'the next answers name it, their pages have it, and it stays gone');
+  const looked = await quietly(() => lookAtFound(at() + 7 * DAY, '[t]', undefined, open));
+  same([looked.looked.length, await gone()], [1, [[true, true], [true, true]]], 'the weekly look doesn’t bring it back, either');
+  same([await judge(vale, null, null, at()), await gone()], [{ isStored: true }, [[false, false], [false, false]]], 'taken back: it is there again');
+  same([await judge(2_000_000_000, 'wrong', null, at()), await judge((await prisma.searchClaim.findFirstOrThrow({ where: { verdict: 'held back' } })).id, 'wrong', null, at())], [null, null], 'one that isn’t there, or was never seen on a page, can’t be judged');
+
+  await section('and before anything is stored');
+  await user('fan', ['Vale']);
+  plays('Vale', ['2027-04-12', 'Hamburg'], ['2027-04-14', 'Bonn']);
+  await search();
+  same((await toLookAt(at(), 10)).map((c) => [short(c.city), c.concertId]).sort(), [['Bonn', null], ['Hamburg', null]], 'what would be new can be looked at, too');
+  await judge((await prisma.searchClaim.findFirstOrThrow({ where: { day: day('2027-04-14') } })).id, 'wrong', null, at());
+  await mode('store');
+  same((await search()).handed, 1, 'and what is wrong is never stored');
+  await drain();
+  same(await concerts(), ['04-12 Hamburg Hall: web'], 'only the other');
+
+  console.log('— the numbers —');
+  const all = await allNumbers(at(), 30, 2);
+  same([all.numbers.asked, all.numbers.confirmed, all.numbers.judged, all.state.artists, all.versions.length, all.examples.judgedWrong.map((c) => short(c.city))], [1, 2, { right: 0, wrong: 1 }, 1, 1, ['Bonn']], 'come from the same rows');
+  same(JSON.stringify(all).includes(`${P}fan`), false, 'and name no user');
+  const [last] = await lastAnswers(5);
+  same([short(last.name), last.claims.map((c) => short(c.city)), last.claims[0].urls], ['Vale', ['Hamburg', 'Bonn'], [tour('Vale')]], 'the last answers with their concerts and pages');
+}
+
+async function byHand() {
+  await section('by hand');
+  await user('fan', ['Vale', 'Mire', 'Rust']);
+  same([(await search({ most: 2 })).asked, engine.asked.length], [2, 2], 'so many as were asked for');
+}
+
 async function main() {
   await money();
   await counted();
   await stored();
   await wrong();
   await asking();
+  await judged();
+  await byHand();
 }
 main()
   .catch((e) => { failed++; console.error(e); })

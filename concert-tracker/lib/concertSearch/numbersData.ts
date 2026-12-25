@@ -1,0 +1,129 @@
+/** The rows behind the numbers of the search (#348, numbers.ts), and what the admin's page shows besides. No user is in them. Server only. */
+import type { Prisma } from '@prisma/client';
+import { DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
+import { workerEnabled } from '@/lib/ingestSwitch';
+import { runsHere } from '@/lib/jobRuns';
+import { prisma } from '@/lib/prisma';
+import { monthStart, spentSince } from './budget';
+import type { PageSeen } from './check';
+import { whoIsDue } from './due';
+import { DOLLAR } from './engine';
+import { followedArtists, leftOutNow, namedOf } from './job';
+import { bySite, byVersion, numbersOf, type AnswerRow, type ClaimRow } from './numbers';
+import { VERSION } from './question';
+import { searchSettings } from './settings';
+
+const CLAIM = { id: true, day: true, city: true, country: true, verdict: true, why: true, pages: true, fate: true, dry: true, concertId: true, judged: true } satisfies Prisma.SearchClaimSelect;
+const ANSWER = {
+  id: true, artistId: true, name: true, model: true, question: true, check: true, state: true, failure: true, askedAt: true, seconds: true, price: true, guessed: true,
+  known: true, knownNamed: true, knownSeen: true, claims: { select: CLAIM, orderBy: { id: 'asc' } },
+} satisfies Prisma.SearchAnswerSelect;
+
+const pagesOf = (json: string | null): PageSeen[] => (json ? JSON.parse(json) as PageSeen[] : []);
+
+export async function answersBetween(from: number, to: number): Promise<AnswerRow[]> {
+  const rows = await prisma.searchAnswer.findMany({ where: { askedAt: { gte: from, lt: to } }, orderBy: { id: 'asc' }, select: ANSWER });
+  return rows.map((a) => ({ ...a, claims: a.claims.map((c): ClaimRow => ({ ...c, pages: pagesOf(c.pages) })) }));
+}
+
+/** What it is set to, what it has spent and who waits. */
+export async function searchState(now: number) {
+  const [{ key, mode, month, newPerUser, perDay }, spent, run, artists] = await Promise.all([
+    searchSettings(), spentSince(monthStart(now)), prisma.jobRun.findFirst({ where: { job: 'search' }, orderBy: { id: 'desc' } }), followedArtists(now),
+  ]);
+  const { due, later } = whoIsDue(artists, { now, newPerUser });
+  return {
+    mode, hasKey: key !== null, storesHere: workerEnabled(), version: VERSION,
+    month: { spent: spent / DOLLAR, most: month / DOLLAR }, perDay,
+    artists: artists.length, due: due.length + later,
+    isRunning: runsHere('search').length > 0,
+    last: run && { outcome: run.outcome, startedAt: run.startedAt, finishedAt: run.finishedAt, summary: run.summary, error: run.error },
+  };
+}
+
+/** A concert of an answer, with the pages it was looked for on. */
+async function claimsWith(where: Prisma.SearchClaimWhereInput, take: number) {
+  const rows = await prisma.searchClaim.findMany({ where, orderBy: { id: 'desc' }, take, include: { answer: { select: { name: true, askedAt: true } } } });
+  return rows.map((c) => {
+    const { venue, event, urls } = namedOf(c);
+    return {
+      id: c.id, artist: c.answer.name, askedAt: c.answer.askedAt, day: c.day, city: c.city, country: c.country, venue: venue ?? null, event: event ?? null,
+      verdict: c.verdict, why: c.why, fate: c.fate, concertId: c.dry ? null : c.concertId, urls, pages: pagesOf(c.pages), evidence: c.evidence, judged: c.judged, judgedWhy: c.judgedWhy,
+    };
+  });
+}
+export type ClaimSeen = Awaited<ReturnType<typeof claimsWith>>[number];
+
+const LOOK_BACK = 60 * DAY;
+
+/**
+ * New concerts that only the search knows, for a person to look at: first those that one page alone has confirmed. Each
+ * once, whichever of its answers has it, and none that somebody has judged.
+ */
+export async function toLookAt(now: number, most: number): Promise<ClaimSeen[]> {
+  const rows = await prisma.searchClaim.findMany({
+    where: { verdict: 'confirmed', fate: 'new', judged: null, day: { gt: serverToday(now) }, seenAt: { gt: now - LOOK_BACK } },
+    orderBy: { id: 'desc' }, select: { id: true, day: true, city: true, country: true, pages: true, dry: true, concertId: true, sourceId: true },
+  });
+  const known = new Set((await prisma.concertSource.findMany({
+    where: { concertId: { in: rows.flatMap((r) => (r.dry ? [] : r.concertId ?? [])) }, sourceId: { startsWith: 'cm:' } }, select: { concertId: true },
+  })).map((s) => s.concertId));
+  const each = new Map<string, { id: number; confirming: number }>();
+  for (const r of rows) {
+    if (!r.dry && r.concertId !== null && known.has(r.concertId)) continue; // the crawl has it by now
+    const key = r.dry || r.concertId === null ? `${r.day} ${r.country} ${r.city.toLowerCase()}` : `${r.concertId}`;
+    if (!each.has(key)) each.set(key, { id: r.id, confirming: pagesOf(r.pages).filter((p) => p.has).length });
+  }
+  const ids = [...each.values()].sort((a, b) => a.confirming - b.confirming || b.id - a.id).slice(0, most).map((r) => r.id);
+  const claims = await claimsWith({ id: { in: ids } }, most);
+  return ids.flatMap((id) => claims.find((c) => c.id === id) ?? []);
+}
+
+export async function lastAnswers(most: number) {
+  const answers = await prisma.searchAnswer.findMany({
+    orderBy: { id: 'desc' }, take: most,
+    select: { id: true, name: true, why: true, state: true, failure: true, detail: true, askedAt: true, price: true, known: true, knownNamed: true },
+  });
+  const claims = await claimsWith({ answerId: { in: answers.map((a) => a.id) } }, 2000);
+  const answerOf = new Map((await prisma.searchClaim.findMany({ where: { answerId: { in: answers.map((a) => a.id) } }, select: { id: true, answerId: true } })).map((c) => [c.id, c.answerId]));
+  return answers.map((a) => ({ ...a, price: a.price / DOLLAR, claims: claims.filter((c) => answerOf.get(c.id) === a.id).reverse() }));
+}
+
+/** What a number stands for: the newest cases of each way a concert is lost. For whoever improves the search. */
+async function examplesOf(answers: AnswerRow[], each: number) {
+  const ids = new Map<string, number[]>();
+  for (const c of answers.toReversed().flatMap((a) => a.claims)) {
+    if (c.verdict === null || c.verdict === 'confirmed') continue;
+    const key = `${c.verdict}: ${c.why}`;
+    const some = ids.get(key) ?? [];
+    if (some.length < each) ids.set(key, [...some, c.id]);
+  }
+  const claims = await claimsWith({ id: { in: [...ids.values()].flat() } }, 1000);
+  return Object.fromEntries([...ids].map(([key, some]) => [key, claims.filter((c) => some.includes(c.id))]));
+}
+
+/** Concerts that the crawl knew and an answer didn't name: the newest. */
+async function missedOf(from: number, to: number, most: number) {
+  const rows = await prisma.searchAnswer.findMany({ where: { askedAt: { gte: from, lt: to }, missed: { not: null } }, orderBy: { id: 'desc' }, take: most, select: { name: true, askedAt: true, missed: true } });
+  const ids = rows.flatMap((r) => r.missed!.split(',').map(Number));
+  const concerts = new Map((await prisma.concert.findMany({
+    where: { id: { in: ids } }, select: { id: true, eventName: true, dateStart: true, dateEnd: true, venue: true, eventUrl: true, cityMapping: { select: { originalCity: true } }, countryObj: { select: { code: true } } },
+  })).map(({ cityMapping, countryObj, ...c }) => [c.id, { ...c, city: cityMapping.originalCity, country: countryObj.code }]));
+  return rows.map((r) => ({ artist: r.name, askedAt: r.askedAt, concerts: r.missed!.split(',').map((id) => concerts.get(Number(id)) ?? { id: Number(id) }) }));
+}
+
+/** All of it, for GET /api/admin/search/numbers. */
+export async function allNumbers(now: number, days: number, examples: number) {
+  const from = now - days * DAY;
+  const [answers, before, state, leftOut, judgedWrong, missed] = await Promise.all([
+    answersBetween(from, now + 1), answersBetween(from - days * DAY, from), searchState(now), leftOutNow(now),
+    claimsWith({ judged: 'wrong', answer: { askedAt: { gte: from } } }, 100), missedOf(from, now + 1, examples * 5),
+  ]);
+  return {
+    now, days, state,
+    numbers: numbersOf(answers), before: numbersOf(before), versions: byVersion(answers),
+    crawled: { yes: numbersOf(answers.filter((a) => a.known !== null && a.known > 0)), no: numbersOf(answers.filter((a) => !a.known)) },
+    sites: bySite(answers), leftOut,
+    examples: { lost: await examplesOf(answers, examples), missed, judgedWrong },
+  };
+}

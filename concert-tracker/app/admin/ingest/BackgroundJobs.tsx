@@ -32,7 +32,7 @@ const WAITING: Partial<Record<Job, (n: number) => string>> = {
   coords: (n) => `${n} ${n === 1 ? 'city' : 'cities'} not looked up yet`,
 };
 
-function LastRun({ run, now }: { run: JobRun; now: number }) {
+export function LastRun({ run, now }: { run: Pick<JobRun, 'outcome' | 'startedAt' | 'finishedAt'>; now: number }) {
   const { text, color } = OUTCOME[run.outcome];
   // Nobody saw when an interrupted one ended: only when it was found
   const ended = run.outcome === 'INTERRUPTED' ? null : run.finishedAt;
