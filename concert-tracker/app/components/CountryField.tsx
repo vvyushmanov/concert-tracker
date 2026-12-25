@@ -25,7 +25,7 @@ interface Props {
   button: string;
   placeholder: string;
   disabled: boolean;
-  /** Gets the country's name, or what was typed when that is none we know. True: it was added. */
+  /** Gets the name that was picked, or what was typed. True: it was added. */
   onAdd: (text: string) => Promise<boolean>;
 }
 
@@ -59,8 +59,9 @@ export default function CountryField({ label, button, placeholder, disabled, onA
     const typed = text.trim();
     if (!typed) return;
     if (listed && at >= 0) return add(found[at].name);
-    const meant = countryCalled(typed) ?? (found.length === 1 ? found[0] : null);
-    if (meant || found.length === 0) return add(meant?.name ?? typed);
+    // As it was typed: it may also be the name a country is stored under
+    if (countryCalled(typed) || found.length === 0) return add(typed);
+    if (found.length === 1) return add(found[0].name);
     setOpen(true);
     setUnclear(true);
   };

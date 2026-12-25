@@ -1,6 +1,6 @@
 /** The calendar's past months: what was there is loaded when a month is opened (#140). */
 import type { Page } from '@playwright/test';
-import { concertId, expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
+import { concertId, expect, noSeriousProblems, ofTheirArtists, prisma, sideways, test, type Account } from './fixtures';
 
 const DAY = 86400;
 const PAST = '**/api/concerts/past?*';
@@ -15,9 +15,9 @@ const monthBefore = (seconds: number, by: number) => {
 };
 
 /** The oldest concert of the seed, 30 days ago: Iron Lullaby in Tbilisi. */
-async function oldest() {
-  const concert = await prisma.concert.findFirstOrThrow({ orderBy: { dateStart: 'asc' } });
-  const all = await prisma.concert.findMany({ select: { dateStart: true } });
+async function oldest(user: Account) {
+  const concert = await prisma.concert.findFirstOrThrow({ where: ofTheirArtists(user), orderBy: { dateStart: 'asc' } });
+  const all = await prisma.concert.findMany({ where: ofTheirArtists(user), select: { dateStart: true } });
   return { ...concert, month: monthOf(concert.dateStart), inMonth: all.filter((c) => monthOf(c.dateStart) === monthOf(concert.dateStart)).length };
 }
 
@@ -42,8 +42,8 @@ async function backTo(page: Page, month: string) {
 }
 const dayOf = (page: Page, seconds: number) => page.getByRole('button', { name: new RegExp(`^${new Date(seconds * 1000).getUTCDate()} ${say(seconds, { month: 'long' })}\\b`) });
 
-test('a month that is over shows what was there', async ({ page }) => {
-  const { id, dateStart, month, inMonth } = await oldest();
+test('a month that is over shows what was there', async ({ page, user }) => {
+  const { id, dateStart, month, inMonth } = await oldest(user);
   await twoDaysAhead(page);
   await page.goto('/calendar');
   await expect(page.getByRole('heading', { name: /^Upcoming Concerts/ })).toBeVisible();
@@ -85,7 +85,7 @@ for (const [what, queries] of [
   ['the country and the search', [['cc=ge', true], ['cc=tr', false], ['q=iron', true], ['q=glass', false]]],
   ['favorites, quick views and weekends', [['fav=1', true], ['lens=saved', true], ['lens=near', false], ['wknd=1', 'on a weekend']]],
 ] as const) test(`the filters hold in a month that is over: ${what}`, async ({ page, user }) => {
-  const { id, dateStart, month } = await oldest();
+  const { id, dateStart, month } = await oldest(user);
   expect((await page.request.patch(`/api/concerts/${id}`, { data: { status: 'GOING' } })).ok()).toBe(true);
   await prisma.userArtist.updateMany({ where: { userId: user.id, artist: { name: 'Iron Lullaby' } }, data: { favorite: true } });
   const weekend = [0, 5, 6].includes(new Date(dateStart * 1000).getUTCDay());
@@ -100,8 +100,8 @@ for (const [what, queries] of [
   }
 });
 
-test('a filter is chosen in a month that is over, with a count of what it has, and off again where nothing is left', async ({ page, isMobile }) => {
-  const { dateStart, month } = await oldest();
+test('a filter is chosen in a month that is over, with a count of what it has, and off again where nothing is left', async ({ page, isMobile, user }) => {
+  const { dateStart, month } = await oldest(user);
   await twoDaysAhead(page);
   await page.goto('/calendar');
   await backTo(page, month);
@@ -119,9 +119,9 @@ test('a filter is chosen in a month that is over, with a count of what it has, a
   await expect(page).toHaveURL(`/calendar?month=${new Date(dateStart * 1000).toISOString().slice(0, 7)}`);
 });
 
-test('a past month that takes long says so, and one that fails can be tried again', async ({ page, allowErrors }) => {
+test('a past month that takes long says so, and one that fails can be tried again', async ({ page, allowErrors, user }) => {
   allowErrors(/500|Failed to load past concerts/);
-  const { dateStart, month, inMonth } = await oldest();
+  const { dateStart, month, inMonth } = await oldest(user);
   await twoDaysAhead(page);
   await page.goto('/calendar');
   await expect(loading(page)).toHaveCount(0);
@@ -165,7 +165,7 @@ test('a past month that takes long says so, and one that fails can be tried agai
 });
 
 test('the past months are there for someone with nothing ahead', async ({ page, user }) => {
-  const { id, month } = await oldest();
+  const { id, month } = await oldest(user);
   await prisma.userArtist.deleteMany({ where: { userId: user.id } });
   await prisma.userConcert.deleteMany({ where: { userId: user.id } });
   await twoDaysAhead(page);
