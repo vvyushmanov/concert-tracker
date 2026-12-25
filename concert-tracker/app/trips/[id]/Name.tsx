@@ -6,7 +6,7 @@ import { Pencil } from 'lucide-react';
 const button = 'min-h-[44px] flex-none rounded-lg px-4 text-sm font-medium';
 
 /** The name of a saved trip, and a field to change it. */
-const Name = forwardRef<HTMLHeadingElement, { name: string; onSave: (name: string) => Promise<boolean> }>(function Name({ name, onSave }, title) {
+const Name = forwardRef<HTMLHeadingElement, { name: string; onSave: (name: string) => Promise<boolean | null> }>(function Name({ name, onSave }, title) {
   const [draft, setDraft] = useState<string | null>(null);
   const [state, setState] = useState<'open' | 'saving' | 'failed'>('open');
   /** From the page, or saved here a moment ago. */

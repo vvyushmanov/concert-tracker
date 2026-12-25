@@ -1,14 +1,15 @@
 'use client';
 
-/** The cities of a trip on a map (#216), in their order. The ways from home and back leave it as dashed lines. */
+/** The cities of a trip on a map (#216), in their order. The ways from home and back leave it as dashed lines; a friend's home is nobody's business (#221). */
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import type { Place } from '@/lib/distance';
 import type { City } from '@/lib/trips/rides';
 
 const RED = '#b91c1c';
+type Spot = Pick<City, 'key' | 'name' | 'lat' | 'lon'>;
 
-export default function RouteMap({ cities, home }: { cities: City[]; home: Place }) {
+export default function RouteMap({ cities, home }: { cities: Spot[]; home: Place | null }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<{ map: L.Map; route: L.LayerGroup } | null>(null);
 
@@ -30,11 +31,11 @@ export default function RouteMap({ cities, home }: { cities: City[]; home: Place
   const key = JSON.stringify([cities, home]);
   useEffect(() => {
     const { map: m, route } = map.current!;
-    const [cities, home] = JSON.parse(key) as [City[], Place];
+    const [cities, home] = JSON.parse(key) as [Spot[], Place | null];
     route.clearLayers();
     if (cities.length === 0) return;
     const at = cities.map((c): L.LatLngTuple => [c.lat, c.lon]);
-    for (const end of [at[0], at[at.length - 1]]) L.polyline([[home.lat, home.lon], end], { color: '#4b5563', weight: 2, dashArray: '4 7', interactive: false }).addTo(route);
+    if (home) for (const end of [at[0], at[at.length - 1]]) L.polyline([[home.lat, home.lon], end], { color: '#4b5563', weight: 2, dashArray: '4 7', interactive: false }).addTo(route);
     L.polyline(at, { color: RED, weight: 4, interactive: false }).addTo(route);
     const once = new Map(cities.map((c) => [c.key, c]));
     once.forEach((c) => {
