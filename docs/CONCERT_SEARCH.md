@@ -52,4 +52,32 @@ words it cites are deleted after 90 days, the numbers stay.
 **News.** The first answers name whole tours that were announced long ago. They are news only for who followed
 the artist by then (`ArtistConcert.tellSince`), not for everybody who comes later.
 
-`tests/concert-search.test.ts` plays a whole run, `tests/search-question.test.ts` the API. No test asks the real one.
+## Its numbers (#348)
+
+**Admin → Concert search** shows what it is set to and has spent, what became of the concerts it named (7 and 30
+days beside the time before), why concerts were lost, the versions of the question side by side, the sites whose
+pages can't be read, and the last questions with every concert and page. "Search now" asks about the next
+artists at once, within the same limits.
+
+What to look at:
+
+- **Seen, of those the crawl knew**: how much of concerts-metal.com the search would replace. In the trials of
+  December 2026 it was about 83%.
+- **Cost of a new one**, and **In the next answer again**: answers differ from week to week, so one that is missing
+  once says little.
+- **Wrong, of those looked at**: no number finds a concert that our check has taken for right though it isn't.
+  Somebody has to open the page. So **To look at** lists the new concerts that only the search knows, those with a
+  single page first. "Wrong" (`judge.ts`) ends what was found for this artist there for good, also when its page
+  still has it. If another artist's page has the concert, too, it stays, and is the next to look at; else who had
+  saved it is told that it is no longer listed. "Undo" brings it back: what was judged in the last two weeks stands
+  below the list.
+
+The same numbers as JSON, with the newest cases of each way a concert is lost, for whoever improves the question
+or the check: `tools/search-numbers.sh`, or `GET /api/ingest/search?days=30&examples=3` with the bearer
+`METRICS_TOKEN`. Artists and pages are in them, no users.
+
+For the monitoring `/api/ingest/metrics` has `concert_search_*`: the month's money and its limit, questions
+answered and failed, concerts by verdict, and how many of the crawl's concerts were named and seen, each of the
+last 7 days.
+
+`tests/concert-search.test.ts` plays a whole run, `tests/search-numbers.test.ts` counts, `tests/search-question.test.ts` has the API. No test asks the real one.

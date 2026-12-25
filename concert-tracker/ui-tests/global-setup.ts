@@ -9,6 +9,7 @@ export default async function globalSetup() {
   const prisma = new PrismaClient();
   await prisma.user.deleteMany({ where: { username: { startsWith: 'ui-' } } });
   await prisma.providerCooldown.deleteMany(); // a pause of the last run
+  await prisma.searchAnswer.deleteMany();
   // Every connection the settings offer goes to the fake one (#165). It is setlist.fm too, and knows nobody (#17).
   const keys = {
     SPOTIFY_CLIENT_ID: FAKE_APP.clientId, SPOTIFY_CLIENT_SECRET: FAKE_APP.clientSecret,

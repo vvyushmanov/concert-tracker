@@ -22,8 +22,11 @@ const PAGE = 25;
 /** Who followed the artist within a week after one answer hears of what the next one brings; and a day for one that comes late. */
 const ROUND = 8 * DAY;
 
-/** Seen by our check, still to come, and not handed to the writer yet, however long ago that was. What was only tried waits, too. */
-export const waiting = (now: number) => ({ verdict: 'confirmed', batchId: null, day: { gt: serverToday(now) }, OR: [{ fate: null }, { dry: true }] });
+/** Seen by our check, still to come, and not handed to the writer yet, however long ago that was. What was only tried waits, too; what an admin has found to be wrong doesn't. */
+export const waiting = (now: number) => ({
+  verdict: 'confirmed', batchId: null, day: { gt: serverToday(now) },
+  AND: [{ OR: [{ fate: null }, { dry: true }] }, { OR: [{ judged: null }, { judged: 'right' }] }],
+});
 
 interface Ready {
   id: number;

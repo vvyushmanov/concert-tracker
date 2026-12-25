@@ -9,7 +9,7 @@
  */
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 
-export type Why = 'followed' | 'country' | 'lost' | 'round' | 'hand';
+export type Why = 'followed' | 'country' | 'lost' | 'round';
 
 export interface Followed {
   id: number;

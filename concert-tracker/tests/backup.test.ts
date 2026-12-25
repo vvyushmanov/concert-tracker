@@ -393,6 +393,10 @@ async function foundOnly(file: Backup, tour: string) {
   const all = [[30, 'Lisbon'], [30, 'Porto'], [31, 'Lisbon']].map(([d, city], i) => [`no. ${i}`, day(d as number), day(d as number), city, 1]);
   eq([(await add(one, file, { admin: true, dry: true })).concerts, (await add(one, file, { admin: true })).concerts, await theirs(one)], [3, 3, all], 'a band that plays twice on one day: both are stored, each with its mark');
   eq([(await add(two, file, { admin: true })).concerts, await theirs(two)], [0, all], 'and found again');
+  const ours = { concert: { eventUrl: tour } };
+  const { count } = await prisma.concertSource.updateMany({ where: ours, data: { wrongAt: now, goneAt: now } });
+  await add(await newUser('three'), file, { admin: true });
+  eq([await prisma.concertSource.count({ where: { ...ours, wrongAt: now, goneAt: now } }), await prisma.concertSource.count({ where: ours })], [count, count], 'what an admin has called wrong here stays so, whatever a file has');
   await wipe();
 
   // Its search has found since that the show is in Porto

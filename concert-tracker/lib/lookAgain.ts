@@ -60,7 +60,7 @@ const pagesOf = (r: Row): string[] => [...new Set([r.eventUrl, ...JSON.parse(r.p
 async function toCome(now: number): Promise<Map<number, Row[]>> {
   const after = serverToday(now) + DAY;
   const rows = await prisma.concertSource.findMany({
-    where: { sourceId: { startsWith: FOUND }, concert: { dateEnd: { gt: after - 90 * DAY } } }, // on another day than the concert shows, perhaps
+    where: { sourceId: { startsWith: FOUND }, wrongAt: null, concert: { dateEnd: { gt: after - 90 * DAY } } }, // on another day than the concert shows, perhaps
     orderBy: { sourceId: 'asc' },
   });
   const byArtist = new Map<number, Row[]>();
@@ -159,7 +159,7 @@ function isOver({ row: { missedAt }, finding: { kind } }: Looked, now: number): 
 /** The source says the new day, and its concert what its sources say. */
 const move = (row: Row, to: string, at: number): Promise<string[]> => retryWrite(() => prisma.$transaction(async (tx) => {
   const { count } = await tx.concertSource.updateMany({
-    where: { sourceId: row.sourceId, lastSeenAt: row.lastSeenAt }, // else a search has just found it, and knows better
+    where: { sourceId: row.sourceId, lastSeenAt: row.lastSeenAt, wrongAt: null }, // else a search has just found it, or an admin has said it is wrong, and knows better
     data: { said: JSON.stringify({ ...readSaid(row.said)!, date_start: to, date_end: null }), lookedAt: at, listedAt: at, missedAt: null, goneAt: null },
   });
   const done = nothingYet();
@@ -167,7 +167,7 @@ const move = (row: Row, to: string, at: number): Promise<string[]> => retryWrite
   return done.log;
 }, TRANSACTION));
 
-const mark = ({ sourceId, lastSeenAt }: Row, data: Partial<ConcertSource>) => retryWrite(() => prisma.concertSource.updateMany({ where: { sourceId, lastSeenAt }, data }));
+const mark = ({ sourceId, lastSeenAt }: Row, data: Partial<ConcertSource>) => retryWrite(() => prisma.concertSource.updateMany({ where: { sourceId, lastSeenAt, wrongAt: null }, data }));
 
 export interface LookReport {
   artists: number;

@@ -570,7 +570,7 @@ async function addConcert(tx: Tx, catalogue: Catalogue, concert: BackupConcert, 
 
 /** All that this server's search has found of an artist. */
 const rowsOf = (db: Tx, artistId: number) => db.concertSource.findMany({
-  where: { sourceId: { startsWith: `${FOUND}${artistId}:` } }, orderBy: { sourceId: 'asc' }, select: { sourceId: true, said: true, concertId: true },
+  where: { sourceId: { startsWith: `${FOUND}${artistId}:` } }, orderBy: { sourceId: 'asc' }, select: { sourceId: true, said: true, concertId: true, wrongAt: true },
 });
 
 /**
