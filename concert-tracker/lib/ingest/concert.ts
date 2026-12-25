@@ -22,7 +22,8 @@ const STALE_S = 7 * 86400;
 /** Seen closer together than this, two listings may be of one crawl: an interrupted one goes on for up to 6 hours (agent/crawlCheckpoint.js). */
 const ONE_CRAWL_S = 6 * 3600;
 
-const STORED = { include: { cityMapping: true, sources: { select: { sourceId: true, leads: true, lastSeenAt: true } } } } satisfies Prisma.ConcertDefaultArgs;
+/** What showOfStored() needs. */
+export const STORED = { include: { cityMapping: true, sources: { select: { sourceId: true, leads: true, lastSeenAt: true } } } } satisfies Prisma.ConcertDefaultArgs;
 type Stored = Prisma.ConcertGetPayload<typeof STORED>;
 type Own = Stored['sources'][number];
 
@@ -160,7 +161,7 @@ export async function markLeading(tx: Tx, { id, eventUrl }: { id: number; eventU
 }
 
 /** A stored concert, to compare a listing with. */
-const showOfStored = (c: Stored): Show => showOf({
+export const showOfStored = (c: Stored): Show => showOf({
   start: c.dateStart, end: c.dateEnd, cityId: c.cityMapping.cityNormalizedId, venue: c.venue, performers: c.performers,
   sourceId: sourceIdFromUrl(c.eventUrl), listings: c.sources.map((s) => s.sourceId),
 });
@@ -217,7 +218,7 @@ const mayAgreeYet = (own: Own, second: ConcertSource, now: number): boolean =>
  * Another venue is no reason: whether this listing has just learned it, or missed that the other one
  * changed, can't be told. It is logged (disagreements).
  *
- * A concert that follows a page of another kind takes what a listing says.
+ * A concert that follows a page of another kind takes what a listing says, unless that one names only a part of the bill.
  */
 function decides(concert: Stored, source: ConcertSource, listing: Show): boolean {
   const own = leadingOf(concert);
@@ -229,7 +230,8 @@ function decides(concert: Stored, source: ConcertSource, listing: Show): boolean
   const bandsOwn = part && !all && listing.lineup[0] !== stored.lineup[0];
   if (noVenue(stored.venue) && !noVenue(listing.venue) && !bandsOwn) return true;
   if (noVenue(listing.venue) && !noVenue(stored.venue) && stored.start === listing.start) return false;
-  return !own || !isListing(own.sourceId) || own.lastSeenAt < source.lastSeenAt - STALE_S;
+  if (own && !isListing(own.sourceId)) return !part || all;
+  return !own || own.lastSeenAt < source.lastSeenAt - STALE_S;
 }
 
 const changesOf = (concert: Stored, values: Values) => (Object.keys(values) as (keyof Values)[]).filter((field) => concert[field] !== values[field]);

@@ -7,19 +7,19 @@
 -- 3. The listings that are stored: which one the concert follows, what it said, which is what the
 --    concert says, and since when, where the concert has only this one.
 --
--- If it fails in 3, everything before is applied: `prisma migrate resolve --rolled-back <name>`, take
--- out the columns, and deploy again.
+-- If it fails in 3, everything before is applied: `prisma migrate resolve --rolled-back <name>` and
+-- deploy again. Nothing in it minds a second time.
 SET SESSION lock_wait_timeout = 60;
 
 -- AlterTable
 ALTER TABLE `ConcertSource`
-    ADD COLUMN `said` MEDIUMTEXT NULL,
-    ADD COLUMN `leads` BOOLEAN NOT NULL DEFAULT false,
-    ADD COLUMN `firstSeenAt` INTEGER NULL,
-    ADD COLUMN `goneAt` INTEGER NULL;
+    ADD COLUMN IF NOT EXISTS `said` MEDIUMTEXT NULL,
+    ADD COLUMN IF NOT EXISTS `leads` BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS `firstSeenAt` INTEGER NULL,
+    ADD COLUMN IF NOT EXISTS `goneAt` INTEGER NULL;
 
 -- DropIndex
-DROP INDEX `Concert_eventUrl_key` ON `Concert`;
+DROP INDEX IF EXISTS `Concert_eventUrl_key` ON `Concert`;
 
 -- The listing a concert follows has the number at the end of the concert's address (sourceIdFromUrl in
 -- lib/sameShow.ts). JSON_COMPACT makes a stored list a list again, not a text with a list in it.

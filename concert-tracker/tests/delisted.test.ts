@@ -128,7 +128,13 @@ async function main() {
   await crawl('r5', 0, cut, ['a']);
   await crawl('r6', -12, cut, ['a']);
   await crawl('r7', -24, cut, ['a']);
+  // A concert on a day they looked at has two more listings, one of which says a day behind the limit
+  const second = (sourceId: string, day: string) => ({ sourceId, concertId: ids.a, eventUrl: `https://en.concerts-metal.com/${P}-${sourceId.slice(3)}.html`, lastSeenAt: NOW - H, said: JSON.stringify({ date_start: day }) });
+  await prisma.concertSource.createMany({ data: [second('cm:941021', DAYS.a), second('cm:941022', DAYS.d)] });
   r = await run(25);
+  const goneListings = await prisma.concertSource.findMany({ where: { concertId: ids.a, goneAt: { not: null } } });
+  check(goneListings.map((x) => x.sourceId).join() === 'cm:941021', 'of its listings one that says a day behind the limit is not gone (#345)');
+  await prisma.concertSource.deleteMany({ where: { sourceId: { in: ['cm:941021', 'cm:941022'] } } });
   check(await marked() === 'b' && r?.until === unix(DAYS.c), 'do not judge what lies behind the page limit');
   // Page 2 arrived but was not ingested: what was on it is not known
   const failedPage: Page[] = [{ first: DAYS.a, listings: 25 }, { first: DAYS.c, listings: 3, status: 'ERROR' }];

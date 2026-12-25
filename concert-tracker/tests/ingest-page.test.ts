@@ -265,6 +265,16 @@ async function sources() {
   await nextDay();
   await up(data(url('x', 'A'), on(dates[1], { performers: [head, sup] })));
   same([(await concerts()).length, names((await concerts())[1])], [4, [head, sup]], 'and so on the next day');
+  // A band's own evening at a festival (#135), and one that names fewer of the bill
+  await cleanup();
+  const bill = [P + 'Fest', head, sup];
+  const fest = (await prisma.concert.create({ data: {
+    eventName: P + 'Fest', eventUrl: tour, dateStart: day(dates[0]), dateEnd: day(dates[0]), venue: hall, cityMappingId, countryId, performers: JSON.stringify(bill), ticketLinks: '[]',
+    createdAt: 0, updatedAt: 0, sources: { create: { sourceId: web(0), eventUrl: tour, leads: true, lastSeenAt: nowSec() } },
+    artists: { create: bill.map((name) => ({ createdAt: 0, updatedAt: 0, artist: { create: { name, createdAt: 0, updatedAt: 0 } } })) },
+  } })).id;
+  for (const performers of [[head], [head], [P + 'Fest', head]]) await up(data(url('x', 'A'), on(dates[0], { performers, venue: hall })));
+  same([(await one()).id, (await one()).eventUrl, names(await one())], [fest, tour, bill], 'a listing that names fewer people takes nobody off the bill, on the next crawl neither');
 }
 
 async function venues() {

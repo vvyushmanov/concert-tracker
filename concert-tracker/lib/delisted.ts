@@ -12,8 +12,9 @@
 import { format } from 'date-fns';
 import { NotificationType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { readSaid } from '@/lib/ingest/said';
 import { retryWrite } from '@/lib/retryWrite';
-import { concertDay, serverToday } from '@/lib/concertDates';
+import { concertDay, parseDayKey, serverToday } from '@/lib/concertDates';
 import { artistsLabel } from '@/lib/concertRow';
 import { coverageOf, isMissing, parsePageBatchId, type Coverage } from '@/lib/crawlCoverage';
 import { jobTag } from '@/lib/jobLog';
@@ -73,12 +74,15 @@ async function upcomingConcerts(code: string, now: number) {
     select: {
       id: true, eventName: true, dateStart: true, cityMappingId: true, delistedAt: true, performers: true,
       cityMapping: { select: { cityNormalizedId: true, originalCity: true } },
-      sources: { where: crawled, select: { sourceId: true, lastSeenAt: true, listedAt: true, goneAt: true } },
+      sources: { where: crawled, select: { sourceId: true, lastSeenAt: true, listedAt: true, goneAt: true, said: true } },
     },
   });
   return rows.map(({ sources, performers: json, cityMapping, ...c }) => {
     const performers = JSON.parse(json) as string[];
-    const listings = sources.map((s) => ({ sourceId: s.sourceId, seenAt: Math.max(s.lastSeenAt, s.listedAt ?? 0), goneAt: s.goneAt }));
+    const listings = sources.map((s) => ({
+      sourceId: s.sourceId, seenAt: Math.max(s.lastSeenAt, s.listedAt ?? 0), goneAt: s.goneAt,
+      day: parseDayKey(readSaid(s.said)?.date_start ?? '') ?? c.dateStart, // of two listings one may be late with a new day
+    }));
     return {
       ...c,
       listings,
@@ -148,8 +152,8 @@ async function setDelisted(
 
 /** The same for each listing by itself: one of two may be gone while the concert is on (ConcertSource.goneAt). Nobody is told. */
 async function markListings(concerts: Upcoming[], crawls: Coverage[], now: number): Promise<void> {
-  const listings = concerts.flatMap(({ dateStart, listings }) => listings.map((l) => ({ ...l, dateStart })));
-  const gone = listings.filter((l) => l.goneAt === null && isMissing(crawls, { dateStart: l.dateStart, lastSeenAt: l.seenAt }));
+  const listings = concerts.flatMap((c) => c.listings);
+  const gone = listings.filter((l) => l.goneAt === null && l.day >= serverToday(now) && isMissing(crawls, { dateStart: l.day, lastSeenAt: l.seenAt }));
   const back = listings.filter((l) => l.goneAt !== null && l.seenAt > l.goneAt); // seen by a release that doesn't know the column
   for (const [some, goneAt] of [[gone, now], [back, null]] as const) {
     if (some.length > 0) await retryWrite(() => prisma.concertSource.updateMany({ where: { sourceId: { in: some.map((l) => l.sourceId) } }, data: { goneAt } }));
