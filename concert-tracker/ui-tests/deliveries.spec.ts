@@ -70,7 +70,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
   const run = (job: string, outcome: JobOutcome, endedAgo: number, took: number, more = {}) => ({
     job, outcome, startedBy: 'schedule', startedAt: now - endedAgo - took, finishedAt: outcome === 'RUNNING' ? null : now - endedAgo, ...more,
   });
-  const jobs = ['metadata', 'data-sanity', 'delisted', 'flights', 'news'];
+  const jobs = ['metadata', 'data-sanity', 'delisted', 'flights', 'news', 'look-again'];
   const scope = `artist-${user.id}-ui`;
   const artist = await prisma.artist.create({ data: { name: `${user.username} waits`, createdAt: now, updatedAt: now } });
   /** Who the artist is, says MusicBrainz. null: it is still thinking. */
@@ -89,6 +89,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
         run('metadata', 'PARTIAL', 2 * HOUR, 36 * 60, { summary: '3 MBID(s) found', error: 'MusicBrainz: 4 call(s) failed' }),
         run('data-sanity', 'DONE', 3 * HOUR, 2, { summary: '2 likely duplicates' }),
         run('delisted', 'FAILED', 3 * HOUR, 75 * 60, { error: 'no such table' }),
+        run('look-again', 'DONE', 4 * HOUR, 120, { summary: '7 concerts of 2 artists: 7 there' }),
         run('flights', 'INTERRUPTED', 5 * HOUR, HOUR),
         run('flights', 'RUNNING', 0, 600),
         run('news', 'DONE', 2 * HOUR, 1, { summary: '2 message(s) for 5 user(s)' }),
@@ -111,6 +112,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     await expect(job('Data check')).toHaveText('Data checkDone about 3 hours ago, took 2 s2 likely duplicates');
     await expect(job('Vanished concerts')).toHaveText('Vanished concertsFailed about 3 hours ago, took 1 h 15 minno such tableNo good run yet');
     await expect(job('Messages to users')).toHaveText('Messages to usersDone about 2 hours ago, took 1 s2 message(s) for 5 user(s)');
+    await expect(job('Pages of found concerts')).toHaveText('Pages of found concertsDone about 4 hours ago, took 2 min7 concerts of 2 artists: 7 there');
     await expect(job('Flights')).toContainText('Interrupted, started about 6 hours ago');
     await expect(job('Flights')).toContainText('The server was restarted during a run that started 10 minutes ago'); // not one of this server
 
@@ -198,8 +200,9 @@ test('an admin merges the concerts that are one show, after a look at them', asy
 });
 
 // The cities of everybody, too: the test presses the button for its own only
-test('an admin sees how the cities would be regrouped, and only the button does it', async ({ page }, info) => {
+test('an admin sees how the cities would be regrouped, and only the button does it', async ({ page, allowErrors }, info) => {
   test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
+  allowErrors(/status of 409/); // refused while another test's backup is being read
   const now = Math.floor(Date.now() / 1000);
   const stamps = { createdAt: now, updatedAt: now };
   const { id: countryId } = await prisma.country.findUniqueOrThrow({ where: { code: 'fr' } });
@@ -224,8 +227,10 @@ test('an admin sees how the cities would be regrouped, and only the button does 
     await noSeriousProblems(page);
     expect(await lightInTheDark(page)).toEqual([]);
 
-    await section.getByRole('button', { name: /^Regroup \(\d+ moved\)$/ }).click();
-    await expect(section.getByRole('status')).toContainText('1 spelling(s) moved');
+    await expect(async () => {
+      await section.getByRole('button', { name: /^Regroup \(\d+ moved\)$/ }).click();
+      await expect(section.getByRole('status')).toContainText('1 spelling(s) moved', { timeout: 2000 });
+    }).toPass();
     await expect(line).toHaveCount(0);
     expect((await prisma.cityMapping.findUniqueOrThrow({ where: { id: roubaix.id } })).cityNormalizedId).toBe(lille.cityNormalizedId);
   } finally {

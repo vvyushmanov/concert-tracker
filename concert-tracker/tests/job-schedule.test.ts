@@ -61,6 +61,7 @@ async function clear() {
 /** No page and no run yet, but for the jobs that have nothing to do with pages. */
 async function noCrawl() {
   await clear();
+  await ran('look-again', 'DONE', HOUR);
   await ran('entry-rules', 'DONE', HOUR);
   await ran('drive-backup', 'DONE', HOUR);
 }
@@ -91,7 +92,7 @@ async function look(uptime = ALONE_AFTER_S): Promise<string[]> {
 }
 const SETTLED = ['coords', 'delisted', 'metadata'];
 /** Whatever pages come. */
-const DAILY = ['calendar', 'coords', 'drive-backup', 'entry-rules', 'metadata', 'news'];
+const DAILY = ['calendar', 'coords', 'delisted', 'drive-backup', 'entry-rules', 'look-again', 'metadata', 'news'];
 const sorted = (jobs: string[]) => [...jobs].sort();
 
 async function main() {
@@ -140,7 +141,7 @@ async function main() {
   eq(sorted(await look()), DAILY, 'but some run every day');
   await allRan(24 * HOUR);
   await page(0, 'PENDING');
-  eq(sorted(await look()), ['drive-backup', 'entry-rules'], 'the backups and the entry rules have nothing to do with pages: none keeps them waiting');
+  eq(sorted(await look()), ['drive-backup', 'entry-rules', 'look-again'], 'the backups, the entry rules and what a search has found have nothing to do with crawled pages: none keeps them waiting');
   await allRan(24 * HOUR);
   await ran('coords', 'DONE', HOUR, 'x');
   await ran('metadata', 'DONE', HOUR, 'artist-1');

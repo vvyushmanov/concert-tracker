@@ -162,7 +162,7 @@ test('a friend’s trip says who else is in, and what the user and the source sa
   await page.goto(`/trips/shared/${id}`);
   await expect(page.getByText(`Also in: ${other.username}`)).toBeVisible();
   const concerts = page.getByRole('list', { name: 'Concerts' }).getByRole('listitem');
-  await expect(concerts).toHaveText([/Alder.*You are going$/, /Birch.*You are interested$/, /Cedar.*No longer listed at the source, it may be cancelled$/]);
+  await expect(concerts).toHaveText([/Alder.*You are going$/, /Birch.*You are interested$/, /Cedar.*No longer listed, it may be cancelled$/]);
   await fine(page);
 });
 

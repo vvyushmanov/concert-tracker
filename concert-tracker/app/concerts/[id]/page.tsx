@@ -32,6 +32,7 @@ interface Concert {
   eventName: string;
   eventUrl: string;
   eventPages: SourceLink[];
+  goneFrom: string[];
   dateStart: number;
   dateEnd: number;
   venue: string;
@@ -279,7 +280,7 @@ export default function ConcertDetailPage() {
               </div>
             </div>
 
-            {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} className="mb-4" />}
+            <DelistedNotice concert={concert} past={!isUpcoming(concert, today)} className="mb-4" />
             {onlyMarked(concert) && isUpcoming(concert, today) && <OnlyMarkedNotice className="mb-4" />}
             {isUpcoming(concert, today) && <PlanButtons concert={concert} className="mb-6 max-w-md" />}
             <InTrips trips={concert.trips} className="-mt-3 mb-3" />

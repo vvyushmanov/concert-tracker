@@ -42,10 +42,10 @@ export async function writeFound(tx: Tx, record: FoundRecord, now: number, done:
 
   const before = row && without(readSaid(row.said)!, record.dropped ?? {});
   const known = before && await foundBy(tx, row);
-  let spelled: Pick<StoredSaid, 'city' | 'country'> = record;
+  let spelled: Pick<StoredSaid, 'city' | 'country' | 'city_on_pages'> = { city: record.city, country: record.country };
   if (known && known.cityId !== found.cityId && isNear(known, found) && fold(said.venue ?? '') === fold(before.venue ?? '')) {
     // Donington Park is in Castle Donington for one answer and in Derby for the next: the festival hasn't moved
-    spelled = before;
+    spelled = { city: before.city, country: before.country, city_on_pages: record.city };
     city = await cityOf(tx, before.city, before.country, done.log);
     found = { artist, ...await eveningOf(tx, said, city) };
   }
@@ -58,7 +58,7 @@ export async function writeFound(tx: Tx, record: FoundRecord, now: number, done:
   } else {
     if (place !== row?.concertId) done.log.push(`${sourceId} (${artist}) is concert ${place}${row ? `, no longer ${row.concertId}` : ''}`);
     // On another concert it speaks for no other answer there; where it is the only one, retell() marks it
-    const data = { ...source, concertId: place, goneAt: null, ...(place !== row?.concertId && { leads: false }) };
+    const data = { ...source, concertId: place, goneAt: null, missedAt: null, ...(place !== row?.concertId && { leads: false }) };
     await tx.concertSource.upsert({ where: { sourceId }, create: { ...data, firstSeenAt: now }, update: data });
     await retell(tx, place, done);
   }

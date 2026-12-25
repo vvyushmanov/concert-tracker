@@ -55,7 +55,7 @@ async function cleanup() {
   await prisma.userConcert.deleteMany({ where: { user: { username: { startsWith: P } } } });
   await prisma.user.deleteMany({ where: { username: { startsWith: P } } }); // notifications cascade
   await prisma.concert.deleteMany({ where: { eventUrl: { contains: P } } }); // sources cascade
-  await prisma.artist.deleteMany({ where: { name: { in: ['X', 'T'] } } });
+  await prisma.artist.deleteMany({ where: { name: { in: ['X', 'T', 'both', 'alone', 'listing', 'page'] } } });
   if (mappingId) await prisma.cityMapping.delete({ where: { id: mappingId } });
   if (normalizedId) await prisma.cityNormalized.delete({ where: { id: normalizedId } });
   if (countryId) await prisma.country.delete({ where: { id: countryId } });
@@ -195,6 +195,41 @@ async function main() {
   await run(99);
   check(await goneOf(two) === 'false,false', 'and no more when it is seen again');
   await prisma.concert.deleteMany({ where: { id: { in: [searched, two] } } });
+
+  console.log('— a concert is gone when all of its sources are (#349) —');
+  const T = NOW + 99 * H;
+  const web = (n: number) => `web:1:2027-01-0${n}`;
+  /** One that a listing has, or a search, or both; the listing was last seen before the last three crawls. */
+  const from = async (name: string, number: number, web?: string) => {
+    const id = await concert(name, number, DAYS.a, [name]);
+    if (web) await prisma.concertSource.create({ data: { sourceId: web, concertId: id, eventUrl: `https://${name}.example/`, lastSeenAt: T - 24 * H } });
+    return id;
+  };
+  const [both, alone] = [await from('both', 941015, web(1)), await from('alone', 941016, web(2))];
+  await prisma.concertSource.delete({ where: { sourceId: 'cm:941016' } });
+  await prisma.userConcert.create({ data: { userId: userIds[0], concertId: both, status: 'GOING', ...stamp } });
+  const before = (await told()).length;
+  const toldNow = async () => (await told()).slice(before).map((n) => n.type).join();
+  const checkAt = async (time: number, gone: Record<string, number | null> = {}) => {
+    for (const [sourceId, goneAt] of Object.entries(gone)) await prisma.concertSource.update({ where: { sourceId }, data: { goneAt } });
+    await updateDelisted(time);
+    return `${await unmarked(both)} ${await unmarked(alone)}`;
+  };
+  check(await checkAt(T) === 'true true' && await goneOf(both) === 'true,false' && await toldNow() === '', 'the crawl misses it, a page of the band has it: it is on, and nobody is told');
+  check(await checkAt(T + 60, { [web(1)]: T + 60, [web(2)]: T + 60 }) === 'false false' && await toldNow() === 'CONCERT_GONE', 'the pages have dropped it, too, and one that only they had: gone, and who is going is told');
+  check(await checkAt(T + 120, { [web(1)]: null, [web(2)]: null }) === 'true true' && await toldNow() === 'CONCERT_GONE,CONCERT_BACK', 'a page has it again: back');
+  check(await checkAt(T + 16 * 24 * H) === 'false true', 'nobody has looked at the pages for two weeks: they don’t keep what the crawl misses, and end nothing by themselves');
+  await prisma.userConcert.deleteMany({ where: { concertId: both } });
+  await prisma.concert.deleteMany({ where: { id: { in: [both, alone] } } });
+
+  console.log('— without a crawl —');
+  await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
+  const off = [await from('listing', 941017), await from('page', 941018, web(3))];
+  await prisma.concertSource.delete({ where: { sourceId: 'cm:941018' } });
+  await prisma.concertSource.update({ where: { sourceId: web(3) }, data: { goneAt: T } });
+  await run(100);
+  check(await unmarked(off[0]) && !(await unmarked(off[1])), 'no listing vanishes, but what a page has dropped does');
+  await prisma.concert.deleteMany({ where: { id: { in: off } } });
 
   console.log('— too many at once —');
   const many: number[] = [];

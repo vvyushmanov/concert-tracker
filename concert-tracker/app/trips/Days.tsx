@@ -132,7 +132,7 @@ function Concert({ concert: c, day, must, onDrop, onPin }: { concert: TripConcer
         {c.acts.some((a) => a.favorite) && <span className="ml-1 whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-800 dark:bg-red-900/60 dark:text-red-200">Favorite</span>}
         <p className={quiet}>{c.city.name} · {c.venue}{days > 1 && ` · day ${(day - c.day) / DAY + 1} of ${days}`}</p>
         {c.what && day === c.day && <p className={quiet}>{c.what}</p>}
-        {c.delisted && <p className="text-sm text-red-700 dark:text-red-400">No longer listed at the source, it may be cancelled</p>}
+        {c.delisted && <p className="text-sm text-red-700 dark:text-red-400">No longer listed, it may be cancelled</p>}
       </div>
       {day === c.day && (
         <>

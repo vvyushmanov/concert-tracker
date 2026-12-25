@@ -134,11 +134,11 @@ const MARKS: Record<string, { admin?: Mark; mira?: Mark; jonas?: Mark; private?:
 };
 type Mark = 'INTERESTED' | 'GOING';
 
-/** Vanished from the source (#92): saved, not saved, with a tour name, and past. */
+/** Vanished (#92): saved, not saved, with a tour name, and past. */
 const GONE = ['Hollow Kin @ Tbilisi', 'Saint Voltage @ Lyon', 'Glass Cathedral @ Sofia', 'Northlane Ghosts @ Praha'];
 
-/** Named by a second source (#345), the band's own page. */
-const ALSO_FOUND = 'The Quiet Machinery @ Amsterdam';
+/** Named by a second source (#345), the band's own page. How many of the two have dropped it since (#349). */
+const ALSO_FOUND: Record<string, number> = { 'The Quiet Machinery @ Amsterdam': 0, 'Ruin & Reverie @ Warszawa': 1, 'Glass Cathedral @ Sofia': 2 };
 
 /** `artist @ city` → what the flight searches from Lisbon found (#39); the rest shows the estimate. */
 interface Offer {
@@ -292,10 +292,14 @@ async function main() {
           artists: { create: t.acts.map((a, k) => ({ artistId: artistId.get(a)!, isPrimary: k === 0, ...stamps })) },
         },
       });
-      if (ALSO_FOUND === `${t.acts[0]} @ ${city}`) {
-        for (const [sourceId, page, leads] of [[`cm:${100000 + n}`, eventUrl, true], [`web:${artistId.get(t.acts[0])}:${dateStart}`, 'https://www.quiet-machinery.example/tour', false]] as const) {
-          await prisma.concertSource.create({ data: { sourceId, concertId: concert.id, eventUrl: page, leads, firstSeenAt: now - DAY, lastSeenAt: now } });
+      const dropped = ALSO_FOUND[`${t.acts[0]} @ ${city}`];
+      if (dropped !== undefined) {
+        const tour = `https://www.${t.acts[0].toLowerCase().replace(/^the | &/g, '').replaceAll(' ', '-')}.example/tour`;
+        for (const [i, [sourceId, page]] of [[`web:${artistId.get(t.acts[0])}:${dateStart}`, tour], [`cm:${100000 + n}`, eventUrl]].entries()) {
+          await prisma.concertSource.create({ data: { sourceId, concertId: concert.id, eventUrl: page, leads: page === eventUrl, firstSeenAt: now - 3 * DAY, lastSeenAt: now - 2 * DAY, goneAt: i < dropped ? now - DAY : null } });
         }
+      } else if (gone) {
+        await prisma.concertSource.create({ data: { sourceId: `cm:${100000 + n}`, concertId: concert.id, eventUrl, leads: true, firstSeenAt: now - 30 * DAY, lastSeenAt: now - 2 * DAY, goneAt: now - DAY } });
       }
       for (const o of (!t.days && FLIGHTS[`${t.acts[0]} @ ${city}`]) || []) {
         await prisma.flightOffer.create({

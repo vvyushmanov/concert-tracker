@@ -7,6 +7,7 @@ import Ago from './Ago';
 const NAME: Record<Job, string> = {
   metadata: 'Artist metadata',
   coords: 'City coordinates',
+  'look-again': 'Pages of found concerts',
   delisted: 'Vanished concerts',
   duplicates: 'Duplicates',
   news: 'Messages to users',

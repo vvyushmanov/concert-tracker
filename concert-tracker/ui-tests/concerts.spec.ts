@@ -303,5 +303,5 @@ test('a concert the source dropped says so', async ({ page }) => {
   const gone = row(page, 'Saint Voltage', 'Lyon');
   await expect(gone.getByText('No longer listed')).toBeVisible();
   await opener(gone).click();
-  await expect(panel(page).getByRole('note')).toContainText('no longer lists this concert');
+  await expect(panel(page).getByRole('note')).toContainText('example.com no longer lists this concert');
 });

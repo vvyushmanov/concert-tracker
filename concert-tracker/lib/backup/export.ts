@@ -11,6 +11,7 @@ import { artistOf, isFoundId } from '@/lib/ingest/evenings';
 import { readSaid } from '@/lib/ingest/said';
 import { prisma } from '@/lib/prisma';
 import { leadingOf } from '@/lib/sameShow';
+import { seenAt } from '@/lib/standing';
 import { readTickets, withEnds, type TicketFor } from '@/lib/trips/tickets';
 import { SEEN, TELL_FIELD, TELLS, type Tells } from '@/lib/trips/tell';
 import { APP, VERSION, type Backup, type BackupArtist, type BackupConcert, type BackupPlays, type BackupEnd, type BackupTrip } from './format';
@@ -127,16 +128,17 @@ async function concertsOf(tx: Tx, ids: number[]): Promise<Map<number, BackupConc
     const asked = rows.flatMap((c) => c.sources.flatMap((s) => (isFoundId(s.sourceId) ? [artistOf(s.sourceId)] : [])));
     const names = new Map((await tx.artist.findMany({ where: { id: { in: asked } }, select: { id: true, name: true } })).map((a) => [a.id, a.name]));
     for (const c of rows) {
+      const leading = leadingOf(c);
       found.push([c.id, {
         listing: {
           event_url: c.eventUrl, event_name: c.eventName, date_start: concertDayKey(c.dateStart), date_end: concertDayKey(c.dateEnd), venue: c.venue || null,
           city: c.cityMapping.originalCity, country: c.countryObj.code, postal_code: c.postalCode, performers: parseList(c.performers).map(String),
           image_url: c.imageUrl, organizer: c.organizer, organizer_url: c.organizerUrl, ticket_links: parseList(c.ticketLinks),
         },
-        seenAt: leadingOf(c)?.lastSeenAt ?? c.updatedAt,
+        seenAt: leading ? seenAt(leading) : c.updatedAt,
         goneAt: c.delistedAt,
         sources: c.sources.map((s) => ({
-          url: s.eventUrl, said: readSaid(s.said), since: s.firstSeenAt, seenAt: s.lastSeenAt, goneAt: s.goneAt,
+          url: s.eventUrl, said: readSaid(s.said), since: s.firstSeenAt, seenAt: seenAt(s), goneAt: s.goneAt,
           artist: (isFoundId(s.sourceId) && names.get(artistOf(s.sourceId))) || null, pages: parseList(s.pages ?? '[]').map(String),
         })),
       }]);
