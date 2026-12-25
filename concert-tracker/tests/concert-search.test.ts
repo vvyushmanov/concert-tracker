@@ -225,11 +225,11 @@ async function stored() {
   // Somebody new follows artists nobody was asked about yet: their tour may be months old. The two are on it together
   const early = await user('early', ['Mire', 'Rust']);
   const late = await user('late', ['Mire', 'Rust'], at() - 3600);
+  // and one of them has it on their page only a week later
   plays('Mire', ['2027-05-01', 'Kiel', { with: [`${P}Rust`] }]);
-  plays('Rust', ['2027-05-01', 'Kiel', { with: [`${P}Mire`] }]);
   await search();
   await drain();
-  same(await prisma.concert.count({ where: { artists: { some: { artist: { name: `${P}Rust` } } } } }), 1, 'two answers, one concert');
+  same((await concerts()).slice(-1), ['05-01 Kiel Hall: web'], 'one answer has it, and says who else plays');
   await prisma.concert.updateMany({ where: ours, data: { createdAt: at() } });
   await prisma.artistConcert.updateMany({ where: { concertId: { in: (await prisma.concert.findMany({ where: ours })).map((c) => c.id) } }, data: { createdAt: at() } });
   const news = async (id: number) => (await getNews(id, (await getRelevantConcerts(id)).concerts, START)).size;
