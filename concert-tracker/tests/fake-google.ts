@@ -269,7 +269,7 @@ export class FakeGoogle {
       return method === 'DELETE' ? [204] : [200, q.get('alt') === 'media' ? file.content : this.shown(file)];
     }
     if (method === 'GET') {
-      if (q.get('q') !== 'trashed = false') return no(400, 'invalid', 'Only this one question is known here');
+      if (q.get('q') !== "trashed = false and 'me' in owners") return no(400, 'invalid', 'Only this one question is known here');
       const all = this.onDrive(account);
       const from = Number(q.get('pageToken') ?? 0);
       const to = from + Math.min(this.pageSize, Number(q.get('pageSize') ?? 100));

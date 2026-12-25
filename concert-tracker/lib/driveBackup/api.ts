@@ -37,13 +37,13 @@ function fileOf(f: Body): DriveFile | null {
   };
 }
 
-/** All the app has put there that isn't in the bin, nor in a folder that is. */
+/** All the app has put there that isn't in the bin, nor in a folder that is. Not what somebody else shares with them: that is another user's. */
 export async function listFiles(as: As): Promise<Reply<DriveFile[]>> {
   const all: DriveFile[] = [];
   let page = '';
   // A page may be empty though more follow
   do {
-    const reply = await call(as, files({ q: 'trashed = false', spaces: 'drive', pageSize: '1000', fields: `nextPageToken,files(${FIELDS})`, ...(page && { pageToken: page }) }), {},
+    const reply = await call(as, files({ q: "trashed = false and 'me' in owners", spaces: 'drive', pageSize: '1000', fields: `nextPageToken,files(${FIELDS})`, ...(page && { pageToken: page }) }), {},
       json((body) => (Array.isArray(body?.files) ? { files: body.files as Body[], next: text(body.nextPageToken) ?? '' } : null)));
     if (reply.kind !== 'ok') return reply;
     all.push(...reply.value.files.flatMap((f) => fileOf(f) ?? []));
