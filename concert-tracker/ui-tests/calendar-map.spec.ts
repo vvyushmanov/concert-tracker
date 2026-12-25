@@ -410,7 +410,7 @@ test('a list that loads after the map leaves no concert out of view (#331)', asy
     }
     await route.fulfill({ response });
   });
-  await page.goto('/map');
+  await page.goto('/map', { waitUntil: 'commit' }); // `load` may wait for the list
   await list;
   // The map has opened with the list's place, too.
   await expect(page.locator('.custom-cluster-icon').first()).toBeVisible();
@@ -439,24 +439,28 @@ test.describe('a map that changes its size', () => {
   const TWO = '/map?period=14&lens=saved';
   const sizes = (isMobile: boolean) =>
     isMobile ? [{ width: 390, height: 844 }, { width: 844, height: 390 }] : [{ width: 1440, height: 900 }, { width: 1024, height: 768 }];
-  /** How far İstanbul is from the middle of the map: another zoom or another middle changes it, another size alone doesn't. */
-  const fromMiddle = async (page: Page) => {
-    const [map, marker] = await Promise.all([
-      box(page.locator('.leaflet-container')),
-      box(page.getByRole('button', { name: 'Glass Cathedral - European Tour' })),
-    ]);
+  const istanbul = (page: Page) => page.getByRole('button', { name: 'Glass Cathedral - European Tour' });
+  /** How far a marker is from the middle of the map: another zoom or another middle changes it, another size alone doesn't. */
+  const fromMiddle = async (page: Page, of = istanbul(page)) => {
+    const [map, marker] = await Promise.all([box(page.locator('.leaflet-container')), box(of)]);
     return { x: marker.x + marker.width / 2 - map.x - map.width / 2, y: marker.y + marker.height / 2 - map.y - map.height / 2 };
   };
-  const awayFrom = async (page: Page, place: { x: number; y: number }) => {
-    const now = await fromMiddle(page);
+  const awayFrom = async (page: Page, place: { x: number; y: number }, of = istanbul(page)) => {
+    const now = await fromMiddle(page, of);
     return Math.hypot(now.x - place.x, now.y - place.y);
   };
-  const open = async (page: Page, size: { width: number; height: number }) => {
+  const open = async (page: Page, size: { width: number; height: number }, url = TWO, concerts = 2) => {
     await page.setViewportSize(size);
-    await page.goto(TWO);
-    await expect(page.locator('.custom-concert-marker')).toHaveCount(2);
-    // On a computer the list is there too, and the map has the size it keeps.
-    if (size.width >= 1024) await expect(page.getByText('2 concerts in this area')).toBeVisible();
+    await page.goto(url);
+    // On a computer the list is there too, beside the map.
+    if (size.width >= 1024) await expect(page.getByText(`${concerts} concerts in this area`)).toBeVisible();
+    else await expect(page.getByRole('button', { name: /^List/ })).toHaveText(`List(${concerts})`);
+    // The list may count the concerts before the map has them. Then it takes its size, and groups glide to their places.
+    await expect(page.locator('.leaflet-marker-icon').first()).toBeAttached();
+    await page.waitForFunction(async () => {
+      await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+      return document.querySelector('.leaflet-container')!.getAnimations({ subtree: true }).length === 0;
+    });
   };
 
   test('shows the concerts as if it had opened with that size', async ({ page, isMobile }) => {
@@ -493,11 +497,33 @@ test.describe('a map that changes its size', () => {
     });
   }
 
+  test('stays where it is while the concerts of one place are spread out', async ({ page, isMobile }) => {
+    const [before, sideways] = sizes(isMobile);
+    // Another zoom would fit there, and the group is still in view.
+    const after = isMobile ? sideways : { width: 1150, height: 800 };
+    // Three in İstanbul, two in Tbilisi.
+    await open(page, before, '/map?cc=tr,ge', 5);
+    const group = page.getByRole('button', { name: '3 concerts', exact: true });
+    const opened = await fromMiddle(page, group);
+    // For a moment after the map has opened, while its groups are being put together, a click does nothing.
+    await expect(async () => {
+      if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
+      expect(await group.getAttribute('aria-expanded')).toBe('true');
+    }).toPass();
+    const spread = page.locator('.custom-concert-marker');
+    await expect(spread).toHaveCount(3);
+    await page.setViewportSize(after);
+    await expect.poll(() => awayFrom(page, opened, group)).toBeLessThan(3);
+    await expect(spread).toHaveCount(3);
+    await expect(group).toHaveAttribute('aria-expanded', 'true');
+    await expect(group).toBeInViewport();
+  });
+
   test('stays where it is while a popup is open', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'beside the list the map is so narrow that it moves to show the popup');
     await open(page, { width: 1000, height: 800 });
     const opened = await fromMiddle(page);
-    await page.getByRole('button', { name: 'Glass Cathedral - European Tour' }).click();
+    await istanbul(page).click();
     const popup = page.locator('.leaflet-popup');
     await expect(popup).toBeVisible();
     await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));

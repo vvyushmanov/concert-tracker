@@ -149,11 +149,12 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     });
 
     // Its size changes with the window and with the list next to it, which may load after the map has
-    // opened (#331). Leaflet keeps the zoom then, and concerts would be out of view. An open popup stays
-    // where it is: closer or further away its marker may join a group, and take it along.
+    // opened (#331). Leaflet keeps the zoom then, and concerts would be out of view. Not while a popup is
+    // open, or a group whose concerts are all in one place, spread out around it: another zoom closes them.
+    const groupOpen = () => map.getContainer().querySelector('.custom-cluster-icon[aria-expanded="true"]') !== null;
     const resize = new ResizeObserver(() => {
       map.invalidateSize();
-      if (fittedRef.current && !movedRef.current && !popup) fit();
+      if (fittedRef.current && !movedRef.current && !popup && !groupOpen()) fit();
     });
     resize.observe(map.getContainer());
 
