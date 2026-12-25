@@ -2,6 +2,7 @@
   "name": "concert-tracker",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -19,6 +20,7 @@
     "ux:measure": "node ux/measure.mjs"
   },
   "dependencies": {
+    "@photostructure/tz-lookup": "^11.8.0",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.4.0",

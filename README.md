@@ -208,3 +208,8 @@ rolls out to the cluster.
 The roadmap lives in [GitHub Issues](https://github.com/vvyushmanov/concert-tracker/issues):
 Telegram notifications, [Spotify](https://github.com/vvyushmanov/concert-tracker/issues/16),
 pagination, a UI redesign and the rest.
+
+## Licence
+
+[MIT](LICENSE). One file is not under it: `concert-tracker/lib/trips/entryRules.json` is made from Wikipedia and keeps
+its licence, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

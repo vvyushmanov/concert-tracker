@@ -199,7 +199,11 @@ export default function GlobalSettings() {
         body: JSON.stringify(settings)
       });
 
-      if (!response.ok) throw new Error('Failed to save settings');
+      if (!response.ok) {
+        const { error } = await response.json().catch(() => ({}));
+        setMessage({ type: 'error', text: response.status === 400 && error ? error : 'Failed to save settings' });
+        return;
+      }
 
       setMessage({ type: 'success', text: 'Global settings saved successfully.' });
       router.refresh();
@@ -304,6 +308,7 @@ export default function GlobalSettings() {
                     {setting.key === 'GOOGLE_CLIENT_ID' && 'Client ID of your app at console.cloud.google.com: users can sign in with Google then. docs/SIGN_IN.md says how to make one'}
                     {setting.key === 'GOOGLE_CLIENT_SECRET' && 'Client secret of the same app'}
                     {setting.key === 'SETLISTFM_API_KEY' && 'setlist.fm API key (free at setlist.fm/settings/api): concert pages show what the bands have played lately'}
+                    {setting.key === 'TRANSITOUS_CONTACT' && 'An address on the web or for mail where Transitous reaches you: it wants one with every question. Trips show real trains and buses then (free; docs/TRIPS.md)'}
                   </span>
                 </label>
                 {renderInput(setting)}

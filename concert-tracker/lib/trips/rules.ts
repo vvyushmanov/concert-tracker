@@ -138,17 +138,19 @@ export const byDay = (list: TripConcert[]): TripConcert[] => [...list].sort((a, 
 /** Every day it is on. */
 export const daysOf = (c: Pick<TripConcert, 'day' | 'last'>): number[] => range(0, (c.last - c.day) / DAY).map((n) => c.day + n * DAY);
 
-const hoursText = (h: number): string => `~${Number(h.toFixed(1))} h`;
+/** A train that takes little longer than an estimate may is still one for the early morning. */
+const TIMED_EXTRA_HOURS = 0.5;
+export const EARLY_RIDE_HOURS = SHORT_RIDE_HOURS + TIMED_EXTRA_HOURS;
 
-/** Why one can't see `b` after `a`, or ''. */
-export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'rideHours'>): string {
+/** Why one can't see `b` after `a`, or ''. `timed`: how long the ride takes by the timetable, instead of the estimate. */
+export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'rideHours'>, timed?: number): string {
   if (b.day <= a.last) return 'the same evening';
-  const hours = rideHours(a.city, b.city);
+  const hours = timed ?? rideHours(a.city, b.city);
   if (hours === Infinity) return `no train or bus between ${a.city.name} and ${b.city.name}`;
-  const between = () => `${hoursText(hours)} from ${a.city.name} to ${b.city.name}`;
+  const between = () => `${timed === undefined ? '~' : ''}${Number(hours.toFixed(1))} h from ${a.city.name} to ${b.city.name}`;
   if (hours > rules.rideHours) return `${between()}, over your ${rules.rideHours} h`;
   // A free day in between, or a weekend, has time for any ride.
-  if (hours <= SHORT_RIDE_HOURS || isWeekend(b.day) || b.day - a.last > DAY) return '';
+  if (hours <= (timed === undefined ? SHORT_RIDE_HOURS : EARLY_RIDE_HOURS) || isWeekend(b.day) || b.day - a.last > DAY) return '';
   return `${between()} on a work day`;
 }
 
@@ -416,6 +418,9 @@ export const moveDays = (plan: Plan, days: TripDays): Plan => ({
 export interface Ride {
   from: City;
   to: City;
+  /** The concerts it is between. */
+  after: TripConcert;
+  before: TripConcert;
   hours: number;
   euros: number;
   day: number;
@@ -432,7 +437,7 @@ export function ridesOf(picks: TripConcert[], rules: Pick<TripRules, 'rideHours'
     const a = picks[i];
     const hours = rideHours(a.city, b.city);
     if (hours === 0) return [];
-    const base = { from: a.city, to: b.city, hours, euros: rideEuros(a.city, b.city), problem: clash(a, b, rules) };
+    const base = { from: a.city, to: b.city, after: a, before: b, hours, euros: rideEuros(a.city, b.city), problem: clash(a, b, rules) };
     if (isWeekend(b.day)) return [{ ...base, day: b.day, when: 'during the day', first: true }];
     if (b.day - a.last <= DAY) return [{ ...base, day: b.day, when: 'early, before work', first: true }];
     return [{ ...base, day: b.day - DAY, when: isWeekend(b.day - DAY) ? 'during the day' : 'after work', first: false }];

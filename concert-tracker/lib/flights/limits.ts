@@ -26,8 +26,9 @@ const REFUSED = 'refused: ';
 
 const now = () => Math.floor(Date.now() / 1000);
 
-/** setlist.fm's (lib/setlists/) are kept the same way. */
-type Provider = Source | 'setlistfm';
+/** setlist.fm's (lib/setlists/) and Transitous' (lib/trips/rideTimes.ts) are kept the same way. */
+type Provider = Source | 'setlistfm' | 'transitous';
+const TAG: Partial<Record<Provider, string>> = { setlistfm: '[setlists]', transitous: '[trips]' };
 
 /** One source during one run: stops asking after a refusal, a long wait, or three failures in a row. */
 export class Guard {
@@ -80,7 +81,7 @@ export class Guard {
     this.reason = reason;
     const data = { nextAttemptAt: until, reason: reason.slice(0, 255), updatedAt: now() };
     await retryWrite(() => prisma.providerCooldown.upsert({ where: { provider: this.source }, update: data, create: { provider: this.source, ...data } }));
-    console.warn(`${this.source === 'setlistfm' ? '[setlists]' : '[job=flights]'} ${this.source}: ${reason}; paused until ${new Date(until * 1000).toISOString()}`);
+    console.warn(`${TAG[this.source] ?? '[job=flights]'} ${this.source}: ${reason}; paused until ${new Date(until * 1000).toISOString()}`);
   }
 }
 
