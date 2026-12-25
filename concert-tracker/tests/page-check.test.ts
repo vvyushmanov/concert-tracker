@@ -48,6 +48,9 @@ const news = page('Iron Vale announce European tour with Ashen Crown', `<h1>Iron
 eq([is(news, claim('2027-03-14', 'Paris')), is(news, claim('2027-03-15', 'Lyon')), is(news, claim('2027-03-14', 'Lyon'))], ['yes', 'yes', 'not beside'], 'news: a line for each date, the month first');
 eq(is(news, claim('2027-12-03', 'Berlin')), 'day', '03/12 isn\'t 3 December where 03/14 stands beside it');
 
+const album = (sentence: string, open = '<p>', close = '</p>') => page('Iron Vale announce European tour', [sentence, '12.03.2027 Berlin, Halle am Ufer', '13.03.2027 Hamburg, Gruenspan'].map((t) => open + t + close).join(''));
+eq(['Iron Vale release their new album on 12 February 2027', 'Iron Vale release their new album on 12 February 2027, their fifth'].flatMap((t) => [is(album(t), claim('2027-03-12', 'Berlin')), is(album(t, '', '<br>'), claim('2027-03-12', 'Berlin'))]), Array(4).fill('yes'), 'a sentence about the band with another day isn\'t a row of the list');
+
 console.log('— languages —');
 for (const [what, line, day, cities] of [
   ['French', 'vendredi 12 mars 2027 – Lyon, Transbordeur', '2027-03-12', ['Lyon']],
@@ -88,6 +91,7 @@ eq(said(italian, claim('2027-03-12', ['Milan', 'Milano'], { venue: 'Alcatraz', l
 eq([is(italian, claim('2027-03-13', 'Milano')), is(italian, claim('2027-03-12', 'Roma')), is(italian, claim('2027-03-12', 'Milano', { artist: 'Nordwind' }))], ['day', 'city', 'artist'], 'day, city and band have to be right there, too');
 eq(is(page('Biglietti', '', machine(',"eventStatus":"https://schema.org/EventCancelled"')), claim('2027-03-12', 'Milano')), 'cancelled', 'a cancelled one');
 eq(is(page('Biglietti', '<ul><li>12.03.2027 Milano, Iron Vale – ANNULLATO</li></ul>', machine()), claim('2027-03-12', 'Milano')), 'cancelled', 'cancelled where one reads it, and the machines haven\'t been told');
+eq(is(page('Iron Vale', '<h1>Iron Vale</h1><p>Alcatraz, 20:00</p><ul><li>12.03.2027 Ashen Tide, Milano – ANNULLATO</li><li>14.03.2027 Nordwind, Milano</li></ul>', machine()), claim('2027-03-12', 'Milano')), 'yes', 'another band\'s row is cancelled');
 eq(is(page('x', '', machine().replace('"@graph"', '"@graph')), claim('2027-03-12', 'Milano')), 'day', 'what can\'t be read is left out');
 
 const priced = page('Clubs', `<table>${[['12.03.', 'Iron Vale', 'Berlin'], ['13.03.', 'Ashen Crown', 'Hamburg'], ['14.03.', 'Nordwind', 'Bonn']].map((r) => `<tr>${[...r, '25 €'].map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`);
@@ -97,6 +101,8 @@ const wrapped = page('Iron Vale Tickets', `<ul>${boxes(['Iron Vale', '12.03.2027
 eq([is(wrapped, claim('2027-03-12', 'Berlin')), is(wrapped, claim('2027-03-13', 'Hamburg')), is(wrapped, claim('2027-03-14', 'Bonn'))], ['yes', 'artist not beside', 'artist not beside'], 'what else a shop sells, with day and city in a box of their own');
 const fest = page('Iron Vale – Tour', '<ul><li>12.03.2027 Berlin, Halle am Ufer</li><li>13.03.2027 Hamburg, Gruenspan</li><li>14.03.2027 Leipzig, Iron Vale Fest</li></ul>');
 eq([is(fest, claim('2027-03-12', 'Berlin'), OWN), is(fest, claim('2027-03-14', 'Leipzig'), OWN)], ['yes', 'yes'], 'on the band\'s own site one row may name it and the others don\'t');
+
+eq(is(page('Clubs', '<ul><li><b>Iron Vale</b> <span>12.03.2027</span> <span>Berlin</span> <span><span>€</span>27.10</span></li><li><b>Nordwind</b> <span>14.03.2027</span> <span>Bonn</span> <span><span>€</span>19.10</span></li></ul>'), claim('2027-03-12', 'Berlin')), 'yes', 'a price whose sign has an element of its own');
 
 console.log('— venues —');
 const venue = page('Iron Vale | 12 marca 2027 | Progresja, Warszawa', '<h1>Iron Vale</h1><p>Support: Ashen Crown</p><p>Bramy: 19:00</p><a href="https://www.eventim.pl/event/5">Kup bilet</a><aside><h3>Inne koncerty</h3><ul><li>Nordwind</li><li>19 marca: Hollow Tide</li></ul></aside>');
@@ -152,6 +158,7 @@ eq(is(line('Iron Vale, 12.03.2027, Berlin, bei Nordwind im Astra: ABGESAGT'), cl
 eq([is(evening('<p>Das Konzert ist abgesagt.</p>'), claim('2027-03-12', 'Berlin')), is(page('ABGESAGT: Iron Vale – Berlin, 12.03.2027', '<p>12.03.2027, Berlin</p>'), claim('2027-03-12', 'Berlin'))], ['cancelled', 'cancelled'], 'and one that is');
 eq(['Si comunica che il concerto del 12.03.2027 a Berlin è stato annullato', '12.03.2027 Berlin – CANCELLED, ticket holders should contact their point of sale', 'Het concert op 12 maart 2027 in Berlin is uitgesteld'].map((t) => is(line(`Iron Vale: ${t}`), claim('2027-03-12', 'Berlin'))), Array(3).fill('cancelled'), 'words that look like a condition, or like a new day, and aren\'t');
 eq(['Tickets cannot be cancelled or refunded.', 'If the event is postponed or cancelled, tickets stay valid.', 'Se il concerto viene annullato, il biglietto è rimborsato.', 'Si le concert est annulé, les billets sont remboursés.'].map((t) => is(evening(`<p>${t}</p>`), claim('2027-03-12', 'Berlin'))), Array(4).fill('yes'), 'more of the terms');
+eq(['Orders may be cancelled if the ticket limit is exceeded.', 'Das Konzert kann abgesagt werden, wenn zu wenige kommen.', 'Si votre concert est annulé, vous serez remboursé.', 'Si su evento es cancelado, le devolvemos el dinero.', 'Remboursé si annulé.'].map((t) => is(evening(`<p>${t}</p>`), claim('2027-03-12', 'Berlin'))), Array(5).fill('yes'), 'and more: the condition behind the word, and other words for it');
 eq(['POSTPONED, new date: 12.03.2027', 'verschoben, neuer Termin: Fr., 12.03.2027', 'verlegt auf Freitag, den 12.03.2027', 'postponed to a new date: 12.03.2027'].map((t) => is(line(`Iron Vale, Berlin – ${t}`), claim('2027-03-12', 'Berlin'))), Array(4).fill('yes'), 'the new day of one that was moved');
 eq(['verlegt auf Donnerstag, den 14.10.2027', 'rescheduled to a new date: 14 October 2027', 'reporté au jeudi 14 octobre 2027', 'postponed to 14.10.2027'].map((t) => is(line(`Iron Vale, Berlin, 12.03.2027 ${t}`), claim('2027-03-12', 'Berlin'))), Array(4).fill('cancelled'), 'and the old one');
 eq(is(line('12.03.2027 Ashen Crown, Berlin – ABGESAGT', 'Clubs'), claim('2027-03-12', 'Berlin')), 'artist', 'another band\'s is cancelled there on the same day');
@@ -216,6 +223,7 @@ const tags = Array.from({ length: 2000 }, (_, i) => `<b id=${i}>`).join('');
 quick('elements that multiply', page('x', `<p>${tags}${'x<p>'.repeat(100_000)}`));
 quick('dates without end', page('Iron Vale', `<h1>Iron Vale ${'x'.repeat(500_000)}</h1>${'<p>Iron Vale 12.03. Berlin</p>'.repeat(50_000)}`));
 quick('headings without end', page('Iron Vale', `${'<h1>x</h1>'.repeat(150_000)}${'Iron Vale, 12.03. Berlin, '.repeat(80_000)}`));
+quick('times inside times', page('Iron Vale', `${'<time datetime="2027-06-15">1.1. '.repeat(240)}${'1.1. '.repeat(300_000)}`));
 quick('one line of them', page('Iron Vale', 'Iron Vale 12.03. Berlin 13.03. Hamburg '.repeat(40_000)));
 quick('data for machines that doesn\'t end', page('x', `<script type="application/ld+json">{"@type":"Event","startDate":"${'T12:00'.repeat(100_000)}"}--> ${' '.repeat(1_000_000)}x</script>`));
 

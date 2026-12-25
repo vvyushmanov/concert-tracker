@@ -37,6 +37,8 @@ const FILLER = new Set(['st', 'nd', 'rd', 'th', 'er', 'eme', 'e', 'of', 'de', 'd
 const MONEY = 'eur|ps|gbp|usd|chf|pln|zl|czk|kc|huf|ron|lei|sek|nok|dkk|kr|try|tl|lv|bgn|rsd|gel|amd|kzt';
 const NOT_A_DAY_AFTER = new RegExp(`^\\s?(?:uhr|hrs|\\$|%|:\\d|(?:h|pm|am|km|${MONEY})(?!\\p{L}))`, 'u');
 const NOT_A_DAY_BEFORE = new RegExp(`(?:[$:] ?|(?<!\\p{L})(?:(?:um|at|kl\\.?) |(?:${MONEY}) ?))$`, 'u'); // in the same line: a row can end with its price
+/** "€" in an element of its own, and the number in the next. Not "25 €" at the end of a row, with the next row's day behind it. */
+const NOT_A_DAY_BELOW = new RegExp(`(?<!(?<![\\d.:/-])(?!20[23]\\d)\\d{1,5}(?:[.,]\\d{2})?[\\s,–-]{0,4})(?:\\$|(?<!\\p{L})(?:${MONEY}))\\n$`, 'u');
 
 /** Does the page write 12/03 or 03/12? Told by the dates that can only be one of them. */
 function slashOrder(text: string): 'day first' | 'month first' | undefined {
@@ -121,7 +123,7 @@ export function findDays(text: string): PageDay[] {
       }
       const tail = text.slice(tokens[i + 1].to, tokens[i + 1].to + 6);
       const alone = sign === '/' || (sign === '.' && (/^\.(?!\d)/.test(tail) || (tokens[i].word.length === 2 && tokens[i + 1].word.length === 2 && !/^\.\d/.test(tail))));
-      if (options.length && alone && !NOT_A_DAY_AFTER.test(tail) && !NOT_A_DAY_BEFORE.test(text.slice(Math.max(0, tokens[i].from - 6), tokens[i].from))) {
+      if (options.length && alone && !NOT_A_DAY_AFTER.test(tail) && !NOT_A_DAY_BEFORE.test(text.slice(Math.max(0, tokens[i].from - 6), tokens[i].from)) && !NOT_A_DAY_BELOW.test(text.slice(Math.max(0, tokens[i].from - 20), tokens[i].from))) {
         const year = yearAfter(i + 1);
         return { ends: [{ options, year }], last: year ? i + 2 : i + 1 };
       }

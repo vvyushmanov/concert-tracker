@@ -234,12 +234,11 @@ export function readPage(html: string, url: string, readOn?: string): Page {
   let next = 0;
   for (const { part, day } of times) {
     while (next < page.days.length && page.days[next].to <= part.from) next++;
-    for (let i = next; i < page.days.length && page.days[i].from < part.to; i++) {
+    const near = [0, -1, 1].map((shift) => new Date(Date.parse(day) + shift * 86_400_000)); // in UTC it may be the day before or after
+    // one element tells one time: what holds a whole list of days is something else
+    for (let i = next; i < Math.min(page.days.length, next + 4) && page.days[i].from < part.to; i++) {
       for (const end of page.days[i].ends) {
-        for (const shift of end.year === undefined ? [0, -1, 1] : []) { // in UTC it may be the day before or after
-          const at = new Date(Date.parse(day) + shift * 86_400_000);
-          if (end.options.some(([d, m]) => d === at.getUTCDate() && m === at.getUTCMonth() + 1)) { end.year = at.getUTCFullYear(); break; }
-        }
+        if (end.year === undefined) end.year = near.find((at) => end.options.some(([d, m]) => d === at.getUTCDate() && m === at.getUTCMonth() + 1))?.getUTCFullYear();
       }
     }
   }

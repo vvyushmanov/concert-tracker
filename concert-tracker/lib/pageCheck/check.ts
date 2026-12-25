@@ -134,8 +134,13 @@ const MOVED_TO = new RegExp(`(?<!\\p{L})(?:${MOVED})\\s(?:to|auf|au|al|para|naar
 /** The same, or only "auf den" and "new date:". */
 const NEW_DAY = new RegExp(`(?<!\\p{L})(?:(?:${MOVED})\\s(?:to|auf|au|al|para|naar|op|na)|auf|to|new date|neuer termin|neues datum|ersatztermin|nouvelle date|nueva fecha|nuova data|nova data|nieuwe datum|nowy termin|nowa data|novy termin|yeni tarih)(?!\\p{L})${FILL}`, 'u');
 /** "Refunded only if the event is cancelled": what makes it a condition stands before it. */
-const IF = word('if|unless|in case|in the event|should|wenn|falls|sollten?|bei absage oder|si (?:le|la|l|un|une|cet|cette|el|los|las|se)|se (?:il|lo|la|l|o|a|for)|en cas|en caso|in caso|em caso|jesli|jezeli|w przypadku|pokud|v pripade|esli|v sluchae|indien|bij annulering');
-const NOT = /(?<!\p{L})(?:not|cannot|can.?t|never|nicht|non|pas|no|nie)\s(?:be\s|been\s|etre\s|essere\s|ser\s)?$/u;
+const IF = word('if|unless|in case|in the event|should|wenn|falls|sollten?|bei absage oder|se (?:il|lo|la|l|o|a|for)|en cas|en caso|in caso|em caso|jesli|jezeli|w przypadku|pokud|v pripade|esli|v sluchae|indien|bij annulering');
+/** "Si" is "if" in French and Spanish; in Italian and Czech it is something else, so it depends on the word behind it. */
+const SI = word('si');
+const AFTER_SI = /^(?:annule|reporte|deplace|cancelad|aplazad|trasladad)/;
+/** Behind the word: "may be cancelled if…", "abgesagt werden, wenn…". */
+const IF_BEHIND = /^(?:\s(?:werden|wird|or\s\p{L}+|oder\s\p{L}+))*,?\s(?:if|unless|in case|in the event|wenn|falls|sofern|si|en cas|en caso|in caso|em caso|se|jesli|jezeli|pokud|indien|als)(?!\p{L})/u;
+const NOT = /(?<!\p{L})(?:not|cannot|can.?t|never|nicht|non|pas|no|nie|may|might|can|could|kann|konnen|konnte|peut|puede|puo|pode)\s(?:be\s|been\s|etre\s|essere\s|ser\s)?$/u;
 const TOUR = word('tour|tours|tournee|gira|turne|turnesi|tur|turneia');
 /** "…on 23 April in Cologne. Then follow Leipzig and Dresden": not "St. Albans" or "feat. ". */
 const SENTENCE_ENDS = /\p{L}{4}[.!?]\s\p{L}/u;
@@ -146,8 +151,11 @@ const GOES_ON = word('then|before|after|danach|dann|bevor|nach|puis|avant|apres|
 
 /** Does it say that the concert is off? Not in what the terms say of any concert. */
 const isOff = (said: string, isNew: boolean): boolean => said.split(/\n|(?<=\p{L}{3}[.!?])\s/u).some((s) => [CANCELLED, ...(isNew ? [] : [POSTPONED])].some((off) => {
-  const at = s.search(off);
-  return at >= 0 && !IF.test(s.slice(0, at)) && !NOT.test(s.slice(Math.max(0, at - 30), at));
+  const found = off.exec(s);
+  if (!found) return false;
+  const before = s.slice(0, found.index);
+  const isIf = IF.test(before) || (AFTER_SI.test(found[0]) && SI.test(before)) || IF_BEHIND.test(s.slice(found.index + found[0].length));
+  return !isIf && !NOT.test(before.slice(-30));
 }));
 
 export function check(claim: Claim, page: Page): Finding {
@@ -250,13 +258,16 @@ export function check(claim: Claim, page: Page): Finding {
   const bare = (h: string) => h.replace(/^the(?=.{3})/, '');
   const isOwnSite = name.length >= 3 && host.some((h) => bare(h).startsWith(bare(name)) && /^(?:official|band|music|metal|rock|hq|online|live|tour|site|world|church|uk|us|de)*$/.test(bare(h).slice(bare(name).length)));
   const isInTitle = artists.some(inTitle);
-  /** How a row is built, by its elements: from this part of it up to the largest that has no second date. */
+  /**
+   * How a row is built, by its elements: from this part of it up to the largest that has no second date.
+   * A paragraph or a line alone is no row: "Iron Vale release their album on 12 February" stands above the dates.
+   */
   const shapesOf = (row: number): string[] => {
     const shapes: string[] = [];
     for (let i = row, seen = 0; i >= 0 && seen < 12 && parts[i].to - parts[i].from <= ROW && isOneWithin(days, parts[i].from, parts[i].to); i = parts[i].up, seen++) {
       const tags = [parts[i].tag];
       for (let k = i + 1; k < parts.length && k < i + 40 && parts[k].from < parts[i].to; k++) tags.push(parts[k].tag);
-      shapes.push(tags.join(' '));
+      if (tags.length > 1 || (ROWS.has(tags[0]) && tags[0] !== '#line')) shapes.push(tags.join(' '));
     }
     return shapes;
   };
@@ -350,6 +361,8 @@ export function check(claim: Claim, page: Page): Finding {
   /** Without rows: only what belongs to the date is said of it. */
   let line: { date: PageDay; mine: Place } | undefined;
   let row = -1;
+  /** The row that says cancelled names the artist, too. */
+  let isTheirsOff = false;
   let missing: Missing = dates.length ? (cities.length ? 'not beside' : 'city') : onDay.length ? (there.length ? 'artist not beside' : 'city') : read.includes('other year') ? 'another year' : 'day';
   for (const date of dates.slice(0, 500)) {
     const nearby = cities.slice(Math.max(0, firstFrom(cities, date.from - BESIDE - 100)), firstFrom(cities, date.to + BESIDE + 1));
@@ -380,14 +393,14 @@ export function check(claim: Claim, page: Page): Finding {
     const says = matter({ from: mine.from, to: Math.min(mine.to, mine.from + ROW) }, date);
     const next = others[firstFrom(others, date.to)];
     const isNew = NEW_DAY.test(text.slice(Math.max(0, date.from - 60), date.from));
-    if (isOff(says, isNew) || (next && next.from - date.to < 80 && MOVED_TO.test(text.slice(date.to, next.from)))) { missing = 'cancelled'; continue; }
+    if (isOff(says, isNew) || (next && next.from - date.to < 80 && MOVED_TO.test(text.slice(date.to, next.from)))) { missing = 'cancelled'; isTheirsOff ||= isBeside; continue; }
     region = matter(mine, date);
     line = isRow ? undefined : { date, mine };
     row = isRow ? part : -1;
     if (isBeside) break; // the best there is; else a later date may have the name beside it
   }
 
-  const isRowOff = region === undefined && missing === 'cancelled';
+  const isRowOff = region === undefined && missing === 'cancelled' && (!event || isTheirsOff);
   if (event?.cancelled || isRowOff || (isSingle && (event || region !== undefined) && isOff(title, true))) return { kind: 'not there', missing: 'cancelled' };
   if (!event && region === undefined) {
     const isNamed = artists.length > 0 || isOwnSite || page.events.some((e) => isIn(e.name) || e.performers.some(isIn));
