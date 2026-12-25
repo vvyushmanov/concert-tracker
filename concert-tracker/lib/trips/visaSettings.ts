@@ -125,10 +125,12 @@ export interface VisaPage {
   }) | null;
 }
 
+const byName = <T extends { name: string }>(list: T[]) => list.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+export const passportChoices = () => byName(Array.from(PASSPORTS, (code) => ({ code, name: countryName(code) })));
+
 export async function visaPage(userId: number): Promise<VisaPage> {
   const [settings, active] = await Promise.all([getVisas(userId), prisma.userActiveCountry.findMany({ where: { userId }, select: { country: { select: { code: true } } } })]);
-  const byName = <T extends { name: string }>(list: T[]) => list.sort((a, b) => a.name.localeCompare(b.name, 'en'));
-  const passports = byName(Array.from(PASSPORTS, (code) => ({ code, name: countryName(code) })));
+  const passports = passportChoices();
   const facts = settings && settings !== 'lost' ? await factsOf(userId, settings) : null;
   if (!facts) return { passports, lost: settings !== null, mine: null };
   const { passport: info, codes, entryFor } = facts;

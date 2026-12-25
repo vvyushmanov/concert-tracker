@@ -113,3 +113,22 @@ test('an audit entry opens with the keyboard', async ({ page, user }) => {
   await expect(page.getByText(name)).toHaveCount(2);
   await noSeriousProblems(page);
 });
+
+test('an admin ticks who is on the list at Spotify', async ({ page, user, allowErrors }) => {
+  allowErrors(/500/);
+  await fewUsers(page, user);
+  await page.goto('/admin/users');
+  const listed = page.getByRole('checkbox', { name: `${user.username} is on the list at Spotify` });
+  await page.route(`**/api/admin/users/${user.id}`, (route) => route.fulfill({ status: 500 }), { times: 1 });
+  await listed.click();
+  await expect(page.getByText("Couldn't save. Try again.")).toBeVisible();
+  await expect(listed).not.toBeChecked();
+  await listed.check();
+  await expect(page.getByText(`${user.username} is offered Spotify in the first steps`)).toBeVisible();
+  await noSeriousProblems(page);
+  await page.reload();
+  await expect(listed).toBeChecked();
+  await listed.uncheck();
+  await expect(page.getByText(`${user.username} is not offered Spotify in the first steps any more`)).toBeVisible();
+  expect(await prisma.userSetting.count({ where: { userId: user.id, key: 'SPOTIFY_LISTED' } })).toBe(0);
+});

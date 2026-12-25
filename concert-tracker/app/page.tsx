@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
@@ -12,6 +11,7 @@ import { flightsFor } from '@/lib/flights/read';
 import { toPageConcert } from '@/lib/pageConcert';
 import { tourKey } from '@/lib/tours';
 import { getVisit } from '@/lib/visits';
+import SetupAgain from './components/SetupAgain';
 import ConcertGrid from './ConcertGrid';
 import HintStrip from './HintStrip';
 import SharedConcertDrawer from './SharedConcertDrawer';
@@ -110,12 +110,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
               <p className="text-gray-600 dark:text-gray-400 mb-6">
                 Follow some artists and pick your countries to see relevant concerts. 🎵
               </p>
-              <Link
-                href="/artists"
-                className="inline-block px-6 py-3 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
-              >
-                Manage Artists
-              </Link>
+              <SetupAgain step="artists" className="min-h-[44px] rounded-md bg-blue-700 px-6 py-3 text-white hover:bg-blue-800">Choose artists</SetupAgain>
             </div>
             <SharedConcertDrawer serverToday={today} />
             <VisitReport visit={visit} />

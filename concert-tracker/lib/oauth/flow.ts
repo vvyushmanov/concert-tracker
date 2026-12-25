@@ -12,6 +12,8 @@ import { type Account, linkAccount, type ProviderId, whose } from '@/lib/identit
 import { join, openInvite } from '@/lib/invites';
 import { prisma } from '@/lib/prisma';
 import { publicOrigin } from '@/lib/publicUrl';
+import { getSetup } from '@/lib/setup';
+import type { Step } from '@/lib/setupSteps';
 import { safeCallbackUrl } from '@/lib/safeCallback';
 import { open, seal } from '@/lib/secretBox';
 import { CALLBACK as SPOTIFY_CALLBACK, connect, logIn, renew, SCOPES, spotifyApp, type SpotifyLogin } from '@/lib/spotify/account';
@@ -41,6 +43,8 @@ const LONGEST_CALLBACK = 1500;
 interface Provider {
   callback: string;
   tab: string;
+  /** The step of the setup that offers it. */
+  step: Step;
   /** Null: this server has no app there. */
   authorize(secrets: Secrets, redirectUri: string, purpose: Purpose): Promise<string | null>;
   whoIsIt(query: URLSearchParams, secrets: Secrets, redirectUri: string): Promise<Answer>;
@@ -51,6 +55,7 @@ const PROVIDERS: Record<ProviderId, Provider> = {
   google: {
     callback: '/api/google/callback',
     tab: 'account',
+    step: 'more',
     async authorize(secrets, redirectUri, purpose) {
       const app = await googleApp();
       if (!app) return null;
@@ -70,6 +75,7 @@ const PROVIDERS: Record<ProviderId, Provider> = {
   spotify: {
     callback: SPOTIFY_CALLBACK,
     tab: 'spotify',
+    step: 'artists',
     async authorize({ state }, redirectUri, purpose) {
       const app = await spotifyApp();
       // Whoever joins or connects has to see whose account it is: the browser may be somebody else's.
@@ -105,7 +111,7 @@ const tabOf = (id: ProviderId, purpose: Purpose) => (purpose.kind !== 'connect' 
 
 /** Back to where they came from, which says how it ended, if it says anything. */
 function sayIt(id: ProviderId, purpose: Purpose, ending?: Ending): NextResponse {
-  if (purpose.kind === 'connect' && purpose.setup) return goTo(`/welcome?${new URLSearchParams({ step: 'artists', ...(ending && { [id]: ending }) })}`);
+  if (purpose.kind === 'connect' && purpose.setup) return goTo(`/welcome?${new URLSearchParams({ step: PROVIDERS[id].step, ...(ending && { [id]: ending }) })}`);
   if (purpose.kind === 'connect') return goTo(`/settings?${new URLSearchParams({ tab: tabOf(id, purpose), ...(ending && { [id]: ending }) })}`);
   const said = new URLSearchParams(ending && { problem: ending, with: id });
   if (purpose.kind === 'join') {
@@ -146,7 +152,7 @@ export async function begin(id: ProviderId, request: NextRequest): Promise<NextR
   } else {
     const userId = await session();
     purpose = { kind: 'connect', userId: userId ?? 0, setup: query.get('to') === 'setup', calendar: id === 'google' && query.get('to') === 'calendar', drive: id === 'google' && query.get('to') === 'drive' };
-    if (userId === null) return goTo(`/login?${new URLSearchParams({ callbackUrl: `/settings?tab=${tabOf(id, purpose)}` })}`);
+    if (userId === null) return goTo(`/login?${new URLSearchParams({ callbackUrl: purpose.setup ? `/welcome?step=${PROVIDERS[id].step}` : `/settings?tab=${tabOf(id, purpose)}` })}`);
   }
 
   // Only our own pages begin it: another site could sign somebody in without their asking for it.
@@ -171,7 +177,10 @@ export async function finish(id: ProviderId, request: NextRequest): Promise<Next
   if (!flow) {
     // Too late, or a link somebody else has made.
     const userId = await session();
-    response = userId === null ? sayIt(id, { kind: 'sign-in', callbackUrl: '/', ask: false }, 'late') : sayIt(id, { kind: 'connect', userId }, 'failed');
+    // Whoever is at the step that offers it has come from there (#359).
+    response = userId === null
+      ? sayIt(id, { kind: 'sign-in', callbackUrl: '/', ask: false }, 'late')
+      : sayIt(id, { kind: 'connect', userId, setup: (await getSetup(userId)) === PROVIDERS[id].step }, 'failed');
   } else {
     response = await end(id, request, flow.purpose, flow.secrets).catch((e) => {
       console.error(`[sign-in] ${id}, ${flow.purpose.kind} failed:`, e);

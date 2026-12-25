@@ -68,6 +68,22 @@ export interface SpotifyState {
   onlyFromSpotify: number;
 }
 
+const LISTED = 'SPOTIFY_LISTED';
+/**
+ * Spotify lets in only its app's owner and the few people put on a list there by hand, and tells nobody
+ * who they are. So an admin says it here, on the Users page (#359): the setup offers Spotify to them only.
+ */
+export async function setListed(userId: number, listed: boolean, now: number = nowSec()): Promise<void> {
+  const where = { userId, key: LISTED };
+  await retryWrite(async () => {
+    if (!listed) await prisma.userSetting.deleteMany({ where });
+    else await prisma.userSetting.upsert({ where: { userId_key: where }, update: {}, create: { ...where, value: 'true', valueType: 'bool', createdAt: now, updatedAt: now } });
+  });
+}
+/** Those who are on it, as far as an admin said so. */
+export const listedUsers = async (userId?: number): Promise<Set<number>> =>
+  new Set((await prisma.userSetting.findMany({ where: { key: LISTED, userId }, select: { userId: true } })).map((row) => row.userId));
+
 /** Whom they follow here and never had among their follows there, by Spotify's ID. */
 export async function notThere(userId: number): Promise<string[]> {
   const [here, seen] = await Promise.all([

@@ -6,20 +6,12 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ProviderLogo } from '@/app/components/ProviderButtons';
 import type { AccountState } from '@/lib/account';
+import { ENDED } from './googleEnded';
 
 const button = 'inline-flex min-h-[44px] items-center rounded-md px-4 text-sm font-semibold';
 const plain = `${button} border border-gray-300 bg-white hover:bg-gray-50 dark:border-gray-500 dark:bg-gray-700 dark:hover:bg-gray-600`;
 const danger = `${button} text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-gray-700`;
 const input = 'mt-1 block min-h-[44px] w-full max-w-sm rounded-md border border-gray-400 bg-white px-3 text-base text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-gray-500 dark:bg-gray-700 dark:text-gray-100';
-
-/** What the way back from Google says (lib/oauth/flow.ts). */
-const ENDED: Record<string, { ok: boolean; text: string }> = {
-  connected: { ok: true, text: 'Google is connected. You can sign in with it from now on.' },
-  denied: { ok: false, text: "You didn't allow it on Google's page, so nothing was connected." },
-  refused: { ok: false, text: "Google refused: this server's app ID or secret is wrong." },
-  taken: { ok: false, text: 'This Google account signs in as somebody else here. Disconnect it there first.' },
-  failed: { ok: false, text: "Connecting didn't work. Try again." },
-};
 
 export default function AccountTab({ ended }: { ended: string | null }) {
   const [state, setState] = useState<AccountState | null>(null);

@@ -1,13 +1,14 @@
 'use client';
 
-/** Who plays most in the user's countries (#198), to follow with one press. */
-import { useState } from 'react';
+/** Artists to follow with one press: who plays most in the user's countries (#198), and whom a friend wants to see (#359). */
+import { useId, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Check, Plus } from 'lucide-react';
 import type { ArtistChoice } from '@/lib/setup';
 
-export default function PlayingSoon({ artists }: { artists: ArtistChoice[] }) {
+export default function PlayingSoon({ artists, title, about }: { artists: ArtistChoice[]; title: string; about: string }) {
+  const heading = useId();
   const router = useRouter();
   const [busy, setBusy] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -26,9 +27,9 @@ export default function PlayingSoon({ artists }: { artists: ArtistChoice[] }) {
   };
 
   return (
-    <section aria-labelledby="playing-soon" className="rounded-lg bg-white p-6 shadow-md dark:bg-gray-800">
-      <h2 id="playing-soon" className="text-lg font-semibold">On stage in your countries</h2>
-      <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Those with the most concerts ahead. Press the ones you like.</p>
+    <section aria-labelledby={heading} className="rounded-lg bg-white p-6 shadow-md dark:bg-gray-800">
+      <h2 id={heading} className="break-words text-lg font-semibold">{title}</h2>
+      <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">{about}</p>
       <ul className="mt-4 grid gap-2 sm:grid-cols-2">
         {artists.map((a) => (
           <li key={a.id}>

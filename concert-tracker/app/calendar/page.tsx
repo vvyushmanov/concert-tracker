@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { auth } from '@/auth';
 import { getRelevantConcerts } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
@@ -6,6 +5,7 @@ import { getCountryNames } from '@/lib/storedCountryNames';
 import { nearHomeText } from '@/lib/distance';
 import { flightsFor } from '@/lib/flights/read';
 import { toCalendarConcert } from '@/lib/pageConcert';
+import SetupAgain from '@/app/components/SetupAgain';
 import CalendarView from './CalendarView';
 
 export const dynamic = 'force-dynamic';
@@ -54,12 +54,7 @@ export default async function CalendarPage() {
             <p className="text-gray-600 dark:text-gray-400 mb-6">
               Follow some artists and pick your countries to see relevant concerts.
             </p>
-            <Link
-              href="/artists"
-              className="inline-block px-6 py-3 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
-            >
-              Manage Artists
-            </Link>
+            <SetupAgain step="artists" className="min-h-[44px] rounded-md bg-blue-700 px-6 py-3 text-white hover:bg-blue-800">Choose artists</SetupAgain>
           </div>
         ) : (
           <CalendarView

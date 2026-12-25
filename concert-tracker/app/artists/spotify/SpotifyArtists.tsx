@@ -231,7 +231,7 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays, 
           {setup && <h2 className="mb-1 text-lg font-semibold">From your Spotify</h2>}
           {setup && ended && ENDED[ended] && <p role="alert" className="mb-2 text-sm text-red-700 dark:text-red-400">{ENDED[ended]}</p>}
           <p className="text-sm">
-            {setup && !connected ? "Whom you follow and listen to there, to pick from. It works for the few people on this server's list at Spotify." : !connected ? (available ? 'Your Spotify is not connected.' : "Spotify isn't set up on this server.") : 'You connected Spotify before this page existed: it needs your permission to read whom you follow, like and listen to.'}
+            {setup && !connected ? "Pick from whom you follow and listen to there, and get suggestions later. Nobody is followed before you say so, and nothing changes on your Spotify." : !connected ? (available ? 'Your Spotify is not connected.' : "Spotify isn't set up on this server.") : 'You connected Spotify before this page existed: it needs your permission to read whom you follow, like and listen to.'}
           </p>
           {/* Not a Link: it leaves the site */}
           {available && <a href={`/api/spotify/connect${setup ? '?to=setup' : ''}`} className={`${button} mt-3 bg-blue-700 text-white hover:bg-blue-800`}>{connected ? 'Connect again' : 'Connect Spotify'}</a>}

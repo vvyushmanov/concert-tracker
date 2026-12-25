@@ -11,7 +11,7 @@ import type { ConcertStatus } from '@prisma/client';
 import { utcDayStart } from '@/lib/concertDates';
 import { mergeDuplicates } from '@/lib/duplicates';
 import { APP_KEYS, CALENDAR_SCOPE } from '@/lib/google/api';
-import { calendarSwitch, connectCalendar, disconnectCalendar, getCalendarState, lookAgain } from '@/lib/googleCalendar/account';
+import { calendarSwitch, connectCalendar, disconnectCalendar, getCalendarState, lookAgain, offerCalendar } from '@/lib/googleCalendar/account';
 import { entryOf, eventFor } from '@/lib/googleCalendar/entries';
 import { isBusy, openToken, someCalendarWaits, syncCalendar, syncCalendars } from '@/lib/googleCalendar/sync';
 import { linkAccount } from '@/lib/identities';
@@ -292,6 +292,27 @@ async function switchingOff() {
   eq([await calendarSwitch(ann), (await getCalendarState(ann)).available], [null, false], 'a server without an app at Google does not offer it');
 }
 
+async function offering() {
+  title('offering it once');
+  const user = async (name: string) => (await prisma.user.create({ data: { username: P + name, hashedPassword: 'x', createdAt: now, updatedAt: now } })).id;
+  const [cat, dan] = [await user('cat'), await user('dan')];
+  const [one, two] = [await concert('One', 8), await concert('Two', 9)];
+  await mark(cat, one, 'INTERESTED');
+  eq(await offerCalendar(cat), false, 'not before they go anywhere');
+  await mark(cat, one, 'GOING');
+  eq((await Promise.all([offerCalendar(cat), offerCalendar(cat)])).sort(), [false, true], 'at the first concert they go to, and to one of two tabs');
+  await mark(cat, one, 'NONE');
+  await mark(cat, two, 'GOING');
+  eq(await offerCalendar(cat), false, 'never again');
+  await mark(dan, one, 'GOING');
+  await mark(dan, two, 'GOING');
+  eq(await offerCalendar(dan), false, 'who goes to more than one has begun without it');
+  await mark(dan, two, 'NONE');
+  await connect(dan, 'dan');
+  eq(await offerCalendar(dan), false, 'and who has it needs no offer');
+  await prisma.user.deleteMany({ where: { id: { in: [cat, dan] } } });
+}
+
 async function main() {
   process.env.GOOGLE_ACCOUNTS_URL = await google.listen();
   await cleanup();
@@ -307,6 +328,7 @@ async function main() {
   await following();
   await merging();
   await trouble();
+  await offering();
   await switchingOff();
 }
 
