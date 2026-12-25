@@ -1,6 +1,8 @@
 /** An invitation (#196): whoever has the link joins with their Google or Spotify account. Works without JavaScript. */
+import { headers } from 'next/headers';
 import Link from 'next/link';
 import { auth } from '@/auth';
+import OpenInBrowser from '@/app/components/OpenInBrowser';
 import { ProviderSubmit } from '@/app/components/ProviderButtons';
 import { problemText } from '@/app/login/problems';
 import { openInvite } from '@/lib/invites';
@@ -14,7 +16,7 @@ type Query = string | string[];
 const link = 'font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400';
 
 export default async function InvitePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ problem?: Query; with?: Query; username?: Query }> }) {
-  const [{ token }, query, session, providers] = await Promise.all([params, searchParams, auth(), availableProviders()]);
+  const [{ token }, query, session, providers, asked] = await Promise.all([params, searchParams, auth(), availableProviders(), headers()]);
   // eslint-disable-next-line react-hooks/purity -- a server component: it renders once for each request
   const invite = await openInvite(token, Math.floor(Date.now() / 1000));
   const problem = problemText(query.problem, query.with);
@@ -45,6 +47,7 @@ export default async function InvitePage({ params, searchParams }: { params: Pro
               <p className="text-sm text-gray-600 dark:text-gray-400">Upcoming concerts of the artists you listen to, on a list, a calendar and a map. You start as friends, with the same countries; you can change both later.</p>
             </div>
             {problem && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{problem}</p>}
+            {providers.includes('google') && <OpenInBrowser userAgent={asked.get('user-agent') ?? ''} />}
             {providers.length === 0 ? (
               <p className="text-center text-sm text-gray-600 dark:text-gray-400">Nobody can join at the moment: this server has no app at Google or Spotify.</p>
             ) : (

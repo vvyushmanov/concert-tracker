@@ -16,7 +16,7 @@ const check = (c: boolean, m: string) => {
 };
 
 const USERS = ['__test_addcountry_a', '__test_addcountry_b'];
-const CODES = ['is', 'no', 'mt', 'lu']; // the seed has none of them
+const CODES = ['is', 'no', 'mt', 'lu', 'uk']; // the seed has none of them
 async function cleanup() {
   await prisma.user.deleteMany({ where: { username: { in: USERS } } }); // their lists cascade
   await prisma.country.deleteMany({ where: { code: { in: CODES } } });
@@ -51,6 +51,14 @@ async function main() {
     const found = await addCountry(text, b.id);
     check(!found.created && found.country.name === 'Luxemburg', `${text} is that one`);
   }
+
+  // Under a code that is none, as COUNTRY_CODES could make one
+  const uk = await prisma.country.create({ data: { name: 'UK', code: 'uk', createdAt: now, updatedAt: now } });
+  check((await addCountry('UK', b.id)).country.id === uk.id, 'UK is that one, whatever its code');
+  await prisma.userActiveCountry.deleteMany({ where: { countryId: uk.id } });
+  await prisma.country.delete({ where: { id: uk.id } });
+  const dutch = await addCountry('Holland', b.id);
+  check(dutch.country.code === 'nl' && dutch.country.name === 'Netherlands', 'Holland is the Netherlands');
 
   console.log('— two at the same moment —');
   await prisma.userActiveCountry.deleteMany({ where: { country: { code: 'is' } } });

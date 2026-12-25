@@ -1,11 +1,15 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { idFrom, jsonFrom } from '@/lib/requestInput';
+import { newCountries } from '@/lib/newCountries';
 import { addCountry, addedMessage, UnknownCountryError } from '@/lib/addCountry';
+
+/** Their codes. Only a remark: the list and the change are good without it. */
+const comingTo = async (userId: number) => new Set((await newCountries(userId).catch((e) => (console.error('[countries]', e), []))).map((c) => c.code));
 
 /**
  * GET /api/settings/user-countries
- * Get all countries with user's active status
+ * Get all countries with user's active status. `coming`: on their list, and no crawl has been there yet (#361)
  */
 export async function GET() {
   const session = await auth();
@@ -15,7 +19,7 @@ export async function GET() {
 
   try {
     // Get all countries with user's active status
-    const countries = await prisma.country.findMany({
+    const [countries, coming] = await Promise.all([prisma.country.findMany({
       include: {
         userActiveCountries: {
           where: { userId },
@@ -25,7 +29,7 @@ export async function GET() {
       orderBy: [
         { name: 'asc' }
       ]
-    });
+    }), comingTo(userId)]);
 
     // Transform to include userActive flag
     const countriesWithUserStatus = countries.map(country => ({
@@ -33,6 +37,7 @@ export async function GET() {
       name: country.name,
       code: country.code,
       userActive: country.userActiveCountries.length > 0,
+      coming: coming.has(country.code),
       createdAt: country.createdAt,
       updatedAt: country.updatedAt
     }));
@@ -62,7 +67,7 @@ export async function POST(request: Request) {
     }
     
     const added = await addCountry(input, userId);
-    return Response.json({ success: true, country: { ...added.country, userActive: true }, message: addedMessage(added) });
+    return Response.json({ success: true, country: { ...added.country, userActive: true, coming: (await comingTo(userId)).has(added.country.code) }, message: addedMessage(added) });
   } catch (error) {
     if (error instanceof UnknownCountryError) {
       return Response.json({ error: error.message }, { status: 400 });
@@ -74,7 +79,7 @@ export async function POST(request: Request) {
 
 /**
  * PATCH /api/settings/user-countries
- * Toggle user's active status for a country
+ * Toggle user's active status for a country. Answers `coming`, as GET does
  */
 export async function PATCH(request: Request) {
   const session = await auth();
@@ -88,7 +93,8 @@ export async function PATCH(request: Request) {
     if (countryId === null || typeof userActive !== 'boolean') {
       return Response.json({ error: 'countryId and userActive are required' }, { status: 400 });
     }
-    if (!(await prisma.country.findUnique({ where: { id: countryId }, select: { id: true } }))) {
+    const country = await prisma.country.findUnique({ where: { id: countryId }, select: { code: true } });
+    if (!country) {
       return Response.json({ error: 'Country not found' }, { status: 404 });
     }
 
@@ -117,7 +123,7 @@ export async function PATCH(request: Request) {
       });
     }
 
-    return Response.json({ success: true });
+    return Response.json({ success: true, coming: userActive && (await comingTo(userId)).has(country.code) });
   } catch (error) {
     console.error('Error updating user country:', error);
     return Response.json({ error: 'Failed to update country' }, { status: 500 });

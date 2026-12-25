@@ -5,6 +5,8 @@ import SpotifyArtists from '@/app/artists/spotify/SpotifyArtists';
 import HomeCitySection from '@/app/settings/HomeCitySection';
 import NotificationsTab from '@/app/settings/NotificationsTab';
 import { getHome } from '@/lib/homeCity';
+import { newCountries } from '@/lib/newCountries';
+import { onTheWay } from '@/lib/onTheWay';
 import { prisma } from '@/lib/prisma';
 import { beginning, countryChoices, fromFriend, getSetup, playingSoon } from '@/lib/setup';
 import { getMore, stepsFor, type More } from '@/lib/setupMore';
@@ -33,13 +35,13 @@ const VIEWS: Record<Step, (asked: Asked) => Promise<View>> = {
     return { content: <HomeCitySection brief />, filled: (await getHome(userId)).home !== null };
   },
   async countries({ userId }) {
-    const choices = await countryChoices(userId);
-    return { content: <Countries choices={choices} />, filled: choices.some((c) => c.chosen) };
+    const [choices, coming] = await Promise.all([countryChoices(userId), newCountries(userId)]);
+    return { content: <Countries choices={choices} coming={coming.map((c) => c.name)} />, filled: choices.some((c) => c.chosen) };
   },
   async artists({ userId, ended }) {
     const { friend } = await beginning(userId);
-    const [state, listed, theirs, most, followed] = await Promise.all([
-      getSpotifyState(userId), listedUsers(userId), friend ? fromFriend(userId, friend) : [], playingSoon(userId), prisma.userArtist.count({ where: { userId } }),
+    const [state, listed, theirs, most, coming, followed] = await Promise.all([
+      getSpotifyState(userId), listedUsers(userId), friend ? fromFriend(userId, friend) : [], playingSoon(userId), newCountries(userId), prisma.userArtist.count({ where: { userId } }),
     ]);
     const connected = state.account !== null && state.account.trouble !== 'ended';
     // Whoever had it connected is on Spotify's list, too
@@ -52,10 +54,13 @@ const VIEWS: Record<Step, (asked: Asked) => Promise<View>> = {
             <SpotifyArtists setup ended={ended} available={state.available} connected={connected} lacks={state.account?.lacks ?? false} hasPlays={state.plays !== null} />
           )}
           {friend && <PlayingSoon artists={theirs} title={`Whom ${friend.username} wants to see`} about="From the concerts they have marked. Press the ones you like, too." />}
-          <PlayingSoon artists={soon} title="On stage in your countries" about="Those with the most concerts ahead. Press the ones you like." />
-          <section className="rounded-lg bg-white p-6 shadow-md dark:bg-gray-800">
+          {coming.length > 0 && <p className="text-sm">{onTheWay(coming.map((c) => c.name))} You can choose your artists already.</p>}
+          <section aria-labelledby="by-name" className="rounded-lg bg-white p-6 shadow-md dark:bg-gray-800">
+            <h2 id="by-name" className="text-lg font-semibold">Search by name</h2>
+            <p className="mb-4 mt-1 text-sm text-gray-600 dark:text-gray-400">Whoever you like to hear, of any kind of music.</p>
             <FollowSearch />
           </section>
+          <PlayingSoon artists={soon} title="On stage in your countries" about="Mostly metal and rock: those with the most concerts ahead. Press the ones you like." />
           <p role="status" className="text-sm text-gray-600 dark:text-gray-400">{followed === 0 ? 'You follow nobody yet.' : `You follow ${followed.toLocaleString('en-US')} ${followed === 1 ? 'artist' : 'artists'}.`}</p>
         </div>
       ),
