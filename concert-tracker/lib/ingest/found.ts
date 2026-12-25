@@ -51,7 +51,7 @@ async function write(tx: Tx, record: FoundRecord, now: number, done: Written): P
     done.log.push(`${sourceId} is wrong, an admin has said (lib/concertSearch/judge.ts)`);
     return { fate: 'again', concertId: row.concertId, sourceId, changed: [] };
   }
-  done.brought = { artistId, tellSince: record.tell_since ?? null, isNewSource: !row };
+  done.brought = { artistId, tellSince: record.tell_since ?? null, isNewSource: !row, seenAt: now };
 
   const before = row && without(readSaid(row.said)!, record.dropped ?? {});
   const known = before && await foundBy(tx, row);
