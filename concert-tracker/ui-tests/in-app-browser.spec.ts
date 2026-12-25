@@ -75,7 +75,13 @@ test.describe('the address', () => {
     await page.getByRole('button', { name: 'Copy the address' }).click();
     await expect(page.getByText('The address is selected. Copy it by hand.')).toBeVisible();
     await expect(page.getByLabel('The address of this page')).toHaveValue(new RegExp(`/invite/${token}$`));
-    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() || (document.activeElement as HTMLInputElement).value.slice((document.activeElement as HTMLInputElement).selectionStart ?? 0, (document.activeElement as HTMLInputElement).selectionEnd ?? 0))).toMatch(new RegExp(`/invite/${token}$`));
+    const selected = () => page.evaluate(() => {
+      const field = document.activeElement as HTMLInputElement;
+      return field.value?.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0);
+    });
+    await expect.poll(selected).toMatch(new RegExp(`/invite/${token}$`));
+    await page.getByRole('button', { name: 'Copy the address' }).click(); // and again
+    await expect.poll(selected).toMatch(new RegExp(`/invite/${token}$`));
     await noSeriousProblems(page);
   });
 });

@@ -96,7 +96,7 @@ test('what was stays on the list, although nothing is ahead', async ({ page, use
   const country = mine(info);
   await onlyThis(user, country);
   const at = now();
-  const day = at - (at % 86400) - 40 * 86400;
+  const day = at - (at % 86400) - 20 * 86400;
   const name = `${user.username} Band`;
   const [{ id: countryId }, { id: cityMappingId }, { id: artistId }] = await Promise.all([
     prisma.country.findUniqueOrThrow({ where: { code: country.code } }),
@@ -104,12 +104,16 @@ test('what was stays on the list, although nothing is ahead', async ({ page, use
     prisma.artist.create({ data: { name, createdAt: at, updatedAt: at } }), // nobody else's: the other tests here want an empty list
   ]);
   await prisma.userArtist.create({ data: { userId: user.id, artistId, createdAt: at, updatedAt: at } });
-  await prisma.concert.create({ data: {
+  const { id } = await prisma.concert.create({ data: {
     eventName: `${name} Farewell`, eventUrl: `https://example.org/${user.username}-farewell`, dateStart: day, dateEnd: day, venue: 'A Hall', cityMappingId, countryId, performers: JSON.stringify([name]),
     ticketLinks: '[]', createdAt: at, updatedAt: at, artists: { create: { artistId, isPrimary: true, createdAt: at } },
   } });
-  await page.goto('/?past=1');
-  await expect(page.getByText(text(country.name))).toBeVisible();
-  await expect(page.getByText(`${name} Farewell`).first()).toBeVisible();
-  await noSeriousProblems(page);
+  try {
+    await page.goto('/?past=1');
+    await expect(page.getByText(text(country.name))).toBeVisible();
+    await expect(page.getByText(`${name} Farewell`).first()).toBeVisible();
+    await noSeriousProblems(page);
+  } finally {
+    await prisma.concert.delete({ where: { id } }); // the calendar's tests count on the oldest one
+  }
 });

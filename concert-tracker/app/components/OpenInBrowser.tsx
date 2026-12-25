@@ -22,10 +22,11 @@ export default function OpenInBrowser({ userAgent }: { userAgent: string }) {
   const app = useSyncExternalStore(never, seenFromInside, () => appOf(userAgent));
   const [state, setState] = useState<'copied' | 'by hand' | null>(null);
   const [address, setAddress] = useState('');
+  const [presses, setPresses] = useState(0);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (state === 'by hand') field.current?.select();
-  }, [state]);
+  }, [state, presses]);
   if (app === null) return null;
 
   const copy = async () => {
@@ -34,6 +35,7 @@ export default function OpenInBrowser({ userAgent }: { userAgent: string }) {
     for (const name of ['problem', 'with']) url.searchParams.delete(name);
     setAddress(url.href);
     setState(null);
+    setPresses((n) => n + 1);
     try {
       await navigator.clipboard.writeText(url.href);
       setState('copied');
