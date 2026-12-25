@@ -20,7 +20,7 @@ fills a global key the database doesn't have yet.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | global | nobody can sign in with Google ([SIGN_IN.md](SIGN_IN.md)) |
 | `SETLISTFM_API_KEY` | global | no songs to expect on a concert's page; playlists have the best-known songs ([SETLISTS.md](SETLISTS.md)) |
 | `TRANSITOUS_CONTACT` | global | rides of a trip are estimated from the distance ([TRIPS.md](TRIPS.md)) |
-| `CONCERT_SEARCH_KEY`, `CONCERT_SEARCH`, `CONCERT_SEARCH_MONTH_USD`, `CONCERT_SEARCH_PER_DAY`, `CONCERT_SEARCH_NEW_PER_USER` | global | no concerts but those of the crawl ([CONCERT_SEARCH.md](CONCERT_SEARCH.md)) |
+| `CONCERT_SEARCH_KEY`, `CONCERT_SEARCH`, `CONCERT_SEARCH_MONTH_USD`, `CONCERT_SEARCH_PER_DAY`, `CONCERT_SEARCH_NEW_PER_USER`, `CONCERT_SEARCH_AT_ONCE`, `CONCERT_SEARCH_AT_ONCE_NEW_USER` | global | no concerts but those of the crawl ([CONCERT_SEARCH.md](CONCERT_SEARCH.md)) |
 | `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL` | the environment's, never in the database | no messages in Telegram; messages without a link ([TELEGRAM.md](TELEGRAM.md)) |
 
 Countries are not a setting. `UserActiveCountry` lists each user's, and the agent crawls

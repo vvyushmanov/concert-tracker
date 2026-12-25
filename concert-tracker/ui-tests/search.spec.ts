@@ -12,11 +12,13 @@ test('an admin reads what the search found, and says that a concert is wrong', a
   const row = (name: string) => page.getByRole('region', { name: 'What it found' }).getByRole('row', { name: new RegExp(`^${name}`) });
   await expect(row('Seen on a page')).toBeVisible();
   await expect(row('Cost of a new one')).toContainText('$');
+  await expect(row('Asked at once')).toContainText('%');
   await expect(page.getByRole('region', { name: 'Where concerts were lost' }).getByRole('row', { name: /^Not on its pages: day/ })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Versions of the question' })).toContainText('made-up-model');
   await expect(page.getByRole('region', { name: "Sites that can't be read" }).getByRole('row', { name: /^club\.example/ })).toContainText('HTTP 403');
 
   const answer = page.locator('details').filter({ hasText: artist }).first();
+  await expect(answer.locator('summary')).toContainText('just followed, asked at once, $0.03');
   await answer.locator('summary').click();
   await expect(answer.getByText('Held back: postponed')).toBeVisible();
   await expect(answer.getByText('Seen on a page, new to the app')).toBeVisible();

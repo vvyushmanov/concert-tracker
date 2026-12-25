@@ -28,10 +28,15 @@ export async function answersBetween(from: number, to: number): Promise<AnswerRo
   return rows.map((a) => ({ ...a, claims: a.claims.map(({ said, ...c }): ClaimRow => ({ ...c, venue: (JSON.parse(said) as { venue?: string | null }).venue ?? null, pages: pagesOf(c.pages) })) }));
 }
 
+/** `scope`: `at-once`, for somebody who waited (soon.ts); null, the others. */
+const lastRun = (scope: string | null) => prisma.jobRun.findFirst({
+  where: { job: 'search', scope }, orderBy: { id: 'desc' }, select: { outcome: true, startedAt: true, finishedAt: true, summary: true, error: true },
+});
+
 /** What it is set to, what it has spent and who waits. */
 export async function searchState(now: number) {
-  const [{ key, mode, month, newPerUser, perDay }, spent, run, artists] = await Promise.all([
-    searchSettings(), spentSince(monthStart(now)), prisma.jobRun.findFirst({ where: { job: 'search', scope: null }, orderBy: { id: 'desc' } }), followedArtists(now),
+  const [{ key, mode, month, newPerUser, perDay }, spent, last, lastAtOnce, artists] = await Promise.all([
+    searchSettings(), spentSince(monthStart(now)), lastRun(null), lastRun('at-once'), followedArtists(now),
   ]);
   const { due, later } = whoIsDue(artists, { now, newPerUser });
   return {
@@ -39,7 +44,7 @@ export async function searchState(now: number) {
     month: { spent: spent / DOLLAR, most: month / DOLLAR }, perDay,
     artists: artists.length, due: due.length + later,
     isRunning: runsHere('search').some((r) => r.scope === undefined),
-    last: run && { outcome: run.outcome, startedAt: run.startedAt, finishedAt: run.finishedAt, summary: run.summary, error: run.error },
+    last, lastAtOnce,
   };
 }
 

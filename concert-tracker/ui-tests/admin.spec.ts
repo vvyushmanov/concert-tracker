@@ -58,7 +58,10 @@ test.describe('one after the other', () => {
   test('an admin starts a search, and its page follows it', async ({ page }, info) => {
     test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
     const now = Math.floor(Date.now() / 1000);
+    await prisma.jobRun.create({ data: { job: 'search', scope: 'at-once', startedBy: 'user', startedAt: now, finishedAt: now, outcome: 'FAILED', summary: '0 of 1 questions answered', error: 'Stopped: the key was refused.' } });
     await page.goto('/admin/search');
+    await expect(page.getByText('Last search: none yet')).toBeVisible(); // whoever waits is asked about besides
+    await expect(page.getByText('Stopped: the key was refused.')).toBeVisible();
     await expect(page.getByText('It needs a key and to be turned on, both in the global settings.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Search now' })).toHaveCount(0);
     expect((await page.request.post('/api/admin/search', { data: { most: 5 } })).status(), 'it is off').toBe(409);
