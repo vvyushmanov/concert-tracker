@@ -1,0 +1,34 @@
+/** What the user wants to be told about a saved trip (#220). Each one is on the server at once. */
+import Link from 'next/link';
+import type { Tell, Tells } from '@/lib/trips/tell';
+import { useSwitches } from './useSwitches';
+
+const NAME: Record<Tell, string> = {
+  visa: 'It’s time to apply for a visa: two weeks and a week before the last day',
+  gone: 'A concert of the trip is cancelled or moved',
+  near: 'Another concert of yours appears that fits into the trip',
+  price: 'The flights get 15% cheaper',
+};
+
+/** `withPrice`: somebody looks the flights up. `onChange`: as useSwitches() takes it. */
+export default function TellMe({ tells, withPrice, onChange }: { tells: Tells; withPrice: boolean; onChange: (tell: Partial<Tells>) => Promise<boolean | null> }) {
+  const { now, change, failed } = useSwitches<Tells>(tells, onChange);
+  return (
+    <section aria-labelledby="tell-title" className="rounded-xl bg-white p-4 dark:bg-gray-800">
+      <h2 id="tell-title" className="text-lg font-semibold">Tell me when</h2>
+      <div className="mt-1 grid">
+        {(Object.keys(NAME) as Tell[]).filter((key) => key !== 'price' || withPrice).map((key) => (
+          <label key={key} className="flex min-h-[44px] cursor-pointer items-center gap-3 py-1.5">
+            <input type="checkbox" checked={now[key]} onChange={(e) => change(key, e.target.checked)} className="h-5 w-5 flex-none accent-blue-700" />
+            <span>{NAME[key]}</span>
+          </label>
+        ))}
+      </div>
+      {failed && <p role="alert" className="mt-1 text-red-700 dark:text-red-400">{failed}</p>}
+      <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+        Under the bell, and in Telegram if you <Link href="/settings?tab=notifications" className="text-blue-700 underline underline-offset-2 dark:text-blue-400">connected it</Link>.
+        {!now.gone && ' When a concert you marked is cancelled, you still hear of it as usual.'}
+      </p>
+    </section>
+  );
+}

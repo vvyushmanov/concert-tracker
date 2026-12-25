@@ -1,14 +1,16 @@
 /**
- * Sends the messages about new concerts in Telegram (#9). A Notification row with `telegramAt`
+ * Sends the messages about new concerts (#9) and saved trips (#220) in Telegram. A Notification row with `telegramAt`
  * is one to send; it is put off before each try, so a crash in between sends it twice at worst
  * and never loses it. Server only.
  */
+import { NotificationType } from '@prisma/client';
+import { serverToday } from '@/lib/concertDates';
 import { prisma } from '@/lib/prisma';
 import { getNewsRules, messageConcerts } from '@/lib/newsDigest';
 import { publicUrl } from '@/lib/publicUrl';
 import { sendTelegram, telegramAvailable } from '@/lib/telegram';
 import { disconnect } from '@/lib/telegramChat';
-import { telegramText } from '@/lib/telegramText';
+import { noticeText, telegramText } from '@/lib/telegramText';
 
 /** After the 1st, 2nd… failed try: 10, 20, 40, 80, 160 minutes. Then it is old news. */
 const FIRST_WAIT = 10 * 60;
@@ -19,7 +21,24 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 /** A message that waited longer, say for a bot to be set up, is old news too. */
 const MAX_AGE = 24 * 60 * 60;
 
-type Row = { id: number; userId: number; concertId: number | null; telegramTries: number; createdAt: number };
+type Row = { id: number; userId: number; type: NotificationType; message: string; tripId: number | null; concertId: number | null; telegramTries: number; createdAt: number };
+
+const linkTo = (path: string): string | null => {
+  const base = publicUrl();
+  return base && `${base}${path}`;
+};
+
+/** What Telegram shows; null: it is about nothing any more. */
+async function textOf(row: Row, now: number): Promise<string | null> {
+  if (row.type !== NotificationType.NEW_CONCERTS) {
+    const trip = row.tripId && (await prisma.trip.findFirst({ where: { id: row.tripId, userId: row.userId, deletedAt: null, dayBack: { gte: serverToday(now) } }, select: { id: true } }));
+    return trip ? noticeText(row.message, linkTo(`/trips/${trip.id}`)) : null;
+  }
+  const concerts = await messageConcerts(row.userId, row.id);
+  // Not one of them is on the user's list any more.
+  if (concerts.length === 0) return null;
+  return telegramText(concerts, linkTo(row.concertId !== null ? `/?concert=${row.concertId}` : `/?news=${row.id}`));
+}
 
 async function send(row: Row, now: number): Promise<void> {
   const done = () => prisma.notification.updateMany({ where: { id: row.id }, data: { telegramAt: null } });
@@ -31,16 +50,13 @@ async function send(row: Row, now: number): Promise<void> {
   if (!rules.telegram) return void (await (rules.bell ? giveUp() : done()));
   const chat = await prisma.telegramChat.findUnique({ where: { userId: row.userId } });
   if (!chat?.chatId) return void (await giveUp());
-  const concerts = await messageConcerts(row.userId, row.id);
-  // Not one of them is on the user's list any more.
-  if (concerts.length === 0) return void (await done());
-  const base = publicUrl();
-  const path = row.concertId !== null ? `/?concert=${row.concertId}` : `/?news=${row.id}`;
-  const sent = await sendTelegram(chat.chatId, telegramText(concerts, base && `${base}${path}`));
+  const text = await textOf(row, now);
+  if (text === null) return void (await done());
+  const sent = await sendTelegram(chat.chatId, text);
   const who = `[telegram] user ${row.userId}`;
   if (sent.kind === 'ok') {
     await done();
-    console.log(`${who}: sent message ${row.id} about ${concerts.length} concert(s)`);
+    console.log(`${who}: sent message ${row.id}`);
   } else if (sent.kind === 'gone') {
     await disconnect(row.userId, { gone: true });
     console.warn(`${who}: the chat is gone, disconnected: ${sent.detail}`);

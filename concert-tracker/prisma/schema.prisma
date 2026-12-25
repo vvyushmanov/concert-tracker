@@ -29,6 +29,8 @@ enum NotificationType {
   NEW_CONCERTS // what a crawl found for the user, by their own conditions (#9)
   SPOTIFY // the connection is over or about to end, or Spotify gives out nothing any more (#165)
   CALENDAR // the same for the calendar in Google Calendar (#237)
+  TRIP // something about a saved trip (#220)
+  BACKUP // the copy of the user's backup on their Google Drive doesn't get there any more (#326)
 }
 
 // What a user decided about a concert (#35). "Saved" is INTERESTED or GOING.
@@ -227,6 +229,7 @@ model User {
   identities      Identity[]
   invites         Invite[]
   googleCalendar  GoogleCalendar?
+  driveBackup     DriveBackup?
   trips           Trip[]
   turnedDownWeeks TurnedDownWeek[]
   artistHints     ArtistHint[]
@@ -251,10 +254,10 @@ model Identity {
 // The calendar "Concerts" that the app keeps in a user's Google Calendar (#237), docs/GOOGLE_CALENDAR.md.
 model GoogleCalendar {
   userId       Int     @id
-  refreshToken String  @db.Text // sealed with this server's AUTH_SECRET (lib/secretBox.ts); '' when 'off'
-  calendarId   String? @db.VarChar(255) // its ID there; null: not made yet
+  refreshToken String  @db.Text // sealed with this server's AUTH_SECRET (lib/secretBox.ts). Kept when 'off': the permission is given back with it (lib/google/disconnect.ts)
+  calendarId   String? @db.VarChar(255) // its ID there; null: not made yet, or 'off' and deleted
   origin       String  @db.VarChar(255) // where the user opened this app: for the links in the entries, without PUBLIC_URL
-  state        String  @default("ok") @db.VarChar(8) // 'ok' | 'retry': no answer lately | 'refused' | 'gone': deleted there | 'ended': the permission is over | 'off': switched off, and left there
+  state        String  @default("ok") @db.VarChar(8) // 'ok' | 'retry': no answer lately | 'refused' | 'gone': deleted there | 'ended': the permission is over | 'off': switched off
   problem      String? @db.VarChar(255) // what Google said, unless 'ok'
   told         String? @db.VarChar(8) // the state the user was told of; null again once all is well
   checkedAt    Int? // Unix ts: the last time everything in it was as it should be
@@ -281,7 +284,26 @@ model CalendarEntry {
   @@index([concertId])
 }
 
-// A plan the user has saved (#217), docs/TRIPS.md. Nobody else sees it.
+/// A copy of the user's backup on their Google Drive, once a day (#326, lib/driveBackup/, docs/BACKUP.md).
+/// The copies themselves are only there: Google is asked for them.
+model DriveBackup {
+  userId       Int     @id
+  refreshToken String  @db.Text // sealed with this server's AUTH_SECRET (lib/secretBox.ts). Kept when 'off', as the calendar's
+  origin       String  @db.VarChar(255) // this server's address as the user opened it: the copies carry it, and it stays when they switch it off and on
+  state        String  @default("ok") @db.VarChar(8) // 'ok' | 'retry': no answer lately | 'refused': also a full Drive | 'ended': the permission is over | 'off'
+  problem      String? @db.VarChar(255) // what is wrong, unless 'ok'
+  told         String? @db.VarChar(8) // the state the user was told of; null again once all is well
+  foundBefore  Boolean? // copies from before it was switched on are there, and none was made since; null: Google hasn't been asked yet
+  copiedAt     Int? // Unix ts of the newest copy
+  checkedAt    Int? // Unix ts: the last time the newest copy had all that is the user's
+  nextAt       Int // not looked at before this; set before the work, so a crash doesn't begin it again at once
+  createdAt    Int // when it was switched on, the last time
+  updatedAt    Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// A plan the user has saved (#217), docs/TRIPS.md. Nobody else sees it, but friends see a part of one that is `shown` (#221).
 model Trip {
   id        Int     @id @default(autoincrement())
   userId    Int
@@ -294,22 +316,74 @@ model Trip {
   createdAt Int
   updatedAt Int
 
-  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  concerts TripConcert[]
+  // Friends see its days, cities and concerts, and can join (lib/trips/friends.ts)
+  shown     Boolean @default(false)
+  // Trips of one group are the original and the copies of those who joined. The id of the original, which may be gone; null: nobody has joined
+  groupId   Int?
+
+  // What the user is told about it (#220, lib/trips/reminders.ts)
+  remindVisa  Boolean @default(true)
+  remindGone  Boolean @default(true)
+  remindNear  Boolean @default(true)
+  remindPrice Boolean @default(true)
+  // Concerts added since then are news for it: it was planned then, or the user began to want to know
+  newSince    Int     @default(0)
+  // The flights that were asked for last, and when each source may be asked again: moved ahead before asking (lib/flights/savedTrips.ts)
+  fareKey     String  @default("") @db.VarChar(100)
+  fareNextAt  Int     @default(0)
+  paidNextAt  Int     @default(0)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concerts      TripConcert[]
+  told          TripTold[]
+  fares         TripFare[]
 
   @@index([userId, dayBack])
+  @@index([groupId])
 }
 
 model TripConcert {
   tripId    Int
   concertId Int
   must      Boolean // the user must see it: other versions of the trip are built around it
+  // The day and the CityMapping the user knows it for: another one is a concert that was moved (#220). Null: nobody has looked yet
+  knownDay    Int?
+  knownCityId Int?
 
   trip    Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
   concert Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
 
   @@id([tripId, concertId])
   @@index([concertId])
+}
+
+// What the user was told about a trip, so that nothing comes twice (#220): "near:<concert>", "visa:14", "visa:7", "joined:<user>",
+// and "seen:<concert>" for one they don't want in it.
+model TripTold {
+  tripId Int
+  what   String @db.VarChar(64)
+  at     Int
+  day    Int?   // visa: the last day to apply it was about. A trip put off by a week or more has another one
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@id([tripId, what])
+}
+
+// What the flights of a trip cost, a row per look (#220): lib/trips/fares.ts.
+model TripFare {
+  tripId  Int
+  key     String  @db.VarChar(100) // the days, the first and the last concert, the airports at home: prices of other flights aren't compared
+  live    Boolean // on sale that day; false: what others found lately
+  day     Int
+  euros   Int? // null: none was found
+  minutes Int? // all the way, waits included: a cheaper flight that takes a day is no cheaper one
+  route   String  @db.VarChar(100) // "LIS-PRG VIE-LIS"
+  told    Boolean @default(false) // the user had a message about this price
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@id([tripId, key, live, day])
 }
 
 // A week the app suggested for a trip, and the user didn't want it (#218). Deleted when it is over.
@@ -323,6 +397,28 @@ model TurnedDownWeek {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// The trains and buses of one ride (#222, lib/trips/rideTimes.ts): of nobody in particular, and gone when the day is over.
+model RideTimes {
+  fromAt      String @db.VarChar(16) // "48.21,16.37": about where the city is
+  toAt        String @db.VarChar(16)
+  day         Int
+  part        String @db.VarChar(8) // early | day | evening
+  connections String @db.Text // JSON (lib/trips/timetable.ts); an empty list: the timetables have none
+  askedAt     Int
+
+  @@id([fromAt, toAt, day, part])
+  @@index([day])
+}
+
+// Who needs a visa where, for one passport (#219): lib/trips/entryRules.ts. Without a row, or with an older one, entryRules.json counts.
+model EntryRules {
+  passport String @id @db.Char(2) // "de"
+  article  String @db.VarChar(255) // Wikipedia's
+  revision String @db.VarChar(32)
+  asOf     Int // when the article was changed last
+  rules    String @db.Text // JSON: the countries of each word
 }
 
 // A link with which one new person can join (#196). Gone once used or taken back.
@@ -474,6 +570,7 @@ model Notification {
   type       NotificationType
   fromUserId Int?             // User who triggered the notification
   concertId  Int?             // The concert it is about. No relation: a merged duplicate's id still opens (ConcertAlias)
+  tripId     Int?             // The trip it is about: a click leads there (#220). No relation, as for the concert
   concertIds String?          @db.Text // NEW_CONCERTS about several: a JSON array. Merged ids stay (ConcertAlias)
   message    String           @db.Text
   read       Boolean          @default(false)
@@ -622,7 +719,7 @@ model ConcertSource {
 // breaker trips on repeated provider failures (429, 5xx, timeouts); every job
 // reads it before calling the provider, so the pause holds across processes.
 model ProviderCooldown {
-  provider      String @id @db.VarChar(32) // 'musicbrainz' | 'fanart' | 'coverartarchive' | 'spotify' | 'nominatim' | 'aviasales' | 'ignav'
+  provider      String @id @db.VarChar(32) // 'musicbrainz' | 'fanart' | 'coverartarchive' | 'spotify' | 'nominatim' | 'aviasales' | 'ignav' | 'setlistfm' | 'transitous'
   nextAttemptAt Int                        // Unix ts
   reason        String @db.VarChar(255)
   updatedAt     Int

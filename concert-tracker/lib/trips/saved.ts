@@ -1,13 +1,17 @@
-/** The trips a user has saved (#217). Every question names its user: nobody else gets an answer. Server only. */
+/** The trips a user has saved (#217). Every question names its user: nobody else gets an answer. What friends see of them: friends.ts. Server only. */
 import { lastDay, serverToday } from '@/lib/concertDates';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import type { Prisma } from '@prisma/client';
 import { openPlan, readAddress, type Address } from './address';
+import { getHome } from '@/lib/homeCity';
 import { costsOf } from './costs';
+import { readFare } from './fareRows';
 import { currentIds, loadTrip } from './load';
-import { daysOf, type TripDays } from './rules';
+import { daysOf, visasFor, type TripDays } from './rules';
+import { SEEN, TELL_FIELD, TELLS, type Tells } from './tell';
 import { citiesOf, dayText, nowhereText } from './view';
+import type { Visa } from './visas';
 
 /** What the user made of a trip: always with days. */
 export type SavedPlan = Address & { days: TripDays };
@@ -19,10 +23,15 @@ export interface SavedTrip {
   plan: SavedPlan;
   /** Of the plan: a change says which one it was made to. */
   version: number;
+  createdAt: number;
+  /** What the user is told about it (#220). */
+  tells: Tells;
+  /** Concerts they don't want in it. */
+  turnedDown: number[];
 }
 
 export const MAX_NAME = 100;
-const MAX_NOTES_BYTES = 65_535; // TEXT
+export const MAX_NOTES_BYTES = 65_535; // TEXT
 /** So long a deleted trip can come back. */
 const UNDO_S = 86_400;
 
@@ -46,11 +55,11 @@ export function parsePlan(v: unknown): SavedPlan | null {
   return plan.days && { ...plan, days: plan.days };
 }
 
-/** Its concerts as they are stored: by today's ids, without those nobody knows. */
-async function rowsOf({ must, picks }: SavedPlan): Promise<{ concertId: number; must: boolean }[]> {
+/** Its concerts as they are stored: by today's ids and as they are today, without those nobody knows. */
+export async function rowsOf({ must, picks }: Pick<SavedPlan, 'must' | 'picks'>): Promise<{ concertId: number; must: boolean; knownDay: number; knownCityId: number }[]> {
   const [ids, musts] = await Promise.all([currentIds(picks), currentIds(must)]);
-  const known = await prisma.concert.findMany({ where: { id: { in: ids } }, select: { id: true } });
-  return known.map(({ id }) => ({ concertId: id, must: musts.includes(id) }));
+  const known = await prisma.concert.findMany({ where: { id: { in: ids } }, select: { id: true, dateStart: true, cityMappingId: true } });
+  return known.map((c) => ({ concertId: c.id, must: musts.includes(c.id), knownDay: c.dateStart, knownCityId: c.cityMappingId }));
 }
 
 /** Those of the concerts that have no mark of the user become Interested → how many. */
@@ -63,29 +72,45 @@ async function markInterested(tx: Prisma.TransactionClient, userId: number, conc
   return count + fresh.length;
 }
 
+/** A new trip of theirs → its id, and how many of its concerts had no mark and are Interested now. `groupId`: of the friend's trip they joined (#221). */
+export async function insertTrip(
+  tx: Prisma.TransactionClient, trip: { userId: number; name: string; days: TripDays; groupId?: number }, rows: Awaited<ReturnType<typeof rowsOf>>, now: number,
+): Promise<{ id: number; marked: number }> {
+  const { userId, name, days, groupId } = trip;
+  const { id } = await tx.trip.create({
+    data: { userId, name, groupId, dayOut: days.out, dayBack: days.back, createdAt: now, updatedAt: now, newSince: now, concerts: { create: rows } }, select: { id: true },
+  });
+  return { id, marked: await markInterested(tx, userId, rows.map((r) => r.concertId), now) };
+}
+
 /** → its id, and how many of its concerts had no mark and are Interested now; null when none of them is left. */
 export const saveTrip = (userId: number, name: string, plan: SavedPlan): Promise<{ id: number; marked: number } | null> =>
   retryWrite(async () => {
     const rows = await rowsOf(plan);
     if (rows.length === 0) return null;
-    const now = nowSec();
-    return prisma.$transaction(async (tx) => {
-      const { id } = await tx.trip.create({
-        data: { userId, name, dayOut: plan.days.out, dayBack: plan.days.back, createdAt: now, updatedAt: now, concerts: { create: rows } }, select: { id: true },
-      });
-      return { id, marked: await markInterested(tx, userId, rows.map((r) => r.concertId), now) };
-    });
+    return prisma.$transaction((tx) => insertTrip(tx, { userId, name, days: plan.days }, rows, nowSec()));
   });
 
-const FIELDS = { id: true, name: true, notes: true, dayOut: true, dayBack: true, version: true, concerts: { select: { concertId: true, must: true } } } as const;
+const FIELDS = { id: true, name: true, notes: true, dayOut: true, dayBack: true, version: true, createdAt: true, concerts: { select: { concertId: true, must: true } } } as const;
 const planOf = (t: { dayOut: number; dayBack: number; concerts: { concertId: number; must: boolean }[] }): SavedPlan => ({
   must: t.concerts.filter((c) => c.must).map((c) => c.concertId), length: null, days: { out: t.dayOut, back: t.dayBack }, picks: t.concerts.map((c) => c.concertId),
 });
 
 export async function getTrip(userId: number, id: number): Promise<SavedTrip | null> {
-  const t = await prisma.trip.findFirst({ where: { id, userId, deletedAt: null }, select: FIELDS });
-  return t && { id: t.id, name: t.name, notes: t.notes, plan: planOf(t), version: t.version };
+  const t = await prisma.trip.findFirst({
+    where: { id, userId, deletedAt: null }, select: { ...FIELDS, remindVisa: true, remindGone: true, remindNear: true, remindPrice: true, told: { where: { what: { startsWith: SEEN } }, select: { what: true } } },
+  });
+  return t && {
+    id: t.id, name: t.name, notes: t.notes, plan: planOf(t), version: t.version, createdAt: t.createdAt,
+    tells: Object.fromEntries(TELLS.map((k) => [k, t[TELL_FIELD[k]]])) as Tells, turnedDown: await currentIds(t.told.map((r) => Number(r.what.slice(SEEN.length)))),
+  };
 }
+
+/** Of one user or of all of them, for the jobs: the trips that aren't deleted. */
+export const tripPlans = async (where: Prisma.TripWhereInput) =>
+  // The release before this one saves a trip without `newSince`
+  (await prisma.trip.findMany({ where: { ...where, deletedAt: null }, select: { ...FIELDS, userId: true, newSince: true }, orderBy: [{ dayOut: 'asc' }, { id: 'asc' }] }))
+    .map((t) => ({ id: t.id, userId: t.userId, name: t.name, version: t.version, createdAt: t.createdAt, newSince: Math.max(t.newSince, t.createdAt), plan: planOf(t) }));
 
 const planKey = (days: TripDays, rows: { concertId: number; must: boolean }[]) => [days.out, days.back, ...rows.map((r) => `${r.concertId}${r.must ? '!' : ''}`).sort()].join();
 
@@ -100,19 +125,48 @@ export const changePlan = (userId: number, id: number, version: number, plan: Sa
     const now = nowSec();
     return prisma.$transaction(async (tx) => {
       const { count } = await tx.trip.updateMany({
-        where: { id, userId, deletedAt: null, version }, data: { dayOut: plan.days.out, dayBack: plan.days.back, version: { increment: 1 }, updatedAt: now },
+        where: { id, userId, deletedAt: null, version }, data: { dayOut: plan.days.out, dayBack: plan.days.back, version: { increment: 1 }, updatedAt: now, newSince: now },
       });
       if (count === 0) {
         const t = await tx.trip.findFirst({ where: { id, userId, deletedAt: null }, select: FIELDS });
         return !t ? 'gone' : planKey({ out: t.dayOut, back: t.dayBack }, t.concerts) === planKey(plan.days, rows) ? t.version : 'changed';
       }
-      const before = new Set((await tx.tripConcert.findMany({ where: { tripId: id }, select: { concertId: true } })).map((c) => c.concertId));
+      const old = new Map((await tx.tripConcert.findMany({ where: { tripId: id } })).map((c) => [c.concertId, c]));
       await tx.tripConcert.deleteMany({ where: { tripId: id } });
-      await tx.tripConcert.createMany({ data: rows.map((r) => ({ tripId: id, ...r })) });
-      await markInterested(tx, userId, rows.map((r) => r.concertId).filter((c) => !before.has(c)), now);
+      // One that stays may have moved a moment ago, and the user is still to be told
+      await tx.tripConcert.createMany({ data: rows.map((r) => ({ ...r, ...old.get(r.concertId), must: r.must, tripId: id })) });
+      const [ids, before] = [rows.map((r) => r.concertId), Array.from(old.keys())];
+      await turnDownIn(tx, id, before.filter((c) => !ids.includes(c)), now);
+      await tx.tripTold.deleteMany({ where: { tripId: id, what: { in: ids.map((c) => `${SEEN}${c}`) } } });
+      await markInterested(tx, userId, ids.filter((c) => !before.includes(c)), now);
       return version + 1;
     });
   });
+
+const turnDownIn = (tx: Prisma.TransactionClient, tripId: number, concertIds: number[], now: number) =>
+  tx.tripTold.createMany({ data: concertIds.map((c) => ({ tripId, what: `${SEEN}${c}`, at: now })), skipDuplicates: true });
+
+/** A concert the user doesn't want in this trip: it isn't new for it any more. false: there is no such trip. */
+export const turnDownConcert = (userId: number, id: number, concertId: number): Promise<boolean> =>
+  retryWrite(async () => {
+    if (!(await prisma.trip.findFirst({ where: { id, userId, deletedAt: null }, select: { id: true } }))) return false;
+    await turnDownIn(prisma, id, [concertId], nowSec());
+    return true;
+  });
+
+/** What they want to be told; what isn't named stays. false: there is no such trip. */
+export const changeTells = async (userId: number, id: number, tells: Partial<Tells>): Promise<boolean> => {
+  const data = Object.fromEntries(TELLS.flatMap((k) => (tells[k] === undefined ? [] : [[TELL_FIELD[k], tells[k]]])));
+  const now = nowSec();
+  // What came while they didn't want to know isn't made up for
+  return (await retryWrite(() => prisma.trip.updateMany({ where: { id, userId, deletedAt: null }, data: { ...data, updatedAt: now, ...(tells.near && { newSince: now }) } }))).count > 0;
+};
+/** As sent by the browser; null when it is nothing we take. */
+export function parseTells(v: unknown): Partial<Tells> | null {
+  if (!v || typeof v !== 'object') return null;
+  const said = Object.entries(v);
+  return said.length > 0 && said.every(([k, on]) => (TELLS as readonly string[]).includes(k) && typeof on === 'boolean') ? (Object.fromEntries(said) as Partial<Tells>) : null;
+}
 
 /** false: there is no such trip. */
 export const describeTrip = async (userId: number, id: number, said: { name?: string; notes?: string | null }): Promise<boolean> =>
@@ -147,7 +201,14 @@ export interface TripRow extends TripLink {
   /** The days with a concert on them. */
   busy: number[];
   /** Null for a trip that is over, and while there is no home city. */
-  now: { who: string[]; euros: number; /** What has changed since it was saved. */ news: string[] } | null;
+  now: {
+    who: string[];
+    euros: number;
+    /** What has changed since it was saved. */
+    news: string[];
+    /** The worst it takes at a border; null without a passport, and once it has begun. */
+    visa: Pick<Visa, 'state' | 'by'> | null;
+  } | null;
 }
 
 /** All of them: those to come, the next one first, and those that are over, the last one first. */
@@ -157,6 +218,7 @@ export async function listTrips(userId: number, now = nowSec()): Promise<{ comin
     where: { userId, deletedAt: null }, orderBy: [{ dayOut: 'asc' }, { id: 'asc' }],
     select: { ...FIELDS, concerts: { select: { concertId: true, must: true, concert: { select: { dateStart: true, dateEnd: true, cityMapping: { select: { originalCity: true, cityNormalizedId: true } } } } } } },
   });
+  const { departures } = await getHome(userId);
   const rows = await Promise.all(trips.map(async (t): Promise<TripRow> => {
     const days = { out: t.dayOut, back: t.dayBack };
     const row = (shows: { day: number; last: number; city: { key: number; name: string } }[], extra: TripRow['now']): TripRow => ({
@@ -178,7 +240,9 @@ export async function listTrips(userId: number, now = nowSec()): Promise<{ comin
       ...open.moved.map((c) => `${c.who} is on ${dayText(c.day)} now and no longer fits`),
       ...trip.nowhere.map(nowhereText),
     ];
-    return row(picks, { who: picks.map((c) => c.who), euros: costsOf(open.plan!, trip.rules).total, news });
+    const [worst] = visasFor(open.plan!, trip.rules);
+    const fare = await readFare(t.id, open.plan!, departures, today);
+    return row(picks, { who: picks.map((c) => c.who), euros: costsOf(open.plan!, { ...trip.rules, fare }).total, news, visa: worst ? { state: worst.state, by: worst.by } : null });
   }));
   return { coming: rows.filter((r) => r.back >= today), over: rows.filter((r) => r.back < today).reverse() };
 }

@@ -7,6 +7,7 @@ import { Luggage } from 'lucide-react';
 import { isEveningOut } from '@/lib/trips/rides';
 import type { TripTeaser } from '@/lib/trips/teaser';
 import { about, daysText, plural } from '@/lib/trips/view';
+import VisaTag from '../trips/VisaTag';
 import DayStrip from './DayStrip';
 
 /** How many of the other concerts are named. */
@@ -76,6 +77,9 @@ export default function TripCard({ concert, today, heading: Heading, headingClas
         </p>
         <DayStrip {...trip} />
         {trip.missed && <p className="text-sm text-red-700 dark:text-red-400">{trip.missed}</p>}
+        {trip.visas.map((v) => (
+          <p key={v.name} className="text-sm"><b className="font-semibold">{v.name}</b> <VisaTag visa={v} /><span className="block text-gray-600 dark:text-gray-400">{v.text}.</span></p>
+        ))}
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
           <b className="text-base tabular-nums">{about(trip.euros)}</b>
           <span className="text-gray-600 dark:text-gray-400">travel, housing and tickets, for one person</span>

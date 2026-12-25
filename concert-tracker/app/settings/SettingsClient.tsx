@@ -8,10 +8,12 @@ import NotificationsTab from './NotificationsTab';
 import SpotifyTab from './SpotifyTab';
 import CalendarTab from './CalendarTab';
 import AccountTab from './AccountTab';
+import BackupTab from './BackupTab';
 import HomeCitySection from './HomeCitySection';
 import TripLimits from './TripLimits';
+import Visas from './Visas';
 
-type Tab = 'user' | 'account' | 'countries' | 'notifications' | 'spotify' | 'calendar' | 'privacy';
+type Tab = 'user' | 'account' | 'countries' | 'notifications' | 'spotify' | 'calendar' | 'privacy' | 'backup';
 const TABS: { id: Tab; label: string; about: string }[] = [
   { id: 'user', label: 'Home and trips', about: 'Choose where you set out from, and how you travel' },
   { id: 'account', label: 'Account', about: 'Choose how you sign in' },
@@ -20,13 +22,16 @@ const TABS: { id: Tab; label: string; about: string }[] = [
   { id: 'spotify', label: 'Spotify', about: 'Sign in with it, and count what you listen to' },
   { id: 'calendar', label: 'Calendar', about: 'Have the concerts you go to in your Google Calendar' },
   { id: 'privacy', label: 'Privacy', about: 'Control who can see your concerts on the map' },
+  { id: 'backup', label: 'Backup', about: 'Take everything that is yours with you, or bring it back' },
 ];
 
 export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
   // The URL says which tab (`/settings?tab=notifications`): a link to one works on this page too.
   const params = useSearchParams();
   const [homeLoaded, setHomeLoaded] = useState(false);
+  const [limitsLoaded, setLimitsLoaded] = useState(false);
   const onHomeLoaded = useCallback(() => setHomeLoaded(true), []);
+  const onLimitsLoaded = useCallback(() => setLimitsLoaded(true), []);
   const activeTab = TABS.find((t) => t.id === params.get('tab'))?.id ?? 'user';
   const setActiveTab = (tab: Tab) => window.history.replaceState(null, '', tab === 'user' ? '/settings' : `/settings?tab=${tab}`);
 
@@ -72,10 +77,13 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
         <SpotifyTab isAdmin={isAdmin} ended={params.get('spotify')} />
       ) : activeTab === 'calendar' ? (
         <CalendarTab isAdmin={isAdmin} ended={params.get('google')} />
+      ) : activeTab === 'backup' ? (
+        <BackupTab isAdmin={isAdmin} ended={params.get('google')} />
       ) : (
         <>
           <HomeCitySection onLoaded={onHomeLoaded} />
-          <TripLimits settled={homeLoaded} />
+          <TripLimits settled={homeLoaded} onLoaded={onLimitsLoaded} />
+          <Visas settled={homeLoaded && limitsLoaded} />
         </>
       )}
     </div>

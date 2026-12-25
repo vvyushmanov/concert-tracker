@@ -77,6 +77,8 @@ test('the city and the country show the concerts there, and Back returns to the 
   await expect(page).toHaveURL(`/?when=180&sort=recent&concert=${id}`);
   await link(page, 'Germany').click();
   await expect(page).toHaveURL('/?cc=de');
+  // The address changes before the list does. This button comes with the country's rows.
+  await expect(page.getByRole('button', { name: 'Remove filter Germany' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove filter city Berlin' })).toBeHidden();
   for (const text of await rows.allInnerTexts()) expect(text).toContain('DE');
   await page.goBack();

@@ -10,12 +10,14 @@ fills a global key the database doesn't have yet.
 | `MAP_PRIVACY_GLOBAL` | the user's | false: friends see their concerts on the map |
 | `NEWS_RULES` | the user's | a message about every new concert on their list (`lib/newsRules.ts`) |
 | `TRIP_LIMITS` | the user's | rides of 6 hours, 16 days, €70 a night (`lib/trips/rules.ts`, [TRIPS.md](TRIPS.md)) |
+| `TRIP_VISAS` | the user's, encrypted: their passport and visas | trips say nothing of visas (`lib/trips/visaSettings.ts`) |
 | `SETUP` | the user's | none: the setup of the first visit is over (`lib/setup.ts`). No setting to choose, only where a new user is in it |
 | `FANART_API_KEY` | global | artists get a release cover at best |
 | `TRAVELPAYOUTS_TOKEN`, `IGNAV_API_KEY` | global | that flight source is off ([FLIGHTS.md](FLIGHTS.md)) |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | global | nobody can connect Spotify ([SPOTIFY.md](SPOTIFY.md)) or sign in with it |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | global | nobody can sign in with Google ([SIGN_IN.md](SIGN_IN.md)) |
 | `SETLISTFM_API_KEY` | global | no songs to expect on a concert's page; playlists have the best-known songs ([SETLISTS.md](SETLISTS.md)) |
+| `TRANSITOUS_CONTACT` | global | rides of a trip are estimated from the distance ([TRIPS.md](TRIPS.md)) |
 | `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL` | the environment's, never in the database | no messages in Telegram; messages without a link ([TELEGRAM.md](TELEGRAM.md)) |
 
 Countries are not a setting. `UserActiveCountry` lists each user's, and the agent crawls

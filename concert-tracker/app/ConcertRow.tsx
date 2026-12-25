@@ -15,7 +15,7 @@ import {
 import { onlyMarked, type ConcertStatus } from '@/lib/concertStatus';
 import type { PageConcert } from '@/lib/pageConcert';
 import { formatFlight, formatKm } from '@/lib/distance';
-import { distanceColor, FlightTime, looksNear, TicketPrice } from './components/DistanceFromHome';
+import { distanceColor, FlightTime, TicketPrice } from './components/DistanceFromHome';
 import { StatusButtons } from './components/ConcertStatus';
 import { DelistedBadge } from './components/Delisted';
 import { OnlyMarkedBadge } from './components/OnlyMarked';
@@ -77,7 +77,7 @@ export default memo(function ConcertRow({
   const delistedId = concert.delistedAt != null && !past ? `delisted-${concert.id}` : undefined;
   const onlyMarkedId = onlyMarked(concert) && !past ? `only-marked-${concert.id}` : undefined;
   const km = showDistance ? concert.distanceKm : null;
-  const near = markNear && looksNear(concert);
+  const near = markNear && concert.near;
   const length = km === null ? <span>distance unknown</span> : <span className={distanceColor(near)}>{formatKm(km)}</span>;
   const flight = km !== null && formatFlight(km) && <FlightTime km={km} flight={concert.flight} />;
   const ticket = concert.price && <TicketPrice price={formatPrice(concert.price)} />;

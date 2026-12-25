@@ -7,12 +7,13 @@ costs (#39). Without an API key the app only estimates the time from the distanc
 |---|---|---|---|
 | estimate | `✈ ~4.6 h` | every concert | the distance (`lib/distance.ts`) |
 | month | `✈ 4.2 h · ~€141`, for other days than the concert's `from €87` | every upcoming concert | [Aviasales](https://travelpayouts.github.io/slate/), what other people found lately |
-| live | `✈ 4.2 h · €146` | saved concerts | [Ignav](https://ignav.com), what is on sale for the concert's days |
+| live | `✈ 4.2 h · €146` | saved concerts, and [saved trips](TRIPS.md) as a whole | [Ignav](https://ignav.com), what is on sale for the concert's days |
 
 The time is airport to airport with the waits, of the longer way. The price is a round trip
 for one, without a checked bag. A tour shows the date with the best flight, or the closest
-one when that is within a drive from home. "Closer to home" still goes by the distance, but
-a concert whose real flight takes longer than that isn't green.
+one when that is within a drive from home. "Closer to home" goes by the flight a concert
+shows, or by the ride if that is shorter, and by the distance where no flight is known
+(`lib/closer.ts`): a city with no direct flight can take longer than one twice as far away.
 
 A price opens the same trip on Aviasales: in the wide list and tours, in the panel and on the
 concert's page. In the narrow rows of a phone it is plain text, too small to hit apart from the row.
@@ -56,6 +57,9 @@ cheaper one late in the evening), so a route keeps the best of each kind.
 
 That takes one to four requests, repeated every 3, 7 or 30 days for a concert within 21, 60
 or more days, and in any case when the next, shorter interval begins. At most 40 a day and 300 in 30 days (`lib/flights/limits.ts`).
+
+**Saved trips** (#220, `lib/flights/savedTrips.ts`): the flights of the trip as a whole, one request a week, at most 15 of the 40 a day ([TRIPS.md](TRIPS.md)). A concert
+that is only Interested and in a saved trip to come has no paid search of its own; one the user is going to does.
 
 **Which offer.** The cheapest one is often a 25-hour trip. Offers are compared by price plus
 €15 for every hour on the way, the ride from the airport included (80 km/h). A live offer has

@@ -110,6 +110,113 @@ test("the panel leads to the tour's other dates", async ({ page }) => {
   await expect(panel(page).getByRole('definition').getByText('Athens, Greece')).toBeVisible();
 });
 
+/** An answer that waits: `await it.until` in the route, `it.go()` in the test. */
+const hold = () => {
+  let go = () => {};
+  return { until: new Promise<void>((done) => (go = done)), go: () => go() };
+};
+
+test('an answer for the concert before never shows in the panel', async ({ page }) => {
+  // The panel gives up on the request a moment after it shows the next concert. This is that moment, for good.
+  await page.addInitScript(() => void (AbortController.prototype.abort = () => {}));
+  const [first, next] = [await concertId('Glass Cathedral', 'Wien'), await concertId('Glass Cathedral', 'Athens')];
+  const load = hold();
+  await page.route(`**/api/concerts/${first}`, async (route) => {
+    await load.until;
+    await route.continue();
+  });
+  await page.goto('/');
+  const [before, after] = [row(page, 'Glass Cathedral', 'Wien'), row(page, 'Glass Cathedral', 'Athens')];
+  const open = panel(page);
+  await opener(before).click();
+  await expect(open.getByText('Loading the concert…')).toBeVisible();
+  await open.getByRole('button', { name: 'Close details' }).click();
+  await opener(after).click();
+  await expect(open.getByRole('definition').getByText('Athens, Greece')).toBeVisible();
+  // Marked elsewhere: the row shows it as soon as the late answer is there.
+  await expect(mark(before, 'Going')).toHaveAttribute('aria-pressed', 'false');
+  expect((await page.request.patch(`/api/concerts/${first}`, { data: { status: 'GOING' } })).ok()).toBe(true);
+  load.go();
+  await expect(mark(before, 'Going')).toHaveAttribute('aria-pressed', 'true');
+  await expect(open.getByRole('definition').getByText('Athens, Greece')).toBeVisible();
+  await expect(page).toHaveURL(`/?concert=${next}`);
+});
+
+test('a save that ends late leaves the next concert alone', async ({ page }) => {
+  const first = await concertId('Glass Cathedral', 'Wien');
+  const save = hold();
+  await page.route(`**/api/concerts/${first}`, async (route) => {
+    if (route.request().method() === 'PATCH') await save.until;
+    await route.continue();
+  });
+  await page.goto('/');
+  const before = row(page, 'Glass Cathedral', 'Wien');
+  await opener(before).click();
+  const open = panel(page);
+  await open.getByLabel('Your notes').fill('Hostel booked');
+  await open.getByRole('button', { name: 'Save note' }).click();
+  await expect(open.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await open.getByRole('button', { name: 'Close details' }).click();
+  await opener(row(page, 'Glass Cathedral', 'Athens')).click();
+  await expect(open.getByRole('definition').getByText('Athens, Greece')).toBeVisible();
+  // Marked elsewhere: the row shows it as soon as the save has ended.
+  expect((await page.request.patch(`/api/concerts/${first}`, { data: { status: 'GOING' } })).ok()).toBe(true);
+  save.go();
+  await expect(mark(before, 'Going')).toHaveAttribute('aria-pressed', 'true');
+  await expect(open.getByRole('definition').getByText('Athens, Greece')).toBeVisible();
+  await expect(open.getByLabel('Your notes')).toHaveValue('');
+  await expect(open.getByText('Note saved')).toHaveCount(0);
+});
+
+for (const order of ['before', 'after'] as const) test(`a note is there whose save ends ${order} its concert, opened again, has loaded`, async ({ page }) => {
+  const id = await concertId('Glass Cathedral', 'Wien');
+  await page.goto(`/?concert=${id}`);
+  const open = panel(page);
+  const note = open.getByLabel('Your notes');
+  await note.fill('Hostel booked');
+  const [save, load] = [hold(), hold()];
+  await page.route(`**/api/concerts/${id}`, async (route) => {
+    await (route.request().method() === 'PATCH' ? save : load).until;
+    await route.continue();
+  });
+  await open.getByRole('button', { name: 'Save note' }).click();
+  await expect(open.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await open.getByRole('button', { name: 'Close details' }).click();
+  await opener(row(page, 'Glass Cathedral', 'Wien')).click();
+  if (order === 'before') {
+    const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+    save.go();
+    await (await saved).finished();
+    await expect(open.getByText('Loading the concert…')).toBeVisible();
+    load.go();
+  } else {
+    load.go();
+    await expect(note).toHaveValue('');
+    save.go();
+  }
+  await expect(note).toHaveValue('Hostel booked');
+  await expect(open.getByRole('button', { name: 'Save note' })).toHaveCount(0);
+});
+
+test('a note taken back while it is being saved stays taken back', async ({ page }) => {
+  const id = await concertId('Glass Cathedral', 'Wien');
+  await page.goto(`/?concert=${id}`);
+  const open = panel(page);
+  await open.getByLabel('Your notes').fill('Hostel booked');
+  const save = hold();
+  await page.route(`**/api/concerts/${id}`, async (route) => {
+    await save.until;
+    await route.continue();
+  });
+  await open.getByRole('button', { name: 'Save note' }).click();
+  await expect(open.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await open.getByRole('button', { name: 'Undo changes' }).click();
+  save.go();
+  // The server has the note, the user doesn't want it: that can be saved, too.
+  await expect(open.getByRole('button', { name: 'Save note' })).toBeEnabled();
+  await expect(open.getByLabel('Your notes')).toHaveValue('');
+});
+
 for (const [when, dates] of [
   ['to come or on', [[1, 3, 'tomorrow'], [0, 0, 'today'], [0, 2, 'on now'], [-2, 1, 'on now']]],
   ['on its last day or over', [[-2, 0, 'on now'], [-3, -1, 'yesterday'], [-5, -5, '5 days ago']]],

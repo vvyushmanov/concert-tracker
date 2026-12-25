@@ -29,6 +29,11 @@ export async function GET(request: Request) {
     ...(new URL(request.url).searchParams.has('all') ? {} : { take: LATEST })
   });
   
+  // One the user deleted has no page any more
+  const trips = new Set((await prisma.trip.findMany({
+    where: { userId, deletedAt: null, id: { in: notifications.flatMap((n) => n.tripId ?? []) } }, select: { id: true }
+  })).map((t) => t.id));
+
   return NextResponse.json({
     unreadCount,
     notifications: notifications.map(n => ({
@@ -38,7 +43,8 @@ export async function GET(request: Request) {
       read: n.read,
       createdAt: n.createdAt,
       fromUser: n.fromUser,
-      concertId: n.concertId
+      concertId: n.concertId,
+      tripId: n.tripId !== null && trips.has(n.tripId) ? n.tripId : null
     }))
   });
 }

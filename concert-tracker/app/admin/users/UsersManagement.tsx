@@ -36,24 +36,27 @@ export default function UsersManagement() {
   const [resettingUserId, setResettingUserId] = useState<number | null>(null);
   const [resetPassword, setResetPassword] = useState('');
 
-  const fetchUsers = async () => {
-    setLoading(true);
-    try {
-      const response = await fetch('/api/admin/users');
-      if (!response.ok) throw new Error('Failed to fetch users');
-      const data = await response.json();
-      setUsers(data);
-    } catch (error) {
-      console.error('Error fetching users:', error);
-      setMessage({ type: 'error', text: 'Failed to load users' });
-    } finally {
-      setLoading(false);
-    }
-  };
+  const fetchUsers = () =>
+    fetch('/api/admin/users')
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Failed to fetch users');
+        setUsers(await response.json());
+      })
+      .catch((error) => {
+        console.error('Error fetching users:', error);
+        setMessage({ type: 'error', text: 'Failed to load users' });
+      })
+      .finally(() => setLoading(false));
 
   useEffect(() => {
     fetchUsers();
   }, []);
+
+  /** After a change. */
+  const reload = () => {
+    setLoading(true);
+    fetchUsers();
+  };
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,7 +85,7 @@ export default function UsersManagement() {
       setNewPassword('');
       setNewRole('USER');
       setShowCreateForm(false);
-      fetchUsers();
+      reload();
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message });
     } finally {
@@ -111,7 +114,7 @@ export default function UsersManagement() {
       setMessage({ type: 'success', text: 'Password reset successfully' });
       setResettingUserId(null);
       setResetPassword('');
-      fetchUsers();
+      reload();
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message });
     }
@@ -133,7 +136,7 @@ export default function UsersManagement() {
       }
 
       setMessage({ type: 'success', text: 'Role updated successfully' });
-      fetchUsers();
+      reload();
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message });
     }
@@ -153,7 +156,7 @@ export default function UsersManagement() {
       }
 
       setMessage({ type: 'success', text: `User ${username} deleted` });
-      fetchUsers();
+      reload();
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message });
     }

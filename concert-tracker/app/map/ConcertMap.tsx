@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import L from 'leaflet';
-import 'leaflet.markercluster';
+import { MarkerClusterGroup } from 'leaflet.markercluster';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
 import { getUserColor } from '@/app/lib/mapColors';
@@ -33,7 +33,6 @@ interface ConcertMapProps {
   selectedFriendIds: number[];
   onMarkerClick?: (concertIds: number[]) => void;
   onViewportChange?: (visibleConcertIds: number[]) => void;
-  triggerViewportUpdate?: number;
 }
 
 /** A friend's dot on a marker or a cluster, as in the legend: solid is going, a ring is interested. */
@@ -53,10 +52,10 @@ const idsInView = (map: L.Map, concerts: MapConcert[]) => {
 };
 
 /**
- * Keeps a popup and its marker on the map together: a marker that leaves the map takes its popup with
- * it. A long popup scrolls inside, and its top stays under the buttons over the map (MapClient) where
- * there is room for that, which there isn't on a phone held sideways. Leaflet reads these options each
- * time the popup opens, so they go by the sizes of that moment.
+ * Keeps a popup and its marker on the map together, so that one sees whose it is. A long popup scrolls
+ * inside, and its top stays under the buttons over the map (MapClient) where there is room for that,
+ * which there isn't on a phone held sideways. Leaflet reads these options each time the popup opens, so
+ * they go by the sizes of that moment.
  */
 const fitToMap = (popup: L.Popup) => {
   const mapHeight = () => popup.getElement()?.closest('.leaflet-container')?.clientHeight ?? 0;
@@ -69,9 +68,9 @@ const fitToMap = (popup: L.Popup) => {
   return popup;
 };
 
-export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange, triggerViewportUpdate }: ConcertMapProps) {
+export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange }: ConcertMapProps) {
   const mapRef = useRef<L.Map | null>(null);
-  const markersLayerRef = useRef<L.MarkerClusterGroup | null>(null);
+  const markersLayerRef = useRef<MarkerClusterGroup | null>(null);
 
   // Store current values in refs so iconCreateFunction can access them
   const currentUserIdRef = useRef(currentUserId);
@@ -81,7 +80,8 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
   const onMarkerClickRef = useRef(onMarkerClick);
   
   // The map opens on the concerts that pass the filters. Until the user moves it, it widens when
-  // others join them (a filter from another page taken off); after that, the view is the user's.
+  // others join them (a filter from another page taken off), and fits them again when its size
+  // changes; after that, the view is the user's.
   const fittedRef = useRef(false);
   const fittingRef = useRef(false);
   const movedRef = useRef(false);
@@ -93,6 +93,16 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     onViewportChangeRef.current = onViewportChange;
     onMarkerClickRef.current = onMarkerClick;
   }, [currentUserId, selectedFriendIds, concerts, onViewportChange, onMarkerClick]);
+
+  /** Shows all concerts that have a place on the map. */
+  const fit = useCallback(() => {
+    const places = concertsRef.current.flatMap((c) => (c.coordinates ? [L.latLng(c.coordinates)] : []));
+    if (!mapRef.current || places.length === 0) return;
+    fittingRef.current = true;
+    mapRef.current.fitBounds(L.latLngBounds(places), { padding: [50, 50], maxZoom: 12, animate: false });
+    fittingRef.current = false;
+    fittedRef.current = true;
+  }, []);
 
   // Initialize map AND cluster layer together (only once)
   useEffect(() => {
@@ -128,8 +138,32 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     // Whenever the map comes to rest: after a drag, a zoom, or a change of its size.
     map.on('moveend', updateVisibleConcerts);
 
-    // Its size changes with the window and with the list next to it.
-    const resize = new ResizeObserver(() => map.invalidateSize());
+    // Moved far away from its marker, a popup closes, and the list goes on with what is in view. The groups
+    // take away a marker that far off, but leave one with an open popup.
+    let popup: L.Popup | null = null;
+    map.on('popupopen', (e) => { popup = e.popup; });
+    map.on('popupclose', () => { popup = null; });
+    map.on('moveend', () => {
+      const at = popup?.getLatLng();
+      if (at && !map.getBounds().pad(L.Browser.mobile ? 0 : 1).contains(at)) map.closePopup();
+    });
+
+    // Its size changes with the window and with the list next to it, which may load after the map has
+    // opened (#331). Leaflet keeps the zoom then, and concerts would be out of view. Not while one sees a
+    // popup, or a group whose concerts are all in one place, spread out around it: another zoom closes them.
+    const openInView = () => {
+      const place = popup?.getLatLng(); // its marker: a popup cut off at the edge is still being read
+      if (place && map.getBounds().contains(place)) return true;
+      const group = map.getContainer().querySelector('.custom-cluster-icon[aria-expanded="true"]');
+      if (!group) return false;
+      const [at, view] = [group, map.getContainer()].map((el) => el.getBoundingClientRect());
+      const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
+      return x > view.left && x < view.right && y > view.top && y < view.bottom;
+    };
+    const resize = new ResizeObserver(() => {
+      map.invalidateSize();
+      if (fittedRef.current && !movedRef.current && !openInView()) fit();
+    });
     resize.observe(map.getContainer());
 
     // Initial update after map is fully loaded
@@ -141,11 +175,12 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
 
     // Create marker cluster group with custom icon
     // Without chunkedLoading: it adds a long list by a timer, also the markers a filter has removed meanwhile
-    const markers = L.markerClusterGroup({
+    const markers = new MarkerClusterGroup({
       spiderfyOnMaxZoom: true,
       showCoverageOnHover: false,
       zoomToBoundsOnClick: true,
       maxClusterRadius: 50,
+      clusterLabel: (cluster) => `${cluster.getChildCount()} concerts`, // for screen readers
       iconCreateFunction: (cluster) => {
         const childMarkers = cluster.getAllChildMarkers();
         const concerts = childMarkers.map((m: any) => m.options.concertData as MapConcert);
@@ -220,7 +255,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     });
 
     markersLayerRef.current = markers;
-    map.addLayer(markers);
+    map.addLayer(markers as unknown as L.Layer); // its types are made for Leaflet 2
 
     return () => {
       resize.disconnect();
@@ -228,7 +263,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       mapRef.current = null;
       markersLayerRef.current = null;
     };
-  }, []); // Only create once on mount
+  }, [fit]); // Only create once on mount: it never changes
 
   // Track markers by concert ID for diffing
   const markerMapRef = useRef<Map<number, L.Marker>>(new Map());
@@ -458,24 +493,19 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     if (changed.length > 0) markers.refreshClusters(changed); // the groups they are in show marks, too
 
     const outOfView = () => !mapRef.current!.getBounds().contains(L.latLngBounds(bounds));
-    if (bounds.length > 0 && (!fittedRef.current || (!movedRef.current && outOfView()))) {
-      fittingRef.current = true;
-      mapRef.current.fitBounds(bounds, { padding: [50, 50], maxZoom: 12, animate: false });
-      fittingRef.current = false;
-      fittedRef.current = true;
-    }
-  }, [concerts, currentUserId, selectedFriendIds]);
+    if (bounds.length > 0 && (!fittedRef.current || (!movedRef.current && outOfView()))) fit();
+  }, [concerts, currentUserId, selectedFriendIds, fit]);
 
-  // Recalculate viewport when triggered by filter changes
+  // Other concerts in the same view: which of them are in it
   useEffect(() => {
-    if (!mapRef.current || !onViewportChangeRef.current || triggerViewportUpdate === 0) return;
+    if (!mapRef.current || !onViewportChangeRef.current) return;
 
     try {
       onViewportChangeRef.current(idsInView(mapRef.current, concertsRef.current));
     } catch {
       // Map not fully initialized yet: the map's own events follow
     }
-  }, [triggerViewportUpdate]);
+  }, [concerts]);
 
   return (
     <>

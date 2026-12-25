@@ -15,6 +15,8 @@ import { coverageOf, isMissing, parsePageBatchId, type Coverage } from '@/lib/cr
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { trimNotifications } from '@/lib/notifications';
+import { telegramAt } from '@/lib/trips/tell';
+import { listed } from '@/lib/trips/view';
 
 const DAY = 24 * 3600;
 /** How far back crawls count. The worker deletes finished batches after as long. */
@@ -63,7 +65,7 @@ async function upcomingConcerts(code: string, now: number) {
   const rows = await prisma.concert.findMany({
     where: { countryObj: { code }, dateStart: { gte: serverToday(now) }, sources: { some: {} } },
     select: {
-      id: true, eventName: true, dateStart: true, delistedAt: true, performers: true,
+      id: true, eventName: true, dateStart: true, cityMappingId: true, delistedAt: true, performers: true,
       cityMapping: { select: { cityNormalizedId: true, originalCity: true } },
       sources: { select: { lastSeenAt: true, listedAt: true } },
     },
@@ -87,6 +89,7 @@ type Upcoming = Awaited<ReturnType<typeof upcomingConcerts>>[number];
  * Set or clear the mark, and tell everyone who saved one of the concerts. `relistedAs`:
  * the concert that is on instead, by the id of the one it replaces. The news is about
  * that one: the old one still has the venue and the link of the listing that is gone.
+ * Who has it in a trip to come (#220) is told where it is missing, and in Telegram, too.
  */
 async function setDelisted(
   concerts: Upcoming[], delistedAt: number | null, now: number, relistedAs = new Map<number, Upcoming>(),
@@ -97,11 +100,21 @@ async function setDelisted(
     where: { concertId: { in: [...byId.keys()] }, status: { not: 'NONE' } },
     select: { userId: true, concertId: true },
   });
-  const message = (c: Upcoming) => {
+  const trips = await prisma.trip.findMany({
+    where: { deletedAt: null, remindGone: true, dayBack: { gte: serverToday(now) }, concerts: { some: { concertId: { in: [...byId.keys()] } } } },
+    select: { id: true, userId: true, name: true, concerts: { where: { concertId: { in: [...byId.keys()] } }, select: { concertId: true } } },
+    orderBy: [{ dayOut: 'asc' }, { id: 'asc' }],
+  });
+  const tripsOf = (userId: number, concertId: number) => trips.filter((t) => t.userId === userId && t.concerts.some((c) => c.concertId === concertId));
+  for (const t of trips) for (const { concertId } of t.concerts) if (!saved.some((s) => s.userId === t.userId && s.concertId === concertId)) saved.push({ userId: t.userId, concertId });
+  const telegram = new Map<number, number | null>();
+  for (const { userId } of trips) telegram.set(userId, await telegramAt(userId, now));
+  const message = (c: Upcoming, its: string[]) => {
     const what = `${c.name}, ${c.city}, ${format(concertDay(c.dateStart), 'd MMM yyyy')}`;
+    const where = its.length > 0 ? ` It is in your ${its.length === 1 ? 'trip' : 'trips'} ${listed(its.map((name) => `“${name}”`))}.` : '';
     return delistedAt === null
-      ? `Listed again: ${what}. Check the venue and time, they may have changed.`
-      : `No longer listed: ${what}. It may be cancelled or moved: check with the venue or ticket shop before you book or travel.`;
+      ? `Listed again: ${what}.${where} Check the venue and time, they may have changed.`
+      : `No longer listed: ${what}.${where} It may be cancelled or moved: check with the venue or ticket shop before you book or travel.`;
   };
   // Together: a mark nobody was told about would never be announced later
   await prisma.$transaction([
@@ -109,12 +122,18 @@ async function setDelisted(
     prisma.notification.createMany({
       data: saved.map(({ userId, concertId }) => {
         const c = relistedAs.get(concertId) ?? byId.get(concertId)!;
+        const its = tripsOf(userId, concertId);
         return {
-          userId, concertId: c.id, createdAt: now, message: message(c),
+          userId, concertId: c.id, createdAt: now, message: message(c, its.map((t) => t.name)),
+          tripId: its[0]?.id ?? null, telegramAt: its.length > 0 ? telegram.get(userId) : null,
           type: delistedAt === null ? NotificationType.CONCERT_BACK : NotificationType.CONCERT_GONE,
         };
       }),
     }),
+    // The message says when and where it is now: then it isn't told again as moved (lib/trips/reminders.ts)
+    ...(delistedAt === null ? concerts.map((c) => prisma.tripConcert.updateMany({
+      where: { concertId: c.id, tripId: { in: trips.map((t) => t.id) } }, data: { knownDay: c.dateStart, knownCityId: c.cityMappingId },
+    })) : []),
   ]);
   for (const userId of new Set(saved.map((s) => s.userId))) await trimNotifications(userId);
 }

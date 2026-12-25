@@ -76,6 +76,7 @@ export function useSearchText(q: string, onSearch: (q: string) => void): [string
   const [typed, setTyped] = useState(q);
   useEffect(() => {
     const now = parseFilters(currentParams()).q;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- what was written last is in window.history, which a render must not read
     setTyped((t) => (t.trim() === now.trim() ? t : now));
   }, [q]);
   return [

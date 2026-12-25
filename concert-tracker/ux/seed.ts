@@ -47,6 +47,7 @@ const CITIES: Record<string, [string, number | null, number | null, string]> = {
   Wien: ['at', 48.2082, 16.3738, 'Gasometer Nord'],
   Graz: ['at', null, null, 'Murwerk'],
   Praha: ['cz', 50.0755, 14.4378, 'Klub Podzemí'],
+  Brno: ['cz', 49.1951, 16.6068, 'Hala Sever'], // no concerts: for tests of rides before work
   Warszawa: ['pl', 52.2297, 21.0122, 'Hala Wschodnia'],
   Kraków: ['pl', 50.0647, 19.945, 'Klub Kwadrat Dwa'],
   Amsterdam: ['nl', 52.3676, 4.9041, 'De Loods'],
@@ -154,7 +155,7 @@ interface Offer {
 const FLIGHTS: Record<string, Offer[]> = {
   // On sale for the concert's days.
   'Ashen Meridian @ Wien': [{ kind: 'live', to: 'VIE', price: 146, way: [225, 252, 0], days: [1, 1], fits: true, airline: 'Example Air' }],
-  'Glass Cathedral @ İstanbul': [{ kind: 'live', to: 'IST', price: 231, way: [265, 305, 0], days: [1, 1], overnight: true, fits: true, airline: 'Example Air' }],
+  'Glass Cathedral @ İstanbul': [{ kind: 'live', to: 'IST', price: 231, way: [265, 295, 0], days: [1, 1], overnight: true, fits: true, airline: 'Example Air' }],
   // Seen by others for the concert's days.
   'Ashen Meridian @ Berlin': [{ kind: 'month', to: 'BER', price: 141, way: [220, 235, 0], days: [1, 2], fits: true }],
   // On sale is only a dear one with a change; others found a better one a few days longer.

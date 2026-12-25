@@ -9,14 +9,14 @@ export interface AccountState {
   username: string;
   password: boolean;
   /** Null: not connected. `available`: this server has an app there. */
-  google: { available: boolean; name: string | null; /** It also keeps the calendar "Concerts" (#237). */ calendar: boolean };
+  google: { available: boolean; name: string | null; /** It also keeps the calendar "Concerts" (#237). */ calendar: boolean; /** And copies of the backup (#326). */ drive: boolean };
   /** `connected` without a `name`: they connected it before one could sign in with it. */
   spotify: { available: boolean; name: string | null; connected: boolean };
 }
 
 export async function getAccountState(userId: number): Promise<AccountState | null> {
   const [user, available] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { username: true, hashedPassword: true, identities: true, spotifyAccount: { select: { userId: true } }, googleCalendar: { select: { state: true } } } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { username: true, hashedPassword: true, identities: true, spotifyAccount: { select: { userId: true } }, googleCalendar: { select: { state: true } }, driveBackup: { select: { state: true } } } }),
     availableProviders(),
   ]);
   if (!user) return null;
@@ -24,7 +24,7 @@ export async function getAccountState(userId: number): Promise<AccountState | nu
   return {
     username: user.username,
     password: user.hashedPassword !== '',
-    google: { available: available.includes('google'), name: name('google'), calendar: user.googleCalendar !== null && user.googleCalendar.state !== 'off' },
+    google: { available: available.includes('google'), name: name('google'), calendar: user.googleCalendar !== null && user.googleCalendar.state !== 'off', drive: user.driveBackup !== null && user.driveBackup.state !== 'off' },
     spotify: { available: available.includes('spotify'), name: name('spotify'), connected: user.spotifyAccount !== null },
   };
 }

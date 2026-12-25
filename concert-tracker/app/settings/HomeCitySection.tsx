@@ -223,7 +223,7 @@ export default function HomeCitySection({ brief = false, onLoaded }: { brief?: b
       {home && info && !brief && (
         <div className="mt-5 border-t border-gray-200 pt-5 dark:border-gray-700">
           <label htmlFor="near-hours" className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-            &ldquo;Closer to home&rdquo; means a non-stop flight of up to
+            &ldquo;Closer to home&rdquo; means a flight of up to
           </label>
           <select
             id="near-hours"
@@ -238,7 +238,7 @@ export default function HomeCitySection({ brief = false, onLoaded }: { brief?: b
               </option>
             ))}
           </select>
-          <p className="mt-1.5 text-xs text-gray-600 dark:text-gray-400">Worked out from the distance, whether or not there is such a flight. Saved as soon as you choose.</p>
+          <p className="mt-1.5 text-xs text-gray-600 dark:text-gray-400">The real flight counts where one is known, waits included, or the train if that is quicker. Elsewhere the time is worked out from the distance. Saved as soon as you choose.</p>
         </div>
       )}
     </section>

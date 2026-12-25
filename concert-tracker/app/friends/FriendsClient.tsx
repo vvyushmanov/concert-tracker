@@ -1,7 +1,9 @@
 'use client';
 
 import { useContext, useEffect, useState } from 'react';
-import { CalendarDays, MicVocal, Music } from 'lucide-react';
+import Link from 'next/link';
+import { CalendarDays, Luggage, MicVocal, Music } from 'lucide-react';
+import { daysText } from '@/lib/trips/view';
 import { ReloadBadges } from '@/app/components/BadgesContext';
 import Invites from '@/app/components/Invites';
 
@@ -13,6 +15,8 @@ interface Friend {
     totalArtists: number;
     upcomingConcerts: number;
   };
+  /** Those they show (#221). */
+  trips: { id: number; title: string; out: number; back: number }[];
 }
 
 interface FriendRequest {
@@ -33,30 +37,22 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [unfriendConfirm, setUnfriendConfirm] = useState<number | null>(null);
 
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const [friendsRes, requestsRes] = await Promise.all([
-        fetch('/api/friends'),
-        fetch('/api/friends/requests')
-      ]);
+  const fetchData = () =>
+    Promise.all([fetch('/api/friends'), fetch('/api/friends/requests')])
+      .then(async ([friendsRes, requestsRes]) => {
+        if (friendsRes.ok) {
+          const data = await friendsRes.json();
+          setFriends(data.friends);
+        }
 
-      if (friendsRes.ok) {
-        const data = await friendsRes.json();
-        setFriends(data.friends);
-      }
-
-      if (requestsRes.ok) {
-        const data = await requestsRes.json();
-        setIncomingRequests(data.incoming);
-        setOutgoingRequests(data.outgoing);
-      }
-    } catch (error) {
-      console.error('Failed to fetch friends data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+        if (requestsRes.ok) {
+          const data = await requestsRes.json();
+          setIncomingRequests(data.incoming);
+          setOutgoingRequests(data.outgoing);
+        }
+      })
+      .catch((error) => console.error('Failed to fetch friends data:', error))
+      .finally(() => setLoading(false));
 
   useEffect(() => {
     fetchData();
@@ -64,6 +60,7 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
 
   const reloadBadges = useContext(ReloadBadges);
   const changed = () => {
+    setLoading(true);
     fetchData();
     reloadBadges();
   };
@@ -310,6 +307,18 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
                                 {friend.stats.upcomingConcerts} upcoming
                               </span>
                             </div>
+                            {friend.trips.length > 0 && (
+                              <ul aria-label={`Trips of ${friend.username}`} className="mt-2 text-sm">
+                                {friend.trips.map((t) => (
+                                  <li key={t.id}>
+                                    <Link href={`/trips/shared/${t.id}`} className="inline-flex min-h-[44px] items-center gap-1.5 text-blue-700 underline underline-offset-2 dark:text-blue-300">
+                                      <Luggage aria-hidden="true" className="h-4 w-4 flex-none" />
+                                      {t.title}, {daysText(t)}
+                                    </Link>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
                           </div>
                           {unfriendConfirm === friend.id ? (
                             <div className="flex gap-2">

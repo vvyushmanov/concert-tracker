@@ -4,6 +4,7 @@
  * account there is named after the test's user, so each test has a calendar of its own.
  */
 import type { Page } from '@playwright/test';
+import { connectCalendar } from './connected';
 import { concertId, expect, lightInTheDark, mark, noSeriousProblems, panel, pressMark, prisma, sideways, test, type Account } from './fixtures';
 
 const TAB = '/settings?tab=calendar';
@@ -59,7 +60,7 @@ test('it is switched on from a concert', async ({ page, user }) => {
 
 test('once it is on, the menu of a concert says how it gets into it', async ({ page, user }) => {
   await going(user);
-  await switchOn(page, user);
+  await connectCalendar(page, user);
   await page.goto(`/?concert=${await concertId('Ashen Meridian', 'Wien')}`);
   await panel(page).getByRole('button', { name: /^Calendar: / }).click();
   await expect(page.getByRole('link', { name: 'Google Calendar Or mark it as Going: it gets into “Concerts” by itself' })).toBeVisible();
@@ -69,7 +70,7 @@ test('once it is on, the menu of a concert says how it gets into it', async ({ p
 test('once it is on, a concert marked as Going gets into it', async ({ page, user }) => {
   const [first, second] = [await concertId('Pale Harbour', 'München'), await concertId('Ashen Meridian', 'Wien')];
   await going(user, first);
-  await switchOn(page, user);
+  await connectCalendar(page, user);
   await page.goto(`/?concert=${second}`);
   const calendar = panel(page).getByRole('button', { name: /^Calendar: / });
   await pressMark(page, mark(panel(page), 'Going'));
@@ -82,7 +83,7 @@ test('once it is on, a concert marked as Going gets into it', async ({ page, use
 test('once it is on, a concert no longer marked as Going leaves it', async ({ page, user }) => {
   const [first, second] = [await concertId('Pale Harbour', 'München'), await concertId('Ashen Meridian', 'Wien')];
   await going(user, first, second);
-  await switchOn(page, user);
+  await connectCalendar(page, user);
   await page.goto(`/concerts/${first}`);
   await pressMark(page, mark(page, 'Going'));
   await expect.poll(() => titles(page, user.username)).toEqual([expect.stringMatching(/^Ashen Meridian.*, Wien$/)]);
@@ -144,11 +145,11 @@ test('it is for the account they sign in with', async ({ page, user }) => {
   expect(await there(page, `${user.username}-other`)).toEqual([]);
 });
 
-test('when something is wrong, the settings say what, and how to go on', async ({ page, user }) => {
+test('when Google does not let the app in any more, the settings say so until it does', async ({ page, user }) => {
   await going(user, await concertId('Pale Harbour', 'München'));
-  await switchOn(page, user);
+  await connectCalendar(page, user);
+  await page.goto(TAB);
   const look = page.getByRole('button', { name: 'Look now' });
-
   await trouble(page, user.username, 'off');
   await look.click();
   await expect(page.getByRole('alert').filter({ hasText: 'the Google Calendar API is not switched on in the Google project of this server' })).toBeVisible();
@@ -156,17 +157,28 @@ test('when something is wrong, the settings say what, and how to go on', async (
   await trouble(page, user.username, '');
   await look.click();
   await expect(page.getByText("doesn't let the app into your calendar")).toHaveCount(0);
+  await expect(page.getByText(/^1 concert in it\./)).toBeVisible();
+});
 
+test('a calendar deleted at Google is made again', async ({ page, user }) => {
+  await going(user, await concertId('Pale Harbour', 'München'));
+  await connectCalendar(page, user);
+  await page.goto(TAB);
   await trouble(page, user.username, 'deleted');
-  await look.click();
+  await page.getByRole('button', { name: 'Look now' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'You have deleted “Concerts” in Google Calendar' })).toBeVisible();
   await fine(page);
   await page.getByRole('button', { name: 'Make it again' }).click();
   await expect(page.getByText(/^1 concert in it\./)).toBeVisible();
   expect(await titles(page, user.username)).toEqual(['Pale Harbour, München']);
+});
 
+test('when the permission is over, they hear of it, and allow it again', async ({ page, user }) => {
+  await going(user, await concertId('Pale Harbour', 'München'));
+  await connectCalendar(page, user);
+  await page.goto(TAB);
   await trouble(page, user.username, 'ended');
-  await look.click();
+  await page.getByRole('button', { name: 'Look now' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'The permission is over' })).toBeVisible();
   await fine(page);
   // They hear of it, wherever they are, and the message leads back here
@@ -179,9 +191,10 @@ test('when something is wrong, the settings say what, and how to go on', async (
   expect(await there(page, user.username)).toHaveLength(1); // the same calendar
 });
 
-test('it is switched off, and the calendar stays or goes', async ({ page, user, allowErrors }) => {
+test('it is switched off, the calendar stays, and the same one goes on', async ({ page, user }) => {
   await going(user, await concertId('Pale Harbour', 'München'));
-  await switchOn(page, user);
+  await connectCalendar(page, user);
+  await page.goto(TAB);
   const off = page.getByRole('button', { name: 'Switch it off' });
   await off.click();
   await fine(page);
@@ -189,24 +202,34 @@ test('it is switched off, and the calendar stays or goes', async ({ page, user, 
   await expect(page.getByText('Switch it off?')).toHaveCount(0);
   await expect(page.getByText(/^1 concert in it\./)).toBeVisible();
   await off.click();
+  await expect(page.getByText("The app keeps Google's permission until you disconnect Google")).toBeVisible();
   await page.getByRole('button', { name: 'Keep the calendar there' }).click();
   await expect(page.getByRole('link', { name: 'Switch it on' })).toBeVisible();
   expect(await titles(page, user.username)).toEqual(['Pale Harbour, München']);
 
   await switchOn(page, user);
-  expect(await there(page, user.username)).toHaveLength(1); // the same one goes on
+  expect(await there(page, user.username)).toHaveLength(1);
+});
+
+test('it is switched off, and the calendar is deleted at Google, too', async ({ page, user, allowErrors }) => {
   allowErrors(/502/);
+  await going(user, await concertId('Pale Harbour', 'München'));
+  await connectCalendar(page, user);
+  await page.goto(TAB);
   await trouble(page, user.username, 'down');
-  await off.click();
+  await page.getByRole('button', { name: 'Switch it off' }).click();
   await page.getByRole('button', { name: 'Delete it there too' }).click();
   await expect(page.getByRole('alert').filter({ hasText: "Google didn't delete the calendar" })).toBeVisible();
   await trouble(page, user.username, '');
   await page.getByRole('button', { name: 'Delete it there too' }).click();
   await expect(page.getByRole('link', { name: 'Switch it on' })).toBeVisible();
   expect(await there(page, user.username)).toEqual([]);
+});
 
-  // Disconnecting Google ends it, too
-  await switchOn(page, user);
+test('disconnecting Google ends it, too, and the calendar stays', async ({ page, user }) => {
+  await going(user, await concertId('Pale Harbour', 'München'));
+  await connectCalendar(page, user);
+  await page.goto(TAB);
   await page.getByRole('button', { name: 'Account', exact: true }).click();
   await expect(page.getByText('It also keeps your calendar “Concerts”.')).toBeVisible();
   await page.getByRole('button', { name: 'Disconnect Google' }).click();
@@ -220,7 +243,9 @@ test('in the dark, too', async ({ page, user }) => {
   await page.goto(TAB);
   await expect(page.getByRole('link', { name: 'Switch it on' })).toBeVisible();
   expect(await lightInTheDark(page)).toEqual([]);
-  await switchOn(page, user);
+  await connectCalendar(page, user);
+  await page.goto(TAB);
+  await expect(page.getByRole('button', { name: 'Switch it off' })).toBeVisible();
   await fine(page);
   await page.getByRole('button', { name: 'Switch it off' }).click();
   await fine(page);

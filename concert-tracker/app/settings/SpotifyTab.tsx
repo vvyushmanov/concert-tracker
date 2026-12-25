@@ -34,12 +34,12 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
   const [asking, setAsking] = useState(false);
   const [end, setEnd] = useState(ended && Object.hasOwn(ENDED, ended) ? ENDED[ended] : null);
 
-  const send = async (method: 'GET' | 'PATCH' | 'DELETE', query = '', body?: object) => {
-    const r = await fetch(`/api/settings/spotify${query}`, { method, ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
-    if (r.status === 409) return setError((await r.json()).error); // their only way to sign in
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    setState(await r.json());
-  };
+  const send = (method: 'GET' | 'PATCH' | 'DELETE', query = '', body?: object) =>
+    fetch(`/api/settings/spotify${query}`, { method, ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) }).then(async (r) => {
+      if (r.status === 409) return setError((await r.json()).error); // their only way to sign in
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      setState(await r.json());
+    });
   useEffect(() => {
     send('GET').catch(() => setError("Couldn't ask for the state of Spotify. Reload the page."));
     // Said once: a reload, another tab and back, or a bookmark must not say it again.

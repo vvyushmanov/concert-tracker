@@ -5,12 +5,14 @@ import { trimNotifications } from '@/lib/notifications';
 import { retryWrite } from '@/lib/retryWrite';
 import { dayWindowWhere } from '@/lib/concerts';
 import { serverToday } from '@/lib/concertDates';
+import { friendsOf } from '@/lib/friends';
+import { friendTrips } from '@/lib/trips/friends';
 import { FriendshipStatus, NotificationType } from '@prisma/client';
 
 /** The friendship of two users, whoever of them asked. */
 const between = (a: number, b: number) => ({ OR: [{ userId: a, friendId: b }, { userId: b, friendId: a }] });
 
-// GET /api/friends - List all accepted friends with stats
+// GET /api/friends - List all accepted friends with stats, and the trips they show (#221)
 export async function GET() {
   const session = await auth();
   if (!session?.user?.id) {
@@ -19,32 +21,7 @@ export async function GET() {
   
   const userId = parseInt(session.user.id);
   
-  // Get friendships where status is ACCEPTED
-  const friendships = await prisma.friendship.findMany({
-    where: {
-      OR: [
-        { userId, status: FriendshipStatus.ACCEPTED },
-        { friendId: userId, status: FriendshipStatus.ACCEPTED }
-      ]
-    },
-    include: {
-      user: { select: { id: true, username: true } },
-      friend: { select: { id: true, username: true } }
-    }
-  });
-  
-  // Extract friend user objects
-  const friendUsers = friendships.map(f => 
-    f.userId === userId ? f.friend : f.user
-  );
-  
-  // Who shows friends none of their concerts
-  const hidden = new Set(
-    (await prisma.userSetting.findMany({
-      where: { userId: { in: friendUsers.map((f) => f.id) }, key: 'MAP_PRIVACY_GLOBAL', value: 'true' },
-      select: { userId: true }
-    })).map((s) => s.userId)
-  );
+  const [friendUsers, trips] = await Promise.all([friendsOf(userId), friendTrips(userId)]);
   
   // Get stats for each friend
   const friendsWithStats = await Promise.all(
@@ -56,9 +33,9 @@ export async function GET() {
       // totalArtists = followed artists.
       const shown = { userId: friend.id, status: { not: 'NONE' as const }, isPrivate: false };
       const [totalConcerts, totalArtists, upcomingConcerts] = await Promise.all([
-        hidden.has(friend.id) ? 0 : prisma.userConcert.count({ where: shown }),
+        friend.hides ? 0 : prisma.userConcert.count({ where: shown }),
         prisma.userArtist.count({ where: { userId: friend.id } }),
-        hidden.has(friend.id) ? 0 : prisma.userConcert.count({
+        friend.hides ? 0 : prisma.userConcert.count({
           where: {
             ...shown,
             // Upcoming by concert day, not by the current instant. A server-side
@@ -75,7 +52,8 @@ export async function GET() {
           totalConcerts,
           totalArtists,
           upcomingConcerts
-        }
+        },
+        trips: trips.filter((t) => t.friendId === friend.id).map(({ id, title, out, back }) => ({ id, title, out, back }))
       };
     })
   );

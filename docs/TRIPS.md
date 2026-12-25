@@ -6,8 +6,7 @@ day by day, on a map, with what it costs. Concerts are added, swapped, taken out
 and the first and the last day can be moved. It needs a home city (Settings).
 
 A plan that is good is saved, and then it is under Trips. Below the saved ones, that page suggests good weeks the app
-has found itself. This is a part of the trip planner (#215). To come: visas (#219), reminders and flight prices (#220),
-friends (#221), timetables (#222), housing (#223).
+has found itself. This is a part of the trip planner (#215). To come: housing (#223).
 
 ## Which concerts (`lib/trips/load.ts`)
 
@@ -39,14 +38,33 @@ Everything but the tickets is an estimate, and the page says so.
 
 - **Flights:** the return fare the app knows for the concert ([FLIGHTS.md](FLIGHTS.md)), else for the nearest day of another
   one in the city, at most 30 days away: a concert has the same fare in every plan. A trip that begins in one city and
-  ends in another counts half of each. Without a fare: a guess from the distance. Prices of single and open-jaw tickets
-  come with #220: Ignav, the paid source, has them (`/api/fares/one-way`, `/api/fares/search`); the documentation of
-  Aviasales' price data doesn't say how to get them.
+  ends in another counts half of each. Without a fare: a guess from the distance. A saved trip has a price of its own,
+  for exactly its days (below).
 - **Trains and buses** (`rides.ts`): from the distance over land, slower in the Balkans and the Caucasus. Bridges and
   tunnels are known (Channel Tunnel, Øresund, Sicily), ferries are not: across a sea there is
   "no train or bus". Outside Europe rides stay within a country, or a group of neighbours the file lists.
 - **Housing:** the user's usual price of a night. **Tickets:** the lowest known price in euros, also when most shops sell in
   another currency. A ticket nobody sells in euros, or without a price, is named and not counted.
+
+## Real trains and buses (#222, `lib/trips/rideTimes.ts`)
+
+The rides of a plan or a saved trip that is open, and the ways there and back when they are by land, show a real connection:
+when it leaves and arrives, changes, stations, and the others of that part of the day. The rest of the app (which concerts fit, good
+weeks, costs) goes on with the estimate: it compares hundreds of rides. There are no ticket prices in the timetables.
+
+- **From [Transitous](https://transitous.org/api/)**, which has the public timetables of most of Europe and beyond, about three months ahead. It is
+  free for open-source projects that earn nothing, wants a contact in every request (`TRANSITOUS_CONTACT`, in the global settings), a link
+  to its sources, and to be asked before more than 720 requests a day. The app sends 300 at most. It learns two places, to about a kilometre, and a
+  day: nothing of the user.
+- **When:** early (from 5, at work by 10), during the day (from 7, there by 18 when there is a concert), after work (from 17, before midnight if possible; there by 20 when there is a concert).
+- **From station to station.** The underground before and the bus after it are left out (what takes 40 minutes or more isn't), but they count for which connection is the best: a
+  bus from the airport is no quicker one. A change is worth 20 minutes.
+- **Longer than the user's limit**, or too late for the concert or for work: said in red, with "Go without" either of the two concerts. One the estimate held for
+  too long, and that isn't, is fine then.
+- **No answer, or nothing found:** the estimate stays and says that it is one. Nothing found may mean that the line isn't in the timetables.
+- **Not out yet:** for a day beyond the timetables Transitous answers 400. The page says so, the estimate stays, and it is asked again after a day.
+- **Kept for everybody** in `RideTimes`, by the two places, the day and the part of the day: for a week, in the last two weeks for a day. An older answer stays when there is no new one.
+  Rows go when their day is over. One question at a time for the whole server; after three failures in a row a pause, as for the other sources.
 
 ## The address
 
@@ -62,18 +80,61 @@ The limits (`TRIP_LIMITS`) are in the settings under Trips.
 `TripConcert`). `/trips` lists them, `/trips/<id>` is one of them, with the same editor as the plan
 (`app/trips/PlanEditor.tsx`).
 
-- **Private.** Every query names the user. Somebody else's trip is "not found", like one that doesn't exist.
+- **Private.** Every query names the user. Somebody else's trip is "not found", like one that doesn't exist. What friends
+  see of one that is shown to them is read elsewhere (below).
 - **Marks.** Concerts without a mark become Interested when the trip is saved, and later when they are added to it. One
   whose mark the user took off again stays without. Nothing takes a mark off: not taking a concert out, not deleting the trip.
 - **Every change is saved at once**, one request after another, the latest plan each time. It says which `version`
   it was made from: when another device was faster, it is refused (409), and the page shows what is there now. The name and
   the notes aren't part of that, the last one written stays. A change without an answer is sent again before the next one, since it
   may have arrived. The page is loaded again when the user comes back to the tab.
-- **Costs aren't stored.** The list and the page work them out in the same way, so they always agree.
+- **Costs aren't stored**, but for the price of the flights (below). The list and the page work them out in the same way, so they always agree.
 - **A concert that changes.** Put off to a day outside the trip, or moved to a city nobody has looked up yet: it stays in
   the trip and stays a must, the page and the list say so, and it is back in the plan when it fits again, unless it is taken out. No
   longer listed: said too. Two stored concerts that are merged (`lib/duplicates.ts`): the trip keeps the one that is left.
 - **Deleting can be undone.** The row stays for a day (`deletedAt`); the next deletion by anybody removes older ones.
+
+## Friends (#221, `lib/trips/friends.ts`)
+
+"Show this trip to my friends" on the trip's page is off until it is switched on, for each trip. Then it is among "Friends'
+trips" on their Trips page, beside the friend's name on the Friends page, and on a page of its own, `/trips/shared/<id>`.
+
+- **What they see:** the days, the cities and the concerts, and who of *their* friends is in. That module is the only one that reads
+  a trip for somebody else, and it reads nothing more, so neither the page nor `/api/friends` can hold more: not the notes, the costs,
+  the home city, visas, marks or musts. Nor the trip's name, which may say what isn't shown: they see one made of the cities.
+- **Privacy settings hold.** A concert marked as private is left out, with its city. Who hides all concerts from friends shows no
+  trip. A trip with nothing left isn't shown. The owner's page says all of this.
+- **Join** makes a trip of the friend's own, with what they saw; its concerts become Interested. The two are apart from then on: a change
+  of one doesn't change the other. The owner gets one message, under the bell and in Telegram, also if the friend leaves and joins again.
+- **Without a home city** there is no plan, but a trip can still be joined, looked at, shown or not, and deleted (`WithoutHome.tsx`).
+- **Who is in:** the original and its copies have the same `Trip.groupId`. Each sees those who are their own friends, and the owner only while
+  the trip is shown. A deleted copy is out. Who hides from friends is not seen here either, and the owner isn't told that they joined.
+- **Switched off, deleted, over, or no longer friends:** the trip is gone for them, at the next look. A copy stays its owner's.
+
+## Reminders and the price of the flights (#220)
+
+Under the bell, and in Telegram for those who connected it. "Tell me when" on the trip's page switches each kind off for this trip.
+
+- **The visa** (`lib/trips/reminders.ts`): two weeks and one week before the last day to apply.
+- **A concert of the trip is moved** to another day or city. One that is no longer listed, or is again, is told by
+  `lib/delisted.ts` as ever: one message, which names the trip.
+- **Another concert of the user's artists fits** into the trip. The page has them under "New since you saved it": Add, Swap, or "Not
+  for this trip". It is told only when nothing has to leave the trip for it, and the message about new concerts leaves it out then.
+- **The flights are 15% cheaper** (`lib/trips/fares.ts`) than when the trip was saved. Told once; again only after the price was up in between,
+  or fell as much once more. Prices are compared for the same days, airports and source, and not with a flight three hours longer.
+
+**Never twice.** What was told is a row in `TripTold`, written with the message in one transaction that holds the trip's row
+(`lib/trips/tell.ts`). A trip that has begun or is deleted sends nothing. All but the price goes out from the job `news`: 15 minutes after a crawl, and once a day.
+
+**The price** (`lib/flights/savedTrips.ts`, a part of the flight job) is looked up for exactly the trip's days, one row a day in `TripFare`:
+
+- what others found, free, every three days: for a trip there and back to one city;
+- what is on sale, paid, every seven days, every three in the last three weeks: also into one city and home from another, one ticket for both,
+  or one way when the other is by train. One request a time; the airports take turns until one has a price. At most 15 a day for all trips, within the
+  limits of [FLIGHTS.md](FLIGHTS.md).
+
+An hour after the last change of the trip at the earliest. Other days, another first or last city, or other airports at home
+are another price: the old one stays stored, and counts again when the trip is as it was. The costs use the latest price, if it isn't older than three weeks.
 
 ## Good weeks for a trip (#218, `lib/trips/weeks.ts`)
 
@@ -94,7 +155,38 @@ The app looks for them among all the concerts of the user's list, with the rules
 - **Nothing else is stored.** The list is made when the page opens. With 1,000 concerts the server
   needs about 200 ms for the page, a bit less than for the concerts page.
 
+## Visas (#219, `lib/trips/visas.ts`)
+
+With a passport set in the settings, a plan, a saved trip, a good week and the card on a concert say what the trip takes at the
+borders: nothing, an online permit, a visa on arrival, a visa the user has, or "apply by 23 January".
+
+- **By the days of the trip.** A visa that ends before the last day counts as none. The last day to apply is so many weeks before the first
+  day: 6 for a visa, 3 for one online, or the user's own number. No source has processing times, so these are careful guesses.
+- **The Schengen countries are one**, with those one reaches only through them (Andorra, Monaco, San Marino, the Vatican). One with
+  other rules for this passport than the rest stands apart, and so does one the user says something of. Who lives in one of them, or has a passport
+  of one, needs nothing in any. The home city says where the user lives.
+- **An airport counts**, too: the one next to a city near a border may be in another country.
+- **What the user says comes first:** they have a visa until a day, have applied, need none, need one, or won't go there.
+- **What the app does with it.** It adds no concert to a plan in a country where it is too late for a visa, that is closed to the passport, whose rules aren't
+  clear, or where the user won't go. Around a concert in such a country it plans all the same, and says so. Good weeks for which it is
+  too late, or whose rules aren't clear, come last and say so; they may overlap others, and "Not interested" on one leaves the other. `/trips?visa=none` has only those that take no new visa.
+- **Private.** The passport and the visas are one encrypted `UserSetting` (`TRIP_VISAS`, `lib/secretBox.ts`). No page or route shows them to
+  anybody else, they are in no address and no log, and they go with the account or by a button. After a change of `AUTH_SECRET` they can't be read any more, and the
+  settings say so.
+
+**Where the rules come from.** Wikipedia's articles "Visa requirements for … citizens", as
+[Riedel-David/Visa-requirements](https://github.com/Riedel-David/Visa-requirements) reads them once a week, under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). So the page names the article, its date, the licence and that it was shortened,
+and `entryRules.json` keeps that licence. (passport-index-data, the first choice, has had no licence for its data since December 2026.)
+`lib/trips/wikiRules.ts` makes a word for each country out of a file. Where the source says two things the one that asks for more counts, and a
+few countries are put right by hand: an online visa for Britain is a visa like any other, and the United States, Canada and South Korea want a permit before a visa-free visit.
+
+**How they stay fresh.** The app comes with a copy (`lib/trips/entryRules.json`; `tools/entry-rules.ts` makes a new one). Once a day the job
+`entry-rules` looks which articles were read anew and stores those (table `EntryRules`); the later of the two counts. When a run fails, or that project hasn't
+read Wikipedia for two months, the admin's Deliveries page says so, and trips go on with the rules there are. ETIAS, the online permit for the Schengen countries, comes by itself once the articles have it.
+
 `tests/trip-rules.test.ts` checks the calculation and the good weeks, `tests/trip-random.test.ts` that hundreds of made-up
 lists keep to the rules, `tests/trip-load.test.ts` what they are made from,
-`tests/saved-trips.test.ts` what is saved, `tests/good-weeks.test.ts` what a user is suggested, and `ui-tests/trips.spec.ts`,
-`ui-tests/saved-trips.spec.ts` and `ui-tests/good-weeks.spec.ts` the pages.
+`tests/saved-trips.test.ts` what is saved, `tests/trip-reminders.test.ts` and `tests/trip-fares.test.ts` the reminders and the price, `tests/good-weeks.test.ts` what a user is suggested, `tests/trip-visas.test.ts` what a trip takes at the
+borders, `tests/visa-settings.test.ts` whose passport that is and how the rules are renewed, `tests/ride-times.test.ts` the trains and buses, and `ui-tests/trips.spec.ts`,
+`ui-tests/saved-trips.spec.ts`, `ui-tests/trip-reminders.spec.ts`, `ui-tests/good-weeks.spec.ts`, `ui-tests/visas.spec.ts` and `ui-tests/ride-times.spec.ts` the pages.

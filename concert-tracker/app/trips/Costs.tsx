@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ExternalLink } from 'lucide-react';
 import { euros } from '@/lib/flights/view';
 import { costsOf, waysBasis } from '@/lib/trips/costs';
+import type { Fare } from '@/lib/trips/fares';
 import { searchLinks } from '@/lib/trips/links';
 import type { TripData } from '@/lib/trips/load';
 import { waysOf, type Plan } from '@/lib/trips/rules';
@@ -10,7 +11,9 @@ import { about, listed, plural, unpricedText } from '@/lib/trips/view';
 
 const link = 'text-blue-700 underline underline-offset-2 dark:text-blue-400';
 
-export default function Costs({ plan, rules, home }: { plan: Plan } & Pick<TripData, 'rules' | 'home'>) {
+/** `fare`: of a saved trip, the price of its flights. */
+export default function Costs({ plan, home, fare, ...props }: { plan: Plan; fare?: Fare | null } & Pick<TripData, 'rules' | 'home'>) {
+  const rules = { ...props.rules, fare };
   const ways = waysOf(plan);
   if (!ways) return null;
   const costs = costsOf(plan, rules);
@@ -50,7 +53,7 @@ export default function Costs({ plan, rules, home }: { plan: Plan } & Pick<TripD
         ))}
       </ul>
       <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
-        {waysBasis(plan)} Rides between cities are worked out from the distance. Housing is your usual {euros(rules.nightEuros)} a night. <Link href="/settings#trips" className={link}>Change</Link>
+        {waysBasis(plan, rules)} Rides between cities are worked out from the distance. Housing is your usual {euros(rules.nightEuros)} a night. <Link href="/settings#trips" className={link}>Change</Link>
       </p>
     </section>
   );

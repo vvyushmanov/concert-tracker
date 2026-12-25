@@ -8,8 +8,10 @@ import { utcDayStart } from '@/lib/concertDates';
 import { retryWrite } from '@/lib/retryWrite';
 import type { Answer, Source } from './sources';
 
-/** Ignav gives 1,000 requests once. A normal month takes 30 to 60. */
+/** Ignav gives 1,000 requests once. A normal month takes 30 to 60, and a saved trip some 10 until it begins. */
 export const PAID_PER_DAY = 40;
+/** Of these, for the flights of saved trips (#220): many trips must not keep the concerts waiting. */
+export const PAID_FOR_TRIPS = 15;
 export const PAID_PER_MONTH = 300;
 
 const MINUTE = 60;
@@ -24,8 +26,9 @@ const REFUSED = 'refused: ';
 
 const now = () => Math.floor(Date.now() / 1000);
 
-/** setlist.fm's (lib/setlists/) are kept the same way. */
-type Provider = Source | 'setlistfm';
+/** setlist.fm's (lib/setlists/) and Transitous' (lib/trips/rideTimes.ts) are kept the same way. */
+type Provider = Source | 'setlistfm' | 'transitous';
+const TAG: Partial<Record<Provider, string>> = { setlistfm: '[setlists]', transitous: '[trips]' };
 
 /** One source during one run: stops asking after a refusal, a long wait, or three failures in a row. */
 export class Guard {
@@ -78,7 +81,7 @@ export class Guard {
     this.reason = reason;
     const data = { nextAttemptAt: until, reason: reason.slice(0, 255), updatedAt: now() };
     await retryWrite(() => prisma.providerCooldown.upsert({ where: { provider: this.source }, update: data, create: { provider: this.source, ...data } }));
-    console.warn(`${this.source === 'setlistfm' ? '[setlists]' : '[job=flights]'} ${this.source}: ${reason}; paused until ${new Date(until * 1000).toISOString()}`);
+    console.warn(`${TAG[this.source] ?? '[job=flights]'} ${this.source}: ${reason}; paused until ${new Date(until * 1000).toISOString()}`);
   }
 }
 
@@ -87,14 +90,19 @@ export async function endPause(source: Provider): Promise<void> {
   await retryWrite(() => prisma.providerCooldown.deleteMany({ where: { provider: source } }));
 }
 
-export async function paidRequests(): Promise<{ today: number; month: number }> {
+/** Counted once more under this, those for saved trips. */
+const FOR_TRIPS = 'ignav-trips';
+
+export async function paidRequests(forTrips = false): Promise<{ today: number; month: number }> {
   const today = utcDayStart(now());
-  const rows = await prisma.providerUsage.findMany({ where: { provider: 'ignav', day: { gt: today - 30 * 86_400 } } });
+  const rows = await prisma.providerUsage.findMany({ where: { provider: forTrips ? FOR_TRIPS : 'ignav', day: { gt: today - 30 * 86_400 } } });
   return { today: rows.find((r) => r.day === today)?.requests ?? 0, month: rows.reduce((sum, r) => sum + r.requests, 0) };
 }
 
 /** Counted before the request is sent: one that fails or is never answered may still be billed. */
-export async function countPaidRequest(): Promise<void> {
-  const key = { provider: 'ignav', day: utcDayStart(now()) };
-  await retryWrite(() => prisma.providerUsage.upsert({ where: { provider_day: key }, update: { requests: { increment: 1 } }, create: { ...key, requests: 1 } }));
+export async function countPaidRequest(forTrips = false): Promise<void> {
+  for (const provider of forTrips ? ['ignav', FOR_TRIPS] : ['ignav']) {
+    const key = { provider, day: utcDayStart(now()) };
+    await retryWrite(() => prisma.providerUsage.upsert({ where: { provider_day: key }, update: { requests: { increment: 1 } }, create: { ...key, requests: 1 } }));
+  }
 }

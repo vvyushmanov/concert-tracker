@@ -81,6 +81,7 @@ jobs:
           bash tools/tests/test_ui_tests_needed.sh
           python3 tools/tests/test_issues.py
           python3 tools/tests/test_release_checklist.py
+          python3 tools/tests/test_agent_merge.py
           python3 tools/tests/test_guide.py
           python3 -m unittest tools/log-triage/test_log_triage.py
 

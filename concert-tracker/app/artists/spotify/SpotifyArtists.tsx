@@ -216,6 +216,7 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays, 
   useEffect(() => {
     if (!setup || !connected || lacks || began.current) return;
     began.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the same as a press of the source's button: it shows as loading, then asks
     for (const source of FIRST) void load(source);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, with what the page began with
   }, []);

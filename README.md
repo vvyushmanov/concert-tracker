@@ -43,7 +43,8 @@ first, 15 at most. The sign-in page says how long.
 
 People can also sign in with Google or Spotify, and join by an invitation link:
 [docs/SIGN_IN.md](docs/SIGN_IN.md). With Google, the concerts one goes to can also be in one's own
-Google Calendar: [docs/GOOGLE_CALENDAR.md](docs/GOOGLE_CALENDAR.md).
+Google Calendar ([docs/GOOGLE_CALENDAR.md](docs/GOOGLE_CALENDAR.md)), and a copy of all that is one's own on
+one's Google Drive ([docs/BACKUP.md](docs/BACKUP.md)).
 
 ### On one machine, without a cluster
 
@@ -68,8 +69,14 @@ The deployed app runs in two environments, both rolled out by Flux from the
 fleet repo:
 
 - **Staging** runs every build of `main`, a few minutes after the merge. Its
-  database is a copy of production's, refreshed on demand. Its ingest worker is
-  off (`INGEST_WORKER_ENABLED=false`), so it never processes the copied queue.
+  database began as a copy of production's and has had its own sign-ins, keys
+  and marks since. Its ingest worker is off (`INGEST_WORKER_ENABLED=false`).
+- **The rehearsal** answers what staging can't: does the newest build of `main`
+  work with production's data? Every night one pod loads production's last
+  backup, runs the build's migrations, starts the app and opens every page as
+  production's users; a minute later it is gone. It has no network, so nobody
+  gets a message from it. A failed one alerts. Before a release, start it by
+  hand (the fleet repo's README has the command).
 - **Production** runs releases only. First take a backup of production's
   database (nightly ones exist too; the fleet repo's README has the command
   and the restore steps): a release runs its migrations on production's data,
@@ -199,3 +206,8 @@ rolls out to the cluster.
 The roadmap lives in [GitHub Issues](https://github.com/vvyushmanov/concert-tracker/issues):
 Telegram notifications, [Spotify](https://github.com/vvyushmanov/concert-tracker/issues/16),
 pagination, a UI redesign and the rest.
+
+## Licence
+
+[MIT](LICENSE). One file is not under it: `concert-tracker/lib/trips/entryRules.json` is made from Wikipedia and keeps
+its licence, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

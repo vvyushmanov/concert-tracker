@@ -95,6 +95,38 @@ test('a menu clicked while the page is just coming to life stays open', async ({
   await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
 });
 
+for (const turns of [0, 3]) test(`Back pressed as a reloaded page starts closes the concert (#302), ${turns} turns later`, async ({ page, isMobile, allowErrors }) => {
+  allowErrors(/React error #418/); // Gone back before React has compared the page with the server's: it draws it anew.
+  await page.goto('/');
+  await opener(row(page, 'Saint Voltage', 'Berlin')).click();
+  await expect(panel(page)).toBeVisible();
+  // Next.js sets window.next as it starts, and listens to Back a little later. Next.js 15 lost what came in between.
+  await page.addInitScript((turns) => {
+    let next: unknown;
+    const press = (left: number) => {
+      if (left) return void setTimeout(press, 0, left - 1);
+      performance.mark('back');
+      history.back();
+    };
+    Object.defineProperty(window, 'next', {
+      configurable: true,
+      get: () => next,
+      set: (value) => {
+        if (!next) press(turns);
+        next = value;
+      },
+    });
+  }, turns);
+  await page.reload({ waitUntil: 'commit' });
+  await page.waitForFunction(() => performance.getEntriesByName('back').length === 1);
+  // Once the page works, a lost Back shows. Not sooner: a click just before React draws the page anew would be lost.
+  await page.waitForFunction(() => !('earlyInput' in window));
+  await menu(page, isMobile).click();
+  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
+  await expect(panel(page)).toBeHidden();
+  await expect(page).toHaveURL('/');
+});
+
 test.describe('signed out', () => {
   test.use({ signedIn: false });
 

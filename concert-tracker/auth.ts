@@ -3,6 +3,7 @@ import Credentials from 'next-auth/providers/credentials';
 import { cookies } from 'next/headers';
 import { userOf } from '@/lib/oauth/ticket';
 import { prisma } from '@/lib/prisma';
+import { followUser } from '@/lib/sessionUser';
 import { checkSignIn, clientAddress, DEVICE_COOKIE, DEVICE_COOKIE_AGE, deviceCookie } from '@/lib/signIn';
 import { signInLimit, waitCode } from '@/lib/signInLimit';
 
@@ -77,8 +78,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.id = user.id as string;
         token.role = user.role;
         token.username = user.name; // user.name contains the username
+        return token;
       }
-      return token;
+      return followUser(token, prisma);
     },
     async session({ session, token }) {
       if (session.user) {

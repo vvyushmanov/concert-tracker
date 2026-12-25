@@ -9,10 +9,11 @@ import { openPlan, readAddress, writeAddress } from '@/lib/trips/address';
 import { costsOf } from '@/lib/trips/costs';
 import type { City } from '@/lib/trips/rides';
 import {
-  clash, dayCount, DEFAULT_LIMITS, fitsDays, forShort, missed, moveDays, otherConcerts, ridesOf, solve, swapIn, versions, wayProblems, worth,
+  clash, dayCount, DEFAULT_LIMITS, fitsDays, forShort, missed, moveDays, otherConcerts, ridesOf, solve, swapIn, versions, visasFor, wayProblems, worth,
   type Plan, type TripConcert, type TripDays, type TripRules,
 } from '@/lib/trips/rules';
-import { AHEAD_DAYS, goodWeeks } from '@/lib/trips/weeks';
+import { atLeast, EASY, entries, SURE, WORDS, type Entry, type Own, type State } from '@/lib/trips/visas';
+import { AHEAD_DAYS, goodWeeks, turnedDownWith } from '@/lib/trips/weeks';
 
 /** Mulberry32. */
 let seed = Number(process.env.SEED ?? 1);
@@ -43,14 +44,29 @@ function world(): { concerts: TripConcert[]; rules: TripRules } {
       acts: Array.from(new Set([upTo(25), upTo(25), upTo(25)].slice(upTo(3))), (id) => ({ id, favorite: id % 7 === 0, plays: id * 37 })),
       ticket: random() < 0.3 ? null : { amount: upTo(8000) / 100, currency: pick(['EUR', 'EUR', 'CZK']) },
       way: {
-        by: city.name === 'Madrid' && random() < 0.5 ? 'land' : 'air', hours: way, hoursOut: way - random(), euros: upTo(300) / 2, basis: 'fare', from: 'LIS', to: 'XXX', airportKm: upTo(80),
+        by: city.name === 'Madrid' && random() < 0.5 ? 'land' : 'air', hours: way, hoursOut: way - random(), euros: upTo(300) / 2, basis: 'fare', from: 'LIS', to: 'XXX', lands: null, airportKm: upTo(80),
         fareDays: { out: day - DAY, back: day + DAY }, ahead: city.name === 'Tokyo' ? 9 : 1,
       },
     };
   });
   const going = concerts.filter((c) => c.status === 'GOING' && !c.delisted).map((c) => ({ id: c.id, who: c.who, city: c.city.name, day: c.day, last: c.last, atHome: false }));
-  return { concerts, rules: { ...DEFAULT_LIMITS, rideHours: pick([2, 4, 6, 10]), maxDays: pick([9, 16]), nightEuros: pick([0, 70, 300]), nearHours: pick([3, 4, 5]), today: START + upTo(10) * DAY, going } };
+  return { concerts, rules: { ...DEFAULT_LIMITS, rideHours: pick([2, 4, 6, 10]), maxDays: pick([9, 16]), nightEuros: pick([0, 70, 300]), nearHours: pick([3, 4, 5]), today: START + upTo(10) * DAY, going, visas: random() < 0.3 ? null : borders() } };
 }
+
+/** Any rules, and anything the user may say of them. */
+function borders(): Record<string, Entry> {
+  const own = (): Own => {
+    const say = pick(['rules', 'have', 'applied', 'free', 'visa', 'no'] as const);
+    return { say, until: say === 'have' ? START + upTo(120) * DAY : null, weeks: pick([null, 12, 30, 40]) };
+  };
+  const codes = CITIES.map(({ city }) => city.country);
+  const rules = Object.fromEntries(codes.map((code) => [code, { word: random() < 0.6 ? pick(['visa', 'unknown'] as const) : pick(WORDS), days: null }]));
+  const said = Object.fromEntries([...codes, 'schengen'].filter(() => random() < 0.4).map((area) => [area, own()]));
+  const entry = entries('xx', rules, said, null);
+  return Object.fromEntries(codes.map((code) => [code, entry(code, code)]));
+}
+/** The worst it takes at a border. */
+const worst = (p: Plan, rules: TripRules): State => visasFor(p, rules)[0]?.state ?? 'free';
 
 const text = (p: Plan) => `${concertDayKey(p.out)} – ${concertDayKey(p.back)}: ${p.picks.map((c) => `${c.id} ${c.city.name} ${concertDayKey(c.day).slice(5)}${c.last > c.day ? ` to ${concertDayKey(c.last).slice(5)}` : ''} (${c.way.hours} h)`).join(', ')}`;
 /** What was broken: how often, and the first case. */
@@ -81,6 +97,8 @@ function checkMade(name: string, p: Plan, w: ReturnType<typeof world>, musts: Tr
   must(inARow(p.picks, (a, b) => !clash(a, b, rules)), `${name}: one gets from each concert to the next`, p);
   must(wayProblems(p).there + wayProblems(p).back === '', `${name}: nothing is wrong with the ways`, p);
   const near = (c: TripConcert) => forShort(c.way, rules) || musts.some((m) => m.city.key === c.city.key);
+  const asked = new Set(musts.map((m) => rules.visas?.[m.city.country].area));
+  must(musts.length === 0 || visasFor(p, rules).every((v) => asked.has(v.entry.area) || atLeast(v.state, SURE)), `${name}: it adds no country one doesn't get into`, p);
   must(dayCount(p) >= 7 || (near(p.picks[0]) && near(p.picks[p.picks.length - 1])), `${name}: a few days only for a short way there and back`, p);
 }
 
@@ -101,7 +119,8 @@ function changeByHand(plan: Plan, w: ReturnType<typeof world>) {
 
 /** The score of the best plan, by trying all of them; null when these are too many. */
 function bestOfAll(concerts: TripConcert[], rules: TripRules, days: TripDays, musts: TripConcert[]): number | null {
-  const list = concerts.filter((c) => fitsDays(c, days) && (!c.delisted || musts.includes(c))).sort((a, b) => a.day - b.day || a.last - b.last || a.id - b.id);
+  const asked = new Set(musts.map((m) => rules.visas?.[m.city.country].area));
+  const list = concerts.filter((c) => fitsDays(c, days) && (!c.delisted || musts.includes(c)) && (asked.has(rules.visas?.[c.city.country].area) || visasFor({ ...days, picks: [c] }, rules).every((v) => atLeast(v.state, SURE)))).sort((a, b) => a.day - b.day || a.last - b.last || a.id - b.id);
   if (list.length > 10) return null;
   let best: number | null = null;
   for (let set = 1; set < 1 << list.length; set++) {
@@ -115,7 +134,7 @@ function bestOfAll(concerts: TripConcert[], rules: TripRules, days: TripDays, mu
   return best;
 }
 
-const [LISTS, count] = [Number(process.env.N ?? 300), { plans: 0, weeks: 0, compared: 0 }];
+const [LISTS, count] = [Number(process.env.N ?? 300), { plans: 0, weeks: 0, doubtful: 0, compared: 0 }];
 for (let n = 0; n < LISTS; n++) {
   const w = world();
   const { concerts, rules } = w;
@@ -139,7 +158,32 @@ for (let n = 0; n < LISTS; n++) {
   }
   if (n % 4 > 0) continue;
   const taken = pick([[], [{ out: START + 70 * DAY, back: START + 78 * DAY }]]);
-  const weeks = goodWeeks(concerts, rules, taken);
+  const all = goodWeeks(concerts, rules, taken);
+  const sure = (p: Plan) => atLeast(worst(p, rules), SURE);
+  const weeks = all.filter(sure);
+  if (all.length > 0) must(all.slice(0, weeks.length).every(sure), 'good weeks: those one may not get to come last', all[0]);
+  all.slice(weeks.length).forEach((p) => {
+    count.doubtful++;
+    must(['late', 'unknown'].includes(worst(p, rules)), 'good weeks: none where the user won’t go, or that is closed to them', p);
+  });
+  goodWeeks(concerts, rules, taken, new Set(), true).forEach((p) => must(atLeast(worst(p, rules), EASY), 'good weeks without a new visa: none takes one', p));
+  for (const [easy, shown] of [[false, all], [true, goodWeeks(concerts, rules, taken, new Set(), true)]] as const) {
+    if (shown.length === 0) continue;
+    const down = pick(shown);
+    const known = new Set(turnedDownWith(down, shown, concerts, rules, easy).map((c) => c.id));
+    const key = (p: Plan) => p.picks.map((c) => c.id).join();
+    const after = goodWeeks(concerts, rules, taken, known, easy);
+    must(!after.some((p) => key(p) === key(down)), 'a week that was turned down stays away', down);
+    must(after.every((p) => p.out !== down.out || p.back !== down.back || shown.some((o) => key(o) === key(p))), 'and no other comes on the same days', down);
+    // By themselves: those on the days that are free now may be better. And on other days, if a visa is in time for those
+    for (const other of shown) {
+      const comes = (known: Set<number>) => goodWeeks(other.picks, rules, [], known, easy).length > 0;
+      if (other !== down && comes(new Set())) must(comes(known), 'and takes no other one along', other);
+    }
+  }
+  for (const [i, p] of all.entries()) {
+    if (i >= weeks.length) must(p.picks.some((c) => !weeks.some((o) => o.picks.includes(c))), 'good weeks: one the user may not get to has a concert that is in no other', p);
+  }
   weeks.forEach((p, i) => {
     count.weeks++;
     checkMade('good weeks', p, w);
@@ -149,9 +193,9 @@ for (let n = 0; n < LISTS; n++) {
   });
 }
 
-console.log(`${count.plans} plans, ${count.weeks} good weeks, ${count.compared} compared with every other choice`);
+console.log(`${count.plans} plans, ${count.weeks} good weeks and ${count.doubtful} one may not get to, ${count.compared} compared with every other choice`);
 broken.forEach(({ times, first }, what) => console.error(`  ❌ ${what}: broken ${times} times, first in ${first}`));
-const enough = LISTS < 300 || (count.plans > 500 && count.weeks > 50 && count.compared > 200);
+const enough = LISTS < 300 || (count.plans > 500 && count.weeks > 50 && count.doubtful > 10 && count.compared > 200);
 if (!enough) console.error('  ❌ too few of them to say anything');
 console.log(broken.size > 0 || !enough ? '\nfailed' : '\nall passed');
 process.exit(broken.size > 0 || !enough ? 1 : 0);

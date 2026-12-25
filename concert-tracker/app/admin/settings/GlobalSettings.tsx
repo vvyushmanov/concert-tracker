@@ -51,7 +51,6 @@ export default function GlobalSettings() {
   const router = useRouter();
   const [settings, setSettings] = useState<Setting[]>([]);
   const [countries, setCountries] = useState<Country[]>([]);
-  const [filteredCountries, setFilteredCountries] = useState<Country[]>([]);
   const [flights, setFlights] = useState<FlightsStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -63,54 +62,44 @@ export default function GlobalSettings() {
   const [deletingCountryId, setDeletingCountryId] = useState<number | null>(null);
   const [errorModal, setErrorModal] = useState<{ title: string; message: string } | null>(null);
 
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      // Fetch global settings
-      const settingsResponse = await fetch('/api/settings/global');
-      if (settingsResponse.status === 403) {
-        setMessage({ type: 'error', text: 'Access denied' });
-        setLoading(false);
-        return;
-      }
-      if (!settingsResponse.ok) throw new Error('Failed to fetch settings');
-      const settingsData = await settingsResponse.json();
-      setSettings(settingsData);
-
-      const flightsResponse = await fetch('/api/admin/flights');
-      if (flightsResponse.ok) setFlights(await flightsResponse.json());
-
-      // Fetch countries
-      const countriesResponse = await fetch('/api/settings/countries');
-      if (!countriesResponse.ok) throw new Error('Failed to fetch countries');
-      const countriesData = await countriesResponse.json();
-      setCountries(countriesData);
-      setFilteredCountries(countriesData);
-    } catch (error) {
-      console.error('Error fetching data:', error);
-      setMessage({ type: 'error', text: 'Failed to load admin settings' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchData();
+    (async () => {
+      try {
+        // Fetch global settings
+        const settingsResponse = await fetch('/api/settings/global');
+        if (settingsResponse.status === 403) {
+          setMessage({ type: 'error', text: 'Access denied' });
+          setLoading(false);
+          return;
+        }
+        if (!settingsResponse.ok) throw new Error('Failed to fetch settings');
+        const settingsData = await settingsResponse.json();
+        setSettings(settingsData);
+
+        const flightsResponse = await fetch('/api/admin/flights');
+        if (flightsResponse.ok) setFlights(await flightsResponse.json());
+
+        // Fetch countries
+        const countriesResponse = await fetch('/api/settings/countries');
+        if (!countriesResponse.ok) throw new Error('Failed to fetch countries');
+        const countriesData = await countriesResponse.json();
+        setCountries(countriesData);
+      } catch (error) {
+        console.error('Error fetching data:', error);
+        setMessage({ type: 'error', text: 'Failed to load admin settings' });
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, []);
 
-  useEffect(() => {
-    // Filter countries based on search query
-    if (!searchQuery.trim()) {
-      setFilteredCountries(countries);
-    } else {
-      const query = searchQuery.toLowerCase();
-      const filtered = countries.filter(country =>
+  const query = searchQuery.toLowerCase();
+  const filteredCountries = !searchQuery.trim()
+    ? countries
+    : countries.filter(country =>
         country.name.toLowerCase().includes(query) ||
         country.code.toLowerCase().includes(query)
       );
-      setFilteredCountries(filtered);
-    }
-  }, [searchQuery, countries]);
 
   const handleAddCountry = async () => {
     const trimmed = newCountryInput.trim();
@@ -210,7 +199,11 @@ export default function GlobalSettings() {
         body: JSON.stringify(settings)
       });
 
-      if (!response.ok) throw new Error('Failed to save settings');
+      if (!response.ok) {
+        const { error } = await response.json().catch(() => ({}));
+        setMessage({ type: 'error', text: response.status === 400 && error ? error : 'Failed to save settings' });
+        return;
+      }
 
       setMessage({ type: 'success', text: 'Global settings saved successfully.' });
       router.refresh();
@@ -315,6 +308,7 @@ export default function GlobalSettings() {
                     {setting.key === 'GOOGLE_CLIENT_ID' && 'Client ID of your app at console.cloud.google.com: users can sign in with Google then. docs/SIGN_IN.md says how to make one'}
                     {setting.key === 'GOOGLE_CLIENT_SECRET' && 'Client secret of the same app'}
                     {setting.key === 'SETLISTFM_API_KEY' && 'setlist.fm API key (free at setlist.fm/settings/api): concert pages show what the bands have played lately'}
+                    {setting.key === 'TRANSITOUS_CONTACT' && 'An address on the web or for mail where Transitous reaches you: it wants one with every question. Trips show real trains and buses then (free; docs/TRIPS.md)'}
                   </span>
                 </label>
                 {renderInput(setting)}

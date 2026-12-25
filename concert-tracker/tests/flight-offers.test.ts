@@ -7,7 +7,9 @@
 import { airport, arrivalAirports, searchAirports, suggestDepartures } from '@/lib/flights/airports';
 import { dayOf, fitsConcert, otherDays, tripDays, unixOf } from '@/lib/flights/tripDays';
 import { liveEvery, maxAge } from '@/lib/flights/rules';
-import { bestFlight, briefFlight, flightDays, flightPrice, flightTime, flightWays, isSlow, offerCost, searchDays, searchUrl, type Flight } from '@/lib/flights/view';
+import { isCloser } from '@/lib/closer';
+import { distanceFromHome } from '@/lib/distance';
+import { bestFlight, briefFlight, flightDays, flightPrice, flightTime, flightWays, offerCost, searchDays, searchUrl, type Flight } from '@/lib/flights/view';
 import { bestOffer, bestPerDays, fromAviasales, fromIgnav, OTHER_DAYS_EURO, type Offer } from '@/lib/flights/offers';
 
 let failed = 0;
@@ -130,8 +132,18 @@ eq(
   ['€141', '~€141', 'from €141', '€1,240'],
   '"~" for a price seen lately, "from" for one of other days'
 );
-eq([isSlow(flight(), 4), isSlow(flight(), 4.2), isSlow(flight(), 5)], [true, false, false], 'slower than "Closer to home", by the hours as shown');
-const listed = (id: number, f: Partial<Flight> | null) => ({ id, flight: f && briefFlight(flight(f), 4) });
+const LISBON = { name: 'Lisbon, Portugal', lat: 38.7223, lon: -9.1393 };
+const near = (nearHours: number, [code, latitude, longitude]: [string, number, number], minutes: number | null, home: typeof LISBON | null = LISBON) =>
+  isCloser({ home, nearHours }, { distanceKm: distanceFromHome(home, { latitude, longitude }), cityMapping: { latitude, longitude }, countryObj: { code } }, minutes === null ? null : { outMinutes: 100, backMinutes: minutes });
+const WIEN: [string, number, number] = ['at', 48.2082, 16.3738];
+const PORTO: [string, number, number] = ['PT', 41.1579, -8.6291];
+const FUNCHAL: [string, number, number] = ['pt', 32.6669, -16.9241];
+eq([near(4, WIEN, null), near(4, WIEN, 252), near(5, WIEN, 252)], [true, false, true], '"Closer to home" is by the longer way of the flight, by the distance where none is known');
+eq([near(10, WIEN, 629), near(10, WIEN, 630)], [true, false], 'by the hours as shown: "10 h" is up to 10 h');
+eq([near(5, PORTO, 400), near(4, PORTO, 400), near(2, PORTO, 60)], [true, false, true], 'or by the ride, where that is quicker than a flight with a change');
+eq(near(8, FUNCHAL, 600), false, 'but not across the sea');
+eq(near(8, WIEN, 60, null), false, 'and nothing without a home');
+const listed = (id: number, f: Partial<Flight> | null) => ({ id, flight: f && briefFlight(flight(f)) });
 eq(
   bestFlight([listed(1, null), listed(2, { price: 60, fits: false }), listed(3, { price: 100, outMinutes: 1000, backMinutes: 1000 }), listed(4, { price: 150 })])?.id,
   4,
@@ -139,7 +151,7 @@ eq(
 );
 eq(bestFlight([listed(1, null), listed(2, { fits: false })]), null, 'no flight for any date');
 eq(bestFlight([listed(1, { price: 60, toKm: 200 }), listed(2, { price: 100, toKm: 5 })])?.id, 2, 'an airport 200 km from the city costs more than €40');
-eq(briefFlight(flight(), 4).search, 'https://www.aviasales.com/search/LIS1401BER19011', 'a price opens the trip it is for');
+eq(briefFlight(flight()).search, 'https://www.aviasales.com/search/LIS1401BER19011', 'a price opens the trip it is for');
 eq([searchDays(unixOf('2027-04-22'), unixOf('2027-04-24')), searchDays(unixOf('2026-12-29'), unixOf('2027-01-01'))], ['22 – 24 Apr', '29 Dec – 1 Jan'], 'the days of a search');
 eq(
   [flightWays(flight()), flightWays(flight({ outStops: 1, backStops: 1 })), flightWays(flight({ outStops: 2, outMinutes: 1030 }))],

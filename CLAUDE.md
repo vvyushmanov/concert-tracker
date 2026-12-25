@@ -18,7 +18,7 @@ This file has what every task needs, and CI keeps it short (`tools/tests/test_gu
 | `.claude/rules/jobs.md` | background jobs, outside providers, messages |
 | `.claude/rules/tests.md` | the unit and database tests |
 
-How a feature works is in `docs/`: `SIGN_IN`, `SPOTIFY`, `GOOGLE_CALENDAR`, `TELEGRAM`, `FLIGHTS`, `TRIPS`, `SETLISTS`, `ARTIST_IMAGES`, `CONFIGURATION_HIERARCHY` (which setting is whose), `DEPLOYMENT_DATABASE` (grants, collation). The other files there are notes from when something was built; the code has moved on since. And nearly every file in `lib/` says at its top what it does and why: read that before asking elsewhere.
+How a feature works is in `docs/`: `SIGN_IN`, `SPOTIFY`, `GOOGLE_CALENDAR`, `TELEGRAM`, `FLIGHTS`, `TRIPS`, `BACKUP`, `SETLISTS`, `ARTIST_IMAGES`, `CONFIGURATION_HIERARCHY` (which setting is whose), `DEPLOYMENT_DATABASE` (grants, collation). The other files there are notes from when something was built; the code has moved on since. And nearly every file in `lib/` says at its top what it does and why: read that before asking elsewhere.
 
 ## The project
 
@@ -34,12 +34,13 @@ concert-tracker/          The app: Next.js (App Router), TypeScript, Tailwind, N
 │   ├── spotify/, plays.ts, hints.ts, setlists/                             plays, follows, playlists, suggested artists
 │   ├── oauth/, google/, identities.ts, invites.ts, signIn*.ts, users.ts    signing in and joining
 │   ├── googleCalendar/, calendarEvent.ts, concertLinks.ts                  calendars, links to maps and hotels
+│   ├── backup/, driveBackup/                                               a user's own backup, and its copies on Google Drive
 │   └── trips/, flights/                                                    trips and what they cost
 ├── prisma/               schema.prisma (the one description of the database), migrations/
 ├── scripts/              startup.sh (development), init-db.sh and mariadb.cnf (the database)
 ├── tests/                Unit and database tests (tsx); ui-tests/: the app in a real browser (Playwright)
 └── ux/                   Made-up concerts for the UI tests, screenshots, measuring
-agent/                    The Electron agent that crawls concerts-metal.com. A merge here rolls out to production at once
+agent/                    The Electron agent that crawls concerts-metal.com. A merge here rolls out to production at once, so a hook asks the user first (tools/agent-merge.py)
 tools/                    What the hooks, CI and you run: tests, reviews, issues, releases
 docker-compose.dev.yml    Local development; docker-compose.yml: the production image on one machine
 ```

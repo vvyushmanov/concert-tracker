@@ -42,6 +42,16 @@ async function connect({ id, username: name }: { id: number; username: string })
   expect(await keep(id, { accountId: `acc-${name}`, name, refresh, scopes: SCOPES })).toBe(true);
 }
 
+/** A concert whose songs are known, and a Spotify that has them, of both performers. */
+async function withSongs(user: { id: number; username: string }) {
+  const concert = await concertOf(user);
+  const { artist, band, support } = concert;
+  await played(artist);
+  await has({ name: user.username, catalog: [`${band}: Opener`, `${band}: Closer`, `${band}: Now and Then`, `${support}: Hit`] });
+  await connect(user);
+  return concert;
+}
+
 for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], ['the page', (id: number) => `/concerts/${id}`]] as const) {
   test(`${where}: songs to expect`, async ({ page, user }) => {
     const { id, artist, band } = await concertOf(user);
@@ -59,10 +69,7 @@ for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], [
   });
 
   test(`${where}: a playlist of them`, async ({ page, user }) => {
-    const { id, artist, band, support } = await concertOf(user);
-    await played(artist);
-    await has({ name: user.username, catalog: [`${band}: Opener`, `${band}: Closer`, `${band}: Now and Then`, `${support}: Hit`] });
-    await connect(user);
+    const { id } = await withSongs(user);
     await page.goto(open(id));
     const songs = page.getByRole('region', { name: 'Songs to expect' });
     await songs.getByRole('button', { name: 'Make a playlist on Spotify' }).click();
@@ -72,8 +79,17 @@ for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], [
     await songs.getByRole('button', { name: 'Update it now' }).click();
     await expect(songs.getByText(/^4 songs in your playlist/)).toBeVisible();
     await fine(page);
-    await page.reload(); // it is still there on the next visit
-    await expect(songs.getByRole('checkbox')).toBeChecked();
+  });
+
+  test(`${where}: the playlist is still there on the next visit`, async ({ page, user }) => {
+    const { id } = await withSongs(user);
+    // As the button makes it, and "of all performers" after it
+    for (const everybody of [false, true]) expect((await page.request.post(`/api/concerts/${id}/playlist`, { data: { everybody } })).ok()).toBe(true);
+    await page.goto(open(id));
+    const songs = page.getByRole('region', { name: 'Songs to expect' });
+    await expect(songs.getByText(/^4 songs in your playlist/)).toBeVisible();
+    await expect(songs.getByRole('checkbox', { name: 'Of all 2 performers, not only the one I follow' })).toBeChecked();
+    await expect(songs.getByRole('link', { name: 'Open the playlist' })).toHaveAttribute('href', /^https:\/\/open\.spotify\.com\/playlist\/made/);
   });
 }
 
@@ -157,12 +173,18 @@ test('a playlist that can not be made says why', async ({ page, user, allowError
   await expect(page.getByText('Songs to expect')).toHaveCount(0);
 });
 
-test('an older connection, and a playlist that could not be looked at', async ({ page, user }) => {
+/** An older connection, which may not make playlists, and a playlist whose last look at failed. */
+async function failed(user: { id: number; username: string }) {
   const { id, artist } = await concertOf(user);
   await played(artist);
   const at = now();
   await prisma.spotifyAccount.create({ data: { userId: user.id, name: user.username, refreshToken: 'x', scopes: 'user-read-recently-played', connectedAt: at, nextAt: at + DAY, checkedAt: at, createdAt: at, updatedAt: at } });
   await prisma.concertPlaylist.create({ data: { userId: user.id, concertId: id, spotifyId: 'x', everybody: false, songs: 3, basis: 'x', problem: 'HTTP 503', nextAt: at + DAY, createdAt: at, updatedAt: at } });
+  return id;
+}
+
+test('an older connection, and a playlist that could not be looked at', async ({ page, user }) => {
+  const id = await failed(user);
   await page.goto(`/concerts/${id}`);
   await expect(page.getByText('The last look at it failed: HTTP 503. It stays as it is until you connect again.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open the playlist' })).toBeVisible();
@@ -179,8 +201,10 @@ test('an older connection, and a playlist that could not be looked at', async ({
   await page.reload();
   await page.getByRole('link', { name: 'Connect Spotify again to make a playlist' }).click();
   await expect(page).toHaveURL(/\/settings\?tab=spotify/);
+});
 
-  // Over: the playlist stays, and what failed is no news
+test('once the concert is over, the playlist stays, and what failed is no news', async ({ page, user }) => {
+  const id = await failed(user);
   await prisma.concert.update({ where: { id }, data: { dateStart: serverToday() - DAY, dateEnd: serverToday() - DAY } });
   await page.goto(`/concerts/${id}`);
   await expect(page.getByRole('link', { name: 'Open the playlist' })).toBeVisible();

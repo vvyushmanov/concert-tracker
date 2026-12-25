@@ -128,10 +128,16 @@ test('the first and the last day move', async ({ page, user }) => {
   await expect(page.getByRole('button', { name: `Take out ${Birch.name}` })).toBeVisible();
 });
 
-test('a must at the edge asks for the concerts around it', async ({ page, user }) => {
+test('a must at the edge asks for the concerts around it, and the page keeps its title', async ({ page, user }) => {
   const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 13 }, Cedar: { city: 'Wien', day: 21, favorite: true } });
   await page.goto(`/trips/plan?must=${Alder.id}&len=two`);
   await expect(version(page, 'Two weeks')).toContainText('2 concerts · Wien');
+  // Every title the page has from here on, also for a few milliseconds (#333)
+  const titles = await page.evaluateHandle(() => {
+    const seen = new Set([document.title]);
+    new MutationObserver(() => seen.add(document.title)).observe(document, { childList: true, subtree: true, characterData: true });
+    return seen;
+  });
   await page.getByRole('button', { name: `Must see ${Birch.name}` }).click();
   await page.getByRole('button', { name: `Must see ${Alder.name}` }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Trip around ${Birch.name}`);
@@ -139,6 +145,7 @@ test('a must at the edge asks for the concerts around it', async ({ page, user }
   await expect(version(page, 'Two weeks')).toHaveAttribute('aria-pressed', 'true');
   await version(page, 'Two weeks').click();
   await expect(page.getByRole('button', { name: `Take out ${Cedar.name}` })).toBeVisible();
+  expect(await titles.evaluate((seen) => [...seen])).toEqual(['Plan a trip']);
 });
 
 test('a concert the user is going to elsewhere is named, and one that was put off', async ({ page, user }) => {
@@ -212,8 +219,8 @@ test('many concerts on one day, one that vanished, and flights on the day of a c
 
 test('a concert no trip can hold says why', async ({ page, user }) => {
   const tomorrow = (serverToday() + DAY - SAT) / DAY;
-  // İstanbul is too far from Lisbon to leave on the day itself, whatever weekday it is
-  const { Alder, Birch } = await shows(user, { Alder: { city: 'İstanbul', day: tomorrow }, Birch: { city: 'Wien', day: 0, days: 20 } });
+  // Yerevan is too far from Lisbon to leave on the day itself, also on a Saturday
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Yerevan', day: tomorrow }, Birch: { city: 'Wien', day: 0, days: 20 } });
   await page.goto(`/?concert=${Alder.id}`);
   await expect(panel(page).getByText('There is not enough time left before the concert.')).toBeVisible();
   await expect(panel(page).getByRole('link', { name: 'Your limits' })).toBeHidden();

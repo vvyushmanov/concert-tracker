@@ -12,6 +12,7 @@ import {
   type TripConcert, type TripRules, type Way,
 } from '@/lib/trips/rules';
 import { citiesOf, tripName } from '@/lib/trips/view';
+import { entries } from '@/lib/trips/visas';
 import { goodWeeks } from '@/lib/trips/weeks';
 
 let failed = 0;
@@ -33,8 +34,8 @@ const STOCKHOLM = place(8, 'Stockholm', 'se', 59.3293, 18.0686);
 const TURKU = place(9, 'Turku', 'fi', 60.4518, 22.2666);
 
 const d = (key: string) => parseDayKey(key)!;
-const fly = (hours = 3.5, euros = 70, more: Partial<Way> = {}): Way => ({ by: 'air', hours, hoursOut: hours, euros, basis: 'fare', from: 'LIS', to: 'VIE', airportKm: 18, fareDays: null, ahead: 0, ...more });
-const RULES: TripRules = { ...DEFAULT_LIMITS, nearHours: 4, today: d('2027-01-04'), going: [] };
+const fly = (hours = 3.5, euros = 70, more: Partial<Way> = {}): Way => ({ by: 'air', hours, hoursOut: hours, euros, basis: 'fare', from: 'LIS', to: 'VIE', lands: null, airportKm: 18, fareDays: null, ahead: 0, ...more });
+const RULES: TripRules = { ...DEFAULT_LIMITS, nearHours: 4, today: d('2027-01-04'), going: [], visas: null };
 
 let n = 0;
 /** A concert of an artist nobody else in the test is, unless told. */
@@ -245,14 +246,14 @@ console.log('\nwhat it costs');
   eq(names(costs.unpriced), names([b, c]), 'no price and another currency are named');
   eq(costsOf({ ...on('2027-02-06', '2027-02-14'), picks: [] }, RULES).total, 560, 'no concerts: only the housing');
   const trip = on('2027-02-06', '2027-02-14');
-  eq(waysBasis({ ...trip, picks: [a, b] }).startsWith('Each way counts as half'), true, 'two cities: halves');
-  eq(waysBasis({ ...trip, picks: [{ ...a, way: { ...a.way, basis: 'guess' } }, { ...b, way: { ...b.way, basis: 'guess' } }] }).includes('guess'), true, 'a guess says so');
+  eq(waysBasis({ ...trip, picks: [a, b] }, RULES).startsWith('Each way counts as half'), true, 'two cities: halves');
+  eq(waysBasis({ ...trip, picks: [{ ...a, way: { ...a.way, basis: 'guess' } }, { ...b, way: { ...b.way, basis: 'guess' } }] }, RULES).includes('guess'), true, 'a guess says so');
   // Two concerts in one city, seen at €120 and €340
   const cheap = show('2027-02-09', WIEN, { way: fly(3.5, 60, { fareDays: on('2027-02-08', '2027-02-10') }) });
   const near = show('2027-02-13', WIEN, { way: fly(3.5, 170, { fareDays: on('2027-02-07', '2027-02-14') }) });
   eq(waysOf({ ...trip, picks: [cheap, near] })?.there.euros, 170, 'one city: one fare for both ways, that of the nearest days');
   eq(costsOf({ ...trip, picks: [cheap, near] }, RULES).ways, 340, 'and its price is one somebody saw');
-  eq(waysBasis({ ...trip, picks: [cheap, near] }), 'Flights cost what somebody saw lately for 7 – 14 Feb.', 'with its days');
+  eq(waysBasis({ ...trip, picks: [cheap, near] }, RULES), 'Flights cost what somebody saw lately for 7 – 14 Feb.', 'with its days');
 }
 
 console.log('\nthe address');
@@ -382,6 +383,11 @@ const work = (run: () => void) => Math.min(...[1, 2, 3].map(() => {
   let found: ReturnType<typeof goodWeeks> = [];
   const ms = work(() => { found = goodWeeks(year, RULES); });
   eq(found.length > 20 && ms < 1000, true, `1,000 concerts: ${found.length} good weeks in ${Math.round(ms)} ms`);
+  // Half of the countries take a visa for which it is always too late
+  const entry = entries('xx', Object.fromEntries(['at', 'de', 'fr'].map((c) => [c, { word: 'free', days: null }])), { at: { say: 'visa', until: null, weeks: 52 }, de: { say: 'visa', until: null, weeks: 52 } }, null);
+  const visas = Object.fromEntries(['at', 'cz', 'de', 'sk', 'fr', 'bg'].map((c) => [c, entry(c, c)]));
+  const slow = work(() => { found = goodWeeks(year, { ...RULES, visas }); });
+  eq(found.length > 20 && slow < 2000, true, `with those one may not get to: ${found.length} in ${Math.round(slow)} ms`);
 }
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');

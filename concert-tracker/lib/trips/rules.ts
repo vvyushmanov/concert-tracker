@@ -8,6 +8,7 @@ import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import type { Price } from '@/lib/concertRow';
 import { isSaved, type ConcertStatus } from '@/lib/concertStatus';
 import { rideEuros, rideHours, type City } from './rides';
+import { atLeast, SURE, visasOf, type Entry, type State, type Visa } from './visas';
 
 /** From home to a concert's city, one way. The way back is the same. */
 export interface Way {
@@ -23,6 +24,8 @@ export interface Way {
   /** Airports; null by land, or where none is near. */
   from: string | null;
   to: string | null;
+  /** The country one lands in: the airport of a city near a border may be on the other side of it. Null like `to`. */
+  lands: string | null;
   /** From that airport to the city. */
   airportKm: number;
   /** The days that fare was for. */
@@ -97,6 +100,10 @@ export interface TripRules extends TripLimits {
   /** The first day one can leave is the next. */
   today: number;
   going: Going[];
+  /** What it takes to get into each country (visas.ts); null: the user hasn't said which passport they have. */
+  visas: Record<string, Entry> | null;
+  /** The worst that a country may take for the app to plan a trip there by itself. Without: SURE. */
+  least?: State;
 }
 
 export interface TripDays {
@@ -131,17 +138,19 @@ export const byDay = (list: TripConcert[]): TripConcert[] => [...list].sort((a, 
 /** Every day it is on. */
 export const daysOf = (c: Pick<TripConcert, 'day' | 'last'>): number[] => range(0, (c.last - c.day) / DAY).map((n) => c.day + n * DAY);
 
-const hoursText = (h: number): string => `~${Number(h.toFixed(1))} h`;
+/** A train that takes little longer than an estimate may is still one for the early morning. */
+const TIMED_EXTRA_HOURS = 0.5;
+export const EARLY_RIDE_HOURS = SHORT_RIDE_HOURS + TIMED_EXTRA_HOURS;
 
-/** Why one can't see `b` after `a`, or ''. */
-export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'rideHours'>): string {
+/** Why one can't see `b` after `a`, or ''. `timed`: how long the ride takes by the timetable, instead of the estimate. */
+export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'rideHours'>, timed?: number): string {
   if (b.day <= a.last) return 'the same evening';
-  const hours = rideHours(a.city, b.city);
+  const hours = timed ?? rideHours(a.city, b.city);
   if (hours === Infinity) return `no train or bus between ${a.city.name} and ${b.city.name}`;
-  const between = () => `${hoursText(hours)} from ${a.city.name} to ${b.city.name}`;
+  const between = () => `${timed === undefined ? '~' : ''}${Number(hours.toFixed(1))} h from ${a.city.name} to ${b.city.name}`;
   if (hours > rules.rideHours) return `${between()}, over your ${rules.rideHours} h`;
   // A free day in between, or a weekend, has time for any ride.
-  if (hours <= SHORT_RIDE_HOURS || isWeekend(b.day) || b.day - a.last > DAY) return '';
+  if (hours <= (timed === undefined ? SHORT_RIDE_HOURS : EARLY_RIDE_HOURS) || isWeekend(b.day) || b.day - a.last > DAY) return '';
   return `${between()} on a work day`;
 }
 
@@ -222,6 +231,18 @@ const shownHours = (hours: number): number => Number(hours.toFixed(1));
 /** Is it near enough for a trip of a few days? */
 export const forShort = (w: Way, { nearHours }: Pick<TripRules, 'nearHours'>): boolean => shownHours(w.hours) <= nearHours;
 
+type VisaRules = Pick<TripRules, 'visas' | 'today'>;
+/** What the trip takes at the borders, the worst first: for its cities, and for the airports of its first and last one. */
+export const visasFor = ({ picks, ...days }: Plan, { visas, today }: VisaRules): Visa[] =>
+  visasOf(visas, [...picks.map((c) => c.city.country), ...[picks[0], picks[picks.length - 1]].flatMap((c) => c?.way.lands ?? [])], days, today);
+/** The countries of these concerts that one gets into on such a trip. Those of a must are among them whatever they take: that is for the user to decide. */
+function openCountries(concerts: TripConcert[], { visas, today, least = SURE }: TripRules, days: TripDays, must: TripConcert[]): ReadonlySet<string> {
+  const countries = new Set(concerts.map((c) => c.city.country));
+  if (!visas) return countries;
+  const areas = new Set(must.map((c) => visas[c.city.country]?.area));
+  return new Set(Array.from(countries).filter((code) => areas.has(visas[code]?.area) || visasOf(visas, [code], days, today).every((v) => atLeast(v.state, least))));
+}
+
 const wayCost = (w: Way): number => w.euros + EURO_PER_HOUR * doorHours(w);
 
 interface Chain {
@@ -240,7 +261,9 @@ const CHAINS = 100;
 export function solve(concerts: TripConcert[], rules: TripRules, days: TripDays, must: TripConcert[] = [], atEnds: (c: TripConcert) => boolean = () => true): ScoredPlan | null {
   if (days.out <= rules.today || days.back <= days.out || must.some((c) => !fitsDays(c, days))) return null;
   const needed = new Set(must.map((c) => c.id));
-  const list = byDay(concerts.filter((c) => fitsDays(c, days) && (!c.delisted || needed.has(c.id))));
+  const fit = concerts.filter((c) => fitsDays(c, days) && (!c.delisted || needed.has(c.id)));
+  const isOpen = openCountries(fit, rules, days, must);
+  const list = byDay(fit.filter((c) => isOpen.has(c.city.country)));
   /** The chains that end with each concert, the best first. None leaves out a must: one that was passed is lost. */
   const ends: Chain[][] = [];
   let lastMust = -1;
@@ -346,6 +369,8 @@ export function firstVersion(of: (length: Length) => Version): (Version & { plan
 
 export interface Swap {
   concert: TripConcert;
+  /** What it takes to get there, when the trip has nothing like it yet and it isn't easy. */
+  visa?: Visa;
   /** The picks with it. */
   picks: TripConcert[];
   /** What has to go for it, and why. */
@@ -368,15 +393,20 @@ export function swapIn(concert: TripConcert, picks: TripConcert[], rules: Pick<T
   }
 }
 
-/** The other concerts of these days one could see from a city of the trip, the best first. */
+/** The other concerts of these days one could see from a city of the trip, the best first, and last those one can't get to. Without the countries the user won't go to. */
 export function otherConcerts(concerts: TripConcert[], plan: Plan, rules: TripRules): Swap[] {
   const ids = new Set(plan.picks.map((c) => c.id));
   const seen = new Set(plan.picks.flatMap((c) => c.acts.map((a) => a.id)));
+  const areas = new Set(visasFor(plan, rules).map((v) => v.entry.area));
+  const visaFor = (c: TripConcert): Visa | undefined => visasOf(rules.visas, [c.city.country], plan, rules.today).find((v) => !areas.has(v.entry.area) && !atLeast(v.state, 'arrival'));
+  const shut = (v?: Visa) => Number(v !== undefined && !atLeast(v.state, SURE));
   return concerts
     .filter((c) => !ids.has(c.id) && !c.delisted && fitsDays(c, plan))
     .filter((c) => plan.picks.length === 0 || plan.picks.some((p) => rideHours(p.city, c.city) <= rules.rideHours))
-    .sort((a, b) => worth(b, seen) - worth(a, seen) || worth(b) - worth(a) || a.id - b.id)
-    .map((c) => swapIn(c, plan.picks, rules));
+    .map((concert) => ({ concert, visa: visaFor(concert) }))
+    .filter(({ visa }) => visa?.state !== 'no')
+    .sort(({ concert: a, visa: v }, { concert: b, visa: w }) => shut(v) - shut(w) || worth(b, seen) - worth(a, seen) || worth(b) - worth(a) || a.id - b.id)
+    .map(({ concert, visa }) => ({ ...swapIn(concert, plan.picks, rules), visa }));
 }
 
 /** The plan on other days: without the concerts that no longer fit. One that didn't fit before (wayProblems) goes only when its end of the trip gets worse. */
@@ -388,6 +418,9 @@ export const moveDays = (plan: Plan, days: TripDays): Plan => ({
 export interface Ride {
   from: City;
   to: City;
+  /** The concerts it is between. */
+  after: TripConcert;
+  before: TripConcert;
   hours: number;
   euros: number;
   day: number;
@@ -404,7 +437,7 @@ export function ridesOf(picks: TripConcert[], rules: Pick<TripRules, 'rideHours'
     const a = picks[i];
     const hours = rideHours(a.city, b.city);
     if (hours === 0) return [];
-    const base = { from: a.city, to: b.city, hours, euros: rideEuros(a.city, b.city), problem: clash(a, b, rules) };
+    const base = { from: a.city, to: b.city, after: a, before: b, hours, euros: rideEuros(a.city, b.city), problem: clash(a, b, rules) };
     if (isWeekend(b.day)) return [{ ...base, day: b.day, when: 'during the day', first: true }];
     if (b.day - a.last <= DAY) return [{ ...base, day: b.day, when: 'early, before work', first: true }];
     return [{ ...base, day: b.day - DAY, when: isWeekend(b.day - DAY) ? 'during the day' : 'after work', first: false }];

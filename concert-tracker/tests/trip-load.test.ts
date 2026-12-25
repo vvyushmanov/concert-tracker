@@ -141,7 +141,7 @@ async function run() {
   } });
   await offer(after, 200);
   const way = async () => ((await load(`must=${main.id}`)) as TripData).concerts.find((c) => c.id === main.id)!.way;
-  eq(await way(), { by: 'air', hours: 4, hoursOut: 3.5, euros: 100, basis: 'fare', from: 'LIS', to: 'VIE', airportKm: 18, fareDays: { out: after.dateStart - DAY, back: after.dateStart + DAY }, ahead: 2 }, 'a fare seen for another concert there: half of it, and the longer way');
+  eq(await way(), { by: 'air', hours: 4, hoursOut: 3.5, euros: 100, basis: 'fare', from: 'LIS', to: 'VIE', lands: 'at', airportKm: 18, fareDays: { out: after.dateStart - DAY, back: after.dateStart + DAY }, ahead: 2 }, 'a fare seen for another concert there: half of it, and the longer way');
   const days = (out: number, back: number) => `out=${concertDayKey(today + out * DAY)}&back=${concertDayKey(today + back * DAY)}`;
   const few = (await load(`${days(58, 62)}&with=${main.id}`)) as TripData;
   eq([few.concerts.some((c) => c.id === after.id), few.concerts.find((c) => c.id === main.id)!.way], [false, await way()], 'the same in a plan of a few days, without that other concert');
@@ -189,7 +189,7 @@ async function run() {
   console.log('\nlimits');
   eq(await getTripLimits(me), DEFAULT_LIMITS, 'the usual ones at first');
   await setTripLimits(me, { rideHours: 3, maxDays: 9, nightEuros: 40 });
-  eq(((await load(`must=${main.id}`)) as TripData).rules, { rideHours: 3, maxDays: 9, nightEuros: 40, nearHours: 4, today, going: [] }, 'my own in the plan');
+  eq(((await load(`must=${main.id}`)) as TripData).rules, { rideHours: 3, maxDays: 9, nightEuros: 40, nearHours: 4, today, visas: null, going: [] }, 'my own in the plan');
   eq(await getTripLimits(other), DEFAULT_LIMITS, 'and nobody else’s');
   const atOnce = [];
   for (let i = 0; i < 5; i++) {

@@ -38,9 +38,13 @@ const now = Math.floor(Date.now() / 1000);
 Date.now = () => now * 1000;
 
 const http = new FakeProvider();
-/** MusicBrainz knows nobody, and takes until `letGo` to say so. */
+/** MusicBrainz knows nobody, and takes until `letGo` to say so. The list of the entry rules has no passports. */
 let answered = Promise.resolve();
-http.answer = async () => { await answered; return { json: { artists: [] } }; };
+http.answer = async (url) => {
+  if (url.pathname.endsWith('/index.json')) return { json: { generated_at: new Date(now * 1000).toISOString(), passports: {} } };
+  await answered;
+  return { json: { artists: [] } };
+};
 
 /** A page of a crawl, stored that long ago. */
 let pages = 0;
@@ -53,6 +57,12 @@ const ran = (job: Job, outcome: JobOutcome, ago: number, scope: string | null = 
 async function clear() {
   await prisma.jobRun.deleteMany();
   await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
+}
+/** No page and no run yet, but for the jobs that have nothing to do with pages. */
+async function noCrawl() {
+  await clear();
+  await ran('entry-rules', 'DONE', HOUR);
+  await ran('drive-backup', 'DONE', HOUR);
 }
 /** Every job did its work that long ago, but for these. */
 async function allRan(ago: number, ...but: Job[]) {
@@ -80,6 +90,8 @@ async function look(uptime = ALONE_AFTER_S): Promise<string[]> {
   return rows.map((r) => r.job);
 }
 const SETTLED = ['coords', 'delisted', 'metadata'];
+/** Whatever pages come. */
+const DAILY = ['calendar', 'coords', 'drive-backup', 'entry-rules', 'metadata', 'news'];
 const sorted = (jobs: string[]) => [...jobs].sort();
 
 async function main() {
@@ -87,27 +99,27 @@ async function main() {
   eq([await prisma.ingestBatch.count(), await prisma.artist.count()], [0, 0], 'the test database has no pages and artists of others');
 
   title('a crawl');
-  eq(sorted(await look()), ['calendar', 'coords', 'metadata'], 'nothing has ever come: only what runs every day');
-  await clear();
+  eq(sorted(await look()), DAILY, 'nothing has ever come: only what runs every day');
+  await noCrawl();
   await page(20 * MIN);
   eq(await look(ALONE_AFTER_S - 1), [], 'a new process waits until the one before is gone');
-  await clear();
+  await noCrawl();
   await page(50);
   eq(await look(), [], 'a page has just been stored: not yet');
-  await clear();
+  await noCrawl();
   await page(62);
   eq(sorted(await look()), SETTLED, 'a minute later');
   eq(await look(), [], 'once');
-  await clear();
+  await noCrawl();
   await page(14 * MIN);
   eq(sorted(await look()), SETTLED, 'the crawl may still go on');
-  await clear();
+  await noCrawl();
   await page(15 * MIN + 2);
   const all = await look();
   eq(sorted(all), sorted([...SETTLED, 'duplicates', 'calendar', 'news', 'data-sanity']), 'after 15 minutes it is over');
   eq(all.filter((job) => !SETTLED.includes(job)), ['duplicates', 'calendar', 'news', 'data-sanity'], 'duplicates are merged first, then the calendars follow, then the users are told, then the data is checked');
   eq(await look(), [], 'all that once, too');
-  await clear();
+  await noCrawl();
   await page(20 * MIN);
   await page(0, 'PENDING');
   eq(await look(), [], 'not while a page waits');
@@ -125,11 +137,14 @@ async function main() {
   await allRan(23 * HOUR);
   eq(await look(), [], 'no page since: nothing');
   await allRan(24 * HOUR);
-  eq(sorted(await look()), ['calendar', 'coords', 'metadata'], 'but some run every day');
+  eq(sorted(await look()), DAILY, 'but some run every day');
+  await allRan(24 * HOUR);
+  await page(0, 'PENDING');
+  eq(sorted(await look()), ['drive-backup', 'entry-rules'], 'the backups and the entry rules have nothing to do with pages: none keeps them waiting');
   await allRan(24 * HOUR);
   await ran('coords', 'DONE', HOUR, 'x');
   await ran('metadata', 'DONE', HOUR, 'artist-1');
-  eq(sorted(await look()), ['calendar', 'coords', 'metadata'], 'a run for one artist is none of those');
+  eq(sorted(await look()), DAILY, 'a run for one artist is none of those');
 
   title('after a bad one');
   const again = async (minutes: number, outcomes: JobOutcome[], what: string, job: Job = 'metadata') => {
@@ -245,7 +260,7 @@ async function main() {
   eq(await look(), [], 'and of the next');
 
   title('when something is in the way');
-  await clear();
+  await noCrawl();
   await page(20 * MIN);
   let stored = () => {};
   const storing = betweenBatches(() => new Promise<void>((resolve) => { stored = resolve; }));
@@ -253,7 +268,7 @@ async function main() {
   stored();
   await storing;
   eq(await look(), ['duplicates', 'calendar', 'news', 'data-sanity'], 'a minute later');
-  await clear();
+  await noCrawl();
   await page(20 * MIN);
   await prisma.$executeRawUnsafe('RENAME TABLE IngestBatch TO IngestBatch_away');
   const none = await look().finally(() => prisma.$executeRawUnsafe('RENAME TABLE IngestBatch_away TO IngestBatch'));

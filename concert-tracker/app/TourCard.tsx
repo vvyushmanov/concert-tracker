@@ -10,7 +10,7 @@ import Image from 'next/image';
 import { format } from 'date-fns';
 import { StatusButtons, StatusIcon } from './components/ConcertStatus';
 import { DelistedBadge } from './components/Delisted';
-import { distanceColor, FlightTime, looksNear, TicketPrice } from './components/DistanceFromHome';
+import { distanceColor, FlightTime, TicketPrice } from './components/DistanceFromHome';
 import rowStyles from './ConcertRow.module.css';
 import styles from './TourCard.module.css';
 import { concertDay, concertDayKey, isSingleDay } from '@/lib/concertDates';
@@ -48,7 +48,7 @@ function Distance({ concert }: { concert: PageConcert }) {
   if (km === null) return <span>distance unknown</span>;
   return (
     <span>
-      <span className={`${distanceColor(looksNear(concert))} ${formatFlight(km) ? styles.km : ''}`}>
+      <span className={`${distanceColor(concert.near)} ${formatFlight(km) ? styles.km : ''}`}>
         {formatKm(km)}
         {formatFlight(km) && ' · '}
       </span>
@@ -63,7 +63,7 @@ const ticketOf = ({ price }: PageConcert) => price && <TicketPrice price={format
 function DateMeta({ concert, mark, showDistance }: { concert: PageConcert; mark: boolean; showDistance: boolean }) {
   const km = showDistance ? concert.distanceKm : null;
   const ticket = ticketOf(concert);
-  const length = km === null ? 'distance unknown' : <span className={distanceColor(mark && looksNear(concert))}>{formatKm(km)}</span>;
+  const length = km === null ? 'distance unknown' : <span className={distanceColor(mark && concert.near)}>{formatKm(km)}</span>;
   const flight = km !== null && formatFlight(km) && <FlightTime km={km} flight={concert.flight} />;
   return (
     <>

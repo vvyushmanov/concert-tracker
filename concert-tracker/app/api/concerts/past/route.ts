@@ -47,8 +47,8 @@ export async function GET(request: Request) {
       if (!(from < before && before - from <= MAX_DAYS * DAY_SECONDS)) {
         return badRequest(`from must be a day, 1..${MAX_DAYS} days before "before"`);
       }
-      const { concerts } = await getRelevantConcerts(userId, { startDate: from, endDate: before - 1 });
-      return NextResponse.json({ concerts: concerts.map(toCalendarConcert), hasMore: false });
+      const { concerts, home } = await getRelevantConcerts(userId, { startDate: from, endDate: before - 1 });
+      return NextResponse.json({ concerts: concerts.map((c) => toCalendarConcert(c, home)), hasMore: false });
     }
 
     const offset = Number(searchParams.get('offset') ?? '0');
@@ -57,13 +57,13 @@ export async function GET(request: Request) {
       return badRequest(`offset must be >= 0 and limit 1..${MAX_LIMIT}`);
     }
     // One extra row tells whether there is another page.
-    const { concerts } = await getRelevantConcerts(userId, {
+    const { concerts, home } = await getRelevantConcerts(userId, {
       endedBefore: before,
       skip: offset,
       take: limit + 1,
     });
     return NextResponse.json({
-      concerts: concerts.slice(0, limit).map((c) => toPageConcert(c)),
+      concerts: concerts.slice(0, limit).map((c) => toPageConcert(c, home)),
       hasMore: concerts.length > limit,
     });
   } catch (error) {

@@ -35,7 +35,7 @@ type ConcertGridProps = {
   homeCity: string | null;
   /** The user has marked an artist as a favorite (#15). */
   hasFavorites: boolean;
-  /** "Closer to home" is a non-stop flight of up to about this many hours. */
+  /** "Closer to home" is a flight of up to this many hours. */
   nearHours: number;
   /** By lower-case code. */
   countryNames: Record<string, string>;
@@ -224,6 +224,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
   // A save that began before this page was left and brought back ends here too,
   // also when it ended while the page was coming back.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- catches up with what an outside store got between the render and this subscription to it
     setConcerts((list) => withSavedMarks(list));
     return onSaved(onConcertUpdated);
   }, [onConcertUpdated]);

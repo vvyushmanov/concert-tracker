@@ -11,27 +11,30 @@ export default function PrivacyTab() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<StatusMessage>(null);
 
-  const fetchPrivacySetting = async () => {
-    setLoading(true);
-    setMessage(null);
-    try {
-      const response = await fetch('/api/settings/user');
-      if (!response.ok) throw new Error('Failed to fetch settings');
+  const fetchPrivacySetting = () =>
+    fetch('/api/settings/user')
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Failed to fetch settings');
 
-      const settings = await response.json();
-      const privacySetting = settings.find((s: any) => s.key === 'MAP_PRIVACY_GLOBAL');
-      setGlobalPrivacy(privacySetting?.value === 'true');
-    } catch (error) {
-      console.error('Error fetching privacy setting:', error);
-      setMessage({ type: 'error', text: 'Failed to load privacy settings' });
-    } finally {
-      setLoading(false);
-    }
-  };
+        const settings = await response.json();
+        const privacySetting = settings.find((s: any) => s.key === 'MAP_PRIVACY_GLOBAL');
+        setGlobalPrivacy(privacySetting?.value === 'true');
+      })
+      .catch((error) => {
+        console.error('Error fetching privacy setting:', error);
+        setMessage({ type: 'error', text: 'Failed to load privacy settings' });
+      })
+      .finally(() => setLoading(false));
 
   useEffect(() => {
     fetchPrivacySetting();
   }, []);
+
+  const tryAgain = () => {
+    setLoading(true);
+    setMessage(null);
+    fetchPrivacySetting();
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -73,7 +76,7 @@ export default function PrivacyTab() {
     return (
       <div className="flex flex-wrap items-center gap-4 rounded-md border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
         <p role="alert">{message?.text}</p>
-        <button type="button" onClick={fetchPrivacySetting} className="min-h-[44px] rounded-md border border-red-300 px-4 text-sm font-medium hover:bg-red-100 dark:border-red-700 dark:hover:bg-red-900">
+        <button type="button" onClick={tryAgain} className="min-h-[44px] rounded-md border border-red-300 px-4 text-sm font-medium hover:bg-red-100 dark:border-red-700 dark:hover:bg-red-900">
           Try again
         </button>
       </div>
@@ -122,7 +125,7 @@ export default function PrivacyTab() {
                 Hide all my concerts from friends on map
               </h4>
               <p id="hide-all-about" className="text-sm text-gray-600 dark:text-gray-400">
-                When enabled, none of your concerts will be visible to your friends on the concert map.
+                When enabled, none of your concerts will be visible to your friends on the concert map, and none of your trips.
                 You can still see your friends&apos; concerts if they haven&apos;t hidden theirs.
               </p>
             </div>

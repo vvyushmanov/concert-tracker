@@ -46,17 +46,15 @@ export default function CalendarTab({ isAdmin, ended }: { isAdmin: boolean; ende
   const [end, setEnd] = useState(ended && Object.hasOwn(ENDED, ended) ? ENDED[ended] : null);
 
   /** What went wrong; null: nothing. */
-  const send = async (method: 'GET' | 'POST' | 'DELETE', query = ''): Promise<string | null> => {
-    try {
-      const r = await fetch(`/api/settings/calendar${query}`, { method });
-      const answer = await r.json();
-      if (!r.ok) return answer.error;
-      setState(answer);
-      return null;
-    } catch {
-      return "The server didn't answer. Try again.";
-    }
-  };
+  const send = (method: 'GET' | 'POST' | 'DELETE', query = ''): Promise<string | null> =>
+    fetch(`/api/settings/calendar${query}`, { method })
+      .then(async (r) => {
+        const answer = await r.json();
+        if (!r.ok) return answer.error;
+        setState(answer);
+        return null;
+      })
+      .catch(() => "The server didn't answer. Try again.");
   useEffect(() => {
     void send('GET').then(setError);
     // Said once: a reload, another tab and back, or a bookmark must not say it again.
@@ -140,7 +138,7 @@ export default function CalendarTab({ isAdmin, ended }: { isAdmin: boolean; ende
       {leaving ? (
         <div role="group" aria-label="Switch it off" className="mt-4 rounded-md border border-gray-300 p-4 text-sm dark:border-gray-600">
           <p className="font-semibold">Switch it off?</p>
-          <p className={`mt-1 ${quiet}`}>“Concerts” can stay in your Google Calendar as it is now, or go there too, with everything in it.</p>
+          <p className={`mt-1 ${quiet}`}>“Concerts” can stay in your Google Calendar as it is now, or go there too, with everything in it. The app keeps Google&apos;s permission until you disconnect Google (Settings, Account).</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={() => switchOff('')} disabled={busy} className={plain}>Keep the calendar there</button>
             <button type="button" onClick={() => switchOff('?calendar=1')} disabled={busy} className={danger}>Delete it there too</button>

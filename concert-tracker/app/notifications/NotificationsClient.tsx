@@ -7,7 +7,7 @@ import { NotificationType } from '@prisma/client';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { notificationHref } from '@/app/components/notificationLink';
 import { useNotifications, type Notification } from '@/app/components/useNotifications';
-import { Bell, CalendarCheck, CalendarX, Headphones, Music, TriangleAlert, UserCheck, UserPlus } from 'lucide-react';
+import { Bell, CalendarCheck, CalendarX, CloudAlert, Headphones, Music, Plane, TriangleAlert, UserCheck, UserPlus } from 'lucide-react';
 
 export default function NotificationsClient() {
   const { notifications, loading, error, markAsRead, markAllAsRead, deleteNotification } = useNotifications({ all: true });
@@ -53,6 +53,10 @@ export default function NotificationsClient() {
         return <Headphones aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       case NotificationType.CALENDAR:
         return <CalendarX aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
+      case NotificationType.BACKUP:
+        return <CloudAlert aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
+      case NotificationType.TRIP:
+        return <Plane aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
       default:
         return <Bell aria-hidden="true" className="h-6 w-6 flex-none text-gray-500 dark:text-gray-400" />;
     }
@@ -74,7 +78,7 @@ export default function NotificationsClient() {
             Notifications
           </h1>
           <p className="text-gray-600 dark:text-gray-400">
-            New concerts, changes to the ones you saved, friend requests, and your connections to Spotify and Google Calendar.{' '}
+            New concerts, changes to the ones you saved, reminders of your trips, friend requests, and your connections to Spotify and Google Calendar.{' '}
             <Link href="/settings?tab=notifications" className="text-blue-700 dark:text-blue-400 underline underline-offset-2">
               Choose which concerts you hear about
             </Link>

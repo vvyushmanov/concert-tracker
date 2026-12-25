@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
-import { dayCount } from '@/lib/trips/rules';
+import { friendTrips, type FriendTrip } from '@/lib/trips/friends';
+import { dayCount, daysOf } from '@/lib/trips/rules';
 import { listTrips, type TripRow } from '@/lib/trips/saved';
 import { getGoodWeeks } from '@/lib/trips/suggestions';
-import { daysText, plural } from '@/lib/trips/view';
+import { citiesOf, daysText, plural } from '@/lib/trips/view';
+import { getVisas } from '@/lib/trips/visaSettings';
 import GoodWeeks from './GoodWeeks';
 import TripItem, { LIST } from './TripItem';
 import WhatHappened from './WhatHappened';
@@ -15,12 +17,15 @@ export const metadata = { title: 'Trips' };
 const link = 'text-blue-700 underline underline-offset-2 dark:text-blue-400';
 const heading = 'mt-8 text-2xl font-bold';
 
-/** The trips a user has saved (#217), and weeks that are good for another one (#218). */
-export default async function TripsPage() {
+/** The trips a user has saved (#217), those their friends show (#221), and weeks that are good for another one (#218). `?visa=none`: only those that take no new visa (#219). */
+export default async function TripsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await auth();
   if (!session) redirect('/login?callbackUrl=/trips');
   const userId = parseInt(session.user.id);
-  const [{ coming, over }, weeks] = await Promise.all([listTrips(userId), getGoodWeeks(userId)]);
+  const visas = await getVisas(userId);
+  const passport = visas !== null && visas !== 'lost';
+  const easy = passport && (await searchParams).visa === 'none';
+  const [{ coming, over }, weeks, friends] = await Promise.all([listTrips(userId), getGoodWeeks(userId, undefined, easy), friendTrips(userId)]);
   return (
     <div className="min-h-page bg-gray-50 pb-24 pt-6 text-gray-900 dark:bg-gray-900 dark:text-gray-100 sm:pt-8">
       <div className="page-column">
@@ -34,7 +39,13 @@ export default async function TripsPage() {
               {over.length > 0 ? 'No trip is planned.' : 'Nothing is saved yet.'} Open one of your <Link href="/" className={link}>concerts</Link> and press “Plan a trip”{weeks && weeks.length > 0 && ', or start from a good week below'}.
             </p>
           )}
-          {weeks ? <GoodWeeks weeks={weeks} /> : (
+          {friends.length > 0 && (
+            <>
+              <h2 className={heading}>Friends’ trips</h2>
+              <ul aria-label="Friends’ trips" className={LIST}>{friends.map((t) => <Theirs key={t.id} trip={t} />)}</ul>
+            </>
+          )}
+          {weeks ? <GoodWeeks weeks={weeks} easy={passport ? easy : null} /> : (
             <>
               <h2 className={heading}>Good weeks for a trip</h2>
               <p className="mt-2 max-w-xl"><Link href="/settings" className={link}>Set your home city</Link>, and the app finds the weeks in which several of your concerts fit into one trip.</p>
@@ -55,6 +66,15 @@ export default async function TripsPage() {
 const Saved = ({ trip: t }: { trip: TripRow }) => (
   <TripItem
     href={`/trips/${t.id}`} title={t.name} about={`${daysText(t, true)} · ${plural(dayCount(t), 'day')}`} out={t.out} back={t.back} busy={t.busy}
-    cities={t.cities} who={t.now?.who ?? []} concerts={t.concerts} euros={t.now?.euros ?? null} news={t.now?.news}
+    cities={t.cities} who={t.now?.who ?? []} concerts={t.concerts} euros={t.now?.euros ?? null} news={t.now?.news} visa={t.now?.visa}
   />
+);
+
+const Theirs = ({ trip: t }: { trip: FriendTrip }) => (
+  <TripItem
+    href={`/trips/shared/${t.id}`} title={t.title} about={`${t.friend} · ${daysText(t, true)} · ${plural(dayCount(t), 'day')}`} out={t.out} back={t.back} busy={t.concerts.flatMap(daysOf)}
+    cities={citiesOf(t.concerts)} who={t.concerts.map((c) => c.who)} concerts={t.concerts.length} euros={null}
+  >
+    {t.mine !== null && <p className="text-sm font-medium">You are in</p>}
+  </TripItem>
 );
