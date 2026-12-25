@@ -7,6 +7,7 @@
  *     one lineup inside the other. Two known venues in one city count only as a move
  *     (lib/sameShow.ts): an artist may play twice a day. lib/duplicates.ts has merged
  *     those in one city before;
+ *   - spellings of a city that are in the wrong one, or should be in another's (lib/regroup.ts): an admin regroups them;
  *   - concerts the map can't show: their city has no coordinates;
  *   - concerts without any linked artist;
  *   - dates over before the concert was stored, or more than two years ahead;
@@ -25,6 +26,7 @@ import { storedShow } from '@/lib/duplicates';
 import { jobTag, redact } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
+import { planRegroup, storedCities } from '@/lib/regroup';
 import { fold, noVenue, partOf, samePlace, sourceIdFromUrl, type Show } from '@/lib/sameShow';
 import { hostOf, urlParts } from '@/lib/urlParts';
 
@@ -163,6 +165,13 @@ function noCoordinates(concerts: Stored[], now: number): string[] {
   });
 }
 
+const NAMED = 3;
+/** What an admin could regroup on the Deliveries page, a line for each city. */
+const inWrongCity = async (): Promise<string[]> => planRegroup(await storedCities()).changes.map(({ code, name, moves }) => {
+  const rest = moves.length - NAMED;
+  return `${moves.slice(0, NAMED).map((m) => `${m.spelling} (${code}) in ${m.from}`).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}: should be ${name}`;
+});
+
 async function noArtist(concerts: Stored[]): Promise<string[]> {
   const unlinked = new Set((await prisma.concert.findMany({ where: { artists: { none: {} } }, select: { id: true } })).map((c) => c.id));
   return concerts.filter((c) => unlinked.has(c.id)).map(describe);
@@ -265,6 +274,7 @@ export async function findProblems(tag: string, now: number, signal?: AbortSigna
   const checks: [string, () => string[] | Promise<string[]>][] = [
     ['country codes that are not ISO 3166-1 alpha-2', badCountryCodes],
     ['likely duplicates (same day, same city or venue, same headliner or one lineup inside the other)', () => likelyDuplicates(upcoming, now, signal)],
+    ['cities to regroup (/admin/ingest)', inWrongCity],
     ['cities without coordinates', () => noCoordinates(upcoming, now)],
     ['concerts without an artist', () => noArtist(upcoming)],
     ['concerts over before they were stored', () => overBeforeStored(concerts, now)],

@@ -113,6 +113,9 @@ model CityNormalized {
   normalizedCity String   @db.VarChar(255)
   countryId      Int
   country        Country  @relation(fields: [countryId], references: [id])
+  // The place that gives the city its name and point: GeoNames' number (lib/places.ts). Null: none is known.
+  // The city has its suburbs too: their spellings carry their own place's number
+  geonameId      Int?
   createdAt      Int
   updatedAt      Int
 
@@ -120,6 +123,7 @@ model CityNormalized {
 
   @@unique([normalizedCity, countryId])
   @@index([countryId])
+  @@index([geonameId])
 }
 
 model CityMapping {
@@ -131,12 +135,14 @@ model CityMapping {
   cityNormalized   CityNormalized   @relation(fields: [cityNormalizedId], references: [id])
   latitude         Float?
   longitude        Float?
+  // Which place this spelling is: GeoNames' number (lib/places.ts). Null: the list doesn't know it
+  geonameId        Int?
   // Unix ts of the most recent geocode attempt that found NOTHING (a clean
   // Nominatim "no match" — NOT a rate-limit miss, which stays retryable). Mirror
   // of mbidCheckedAt/imageCheckedAt: stops the backfill from re-geocoding cities
   // Nominatim can't resolve on every pass; retried only after a recheck window.
   coordsCheckedAt  Int?
-  source           String           @db.VarChar(50) // 'manual' | 'geocoded' | 'text_normalized'
+  source           String           @db.VarChar(50) // 'manual' | 'geocoded' | 'text_normalized' | 'geonames'
   createdAt        Int
   updatedAt        Int
 
@@ -145,6 +151,7 @@ model CityMapping {
   @@unique([originalCity, countryId])
   @@index([countryId])
   @@index([cityNormalizedId])
+  @@index([geonameId])
 }
 
 model Concert {

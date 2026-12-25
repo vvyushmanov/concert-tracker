@@ -11,7 +11,7 @@ import { Prisma, type CityMapping, type ConcertSource } from '@prisma/client';
 import { concertDayKey } from '@/lib/concertDates';
 import { resolveCountry } from '@/lib/countryNames';
 import { canBeMerged, findShow, fold, isListing, knowsBetter, leadingOf, lineupOf, noVenue, showOf, sourceIdFromUrl, type Show } from '@/lib/sameShow';
-import { cityOf } from './city';
+import { cityOf, sameTown } from './city';
 import { NO_LISTING, type ListingRecord } from './record';
 import { keepKnown, plain, readSaid, saidBy, storeSaid, type Said } from './said';
 
@@ -122,7 +122,7 @@ async function writeConcert(tx: Tx, record: ListingRecord, now: number, done: Wr
 
 /** What the listing says, and what the concert knows where it says nothing. */
 function valuesOf(concert: Stored | null, { said: now, city }: Met): Values {
-  const said = concert ? keepKnown(concert, now, concert.cityMapping.cityNormalizedId !== city.cityNormalizedId) : now;
+  const said = concert ? keepKnown(concert, now, !sameTown(concert.cityMapping, city)) : now;
   return {
     eventName: said.eventName ?? '',
     dateStart: said.dateStart,
@@ -144,7 +144,7 @@ async function attach(tx: Tx, { sourceId, record, said, city, now }: Met, concer
   const before = readSaid(known?.said ?? null);
   const code = (country: string) => resolveCountry(country)?.code ?? country;
   const moved = before !== null && (code(before.country) !== code(record.country)
-    || (before.city !== record.city && (await tx.cityMapping.count({ where: { originalCity: before.city, cityNormalizedId: city.cityNormalizedId } })) === 0));
+    || (before.city !== record.city && !(await tx.cityMapping.findMany({ where: { originalCity: before.city, cityNormalizedId: city.cityNormalizedId } })).some((c) => sameTown(c, city))));
   const all = before ? keepKnown(saidBy(before), said, moved) : said; // its own words only: the concert may show another listing's
   const data = { concertId: concert.id, eventUrl: record.event_url, said: storeSaid(all, record), lastSeenAt: now, goneAt: null };
   await tx.concertSource.upsert({ where: { sourceId }, create: { sourceId, ...data, firstSeenAt: now }, update: data });

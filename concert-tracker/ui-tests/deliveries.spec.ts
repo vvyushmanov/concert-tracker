@@ -196,3 +196,41 @@ test('an admin merges the concerts that are one show, after a look at them', asy
     await prisma.jobRun.deleteMany({ where: { job: 'duplicates' } });
   }
 });
+
+// The cities of everybody, too: the test presses the button for its own only
+test('an admin sees how the cities would be regrouped, and only the button does it', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
+  const now = Math.floor(Date.now() / 1000);
+  const stamps = { createdAt: now, updatedAt: now };
+  const { id: countryId } = await prisma.country.findUniqueOrThrow({ where: { code: 'fr' } });
+  const city = async (name: string, latitude: number, longitude: number) => {
+    const { id: cityNormalizedId } = await prisma.cityNormalized.create({ data: { normalizedCity: name, countryId, ...stamps } });
+    return prisma.cityMapping.create({ data: { originalCity: name, countryId, cityNormalizedId, latitude, longitude, source: 'geocoded', ...stamps } });
+  };
+  const lille = await city('Lille', 50.633, 3.058);
+  const roubaix = await city('Roubaix', 50.694, 3.174);
+  try {
+    await page.route('**/api/admin/cities', (route) => {
+      const { keys } = route.request().postDataJSON() as { keys: string[] };
+      return route.continue({ postData: JSON.stringify({ keys: keys.filter((key) => key.endsWith(`:${roubaix.id}`)) }) });
+    });
+    await page.goto('/admin/ingest');
+    const section = page.getByRole('region', { name: 'Cities' });
+    await section.getByText(/^Suburbs that join their city/).click();
+    const line = section.getByRole('listitem').filter({ hasText: 'Roubaix (fr)' });
+    await expect(line).toHaveText('Roubaix (fr): Roubaix → Lille, 0 concerts, 11 km, a suburb of Lille');
+    await expect(section.getByRole('link', { name: 'GeoNames' })).toHaveAttribute('href', 'https://www.geonames.org');
+    expect((await prisma.cityMapping.findUniqueOrThrow({ where: { id: roubaix.id } })).cityNormalizedId).toBe(roubaix.cityNormalizedId); // nothing by itself
+    await noSeriousProblems(page);
+    expect(await lightInTheDark(page)).toEqual([]);
+
+    await section.getByRole('button', { name: /^Regroup \(\d+ moved\)$/ }).click();
+    await expect(section.getByRole('status')).toContainText('1 spelling(s) moved');
+    await expect(line).toHaveCount(0);
+    expect((await prisma.cityMapping.findUniqueOrThrow({ where: { id: roubaix.id } })).cityNormalizedId).toBe(lille.cityNormalizedId);
+  } finally {
+    await prisma.cityMapping.deleteMany({ where: { id: { in: [lille.id, roubaix.id] } } });
+    await prisma.cityNormalized.deleteMany({ where: { id: { in: [lille.cityNormalizedId, roubaix.cityNormalizedId] } } });
+    await prisma.jobRun.deleteMany({ where: { job: 'cities' } });
+  }
+});

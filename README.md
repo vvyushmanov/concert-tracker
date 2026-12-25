@@ -209,5 +209,7 @@ pagination, a UI redesign and the rest.
 
 ## Licence
 
-[MIT](LICENSE). One file is not under it: `concert-tracker/lib/trips/entryRules.json` is made from Wikipedia and keeps
-its licence, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+[MIT](LICENSE). Two files are not under it: `concert-tracker/lib/trips/entryRules.json` is made from Wikipedia and keeps
+its licence, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); `concert-tracker/lib/places.tsv.gz`, the
+places the app knows the names of, is made from [GeoNames](https://www.geonames.org)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) by `tools/places.ts`.

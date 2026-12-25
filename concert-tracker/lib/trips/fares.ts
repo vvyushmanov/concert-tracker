@@ -42,6 +42,14 @@ export function fareKey({ out, back, picks }: Plan): string {
   const [first, last] = [picks[0], picks[picks.length - 1]];
   return [out / DAY, back / DAY, first.city.key, first.day / DAY, last.city.key, last.last / DAY].join(':');
 }
+/** The same flights when their cities have other numbers. `now`: a city's, for who gets there for a concert on `day`, or leaves after it. Also of a stored key. */
+export function rekeyed(key: string, now: (city: number, day: number, there: boolean) => number): string {
+  const [flights, ...rest] = key.split(' ');
+  const parts = flights.split(':').map(Number);
+  if (parts.length !== 6 || parts.some(Number.isNaN)) return key;
+  const [out, back, first, firstDay, last, lastDay] = parts;
+  return [[out, back, now(first, firstDay * DAY, true), firstDay, now(last, lastDay * DAY, false), lastDay].join(':'), ...rest].join(' ');
+}
 /** The ways of it by air. */
 export const byAir = (plan: Plan): { there: boolean; back: boolean } => {
   const ways = waysOf(plan);

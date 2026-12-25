@@ -4,6 +4,7 @@
  * an estimate. Server only.
  */
 import tzOf from '@photostructure/tz-lookup';
+import { pointOfCity } from '@/lib/cityGroups';
 import { DAY_SECONDS as DAY, serverToday, utcDayStart } from '@/lib/concertDates';
 import { distanceKm } from '@/lib/distance';
 import { endPause, Guard } from '@/lib/flights/limits';
@@ -44,8 +45,8 @@ async function placeOf(userId: number, end: End): Promise<At | null> {
     const { home } = await getHome(userId);
     return home && { lat: round(home.lat), lon: round(home.lon) };
   }
-  const city = await prisma.cityMapping.findFirst({ where: { cityNormalizedId: end, latitude: { not: null }, longitude: { not: null } }, orderBy: { id: 'asc' } });
-  return city && { lat: round(city.latitude!), lon: round(city.longitude!) };
+  const city = await pointOfCity(end);
+  return city && { lat: round(city.lat), lon: round(city.lon) };
 }
 
 const read = (row: { connections: string }): Times => JSON.parse(row.connections);

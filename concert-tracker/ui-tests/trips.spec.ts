@@ -56,7 +56,9 @@ test('the plan: versions, days, costs and searches', async ({ page, user }) => {
   await expect(costs.getByText('~€31', { exact: true })).toBeVisible();
   await expect(costs.getByText(`Not in the sum: the tickets for ${Birch.name} in Praha (CZK 900) and ${Cedar.name} in Berlin.`)).toBeVisible();
   await expect(costs).toContainText('Rides between cities are worked out from the distance.');
-  await expect(page.getByRole('region', { name: 'Map of the route: Wien, Praha, Berlin' })).toBeVisible();
+  const map = page.getByRole('region', { name: 'Map of the route: Wien, Praha, Berlin' });
+  await expect(map).toBeVisible();
+  await expect(map.getByRole('link', { name: 'GeoNames' })).toHaveAttribute('href', 'https://www.geonames.org');
   await fine(page);
 
   await version(page, 'Short').click();
