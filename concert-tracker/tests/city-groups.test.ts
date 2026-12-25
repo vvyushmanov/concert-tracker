@@ -34,7 +34,9 @@ const BEFORE: Cities = [
   ['de', 'Dusseldorf', [['Düsseldorf', 51.222, 6.776], ['Oberhausen', 51.473, 6.881]]],
   ['de', 'Munchen', [['München', 48.137, 11.575]]],
   ['de', 'Munich', [['Munich', 48.137, 11.575]]],
-  ['de', 'Frankfurt', [['Frankfurt', 50.115, 8.684], ['Frankfurt (Oder)', 50.115, 8.684]]],
+  // One joins Frankfurt, another leaves it
+  ['de', 'Offenbach', [['Offenbach', 50.101, 8.766]]],
+  ['de', 'Frankfurt', [['Frankfurt', 50.115, 8.684], ['Frankfurt (Oder)', 50.115, 8.684], ['Wiesbaden', 50.083, 8.24]]],
   // Another country's city
   ['de', 'Saint Gallen', [['Lindau', 47.546, 9.684]]],
 ];
@@ -67,8 +69,12 @@ function thePlan() {
     'Montreuil: Boulogne-Sur-Mer → Paris (repaired)',
     'München: Munchen → Munich (merged)',
     'Oberhausen: Dusseldorf → Oberhausen (alone)',
+    'Offenbach: Offenbach → Frankfurt (joins)',
     'Roubaix: Roubaix → Lille (joins)',
+    'Wiesbaden: Frankfurt → Wiesbaden (alone)',
   ], 'the moves; Libourne, Tourcoing with Lille and Frankfurt stay');
+  const turn = (spelling: string) => plan.changes.findIndex((c) => c.moves.some((m) => m.spelling === spelling));
+  eq(turn('Wiesbaden') < turn('Offenbach') && turn('Frankfurt (Oder)') < turn('Offenbach'), true, 'what leaves a city goes before what joins it');
   eq(plan.corrections.map((c) => c.spelling), ['Montreuil', 'Frankfurt (Oder)'], 'the coordinates of another place');
   eq(plan.left, [], 'nothing the list does not know');
 }
@@ -101,10 +107,12 @@ async function newSpellings() {
   const stamps = { createdAt: 1, updatedAt: 1 };
   const old = await prisma.cityNormalized.create({ data: { normalizedCity: 'Dusseldorf', countryId, ...stamps } });
   await prisma.cityMapping.create({ data: { originalCity: 'Oberhausen', countryId, cityNormalizedId: old.id, latitude: 51.473, longitude: 6.881, source: 'geocoded', ...stamps } });
-  await prisma.cityMapping.create({ data: { originalCity: 'Kaarst', countryId, cityNormalizedId: old.id, latitude: 51.227, longitude: 6.619, source: 'geocoded', ...stamps } });
-  await store('Kaarst (Rheinland)', 'de');
+  const { id: france } = await prisma.country.findUniqueOrThrow({ where: { code: 'fr' } });
+  const lille = await prisma.cityNormalized.create({ data: { normalizedCity: 'Lille', countryId: france, ...stamps } });
+  await prisma.cityMapping.create({ data: { originalCity: 'Tourcoing', countryId: france, cityNormalizedId: lille.id, latitude: 50.724, longitude: 3.161, source: 'geocoded', ...stamps } });
+  await store('Tourcoing (Nord)');
   await store('Oberhausen (Rheinland)', 'de');
-  eq([await groupOf('Kaarst (Rheinland)', 'de'), await groupOf('Oberhausen (Rheinland)', 'de')], ['Dusseldorf', 'Oberhausen'], 'the city another spelling of the place has, but not a neighbour of the old rule');
+  eq([await groupOf('Tourcoing (Nord)'), await groupOf('Oberhausen (Rheinland)', 'de')], ['Lille', 'Oberhausen'], 'the city another spelling of the place has, but not a neighbour of the old rule');
 
   // Two places that are one name without the dots, and only one of them is stored
   const lohne = await prisma.cityNormalized.create({ data: { normalizedCity: 'Lohne', countryId, ...stamps } });
@@ -112,11 +120,13 @@ async function newSpellings() {
   const loehne = await store('Löhne', 'de');
   eq([loehne.cityNormalizedId === lohne.id, (await prisma.cityNormalized.findUniqueOrThrow({ where: { id: lohne.id } })).geonameId], [false, null], 'a city of the same letters elsewhere is not it');
 
-  // The trains to Paris don't go to Cergy, though that was stored first
+  // The trains to Lille don't go to Tourcoing, though that was stored first
+  await prisma.cityNormalized.update({ where: { id: lille.id }, data: { geonameId: 2998324 } });
+  const own = await store('Lille');
+  const at = await pointOfCity(lille.id);
+  eq([own.cityNormalizedId === lille.id, at?.lat, at?.lon], [true, own.latitude, own.longitude], 'a city is where its own spelling is');
   const paris = await store('Paris');
   const cergy = await store('Cergy');
-  const at = await pointOfCity(paris.cityNormalizedId);
-  eq([paris.cityNormalizedId === cergy.cityNormalizedId, at?.lat, at?.lon], [true, paris.latitude, paris.longitude], 'a city is where its own spelling is');
   eq([sameTown(paris, cergy), sameTown(paris, paris), sameTown({ ...paris, geonameId: null }, cergy)], [false, true, true], 'its suburb is another town; not known which, the same city is enough');
 }
 
@@ -165,7 +175,7 @@ async function savedTrips(): Promise<() => Promise<void>> {
       const { id } = await prisma.concert.create({ data: { eventName: P, eventUrl: `https://site.example/${P}${name}-${day}.html`, dateStart: out + day * DAY, dateEnd: out + day * DAY, venue: '', cityMappingId, countryId, performers: '[]', ticketLinks: '[]', ...stamps } });
       concerts.push({ concertId: id, must: false });
     }
-    const looks = [{ key, live: true, day: out, euros: 90, route: '' }];
+    const looks = key ? [{ key, live: true, day: out, euros: 90, route: '' }] : [];
     return (await prisma.trip.create({ data: { userId, name, dayOut: out, dayBack: out + 9 * DAY, tickets: storeTickets(tickets), fareKey: key, ...stamps, concerts: { create: concerts }, fares: { create: looks } } })).id;
   };
   const leg = (start: number | 'home', end: number | 'home', day: number) => ({ start, end, day: out + day * DAY, leaves: '10:00', arrives: '12:00', nights: 0, minutes: 120, changes: 0, from: 'A', to: 'B', lines: ['X 1'] });
@@ -178,6 +188,10 @@ async function savedTrips(): Promise<() => Promise<void>> {
     [ticket('air', leg('home', libourne, 0), leg(munchen, 'home', 9)), ticket('land', leg(libourne, munchen, 5))], key(libourne, 1, munchen, 6));
   // Roubaix and Lille are two, and will be one
   const joined = await save('joined', [['Roubaix', 1], ['Lille', 3]], [ticket('air', leg('home', roubaix, 0), leg(lille, 'home', 9)), ticket('land', leg(roubaix, lille, 2))], key(roubaix, 1, lille, 3));
+  // Offenbach joins Frankfurt, which Wiesbaden leaves: still two cities, in the end
+  const [offenbach, frankfurt] = [await idOf('Offenbach'), await idOf('Wiesbaden')];
+  const halfway = await save('halfway', [['Offenbach', 1], ['Wiesbaden', 3]], [ticket('air', leg('home', offenbach, 0), leg(frankfurt, 'home', 9)), ticket('land', leg(offenbach, frankfurt, 2))], key(offenbach, 1, frankfurt, 3));
+  const bare = await save('bare', [['München', 2]], [], '');
 
   return async () => {
     const kept = async (id: number) => {
@@ -190,6 +204,10 @@ async function savedTrips(): Promise<() => Promise<void>> {
     eq(await kept(split), [[[['home', bordeaux], [munich, 'home']], [[libourne, munich]]], flights, [flights], true], 'its tickets and the prices of its flights follow, each to the right half');
     const there = key(lille, 1, lille, 3);
     eq(await kept(joined), [[[['home', lille], [lille, 'home']]], there, [there], true], 'between a suburb and its city there is no way any more');
+    const wiesbaden = await idOf('Wiesbaden');
+    const ways = key(frankfurt, 1, wiesbaden, 3);
+    eq(await kept(halfway), [[[['home', frankfurt], [wiesbaden, 'home']], [[frankfurt, wiesbaden]]], ways, [ways], true], 'nor is a ticket lost between two that are never one city');
+    eq(await kept(bare), [[], '', [], true], 'a trip without tickets is another version, too: an open page has the old numbers');
   };
 }
 

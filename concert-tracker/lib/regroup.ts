@@ -242,13 +242,25 @@ function planCountry(countryId: number, code: string, mappings: MappingRow[], ci
   plan.emptied.push(...cities.filter((c) => !stays.has(c.id)).map((c) => c.id));
 }
 
-/** What regrouping would change. Pure: the rows and the list of places. */
+/** First what leaves a city, then what joins it: at no time are two places in one city that won't be in the end. */
+function inOrder(changes: Change[]): Change[] {
+  const left = [...changes];
+  const order: Change[] = [];
+  while (left.length) {
+    const next = left.findIndex((c) => c.cityId === null || !left.some((o) => o !== c && o.moves.some((m) => m.fromId === c.cityId)));
+    order.push(...left.splice(Math.max(next, 0), 1)); // none: two cities that change places
+  }
+  return order;
+}
+
+/** What regrouping would change, in the order in which to do it. Pure: the rows and the list of places. */
 export function planRegroup({ mappings, cities, codes }: Stored): Plan {
   const plan: Plan = { changes: [], corrections: [], left: [], unknown: 0, spellings: [], named: [], emptied: [] };
   for (const [countryId, code] of codes) {
     const theirs = cities.filter((c) => c.countryId === countryId);
     if (theirs.length) planCountry(countryId, code, mappings.filter((m) => m.countryId === countryId), theirs, plan);
   }
+  plan.changes = inOrder(plan.changes);
   return plan;
 }
 

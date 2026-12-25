@@ -521,8 +521,8 @@ async function missingValues() {
     ticket_links: ['https://test.example/tickets'],
   };
   /** A concert stored in full and then crawled as `changes` say. */
-  async function after(changes: Rec) {
-    const base = { ...complete, event_url: link(`m${n}`, 9_700_000 + n), venue: `Old Hall ${n}` };
+  async function after(changes: Rec, before: Rec = {}) {
+    const base = { ...complete, ...before, event_url: link(`m${n}`, 9_700_000 + n), venue: `Old Hall ${n}` };
     n++;
     const get = () => prisma.concert.findFirstOrThrow({ where: { eventUrl: base.event_url } });
     await up(base);
@@ -543,6 +543,14 @@ async function missingValues() {
   same([r.now.venue, r.now.imageUrl], ['New Hall', r.old.imageUrl], 'a new hall is stored, the poster stays');
   r = await after({ city: elsewhere, venue: null, postal_code: null });
   same([r.changed, r.now.venue, r.now.postalCode], [['cityMappingId', 'postalCode', 'venue'], '', null], 'another city: not the old hall or postal code');
+  // Stored as one city, and still two towns (#346)
+  const cities = (await prisma.cityNormalized.aggregate({ _max: { id: true } }))._max.id ?? 0;
+  const spellings = (await prisma.cityMapping.aggregate({ _max: { id: true } }))._max.id ?? 0;
+  r = await after({ city: 'Saint-Denis', venue: null, postal_code: null }, { city: 'Paris', country: 'France' });
+  same([r.changed, r.now.venue, r.now.postalCode], [['cityMappingId', 'postalCode', 'venue'], '', null], 'from Paris to its suburb: not the old hall either');
+  await cleanup();
+  await prisma.cityMapping.deleteMany({ where: { id: { gt: spellings } } });
+  await prisma.cityNormalized.deleteMany({ where: { id: { gt: cities } } });
   r = await after({ venue: 'New Hall', postal_code: null });
   same([r.changed, r.now.postalCode], [['postalCode', 'venue'], null], 'another hall: not the old postal code');
   r = await after({ venue: `OLD HALL ${n}`, postal_code: null });
