@@ -39,9 +39,8 @@ export interface Coverage {
 
 /** How the batches of a search begin (#344, lib/concertSearch/store.ts): no page of a crawl, and they say nothing about one. */
 export const SEARCH_BATCH = 'web-';
-/** Where clauses for IngestBatch. */
-export const OF_SEARCH = { batchId: { startsWith: SEARCH_BATCH } };
-export const OF_CRAWL = { NOT: OF_SEARCH };
+/** The others, in a query for IngestBatch. */
+export const OF_CRAWL = { NOT: { batchId: { startsWith: SEARCH_BATCH } } };
 
 /** `<run>-<cc>-p<page>`, the batch id the agent gives a page; null for any other batch. */
 export function parsePageBatchId(batchId: string): { runId: string; country: string; page: number } | null {

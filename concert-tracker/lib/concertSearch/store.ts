@@ -92,8 +92,8 @@ const DRY_AT_ONCE = 25;
 const BUSY_MS = 5000;
 const BUSY_TRIES = 60;
 
-/** The same, taken back. → how many, and how many wait because the crawl kept the writer busy. */
-export async function tryWaiting(now: number, tag: string, signal?: AbortSignal): Promise<{ tried: number; left: number }> {
+/** The same, taken back. → how many. Those that a long crawl leaves no gap for wait for the next run. */
+export async function tryWaiting(now: number, tag: string, signal?: AbortSignal): Promise<number> {
   const all = await prisma.searchClaim.findMany({ where: { ...waiting(now), fate: null }, select: { id: true, answerId: true }, orderBy: { id: 'asc' } });
   const ready: Ready[] = [];
   for (const answerId of new Set(all.map((c) => c.answerId))) ready.push(...await recordsOf(answerId, all.filter((c) => c.answerId === answerId).map((c) => c.id), now, tag));
@@ -107,11 +107,14 @@ export async function tryWaiting(now: number, tag: string, signal?: AbortSignal)
       }
     };
     for (let attempt = 1; !(await betweenBatches(work)); attempt++) {
-      if (attempt >= BUSY_TRIES) return { tried, left: ready.length - tried };
+      if (attempt >= BUSY_TRIES) {
+        console.warn(`${tag} the writer is busy: ${ready.length - tried} concerts are tried another time`);
+        return tried;
+      }
       await clock.sleep(BUSY_MS, signal);
     }
   }
-  return { tried, left: 0 };
+  return tried;
 }
 
 async function tryOne(id: number, record: FoundRecord, seenAt: number, tag: string): Promise<void> {

@@ -87,8 +87,8 @@ const RULES: Rule[] = [
   // Every day: the last day to apply for a visa comes without a page, too
   { job: 'news', quiet: CRAWL_OVER, daily: true, run: () => tellUsers().then(() => sendDue()) },
   { job: 'data-sanity', quiet: CRAWL_OVER, run: runDataCheck },
-  // Last, after everything a crawl has started. What it stores counts as pages: the jobs above follow it. When it went wrong
-  // it has mostly paid for that: it is tried again the next day
+  // Last, after everything a crawl has started. What it stores counts as pages: the jobs above follow it. PARTIAL: out of
+  // money or of luck, which the same day won't change. Whom a failed run has asked, the next one doesn't ask again
   { job: 'search', quiet: CRAWL_OVER, pages: 'wait', daily: true, long: true, good: ['DONE', 'PARTIAL'], scheduledOnly: true, run: () => searchDaily() },
 ];
 

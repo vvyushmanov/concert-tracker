@@ -147,6 +147,34 @@ async function main() {
   await ran('metadata', 'DONE', HOUR, 'artist-1');
   eq(sorted(await look()), DAILY, 'a run for one artist is none of those');
 
+  title('the concert search (#344)');
+  const settings = (values: Record<string, string>) => Promise.all(Object.entries(values).map(([key, value]) =>
+    prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value, valueType: 'string', createdAt: 0, updatedAt: 0 } })));
+  await settings({ CONCERT_SEARCH: 'keep', CONCERT_SEARCH_KEY: 'made-up' });
+  /** It reads its settings before it has a row: a moment longer than the others. */
+  const searches = async () => {
+    const { _max: { id } } = await prisma.jobRun.aggregate({ _max: { id: true } });
+    await look();
+    await new Promise((r) => setTimeout(r, 300));
+    await until(() => atWork().length === 0, 'the search has ended');
+    return (await prisma.jobRun.findMany({ where: { id: { gt: id! }, job: 'search' } })).map((r) => r.outcome);
+  };
+  await allRan(23 * HOUR);
+  await page(20 * MIN);
+  eq(await searches(), [], 'pages don’t start it: it costs money');
+  await allRan(12 * HOUR, 'search');
+  await ran('search', 'DONE', 24 * HOUR);
+  await page(0, 'PENDING');
+  eq(await searches(), [], 'but they keep it waiting');
+  await allRan(12 * HOUR, 'search');
+  await ran('search', 'PARTIAL', 23 * HOUR);
+  eq(await searches(), [], 'out of money or luck: not again on the same day');
+  await allRan(12 * HOUR, 'search');
+  await ran('search', 'PARTIAL', 24 * HOUR);
+  eq(await searches(), ['DONE'], 'once a day');
+  await settings({ CONCERT_SEARCH: 'off' });
+  await prisma.setting.delete({ where: { key: 'CONCERT_SEARCH_KEY' } });
+
   title('after a bad one');
   const again = async (minutes: number, outcomes: JobOutcome[], what: string, job: Job = 'metadata') => {
     const got: string[][] = [];

@@ -4,7 +4,7 @@
  */
 import type { IngestBatchStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { parsePageBatchId } from '@/lib/crawlCoverage';
+import { OF_CRAWL, parsePageBatchId } from '@/lib/crawlCoverage';
 import { workerEnabled } from '@/lib/ingestSwitch';
 
 /** The worker deletes finished batches after as long: nothing older is known. */
@@ -26,7 +26,7 @@ export interface CountryDelivery {
 export interface IngestHealth {
   workerOn: boolean;
   counts: Record<IngestBatchStatus, number>;
-  /** The batch the worker finished last, whatever became of it. */
+  /** The batch of a crawl that the worker finished last, whatever became of it. */
   last: { name: string; status: IngestBatchStatus; finishedAt: number; concerts: number | null; added: number | null } | null;
   /** The newest of the batches that wait for a retry. */
   failures: { batchId: string; name: string; status: IngestBatchStatus; finishedAt: number | null; error: string }[];
@@ -66,7 +66,7 @@ export async function ingestHealth(now = Math.floor(Date.now() / 1000)): Promise
   const [grouped, last, failures, pages, countries] = await Promise.all([
     prisma.ingestBatch.groupBy({ by: ['status'], _count: { _all: true } }),
     prisma.ingestBatch.findFirst({
-      where: { finishedAt: { not: null } },
+      where: { finishedAt: { not: null }, ...OF_CRAWL },
       orderBy: [{ finishedAt: 'desc' }, { id: 'desc' }], // several can finish within a second
       select: { batchId: true, source: true, status: true, finishedAt: true, received: true, listings: true, result: true },
     }),

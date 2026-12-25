@@ -24,7 +24,8 @@ export async function newCountries(userId: number, now = Math.floor(Date.now() /
   const empty = await prisma.country.findMany({
     where: {
       userActiveCountries: { some: { userId }, none: { createdAt: { lt: now - LONGEST } } },
-      concerts: { none: { delistedAt: null, OR: [{ dateEnd: { gte: today } }, { dateStart: { gte: today } }] } },
+      // What a search has found there is no crawl: it knows the artists somebody follows, not the country
+      concerts: { none: { delistedAt: null, sources: { some: { sourceId: { startsWith: 'cm:' } } }, OR: [{ dateEnd: { gte: today } }, { dateStart: { gte: today } }] } },
     },
     select: { code: true, name: true },
     orderBy: { name: 'asc' },

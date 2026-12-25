@@ -307,7 +307,7 @@ export async function searchNow(asking: Asking, { most = Infinity, mayStore = wo
     const old = await prisma.searchClaim.findMany({ where: { ...waiting(nowS()), seenAt: { lt: nowS() - FRESH_S } }, include: { answer: true } });
     await checkAgain(old, asking);
     report.handed = await storeWaiting(nowS(), tag);
-  } else if (mode !== 'off') report.tried = (await tryWaiting(nowS(), tag, signal)).tried;
+  } else if (mode !== 'off') report.tried = await tryWaiting(nowS(), tag, signal);
 
   const old = nowS() - KEEP_TEXT_S;
   await prisma.searchAnswer.updateMany({ where: { askedAt: { lt: old }, text: { not: null } }, data: { text: null } });

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { OF_CRAWL } from '@/lib/crawlCoverage';
 import { prisma } from '@/lib/prisma';
 import { metricsBearerOk } from '../auth';
 import { jobHealth } from '@/lib/jobHealth';
@@ -37,7 +38,8 @@ export async function GET(request: Request) {
       prisma.ingestBatch.groupBy({ by: ['status'], _count: { _all: true } }),
       prisma.ingestBatch.aggregate({ where: { status: 'PENDING' }, _min: { createdAt: true } }),
       prisma.ingestBatch.aggregate({ where: { status: 'PROCESSING' }, _min: { startedAt: true } }),
-      prisma.ingestBatch.aggregate({ where: { status: 'DONE' }, _max: { finishedAt: true } }),
+      // Of the crawl alone: what a search has found mustn't hide that no page comes any more
+      prisma.ingestBatch.aggregate({ where: { status: 'DONE', ...OF_CRAWL }, _max: { finishedAt: true } }),
       prisma.ingestBatch.aggregate({ where: { status: { in: ['PARTIAL', 'ERROR'] } }, _max: { finishedAt: true } }),
     ]);
     const counts: Record<string, number> = {};
