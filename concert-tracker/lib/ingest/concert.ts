@@ -10,7 +10,7 @@
 import { Prisma, type CityMapping, type ConcertSource } from '@prisma/client';
 import { concertDayKey } from '@/lib/concertDates';
 import { canBeMerged, findShow, fold, knowsBetter, lineupOf, noVenue, showOf, sourceIdFromUrl, type Show } from '@/lib/sameShow';
-import { cityOf } from './city';
+import { cityOf, sameTown } from './city';
 import { given, parseDay, storedJson, type ListingRecord } from './record';
 
 type Tx = Prisma.TransactionClient;
@@ -237,7 +237,7 @@ const plain = (text: string) => text.toLowerCase().trim();
  * evening organize the festival it is a part of (#135).
  */
 function keepKnown(concert: Stored, said: Said, city: CityMapping): Values {
-  const moved = concert.cityMapping.cityNormalizedId !== city.cityNormalizedId;
+  const moved = !sameTown(concert.cityMapping, city);
   const venue = said.venue ?? (moved ? '' : concert.venue);
   const sameHall = !moved && plain(concert.venue) === plain(venue);
   const sameHeadliner = lineupOf(said.performers)[0] === lineupOf(concert.performers)[0];

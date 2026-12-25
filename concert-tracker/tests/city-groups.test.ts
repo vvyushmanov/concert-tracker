@@ -4,9 +4,11 @@
  *   npx tsx tests/city-groups.test.ts
  */
 import './require-test-db';
-import { cityOf } from '@/lib/ingest/city';
+import { pointOfCity } from '@/lib/cityGroups';
+import { cityOf, sameTown } from '@/lib/ingest/city';
 import { prisma } from '@/lib/prisma';
 import { planRegroup, regroup, storedCities, type Plan, type Stored } from '@/lib/regroup';
+import { readTickets, storeTickets, type Ticket } from '@/lib/trips/tickets';
 
 let passed = 0;
 let failed = 0;
@@ -25,9 +27,10 @@ const BEFORE: Cities = [
   ['fr', 'Boulogne-Sur-Mer', [['Boulogne-sur-Mer', 50.725, 1.614], ['Montreuil', 50.464, 1.763]]],
   ['fr', 'Bron', [['Bron', 45.738, 4.913]]],
   ['fr', 'Lyon', [['Lyon', 45.758, 4.835]]],
-  ['fr', 'Lille', [['Lille', 50.633, 3.058]]],
+  // Next door, and so it stays there
+  ['fr', 'Lille', [['Lille', 50.633, 3.058], ['Tourcoing', 50.724, 3.161]]],
   ['fr', 'Roubaix', [['Roubaix', 50.694, 3.174]]],
-  // Right, though today's rule wouldn't make it
+  // Two cities that were one by the old rule
   ['de', 'Dusseldorf', [['Düsseldorf', 51.222, 6.776], ['Oberhausen', 51.473, 6.881]]],
   ['de', 'Munchen', [['München', 48.137, 11.575]]],
   ['de', 'Munich', [['Munich', 48.137, 11.575]]],
@@ -63,11 +66,11 @@ function thePlan() {
     'Lindau: Saint Gallen → Lindau (alone)',
     'Montreuil: Boulogne-Sur-Mer → Paris (repaired)',
     'München: Munchen → Munich (merged)',
+    'Oberhausen: Dusseldorf → Oberhausen (alone)',
     'Roubaix: Roubaix → Lille (joins)',
-  ], 'the moves; Libourne, Oberhausen with Dusseldorf and Frankfurt stay');
+  ], 'the moves; Libourne, Tourcoing with Lille and Frankfurt stay');
   eq(plan.corrections.map((c) => c.spelling), ['Montreuil', 'Frankfurt (Oder)'], 'the coordinates of another place');
   eq(plan.left, [], 'nothing the list does not know');
-  eq(plan.apart.map((a) => [a.spelling, a.city]), [['Oberhausen', 'Dusseldorf']], 'kept, though the rule would not make it');
 }
 
 const COUNTRY = { fr: 'France', de: 'Germany' } as const;
@@ -93,13 +96,28 @@ async function newSpellings() {
   const unknown = await store('Testville-sur-Test');
   eq([await groupOf('Testville-sur-Test'), unknown.latitude, unknown.geonameId], ['Testville-Sur-Test', null, null], 'what the list does not know, as before');
 
-  // Another spelling of the place is in a city by the groups of before: it goes there too
+  // Another spelling of the place is in a city by the groups of before: it goes there too, unless these are two cities
   const { id: countryId } = await prisma.country.findUniqueOrThrow({ where: { code: 'de' } });
   const stamps = { createdAt: 1, updatedAt: 1 };
   const old = await prisma.cityNormalized.create({ data: { normalizedCity: 'Dusseldorf', countryId, ...stamps } });
   await prisma.cityMapping.create({ data: { originalCity: 'Oberhausen', countryId, cityNormalizedId: old.id, latitude: 51.473, longitude: 6.881, source: 'geocoded', ...stamps } });
+  await prisma.cityMapping.create({ data: { originalCity: 'Kaarst', countryId, cityNormalizedId: old.id, latitude: 51.227, longitude: 6.619, source: 'geocoded', ...stamps } });
+  await store('Kaarst (Rheinland)', 'de');
   await store('Oberhausen (Rheinland)', 'de');
-  eq(await groupOf('Oberhausen (Rheinland)', 'de'), 'Dusseldorf', 'the city another spelling of the place has');
+  eq([await groupOf('Kaarst (Rheinland)', 'de'), await groupOf('Oberhausen (Rheinland)', 'de')], ['Dusseldorf', 'Oberhausen'], 'the city another spelling of the place has, but not a neighbour of the old rule');
+
+  // Two places that are one name without the dots, and only one of them is stored
+  const lohne = await prisma.cityNormalized.create({ data: { normalizedCity: 'Lohne', countryId, ...stamps } });
+  await prisma.cityMapping.create({ data: { originalCity: 'Lohne', countryId, cityNormalizedId: lohne.id, latitude: 52.667, longitude: 8.238, source: 'geocoded', ...stamps } });
+  const loehne = await store('Löhne', 'de');
+  eq([loehne.cityNormalizedId === lohne.id, (await prisma.cityNormalized.findUniqueOrThrow({ where: { id: lohne.id } })).geonameId], [false, null], 'a city of the same letters elsewhere is not it');
+
+  // The trains to Paris don't go to Cergy, though that was stored first
+  const paris = await store('Paris');
+  const cergy = await store('Cergy');
+  const at = await pointOfCity(paris.cityNormalizedId);
+  eq([paris.cityNormalizedId === cergy.cityNormalizedId, at?.lat, at?.lon], [true, paris.latitude, paris.longitude], 'a city is where its own spelling is');
+  eq([sameTown(paris, cergy), sameTown(paris, paris), sameTown({ ...paris, geonameId: null }, cergy)], [false, true, true], 'its suburb is another town; not known which, the same city is enough');
 }
 
 async function applied() {
@@ -112,6 +130,7 @@ async function applied() {
       await prisma.cityMapping.create({ data: { originalCity, countryId, cityNormalizedId: city.id, latitude, longitude, source: 'geocoded', ...stamps } });
     }
   }
+  const trips = await savedTrips();
   const plan = planRegroup(await storedCities());
   // All but Bron's: what nobody has seen stays
   const keys = [...plan.changes, ...plan.corrections].map((c) => c.key);
@@ -120,17 +139,64 @@ async function applied() {
   eq([await groupOf('Bron'), await groupOf('Roubaix'), await groupOf('Montreuil')], ['Bron', 'Lille', 'Paris'], 'the rest is done');
   eq((await regroup(planRegroup(await storedCities()).changes.map((c) => c.key)))?.outcome, 'DONE', 'and then that one');
   eq([await groupOf('Bron'), await groupOf('Le Haillan'), await groupOf('Bordeaux'), await groupOf('Libourne'), await groupOf('Oberhausen', 'de'), await groupOf('München', 'de'), await groupOf('Lindau', 'de')],
-    ['Lyon', 'Bordeaux', 'Bordeaux', 'Libourne', 'Dusseldorf', 'Munich', 'Lindau'], 'each where it belongs');
+    ['Lyon', 'Bordeaux', 'Bordeaux', 'Libourne', 'Oberhausen', 'Munich', 'Lindau'], 'each where it belongs');
   const montreuil = await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: 'Montreuil' }, include: { cityNormalized: true } });
   eq([montreuil.latitude! < 49, montreuil.cityNormalized.geonameId, montreuil.geonameId !== null], [true, 2988507, true], 'its own coordinates, its place, and the city’s');
   eq(await prisma.cityNormalized.count({ where: { normalizedCity: { in: ['Munchen', 'Boulogne-Sur-Mer Nord', 'Saint Gallen', 'Roubaix', 'Bron'] } } }), 0, 'a city without spellings is gone');
   const again = planRegroup(await storedCities());
   eq([again.changes, again.corrections, again.spellings, again.named, again.emptied], [[], [], [], [], []], 'a second plan has nothing to do');
   eq((await regroup(keys))?.outcome, 'DONE', 'and the old list changes nothing');
+  await trips();
+}
+
+const DAY = 86400;
+const P = '__test_cities_';
+/** Trips through cities that are regrouped, each with tickets. → what is left of them afterwards. */
+async function savedTrips(): Promise<() => Promise<void>> {
+  const out = Date.UTC(2037, 2, 10) / 1000;
+  const stamps = { createdAt: 1, updatedAt: 1 };
+  const spelled = async (city: string) => prisma.cityMapping.findFirstOrThrow({ where: { originalCity: city }, orderBy: { id: 'desc' } });
+  const idOf = async (city: string) => (await spelled(city)).cityNormalizedId;
+  const { id: userId } = await prisma.user.create({ data: { username: P, hashedPassword: '', ...stamps } });
+  const save = async (name: string, stops: [string, number][], tickets: Ticket[], key: string) => {
+    const concerts = [];
+    for (const [city, day] of stops) {
+      const { id: cityMappingId, countryId } = await spelled(city);
+      const { id } = await prisma.concert.create({ data: { eventName: P, eventUrl: `https://site.example/${P}${name}-${day}.html`, dateStart: out + day * DAY, dateEnd: out + day * DAY, venue: '', cityMappingId, countryId, performers: '[]', ticketLinks: '[]', ...stamps } });
+      concerts.push({ concertId: id, must: false });
+    }
+    const looks = [{ key, live: true, day: out, euros: 90, route: '' }];
+    return (await prisma.trip.create({ data: { userId, name, dayOut: out, dayBack: out + 9 * DAY, tickets: storeTickets(tickets), fareKey: key, ...stamps, concerts: { create: concerts }, fares: { create: looks } } })).id;
+  };
+  const leg = (start: number | 'home', end: number | 'home', day: number) => ({ start, end, day: out + day * DAY, leaves: '10:00', arrives: '12:00', nights: 0, minutes: 120, changes: 0, from: 'A', to: 'B', lines: ['X 1'] });
+  const ticket = (by: Ticket['by'], ...legs: Ticket['legs']): Ticket => ({ by, legs, euros: 50, name: null, link: null });
+  const key = (first: number, a: number, last: number, b: number) => `${out / DAY}:${out / DAY + 9}:${first}:${out / DAY + a}:${last}:${out / DAY + b} LIS+OPO`;
+
+  // Bordeaux and Libourne are one city, and will be two
+  const [libourne, munchen, lille, roubaix] = [await idOf('Libourne'), await idOf('München'), await idOf('Lille'), await idOf('Roubaix')];
+  const split = await save('split', [['Bordeaux', 1], ['Libourne', 3], ['München', 6]],
+    [ticket('air', leg('home', libourne, 0), leg(munchen, 'home', 9)), ticket('land', leg(libourne, munchen, 5))], key(libourne, 1, munchen, 6));
+  // Roubaix and Lille are two, and will be one
+  const joined = await save('joined', [['Roubaix', 1], ['Lille', 3]], [ticket('air', leg('home', roubaix, 0), leg(lille, 'home', 9)), ticket('land', leg(roubaix, lille, 2))], key(roubaix, 1, lille, 3));
+
+  return async () => {
+    const kept = async (id: number) => {
+      const t = await prisma.trip.findUniqueOrThrow({ where: { id }, include: { fares: true } });
+      return [readTickets(t.tickets).map((x) => x.legs.map((l) => [l.start, l.end])), t.fareKey, t.fares.map((f) => f.key), t.version > 1];
+    };
+    const [bordeaux, munich] = [await idOf('Bordeaux'), await idOf('München')];
+    const flights = key(bordeaux, 1, munich, 6);
+    eq([bordeaux !== libourne, munich !== munchen], [true, true], 'the cities of a saved trip have other numbers');
+    eq(await kept(split), [[[['home', bordeaux], [munich, 'home']], [[libourne, munich]]], flights, [flights], true], 'its tickets and the prices of its flights follow, each to the right half');
+    const there = key(lille, 1, lille, 3);
+    eq(await kept(joined), [[[['home', lille], [lille, 'home']]], there, [there], true], 'between a suburb and its city there is no way any more');
+  };
 }
 
 /** What this test stores is taken out again. */
 async function clean(since: { mapping: number; city: number }) {
+  await prisma.user.deleteMany({ where: { username: P } }); // trips cascade
+  await prisma.concert.deleteMany({ where: { eventName: P } });
   await prisma.cityMapping.deleteMany({ where: { id: { gt: since.mapping } } });
   await prisma.cityNormalized.deleteMany({ where: { id: { gt: since.city } } });
   await prisma.jobRun.deleteMany({ where: { job: 'cities' } });

@@ -2,7 +2,7 @@
  * Which place a spelling of the source means (lib/places.ts, #346), by the list that comes with the app:
  *   npx tsx tests/places.test.ts
  */
-import { placeById, placeKey, placeOf, suburbOf } from '@/lib/places';
+import { areTwoCities, placeById, placeKey, placeOf, suburbOf } from '@/lib/places';
 
 let passed = 0;
 let failed = 0;
@@ -56,10 +56,18 @@ const cityOf = (country: string, spelling: string) => {
 for (const [spelling, city] of [['Saint-Denis', 'Paris'], ['Montreuil', 'Paris'], ['Cergy', 'Paris'], ['Le Haillan', 'Bordeaux'], ['Bron', 'Lyon'], ['Roubaix', 'Lille']]) eq(cityOf('fr', spelling), city, `${spelling} is ${city}`);
 for (const spelling of ['Heidelberg', 'Mainz', 'Memmingen']) eq(cityOf('de', spelling), undefined, `${spelling} stays itself`);
 // Neighbouring cities stay apart: from 100,000 inhabitants a place is a suburb only within half the circle
-for (const spelling of ['Bonn', 'Potsdam', 'Hagen', 'Solingen', 'Recklinghausen', 'Moers', 'Erlangen']) eq(cityOf('de', spelling), undefined, `${spelling} stays itself`);
+for (const spelling of ['Bonn', 'Potsdam', 'Hagen', 'Solingen', 'Recklinghausen', 'Moers', 'Erlangen', 'Oberhausen', 'Gelsenkirchen']) eq(cityOf('de', spelling), undefined, `${spelling} stays itself`);
 for (const spelling of ['Wolverhampton', 'Chesterfield']) eq(cityOf('gb', spelling), undefined, `${spelling} stays itself`);
-for (const [country, spelling, city] of [['fr', 'Boulogne-Billancourt', 'Paris'], ['fr', 'Argenteuil', 'Paris'], ['de', 'Leverkusen', 'Köln'], ['de', 'Neuss', 'Düsseldorf'], ['de', 'Fürth', 'Nuremberg'], ['rs', 'Zemun', 'Belgrade'], ['gb', 'Newcastle-under-Lyme', 'Stoke-on-Trent']]) eq(cityOf(country, spelling), city, `${spelling} is ${city}`);
+for (const [country, spelling, city] of [['fr', 'Boulogne-Billancourt', 'Paris'], ['fr', 'Argenteuil', 'Paris'], ['de', 'Leverkusen', 'Köln'], ['de', 'Neuss', 'Düsseldorf'], ['de', 'Fürth', 'Nuremberg'], ['rs', 'Zemun', 'Belgrade'], ['es', 'Badalona', 'Barcelona'], ['gb', 'Newcastle-under-Lyme', 'Stoke-on-Trent']]) eq(cityOf(country, spelling), city, `${spelling} is ${city}`);
 eq([cityOf('fr', 'Paris'), cityOf('fr', 'Bordeaux'), cityOf('de', 'Lindau')], [undefined, undefined, undefined], 'and so do a big city and a town near a border');
+// Stored as one by the old rule. The owner decided on 25 December 2026: neighbours are two cities, only Tourcoing next door is Lille
+const stored = (country: string, place: string, city: string) => areTwoCities(country, placeOf(country, place)!, placeOf(country, city)!);
+for (const [country, place, city] of [
+  ['de', 'Oberhausen', 'Düsseldorf'], ['de', 'Bochum', 'Dortmund'], ['de', 'Wiesbaden', 'Frankfurt'], ['de', 'Aschaffenburg', 'Frankfurt'], ['de', 'Zwickau', 'Chemnitz'],
+  ['de', 'Halle (Saale)', 'Leipzig'], ['de', 'Krefeld', 'Düsseldorf'], ['fr', 'Aix-en-Provence', 'Marseille'], ['de', 'Hildesheim', 'Hannover'],
+  ['de', 'Heidenheim', 'Ulm'], ['fr', 'Fréjus', 'Cannes'], ['de', 'Göppingen', 'Stuttgart'], ['de', 'Heidelberg', 'Mannheim'], ['de', 'Weimar', 'Erfurt'],
+]) eq([stored(country, place, city), cityOf(country, place)], [true, undefined], `${place} is not ${city}`);
+for (const [country, place, city] of [['fr', 'Tourcoing', 'Lille'], ['fr', 'Saint-Denis', 'Paris'], ['fr', 'Montreuil', 'Paris'], ['de', 'Leverkusen', 'Köln']]) eq(stored(country, place, city), false, `${place} stays with ${city}`);
 eq(suburbOf('fr', { latitude: 48.9, longitude: 2.36 })?.name, 'Paris', 'a village the list does not know, by its coordinates');
 
 console.log('\n== what is told about a place ==');

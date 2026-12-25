@@ -42,9 +42,17 @@ const OWN_CITY_FROM = 400_000;
 const radiusKm = (inhabitants: number): number => Math.min(MAX_RADIUS_KM, 25 * Math.sqrt(inhabitants / 1_000_000));
 /** A place this big is a city people know: a suburb only within half of the other's reach (Bonn, Potsdam stay apart). */
 const BIG_SUBURB_FROM = 100_000;
+/** From here on, and farther off than the next town, a place is in another's group only if the rule says so. */
+const OWN_GROUP_FROM = 50_000;
+const NEXT_TOWN_KM = 15;
+/** A suburb of a suburb of a city: more steps than this there are none. */
+export const STEPS = 5;
 /** Smaller places have no suburbs, and a city is more than twice its suburb. */
 const HAS_SUBURBS_FROM = 20_000;
 const TIMES_ITS_SUBURB = 2;
+/** From here on it has to be bigger still: Oberhausen is Duisburg's neighbour, but Badalona is Barcelona. */
+const NEIGHBOUR_FROM = 200_000;
+const TIMES_ITS_BIG_SUBURB = 2.5;
 
 /** A name as it is looked up: without case and accents, and nothing but words. "St.", "Sankt" and "Saint" are one word. */
 export const placeKey = (name: string): string =>
@@ -169,11 +177,31 @@ export function suburbOf(country: string, of: Point & { id?: number; inhabitants
   const own = of.inhabitants ?? 0;
   if (own >= OWN_CITY_FROM) return;
   const reach = own >= BIG_SUBURB_FROM ? 0.5 : 1;
+  const times = own >= NEIGHBOUR_FROM ? TIMES_ITS_BIG_SUBURB : TIMES_ITS_SUBURB;
   let best: Place | undefined;
   for (const city of citiesOf(country)) {
-    if (city.id === of.id || city.inhabitants <= TIMES_ITS_SUBURB * own || (best && city.inhabitants <= best.inhabitants)) continue;
+    if (city.id === of.id || city.inhabitants <= times * own || (best && city.inhabitants <= best.inhabitants)) continue;
     // A degree of latitude is 111 km: most are far enough away to see that without a sine
     if (Math.abs(city.latitude - of.latitude) * 110 <= MAX_RADIUS_KM && kmBetween(of, city) <= reach * radiusKm(city.inhabitants)) best = city;
   }
   return best;
 }
+
+/** The city a place is in by the rule alone, whatever is stored: itself, if it is nobody's suburb. */
+function cityByRule(country: string, place: Place): Place {
+  let city = place;
+  for (let step = 0; step < STEPS; step++) {
+    const next = suburbOf(country, city);
+    if (!next || kmBetween(place, next) > SAME_AREA_KM) break;
+    city = next;
+  }
+  return city;
+}
+
+/**
+ * Two cities, though they are stored as one. Until 2026 whatever lay within 35 km was grouped, and so Bochum was in
+ * Dortmund, Wiesbaden in Frankfurt. The owner wants such neighbours apart. Smaller places and those next door
+ * (Tourcoing in Lille) stay where they are.
+ */
+export const areTwoCities = (country: string, place: Place, city: Place): boolean =>
+  place.id !== city.id && place.inhabitants >= OWN_GROUP_FROM && kmBetween(place, city) > NEXT_TOWN_KM && cityByRule(country, place).id !== city.id;

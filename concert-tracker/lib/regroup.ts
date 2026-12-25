@@ -3,21 +3,21 @@
  *
  * A city (CityNormalized) has its suburbs' spellings, too: Saint-Denis counts as Paris. What is stored comes from two
  * older rules. One city has two names ("München", "Munich"), some spellings went to whatever city was stored near
- * (Bordeaux under Libourne), and suburbs that came later stand alone.
+ * (Bordeaux under Libourne, Bochum under Dortmund), and suburbs that came later stand alone.
  *
- * planRegroup() says what would change and changes nothing. A group that is right stays as it is, also where
- * today's rule (lib/places.ts) wouldn't make it. Only regroup() writes, what an admin has seen and pressed for.
+ * planRegroup() says what would change and changes nothing. A small place in a group that is right stays there, also
+ * where today's rule (lib/places.ts) wouldn't put it. Only regroup() writes, what an admin has seen and pressed for.
+ * What is stored later goes by the rule at once, and the data check says when something is not where it belongs.
  */
-import { createCity, STEPS } from '@/lib/cityGroups';
+import { createCity } from '@/lib/cityGroups';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
-import { kmBetween, placeById, placeKey, placeOf, placesNamed, SAME_AREA_KM, suburbOf, type Place, type Point } from '@/lib/places';
+import { areTwoCities, kmBetween, placeById, placeKey, placeOf, placesNamed, SAME_AREA_KM, STEPS, suburbOf, type Place, type Point } from '@/lib/places';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { toLatin } from '@/lib/sameShow';
+import { followCities } from '@/lib/trips/regrouped';
 
-/** From so many inhabitants on, a place that the rule wouldn't have put where it is is shown to the owner. */
-const SHOWN_FROM = 50_000;
 /** Stored coordinates this far from the place they are of are another place's. */
 const WRONG_COORDS_KM = 25;
 
@@ -84,18 +84,7 @@ export interface Correction {
   km: number | null;
   concerts: number;
 }
-/** A big place in another's city by the groups of before, which the rule would keep apart. It stays: the owner decides. */
-export interface Apart {
-  mappingId: number;
-  code: string;
-  spelling: string;
-  inhabitants: number;
-  city: string;
-  km: number;
-  concerts: number;
-}
 export interface Plan {
-  apart: Apart[];
   changes: Change[];
   corrections: Correction[];
   /** Spellings the list doesn't know, in a city of another name: they stay. */
@@ -150,7 +139,8 @@ function planCountry(countryId: number, code: string, mappings: MappingRow[], ci
   const belongs = (m: MappingRow): boolean => {
     const city = namedAfter.get(m.cityId);
     const at = where(m);
-    return !isOwn(m) && !!city && !broken.has(m.cityId) && (!at || kmBetween(at, city) <= SAME_AREA_KM);
+    const place = placeFor.get(m.id);
+    return !isOwn(m) && !!city && !broken.has(m.cityId) && (!at || kmBetween(at, city) <= SAME_AREA_KM) && !(place && areTwoCities(code, place, city));
   };
   /** Place → the city it is in by today's groups. */
   const today = new Map<number, Place>();
@@ -164,17 +154,6 @@ function planCountry(countryId: number, code: string, mappings: MappingRow[], ci
     for (let step = 0; step < STEPS; step++) {
       const next = today.get(city.id) ?? suburbOf(code, city);
       if (!next || next.id === city.id || next.inhabitants < city.inhabitants || kmBetween(place, next) > SAME_AREA_KM) break;
-      city = next;
-    }
-    return city;
-  };
-
-  /** The same by the rule alone, whatever is grouped today. */
-  const byRule = (place: Place): Place => {
-    let city = place;
-    for (let step = 0; step < STEPS; step++) {
-      const next = suburbOf(code, city);
-      if (!next || kmBetween(place, next) > SAME_AREA_KM) break;
       city = next;
     }
     return city;
@@ -227,10 +206,6 @@ function planCountry(countryId: number, code: string, mappings: MappingRow[], ci
       }
     }
 
-    if (place && place.inhabitants >= SHOWN_FROM && typeof to === 'object' && to.id !== place.id && belongs(m) && byRule(place).id !== to.id) {
-      plan.apart.push({ mappingId: m.id, code, spelling: m.spelling, inhabitants: place.inhabitants, city: toLatin(to.name), km: Math.round(kmBetween(place, to)), concerts: m.concerts });
-    }
-
     const city = typeof to === 'object' ? cityByPlace.get(to.id) : undefined;
     const village = to === 'alone' ? cities.find((c) => placeKey(c.name) === placeKey(toLatin(m.spelling))) : undefined;
     const into = to === undefined ? m.cityId : (city ?? village)?.id ?? null;
@@ -269,7 +244,7 @@ function planCountry(countryId: number, code: string, mappings: MappingRow[], ci
 
 /** What regrouping would change. Pure: the rows and the list of places. */
 export function planRegroup({ mappings, cities, codes }: Stored): Plan {
-  const plan: Plan = { apart: [], changes: [], corrections: [], left: [], unknown: 0, spellings: [], named: [], emptied: [] };
+  const plan: Plan = { changes: [], corrections: [], left: [], unknown: 0, spellings: [], named: [], emptied: [] };
   for (const [countryId, code] of codes) {
     const theirs = cities.filter((c) => c.countryId === countryId);
     if (theirs.length) planCountry(countryId, code, mappings.filter((m) => m.countryId === countryId), theirs, plan);
@@ -295,7 +270,7 @@ export async function storedCities(): Promise<Stored> {
 
 const now = () => Math.floor(Date.now() / 1000);
 
-/** One city takes its spellings. A spelling that has left meanwhile stays where it went. */
+/** One city takes its spellings, and the saved trips there follow. A spelling that has left meanwhile stays where it went. */
 const move = (change: Change): Promise<number> => retryWrite(() => prisma.$transaction(async (tx) => {
   const { countryId, code, place, name } = change;
   const found = change.cityId !== null ? await tx.cityNormalized.findUnique({ where: { id: change.cityId } })
@@ -303,11 +278,13 @@ const move = (change: Change): Promise<number> => retryWrite(() => prisma.$trans
   const cityNormalizedId = found?.id ?? (place
     ? await createCity(tx, { id: countryId, code }, place, null, change.moves.some((m) => placeOf(code, m.spelling)?.id === place.id))
     : (await tx.cityNormalized.create({ data: { normalizedCity: name, countryId, createdAt: now(), updatedAt: now() } })).id);
-  let moved = 0;
+  const moved = new Map<number, number>();
   for (const m of change.moves) {
-    moved += (await tx.cityMapping.updateMany({ where: { id: m.mappingId, cityNormalizedId: m.fromId }, data: { cityNormalizedId, updatedAt: now() } })).count;
+    const { count } = await tx.cityMapping.updateMany({ where: { id: m.mappingId, cityNormalizedId: m.fromId }, data: { cityNormalizedId, updatedAt: now() } });
+    if (count) moved.set(m.mappingId, m.fromId);
   }
-  return moved;
+  await followCities(tx, moved);
+  return moved.size;
 }));
 
 /** Its coordinates are the place's from now on, and what flights to the wrong ones cost is searched again. */

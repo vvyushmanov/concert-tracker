@@ -26,6 +26,10 @@ export function normalizeCity(city: string): string {
   return beforeBrackets.trim().replace(/\p{L}+/gu, (word) => word[0].toUpperCase() + word.slice(1).toLowerCase());
 }
 
+/** Not in a suburb and then in the city, though these are stored as one: an old hall isn't in the new town. */
+export const sameTown = (a: CityMapping, b: CityMapping): boolean =>
+  (a.geonameId !== null && b.geonameId !== null ? a.geonameId === b.geonameId : a.cityNormalizedId === b.cityNormalizedId);
+
 /** The mapping of exactly this spelling (diacritics count), stored if it is new; a new country is said in `log`. Throws UnknownCountryError. */
 export async function cityOf(tx: Prisma.TransactionClient, city: string, countryName: string, log: string[]): Promise<CityMapping> {
   const { country, created } = await countryOf(tx, countryName);

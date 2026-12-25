@@ -3,11 +3,9 @@
  * transaction.
  */
 import type { Prisma } from '@prisma/client';
-import { kmBetween, placeKey, placeOf, SAME_AREA_KM, suburbOf, type Place } from '@/lib/places';
+import { areTwoCities, kmBetween, placeKey, placeOf, placesNamed, SAME_AREA_KM, STEPS, suburbOf, type Place, type Point } from '@/lib/places';
+import { prisma } from '@/lib/prisma';
 import { toLatin } from '@/lib/sameShow';
-
-/** A suburb of a suburb of a city: more steps than this there are none. */
-export const STEPS = 5;
 
 interface In {
   id: number;
@@ -18,6 +16,14 @@ const stamps = () => {
   return { createdAt: now, updatedAt: now };
 };
 
+const LOCATED = { latitude: { not: null }, longitude: { not: null } };
+/** Where a city is: the point of its own spelling, not of a suburb's that was stored before it. Null: nobody knows. */
+export async function pointOfCity(id: number): Promise<{ lat: number; lon: number } | null> {
+  const city = await prisma.cityNormalized.findUnique({ where: { id }, include: { cityMappings: { where: LOCATED, orderBy: { id: 'asc' } } } });
+  const own = city?.cityMappings.find((m) => m.geonameId !== null && m.geonameId === city.geonameId) ?? city?.cityMappings[0];
+  return own ? { lat: own.latitude!, lon: own.longitude! } : null;
+}
+
 /** The city that already has this place: by another spelling of it, or by its own name. */
 async function storedFor(tx: Prisma.TransactionClient, country: In, place: Place): Promise<number | undefined> {
   const countryId = country.id;
@@ -26,10 +32,14 @@ async function storedFor(tx: Prisma.TransactionClient, country: In, place: Place
   if (linked) return 'cityNormalizedId' in linked ? linked.cityNormalizedId : linked.id;
 
   // Stored before places were known, and not looked at since (lib/regroup.ts)
-  const cities = await tx.cityNormalized.findMany({ where: { countryId, geonameId: null }, orderBy: { id: 'asc' } });
+  const cities = (await tx.cityNormalized.findMany({ where: { countryId, geonameId: null }, include: { cityMappings: { where: LOCATED } }, orderBy: { id: 'asc' } })).map((c) => {
+    // Of several places with its name, the one where its spellings are
+    const near = (p: Point) => (c.cityMappings as Point[]).some((m) => kmBetween(m, p) <= SAME_AREA_KM);
+    const at = placeOf(country.code, c.normalizedCity) ?? placesNamed(country.code, c.normalizedCity).find(near);
+    return { id: c.id, key: placeKey(c.normalizedCity), at, canBeHere: c.cityMappings.length === 0 || near(place) };
+  });
   const name = placeKey(toLatin(place.name));
-  const named = cities.find((c) => placeOf(country.code, c.normalizedCity)?.id === place.id)
-    ?? cities.find((c) => placeKey(c.normalizedCity) === name && !placeOf(country.code, c.normalizedCity));
+  const named = cities.find((c) => c.at?.id === place.id) ?? cities.find((c) => c.key === name && !c.at && c.canBeHere);
   if (named) {
     await tx.cityNormalized.update({ where: { id: named.id }, data: { geonameId: place.id } });
     return named.id;
@@ -40,7 +50,7 @@ async function storedFor(tx: Prisma.TransactionClient, country: In, place: Place
     const near = m.latitude === null || m.longitude === null ? undefined : { latitude: m.latitude, longitude: m.longitude };
     if (placeOf(country.code, m.originalCity, near)?.id !== place.id) return false;
     const city = placeOf(country.code, m.cityNormalized.normalizedCity, near);
-    return city !== undefined && city.inhabitants >= place.inhabitants && kmBetween(city, place) <= SAME_AREA_KM;
+    return city !== undefined && city.inhabitants >= place.inhabitants && kmBetween(city, place) <= SAME_AREA_KM && !areTwoCities(country.code, place, city);
   })?.cityNormalizedId;
 }
 
