@@ -218,7 +218,8 @@ const mayAgreeYet = (own: Own, second: ConcertSource, now: number): boolean =>
  * Another venue is no reason: whether this listing has just learned it, or missed that the other one
  * changed, can't be told. It is logged (disagreements).
  *
- * A concert that follows a page of another kind takes what a listing says at once, unless that one names only a part of the bill.
+ * A concert that follows a page of another kind takes what a listing says at once. One that names only a part of the bill
+ * decides when it says another day, and the page hasn't been seen for as long.
  */
 function decides(concert: Stored, source: ConcertSource, listing: Show): boolean {
   const own = leadingOf(concert);
@@ -230,8 +231,9 @@ function decides(concert: Stored, source: ConcertSource, listing: Show): boolean
   const bandsOwn = part && !all && listing.lineup[0] !== stored.lineup[0];
   if (noVenue(stored.venue) && !noVenue(listing.venue) && !bandsOwn) return true;
   if (noVenue(listing.venue) && !noVenue(stored.venue) && stored.start === listing.start) return false;
-  if (own && !isListing(own.sourceId) && (!part || all)) return true;
-  return !own || own.lastSeenAt < source.lastSeenAt - STALE_S;
+  const stale = !own || own.lastSeenAt < source.lastSeenAt - STALE_S;
+  if (own && !isListing(own.sourceId)) return !part || all || (stale && listing.start !== stored.start);
+  return stale;
 }
 
 const changesOf = (concert: Stored, values: Values) => (Object.keys(values) as (keyof Values)[]).filter((field) => concert[field] !== values[field]);

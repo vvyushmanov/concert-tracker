@@ -46,10 +46,10 @@ First a dry run, which writes nothing and says what would change; then the same 
   that is here already stays as it is. Who joined whose trip (`Trip.groupId`) is this server's own, so it isn't in the file either.
 - **News in Telegram alone** become news under the bell in the file, because the chat isn't in it. A chat that is connected here stays on.
 - **The same file a second time changes nothing.**
-- **A concert** is found by the number of one of its listings, also when it was merged into another since. One without
-  such a number is found by its page, day and city, if only one there has them. Else by its days, city, venue and artists, by the ingest's
-  own rules for what is one show (`lib/sameShow.ts`): this server may have it from elsewhere. One the server doesn't know is left out and
-  named; only an admin's import stores it, with the ingest's own writer and in turns with it, because concerts belong to everybody.
+- **A concert** is found by the number of one of its listings, also when it was merged into another since. Else by its
+  days, city, venue and artists, by the ingest's own rules for what is one show (`lib/sameShow.ts`): this server may have it from
+  elsewhere. Without a number the venue may have changed since: then its page, day, city and headliner say it. One the server doesn't
+  know is left out and named; only an admin's import stores it, with the ingest's own writer and in turns with it, because concerts belong to everybody.
 - **Nobody gets a message** about imported concerts and marks: they count as old. A trip is news-free from its import on, as if it was
   planned then; what its user was told about a visa is in the file, so it isn't told again. The prices of its flights aren't: they are
   looked up anew.

@@ -277,6 +277,8 @@ async function sources() {
   for (const performers of [[head], [head], [P + 'Fest', head]]) await up(data(url('x', 'A'), on(dates[0], { performers, venue: hall })));
   same([(await one()).id, (await one()).eventUrl, names(await one())], [fest, tour, bill], 'a listing that names fewer people takes nobody off the bill, on the next crawl neither');
   await prisma.concertSource.updateMany({ where: { sourceId: web(0) }, data: { lastSeenAt: { decrement: 8 * DAY } } });
+  await up(data(url('x', 'A'), on(dates[0], { performers: [head], venue: hall })));
+  same(names(await one()), bill, 'nor when the page was not seen for a week');
   await up(data(url('x', 'A'), on(dates[1], { performers: [head], venue: hall })));
   same([(await one()).id, (await one()).dateStart], [fest, day(dates[1])], 'but it says the day of one whose page was not seen for a week');
 }
