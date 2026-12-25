@@ -34,7 +34,8 @@ import type { End } from '@/lib/trips/timetable';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import type { Found } from '@/lib/sameEvening';
-import { canBeMerged, findShow, fold, showOf, sourceIdFromUrl } from '@/lib/sameShow';
+import { canBeMerged, findShow, fold, isListing, showOf, sourceIdFromUrl } from '@/lib/sameShow';
+import { seenAt, standingOf } from '@/lib/standing';
 import { match } from '@/lib/spotify/artists';
 import { recountPlays } from '@/lib/spotify/count';
 import { countNew, storeCollected, storePart, type PlayRow } from '@/lib/spotify/history';
@@ -549,13 +550,13 @@ async function addConcert(tx: Tx, catalogue: Catalogue, concert: BackupConcert, 
   await retell(tx, id, nothingYet());
   if (!created) return false; // it says what it said, or what the ingest makes of the two
 
-  const stored = await tx.concert.findUniqueOrThrow({ where: { id }, select: { dateStart: true, cityMapping: { select: { cityNormalizedId: true } } } });
-  const listings = sources.filter((s) => sourceIdFromUrl(s.url));
+  const stored = await tx.concert.findUniqueOrThrow({ where: { id }, select: { dateStart: true, cityMapping: { select: { cityNormalizedId: true } }, sources: true } });
   let delistedAt = goneAt;
-  if (crawls.length > 0 && (listings.length > 0 || !isFound(first.record)) && stored.dateStart >= serverToday(now)) {
+  if (stored.dateStart >= serverToday(now)) {
     // What lib/delisted.ts would find out within the hour, and tell everybody who has marked it
-    const lastSeenAt = Math.max(first.seenAt, ...listings.map((s) => s.seenAt));
-    if (isMissing(crawls, { dateStart: stored.dateStart, lastSeenAt })) delistedAt ??= now;
+    const missing = (s: (typeof stored.sources)[number]) => isListing(s.sourceId) && isMissing(crawls, { dateStart: stored.dateStart, lastSeenAt: seenAt(s) });
+    const standing = standingOf(stored.sources.map((s) => (s.goneAt === null && missing(s) ? { ...s, goneAt: now } : s)), now);
+    delistedAt = standing === 'on' ? null : standing === 'gone' ? goneAt ?? now : goneAt;
     const again = delistedAt !== null && await tx.concert.count({
       where: { id: { not: id }, dateStart: stored.dateStart, delistedAt: null, cityMapping: stored.cityMapping, artists: { some: { artist: { concerts: { some: { concertId: id } } } } } },
     });

@@ -43,6 +43,8 @@ const tour = 'https://band.example/tour';
 const searched = (more: object) => readBackup(JSON.stringify(changed((f) => f.concerts[0].sources.push({ ...f.concerts[0].sources[0], url: tour, artist: 'Glass Cathedral', pages: [tour, 'https://hall.example/7'], ...more }))), now);
 eq(searched({}).concerts[0].sources.map((s) => [s.artist, s.pages]), [[null, []], [null, []], ['Glass Cathedral', [tour, 'https://hall.example/7']]], 'what a search has found says for whom, and on which pages');
 eq([searched({ pages: [''] }), searched({ artist: 7 })].map((f) => f.concerts.length + f.concerts.flatMap((c) => c.sources).length), [0, 0], 'no address, no name: such a concert is left out');
+const goneAlone = (seenAt: number) => readBackup(JSON.stringify(changed((f) => { f.concerts[0].goneAt = 1_797_950_000; for (const s of f.concerts[0].sources) Object.assign(s, { seenAt, goneAt: null }); })), now).concerts[0].sources.map((s) => s.goneAt);
+eq([goneAlone(1_797_900_000), goneAlone(1_797_960_000)], [[1_797_950_000, 1_797_950_000], [null, null]], 'a concert that is gone is so by its listings, but for those that were seen since then');
 const older = readBackup(first, now);
 const [address, unsaid] = [older.concerts[0].listing.event_url, { said: null, since: null, goneAt: null, artist: null, pages: [] }];
 eq([older.unreadable, older.concerts[0].name, older.marks[0].concert, older.trips[0].concerts[0].concert, older.weeks[0].concerts], [0, address, address, address, [address]], 'in one of version 1 a concert goes by its address');

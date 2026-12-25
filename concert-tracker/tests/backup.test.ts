@@ -105,7 +105,7 @@ async function fill(): Promise<number> {
     sourceId: sourceIdFromUrl(url(11))!, concertId: ids[0], eventUrl: url(11), firstSeenAt: now - 40 * DAY, lastSeenAt: now - 9 * DAY, goneAt: now - 8 * DAY,
     said: storeSaid(saidBy(listing(11, 30, ['Alder'], { venue: 'TBA' })), { city: `${P}Lissabon`, country: 'Portugal' }),
   } });
-  await prisma.concert.update({ where: { id: ids[3] }, data: { delistedAt: now - 3 * DAY } });
+  await prisma.concert.update({ where: { id: ids[3] }, data: { delistedAt: now - 3 * DAY, sources: { updateMany: { where: {}, data: { lastSeenAt: now - 5 * DAY, listedAt: now - 4 * DAY, goneAt: now - 3 * DAY } } } } });
   const at = (days: number) => ({ createdAt: now - days * DAY - 5, updatedAt: now - days * DAY });
   await prisma.userConcert.createMany({ data: [
     { userId: me, concertId: ids[0], status: 'GOING', notes: 'Hotel "Sol"\nzwei Nächte 🎸', isPrivate: true, ...at(10) },

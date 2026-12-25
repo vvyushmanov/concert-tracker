@@ -1,8 +1,10 @@
 import { format } from 'date-fns';
-import { TriangleAlert } from 'lucide-react';
+import { Info, TriangleAlert } from 'lucide-react';
+import type { SourceLink } from '@/lib/sourceLinks';
+import { listed } from '@/lib/trips/view';
 
 /*
- * A concert that vanished from the source (#92, lib/delisted.ts). An outline and a
+ * A concert that vanished from its sources (#92, #349, lib/delisted.ts). An outline and a
  * triangle: a filled amber tint is the user's own "Interested" (ConcertStatus.tsx).
  *
  * Test `delistedAt` with `!= null`: during a rollout, or in a tab left open after going
@@ -22,8 +24,26 @@ export function DelistedBadge({ id, className = '' }: { id?: string; className?:
   );
 }
 
-/** For the panel and the concert's page. */
-export function DelistedNotice({ delistedAt, past, className = '' }: { delistedAt: number; past: boolean; className?: string }) {
+interface Listed {
+  delistedAt: number | null;
+  eventPages: SourceLink[];
+  /** The sites that have dropped it. An answer from before #349 doesn't say. */
+  goneFrom?: string[];
+}
+
+/** For the panel and the concert's page: that nobody lists it any more, or that one site doesn't while another does. */
+export function DelistedNotice({ concert: { delistedAt, eventPages, goneFrom = [] }, past, className = '' }: { concert: Listed; past: boolean; className?: string }) {
+  const list = goneFrom.length > 1 ? 'list' : 'lists';
+  if (delistedAt == null) {
+    const still = eventPages.map((p) => p.site).filter((site) => !goneFrom.includes(site));
+    if (past || goneFrom.length === 0 || still.length === 0) return null;
+    return (
+      <div role="note" className={`flex gap-2.5 rounded-lg border border-gray-400 dark:border-gray-500 px-3 py-2.5 text-sm text-gray-900 dark:text-gray-100 ${className}`}>
+        <Info aria-hidden="true" className="mt-px h-[18px] w-[18px] flex-none text-gray-600 dark:text-gray-400" />
+        <p>{listed(goneFrom)} no longer {list} this concert, {listed(still)} still {still.length === 1 ? 'does' : 'do'}.</p>
+      </div>
+    );
+  }
   const noticed = format(new Date(delistedAt * 1000), 'd MMM yyyy');
   return (
     <div
@@ -35,8 +55,8 @@ export function DelistedNotice({ delistedAt, past, className = '' }: { delistedA
         <p className="font-semibold">No longer listed</p>
         <p>
           {past
-            ? `concerts-metal.com stopped listing this concert before its date (noticed ${noticed}). It may not have taken place.`
-            : `As of ${noticed}, concerts-metal.com no longer lists this concert. It may be cancelled or moved: check with the venue or ticket shop before you book or travel.`}
+            ? `${goneFrom.length > 0 ? listed(goneFrom) : 'The site it was on'} stopped listing this concert before its date (noticed ${noticed}). It may not have taken place.`
+            : `As of ${noticed}, ${goneFrom.length > 0 ? listed(goneFrom) : 'the site it was on'} no longer ${list} this concert. It may be cancelled or moved: check with the venue or ticket shop before you book or travel.`}
         </p>
       </div>
     </div>

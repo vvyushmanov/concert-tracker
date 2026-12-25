@@ -195,15 +195,18 @@ export function readBackup(text: string, now: number = Math.floor(Date.now() / 1
     if (known.has(name)) throw new Unreadable();
     const sources = c.get(old ? 'also' : 'sources', isList(100)).map((v) => entryOf(v, latest)).map((s): BackupSource => {
       const said = old ? null : s.get('said', isObjectOrNull);
+      // A file from before a search was a source has no artist
+      const artist = s.get('artist', (v): v is string | null | undefined => v === undefined || v === null || isText(v)) ?? null;
+      const seen = s.time('seenAt');
       return {
         url: s.get('url', isAddress), said: said && saidIn(entryOf(said, latest)),
-        since: old ? null : s.timeOrNull('since'), seenAt: s.time('seenAt'), goneAt: old ? null : s.timeOrNull('goneAt'),
-        // A file from before a search was a source has neither
-        artist: s.get('artist', (v): v is string | null | undefined => v === undefined || v === null || isText(v)) ?? null,
+        since: old ? null : s.timeOrNull('since'), seenAt: seen, artist,
+        // A concert that is gone is so by its listings: until #349 a file could say it of the concert alone
+        goneAt: (old ? null : s.timeOrNull('goneAt')) ?? (artist === null && goneAt !== null && seen <= goneAt ? goneAt : null),
         pages: s.get('pages', (v): v is string[] | undefined => v === undefined || (isList(100)(v) && v.every(isAddress))) ?? [],
       };
     });
-    if (old) sources.unshift({ url: listing.event_url, said: null, since: null, seenAt, goneAt: null, artist: null, pages: [] });
+    if (old) sources.unshift({ url: listing.event_url, said: null, since: null, seenAt, goneAt, artist: null, pages: [] });
     known.add(name);
     return { name, listing, seenAt, goneAt, sources };
   });

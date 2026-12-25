@@ -116,6 +116,18 @@ test('a concert links to the page of each source', async ({ page }) => {
   }
 });
 
+test('a concert says which site has dropped it, and is only called gone when all have', async ({ page }) => {
+  const [half, whole] = [await concertId('Ruin & Reverie', 'Warszawa'), await concertId('Glass Cathedral', 'Sofia')];
+  for (const [address, scope] of [[(id: number) => `/?concert=${id}`, panel(page)], [(id: number) => `/concerts/${id}`, page.getByRole('main')]] as const) {
+    await page.goto(address(half));
+    await expect(scope.getByRole('note')).toHaveText('ruin-reverie.example no longer lists this concert, example.com still does.');
+    await expect(scope.getByRole('link', { name: /^Event page/ })).toHaveText([/example\.com$/]);
+    await page.goto(address(whole));
+    await expect(scope.getByRole('note')).toContainText(/^No longer listedAs of .*, example\.com and glass-cathedral\.example no longer list this concert\. It may be cancelled or moved/);
+    expect(await sideways(page), 'px to scroll sideways').toBe(0);
+  }
+});
+
 test('a concert that could not be loaded is not called gone', async ({ page, allowErrors }) => {
   allowErrors(/50[03]|404|Failed to load/);
   const heading = page.getByRole('heading', { level: 1 });

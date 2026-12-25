@@ -4,7 +4,7 @@ paths:
   - "concert-tracker/app/admin/ingest/**"
   - "concert-tracker/lib/ingest*/**"
   - "concert-tracker/lib/ingest*.ts"
-  - "concert-tracker/lib/{crawlCoverage,delisted,duplicates,sameShow,sameEvening,tell,dataSanity}.ts"
+  - "concert-tracker/lib/{crawlCoverage,delisted,standing,lookAgain,duplicates,sameShow,sameEvening,tell,dataSanity}.ts"
   - "concert-tracker/tests/{same-*,tell*,ingest*}"
   - "agent/**"
 ---
@@ -35,5 +35,9 @@ Of what the same source has said before (`lib/ingest/said.ts`):
 
 Two concerts that turn out to be one are merged by the job `duplicates` (`lib/duplicates.ts`): two listings by `lib/sameShow.ts`, one that only a search knows when all its answers mean the same other show. What nobody can decide is in the data check (`lib/dataSanity.ts`).
 
-## Vanished concerts (#92, `lib/delisted.ts`)
-`Concert.delistedAt` is set once 3 crawls over at least 20 h looked where the concert should be and didn't find it. What a page held (`IngestBatch.listings`, `firstDay`) says how far a crawl looked (`lib/crawlCoverage.ts`): a page limit, a stopped crawl or a lost page never marks anything. It is cleared when the concert is listed again, also under another number. Only a concert that has a `cm:` source can vanish: a crawl can't miss what it never had. `ConcertSource.goneAt` says the same of each listing by itself, and nobody is told; the concert is told anew without it. A concert whose listing is gone is marked also when a band's page still names it, until each source has a say (#349).
+## Vanished concerts (#92, #349)
+Each source by itself first (`ConcertSource.goneAt`; the concert is told anew without it, and nobody gets a message):
+- A listing is gone once 3 crawls over at least 20 h looked where it should be and didn't find it (`lib/delisted.ts`). What a page held (`IngestBatch.listings`, `firstDay`) says how far a crawl looked (`lib/crawlCoverage.ts`): a page limit, a stopped crawl or a lost page never marks anything.
+- What a search has found is looked for once a week on the pages that named it (`lib/lookAgain.ts`; it asks nobody and costs nothing). The second look in a row that opens a page and doesn't find it ends it; three weeks when it may only have gone to another page (taken down, no dates at all any more, a whole tour missing); at once when the page says cancelled. A page that doesn't open says nothing. The same house on one other day: it moved, and the source says the new day.
+
+`lib/standing.ts` makes one answer of them: a concert is on while a source has it, and `gone` when none does and one has dropped it. A source nobody has looked at for 15 days says nothing, so without the crawl nothing vanishes. Only `lib/delisted.ts` writes `Concert.delistedAt` of a stored concert and tells users; it is cleared when a source has the concert again, also under another number. Too many at once are a broken parser or check, and wait two or three weeks.

@@ -58,7 +58,7 @@ export async function writeFound(tx: Tx, record: FoundRecord, now: number, done:
   } else {
     if (place !== row?.concertId) done.log.push(`${sourceId} (${artist}) is concert ${place}${row ? `, no longer ${row.concertId}` : ''}`);
     // On another concert it speaks for no other answer there; where it is the only one, retell() marks it
-    const data = { ...source, concertId: place, goneAt: null, ...(place !== row?.concertId && { leads: false }) };
+    const data = { ...source, concertId: place, goneAt: null, missedAt: null, ...(place !== row?.concertId && { leads: false }) };
     await tx.concertSource.upsert({ where: { sourceId }, create: { ...data, firstSeenAt: now }, update: data });
     await retell(tx, place, done);
   }

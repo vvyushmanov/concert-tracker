@@ -200,7 +200,7 @@ test('many concerts on one day, one that vanished, and flights on the day of a c
   await page.goto(`/trips/plan?must=${Alder.id}&out=${concertDayKey(on(4))}&back=${concertDayKey(on(7))}&with=${Alder.id},${Birch.id},${Hazel.id}`);
   await expect(dayRow(page, 0)).toContainText('Too late for the first concert');
   await expect(dayRow(page, 3)).toContainText('The last concert is that evening');
-  await expect(dayRow(page, 2)).toContainText('No longer listed at the source');
+  await expect(dayRow(page, 2)).toContainText('No longer listed, it may be cancelled');
 
   const others = dayRow(page, 1).getByRole('list', { name: 'Other concerts of yours' }).getByRole('listitem');
   await expect(others).toHaveCount(2);

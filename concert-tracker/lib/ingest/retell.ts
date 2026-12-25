@@ -142,7 +142,7 @@ export async function newConcert(tx: Tx, source: Pick<SourceRow, 'sourceId' | 'e
   await tx.concertSource.upsert({
     where: { sourceId: source.sourceId },
     create: { ...source, concertId: id, leads: true, firstSeenAt: source.lastSeenAt },
-    update: { ...source, concertId: id, leads: true, goneAt: null },
+    update: { ...source, concertId: id, leads: true, goneAt: null, missedAt: null },
   });
   done.created = true;
   done.log.push(`New concert ${id} '${told.eventName}': ${says.date_start}, ${told.venue || 'no venue'}, ${says.city}, ${says.country}`);

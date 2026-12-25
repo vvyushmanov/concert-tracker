@@ -15,11 +15,12 @@ import type { JobOutcome } from '@prisma/client';
 import { betweenBatches, drainLoop } from '@/app/api/ingest/worker';
 import { fillCityCoords } from '@/lib/cityCoords';
 import { runDataCheck } from '@/lib/dataSanity';
-import { checkDelisted } from '@/lib/delisted';
+import { checkDelisted, someFoundChanged } from '@/lib/delisted';
 import { copyBackups, someCopyIsDue } from '@/lib/driveBackup/copy';
 import { mergeDuplicates } from '@/lib/duplicates';
 import { someCalendarWaits, syncCalendars } from '@/lib/googleCalendar/sync';
 import { workerEnabled } from '@/lib/ingestSwitch';
+import { lookAgain } from '@/lib/lookAgain';
 import { ALONE_AFTER_S, runsHere, type Job, type RunResult } from '@/lib/jobRuns';
 import { enrichAllArtists, unfinishedSince } from '@/lib/metadataJobs';
 import { prisma } from '@/lib/prisma';
@@ -71,7 +72,10 @@ const RULES: Rule[] = [
   { job: 'entry-rules', quiet: 0, pages: false, daily: true, long: true, run: runEntryRules },
   // Each user has a time of their own (DriveBackup.nextAt)
   { job: 'drive-backup', quiet: 0, pages: false, daily: true, long: true, good: ['DONE', 'PARTIAL'], left: () => someCopyIsDue(), run: () => copyBackups() },
-  { job: 'delisted', quiet: SETTLED, run: checkDelisted },
+  // Each artist once a week
+  { job: 'look-again', quiet: 0, pages: false, daily: true, long: true, run: () => lookAgain() },
+  // Every day, too: a source that nobody could look at for two weeks has no say any more
+  { job: 'delisted', quiet: SETTLED, daily: true, left: someFoundChanged, run: () => checkDelisted() },
   { job: 'coords', quiet: SETTLED, daily: true, long: true, run: fillCityCoords },
   { job: 'metadata', quiet: SETTLED, daily: true, long: true, left: unfinishedSince, run: () => enrichAllArtists('schedule') },
   // The end of a crawl, in this order: nobody is told about a concert twice, and the check sees what is left.
