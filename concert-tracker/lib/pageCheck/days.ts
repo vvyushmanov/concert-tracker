@@ -36,7 +36,7 @@ const FILLER = new Set(['st', 'nd', 'rd', 'th', 'er', 'eme', 'e', 'of', 'de', 'd
 /** What "27.10" costs. fold() has made "€" into "eur" and "£" into "ps". */
 const MONEY = 'eur|ps|gbp|usd|chf|pln|zl|czk|kc|huf|ron|lei|sek|nok|dkk|kr|try|tl|lv|bgn|rsd|gel|amd|kzt';
 const NOT_A_DAY_AFTER = new RegExp(`^\\s?(?:uhr|hrs|\\$|%|:\\d|(?:h|pm|am|km|${MONEY})(?!\\p{L}))`, 'u');
-const NOT_A_DAY_BEFORE = new RegExp(`(?:[$:]\\s?|(?<!\\p{L})(?:(?:um|at|kl\\.?)\\s|(?:${MONEY})\\s?))$`, 'u');
+const NOT_A_DAY_BEFORE = new RegExp(`(?:[$:] ?|(?<!\\p{L})(?:(?:um|at|kl\\.?) |(?:${MONEY}) ?))$`, 'u'); // in the same line: a row can end with its price
 
 /** Does the page write 12/03 or 03/12? Told by the dates that can only be one of them. */
 function slashOrder(text: string): 'day first' | 'month first' | undefined {

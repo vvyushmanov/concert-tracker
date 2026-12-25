@@ -87,7 +87,16 @@ const italian = page('Biglietti', '<p>Acquista ora</p>', machine());
 eq(said(italian, claim('2027-03-12', ['Milan', 'Milano'], { venue: 'Alcatraz', lineup: ['Ashen Crown', 'Nordwind'], lastDay: '2027-03-13' })), { lastDay: true, venue: true, eventName: false, lineup: ['Ashen Crown'] }, 'what a page says for machines');
 eq([is(italian, claim('2027-03-13', 'Milano')), is(italian, claim('2027-03-12', 'Roma')), is(italian, claim('2027-03-12', 'Milano', { artist: 'Nordwind' }))], ['day', 'city', 'artist'], 'day, city and band have to be right there, too');
 eq(is(page('Biglietti', '', machine(',"eventStatus":"https://schema.org/EventCancelled"')), claim('2027-03-12', 'Milano')), 'cancelled', 'a cancelled one');
+eq(is(page('Biglietti', '<ul><li>12.03.2027 Milano, Iron Vale – ANNULLATO</li></ul>', machine()), claim('2027-03-12', 'Milano')), 'cancelled', 'cancelled where one reads it, and the machines haven\'t been told');
 eq(is(page('x', '', machine().replace('"@graph"', '"@graph')), claim('2027-03-12', 'Milano')), 'day', 'what can\'t be read is left out');
+
+const priced = page('Clubs', `<table>${[['12.03.', 'Iron Vale', 'Berlin'], ['13.03.', 'Ashen Crown', 'Hamburg'], ['14.03.', 'Nordwind', 'Bonn']].map((r) => `<tr>${[...r, '25 €'].map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`);
+eq([is(priced, claim('2027-03-12', 'Berlin')), is(priced, claim('2027-03-12', 'Hamburg')), is(priced, claim('2027-03-13', 'Hamburg', { artist: 'Ashen Crown' }))], ['yes', 'not beside', 'yes'], 'a price at the end of a row, and the next row begins with its day');
+const boxes = (...rows: [string, string][]) => rows.map(([who, what]) => `<li><b>${who}</b><div>${what}</div></li>`).join('');
+const wrapped = page('Iron Vale Tickets', `<ul>${boxes(['Iron Vale', '12.03.2027 Berlin'])}</ul><h3>Auch interessant</h3><ul>${boxes(['Ashen Crown', '13.03.2027 Hamburg'], ['Nordwind', '14.03.2027 Bonn, Harmonie'], ['Hollow Tide', '15.03.2027 Leipzig'])}</ul>`);
+eq([is(wrapped, claim('2027-03-12', 'Berlin')), is(wrapped, claim('2027-03-13', 'Hamburg')), is(wrapped, claim('2027-03-14', 'Bonn'))], ['yes', 'artist not beside', 'artist not beside'], 'what else a shop sells, with day and city in a box of their own');
+const fest = page('Iron Vale – Tour', '<ul><li>12.03.2027 Berlin, Halle am Ufer</li><li>13.03.2027 Hamburg, Gruenspan</li><li>14.03.2027 Leipzig, Iron Vale Fest</li></ul>');
+eq([is(fest, claim('2027-03-12', 'Berlin'), OWN), is(fest, claim('2027-03-14', 'Leipzig'), OWN)], ['yes', 'yes'], 'on the band\'s own site one row may name it and the others don\'t');
 
 console.log('— venues —');
 const venue = page('Iron Vale | 12 marca 2027 | Progresja, Warszawa', '<h1>Iron Vale</h1><p>Support: Ashen Crown</p><p>Bramy: 19:00</p><a href="https://www.eventim.pl/event/5">Kup bilet</a><aside><h3>Inne koncerty</h3><ul><li>Nordwind</li><li>19 marca: Hollow Tide</li></ul></aside>');
@@ -141,6 +150,11 @@ const evening = (more: string) => page('Iron Vale – Berlin, 12.03.2027', `<h1>
 eq(['<p>Tickets are refunded only if the event is cancelled.</p>', '<a href="/iptal">İptal ve iade</a>', '<p>Bei Absage oder wenn das Konzert abgesagt wird, gibt es das Geld zurück.</p>'].map((t) => is(evening(t), claim('2027-03-12', 'Berlin'))), ['yes', 'yes', 'yes'], 'what the terms say about cancelled ones');
 eq(is(line('Iron Vale, 12.03.2027, Berlin, bei Nordwind im Astra: ABGESAGT'), claim('2027-03-12', 'Berlin')), 'cancelled', '"bei" alone is no condition');
 eq([is(evening('<p>Das Konzert ist abgesagt.</p>'), claim('2027-03-12', 'Berlin')), is(page('ABGESAGT: Iron Vale – Berlin, 12.03.2027', '<p>12.03.2027, Berlin</p>'), claim('2027-03-12', 'Berlin'))], ['cancelled', 'cancelled'], 'and one that is');
+eq(['Si comunica che il concerto del 12.03.2027 a Berlin è stato annullato', '12.03.2027 Berlin – CANCELLED, ticket holders should contact their point of sale', 'Het concert op 12 maart 2027 in Berlin is uitgesteld'].map((t) => is(line(`Iron Vale: ${t}`), claim('2027-03-12', 'Berlin'))), Array(3).fill('cancelled'), 'words that look like a condition, or like a new day, and aren\'t');
+eq(['Tickets cannot be cancelled or refunded.', 'If the event is postponed or cancelled, tickets stay valid.', 'Se il concerto viene annullato, il biglietto è rimborsato.', 'Si le concert est annulé, les billets sont remboursés.'].map((t) => is(evening(`<p>${t}</p>`), claim('2027-03-12', 'Berlin'))), Array(4).fill('yes'), 'more of the terms');
+eq(['POSTPONED, new date: 12.03.2027', 'verschoben, neuer Termin: Fr., 12.03.2027', 'verlegt auf Freitag, den 12.03.2027', 'postponed to a new date: 12.03.2027'].map((t) => is(line(`Iron Vale, Berlin – ${t}`), claim('2027-03-12', 'Berlin'))), Array(4).fill('yes'), 'the new day of one that was moved');
+eq(['verlegt auf Donnerstag, den 14.10.2027', 'rescheduled to a new date: 14 October 2027', 'reporté au jeudi 14 octobre 2027', 'postponed to 14.10.2027'].map((t) => is(line(`Iron Vale, Berlin, 12.03.2027 ${t}`), claim('2027-03-12', 'Berlin'))), Array(4).fill('cancelled'), 'and the old one');
+eq(is(line('12.03.2027 Ashen Crown, Berlin – ABGESAGT', 'Clubs'), claim('2027-03-12', 'Berlin')), 'artist', 'another band\'s is cancelled there on the same day');
 eq(is(own.replace('ausverkauft', 'abgesagt'), claim('2027-03-12', 'Berlin'), OWN), 'yes', 'another concert is cancelled');
 
 console.log('— a line of text —');
@@ -153,6 +167,10 @@ eq([is(text('On tour: Berlin 12.03. • Hamburg 13.03. • Leipzig 14.03. Ticket
 const evenings = page('Concerts', '<p>Iron Vale 12.03.2027 Berlin / Ashen Crown 13.03.2027 Hamburg</p>');
 eq([is(evenings, claim('2027-03-12', 'Berlin')), is(evenings, claim('2027-03-13', 'Hamburg', { artist: 'Ashen Crown' })), is(evenings, claim('2027-03-12', 'Berlin', { artist: 'Ashen Crown' })), is(evenings, claim('2027-03-13', 'Hamburg'))], ['yes', 'yes', 'artist not beside', 'artist not beside'], 'the band of the next one');
 eq(said(evenings, claim('2027-03-12', 'Berlin', { lineup: ['Ashen Crown'] })), { lastDay: false, venue: false, eventName: false, lineup: [] }, 'it doesn\'t play at this one either');
+const flat = page('Clubs', '<div><b>Iron Vale</b>, Berlin 12.03.2027 <a>Tickets</a> <b>Ashen Crown</b>, Hamburg 13.03.2027 <a>Tickets</a></div>');
+eq([is(flat, claim('2027-03-12', 'Berlin')), is(flat, claim('2027-03-13', 'Hamburg', { artist: 'Ashen Crown' })), is(flat, claim('2027-03-12', 'Berlin', { artist: 'Ashen Crown' })), is(flat, claim('2027-03-13', 'Hamburg'))], ['yes', 'yes', 'artist not beside', 'artist not beside'], 'band, city and day one after another, with buttons between them');
+const yearOnly = page('Iron Vale on tour', '<ul><li><time datetime="2028-01-15T00:00:00Z">15 January</time> Berlin</li><li><time datetime="2028-06-04">4 June</time> – <time datetime="2028-06-06">6 June</time> Bonn</li></ul>');
+eq([is(yearOnly, claim('2028-01-15', 'Berlin')), is(yearOnly, claim('2028-06-04', 'Bonn')), is(yearOnly, claim('2027-01-15', 'Berlin'))], ['yes', 'yes', 'another year'], 'a year only machines are told: of midnight, and of two days');
 const at = (time: string, shown: string) => page('Iron Vale on tour', `<ul><li><time datetime="${time}">${shown}</time> <span>Berlin</span></li><li>20.03.2027 Bonn</li></ul>`);
 eq([is(at('2027-03-12T23:00:00.000Z', '13.03.2027'), claim('2027-03-13', 'Berlin')), is(at('2027-03-12T23:00:00.000Z', '13.03.2027'), claim('2027-03-12', 'Berlin')), is(at('2027-03-13T20:00:00+01:00', 'Samstag'), claim('2027-03-13', 'Berlin')), is(at('2028-03-13', '13. März'), claim('2028-03-13', 'Berlin'))], ['yes', 'day', 'yes', 'yes'], 'a time for machines: midnight told in UTC is the day before, and the year may only be there');
 const chicago = page('Tickets', '', '<script type="application/ld+json">{"@type":"MusicEvent","name":"Iron Vale","startDate":"2027-03-13T01:00:00Z","location":{"name":"Metro","address":"Chicago"}}</script>');
@@ -209,6 +227,7 @@ async function several() {
     b: { kind: 'page', url: 'https://b.example/', on: ON, html: own.replace('12.03.', '12.03. Iron Vale') },
     none: { kind: 'page', url: 'https://c.example/', on: ON, html: news.replace(/Berlin/g, 'Bonn') },
     off: { kind: 'page', url: 'https://e.example/', on: ON, html: line('Iron Vale, 12.03.2027 Berlin – ABGESAGT') },
+    others: { kind: 'page', url: 'https://f.example/', on: ON, html: line('12.03.2027 Ashen Crown, Berlin – ABGESAGT', 'Clubs') },
     gone: { kind: 'unopened', why: 'HTTP 404', again: false },
     busy: { kind: 'unopened', why: 'HTTP 503', again: true },
     huge: { kind: 'page', url: 'https://d.example/', on: ON, html: page('x', `<p>${tags}${'x<p>'.repeat(10_000)}`) },
@@ -220,6 +239,7 @@ async function several() {
   const same = await verify(c, ['a', 'a2'], read);
   eq(same.kind === 'confirmed' && same.pages, ['https://a.example/'], 'two addresses of one page are one');
   eq([await verify(c, ['a', 'off'], read), await verify(c, ['off', 'a'], read)], Array(2).fill({ kind: 'not there', missing: 'cancelled' }), 'one page says it is cancelled, another hasn\'t noticed');
+  eq((await verify(c, ['a', 'others'], read)).kind, 'confirmed', 'another band\'s cancelled concert says nothing about this one');
   eq(await verify(c, ['none', 'gone'], read), { kind: 'not there', missing: 'city' }, 'a page without it, and one that is gone');
   eq(await verify(c, ['none', 'busy'], read), { kind: 'unopened', why: 'HTTP 503', again: true }, 'one that can\'t be opened now may have it');
   eq((await verify(c, ['busy', 'a'], read)).kind, 'confirmed', 'another page is enough');

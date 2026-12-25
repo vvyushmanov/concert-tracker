@@ -124,14 +124,18 @@ function spellings(cities: string[]): string[] {
 const word = (words: string) => new RegExp(`(?<!\\p{L})(?:${words})(?!\\p{L})`, 'u');
 const TRIBUTE = word('tribute|tributes|coverband|cover band|cover show|revival band|plays the music of|the music of|the songs of|performed by|hommage a|homenaje a|tributo a');
 const CANCELLED = word('cancell?ed(?!\\s(?:or\\s\\p{L}+\\s)?(?:events|shows|concerts|tickets|orders|bookings)(?!\\p{L}))|abgesagt|entfallt|annulee?s?|cancelad[oa]|annullat[oa]|afgelast|geannuleerd|odwolan[aeiy]|zrusen[aeoy]?|iptal(?!\\s+(?!edildi|edilmis|oldu)\\p{L})|otmenen[aoy]?|otkazan[aoi]?|installt|aflyst|avlyst|peruttu');
+const MOVED = 'postponed|rescheduled|moved|verschoben|verlegt|reportee?s?|deplacee?s?|aplazad[oa]|trasladad[oa]|posticipat[oa]|rinviat[oa]|spostat[oa]|adiad[oa]|uitgesteld|verplaatst|przelozon[aey]|przeniesion[aey]|prelozen[aeoy]?|presunut[aoy]?';
+/** What stands between "moved to" and the day: "a new date:", "Donnerstag, den". */
+const FILL = '(?:[\\s,]+(?:a|the|den|dem|der|le|la|il|el|een|einen|neuen|neuer|new|date|data|fecha|termin|datum|\\p{L}{2,8}(?:day|tag|di)|mittwoch))*[\\s:,–-]*$';
 /** Off, and nobody knows until when; or known, but then it isn't this day. "Postponed from the autumn" is the new one. */
 const POSTPONED = word('(?:postponed|verschoben|reportee?s?|aplazad[oa]|posticipat[oa]|rinviat[oa]|adiad[oa]|uitgesteld|przelozon[aey]|prelozen[aeoy]?|ertelendi)(?!\\s(?:from|von|vom|du|de|del|dal|dello|van|z|ze|iz)(?!\\p{L}))');
 /** Said right before the day it is moved to. */
-const MOVED_TO = /(?<!\p{L})(?:postponed|rescheduled|moved|verschoben|verlegt|reportee?|deplacee?)\s(?:to|auf|au)(?:\s(?:the|den|dem|le|new date|\p{L}{2,8}(?:day|tag)))?[\s:,]*$/u;
-/** Right before a day: it is moved to this one. */
-const TO_THIS = /(?<!\p{L})(?:to|auf|au|al|para|naar|op|na)(?:\s(?:the|den|dem|le|new date|\p{L}{2,8}(?:day|tag)))?[\s:,]*$/u;
-/** "Refunded only if the event is cancelled." */
-const IF = word('if|unless|in case|in the event|should|wenn|falls|sollten?|bei absage|si|en cas|en caso|in caso|em caso|jesli|jezeli|w przypadku|pokud|v pripade|esli|v sluchae|indien|bij annulering');
+const MOVED_TO = new RegExp(`(?<!\\p{L})(?:${MOVED})\\s(?:to|auf|au|al|para|naar|op|na)(?!\\p{L})${FILL}`, 'u');
+/** The same, or only "auf den" and "new date:". */
+const NEW_DAY = new RegExp(`(?<!\\p{L})(?:(?:${MOVED})\\s(?:to|auf|au|al|para|naar|op|na)|auf|to|new date|neuer termin|neues datum|ersatztermin|nouvelle date|nueva fecha|nuova data|nova data|nieuwe datum|nowy termin|nowa data|novy termin|yeni tarih)(?!\\p{L})${FILL}`, 'u');
+/** "Refunded only if the event is cancelled": what makes it a condition stands before it. */
+const IF = word('if|unless|in case|in the event|should|wenn|falls|sollten?|bei absage oder|si (?:le|la|l|un|une|cet|cette|el|los|las|se)|se (?:il|lo|la|l|o|a|for)|en cas|en caso|in caso|em caso|jesli|jezeli|w przypadku|pokud|v pripade|esli|v sluchae|indien|bij annulering');
+const NOT = /(?<!\p{L})(?:not|cannot|can.?t|never|nicht|non|pas|no|nie)\s(?:be\s|been\s|etre\s|essere\s|ser\s)?$/u;
 const TOUR = word('tour|tours|tournee|gira|turne|turnesi|tur|turneia');
 /** "…on 23 April in Cologne. Then follow Leipzig and Dresden": not "St. Albans" or "feat. ". */
 const SENTENCE_ENDS = /\p{L}{4}[.!?]\s\p{L}/u;
@@ -141,7 +145,10 @@ const FOLLOWS = word('followed by|moved from|relocated from|gefolgt von|verlegt 
 const GOES_ON = word('then|before|after|danach|dann|bevor|nach|puis|avant|apres|luego|antes|despues|potem|zatem|pozniej');
 
 /** Does it say that the concert is off? Not in what the terms say of any concert. */
-const isOff = (said: string, isNew: boolean): boolean => said.split(/\n|(?<=\p{L}{3}[.!?])\s/u).some((s) => (CANCELLED.test(s) || (!isNew && POSTPONED.test(s))) && !IF.test(s));
+const isOff = (said: string, isNew: boolean): boolean => said.split(/\n|(?<=\p{L}{3}[.!?])\s/u).some((s) => [CANCELLED, ...(isNew ? [] : [POSTPONED])].some((off) => {
+  const at = s.search(off);
+  return at >= 0 && !IF.test(s.slice(0, at)) && !NOT.test(s.slice(Math.max(0, at - 30), at));
+}));
 
 export function check(claim: Claim, page: Page): Finding {
   const { text, parts, days } = page;
@@ -243,11 +250,15 @@ export function check(claim: Claim, page: Page): Finding {
   const bare = (h: string) => h.replace(/^the(?=.{3})/, '');
   const isOwnSite = name.length >= 3 && host.some((h) => bare(h).startsWith(bare(name)) && /^(?:official|band|music|metal|rock|hq|online|live|tour|site|world|church|uk|us|de)*$/.test(bare(h).slice(bare(name).length)));
   const isInTitle = artists.some(inTitle);
-  /** How a row is built: its elements, and into how many pieces its text falls. */
-  const shapeOf = (row: number): string => {
-    const tags = [parts[row].tag];
-    for (let i = row + 1; i < parts.length && i < row + 40 && parts[i].from < parts[row].to; i++) tags.push(parts[i].tag);
-    return `${tags.join(' ')} ${text.slice(parts[row].from, Math.min(parts[row].to, parts[row].from + ROW)).split(/[\n,|*]|\s-+\s/).filter((t) => /\p{L}/u.test(t)).length}`;
+  /** How a row is built, by its elements: from this part of it up to the largest that has no second date. */
+  const shapesOf = (row: number): string[] => {
+    const shapes: string[] = [];
+    for (let i = row, seen = 0; i >= 0 && seen < 12 && parts[i].to - parts[i].from <= ROW && isOneWithin(days, parts[i].from, parts[i].to); i = parts[i].up, seen++) {
+      const tags = [parts[i].tag];
+      for (let k = i + 1; k < parts.length && k < i + 40 && parts[k].from < parts[i].to; k++) tags.push(parts[k].tag);
+      shapes.push(tags.join(' '));
+    }
+    return shapes;
   };
   /** Named beside these dates, each in a row of its own. */
   const rowsWithName = new Set<PageDay>();
@@ -258,7 +269,7 @@ export function check(claim: Claim, page: Page): Finding {
       if (!inside.length) continue;
       if (inside.length === 1 && parts[i].to - parts[i].from <= ROW) {
         rowsWithName.add(inside[0]);
-        shapesWithName.add(shapeOf(i));
+        for (const shape of shapesOf(i)) shapesWithName.add(shape);
       }
       break;
     }
@@ -267,7 +278,7 @@ export function check(claim: Claim, page: Page): Finding {
   const named = [...rowsWithName].filter((d) => !dates.includes(d)).length;
   const isTheirs = (isOwnSite || isInTitle) && (named < 2 || named * 2 < others.length);
   /** Another row that is built like this one names the artist, and this one doesn't: a shop's other concerts. */
-  const isSomebodyElses = (row: number): boolean => shapesWithName.size > 0 && shapesWithName.has(shapeOf(row));
+  const isSomebodyElses = (row: number): boolean => !isOwnSite && shapesWithName.size > 0 && shapesOf(row).some((shape) => shapesWithName.has(shape));
 
   /**
    * On a page without rows the dates and cities stand in one long line. Whose is what stands between two dates?
@@ -290,7 +301,7 @@ export function check(claim: Claim, page: Page): Finding {
     if (!isRival && neighbour && holds(inner, neighbour) && !holds(around(Math.min(date.from, neighbour.from), Math.max(date.to, neighbour.to)), thing)) return false; // it stands outside the list of dates
     const first = days[firstFrom(days, parts[inner].from)];
     const last = days[firstFrom(days, parts[inner].to) - 1];
-    const says = (from: number, to: number) => /\p{L}{2}/u.test(text.slice(from, Math.min(to, from + ROW)));
+    const says = (from: number, to: number) => /\p{L}{2}/u.test(text.slice(from, Math.min(to, from + ROW)).replace(BUTTONS, ''));
     const before = says(parts[inner].from, first.from);
     const behind = says(last.to, parts[inner].to);
     if (before !== behind) return isAfter === behind;
@@ -358,10 +369,6 @@ export function check(claim: Claim, page: Page): Finding {
     } else {
       mine = { from: Math.max(parts[part].from, others[firstFrom(others, date.from) - 1]?.to ?? 0), to: date.to };
     }
-    const says = matter({ from: mine.from, to: Math.min(mine.to, mine.from + ROW) }, date);
-    const next = others[firstFrom(others, date.to)];
-    const isNew = TO_THIS.test(text.slice(Math.max(0, date.from - 40), date.from));
-    if (isOff(says, isNew) || (next && next.from - date.to < 80 && MOVED_TO.test(text.slice(date.to, next.from)))) { missing = 'cancelled'; continue; }
     const isOutside = (p: Place) => isAside(p) && !isAside(date);
     const isBeside = isRow
       ? within(artists, mine.from, mine.to).some((a) => !isOutside(a) && (apart(date, a) <= BESIDE || isListed(a)))
@@ -370,13 +377,18 @@ export function check(claim: Claim, page: Page): Finding {
       if (missing !== 'cancelled') missing = 'artist not beside';
       continue;
     }
+    const says = matter({ from: mine.from, to: Math.min(mine.to, mine.from + ROW) }, date);
+    const next = others[firstFrom(others, date.to)];
+    const isNew = NEW_DAY.test(text.slice(Math.max(0, date.from - 60), date.from));
+    if (isOff(says, isNew) || (next && next.from - date.to < 80 && MOVED_TO.test(text.slice(date.to, next.from)))) { missing = 'cancelled'; continue; }
     region = matter(mine, date);
     line = isRow ? undefined : { date, mine };
     row = isRow ? part : -1;
     if (isBeside) break; // the best there is; else a later date may have the name beside it
   }
 
-  if (event?.cancelled || (isSingle && isOff(title, true))) return { kind: 'not there', missing: 'cancelled' };
+  const isRowOff = region === undefined && missing === 'cancelled';
+  if (event?.cancelled || isRowOff || (isSingle && (event || region !== undefined) && isOff(title, true))) return { kind: 'not there', missing: 'cancelled' };
   if (!event && region === undefined) {
     const isNamed = artists.length > 0 || isOwnSite || page.events.some((e) => isIn(e.name) || e.performers.some(isIn));
     return { kind: 'not there', missing: ['not beside', 'city', 'artist not beside'].includes(missing) && !isNamed ? 'artist' : missing };
@@ -403,6 +415,8 @@ export function check(claim: Claim, page: Page): Finding {
   };
 }
 
+/** What stands beside every date and belongs to none more than to another. */
+const BUTTONS = /(?<!\p{L})(?:tickets?|tix|buy|info|more|karten|billets?|entradas|biglietti|bilety?|vstupenky|sold out|ausverkauft|complet)(?!\p{L})/gu;
 const TICKETS = word('tickets?|tix|buy|karten|billets?|billetterie|reserver|entradas|biglietti|bilet\\p{L}*|vstupenk[aiy]|jegy\\p{L}*|satin al');
 
 /** Only of this concert's own row: the link nearest to a date is often the next city's. It is never opened here. */

@@ -209,10 +209,10 @@ export function readPage(html: string, url: string, readOn?: string): Page {
       // what a button is for, told to who can't see its picture: "Save Clutch in Belfast on Jun 16, 2027"
       if (node.tagName === 'a' || node.tagName === 'button') say(attr(node, 'aria-label') ?? '', me);
       if (node.tagName === 'time') {
-        const day = dayOf(attr(node, 'datetime'));
+        const told = attr(node, 'datetime');
+        const day = dayOf(told);
         // what one reads counts: the other may be the day in UTC. But it may know the year
-        if (day && !findDays(beginningOf(node)).length) say(day, me);
-        else if (day && added >= 0) times.push({ part: parts[me], day });
+        if (!findDays(beginningOf(node)).length) { if (day) say(day, me); } else if (added >= 0 && DAY.test(told ?? '')) times.push({ part: parts[me], day: DAY.exec(told!)![1] });
       }
     }
     const children = node.childNodes;
@@ -233,10 +233,14 @@ export function readPage(html: string, url: string, readOn?: string): Page {
   page.days = findDays(page.text);
   let next = 0;
   for (const { part, day } of times) {
-    const [y, m, d] = day.split('-').map(Number);
-    while (next < page.days.length && page.days[next].from < part.from) next++;
-    for (let i = next; i < page.days.length && page.days[i].to <= part.to; i++) {
-      for (const end of page.days[i].ends) if (end.year === undefined && end.options.some(([day2, month]) => day2 === d && month === m)) end.year = y;
+    while (next < page.days.length && page.days[next].to <= part.from) next++;
+    for (let i = next; i < page.days.length && page.days[i].from < part.to; i++) {
+      for (const end of page.days[i].ends) {
+        for (const shift of end.year === undefined ? [0, -1, 1] : []) { // in UTC it may be the day before or after
+          const at = new Date(Date.parse(day) + shift * 86_400_000);
+          if (end.options.some(([d, m]) => d === at.getUTCDate() && m === at.getUTCMonth() + 1)) { end.year = at.getUTCFullYear(); break; }
+        }
+      }
     }
   }
   page.headings = parts.filter((p) => /^h[1-6]$/.test(p.tag) && p.to > p.from).map(({ from, to, tag }) => ({ from, to, level: Number(tag[1]) }));

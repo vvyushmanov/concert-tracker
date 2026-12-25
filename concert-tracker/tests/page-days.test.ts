@@ -60,6 +60,8 @@ console.log('— names that look like a month —');
 eq([days('04/15 – San Diego, CA'), days('Mar 12 San Francisco'), days('12.03. San Sebastián'), days('12.03. August Burns Red')], [['15.4.'], ['12.3.'], ['12.3.'], ['12.3.']], 'San Diego, and August Burns Red');
 eq([days('12/13 March'), days('28.-29. August 2027')], [['12.3.-13.3.'], ['28.8.2027-29.8.2027']], 'two days of a month still are');
 
+eq([days('25 €\n13.03.'), days('25 zł\n13.03. Kraków')], [['13.3.'], ['13.3.']], 'the price of the row before');
+
 console.log('— no day —');
 for (const text of ['19.30 Uhr', 'um 20.15', 'Doors 7:30 pm', '€ 27.10', '£27.10', 'EUR 20.11', '27.10 €', '27.10 zł', 'um 20.10', 'kl. 19.10', '20.10 Uhr', '21:30', '1.10.4', '31.02.2027', '45.13.', 'Halle 7', '5 out of 10', 'Section 12 on sale', '192.168.10.12', '10.000 fans', '+49 30 12 34 56']) {
   eq(days(text), [], text);
