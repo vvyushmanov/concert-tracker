@@ -34,7 +34,7 @@ export function readRobots(text: string): Robots {
     if (key === 'user-agent') {
       if (!isNaming) agents = [];
       isNaming = true;
-      const agent = /^[a-z_-]+/i.exec(value)?.[0].toLowerCase() ?? '*';
+      const agent = value.startsWith('*') ? '*' : /^[a-z_-]+/i.exec(value)?.[0].toLowerCase() ?? ''; // "360Spider" isn't everybody
       agents.push(agent);
       if (agent === NAME || agent === '*') groups.set(agent, groups.get(agent) ?? { rules: [] });
       continue;

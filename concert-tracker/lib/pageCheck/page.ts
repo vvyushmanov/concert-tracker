@@ -26,7 +26,7 @@ export interface PageEvent {
   name: string;
   /** Only of a start that isn't in the machines' own way (2027-03-12). */
   days: PageDay[];
-  /** The day the machine-readable start names; undefined when it is in UTC so late that it may be the next day there. */
+  /** The day the machine-readable start names; undefined when it is in UTC and may be another day there. */
   start?: string;
   end?: string;
   place: string;
@@ -66,12 +66,12 @@ const MAX_DEPTH = 250;
 const MAX_EVENTS = 500;
 
 const DAY = /^\s*(\d{4}-\d\d-\d\d)/;
-/** The day of "2027-03-12T19:30:00+01:00". A late hour in UTC may be the next day where the show is. */
+/** The day of "2027-03-12T19:30:00+01:00". In UTC a late hour may be the next day where the show is, an early one the evening before in America. */
 function dayOf(value: unknown): string | undefined {
   const day = typeof value === 'string' ? DAY.exec(value)?.[1] : undefined;
   if (!day) return undefined;
   const utc = /T(\d\d):?\d\d.*(?:Z|[+-]00:?00)\s*$/i.exec((value as string).slice(0, 50));
-  return utc && Number(utc[1]) >= 20 ? undefined : day;
+  return utc && (Number(utc[1]) >= 20 || Number(utc[1]) < 9) ? undefined : day;
 }
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]);
@@ -117,6 +117,18 @@ function readEvents(json: string, into: Page): void {
     }
     for (const child of Object.values(node)) if (typeof child === 'object' && child !== null) todo.push(child);
   }
+}
+
+/** The beginning of what an element says: enough for a date. */
+function beginningOf(node: Element): string {
+  let text = '';
+  const todo: Node[] = [...node.childNodes].slice(0, 20).reverse();
+  for (let seen = 0; todo.length && seen < 20 && text.length < 200; seen++) {
+    const next = todo.pop()!;
+    if (next.nodeName === '#text') text += ` ${(next as DefaultTreeAdapterTypes.TextNode).value.slice(0, 200)}`;
+    else if ('childNodes' in next) todo.push(...next.childNodes.slice(0, 20).reverse());
+  }
+  return fold(text);
 }
 
 /** readOn (YYYY-MM-DD): the day the page was opened. Throws a RangeError when the page is made of too much. */
@@ -176,6 +188,8 @@ export function readPage(html: string, url: string, readOn?: string): Page {
   // Then what one reads, in its order
   type Step = { node: Node; up: number } | { open: number } | { close: number };
   const steps: Step[] = [{ node: document, up: 0 }];
+  /** Elements that show a day and tell it to machines, too. */
+  const times: { part: Part; day: string }[] = [];
   while (steps.length) {
     const step = steps.pop()!;
     if ('open' in step) { parts[step.open].from = length; continue; }
@@ -194,7 +208,12 @@ export function readPage(html: string, url: string, readOn?: string): Page {
       }
       // what a button is for, told to who can't see its picture: "Save Clutch in Belfast on Jun 16, 2027"
       if (node.tagName === 'a' || node.tagName === 'button') say(attr(node, 'aria-label') ?? '', me);
-      if (node.tagName === 'time') { const day = DAY.exec(attr(node, 'datetime') ?? '')?.[1]; if (day) say(day, me); }
+      if (node.tagName === 'time') {
+        const day = dayOf(attr(node, 'datetime'));
+        // what one reads counts: the other may be the day in UTC. But it may know the year
+        if (day && !findDays(beginningOf(node)).length) say(day, me);
+        else if (day && added >= 0) times.push({ part: parts[me], day });
+      }
     }
     const children = node.childNodes;
     if (children.some((c) => c.nodeName === 'br')) {
@@ -212,6 +231,14 @@ export function readPage(html: string, url: string, readOn?: string): Page {
   parts[0].to = length;
   page.text = pieces.join('\n');
   page.days = findDays(page.text);
+  let next = 0;
+  for (const { part, day } of times) {
+    const [y, m, d] = day.split('-').map(Number);
+    while (next < page.days.length && page.days[next].from < part.from) next++;
+    for (let i = next; i < page.days.length && page.days[i].to <= part.to; i++) {
+      for (const end of page.days[i].ends) if (end.year === undefined && end.options.some(([day2, month]) => day2 === d && month === m)) end.year = y;
+    }
+  }
   page.headings = parts.filter((p) => /^h[1-6]$/.test(p.tag) && p.to > p.from).map(({ from, to, tag }) => ({ from, to, level: Number(tag[1]) }));
   page.touched ??= readOn;
   page.partAt = (at) => {

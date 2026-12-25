@@ -43,6 +43,7 @@ export async function verify(claim: Claim, urls: string[], read: Reader): Promis
   let confirmed: Verdict & { kind: 'confirmed' } | undefined;
   let missing: Missing | undefined;
   let unopened: Unopened | undefined;
+  let isCancelled = false;
   for (const url of [...new Set(urls)].slice(0, MOST_PAGES)) {
     const page = await read(url);
     if ('kind' in page) {
@@ -50,7 +51,7 @@ export async function verify(claim: Claim, urls: string[], read: Reader): Promis
       continue;
     }
     const finding = check(claim, page);
-    if (finding.kind === 'not there') { missing ??= finding.missing; continue; }
+    if (finding.kind === 'not there') { missing ??= finding.missing; isCancelled ||= finding.missing === 'cancelled'; continue; }
     const { said, ticketUrl } = finding;
     if (!confirmed) confirmed = { kind: 'confirmed', pages: [page.url], said, ticketUrl };
     else if (!confirmed.pages.includes(page.url)) { // two addresses can lead to one page
@@ -63,6 +64,7 @@ export async function verify(claim: Claim, urls: string[], read: Reader): Promis
       };
     }
   }
+  if (isCancelled) return { kind: 'not there', missing: 'cancelled' }; // the others may not have noticed yet
   if (confirmed) return confirmed;
   // A page that may open later may have it: the claim isn't refuted yet
   if (missing !== undefined && !unopened?.again) return { kind: 'not there', missing };

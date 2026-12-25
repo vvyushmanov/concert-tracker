@@ -59,6 +59,9 @@ const ROW = 1500;
 const HEADING = 500;
 const MOST = 2000;
 
+/** Elements that are one entry of a list. */
+const ROWS = new Set(['li', 'tr', 'article', '#line']);
+
 const L = '\\p{L}\\p{N}';
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordsOf = (name: string): string[] => name.match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -93,6 +96,12 @@ function within<T extends Place>(list: T[], from: number, to: number): T[] {
   for (let i = firstFrom(list, from); i < list.length && list[i].from < to; i++) if (list[i].to <= to) found.push(list[i]);
   return found;
 }
+/** Is there exactly one? Doesn't count further than two. */
+const isOneWithin = (list: Place[], from: number, to: number): boolean => {
+  let n = 0;
+  for (let i = firstFrom(list, from); i < list.length && list[i].from < to && n < 2; i++) if (list[i].to <= to) n++;
+  return n === 1;
+};
 const anyWithin = (list: Place[], from: number, to: number): boolean => {
   for (let i = firstFrom(list, from); i < list.length && list[i].from < to; i++) if (list[i].to <= to) return true;
   return false;
@@ -114,8 +123,15 @@ function spellings(cities: string[]): string[] {
 
 const word = (words: string) => new RegExp(`(?<!\\p{L})(?:${words})(?!\\p{L})`, 'u');
 const TRIBUTE = word('tribute|tributes|coverband|cover band|cover show|revival band|plays the music of|the music of|the songs of|performed by|hommage a|homenaje a|tributo a');
-const CANCELLED = word('cancell?ed|abgesagt|entfallt|annulee?s?|cancelad[oa]|annullat[oa]|afgelast|geannuleerd|odwolan[aeiy]|zrusen[aeoy]?|iptal|otmenen[aoy]?|otkazan[aoi]?|installt|aflyst|avlyst|peruttu');
-const MOVED = /(?<!\p{L})(?:postponed|rescheduled|moved|verschoben|verlegt|reportee?|deplacee?)\s(?:to|auf|au)(?!\p{L})/u;
+const CANCELLED = word('cancell?ed(?!\\s(?:or\\s\\p{L}+\\s)?(?:events|shows|concerts|tickets|orders|bookings)(?!\\p{L}))|abgesagt|entfallt|annulee?s?|cancelad[oa]|annullat[oa]|afgelast|geannuleerd|odwolan[aeiy]|zrusen[aeoy]?|iptal(?!\\s+(?!edildi|edilmis|oldu)\\p{L})|otmenen[aoy]?|otkazan[aoi]?|installt|aflyst|avlyst|peruttu');
+/** Off, and nobody knows until when; or known, but then it isn't this day. "Postponed from the autumn" is the new one. */
+const POSTPONED = word('(?:postponed|verschoben|reportee?s?|aplazad[oa]|posticipat[oa]|rinviat[oa]|adiad[oa]|uitgesteld|przelozon[aey]|prelozen[aeoy]?|ertelendi)(?!\\s(?:from|von|vom|du|de|del|dal|dello|van|z|ze|iz)(?!\\p{L}))');
+/** Said right before the day it is moved to. */
+const MOVED_TO = /(?<!\p{L})(?:postponed|rescheduled|moved|verschoben|verlegt|reportee?|deplacee?)\s(?:to|auf|au)(?:\s(?:the|den|dem|le|new date|\p{L}{2,8}(?:day|tag)))?[\s:,]*$/u;
+/** Right before a day: it is moved to this one. */
+const TO_THIS = /(?<!\p{L})(?:to|auf|au|al|para|naar|op|na)(?:\s(?:the|den|dem|le|new date|\p{L}{2,8}(?:day|tag)))?[\s:,]*$/u;
+/** "Refunded only if the event is cancelled." */
+const IF = word('if|unless|in case|in the event|should|wenn|falls|sollten?|bei absage|si|en cas|en caso|in caso|em caso|jesli|jezeli|w przypadku|pokud|v pripade|esli|v sluchae|indien|bij annulering');
 const TOUR = word('tour|tours|tournee|gira|turne|turnesi|tur|turneia');
 /** "…on 23 April in Cologne. Then follow Leipzig and Dresden": not "St. Albans" or "feat. ". */
 const SENTENCE_ENDS = /\p{L}{4}[.!?]\s\p{L}/u;
@@ -124,6 +140,9 @@ const FOLLOWS = word('followed by|moved from|relocated from|gefolgt von|verlegt 
 /** In a text with several dates, not in a row of one: a band can be called "After the Burial". */
 const GOES_ON = word('then|before|after|danach|dann|bevor|nach|puis|avant|apres|luego|antes|despues|potem|zatem|pozniej');
 
+/** Does it say that the concert is off? Not in what the terms say of any concert. */
+const isOff = (said: string, isNew: boolean): boolean => said.split(/\n|(?<=\p{L}{3}[.!?])\s/u).some((s) => (CANCELLED.test(s) || (!isNew && POSTPONED.test(s))) && !IF.test(s));
+
 export function check(claim: Claim, page: Page): Finding {
   const { text, parts, days } = page;
   const cityNames = spellings(claim.cities);
@@ -131,12 +150,23 @@ export function check(claim: Claim, page: Page): Finding {
   const cityOf = (venue: string) => cityNames.some((c) => fold(c).length >= 5 && fold(venue).includes(fold(c)));
   const cities = places(text, claim.venue && cityOf(claim.venue) ? [...cityNames, claim.venue] : cityNames);
 
+  /** The part around a name that is a row by its element or by its one date, unless it holds all of `near` before. */
+  const rowOf = (p: Place, near: Place): Place => {
+    let part = page.partAt(p.from);
+    for (let up = parts[part].up; up >= 0 && !ROWS.has(parts[part].tag) && (parts[part].from > near.from || parts[part].to < near.to); up = parts[part].up) {
+      if (anyWithin(days, parts[part].from, parts[part].to) && !isOneWithin(days, parts[up].from, parts[up].to)) break;
+      part = up;
+    }
+    return parts[part];
+  };
   const longerNames = claim.longerNames ?? [];
   const namedIn = (t: string): Place[] => {
     const longer = places(t, longerNames);
     return places(t, [claim.artist]).filter((p) => {
       for (let i = firstFrom(longer, p.from + 1) - 1; i >= 0 && i > firstFrom(longer, p.from + 1) - 8; i--) if (longer[i].to >= p.to) return false;
-      return !TRIBUTE.test(t.slice(Math.max(0, p.from - 40), p.to + 25));
+      const near = { from: Math.max(0, p.from - 40), to: p.to + 25 };
+      const row = t === text ? rowOf(p, near) : near;
+      return !TRIBUTE.test(t.slice(Math.max(near.from, row.from), Math.min(near.to, row.to)));
     });
   };
   const artists = namedIn(text);
@@ -148,13 +178,14 @@ export function check(claim: Claim, page: Page): Finding {
     return part;
   };
   const holds = (part: number, p: Place) => parts[part].from <= p.from && parts[part].to >= p.to;
-  const isAside = (p: Place): boolean => {
-    for (let i = page.partAt(p.from); i >= 0; i = parts[i].up) if (ASIDE.has(parts[i].tag)) return true;
-    return false;
-  };
   /** The outermost of them: they don't overlap. */
-  const asides: Place[] = [];
-  for (const p of parts) if (ASIDE.has(p.tag) && p.to > p.from && p.from >= (asides[asides.length - 1]?.to ?? 0)) asides.push(p);
+  const outermost = (list: Place[]): Place[] => {
+    const all: Place[] = [];
+    for (const p of list) if (p.to > p.from && p.from >= (all[all.length - 1]?.to ?? 0)) all.push(p);
+    return all;
+  };
+  const asides = outermost(parts.filter((p) => ASIDE.has(p.tag)));
+  const isAside = (p: Place): boolean => (asides[firstFrom(asides, p.from + 1) - 1]?.to ?? -1) >= p.to;
   /** A piece of the text without them, unless the date is in one, too. */
   const matter = (piece: Place, date: Place): string => {
     if (isAside(date)) return text.slice(piece.from, piece.to);
@@ -167,9 +198,9 @@ export function check(claim: Claim, page: Page): Finding {
     }
     return at < piece.to ? said + text.slice(at, piece.to) : said;
   };
-  const large = page.headings.filter((h) => h.level === 1);
+  const large = outermost(page.headings.filter((h) => h.level === 1));
   /** In what the page calls itself. */
-  const inTitle = (p: Place) => p.to <= page.titleTo || large.some((h) => h.from <= p.from && h.to >= p.to);
+  const inTitle = (p: Place) => p.to <= page.titleTo || (large[firstFrom(large, p.from + 1) - 1]?.to ?? -1) >= p.to;
 
   // ---- which year a date without one means
   const year = Number(claim.day.slice(0, 4));
@@ -212,25 +243,37 @@ export function check(claim: Claim, page: Page): Finding {
   const bare = (h: string) => h.replace(/^the(?=.{3})/, '');
   const isOwnSite = name.length >= 3 && host.some((h) => bare(h).startsWith(bare(name)) && /^(?:official|band|music|metal|rock|hq|online|live|tour|site|world|church|uk|us|de)*$/.test(bare(h).slice(bare(name).length)));
   const isInTitle = artists.some(inTitle);
+  /** How a row is built: its elements, and into how many pieces its text falls. */
+  const shapeOf = (row: number): string => {
+    const tags = [parts[row].tag];
+    for (let i = row + 1; i < parts.length && i < row + 40 && parts[i].from < parts[row].to; i++) tags.push(parts[i].tag);
+    return `${tags.join(' ')} ${text.slice(parts[row].from, Math.min(parts[row].to, parts[row].from + ROW)).split(/[\n,|*]|\s-+\s/).filter((t) => /\p{L}/u.test(t)).length}`;
+  };
   /** Named beside these dates, each in a row of its own. */
   const rowsWithName = new Set<PageDay>();
+  const shapesWithName = new Set<string>();
   for (const a of artists.slice(0, MOST)) {
     for (let i = page.partAt(a.from); i >= 0; i = parts[i].up) {
       const inside = within(days, parts[i].from, Math.min(parts[i].to, parts[i].from + 2 * ROW));
       if (!inside.length) continue;
-      if (inside.length === 1 && parts[i].to - parts[i].from <= ROW) rowsWithName.add(inside[0]);
+      if (inside.length === 1 && parts[i].to - parts[i].from <= ROW) {
+        rowsWithName.add(inside[0]);
+        shapesWithName.add(shapeOf(i));
+      }
       break;
     }
   }
   /** The page is the artist's, so its dates are, too: unless its rows name who plays, and this one names somebody else. */
   const named = [...rowsWithName].filter((d) => !dates.includes(d)).length;
   const isTheirs = (isOwnSite || isInTitle) && (named < 2 || named * 2 < others.length);
+  /** Another row that is built like this one names the artist, and this one doesn't: a shop's other concerts. */
+  const isSomebodyElses = (row: number): boolean => shapesWithName.size > 0 && shapesWithName.has(shapeOf(row));
 
   /**
    * On a page without rows the dates and cities stand in one long line. Whose is what stands between two dates?
    * In "12.03. Berlin 13.03. Hamburg" the first one's, in "Berlin 12.03. Hamburg 13.03." the second's.
    */
-  const isClose = (gap: string) => !/[,;|•·&+]/.test(gap) && !word('and|und|et|y|e|i|ve').test(gap) && wordsOf(gap).length <= 1;
+  const isClose = (gap: string) => !/[,;|*&+]/.test(gap) && !word('and|und|et|y|e|i|ve').test(gap) && wordsOf(gap).length <= (gap.includes('/') ? 0 : 1); // fold() makes "•" and "·" into "*"
   const belongs = (date: PageDay, thing: Place): boolean => {
     const isAfter = thing.from >= date.to;
     if (isAfter ? anyWithin(others, date.to, thing.from) : anyWithin(others, thing.to, date.from)) return false;
@@ -276,23 +319,25 @@ export function check(claim: Claim, page: Page): Finding {
 
   /** The page is about one event, this one, and not about a tour: whoever it lists plays there. */
   const isSingle = !TOUR.test(title) && ((dates.some(inTitle) && cities.some(inTitle)) || (there.length > 0 && page.events.every((e) => there.includes(e))));
+  const daysOfMatter = days.filter((d) => !isAside(d));
   /** Named, but not at other dates only, and not in what stands beside the matter of the page. */
   const isFree = (p: Place): boolean => {
     if (isAside(p)) return false;
     for (let i = page.partAt(p.from); i >= 0; i = parts[i].up) {
-      if (!anyWithin(days, parts[i].from, parts[i].to)) continue;
-      return anyWithin(dates, parts[i].from, parts[i].to) || within(days, parts[i].from, Math.min(parts[i].to, parts[i].from + 2 * ROW)).length !== 1;
+      if (anyWithin(daysOfMatter, parts[i].from, parts[i].to)) return anyWithin(dates, parts[i].from, parts[i].to);
     }
     return true;
   };
   /** The city in a row with one other day alone: "7-16 January: Dublin, Glasgow, London" above, "14 January London" below. */
   const isOnAnotherDay = dates.some((d) => d.ends.length > 1) && dates.some((d) => d.ends.length === 1)
-    && cities.slice(0, MOST).some((c) => within(others, c.from - BESIDE, c.to + BESIDE).some((o) => { const part = around(Math.min(o.from, c.from), Math.max(o.to, c.to)); return o.ends.length === 1 && within(days, parts[part].from, parts[part].to).length === 1; }));
+    && cities.slice(0, MOST).some((c) => within(others, c.from - BESIDE, c.to + BESIDE).some((o) => { const part = around(Math.min(o.from, c.from), Math.max(o.to, c.to)); return o.ends.length === 1 && isOneWithin(days, parts[part].from, parts[part].to); }));
 
   const isThere = isSingle && artists.slice(0, MOST).some((a) => isFree(a) && isListed(a));
 
   /** What the row says, or without rows what belongs to the date. */
   let region: string | undefined;
+  /** Without rows: only what belongs to the date is said of it. */
+  let line: { date: PageDay; mine: Place } | undefined;
   let row = -1;
   let missing: Missing = dates.length ? (cities.length ? 'not beside' : 'city') : onDay.length ? (there.length ? 'artist not beside' : 'city') : read.includes('other year') ? 'another year' : 'day';
   for (const date of dates.slice(0, 500)) {
@@ -303,6 +348,7 @@ export function check(claim: Claim, page: Page): Finding {
     // the row: as large as it can be without another date in it
     let part = around(Math.min(date.from, city.from), Math.max(date.to, city.to));
     const isRow = !hasOther(part);
+    const smallest = part;
     let mine: Place;
     if (isRow) {
       while (parts[part].up >= 0 && parts[parts[part].up].to - parts[parts[part].up].from <= ROW && !hasOther(parts[part].up)) part = parts[part].up;
@@ -312,30 +358,35 @@ export function check(claim: Claim, page: Page): Finding {
     } else {
       mine = { from: Math.max(parts[part].from, others[firstFrom(others, date.from) - 1]?.to ?? 0), to: date.to };
     }
-    const says = text.slice(mine.from, Math.min(mine.to, mine.from + ROW));
+    const says = matter({ from: mine.from, to: Math.min(mine.to, mine.from + ROW) }, date);
     const next = others[firstFrom(others, date.to)];
-    if (CANCELLED.test(says) || (next && next.from - date.to < 80 && MOVED.test(text.slice(date.to, next.from)))) { missing = 'cancelled'; continue; }
+    const isNew = TO_THIS.test(text.slice(Math.max(0, date.from - 40), date.from));
+    if (isOff(says, isNew) || (next && next.from - date.to < 80 && MOVED_TO.test(text.slice(date.to, next.from)))) { missing = 'cancelled'; continue; }
     const isOutside = (p: Place) => isAside(p) && !isAside(date);
-    const isBeside = within(artists, mine.from, mine.to).some((a) => !isOutside(a) && (apart(date, a) <= BESIDE || isListed(a))) || (!isRow && within(artists, date.from - 2 * BESIDE, date.to + 2 * BESIDE).some((a) => belongs(date, a)));
-    if (!isBeside && !isTheirs && !isThere) {
+    const isBeside = isRow
+      ? within(artists, mine.from, mine.to).some((a) => !isOutside(a) && (apart(date, a) <= BESIDE || isListed(a)))
+      : within(artists, Math.min(mine.from, date.from - 2 * BESIDE), Math.max(mine.to, date.to + 2 * BESIDE)).some((a) => !isOutside(a) && belongs(date, a));
+    if (!isBeside && !isThere && (!isTheirs || (isRow && isSomebodyElses(smallest)))) {
       if (missing !== 'cancelled') missing = 'artist not beside';
       continue;
     }
     region = matter(mine, date);
+    line = isRow ? undefined : { date, mine };
     row = isRow ? part : -1;
     if (isBeside) break; // the best there is; else a later date may have the name beside it
   }
 
-  if (event?.cancelled) return { kind: 'not there', missing: 'cancelled' };
+  if (event?.cancelled || (isSingle && isOff(title, true))) return { kind: 'not there', missing: 'cancelled' };
   if (!event && region === undefined) {
     const isNamed = artists.length > 0 || isOwnSite || page.events.some((e) => isIn(e.name) || e.performers.some(isIn));
     return { kind: 'not there', missing: ['not beside', 'city', 'artist not beside'].includes(missing) && !isNamed ? 'artist' : missing };
   }
 
   // ---- what else of the claim the page says
-  const scopes = [region, event && [event.name, event.place, ...event.performers].join(' | ')].filter((t): t is string => !!t);
+  const scopes = [line ? undefined : region, event && [event.name, event.place, ...event.performers].join(' | ')].filter((t): t is string => !!t);
   const inRow = (value: string): boolean => {
     const words = wordsOf(fold(value));
+    if (line && within(places(text, [value]), line.mine.from, line.mine.to).some((p) => belongs(line!.date, p))) return true;
     return words.length > 0 && scopes.some((t) => { const all = wordsOf(t); const set = new Set(all); return words.every((w) => set.has(w)) || all.join('').includes(words.join('')); });
   };
   const isSaid = (value: string): boolean => inRow(value) || places(text, [value]).some((p) => inTitle(p) || (isSingle && isFree(p)));

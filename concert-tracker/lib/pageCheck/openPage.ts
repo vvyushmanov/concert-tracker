@@ -162,14 +162,18 @@ export function decode(body: Buffer, contentType = ''): string {
 // ---- one site at a time
 
 interface Site { queue: Promise<unknown>; next: number; robots: Map<string, { until: number; rules: Promise<Robots | null> }> }
+/** A page that is being opened, and how many wait for it: when nobody does any longer, it is stopped. */
+interface OnTheWay { opened: Promise<Opened>; waiting: number; stop: AbortController }
 interface Kept { until: number; url: string; on: string; html?: Buffer; failure?: Opened & { kind: 'unopened' } }
 /** On globalThis: routes and jobs are separate bundles, and a site counts them as one. */
-const state = ((globalThis as { __pageCheck?: { sites: Map<string, Site>; pages: Map<string, Kept>; bytes: number } }).__pageCheck ??= { sites: new Map(), pages: new Map(), bytes: 0 });
+interface State { sites: Map<string, Site>; pages: Map<string, Kept>; bytes: number; onTheWay: Map<string, OnTheWay> }
+const state = ((globalThis as { __pageCheck?: State }).__pageCheck ??= { sites: new Map(), pages: new Map(), bytes: 0, onTheWay: new Map() });
 
 export function forgetPages(): void {
   state.sites.clear();
   state.pages.clear();
   state.bytes = 0;
+  state.onTheWay.clear();
 }
 
 function keep(key: string, kept: Kept): void {
@@ -194,6 +198,8 @@ function siteFor(host: string): Site {
   return it;
 }
 
+const isBusy = (status: number) => status === 429 || status === 408 || status === 425 || status >= 500;
+
 /** One request, in the site's turn. */
 async function inTurn(url: URL, limit: number, accept: string, pauseMs: number, signal?: AbortSignal): Promise<Answer> {
   const site = siteFor(url.hostname);
@@ -208,14 +214,18 @@ async function inTurn(url: URL, limit: number, accept: string, pauseMs: number, 
     if (wait > 0) await clock.sleep(wait, signal);
     const timeout = AbortSignal.timeout(network.timeLimitMs);
     const ends = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    let wishMs = 0;
     try {
-      return await get(url, await addressOf(url.hostname.replace(/\.$/, ''), ends), limit, ends, accept);
+      const answer = await get(url, await addressOf(url.hostname.replace(/\.$/, ''), ends), limit, ends, accept);
+      // before the next in line has its turn
+      if (isBusy(answer.status)) wishMs = Math.min((parseRetryAfter(answer.headers['retry-after'] ?? null) ?? 0) * 1000, DAY_MS);
+      return answer;
     } catch (e) {
       signal?.throwIfAborted();
       if (e instanceof Refused) throw e;
       throw new Refused(timeout.aborted ? 'timeout' : 'connection error', true);
     } finally {
-      site.next = clock.now() + pauseMs;
+      site.next = clock.now() + Math.max(pauseMs, wishMs);
     }
   } finally {
     done();
@@ -269,11 +279,7 @@ async function open(address: string, signal?: AbortSignal): Promise<Opened> {
   try {
     const { status, headers, body, url } = await follow(address, SIZE_LIMIT, 'text/html, application/xhtml+xml;q=0.9', (u) => askRobots(u, signal), signal);
     if (headers['cf-mitigated']) return no('a bot check');
-    if (status === 429 || status === 408 || status === 425 || status >= 500) {
-      const wait = parseRetryAfter(headers['retry-after'] ?? null);
-      if (wait) siteFor(url.hostname).next = clock.now() + Math.min(wait * 1000, DAY_MS);
-      return no(`HTTP ${status}`, true);
-    }
+    if (isBusy(status)) return no(`HTTP ${status}`, true);
     if (status !== 200) return no(`HTTP ${status}`);
     const type = headers['content-type'] ?? '';
     if (type && !/^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(type)) return no('no web page');
@@ -292,6 +298,27 @@ export async function openPage(address: string, signal?: AbortSignal): Promise<O
   if (kept && kept.until > clock.now()) {
     return kept.failure ?? { kind: 'page', url: kept.url, on: kept.on, html: brotliDecompressSync(kept.html!).toString('utf8') };
   }
+  signal?.throwIfAborted();
+  let it = state.onTheWay.get(key);
+  if (!it) {
+    const stop = new AbortController();
+    const mine: OnTheWay = it = { opened: openAndKeep(key, stop.signal), waiting: 0, stop };
+    state.onTheWay.set(key, mine);
+    const arrived = () => { if (state.onTheWay.get(key) === mine) state.onTheWay.delete(key); };
+    mine.opened.then(arrived, arrived);
+  }
+  it.waiting++;
+  try {
+    return await orStop(it.opened, signal);
+  } finally {
+    if (!--it.waiting && signal?.aborted) {
+      if (state.onTheWay.get(key) === it) state.onTheWay.delete(key);
+      it.stop.abort(signal.reason);
+    }
+  }
+}
+
+async function openAndKeep(key: string, signal: AbortSignal): Promise<Opened> {
   const opened = await open(key, signal);
   if (opened.kind === 'page') {
     const html = brotliCompressSync(opened.html, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } });

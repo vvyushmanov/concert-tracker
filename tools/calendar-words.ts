@@ -14,8 +14,8 @@ const LANGUAGES = ['en', 'en-GB', 'de', 'de-AT', 'fr', 'es', 'it', 'pt', 'ca', '
   'hr', 'sr', 'sr-Latn', 'bs', 'mk', 'bg', 'ro', 'hu', 'sq', 'el', 'tr', 'az', 'ru', 'uk', 'be', 'kk', 'ka', 'hy'];
 /** What people write and CLDR doesn't know. */
 const MORE_MONTHS: [string, number][] = [['mrz', 3], ['maerz', 3], ['sept', 9], ['jänner', 1], ['juill', 7], ['mrt', 3]];
-/** English words that are a short month elsewhere: "sold out 12", "set 9". */
-const NOT_MONTHS = new Set(['out', 'set']);
+/** Words that are a short month elsewhere: "sold out 12", "set 9", "12 San Francisco". */
+const NOT_MONTHS = new Set(['out', 'set', 'san']);
 /** And small words that are a short day of the week elsewhere: "from 30 July to 1 August", "on 12 March", Polish "do 12.03.". */
 const NOT_WEEKDAYS = new Set(['on', 'to', 'do']);
 

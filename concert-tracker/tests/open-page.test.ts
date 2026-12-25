@@ -87,6 +87,9 @@ async function main() {
   site['a.example/br'] = (r) => { r.writeHead(200, { 'Content-Type': 'text/html', 'Content-Encoding': 'br' }); r.end(brotliCompressSync('Köln')); };
   const read = async (address: string) => { const o = await openPage(address); return o.kind === 'page' ? o.html : o.why; };
   eq(await read('https://a.example/header'), 'София', 'as the header says');
+  site['a.example/polish'] = bytes(Buffer.from([0x57, 0x72, 0x6f, 0x63, 0xb3, 0x61, 0x77]), 'text/html; charset=windows-1250');
+  site['a.example/turkish'] = bytes(Buffer.from([0xdd, 0x73, 0x74]), 'text/html; charset=iso-8859-9');
+  eq([await read('https://a.example/polish'), await read('https://a.example/turkish')], ['Wrocław', 'İst'], 'in Polish and in Turkish');
   eq((await read('https://a.example/meta')).slice(-4), 'Köln', 'as the page says');
   eq([await read('https://a.example/unknown'), await read('https://a.example/gzip'), await read('https://a.example/br')], ['Köln', 'Köln', 'Köln'], 'a name nobody knows, and packed ones');
 
@@ -146,6 +149,14 @@ async function main() {
   site['busy.example/'] = status(429, { 'Retry-After': '600' });
   eq([await how('https://busy.example/'), await how('https://busy.example/other')], ['HTTP 429 +', 'the site wants longer pauses +'], 'one that wants to be left alone is');
 
+  fresh();
+  eq(await Promise.all(['1', '2', '3'].map((p) => { site[`busy.example/${p}`] = status(429, { 'Retry-After': '600' }); return how(`https://busy.example/${p}`); })), ['HTTP 429 +', 'the site wants longer pauses +', 'the site wants longer pauses +'], 'also by those who stood in line already');
+  fresh();
+  site['wary.example/robots.txt'] = plain('User-agent: *\nCrawl-delay: 20');
+  site['wary.example/1'] = status(503, { 'Retry-After': '1' });
+  site['wary.example/2'] = html('2');
+  eq([await how('https://wary.example/1'), await how('https://wary.example/2'), waits], ['HTTP 503 +', 'page', [2000, 20_000]], 'a short wish doesn\'t end a longer pause');
+
   console.log('— robots.txt —');
   fresh();
   site['r.example/robots.txt'] = plain('User-agent: *\nDisallow: /private\nCrawl-delay: 5\n');
@@ -166,6 +177,7 @@ async function main() {
   eq(rules('', '/x'), [true], 'an empty one');
   eq(rules('User-agent: *\nDisallow:', '/x'), [true], 'an empty rule');
   eq(rules('User-agent: *\nDisallow: /\n\nUser-agent: ConcertTracker/1.0\nDisallow: /b', '/a', '/b'), [true, false], 'the rules for our own name go before those for everybody');
+  eq(rules('User-agent: *\nDisallow: /admin\n\nUser-agent: 360Spider\nDisallow: /\n\nUser-agent: 008\nDisallow: /', '/tour', '/admin'), [true, false], 'a name that begins with a number isn\'t everybody');
   eq(rules('User-agent: other\nUser-agent: *\nDisallow: /a\n\nUser-agent: other\nDisallow: /b', '/a', '/b'), [false, true], 'rules for several names, and for others');
   eq(rules('User-agent: *\nDisallow: /a\nAllow: /a/tour\nDisallow: /b\nAllow: /b', '/a/x', '/a/tour/1', '/b'), [false, true, true], 'the longest rule, and of two as long the one that allows');
   eq(rules('User-agent: *\nDisallow: /*.pdf$\nDisallow: /*?sort=\nDisallow: /x*y*z', '/a.pdf', '/a.pdf?1', '/l?sort=1', '/x1y2z3', '/xz'), [false, true, false, false, true], '* and $');
@@ -199,8 +211,17 @@ async function main() {
   now += 16 * 60_000;
   eq(await how('https://day.example/broken'), 'page', 'but soon');
 
+  fresh();
+  site['same.example/tour'] = later;
+  eq([await Promise.all(['', '#dates', '#top'].map((h) => how(`https://same.example/tour${h}`))), asked.filter((a) => a.endsWith('/tour')).length], [['page', 'page', 'page'], 1], 'three who want one page at the same time get it from one request');
+
   console.log('— stopped —');
   fresh();
+  const leaves = new AbortController();
+  const left = openPage('https://same.example/tour', leaves.signal).then(() => 'answered', () => 'thrown');
+  const stays = how('https://same.example/tour');
+  leaves.abort();
+  eq([await left, await stays], ['thrown', 'page'], 'one of two who wait leaves: the other gets the page');
   const stop = new AbortController();
   const waiting = openPage('https://slow.example/silent', stop.signal).then(() => 'answered', () => 'thrown');
   while (!asked.includes('slow.example/silent')) await new Promise((resolve) => { setTimeout(resolve, 5); });

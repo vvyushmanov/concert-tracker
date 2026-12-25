@@ -33,8 +33,10 @@ const RANGE = /^\.?\s?[-–—&+/]\s?$/;
 const AND = new Set(['und', 'and', 'bis', 'to', 'till', 'until', 'et', 'au', 'y', 'e', 'i', 'al', 'do', 'ile', 'en', 'och', 'og', 'po']);
 /** "12th of March", "1er mars", "12 de marzo". */
 const FILLER = new Set(['st', 'nd', 'rd', 'th', 'er', 'eme', 'e', 'of', 'de', 'den', 'di', 'd', 'the', 'go', 'ta', 'a', 'o']);
-const NOT_A_DAY_AFTER = /^\s?(?:uhr|h\b|hrs|pm\b|am\b|€|eur|£|\$|%|km\b|gbp|usd|try\b|tl\b|lv\b|bgn|rsd|gel|amd|kzt|:\d)/;
-const NOT_A_DAY_BEFORE = /(?:[€£$:]\s?|\bum\s|\bat\s|\bkl\.?\s)$/;
+/** What "27.10" costs. fold() has made "€" into "eur" and "£" into "ps". */
+const MONEY = 'eur|ps|gbp|usd|chf|pln|zl|czk|kc|huf|ron|lei|sek|nok|dkk|kr|try|tl|lv|bgn|rsd|gel|amd|kzt';
+const NOT_A_DAY_AFTER = new RegExp(`^\\s?(?:uhr|hrs|\\$|%|:\\d|(?:h|pm|am|km|${MONEY})(?!\\p{L}))`, 'u');
+const NOT_A_DAY_BEFORE = new RegExp(`(?:[$:]\\s?|(?<!\\p{L})(?:(?:um|at|kl\\.?)\\s|(?:${MONEY})\\s?))$`, 'u');
 
 /** Does the page write 12/03 or 03/12? Told by the dates that can only be one of them. */
 function slashOrder(text: string): 'day first' | 'month first' | undefined {
@@ -103,7 +105,7 @@ export function findDays(text: string): PageDay[] {
     // 12.03.2027, 12. 3. 2027, 03/12/27, 12.03.
     const between = gap(i);
     const sign = between.trim();
-    const two = NEAR.test(gap(i + 1)) && monthsAt(i + 2); // 12/13 March
+    const two = NEAR.test(gap(i + 1)) && monthsAt(i + 2) && tokens[i + 1].n > d && (sign !== '.' || tokens[i + 1].n > 12); // 12/13 March, not "12.03. August Burns Red"
     if (/^\s?[./-]\s?$/.test(between) && isShort(i + 1) && !two) {
       const b = tokens[i + 1].n;
       const options: [number, number][] = [];
@@ -119,7 +121,7 @@ export function findDays(text: string): PageDay[] {
       }
       const tail = text.slice(tokens[i + 1].to, tokens[i + 1].to + 6);
       const alone = sign === '/' || (sign === '.' && (/^\.(?!\d)/.test(tail) || (tokens[i].word.length === 2 && tokens[i + 1].word.length === 2 && !/^\.\d/.test(tail))));
-      if (options.length && alone && !NOT_A_DAY_AFTER.test(tail) && !NOT_A_DAY_BEFORE.test(text.slice(Math.max(0, tokens[i].from - 5), tokens[i].from))) {
+      if (options.length && alone && !NOT_A_DAY_AFTER.test(tail) && !NOT_A_DAY_BEFORE.test(text.slice(Math.max(0, tokens[i].from - 6), tokens[i].from))) {
         const year = yearAfter(i + 1);
         return { ends: [{ options, year }], last: year ? i + 2 : i + 1 };
       }
