@@ -97,7 +97,7 @@ async function fill(): Promise<number> {
   const ids = [
     await store(listing(1, 30, ['Alder', 'Birch'])), await store(listing(2, 33, ['Cedar'], { venue: null, date_end: day(34), image_url: null, organizer: null, organizer_url: null, postal_code: null, ticket_links: [] })),
     await store(listing(3, -200, ['Älder & "Söhne" 🤘'], { city: `${P}Köln`, country: 'de' }), now - 220 * DAY), await store(listing(4, 60, ['Dogwood'])), await store(listing(5, 61, ['Elm'])),
-    await store(listing(6, 90, ['Fir'], { event_url: `https://www.example.com/${P}fir` })),
+    await store(listing(6, 90, ['Fir'])),
   ];
   await prisma.concertSource.create({ data: { sourceId: sourceIdFromUrl(url(11))!, concertId: ids[0], eventUrl: url(11), lastSeenAt: now - 9 * DAY } });
   await prisma.concert.update({ where: { id: ids[3] }, data: { delistedAt: now - 3 * DAY } });

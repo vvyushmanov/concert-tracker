@@ -4,6 +4,7 @@
  */
 import { parseDayKey } from '@/lib/concertDates';
 import { cut } from '@/lib/cut';
+import { sourceIdFromUrl } from '@/lib/sameShow';
 
 /** A record that problemOf() has nothing against. */
 export interface ListingRecord {
@@ -27,6 +28,8 @@ export interface ListingRecord {
 
 /** The reason of a record without performers. ./page.ts and app/api/ingest/outcome.ts know it. */
 export const NO_LINEUP = 'no performers';
+/** An address without a listing's number: nothing would tell which concert the next one is about (#345). */
+export const NO_LISTING = 'event_url names no listing';
 const MIN_PAGE_FOR_LINEUP_CHECK = 10; // a full page has 25 listings
 const MAX_URL_LENGTH = 500; // Concert.eventUrl
 /** Characters that their columns take (prisma/schema.prisma), a performer's as Artist.name. tests/ingest-page.test.ts compares them. */
@@ -64,6 +67,7 @@ export function problemOf(record: unknown): string | null {
   const { event_url: url, performers, ticket_links: tickets } = record;
   if (typeof url !== 'string' || !given(url)) return 'no event_url';
   if (url.length > MAX_URL_LENGTH) return `event_url longer than ${MAX_URL_LENGTH} characters`;
+  if (sourceIdFromUrl(url) === null) return NO_LISTING;
   for (const key of TEXTS) {
     const value = record[key];
     if (value !== undefined && value !== null && typeof value !== 'string') return `${key} is not a string`;

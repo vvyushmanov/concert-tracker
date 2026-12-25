@@ -175,6 +175,20 @@ async function main() {
   check(news.length === 1 && news[0].type === 'CONCERT_BACK' && news[0].concertId === away && news[0].message.includes(`${P}elsewhere`),
     'and who saved it is sent to the new listing, not the old one');
 
+  console.log('— each source by itself (#345) —');
+  const goneOf = async (concertId: number) => (await prisma.concertSource.findMany({ where: { concertId }, orderBy: { sourceId: 'asc' } })).map((x) => x.goneAt !== null).join();
+  const [searched, two] = [await concert('searched', 941012, DAYS.a, ['S']), await concert('two', 941013, DAYS.a, ['T'])];
+  await prisma.concertSource.update({ where: { sourceId: 'cm:941012' }, data: { sourceId: 'web:1:1' } });
+  await prisma.concertSource.create({ data: { sourceId: 'cm:941014', concertId: two, eventUrl: `https://en.concerts-metal.com/${P}two-941014.html`, lastSeenAt: NOW + 97 * H } });
+  await run(97);
+  const unmarked = async (id: number) => (await prisma.concert.findUniqueOrThrow({ where: { id } })).delistedAt === null;
+  check(await unmarked(searched) && await unmarked(two), 'a concert the crawl has never had is not missing, nor one with a listing that is there');
+  check(await goneOf(searched) === 'false' && await goneOf(two) === 'true,false', 'of two listings the one that is gone says so');
+  await prisma.concertSource.update({ where: { sourceId: 'cm:941013' }, data: { listedAt: NOW + 98 * H } });
+  await run(99);
+  check(await goneOf(two) === 'false,false', 'and no more when it is seen again');
+  await prisma.concert.deleteMany({ where: { id: { in: [searched, two] } } });
+
   console.log('— too many at once —');
   const many: number[] = [];
   for (let i = 0; i < 11; i++) many.push(await concert(`many${i}`, 941020 + i, DAYS.d, [`M${i}`]));

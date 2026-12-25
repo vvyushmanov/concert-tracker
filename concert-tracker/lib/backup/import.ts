@@ -329,16 +329,18 @@ class Catalogue {
     this.byUrl = new Map(concerts.map((c) => [c.listing.event_url, c]));
   }
 
-  /** By the numbers of its listings, as the ingest does, also of one that was merged into another; else by its address. */
+  /** By the numbers of its listings, as the ingest does, also of one that was merged into another; else by its address and day: a page may have many dates. */
   async idsOf(db: Tx, urls: string[]): Promise<Map<string, number>> {
     const found = new Map<string, number>();
     for (const part of inParts([...new Set(urls)], LOOK_UP)) {
       const numbers = part.map((url) => [url, ...this.byUrl.get(url)!.also.map((o) => o.url)].flatMap((u) => sourceIdFromUrl(u) ?? []));
       const sources = new Map((await db.concertSource.findMany({ where: { sourceId: { in: numbers.flat() } }, select: { sourceId: true, concertId: true } })).map((s) => [s.sourceId, s.concertId]));
-      const named = new Map((await db.concert.findMany({ where: { eventUrl: { in: part } }, select: { id: true, eventUrl: true } })).map((c) => [c.eventUrl.toLowerCase(), c.id]));
+      const nameOf = (url: string, day: number) => `${day} ${url.toLowerCase()}`;
+      const dayOf = (url: string) => parseDayKey(this.byUrl.get(url)!.listing.date_start)!;
+      const named = new Map((await db.concert.findMany({ where: { eventUrl: { in: part } }, select: { id: true, eventUrl: true, dateStart: true } })).map((c) => [nameOf(c.eventUrl, c.dateStart), c.id]));
       for (const [i, url] of part.entries()) {
         const listed = numbers[i].find((n) => sources.has(n));
-        const id = listed ? sources.get(listed) : named.get(url.toLowerCase()) ?? this.coming.get(url);
+        const id = listed ? sources.get(listed) : named.get(nameOf(url, dayOf(url))) ?? this.coming.get(url);
         if (id !== undefined) found.set(url, id);
       }
     }
@@ -433,6 +435,7 @@ async function addConcert(tx: Tx, catalogue: Catalogue, { listing, seenAt, goneA
   // Older than any follow: news to nobody. Its own day would keep it from being merged (canBeMerged)
   await tx.concert.update({ where: { id }, data: { createdAt: 0, updatedAt: seenAt, delistedAt } });
   await tx.artistConcert.updateMany({ where: { concertId: id }, data: { createdAt: 0 } });
+  await tx.concertSource.updateMany({ where: { concertId: id }, data: { firstSeenAt: null } }); // the file doesn't say
   return true;
 }
 

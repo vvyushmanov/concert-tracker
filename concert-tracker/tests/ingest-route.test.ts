@@ -14,7 +14,7 @@ process.env.INGEST_WORKER_ENABLED = 'false'; // a post only stores: the test dra
 
 const P = 'test-ingest-route-';
 const PAGE = `${P}de-p1`;
-const URL_A = `https://${P}site.example/concert_-_a-951001.html`;
+const URL_A = `https://en.concerts-metal.com/concert_-_${P}a-951001.html`;
 let passed = 0;
 let failed = 0;
 const check = (c: boolean, m: string) => {
@@ -111,7 +111,7 @@ async function main() {
   if (worker?.metaTimer) clearTimeout(worker.metaTimer);
   const done = await batch(PAGE);
   check(done?.status === 'DONE' && done.payload === '' && done.finishedAt !== null, `the page is done (${done?.status}${done?.error ? `: ${done.error}` : ''})`);
-  const written = await prisma.concert.findUnique({
+  const written = await prisma.concert.findFirst({
     where: { eventUrl: URL_A }, include: { artists: { include: { artist: true } }, cityMapping: true, countryObj: true },
   });
   check(written?.artists[0]?.artist.name === `${P}artist` && written.cityMapping?.originalCity === `${P}city` && written.countryObj?.name === 'Germany',
@@ -138,8 +138,8 @@ async function main() {
   check(late.status === 202 && late.body.status === 'DONE' && (await batch(PAGE))?.status === 'DONE', 'sent once more: reported done, not processed again');
 
   console.log('— a page of which one record can\'t be written —');
-  const URL_B = `https://${P}site.example/concert_-_b-951002.html`;
-  await post({ batchId: `${P}de-p2`, concerts: [concert(URL_B), { ...concert(URL_B), country: 'Narnia' }] });
+  const URL_B = `https://en.concerts-metal.com/concert_-_${P}b-951002.html`;
+  await post({ batchId: `${P}de-p2`, concerts: [{ ...concert(URL_B), venue: 'Another hall' }, { ...concert(URL_B), country: 'Narnia' }] });
   await drainLoop();
   if (worker?.metaTimer) clearTimeout(worker.metaTimer);
   const second = await batch(`${P}de-p2`);

@@ -34,7 +34,7 @@ for (const bad of [null, '', ' ', '2027-03-15T20:00:00', '2027-05-20T20:00:00+02
   same(throwsFor(bad), true, `${JSON.stringify(bad)} is refused`);
 
 console.log('— what makes a record invalid (#60, #68) —');
-const record = { event_url: 'https://test.example/1', performers: ['A'], city: 'Berlin', country: 'Germany', date_start: '2027-03-15' };
+const record = { event_url: 'https://en.concerts-metal.com/concert_-_x-1.html', performers: ['A'], city: 'Berlin', country: 'Germany', date_start: '2027-03-15' };
 const cases: [unknown, string | null][] = [
   [record, null],
   [{ ...record, venue: null, date_end: null, ticket_links: null, event_name: '' }, null],

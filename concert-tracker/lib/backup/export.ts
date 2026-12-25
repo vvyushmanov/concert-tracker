@@ -8,7 +8,7 @@
 import type { Prisma } from '@prisma/client';
 import { concertDayKey, serverToday } from '@/lib/concertDates';
 import { prisma } from '@/lib/prisma';
-import { sourceIdFromUrl } from '@/lib/sameShow';
+import { leadingOf } from '@/lib/sameShow';
 import { readTickets, withEnds, type TicketFor } from '@/lib/trips/tickets';
 import { SEEN, TELL_FIELD, TELLS, type Tells } from '@/lib/trips/tell';
 import { APP, VERSION, type Backup, type BackupArtist, type BackupConcert, type BackupPlays, type BackupEnd, type BackupTrip } from './format';
@@ -119,10 +119,10 @@ async function concertsOf(tx: Tx, ids: number[]): Promise<Map<number, BackupConc
   for (let i = 0; i < ids.length; i += IDS) {
     const rows = await tx.concert.findMany({
       where: { id: { in: ids.slice(i, i + IDS) } },
-      include: { cityMapping: { select: { originalCity: true } }, countryObj: { select: { code: true } }, sources: { orderBy: { sourceId: 'asc' } } },
+      include: { cityMapping: { select: { originalCity: true } }, countryObj: { select: { code: true } }, sources: { orderBy: { sourceId: 'asc' }, select: { sourceId: true, eventUrl: true, lastSeenAt: true, leads: true } } },
     });
     for (const c of rows) {
-      const own = c.sources.find((s) => s.sourceId === sourceIdFromUrl(c.eventUrl));
+      const own = leadingOf(c);
       found.set(c.id, {
         listing: {
           event_url: c.eventUrl, event_name: c.eventName, date_start: concertDayKey(c.dateStart), date_end: concertDayKey(c.dateEnd), venue: c.venue || null,

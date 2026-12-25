@@ -38,7 +38,7 @@ async function cleanup() {
   await prisma.jobRun.deleteMany({ where: { job: { in: ['spotify', 'metadata'] } } });
   await prisma.setting.deleteMany({ where: { key: { in: APP_KEYS } } });
   await prisma.user.deleteMany({ where: { username: { startsWith: P } } });
-  await prisma.concert.deleteMany({ where: { eventUrl: { startsWith: `https://example.org/${P}` } } });
+  await prisma.concert.deleteMany({ where: { eventUrl: { contains: P } } });
   await prisma.artist.deleteMany({ where: { name: { startsWith: P } } });
   await prisma.cityMapping.deleteMany({ where: { originalCity: P } });
   await prisma.cityNormalized.deleteMany({ where: { normalizedCity: P } });
@@ -179,7 +179,7 @@ async function main() {
   const [a, b, c, page] = await Promise.all([
     followFromSpotify(fay, crowd), followFromSpotify(gil, [...crowd].reverse()), followFromSpotify(hal, crowd),
     writePage(crowd.map(({ name }, i) => ({
-      event_url: `https://example.org/${P}${9_300_000 + i}.html`, event_name: name, date_start: '2027-05-20', date_end: '2027-05-20', venue: `Hall ${i}`,
+      event_url: `https://en.concerts-metal.com/concert_-_${P}-${9_300_000 + i}.html`, event_name: name, date_start: '2027-05-20', date_end: '2027-05-20', venue: `Hall ${i}`,
       city: P, country: country.name, performers: [name, crowd[(i + 7) % 60].name], ticket_links: [],
     })), { observedAt: now, tag: '[job=ingest]' }),
     ...crowd.slice(0, 20).map(({ name }) => followArtist(eve, { name })),

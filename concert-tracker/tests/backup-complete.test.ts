@@ -38,7 +38,7 @@ const IN_THE_FILE: Record<string, { kept: string; not?: string }> = {
   SpotifyFileRange: { kept: 'fromAt toAt' },
   // Of everybody: what it takes to store a concert elsewhere
   Concert: { kept: 'eventName eventUrl dateStart dateEnd venue cityMappingId countryId postalCode performers imageUrl organizer organizerUrl ticketLinks delistedAt', not: 'id createdAt updatedAt' },
-  ConcertSource: { kept: 'eventUrl lastSeenAt', not: 'sourceId concertId listedAt' }, // the number is in the address
+  ConcertSource: { kept: 'eventUrl lastSeenAt', not: 'sourceId concertId said leads firstSeenAt listedAt goneAt' }, // the number is in the address, and the first of them leads
 };
 
 const { models } = Prisma.dmmf.datamodel;

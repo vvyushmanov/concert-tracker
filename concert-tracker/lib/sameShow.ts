@@ -54,16 +54,21 @@ export function sourceIdFromUrl(url: string | null | undefined): string | null {
   return number ? `cm:${number}` : null;
 }
 
-/**
- * Only a numbered listing's concert, and one whose date is surely its own. A concert of another site must
- * never get a listing attached and be overwritten then; and before #68 a record with a bad date got the
- * day it was stored on.
- */
-export const canBeMerged = (c: { eventUrl: string; dateStart: number; createdAt: number }): boolean =>
-  sourceIdFromUrl(c.eventUrl) !== null && c.dateStart !== utcDayStart(c.createdAt);
+/** The kind of source the crawl reads: its ids are `cm:<number>`. */
+export const LISTING = 'cm:';
+export const isListing = (sourceId: string): boolean => sourceId.startsWith(LISTING);
 
-/** 233624 for "cm:233624". */
-const numberOf = (sourceId: string | null | undefined): number | null => (sourceId ? Number(sourceId.split(':')[1]) : null);
+/** Of a concert's sources, the one it follows: the listing its address is of. A page of another kind has no number, so there the mark says it (#345). */
+export function leadingOf<S extends { sourceId: string; leads: boolean }>({ eventUrl, sources }: { eventUrl: string; sources: S[] }): S | undefined {
+  const listing = sourceIdFromUrl(eventUrl);
+  return sources.find((s) => (listing ? s.sourceId === listing : s.leads && !isListing(s.sourceId)));
+}
+
+/** Only one whose date is surely its own: before #68 a record with a bad date got the day it was stored on. */
+export const canBeMerged = (c: { dateStart: number; createdAt: number }): boolean => c.dateStart !== utcDayStart(c.createdAt);
+
+/** 233624 for "cm:233624"; null for a source of another kind. */
+const numberOf = (sourceId: string | null | undefined): number | null => (sourceId && isListing(sourceId) ? Number(sourceId.slice(LISTING.length)) : null);
 
 /** The folded names in a stored JSON list, headliner first. */
 export function lineupOf(performers: string | null | undefined): string[] {
@@ -94,7 +99,7 @@ export interface Show {
   mayBeListed?: boolean;
 }
 
-/** From stored values: `performers` is the JSON text, source ids are "cm:<number>". */
+/** From stored values: `performers` is the JSON text, source ids are as in ConcertSource. */
 export function showOf(stored: {
   start: number;
   end: number;
@@ -181,7 +186,7 @@ export function findShow(listing: Show, stored: Show[]): number | null {
  *
  * The one that knows the venue does. At one venue, the one that names everybody the other
  * names, and more; what says the same changes nothing. Else the later one, also when they
- * name the same people under another headliner.
+ * name the same people under another headliner; and a listing rather than another kind of page.
  */
 export function knowsBetter(fresh: Show, stored: Show): boolean {
   if (noVenue(fresh.venue) !== noVenue(stored.venue)) return noVenue(stored.venue);
@@ -192,5 +197,5 @@ export function knowsBetter(fresh: Show, stored: Show): boolean {
     if (less && !more) return false;
     if (!more && !less && fresh.lineup[0] === stored.lineup[0]) return false;
   }
-  return fresh.number !== null && stored.number !== null && fresh.number > stored.number;
+  return fresh.number !== null && (stored.number === null || fresh.number > stored.number);
 }
