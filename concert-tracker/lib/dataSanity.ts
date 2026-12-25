@@ -6,7 +6,9 @@
  *   - likely duplicates: same day, same city or same venue, and the same headliner or
  *     one lineup inside the other. Two known venues in one city count only as a move
  *     (lib/sameShow.ts): an artist may play twice a day. lib/duplicates.ts has merged
- *     those in one city before;
+ *     those in one city before. Of a concert that only a search knows (#345) the day, the
+ *     country and one artist are enough: only a person can tell what the rules couldn't;
+ *   - concerts whose pages disagree: one names another day, or a city far from where the concert is shown;
  *   - spellings of a city that are in the wrong one, or should be in another's (lib/regroup.ts): an admin regroups them;
  *   - concerts the map can't show: their city has no coordinates;
  *   - concerts without any linked artist;
@@ -22,12 +24,16 @@
 import { concertDayKey, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { resolveCountry } from '@/lib/countryNames';
 import { crawlsByCountry } from '@/lib/delisted';
+import { distanceKm } from '@/lib/distance';
 import { storedShow } from '@/lib/duplicates';
+import { artistOf, FOUND, foundBy } from '@/lib/ingest/evenings';
+import { readSaid } from '@/lib/ingest/said';
 import { jobTag, redact } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 import { planRegroup, storedCities } from '@/lib/regroup';
-import { fold, noVenue, partOf, samePlace, sourceIdFromUrl, type Show } from '@/lib/sameShow';
+import { NEARBY_KM } from '@/lib/sameEvening';
+import { fold, LISTING, noVenue, partOf, samePlace, type Show } from '@/lib/sameShow';
 import { hostOf, urlParts } from '@/lib/urlParts';
 
 const FAR_AHEAD = 2 * 365 * DAY;
@@ -92,6 +98,52 @@ async function loadShows(concerts: Stored[], now: number, signal?: AbortSignal) 
   return new Map(shows.map((s) => [s.id, s]));
 }
 
+/** What the pages of concerts say that have more than one source, one of them a search: those that name another day or place than is shown. */
+async function disagreeing(concerts: Stored[], now: number, signal?: AbortSignal): Promise<string[]> {
+  const byId = new Map(concerts.map((c) => [c.id, c]));
+  const rows = await prisma.concertSource.findMany({
+    where: { sourceId: { startsWith: FOUND }, goneAt: null, concert: { dateEnd: { gt: now - DAY } } },
+    orderBy: { sourceId: 'asc' }, select: { sourceId: true, concertId: true, eventUrl: true, said: true },
+  });
+  const lines: string[] = [];
+  for (const row of rows) {
+    signal?.throwIfAborted();
+    const c = byId.get(row.concertId);
+    const found = c && await foundBy(prisma, row);
+    if (!found) continue;
+    const { latitude: lat, longitude: lon } = c.city;
+    const far = lat !== null && lon !== null && found.at !== null && c.city.cityNormalizedId !== found.cityId && distanceKm(found.at, { lat, lon }) > NEARBY_KM;
+    if (far || found.start > c.dateEnd || found.end < c.dateStart) {
+      lines.push(`${found.artist} on ${concertDayKey(found.start)} in ${readSaid(row.said)!.city} (${row.eventUrl}): ${describe(c)}`);
+    }
+  }
+  return lines;
+}
+
+/** Concerts that only a search knows, each with those of one of its artists in the same country on the same days. Not when the search has found both. */
+async function besideFound(concerts: Stored[]): Promise<[Stored, Stored][]> {
+  const byId = new Map(concerts.map((c) => [c.id, c]));
+  const live = { goneAt: null };
+  const found = await prisma.concert.findMany({
+    where: { sources: { some: { ...live, sourceId: { startsWith: FOUND } }, none: { ...live, sourceId: { startsWith: LISTING } } } },
+    select: { id: true, sources: { where: { sourceId: { startsWith: FOUND } }, select: { sourceId: true } } },
+  });
+  const upcoming = found.flatMap(({ id, sources }) => (byId.has(id) ? [{ c: byId.get(id)!, artists: sources.map((s) => artistOf(s.sourceId)) }] : []));
+  const links = await prisma.artistConcert.findMany({
+    where: { artistId: { in: upcoming.flatMap((f) => f.artists) } },
+    select: { artistId: true, concertId: true, concert: { select: { sources: { where: { sourceId: { startsWith: FOUND } }, select: { sourceId: true } } } } },
+  });
+  const pairs: [Stored, Stored][] = [];
+  for (const { c, artists } of upcoming) {
+    for (const { artistId, concertId, concert } of links) {
+      const other = byId.get(concertId);
+      if (!other || other === c || !artists.includes(artistId) || other.countryId !== c.countryId || other.dateStart > c.dateEnd || other.dateEnd < c.dateStart) continue;
+      if (!concert.sources.some((s) => artistOf(s.sourceId) === artistId)) pairs.push([c, other]);
+    }
+  }
+  return pairs;
+}
+
 type Playing = { headliner?: { id: number; name: string }; show: Show };
 
 const describe = (c: Stored) =>
@@ -125,7 +177,8 @@ async function likelyDuplicates(concerts: Stored[], now: number, signal?: AbortS
     if (!noVenue(c.venue)) into([c.dateStart, 'venue', c.countryId, fold(c.venue)], c);
   }
   const together = [...groups.values()].filter((group) => group.length > 1);
-  const shows = await loadShows([...new Set(together.flat())], now, signal);
+  const found = await besideFound(concerts);
+  const shows = await loadShows([...new Set([...together, ...found].flat())], now, signal);
   const alike = new Map<Stored, Set<Stored>>();
   const pair = (a: Stored, b: Stored) => alike.set(a, (alike.get(a) ?? new Set<Stored>()).add(b));
   for (const group of together) {
@@ -137,6 +190,10 @@ async function likelyDuplicates(concerts: Stored[], now: number, signal?: AbortS
         pair(b, a);
       }
     });
+  }
+  for (const [a, b] of found) {
+    pair(a, b);
+    pair(b, a);
   }
   const lines: string[] = [];
   const listed = new Set<Stored>();
@@ -274,6 +331,7 @@ export async function findProblems(tag: string, now: number, signal?: AbortSigna
   const checks: [string, () => string[] | Promise<string[]>][] = [
     ['country codes that are not ISO 3166-1 alpha-2', badCountryCodes],
     ['likely duplicates (same day, same city or venue, same headliner or one lineup inside the other)', () => likelyDuplicates(upcoming, now, signal)],
+    [`concerts whose pages disagree (another day, or more than ${NEARBY_KM} km apart)`, () => disagreeing(upcoming, now, signal)],
     ['cities to regroup (/admin/ingest)', inWrongCity],
     ['cities without coordinates', () => noCoordinates(upcoming, now)],
     ['concerts without an artist', () => noArtist(upcoming)],

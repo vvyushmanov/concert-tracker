@@ -32,6 +32,9 @@ export interface BackupSource {
   seenAt: number;
   /** Since when it is missing there; null while it isn't. */
   goneAt: number | null;
+  /** Whom a search was asked about, and all the pages that name the concert. Null: a listing, which has a number in its address. */
+  artist: string | null;
+  pages: string[];
 }
 export interface BackupConcert {
   /** What the marks, trips and weeks of the file call it. No two have the same. */
@@ -195,9 +198,12 @@ export function readBackup(text: string, now: number = Math.floor(Date.now() / 1
       return {
         url: s.get('url', isAddress), said: said && saidIn(entryOf(said, latest)),
         since: old ? null : s.timeOrNull('since'), seenAt: s.time('seenAt'), goneAt: old ? null : s.timeOrNull('goneAt'),
+        // A file from before a search was a source has neither
+        artist: s.get('artist', (v): v is string | null | undefined => v === undefined || v === null || isText(v)) ?? null,
+        pages: s.get('pages', (v): v is string[] | undefined => v === undefined || (isList(100)(v) && v.every(isAddress))) ?? [],
       };
     });
-    if (old) sources.unshift({ url: listing.event_url, said: null, since: null, seenAt, goneAt: null });
+    if (old) sources.unshift({ url: listing.event_url, said: null, since: null, seenAt, goneAt: null, artist: null, pages: [] });
     known.add(name);
     return { name, listing, seenAt, goneAt, sources };
   });

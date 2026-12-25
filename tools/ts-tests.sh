@@ -34,6 +34,11 @@ node_modules/.bin/tsx tests/run.ts db "$@" & db=$!
 wait "$db" || db_rc=$?
 wait "$unit" || unit_rc=$?
 cat "$out"
+# In CI all of them share one database: what a test leaves there is in the way of a later one
+for i in 1 2 3 4; do
+  left="$(docker exec "$name" mariadb -uroot -proot "concerts_part${i}_test" -N -e "SELECT CONCAT('Artist ', name) FROM Artist UNION ALL SELECT CONCAT('Concert ', eventUrl) FROM Concert UNION ALL SELECT CONCAT('User ', username) FROM User WHERE username <> 'admin'")"
+  if [[ -n "$left" ]]; then db_rc=1; echo "❌ a test has left rows in the database:"; echo "$left"; fi
+done
 # 3: none of that kind has such a name. Then the other kind decides
 if ((db_rc == 3)); then exit "$unit_rc"; fi
 if ((unit_rc == 3)); then exit "$db_rc"; fi

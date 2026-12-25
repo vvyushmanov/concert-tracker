@@ -7,6 +7,7 @@
  */
 import type { Prisma } from '@prisma/client';
 import { concertDayKey, serverToday } from '@/lib/concertDates';
+import { artistOf, isFoundId } from '@/lib/ingest/evenings';
 import { readSaid } from '@/lib/ingest/said';
 import { prisma } from '@/lib/prisma';
 import { leadingOf } from '@/lib/sameShow';
@@ -122,6 +123,9 @@ async function concertsOf(tx: Tx, ids: number[]): Promise<Map<number, BackupConc
       where: { id: { in: ids.slice(i, i + IDS) } },
       include: { cityMapping: { select: { originalCity: true } }, countryObj: { select: { code: true } }, sources: { orderBy: { sourceId: 'asc' } } },
     });
+    // An artist's id is this server's own
+    const asked = rows.flatMap((c) => c.sources.flatMap((s) => (isFoundId(s.sourceId) ? [artistOf(s.sourceId)] : [])));
+    const names = new Map((await tx.artist.findMany({ where: { id: { in: asked } }, select: { id: true, name: true } })).map((a) => [a.id, a.name]));
     for (const c of rows) {
       found.push([c.id, {
         listing: {
@@ -131,7 +135,10 @@ async function concertsOf(tx: Tx, ids: number[]): Promise<Map<number, BackupConc
         },
         seenAt: leadingOf(c)?.lastSeenAt ?? c.updatedAt,
         goneAt: c.delistedAt,
-        sources: c.sources.map((s) => ({ url: s.eventUrl, said: readSaid(s.said), since: s.firstSeenAt, seenAt: s.lastSeenAt, goneAt: s.goneAt })),
+        sources: c.sources.map((s) => ({
+          url: s.eventUrl, said: readSaid(s.said), since: s.firstSeenAt, seenAt: s.lastSeenAt, goneAt: s.goneAt,
+          artist: (isFoundId(s.sourceId) && names.get(artistOf(s.sourceId))) || null, pages: parseList(s.pages ?? '[]').map(String),
+        })),
       }]);
     }
   }

@@ -6,8 +6,9 @@
  */
 import './require-test-db';
 import type { NotificationType } from '@prisma/client';
-import { DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
+import { concertDayKey, DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
 import { setDepartures, setHome } from '@/lib/homeCity';
+import { saidBy, storeSaid } from '@/lib/ingest/said';
 import { changeNewsRules, getNewsRules, tellEverybody } from '@/lib/newsDigest';
 import { prisma } from '@/lib/prisma';
 import { sendDue } from '@/lib/telegramOutbox';
@@ -158,7 +159,7 @@ async function run() {
     await look(1);
     await look(2);
     eq(await told(me), [`Moved: Birch is on ${on(62)} now, it was planned for ${on(61)}. Check your trip “Birch trip”.`], 'on another day: once');
-    await move({ dateStart: today + 61 * DAY, cityMappingId: linz.id });
+    await move({ dateStart: today + 61 * DAY, dateEnd: today + 61 * DAY, cityMappingId: linz.id });
     await look(2);
     eq((await told(me))[1], `Moved: Birch is on ${on(61)} in Linz now, it was planned for ${on(62)}. Check your trip “Birch trip”.`, 'on another day and in another city: one message');
     eq(await told(other), [], 'who switched it off hears nothing');
@@ -167,9 +168,24 @@ async function run() {
     eq(await told(other), [], 'nor about it later, when it is on again');
     const [n] = await prisma.notification.findMany({ where: { userId: me } });
     eq([n.type, n.tripId, n.concertId], ['TRIP', id, null], 'it leads to the trip');
-    await move({ dateStart: today + 90 * DAY });
+    const says = (day: number, last = day) => storeSaid(saidBy({ date_start: concertDayKey(today + day * DAY), date_end: concertDayKey(today + last * DAY), city: `${P}Linz`, country: 'Austria', performers: [`${P}Birch`] }), { city: `${P}Linz`, country: 'Austria' });
+    const page = { sourceId: `web:0:${P}birch`, concertId: birch };
+    await prisma.concertSource.create({ data: { ...page, eventUrl: 'https://test.local/tour', said: says(61), firstSeenAt: now, lastSeenAt: now } });
+    await move({ dateStart: today + 60 * DAY, dateEnd: today + 62 * DAY });
+    await look(2);
+    eq((await told(me)).length, 2, 'the page of a band has it on that day, and another one names more days of the festival (#345): nothing');
+    await prisma.concertSource.update({ where: { sourceId: page.sourceId }, data: { said: says(60) } });
+    await look(2);
+    // The crawl has it, too, and there it begins a day earlier
+    await prisma.concertSource.update({ where: { sourceId: page.sourceId }, data: { said: says(60, 61) } });
+    await prisma.concertSource.create({ data: { sourceId: `cm:${P}birch`, concertId: birch, eventUrl: 'https://test.local/listing', leads: true, lastSeenAt: now } });
+    await move({ dateStart: today + 59 * DAY, dateEnd: today + 61 * DAY });
+    await look(2);
+    eq((await told(me)).slice(2), [[60, 61], [59, 60]].map(([is, was]) => `Moved: Birch is on ${on(is)} now, it was planned for ${on(was)}. Check your trip “Birch trip”.`),
+      'the page has it on another day now, or a listing begins earlier: moved, also when the planned day is one of the days');
+    await move({ dateStart: today + 90 * DAY, dateEnd: today + 90 * DAY });
     await look(64);
-    eq((await told(me)).length, 2, 'a trip that is over: nothing');
+    eq((await told(me)).length, 4, 'a trip that is over: nothing');
   }
 
   console.log('A new concert fits:');

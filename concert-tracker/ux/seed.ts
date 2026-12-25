@@ -137,6 +137,9 @@ type Mark = 'INTERESTED' | 'GOING';
 /** Vanished from the source (#92): saved, not saved, with a tour name, and past. */
 const GONE = ['Hollow Kin @ Tbilisi', 'Saint Voltage @ Lyon', 'Glass Cathedral @ Sofia', 'Northlane Ghosts @ Praha'];
 
+/** Named by a second source (#345), the band's own page. */
+const ALSO_FOUND = 'The Quiet Machinery @ Amsterdam';
+
 /** `artist @ city` → what the flight searches from Lisbon found (#39); the rest shows the estimate. */
 interface Offer {
   kind: 'live' | 'month';
@@ -289,6 +292,11 @@ async function main() {
           artists: { create: t.acts.map((a, k) => ({ artistId: artistId.get(a)!, isPrimary: k === 0, ...stamps })) },
         },
       });
+      if (ALSO_FOUND === `${t.acts[0]} @ ${city}`) {
+        for (const [sourceId, page, leads] of [[`cm:${100000 + n}`, eventUrl, true], [`web:${artistId.get(t.acts[0])}:${dateStart}`, 'https://www.quiet-machinery.example/tour', false]] as const) {
+          await prisma.concertSource.create({ data: { sourceId, concertId: concert.id, eventUrl: page, leads, firstSeenAt: now - DAY, lastSeenAt: now } });
+        }
+      }
       for (const o of (!t.days && FLIGHTS[`${t.acts[0]} @ ${city}`]) || []) {
         await prisma.flightOffer.create({
           data: {
