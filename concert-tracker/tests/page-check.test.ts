@@ -212,11 +212,13 @@ console.log('— odd pages —');
 eq([is('', claim('2027-03-12', 'Berlin')), is('<', claim('2027-03-12', 'Berlin')), is('{"a":1}', claim('2027-03-12', 'Berlin'))], ['day', 'day', 'day'], 'nothing in it');
 eq(is(page('Iron Vale', '<script>var x = "12.03.2027 Berlin"</script><template><p>12.03.2027 Berlin</p></template>'), claim('2027-03-12', 'Berlin')), 'day', 'what nobody sees');
 eq(is(page('Iron Vale', `${'<div>'.repeat(20_000)}12.03.2027 Berlin`), claim('2027-03-12', 'Berlin')), 'yes', 'nested deeper than any stack');
+// The processor's time, not the clock's: the other tests run beside this one.
 const quick = (what: string, html: string) => {
-  const from = Date.now();
+  const from = process.cpuUsage();
   let how = '';
   try { is(html, claim('2027-03-12', 'Berlin')); } catch (e) { how = e instanceof RangeError ? '' : String(e); }
-  const ms = Date.now() - from;
+  const { user, system } = process.cpuUsage(from);
+  const ms = Math.round((user + system) / 1000);
   eq(how || (ms < 15_000 ? 'quick' : `${ms} ms`), 'quick', what);
 };
 const tags = Array.from({ length: 2000 }, (_, i) => `<b id=${i}>`).join('');
