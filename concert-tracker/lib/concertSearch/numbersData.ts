@@ -66,12 +66,13 @@ export async function toLookAt(now: number, most: number): Promise<ClaimSeen[]> 
     where: { verdict: 'confirmed', fate: 'new', judged: null, day: { gt: serverToday(now) }, seenAt: { gt: now - LOOK_BACK } },
     orderBy: { id: 'desc' }, select: { id: true, day: true, city: true, country: true, pages: true, dry: true, concertId: true, sourceId: true },
   });
-  const known = new Set((await prisma.concertSource.findMany({
-    where: { concertId: { in: rows.flatMap((r) => (r.dry ? [] : r.concertId ?? [])) }, sourceId: { startsWith: 'cm:' } }, select: { concertId: true },
+  // The crawl has it by now, or somebody has said of another artist's answer that it is wrong
+  const settled = new Set((await prisma.concertSource.findMany({
+    where: { concertId: { in: rows.flatMap((r) => (r.dry ? [] : r.concertId ?? [])) }, OR: [{ sourceId: { startsWith: 'cm:' } }, { wrongAt: { not: null } }] }, select: { concertId: true },
   })).map((s) => s.concertId));
   const each = new Map<string, { id: number; confirming: number }>();
   for (const r of rows) {
-    if (!r.dry && r.concertId !== null && known.has(r.concertId)) continue; // the crawl has it by now
+    if (!r.dry && r.concertId !== null && settled.has(r.concertId)) continue;
     const key = r.dry || r.concertId === null ? `${r.day} ${r.country} ${r.city.toLowerCase()}` : `${r.concertId}`;
     if (!each.has(key)) each.set(key, { id: r.id, confirming: pagesOf(r.pages).filter((p) => p.has).length });
   }

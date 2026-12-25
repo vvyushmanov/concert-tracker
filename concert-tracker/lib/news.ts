@@ -29,7 +29,7 @@ export interface NewsConcert extends TourConcert {
     /** When the artist joined the bill. One who left it and came back has joined again: without a mark it was off the list. */
     createdAt: number;
     /** A search has brought it, and it is news only to who has waited since then or longer (#344). */
-    tellSince?: number | null;
+    tellSince: number | null;
   })[];
 }
 

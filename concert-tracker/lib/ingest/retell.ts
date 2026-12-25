@@ -8,7 +8,7 @@ import { concertDayKey } from '@/lib/concertDates';
 import { resolveCountry } from '@/lib/countryNames';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import { isListing, leadingOf, showOf, type Show } from '@/lib/sameShow';
+import { fold, isListing, leadingOf, showOf, type Show } from '@/lib/sameShow';
 import { kindOf, tell, type Source, type Told } from '@/lib/tell';
 import { cityOf } from './city';
 import { artistOf } from './evenings';
@@ -37,8 +37,8 @@ export interface Written {
   changes: Map<number, string[]>;
   /** What became of a record of a search. */
   fate?: Fate;
-  /** Of such a record: whom the links it adds are news to (ArtistConcert.tellSince), and the artist whose source it has just made. */
-  brought?: { tellSince: number | null; newSourceOf?: number };
+  /** Of such a record: the artist that was asked about, whom a new link of theirs is news to (ArtistConcert.tellSince), and whether it has just made their source. */
+  brought?: { artistId: number; tellSince: number | null; isNewSource: boolean };
 }
 export interface Fate {
   /** `new`: nobody had the concert. `joined`: a source more of one that others had. `again`: a search had found it before. */
@@ -130,7 +130,8 @@ export async function retell(tx: Tx, id: number, done: Written): Promise<void> {
     const by = (field: keyof Told) => (field in filled ? ` (${filled[field as keyof typeof filled]})` : '');
     done.log.push(`Updated concert ${id} '${told.eventName}': ${changes.map((field) => change(field, concert[field], told[field]) + by(field)).join('; ')}`);
   }
-  await linkArtists(tx, { id, eventName: told.eventName }, concert.sources, namesIn(told.performers), done);
+  const listed = sources.filter((s) => isListing(s.sourceId)).flatMap((s) => namesIn(s.said.performers));
+  await linkArtists(tx, { id, eventName: told.eventName }, concert.sources, namesIn(told.performers), done, listed);
 }
 
 /** The same for those that have several sources, each in a transaction of its own: after a job has found some of them gone, or back. One alone says what it said. */
@@ -215,8 +216,10 @@ export async function artistNamed(tx: Tx, name: string, done: Written): Promise<
  *
  * Whom a search was asked about is there for as long as its source: a source that moves to the concert it belongs to is no
  * news (lib/news.ts). A new one is, from now on: its page was seen some time ago, and by now a message may have gone out.
+ *
+ * `listed`: whom a listing has on the bill.
  */
-async function linkArtists(tx: Tx, concert: { id: number; eventName: string }, sources: Pick<SourceRow, 'sourceId' | 'firstSeenAt'>[], names: string[], done: Written): Promise<void> {
+async function linkArtists(tx: Tx, concert: { id: number; eventName: string }, sources: Pick<SourceRow, 'sourceId' | 'firstSeenAt'>[], names: string[], done: Written, listed: string[] = []): Promise<void> {
   if (names.length === 0) return;
   const now = nowSec();
   const ids: number[] = [];
@@ -226,16 +229,24 @@ async function linkArtists(tx: Tx, concert: { id: number; eventName: string }, s
   }
   const links = await tx.artistConcert.findMany({ where: { concertId: concert.id }, include: { artist: { select: { name: true } } }, orderBy: { id: 'asc' } });
   const missing = ids.filter((id) => !links.some((link) => link.artistId === id));
+  const asked = done.brought;
   if (missing.length > 0) {
     const since = new Map(sources.flatMap((s) => (isListing(s.sourceId) || s.firstSeenAt === null ? [] : [[artistOf(s.sourceId), s.firstSeenAt] as const])));
     await tx.artistConcert.createMany({
       data: missing.map((artistId) => ({
-        artistId, concertId: concert.id, isPrimary: artistId === ids[0], updatedAt: now, tellSince: done.brought?.tellSince ?? null,
-        createdAt: artistId === done.brought?.newSourceOf ? now : Math.min(now, since.get(artistId) ?? now),
+        artistId, concertId: concert.id, isPrimary: artistId === ids[0], updatedAt: now,
+        // Who else plays wasn't asked about: nothing says since when their followers could have known
+        tellSince: artistId === asked?.artistId ? asked.tellSince : null,
+        createdAt: artistId === asked?.artistId && asked.isNewSource ? now : Math.min(now, since.get(artistId) ?? now),
       })),
     });
   }
   done.links += missing.length;
+  // Two bands of one tour, both asked about for the first time: what the first one's answer has said of the other isn't news either
+  const guest = asked?.isNewSource ? links.find((link) => link.artistId === asked.artistId && link.tellSince === null) : undefined;
+  if (guest && asked!.tellSince !== null && !listed.some((name) => fold(name) === fold(guest.artist.name))) {
+    await tx.artistConcert.update({ where: { id: guest.id }, data: { tellSince: asked!.tellSince } });
+  }
   const left = links.filter((link) => !ids.includes(link.artistId));
   if (left.length > 0) {
     await tx.artistConcert.deleteMany({ where: { id: { in: left.map((link) => link.id) } } });

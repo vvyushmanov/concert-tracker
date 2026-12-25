@@ -20,7 +20,8 @@ import { isClosedSite, isNotForTickets } from '@/lib/pageCheck/sites';
 import { reader, type Reader } from '@/lib/pageCheck/verify';
 import { prisma } from '@/lib/prisma';
 import { clock } from '@/lib/providers/clock';
-import { profileOf } from '@/lib/providers/musicbrainz';
+import { ProviderGuard } from '@/lib/providers/guard';
+import { MUSICBRAINZ, profileOf } from '@/lib/providers/musicbrainz';
 import { retryWrite } from '@/lib/retryWrite';
 import { fold } from '@/lib/sameShow';
 import { book, monthStart, spentSince, type NoMoney } from './budget';
@@ -52,6 +53,8 @@ const KEEP_TEXT_S = 90 * DAY;
 /** What the pages of a site were worth is read from the answers of these days: longer than a site is left out. */
 const SITES_FOR_S = 90 * DAY;
 const PROFILE_FOR_S = 90 * DAY;
+/** Countries far away in one question. */
+const MOST_BEYOND = 40;
 
 const nowS = () => Math.floor(clock.now() / 1000);
 const listOf = (codes: string): string[] => codes.split(',').filter(Boolean);
@@ -62,6 +65,8 @@ export interface Asking {
   signal?: AbortSignal;
   /** Opens a page: a test has its own. */
   open?: typeof openPage;
+  /** Of MusicBrainz, one for the whole run: a pause of it holds for the search as for every job. */
+  guard?: ProviderGuard;
 }
 
 // -- who ----------------------------------------------------------------------------
@@ -94,15 +99,19 @@ export async function followedArtists(now: number): Promise<Followed[]> {
     artist.beyond = [...new Set([...artist.beyond, ...beyondOf.get(userId) ?? []])].sort();
     artists.set(id, artist);
   }
+  // As many as fit into one question: the others must not make the artist due either
+  for (const artist of artists.values()) artist.beyond.splice(MOST_BEYOND);
   return [...artists.values()];
 }
 
 /** Which one of that name, and their own site: MusicBrainz knows both, for nothing. Without an answer the question does without. */
-async function profile(id: number, { tag, signal }: Asking): Promise<{ site: string | null; about: string | null }> {
+async function profile(id: number, { tag, signal, guard }: Asking): Promise<{ site: string | null; about: string | null }> {
   const { mbid, search } = await prisma.artist.findUniqueOrThrow({ where: { id }, select: { mbid: true, search: { select: { site: true, about: true, lookedUpAt: true } } } });
   const known = { site: search?.site ?? null, about: search?.about ?? null };
   if (!mbid || (search?.lookedUpAt && search.lookedUpAt > nowS() - PROFILE_FOR_S)) return known;
+  if (await guard?.blocked(signal)) return known;
   const found = await profileOf(mbid, { tag, signal });
+  await guard?.record(found, signal);
   if (found.kind === 'retryable' || found.kind === 'config_error') return known;
   const { sites = [], about = null } = found.kind === 'found' ? found.value : {};
   const own = sites.find((s) => s.length <= 500 && /^https?:\/\//.test(s) && URL.canParse(s) && !isClosedSite(new URL(s).hostname) && !isNotForTickets(new URL(s).hostname)); // no "site" that is a page on Facebook
@@ -119,7 +128,7 @@ type Asked = { id: number; failure?: Failure; detail?: string };
 export async function askAbout({ artist, why }: Due, leftOut: string[], asking: Asking): Promise<Asked | NoMoney | null> {
   const { engine, signal } = asking;
   const askedAt = nowS();
-  const beyond = artist.beyond.slice(0, 40);
+  const { beyond } = artist;
   await retryWrite(() => prisma.artistSearch.createMany({ data: [{ artistId: artist.id, nextAt: 0 }], skipDuplicates: true }));
   const crawled = await prisma.concertSource.count({ where: { sourceId: { startsWith: 'cm:' }, concert: { artists: { some: { artistId: artist.id } } } } }) > 0;
   const { site, about } = await profile(artist.id, asking);
@@ -263,8 +272,9 @@ export interface SearchReport {
 }
 
 /** `most`: so many questions at most; `mayStore`: false: nobody would take what is to be stored. */
-export async function searchNow(asking: Asking, { most = Infinity, mayStore = workerEnabled() }: { most?: number; mayStore?: boolean } = {}): Promise<SearchReport> {
-  const { signal, tag } = asking;
+export async function searchNow(given: Omit<Asking, 'guard'>, { most = Infinity, mayStore = workerEnabled() }: { most?: number; mayStore?: boolean } = {}): Promise<SearchReport> {
+  const { signal, tag } = given;
+  const asking: Asking = { ...given, guard: await ProviderGuard.load(MUSICBRAINZ, 'MusicBrainz', tag) };
   const started = nowS();
   const report: SearchReport = { asked: 0, answered: 0, failed: [], left: 0, stopped: null, handed: 0, tried: 0 };
   /** One artist that goes wrong mustn't end it for the others. */

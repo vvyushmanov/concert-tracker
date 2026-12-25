@@ -280,6 +280,11 @@ async function moves() {
   await write(found(head, { venue: P + 'Arena', event_name: P + 'Other', dropped: { performers: [support] } }));
   same((await told()).map((t) => [t[3], t[4]]), [['Support', cm(1)], ['Headliner Guest', `${cm(2)} web:Headliner:${D1}`]], 'a show of its own is stored since: it goes there, and the first one is as it was');
 
+  await section('to whom a new link is news');
+  const waited = clock - 90 * DAY;
+  await write(found(head, { performers: [support], tell_since: waited }));
+  same((await all())[0].artists.map((a) => [short(a.artist.name), a.tellSince]).sort(), [['Headliner', waited], ['Support', null]], 'what the search knows of the artist it asked about says nothing about who else plays');
+
   await section('who was found for longer than the concert is there is no news');
   const later = clock;
   clock = Math.floor(Date.now() / 1000) - 10 * DAY; // the clock of this test is in the future by now, and no link is
