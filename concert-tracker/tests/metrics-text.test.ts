@@ -1,7 +1,7 @@
 /** Prometheus text for the ingest queue and the background jobs (lib/metricsText.ts). No database. */
 import type { JobRun } from '@prisma/client';
 import type { JobStatus } from '../lib/jobHealth';
-import { renderIngestMetrics, renderJobMetrics } from '../lib/metricsText';
+import { renderIngestMetrics, renderJobMetrics, renderSearchMetrics } from '../lib/metricsText';
 
 let passed = 0;
 let failed = 0;
@@ -61,6 +61,17 @@ check(skew.includes('concert_ingest_oldest_pending_age_seconds 0\n'), 'clock ske
   ];
   check(JSON.stringify(samples) === JSON.stringify(want), `the jobs: nothing is said of what never happened, a limited run counts as running only (${JSON.stringify(samples)})`);
   check(text.endsWith('\n') && text.includes('# TYPE concert_job_waiting gauge'), 'the jobs: HELP and TYPE lines, a newline at the end');
+}
+
+{
+  const text = renderSearchMetrics({ mode: 'keep', spent: 3.25, most: 20, answered: 40, failed: 2, concerts: { confirmed: 90, 'held back': 4 }, known: 30, knownNamed: 27, knownSeen: 25 });
+  const samples = text.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.replace('concert_search_', ''));
+  const want = [
+    'mode{mode="off"} 0', 'mode{mode="keep"} 1', 'mode{mode="store"} 0', 'month_spent_dollars 3.25', 'month_limit_dollars 20', 'questions_7d{outcome="answered"} 40', 'questions_7d{outcome="failed"} 2',
+    'concerts_7d{verdict="confirmed"} 90', 'concerts_7d{verdict="not there"} 0', 'concerts_7d{verdict="unopened"} 0', 'concerts_7d{verdict="held back"} 4', 'concerts_7d{verdict="not checked"} 0',
+    'crawl_concerts_7d{how="known"} 30', 'crawl_concerts_7d{how="named"} 27', 'crawl_concerts_7d{how="seen"} 25',
+  ];
+  check(JSON.stringify(samples) === JSON.stringify(want), `the search: its money, its answers, and a verdict nobody got is 0 (${JSON.stringify(samples)})`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

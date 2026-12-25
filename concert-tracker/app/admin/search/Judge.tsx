@@ -28,7 +28,7 @@ export default function Judge({ id, name }: { id: number; name: string }) {
     <div className="mt-2" role="group" aria-label={name}>
       {judged ? (
         <p role="status" className="text-sm">
-          {judged === 'right' ? 'Marked as right.' : 'Marked as wrong: it is no longer listed.'}{' '}
+          {judged === 'right' ? 'Marked as right.' : "Marked as wrong: the app doesn't show it."}{' '}
           <button type="button" onClick={() => say(null)} disabled={busy} className="text-blue-700 underline dark:text-blue-400">Undo</button>
         </p>
       ) : asksWhy ? (

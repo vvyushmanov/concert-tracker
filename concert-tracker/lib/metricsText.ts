@@ -1,4 +1,4 @@
-/** Prometheus text exposition (0.0.4) for the ingest queue and the background jobs. Pure: no database. */
+/** Prometheus text exposition (0.0.4) for the ingest queue, the background jobs and the concert search. Pure: no database. */
 import type { JobStatus } from '@/lib/jobHealth';
 
 export const INGEST_STATUSES = ['PENDING', 'PROCESSING', 'DONE', 'PARTIAL', 'ERROR'] as const;
@@ -76,4 +76,34 @@ export const renderJobMetrics = (jobs: JobStatus[], now: number): string => gaug
   add('concert_job_running_age_seconds', 'How long a background job has been running; 0 if it is not.',
     ({ job }) => Math.max(0, ...jobs.map((j) => (j.job === job && j.running ? now - j.running.startedAt : 0))));
   add('concert_job_waiting', 'Artists (metadata) and cities (coords) that are due and not looked up yet.', (j) => j.waiting);
+});
+
+/** The concert search (lib/concertSearch/numbersData.ts): its money this month, and what it did in the last seven days. */
+export interface SearchMetrics {
+  mode: 'off' | 'keep' | 'store';
+  /** Dollars this month, and how many it may be. */
+  spent: number;
+  most: number;
+  answered: number;
+  failed: number;
+  /** Concerts that answers have named, by what our check said of them. */
+  concerts: Record<string, number>;
+  /** Of the artists' concerts that the crawl had: all, those the answers named, those also seen on a page. */
+  known: number;
+  knownNamed: number;
+  knownSeen: number;
+}
+const MODES = ['off', 'keep', 'store'] as const;
+const VERDICTS = ['confirmed', 'not there', 'unopened', 'held back', 'not checked'] as const;
+
+export const renderSearchMetrics = (s: SearchMetrics): string => gauges((gauge) => {
+  gauge('concert_search_mode', 'What the concert search is set to: 1 for that, 0 for the others.', MODES.map((m) => `concert_search_mode{mode="${m}"} ${s.mode === m ? 1 : 0}`));
+  gauge('concert_search_month_spent_dollars', 'What the concert search has cost this calendar month (UTC).', [`concert_search_month_spent_dollars ${s.spent}`]);
+  gauge('concert_search_month_limit_dollars', 'What the concert search may cost in a calendar month.', [`concert_search_month_limit_dollars ${s.most}`]);
+  gauge('concert_search_questions_7d', 'Questions of the last 7 days, by whether an answer came.',
+    [`concert_search_questions_7d{outcome="answered"} ${s.answered}`, `concert_search_questions_7d{outcome="failed"} ${s.failed}`]);
+  gauge('concert_search_concerts_7d', 'Concerts named in the last 7 days, by what our own check said of them.',
+    VERDICTS.map((v) => `concert_search_concerts_7d{verdict="${v}"} ${s.concerts[v] ?? 0}`));
+  gauge('concert_search_crawl_concerts_7d', 'Concerts the crawl had of the artists asked about in the last 7 days: all, named by the answer, seen on a page.',
+    [`concert_search_crawl_concerts_7d{how="known"} ${s.known}`, `concert_search_crawl_concerts_7d{how="named"} ${s.knownNamed}`, `concert_search_crawl_concerts_7d{how="seen"} ${s.knownSeen}`]);
 });

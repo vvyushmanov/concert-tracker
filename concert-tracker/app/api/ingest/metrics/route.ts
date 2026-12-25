@@ -3,23 +3,24 @@ import { OF_CRAWL } from '@/lib/crawlCoverage';
 import { prisma } from '@/lib/prisma';
 import { metricsBearerOk } from '../auth';
 import { jobHealth } from '@/lib/jobHealth';
-import { renderIngestMetrics, renderJobMetrics } from '@/lib/metricsText';
+import { searchMetrics } from '@/lib/concertSearch/numbersData';
+import { renderIngestMetrics, renderJobMetrics, renderSearchMetrics } from '@/lib/metricsText';
 import pkg from '../../../../package.json';
 
 export const dynamic = 'force-dynamic';
 
-/** Their own part: without it the ones about the queue, and with them the alert that the app is down, still work. */
-async function jobMetrics(now: number): Promise<string> {
+/** A part of its own: without it the ones about the queue, and with them the alert that the app is down, still work. */
+async function part(what: string, text: () => Promise<string>): Promise<string> {
   try {
-    return renderJobMetrics(await jobHealth(now), now);
+    return await text();
   } catch (e) {
-    console.error('[ingest] job metrics query failed:', e);
+    console.error(`[ingest] ${what} metrics query failed:`, e);
     return '';
   }
 }
 
 /**
- * GET /api/ingest/metrics — Prometheus text metrics for the ingest queue and the background jobs.
+ * GET /api/ingest/metrics — Prometheus text metrics for the ingest queue, the background jobs and the concert search.
  * Own read-only bearer (METRICS_TOKEN): unset → 503, wrong → 401. Counts and
  * timestamps only; no batch ids, URLs or error text.
  */
@@ -54,7 +55,11 @@ export async function GET(request: Request) {
       now,
       version: pkg.version,
     });
-    return new NextResponse(body + await jobMetrics(now), {
+    const [jobs, search] = await Promise.all([
+      part('job', async () => renderJobMetrics(await jobHealth(now), now)),
+      part('search', async () => renderSearchMetrics(await searchMetrics(now))),
+    ]);
+    return new NextResponse(body + jobs + search, {
       status: 200,
       headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store' },
     });

@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
 import { workerEnabled } from '@/lib/ingestSwitch';
 import { runsHere } from '@/lib/jobRuns';
+import type { SearchMetrics } from '@/lib/metricsText';
 import { prisma } from '@/lib/prisma';
 import { monthStart, spentSince } from './budget';
 import type { PageSeen } from './check';
@@ -112,7 +113,25 @@ async function missedOf(from: number, to: number, most: number) {
   return rows.map((r) => ({ artist: r.name, askedAt: r.askedAt, concerts: r.missed!.split(',').map((id) => concerts.get(Number(id)) ?? { id: Number(id) }) }));
 }
 
-/** All of it, for GET /api/admin/search/numbers. */
+/** The few numbers that the monitoring reads each minute (lib/metricsText.ts): counted by the database. */
+export async function searchMetrics(now: number): Promise<SearchMetrics> {
+  const askedAt = { gte: now - 7 * DAY };
+  const [{ mode, key, month }, spent, answers, against, claims] = await Promise.all([
+    searchSettings(), spentSince(monthStart(now)),
+    prisma.searchAnswer.groupBy({ by: ['state'], where: { askedAt }, _count: { _all: true } }),
+    prisma.searchAnswer.aggregate({ where: { askedAt }, _sum: { known: true, knownNamed: true, knownSeen: true } }),
+    prisma.searchClaim.groupBy({ by: ['verdict'], where: { answer: { askedAt } }, _count: { _all: true } }),
+  ]);
+  const inState = (...states: string[]) => answers.filter((a) => states.includes(a.state)).reduce((n, a) => n + a._count._all, 0);
+  return {
+    mode: key === null ? 'off' : mode, spent: spent / DOLLAR, most: month / DOLLAR,
+    answered: inState('ANSWERED', 'CHECKED'), failed: inState('FAILED'),
+    concerts: Object.fromEntries(claims.map((c) => [c.verdict ?? 'not checked', c._count._all])),
+    known: against._sum.known ?? 0, knownNamed: against._sum.knownNamed ?? 0, knownSeen: against._sum.knownSeen ?? 0,
+  };
+}
+
+/** All of it, for GET /api/ingest/search. */
 export async function allNumbers(now: number, days: number, examples: number) {
   const from = now - days * DAY;
   const [answers, before, state, leftOut, judgedWrong, missed] = await Promise.all([

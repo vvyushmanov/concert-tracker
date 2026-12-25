@@ -44,10 +44,10 @@ const LINES: Line[] = [
   ['Wrong, of those looked at', (n) => share(n.judged.wrong, n.judged.wrong + n.judged.right)],
 ];
 
-/** A wide table scrolls by itself on a phone, also with the keyboard. */
+/** A wide table scrolls by itself on a phone, also with the keyboard. A group: the region is the section around it. */
 function Table({ label, head, children }: { label: string; head: string[]; children: ReactNode }) {
   return (
-    <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto">
+    <div role="group" aria-label={label} tabIndex={0} className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead className="text-gray-600 dark:text-gray-400">
           <tr>{head.map((h, i) => <th key={h || i} scope="col" className={`py-2 pr-4 font-medium last:pr-0 ${i > 0 ? 'whitespace-nowrap text-right' : ''}`}>{h || <span className="sr-only">What</span>}</th>)}</tr>
