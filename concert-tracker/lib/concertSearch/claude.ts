@@ -20,7 +20,8 @@ const LONG_PROMPT = { over: 100_000, times: 5 };
 /** The dearest of the trials' 130 questions was 0.21 dollars, with the limits of now 0.08. */
 const HIGHEST = 0.3 * DOLLAR;
 
-const TIMEOUT_MS = 10 * 60_000;
+/** For a question with all its requests and pauses. The trials' took a minute at most. */
+export const TIMEOUT = { ms: 10 * 60_000 };
 const REQUESTS = 5;
 /** Turned away before it began: 429 and 529. */
 const TRIES = 4;
@@ -61,7 +62,7 @@ function wrongEnd(reason: Anthropic.StopReason | null): Failure | null {
 }
 
 export function claude(apiKey: string, baseURL = 'https://api.anthropic.com'): Engine {
-  const client = new Anthropic({ apiKey, authToken: null, baseURL, maxRetries: 0, timeout: TIMEOUT_MS, logLevel: 'off', openTelemetry: false });
+  const client = new Anthropic({ apiKey, authToken: null, baseURL, maxRetries: 0, timeout: TIMEOUT.ms, logLevel: 'off', openTelemetry: false });
   const clean = (text: string) => cut(text.replaceAll(apiKey, '***'), 500);
 
   /** Again only after an answer that says it never began. */
@@ -83,7 +84,8 @@ export function claude(apiKey: string, baseURL = 'https://api.anthropic.com'): E
 
   return {
     name: 'claude', model: MODEL, highestPrice: HIGHEST,
-    async ask(question, { leftOut, signal }): Promise<Answer> {
+    async ask(question, { leftOut, signal: stop }): Promise<Answer> {
+      const signal = AbortSignal.any([AbortSignal.timeout(TIMEOUT.ms), ...(stop ? [stop] : [])]);
       const limits = { allowed_callers: ['direct' as const], blocked_domains: leftOut };
       const messages: Anthropic.MessageParam[] = [{ role: 'user', content: textOf(question) }];
       let bill = nothing();
@@ -107,7 +109,7 @@ export function claude(apiKey: string, baseURL = 'https://api.anthropic.com'): E
             ...(container && { container }),
           }, signal);
         } catch (e) {
-          signal?.throwIfAborted();
+          stop?.throwIfAborted();
           const status = e instanceof Anthropic.APIError ? e.status : undefined;
           if (e instanceof Anthropic.APIError && status !== undefined && status !== 504) { // answered: what is turned away isn't billed
             const after = parseRetryAfter(e.headers?.get('retry-after') ?? null) ?? undefined;
@@ -120,7 +122,8 @@ export function claude(apiKey: string, baseURL = 'https://api.anthropic.com'): E
         const said = message.content.filter((block) => block.type === 'text').at(-1)?.text;
         if (said !== undefined) texts.push(said);
         const wrong = wrongEnd(message.stop_reason);
-        if (wrong === 'paused' && request < REQUESTS) {
+        // The limits of the tools count for each request: another one could cost as much as all before it
+        if (wrong === 'paused' && request < REQUESTS && bill.price < HIGHEST / 2) {
           messages.push({ role: 'assistant', content: message.content });
           container = message.container?.id ?? container;
           continue;

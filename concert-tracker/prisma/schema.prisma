@@ -88,6 +88,8 @@ model Artist {
   setlist   ArtistSetlist?
   hints     ArtistHint[]
   unfollowedPlays UnfollowedPlays[]
+  search    ArtistSearch?
+  answers   SearchAnswer[]
 
   @@index([spotifyId])
 }
@@ -874,6 +876,9 @@ model ArtistConcert {
   isPrimary Boolean @default(false)  // True for the headliner/main artist
   createdAt Int @default(0)
   updatedAt Int @default(0)
+  // Of a link that a search has brought (#344): it is news only to whoever has waited for the artist since then, or longer
+  // (lib/news.ts). The first answer about an artist brings the whole tour, and nobody knows how old that is. null: anybody
+  tellSince Int?
 
   artist  Artist  @relation(fields: [artistId], references: [id], onDelete: Cascade)
   concert Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
@@ -904,9 +909,106 @@ model IngestBatch {
   listings   Int?                                       // # concerts sent; null = one had no listing number, or from before #92
   firstDay   Int?                                       // earliest concert day among them (midnight UTC)
   createdAt  Int                                        // enqueued at (unix seconds)
+  observedAt Int?                                       // when somebody saw what is in it, if that was long before (#344: a search); null: createdAt
   startedAt  Int?                                       // claimed (PROCESSING) at
   finishedAt Int?                                       // DONE/ERROR at
 
   @@index([status, finishedAt]) // the schedule asks once a minute when the last one was finished
   @@index([createdAt])
+}
+
+// The concert search (#344, lib/concertSearch). Who is asked about next: a row per artist that was ever asked about.
+model ArtistSearch {
+  artistId   Int     @id
+  nextAt     Int                                 // Unix ts: the regular round doesn't ask before; set before asking, so a failure waits too
+  askedAt    Int?                                // of the last question, whatever came of it
+  answeredAt Int?                                // askedAt of the last one that got a whole answer
+  failures   Int     @default(0)                 // in a row
+  beyond     String  @default("") @db.VarChar(255) // the countries that one was asked for besides the usual ones: "jp,us"
+  site       String? @db.VarChar(500)            // the artist's own, from MusicBrainz
+  about      String? @db.VarChar(255)            // "metalcore, United States": which one of that name
+  lookedUpAt Int?                                // when MusicBrainz was asked for these two
+  artist     Artist  @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@index([nextAt])
+}
+
+// A question, written down before it is asked, at the highest price it can have (#344): one that gets no answer may be on
+// the bill. The rows stay for good, the numbers of the search are made from them (#348); only `text` goes after 90 days.
+model SearchAnswer {
+  id           Int         @id @default(autoincrement())
+  artistId     Int?
+  name         String      @db.VarChar(255)   // the artist's, as it was asked about
+  engine       String      @db.VarChar(20)    // claude
+  model        String      @db.VarChar(60)
+  question     Int                            // VERSION in lib/concertSearch/question.ts
+  check        Int                            // VERSION in lib/pageCheck/verify.ts
+  why          String      @db.VarChar(20)    // followed | country | lost | round | hand (lib/concertSearch/due.ts)
+  beyond       String      @default("") @db.VarChar(255) // as in ArtistSearch
+  crawled      Boolean                        // the crawl has a concert of theirs: metal, more or less
+  leftOut      Int         @default(0)        // how many sites it was told not to use
+  state        SearchState @default(ASKED)
+  failure      String?     @db.VarChar(20)    // FAILED: lib/concertSearch/engine.ts, or 'interrupted'
+  detail       String?     @db.VarChar(500)   // what it said then
+  askedAt      Int
+  seconds      Int?
+  price        Int                            // millionths of a dollar
+  guessed      Boolean     @default(true)     // the price is the highest it can be, not the one of the bill
+  inputTokens  Int         @default(0)
+  cacheWrites  Int         @default(0)
+  cacheReads   Int         @default(0)
+  outputTokens Int         @default(0)
+  searches     Int         @default(0)
+  fetches      Int         @default(0)
+  known        Int?                           // concerts the crawl knew then, where the question was about
+  knownNamed   Int?                           // of these: how many the answer had
+  knownSeen    Int?                           // of these: how many our check has confirmed
+  missed       String?     @db.Text           // of these: the ids it didn't have, "12,15"
+  text         String?     @db.LongText       // the answer as it came
+  artist       Artist?     @relation(fields: [artistId], references: [id], onDelete: SetNull)
+  claims       SearchClaim[]
+
+  @@index([artistId, askedAt])
+  @@index([askedAt])
+  @@index([state])
+}
+
+enum SearchState {
+  ASKED
+  ANSWERED // its concerts are in SearchClaim, not all of them checked
+  CHECKED  // what becomes of each concert says SearchClaim
+  FAILED
+}
+
+// A concert that an answer names, and what became of it (#344, #348). Stays for good, but for `evidence`.
+model SearchClaim {
+  id        Int     @id @default(autoincrement())
+  answerId  Int
+  day       Int?                       // the artist plays, midnight UTC; null: the answer names none
+  city      String  @db.VarChar(255)
+  country   String? @db.VarChar(10)    // ISO code; null: there is no such one
+  status    String  @db.VarChar(20)    // on | postponed | cancelled
+  byOthers  Boolean @default(false)    // somebody else plays their music
+  said      String  @db.Text           // JSON: the rest of what the answer says (lib/concertSearch/check.ts)
+  evidence  String? @db.Text           // the words it has seen; for 90 days
+  verdict   String? @db.VarChar(20)    // confirmed | not there | unopened | held back; null: not checked yet
+  why       String? @db.VarChar(100)   // for all but the first
+  again     Boolean @default(false)    // unopened, and it may work later
+  tries     Int     @default(0)
+  seenAt    Int?                       // when our check last looked
+  pages     String? @db.Text           // JSON, how it went with each page (PageSeen in lib/concertSearch/check.ts)
+  confirmed String? @db.Text           // JSON: what our check has seen, for the writer
+  batchId   String? @db.VarChar(255)   // the IngestBatch it was handed to the writer in
+  dry       Boolean @default(false)    // the four below are what the writer would have done (nothing was stored)
+  fate      String? @db.VarChar(20)    // new | joined | again (it was known by a search already) | rejected
+  changed   String? @db.VarChar(255)   // which columns of the concert that changed: "venue,dateEnd"
+  concertId Int?                       // may have been merged since: ConcertAlias
+  sourceId  String? @db.VarChar(64)    // ConcertSource
+  storedAt  Int?
+  answer    SearchAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+
+  @@index([answerId])
+  @@index([day])
+  @@index([concertId])
+  @@index([storedAt])
 }

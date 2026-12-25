@@ -18,6 +18,8 @@
  */
 import type { ConcertSource } from '@prisma/client';
 import { concertDayKey, DAY_SECONDS as DAY, parseDayKey, serverToday } from '@/lib/concertDates';
+import { longerNamesOf, namesOfCity } from '@/lib/concertSearch/claim';
+import { resolveCountry } from '@/lib/countryNames';
 import { artistOf, FOUND, foundBy, placeOf, showsBetween } from '@/lib/ingest/evenings';
 import { nothingYet, retell, retellAll, TRANSACTION } from '@/lib/ingest/retell';
 import { readSaid, saidBy } from '@/lib/ingest/said';
@@ -30,7 +32,6 @@ import { isTakenDown, MOST_PAGES, reader, verify, type Reader } from '@/lib/page
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import type { Found } from '@/lib/sameEvening';
-import { fold } from '@/lib/sameShow';
 import { seenAt } from '@/lib/standing';
 
 const DEADLINE_S = 3600;
@@ -129,8 +130,10 @@ async function lookFor(artistId: number, all: Row[], now: number, open: typeof o
     const found = await foundBy(prisma, row);
     if (!found) continue;
     const { artist } = found;
-    longerNames ??= (await prisma.artist.findMany({ where: { name: { contains: artist }, id: { not: artistId } }, select: { name: true } })).map((a) => a.name).filter((name) => fold(name) !== fold(artist));
-    const claim: Claim = { artist, day: concertDayKey(row.from), cities: [...found.cityNames, readSaid(row.said)?.city_on_pages ?? []].flat(), venue: found.venue || undefined, longerNames };
+    longerNames ??= await longerNamesOf(artist);
+    const { city, country, city_on_pages: onPages = [] } = readSaid(row.said)!;
+    const cities = [...found.cityNames, ...await namesOfCity(resolveCountry(country)?.code ?? country, city), onPages].flat();
+    const claim: Claim = { artist, day: concertDayKey(row.from), cities, venue: found.venue || undefined, longerNames };
     let finding = await find(claim, row, read);
     // The second time in a row, or the page says so: where is it now?
     if (finding.kind === 'cancelled' || (['missing', 'elsewhere'].includes(finding.kind) && row.missedAt !== null)) {

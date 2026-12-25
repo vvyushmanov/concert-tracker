@@ -3,7 +3,7 @@
  *
  *   npx tsx tests/search-sites.test.ts
  */
-import { sitesToLeaveOut, type Attempt } from '@/lib/concertSearch/sites';
+import { countedSite, sitesToLeaveOut, type Attempt } from '@/lib/concertSearch/sites';
 import { CLOSED_SITES } from '@/lib/pageCheck/sites';
 
 let passed = 0;
@@ -18,7 +18,7 @@ const DAY = 86_400;
 const START = Date.UTC(2027, 0, 10) / 1000;
 /** '-': in vain, '+': it could be read; one answer a day. */
 const days = (site: string, what: string, from = START): Attempt[] => [...what].map((c, i) => ({ site, at: from + i * DAY, good: c === '+' }));
-const out = (attempts: Attempt[], after = 5, ofArtist?: string[]) => sitesToLeaveOut(attempts, START + after * DAY, ofArtist);
+const out = (attempts: Attempt[], after = 5) => sitesToLeaveOut(attempts, START + after * DAY);
 const isOut = (attempts: Attempt[], after?: number) => out(attempts, after).includes('a.example');
 
 eq(CLOSED_SITES.every((site) => out([]).includes(site)), true, 'the closed ones, always');
@@ -29,8 +29,8 @@ eq(isOut(days('a.example', '---').map((a) => ({ ...a, at: START }))), false, 'no
 eq([isOut(days('a.example', '---'), 43), isOut(days('a.example', '---'), 45)], [true, false], 'six weeks later it gets another chance');
 eq(isOut([...days('a.example', '---'), ...days('a.example', '-', START + 45 * DAY)], 50), true, 'in vain again: out again');
 eq(isOut(days('a.example', '---').reverse()), true, 'in whatever order they come');
-eq(out([], 5, ['b.example']).includes('b.example'), true, 'one artist\'s last answer');
-eq(out([], 5, ['3.4', 'localhost', 'B ad']).filter((s) => ['3.4', 'localhost', 'B ad'].includes(s)), [], 'only names of sites');
+eq(out(days('3.4', '---')).includes('3.4'), false, 'only names of sites');
+eq(['https://www.a.example/x', 'http://tickets.shop.co.uk', 'https://Band.WordPress.com/tour', 'https://band.bandcamp.com/'].map(countedSite), ['a.example', 'shop.co.uk', 'band.wordpress.com', 'band.bandcamp.com'], 'where everybody has a site of their own, each counts for itself');
 const many = out(Array.from({ length: 100 }, (_, i) => days(`s${i}.example`, '---')).flat());
 eq([many.length, CLOSED_SITES.every((site) => many.includes(site))], [60, true], 'at most sixty, the closed ones among them');
 

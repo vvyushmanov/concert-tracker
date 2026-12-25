@@ -3,9 +3,20 @@
  * what the search finds there is paid for and never stored, and told to look elsewhere it finds the same dates on a
  * page that can be read (#342). Pure: the attempts come from what was written down with each claim.
  */
-import { CLOSED_SITES } from '@/lib/pageCheck/sites';
+import { CLOSED_SITES, siteOf } from '@/lib/pageCheck/sites';
 
-/** A site in one answer: could at least one of its pages be read, and did it show days? */
+/** Where everybody has a site of their own: one band's says nothing about the next one's. */
+const SHARED = new Set(['wordpress.com', 'blogspot.com', 'bandcamp.com', 'tumblr.com', 'wixsite.com', 'weebly.com', 'jimdofree.com', 'jimdosite.com', 'squarespace.com',
+  'webnode.page', 'substack.com', 'github.io', 'carrd.co', 'bandzoogle.com', 'bigcartel.com', 'myshopify.com', 'webflow.io', 'netlify.app', 'vercel.app', 'google.com']);
+
+/** The site an address belongs to, as it is counted and left out. */
+export function countedSite(address: string): string {
+  const host = new URL(address).hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
+  const { site } = siteOf(host);
+  return SHARED.has(site) ? host : site;
+}
+
+/** A site in one answer: could at least one of its pages be read, and did it show days? What only failed for the moment is none. */
 export interface Attempt {
   site: string;
   /** Unix seconds. */
@@ -26,11 +37,8 @@ const ANOTHER_CHANCE_S = 42 * DAY_S;
 const MOST = 60;
 const isDomain = (site: string) => /^([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/.test(site);
 
-/**
- * The last three answers or more were in vain, on two days or more: on one day it may have been our own connection.
- * `ofArtist`: the sites that were no use in this artist's last answer. For them once is enough: it found the same page again.
- */
-export function sitesToLeaveOut(attempts: Attempt[], now: number, ofArtist: string[] = []): string[] {
+/** The last three answers or more were in vain, on two days or more: on one day it may have been our own connection. */
+export function sitesToLeaveOut(attempts: Attempt[], now: number): string[] {
   const vain = new Map(TRIALS.map((site) => [site, { answers: IN_VAIN, first: TRIALS_AT - DAY_S, last: TRIALS_AT }]));
   for (const { site, at, good } of [...attempts].sort((a, b) => a.at - b.at)) {
     if (good) { vain.delete(site); continue; }
@@ -39,5 +47,5 @@ export function sitesToLeaveOut(attempts: Attempt[], now: number, ofArtist: stri
   }
   const useless = [...vain].filter(([, v]) => v.answers >= IN_VAIN && v.last - v.first >= DAY_S && now - v.last < ANOTHER_CHANCE_S)
     .sort(([a, x], [b, y]) => y.answers - x.answers || (a < b ? -1 : 1)).map(([site]) => site);
-  return [...new Set([...CLOSED_SITES, ...ofArtist, ...useless])].filter(isDomain).slice(0, MOST);
+  return [...new Set([...CLOSED_SITES, ...useless])].filter(isDomain).slice(0, MOST);
 }
