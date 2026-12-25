@@ -1,0 +1,66 @@
+/**
+ * What of a file is taken for a user's backup (#326): it may be another one, a newer one, or made up.
+ *
+ *   npx tsx tests/backup-format.test.ts
+ */
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { NotABackup, readBackup, VERSION, type Backup } from '@/lib/backup/format';
+
+let failed = 0;
+function eq<T>(actual: T, expected: T, msg: string) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (!ok) failed++;
+  (ok ? console.log : console.error)(`  ${ok ? '✅' : '❌'} ${msg}${ok ? '' : ` — expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`}`);
+}
+const now = 1_798_000_100;
+/** A file of the first version. It stays as it is: whoever changes the format has to go on reading it. */
+const text = readFileSync(join(__dirname, 'backup-v1.json'), 'utf8');
+const file = (): Backup => JSON.parse(text);
+const refused = (v: unknown, at = now): string | null => {
+  try {
+    readBackup(typeof v === 'string' ? v : JSON.stringify(v), at);
+    return null;
+  } catch (e) {
+    return e instanceof NotABackup ? e.message : `not NotABackup: ${e}`;
+  }
+};
+const changed = (change: (f: any) => void) => {
+  const f = file();
+  change(f);
+  return f;
+};
+const URL_1 = file().concerts[0].listing.event_url;
+
+console.log('A backup:');
+/** In one order: JSON doesn't care. */
+const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : typeof v === 'object' && v !== null ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, w]) => [k, sorted(w)])) : v);
+const { unreadable, ...read } = readBackup(text, now);
+eq([unreadable, VERSION], [0, 1], 'one of version 1 is read');
+eq(sorted(read), sorted(file()), 'and nothing of it is lost');
+
+console.log('What is none:');
+eq(['', 'PK\u0003\u0004', '[]', 'null', '7', '{"app":"other"}'].map((t) => refused(t)?.startsWith('This is no backup')), Array(6).fill(true), 'another file');
+eq(refused({ ...file(), version: VERSION + 1 })?.includes('newer version of the app'), true, 'one of a newer version, whatever is in it');
+eq(refused({ app: 'concert-tracker', version: VERSION + 1 })?.includes('newer version of the app'), true, 'also when it looks quite different');
+eq([0, 1.5, '1', null].map((version) => refused({ ...file(), version })?.includes('damaged')), Array(4).fill(true), 'one without a version');
+eq(['concerts', 'countries', 'artists', 'marks', 'trips', 'weeks', 'plays', 'settings'].map((key) => refused({ ...file(), [key]: undefined })?.includes('damaged')), Array(8).fill(true), 'one that lacks a part');
+eq(refused(file(), now - 10 * 86_400)?.includes('in the future'), true, 'one from the future');
+eq(refused({ ...file(), trips: Array(501).fill(file().trips[0]) }), 'The file has more than 500 trips. That is more than this server takes.', 'one with more than anybody has');
+eq([[2, 1], [1_700_000_000, 1_700_000_001, 1_700_000_002]].map((at) => refused(changed((f) => { f.plays.at = at; f.plays.track = [0, 0, 9].slice(0, at.length); }))?.includes('damaged')), [true, true], 'one whose plays are out of order, or of no track');
+
+console.log('Entries nobody can read are left out:');
+const left = (change: (f: any) => void) => {
+  const b = readBackup(JSON.stringify(changed(change)), now);
+  return [b.unreadable, b.concerts.length, b.marks.length, b.trips.length, b.weeks.length, b.artists.length];
+};
+eq(left((f) => { f.concerts[0].listing.date_start = '2027-02-30'; }), [4, 0, 0, 0, 0, 2], 'a concert on no day, and what is about it');
+eq(left((f) => { f.marks.push({ ...f.marks[0], status: 'MAYBE' }, { ...f.marks[0], concert: 'https://elsewhere.example/' }, { ...f.marks[0], notes: 'x'.repeat(70_000) }, null, 7); }), [5, 1, 1, 1, 1, 2], 'marks');
+eq(left((f) => { f.trips.push({ ...f.trips[0], back: f.trips[0].out }, { ...f.trips[0], back: '2027-09-01' }, { ...f.trips[0], name: ' ' }, { ...f.trips[0], tells: { visa: true } }, { ...f.trips[0], turnedDown: ['https://en.concerts-metal.com/concert_-_Unknown-990000999.html'] }, { ...f.trips[0], visaTold: [{ days: 0, by: '2027-02-01' }] }); }), [6, 1, 1, 1, 1, 2], 'trips without days, too long, without a name');
+eq(left((f) => { f.artists.push({ ...f.artists[0], name: '' }, { ...f.artists[0], name: 'x'.repeat(256) }, { ...f.artists[0], mbid: '../../' }, { ...f.artists[0], lastfm: { plays: -1, year: 0, at: 0 } }); }), [4, 1, 1, 1, 1, 2], 'artists');
+eq(readBackup(JSON.stringify(changed((f) => { f.marks[0].updatedAt = 2_000_000_000; f.settings.HOME_CITY.changedAt = 2_000_000_000; })), now).marks[0].updatedAt, 1_798_000_000, 'nothing in it was changed after it was made');
+eq((readBackup(text.replace('"HOME_CITY"', '"__proto__"'), now).settings as { value?: unknown }).value, undefined, "a setting's key does no harm");
+eq(readBackup(text, now).marks[0].concert, URL_1, 'a mark names its concert by address');
+
+console.log(failed ? `\n${failed} failed` : '\nAll passed');
+process.exit(failed ? 1 : 0);

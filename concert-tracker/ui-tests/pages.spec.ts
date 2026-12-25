@@ -87,6 +87,7 @@ const USER: Record<string, Record<string, Url>> = {
     'calendar settings': () => '/settings?tab=calendar',
     'country settings': () => '/settings?tab=countries',
     'privacy settings': () => '/settings?tab=privacy',
+    'backup settings': () => '/settings?tab=backup',
   },
 };
 const ADMIN: Record<string, Record<string, Url>> = {

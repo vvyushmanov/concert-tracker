@@ -40,8 +40,39 @@ export async function dropCollected(tx: Tx, userId: number, ranges?: { fromAt: n
   return gone;
 }
 
+/** When, the track, its artist and Spotify's ID of them: a play as a row. */
+export type PlayRow = [playedAt: number, trackId: string, artistName: string, artistId: string | null];
+
+/** Those that are there stay. As one value: a statement with a place for each of thousands takes the database 200 MB, and it has 256. */
+const insert = (tx: Tx, userId: number, source: 'api' | 'file', rows: PlayRow[]) => tx.$executeRaw`
+  INSERT IGNORE INTO SpotifyPlay (userId, playedAt, trackId, artistName, artistId, source)
+  SELECT ${userId}, playedAt, trackId, artistName, artistId, ${source}
+  FROM JSON_TABLE(${JSON.stringify(rows)}, '$[*]' COLUMNS (
+    playedAt INT PATH '$[0]', trackId VARCHAR(22) PATH '$[1]', artistName VARCHAR(255) PATH '$[2]', artistId VARCHAR(22) PATH '$[3]'
+  )) AS plays`;
+
+/** Store plays that another server collected (lib/backup/import.ts). Where a history file covers the time, its own are all there are. */
+export const storeCollected = (userId: number, rows: PlayRow[]): Promise<void> =>
+  retryWrite(() => prisma.$transaction(async (tx) => {
+    await insert(tx, userId, 'api', rows);
+    await dropCollected(tx, userId);
+  }, { timeout: 30_000 }));
+
+/** How many of these storePart() or storeCollected() would add. */
+export async function countNew(userId: number, source: 'api' | 'file', rows: PlayRow[]): Promise<number> {
+  const [{ n }] = await prisma.$queryRaw<{ n: bigint }[]>`
+    SELECT COUNT(*) AS n
+    FROM JSON_TABLE(${JSON.stringify(rows)}, '$[*]' COLUMNS (playedAt INT PATH '$[0]', trackId VARCHAR(22) PATH '$[1]')) t
+    LEFT JOIN SpotifyPlay p ON p.userId = ${userId} AND p.playedAt = t.playedAt AND p.trackId = t.trackId COLLATE utf8mb4_unicode_ci
+    WHERE IF(${source} = 'file', p.source IS NULL OR p.source = 'api', p.source IS NULL
+      AND NOT EXISTS (SELECT 1 FROM SpotifyFileRange r WHERE r.userId = ${userId} AND t.playedAt BETWEEN r.fromAt AND r.toAt)
+      AND NOT EXISTS (SELECT 1 FROM SpotifyPlay f WHERE f.userId = ${userId} AND f.source = 'file' AND f.trackId = t.trackId COLLATE utf8mb4_unicode_ci
+                      AND f.playedAt BETWEEN t.playedAt - ${APART} AND t.playedAt + ${APART}))`;
+  return Number(n);
+}
+
 /** Store one part. The same one twice changes nothing. */
-export async function storePart(userId: number, { from, to, artists, plays }: Part): Promise<void> {
+export async function storePart(userId: number, { from, to, artists, artistIds, plays }: Part): Promise<void> {
   await retryWrite(() => prisma.$transaction(async (tx) => {
     // One row for one stretch without a hole
     const touching = await tx.spotifyFileRange.findMany({ where: { userId, fromAt: { lte: to }, toAt: { gte: from } } });
@@ -55,17 +86,10 @@ export async function storePart(userId: number, { from, to, artists, plays }: Pa
     });
     const songs = new Map(collected.map((p) => [p.trackId, p]));
     await dropCollected(tx, userId, [{ fromAt, toAt }]); // before: one with the very same second would keep the file's out
-    // As one value: a statement with a place for each of thousands takes the database 200 MB, and it has 256
-    const rows = plays.map(([playedAt, artist, trackId]) => {
-      const song = songs.get(trackId);
-      return [playedAt, trackId, song?.artistName ?? artists[artist], song?.artistId ?? null];
-    });
-    await tx.$executeRaw`
-      INSERT IGNORE INTO SpotifyPlay (userId, playedAt, trackId, artistName, artistId, source)
-      SELECT ${userId}, playedAt, trackId, artistName, artistId, 'file'
-      FROM JSON_TABLE(${JSON.stringify(rows)}, '$[*]' COLUMNS (
-        playedAt INT PATH '$[0]', trackId VARCHAR(22) PATH '$[1]', artistName VARCHAR(255) PATH '$[2]', artistId VARCHAR(22) PATH '$[3]'
-      )) AS plays`;
+    await insert(tx, userId, 'file', plays.map(([playedAt, artist, trackId]) => {
+      const { artistName, artistId } = songs.get(trackId) ?? { artistName: artists[artist], artistId: artistIds?.[artist] ?? null };
+      return [playedAt, trackId, artistName, artistId];
+    }));
     await dropCollected(tx, userId, [{ fromAt, toAt }]); // and now those just outside, which it takes the file's plays to know
     // What was missed between two looks is there now
     await tx.spotifyAccount.updateMany({ where: { userId, gapFrom: { gte: fromAt }, gapTo: { lte: toAt + APART } }, data: { gapFrom: null, gapTo: null } });

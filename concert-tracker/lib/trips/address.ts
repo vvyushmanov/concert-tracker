@@ -15,9 +15,9 @@ export interface Address {
 }
 
 /** More than any trip has. */
-const MAX_IDS = 40;
+export const MAX_IDS = 40;
 /** Longer than any limit: a wrong address must not draw a year. */
-const MAX_DAYS = 31;
+export const MAX_DAYS = 31;
 
 const ids = (text: string | null): number[] =>
   Array.from(new Set((text ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 2 ** 31))).slice(0, MAX_IDS);
