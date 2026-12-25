@@ -74,6 +74,8 @@ what they skipped.
 Only countries on somebody's list are crawled, twice a day. One that nobody had before says that its concerts are
 on their way: in the setup, in the settings, and where the list would be empty (`lib/newCountries.ts`, #361). It
 stops with the first page that is stored of it, or after a day and a half.
+A country is found by the name people use ("England", "Holland") or its name in the browser's language, from a list
+that narrows down while one types (`app/components/CountryField.tsx`, `lib/countryNames.ts`).
 
 **Settings → Home and trips** has "Go through the setup again", and so has an empty list of concerts, from
 the artists on. That is how somebody who was here before a step existed gets to see it.
