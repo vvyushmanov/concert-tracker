@@ -1,4 +1,4 @@
-import { expect, prisma, test } from './fixtures';
+import { expect, noSeriousProblems, prisma, test } from './fixtures';
 
 test('a user adds a country to their list by its code', async ({ page, allowErrors }) => {
   // The refusal below: the browser's word for it, and the page's
@@ -23,6 +23,48 @@ test('a user adds a country to their list by its code', async ({ page, allowErro
   await page.getByPlaceholder('Search by name or code...').fill('iceland');
   await expect(page.getByText('Iceland', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Deactivate' })).toHaveCount(1);
+});
+
+test('the list narrows down while one types, and knows the names people use', async ({ page, user }) => {
+  await page.goto('/settings?tab=countries');
+  const field = page.getByRole('combobox', { name: 'Add New Country' });
+  const options = page.getByRole('listbox', { name: 'Countries that fit' }).getByRole('option');
+  await expect(options).toHaveCount(0);
+  await field.fill('uni');
+  await expect(options).toHaveText(['United Arab Emirates', 'United Kingdom', 'United States', 'United States Minor Outlying Islands']);
+  await noSeriousProblems(page);
+
+  // Not clear yet: nothing is guessed
+  await field.press('Enter');
+  await expect(page.getByText('Several countries fit. Pick one from the list.')).toBeVisible();
+  await field.press('Escape');
+  await expect(options).toHaveCount(0);
+
+  await field.fill('engl');
+  await expect(options).toHaveText(['United KingdomEngland']);
+  await options.first().click();
+  await expect(page.getByText(/^(Added|Country) United Kingdom \(gb\)/)).toBeVisible();
+  await expect(field).toHaveValue('');
+  expect(await prisma.userActiveCountry.count({ where: { userId: user.id, country: { code: 'gb' } } })).toBe(1);
+
+  // With the keys, too
+  await field.fill('kor');
+  await expect(options).toHaveCount(2);
+  await field.press('ArrowDown');
+  await field.press('ArrowDown');
+  await field.press('ArrowUp');
+  await expect(page.getByRole('option', { name: 'South Korea', selected: true })).toBeVisible();
+  await field.press('Enter');
+  await expect(page.getByText(/^(Added|Country) South Korea \(kr\)/)).toBeVisible();
+});
+
+test.describe('a browser in another language', () => {
+  test.use({ locale: 'de-DE' });
+  test('finds a country by what it is called there', async ({ page }) => {
+    await page.goto('/settings?tab=countries');
+    await page.getByRole('combobox', { name: 'Add New Country' }).fill('öster');
+    await expect(page.getByRole('option')).toHaveText(['AustriaÖsterreich']);
+  });
 });
 
 test('the page of a country filters its concerts by artist and city', async ({ page }) => {

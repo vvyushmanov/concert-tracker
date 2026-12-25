@@ -30,8 +30,10 @@ Both keys go into the admin settings (or `.env`, copied into an empty database o
 Each works without the other, also when the other's key is refused. Without the Aviasales token, though, a paid search goes out from
 every departure airport, not only from those that have a route.
 
-`FLIGHTS_JOB_ENABLED=false` turns the searches off whatever keys are stored. A copy of the
+`FLIGHTS_JOB_ENABLED=false` turns the job's searches off whatever keys are stored. A copy of the
 production database has production's keys: set it there, or both spend the same allowance.
+What a user asks for by choosing a flight for a trip goes on, with its own limit;
+`FLIGHT_SEARCH_ENABLED=false` turns that off, too (#367).
 
 Each user departs from up to four airports, suggested from the home city and editable in
 the settings. The airports (`lib/flights/airports.json`) come from

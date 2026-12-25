@@ -1,5 +1,7 @@
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
+import OpenInBrowser from '@/app/components/OpenInBrowser';
 import { ProviderLink } from '@/app/components/ProviderButtons';
 import LoginForm from './LoginForm';
 import { problemText } from './problems';
@@ -22,7 +24,7 @@ export default async function LoginPage({
     redirect(callbackUrl);
   }
 
-  const providers = await availableProviders();
+  const [providers, asked] = await Promise.all([availableProviders(), headers()]);
   const problem = problemText(params.problem, params.with);
 
   return (
@@ -38,6 +40,7 @@ export default async function LoginPage({
           </p>
         </div>
         {problem && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{problem}</p>}
+        {providers.includes('google') && <OpenInBrowser userAgent={asked.get('user-agent') ?? ''} />}
         {providers.length > 0 && (
           <div className="space-y-3">
             {providers.map((id) => <ProviderLink key={id} id={id} callbackUrl={callbackUrl} ask={problem !== null} />)}

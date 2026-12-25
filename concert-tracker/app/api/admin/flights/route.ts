@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { BY_HAND_PER_DAY, BY_HAND_PER_MONTH, PAID_PER_DAY, PAID_PER_MONTH, paidRequests, requestsByHand } from '@/lib/flights/limits';
-import { flightsEnabled } from '@/lib/flights/rules';
+import { flightsEnabled, searchEnabled } from '@/lib/flights/rules';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +17,7 @@ export async function GET() {
   ]);
   return NextResponse.json({
     enabled: flightsEnabled(),
+    byHandEnabled: searchEnabled(),
     paid: { ...used, perDay: PAID_PER_DAY, perMonth: PAID_PER_MONTH },
     byHand: { ...byHand, perDay: BY_HAND_PER_DAY, perMonth: BY_HAND_PER_MONTH },
     pauses: pauses.map((p) => ({ source: p.provider, until: p.nextAttemptAt, reason: p.reason })),

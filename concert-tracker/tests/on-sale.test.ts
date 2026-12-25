@@ -61,6 +61,10 @@ async function main() {
   console.log('Asking:');
   eq([await numbers(), asked.length], ['off', 0], 'without a key nobody is asked');
   await prisma.setting.create({ data: { key: 'IGNAV_API_KEY', value: 'k', valueType: 'string', createdAt: now, updatedAt: now } });
+  process.env.FLIGHT_SEARCH_ENABLED = 'false';
+  eq([await numbers(), asked.length], ['off', 0], 'nor on a server that must not');
+  delete process.env.FLIGHT_SEARCH_ENABLED;
+  process.env.FLIGHTS_JOB_ENABLED = 'false'; // that is the job's
   flights = [[200, 500, '1'], [210, 200, '2'], [150, 1500, '3']];
   const twice = await Promise.all([numbers(), numbers()]);
   eq(twice, [['210 TP 2,TP 2', '200 TP 1,TP 1', '150 TP 3,TP 3'], ['210 TP 2,TP 2', '200 TP 1,TP 1', '150 TP 3,TP 3']], 'the best by price and time first');

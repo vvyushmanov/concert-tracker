@@ -72,10 +72,8 @@ export async function deleteVisas(userId: number): Promise<void> {
   await retryWrite(() => prisma.userSetting.deleteMany({ where: { userId, key: KEY } }));
 }
 
-/** It has no code of ISO's; the rules and the airports have it as this. */
-const KOSOVO = 'xk';
-const isCountry = (code: string): boolean => code === KOSOVO || resolveCountry(code)?.code === code;
-const countryName = (code: string): string => (code === KOSOVO ? 'Kosovo' : resolveCountry(code)?.name ?? code.toUpperCase());
+const isCountry = (code: string): boolean => resolveCountry(code)?.code === code;
+const countryName = (code: string): string => resolveCountry(code)?.name ?? code.toUpperCase();
 
 export interface PassportInfo {
   /** "Germany". */

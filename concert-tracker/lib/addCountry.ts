@@ -1,6 +1,6 @@
 import type { Country, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { resolveCountry } from '@/lib/countryNames';
+import { countryCalled, resolveCountry } from '@/lib/countryNames';
 import { retryWrite } from '@/lib/retryWrite';
 
 /** The text names no country. */
@@ -10,13 +10,13 @@ export class UnknownCountryError extends Error {
   }
 }
 
-/** Finds or creates the country people call `text`. */
-export async function countryOf(tx: Prisma.TransactionClient, text: string): Promise<{ country: Country; created: boolean }> {
+/** Finds or creates the country people call `text`. `find`: by which names. */
+export async function countryOf(tx: Prisma.TransactionClient, text: string, find = resolveCountry): Promise<{ country: Country; created: boolean }> {
   const input = text.trim();
   // By its stored name first: that may be one ISO doesn't know.
   let country = await tx.country.findUnique({ where: { name: input } });
   if (country) return { country, created: false };
-  const known = resolveCountry(input);
+  const known = find(input);
   if (!known) throw new UnknownCountryError(input);
   country = await tx.country.findUnique({ where: { code: known.code } });
   if (country) return { country, created: false };
@@ -31,7 +31,7 @@ export async function countryOf(tx: Prisma.TransactionClient, text: string): Pro
 export async function addCountry(text: string, userId?: number): Promise<{ country: Country; created: boolean }> {
   return retryWrite(() =>
     prisma.$transaction(async (tx) => {
-      const { country, created } = await countryOf(tx, text);
+      const { country, created } = await countryOf(tx, text, countryCalled);
       if (userId !== undefined) {
         const key = { userId, countryId: country.id };
         const now = Math.floor(Date.now() / 1000);

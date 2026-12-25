@@ -69,6 +69,7 @@ services:
       - SETLISTFM_API_KEY=${SETLISTFM_API_KEY:-}
       - TRANSITOUS_CONTACT=${TRANSITOUS_CONTACT:-}
       - FLIGHTS_JOB_ENABLED=${FLIGHTS_JOB_ENABLED:-true}
+      - FLIGHT_SEARCH_ENABLED=${FLIGHT_SEARCH_ENABLED:-true}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - PUBLIC_URL=${PUBLIC_URL:-}
       # First admin's password; empty: the seed generates one and logs it once
