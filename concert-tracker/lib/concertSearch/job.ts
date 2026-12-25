@@ -249,8 +249,8 @@ export interface SearchReport {
   tried: number;
 }
 
-/** `most`: so many questions at most; `mayStore`: false: nobody would take what is to be stored. */
-export async function searchNow(asking: Asking, { most = Infinity, mayStore = workerEnabled() }: { most?: number; mayStore?: boolean } = {}): Promise<SearchReport> {
+/** `mayStore`: false: nobody would take what is to be stored. */
+export async function searchNow(asking: Asking, { mayStore = workerEnabled() }: { mayStore?: boolean } = {}): Promise<SearchReport> {
   const { signal, tag } = asking;
   const started = nowS();
   const report: SearchReport = { asked: 0, answered: 0, failed: [], left: 0, stopped: null, handed: 0, tried: 0 };
@@ -273,7 +273,7 @@ export async function searchNow(asking: Asking, { most = Infinity, mayStore = wo
   const { due, later } = whoIsDue(await followedArtists(started), { now: started, newPerUser });
   const leftOut = await leftOutNow(started);
   let inARow = 0;
-  await each(due.slice(0, most), async (next) => {
+  await each(due, async (next) => {
     const { name } = next.artist;
     signal?.throwIfAborted();
     if (nowS() - started > ASK_FOR_S) stop('the time is up');
@@ -317,10 +317,10 @@ export async function searchNow(asking: Asking, { most = Infinity, mayStore = wo
 
 const dollars = (price: number) => `$${(price / DOLLAR).toFixed(2)}`;
 
-async function run(engine: Engine, { most, tag, signal }: { most?: number; tag: string; signal: AbortSignal }): Promise<RunResult> {
+async function run(engine: Engine, tag: string, signal: AbortSignal): Promise<RunResult> {
   const started = nowS();
   const mayStore = workerEnabled();
-  const report = await searchNow({ engine, tag, signal }, { most, mayStore });
+  const report = await searchNow({ engine, tag, signal }, { mayStore });
   const [spent, month, claims] = await Promise.all([
     spentSince(started), spentSince(monthStart(started)),
     prisma.searchClaim.groupBy({ by: ['verdict'], where: { answer: { askedAt: { gte: started } } }, _count: { _all: true } }),
@@ -337,12 +337,9 @@ async function run(engine: Engine, { most, tag, signal }: { most?: number; tag: 
 }
 
 /** Null: it is off, or a run is at it already. */
-async function start(startedBy: 'schedule' | 'user', most?: number): Promise<RunResult | null> {
+export async function searchDaily(): Promise<RunResult | null> {
   const { key, mode } = await searchSettings();
   if (!key || mode === 'off') return null;
   const tag = jobTag('search');
-  return runTask({ job: 'search', startedBy, deadlineS: DEADLINE_S, tag }, (signal) => run(claude(key), { most, tag, signal }));
+  return runTask({ job: 'search', startedBy: 'schedule', deadlineS: DEADLINE_S, tag }, (signal) => run(claude(key), tag, signal));
 }
-export const searchDaily = (): Promise<RunResult | null> => start('schedule');
-/** An admin asks for it: so many questions at most. */
-export const searchByHand = (most: number): Promise<RunResult | null> => start('user', most);

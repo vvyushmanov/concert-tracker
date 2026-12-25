@@ -18,7 +18,7 @@ This file has what every task needs, and CI keeps it short (`tools/tests/test_gu
 | `.claude/rules/jobs.md` | background jobs, outside providers, messages |
 | `.claude/rules/tests.md` | the unit and database tests |
 
-How a feature works is in `docs/`: `SIGN_IN`, `SPOTIFY`, `GOOGLE_CALENDAR`, `TELEGRAM`, `FLIGHTS`, `TRIPS`, `BACKUP`, `SETLISTS`, `ARTIST_IMAGES`, `CONFIGURATION_HIERARCHY` (which setting is whose), `DEPLOYMENT_DATABASE` (grants, collation). The other files there are notes from when something was built; the code has moved on since. And nearly every file in `lib/` says at its top what it does and why: read that before asking elsewhere.
+How a feature works is in `docs/`: `SIGN_IN`, `SPOTIFY`, `GOOGLE_CALENDAR`, `TELEGRAM`, `FLIGHTS`, `TRIPS`, `BACKUP`, `SETLISTS`, `CONCERT_SEARCH`, `ARTIST_IMAGES`, `CONFIGURATION_HIERARCHY` (which setting is whose), `DEPLOYMENT_DATABASE` (grants, collation). The other files there are notes from when something was built; the code has moved on since. And nearly every file in `lib/` says at its top what it does and why: read that before asking elsewhere.
 
 ## The project
 
@@ -28,6 +28,7 @@ concert-tracker/          The app: Next.js (App Router), TypeScript, Tailwind, N
 ├── lib/                  Everything the server does
 │   ├── concerts.ts, concertFilters.ts, pageConcert.ts, concertDetail.ts    a user's concerts, what the browser gets of them
 │   ├── ingest/, delisted.ts, duplicates.ts, sameShow.ts, dataSanity.ts     storing the crawl, and looking after it
+│   ├── concertSearch/                                                      the weekly search for each artist's concerts, a paid second source (#344)
 │   ├── pageCheck/                                                          is a concert on this page? What a search finds is checked before it is stored (#342)
 │   ├── jobRuns.ts, jobSchedule.ts, jobHealth.ts                            the background jobs
 │   ├── metadata/, providers/, cityCoords.ts, placeSearch.ts                MBIDs, Spotify IDs, images, coordinates
@@ -126,4 +127,4 @@ A different model family, so it catches what Claude misses. Give it the code or 
 - **A log over ~2000 lines or ~200 KB is never read raw into the session.** Compress it first, for free: `log-triage --show-compressed <file>` (local only; repeats grouped, line refs kept). If the result is small (under ~20 KB), read that instead.
 - If it is still big, do the API pass: `log-triage <file>` or `kubectl logs … | log-triage -q "<question>"`. It runs on Haiku 5.5 by default, `--dry-run` prints the cost, and `--max-cost` (default $0.50) is a hard ceiling on what one run can spend. Then open only the cited lines (`sed -n '1200,1260p' file`).
 - The key lives only in `~/.claude/secrets/anthropic-triage.key`. **Never set `ANTHROPIC_API_KEY`** in the shell profile or in Claude Code settings: Claude Code would switch itself to API billing.
-- Nothing else spends API credits. There is no Claude review in CI; reviews run locally, on the Codex or Claude plan.
+- Nothing else here spends API credits, but the app's own concert search does, with a key and a monthly limit of its own (`docs/CONCERT_SEARCH.md`). Never run it, or a trial of it, without the user's yes. There is no Claude review in CI; reviews run locally, on the Codex or Claude plan.

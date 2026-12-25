@@ -942,7 +942,7 @@ model SearchAnswer {
   engine       String      @db.VarChar(20)    // claude
   model        String      @db.VarChar(60)
   question     Int                            // VERSION in lib/concertSearch/question.ts
-  check        Int                            // VERSION in lib/pageCheck/verify.ts
+  check        Int                            // CHECK_VERSION in lib/concertSearch/check.ts
   why          String      @db.VarChar(20)    // followed | country | lost | round | hand (lib/concertSearch/due.ts)
   beyond       String      @default("") @db.VarChar(255) // as in ArtistSearch
   crawled      Boolean                        // the crawl has a concert of theirs: metal, more or less

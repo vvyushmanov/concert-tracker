@@ -120,7 +120,7 @@ async function main() {
   eq([await short(), api.asked.length], [['busy', 0, false], 1], 'a ceiling of the account says no time: not asked again');
   api.answers(refusal(401, `invalid key ${KEY}`));
   const refused = await ask();
-  eq(refused.kind === 'failed' && [refused.failure, refused.detail.includes(KEY), refused.bill.price], ['config', false, 0], 'a refused key, which the message doesn\'t show');
+  eq(refused.kind === 'failed' && [refused.failure, refused.detail.includes(KEY), refused.bill.price], ['key', false, 0], 'a refused key, which the message doesn\'t show');
   api.answers(refusal(400, 'You have reached your specified API usage limits'));
   eq(await short(), ['config', 0, false], 'the limit of the key');
 

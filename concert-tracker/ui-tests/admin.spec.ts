@@ -6,30 +6,60 @@ test.use({ role: 'ADMIN' });
 const KEY = 'IGNAV_API_KEY';
 const forget = () => prisma.setting.updateMany({ where: { key: KEY }, data: { value: '' } });
 
-test('a flight key is saved in the settings and says how much was used', async ({ page }, info) => {
-  test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
-  await forget();
-  try {
-    await page.goto('/admin/settings');
-    const key = page.getByLabel(/^IGNAV API KEY/);
-    await expect(key).toHaveValue('');
-    await key.fill('made-up-key');
-    await page.getByRole('button', { name: 'Save Global Settings' }).click();
-    await expect(page.getByText('Global settings saved successfully')).toBeVisible();
-    await page.reload();
-    await expect(key).toHaveValue('made-up-key');
-    await expect(page.getByText('Requests used: 0 of 40 today, 0 of 300 in 30 days. To choose flights for trips: 0 of 30 today, 0 of 300 in 30 days')).toBeVisible();
-    await expect(page.getByText('The regular flight searches are off on this server (FLIGHTS_JOB_ENABLED)').last()).toBeVisible();
-    await expect(page.getByText('Choosing flights for trips is off on this server (FLIGHT_SEARCH_ENABLED)')).toBeVisible();
-  } finally {
+// The page saves all of them together
+test.describe('one after the other', () => {
+  test.describe.configure({ mode: 'default' });
+
+  test('a flight key is saved in the settings and says how much was used', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
     await forget();
-  }
+    try {
+      await page.goto('/admin/settings');
+      const key = page.getByLabel(/^IGNAV API KEY/);
+      await expect(key).toHaveValue('');
+      await key.fill('made-up-key');
+      await page.getByRole('button', { name: 'Save Global Settings' }).click();
+      await expect(page.getByText('Global settings saved successfully')).toBeVisible();
+      await page.reload();
+      await expect(key).toHaveValue('made-up-key');
+      await expect(page.getByText('Requests used: 0 of 40 today, 0 of 300 in 30 days. To choose flights for trips: 0 of 30 today, 0 of 300 in 30 days')).toBeVisible();
+      await expect(page.getByText('The regular flight searches are off on this server (FLIGHTS_JOB_ENABLED)').last()).toBeVisible();
+      await expect(page.getByText('Choosing flights for trips is off on this server (FLIGHT_SEARCH_ENABLED)')).toBeVisible();
+    } finally {
+      await forget();
+    }
+  });
+
+  test('the concert search is off, and an admin says what it does and may spend', async ({ page, allowErrors }, info) => {
+    test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
+    allowErrors(/400/);
+    const stored = async () => (await prisma.setting.findMany({ where: { key: { in: ['CONCERT_SEARCH', 'CONCERT_SEARCH_MONTH_USD'] } }, orderBy: { key: 'asc' } })).map((s) => s.value).join();
+    const save = () => page.getByRole('button', { name: 'Save Global Settings' }).click();
+    await page.goto('/admin/settings');
+    const [what, money] = [page.getByLabel(/^CONCERT SEARCH What/), page.getByLabel(/^CONCERT SEARCH MONTH USD/)];
+    await expect(what).toHaveValue('off');
+    try {
+      await money.fill('a lot');
+      await save();
+      await expect(page.getByText('CONCERT SEARCH MONTH USD is a number from 0 to 500')).toBeVisible();
+      await money.fill('12.5');
+      await what.selectOption('Search, but only count what it finds');
+      await save();
+      await expect(page.getByText('Global settings saved successfully')).toBeVisible();
+      expect(await stored()).toBe('keep,12.5');
+      await page.reload();
+      await expect(what).toHaveValue('keep');
+    } finally {
+      await prisma.setting.updateMany({ where: { key: 'CONCERT_SEARCH' }, data: { value: 'off' } });
+      await prisma.setting.deleteMany({ where: { key: 'CONCERT_SEARCH_MONTH_USD' } });
+    }
+  });
 });
 
 test('the settings list the keys in use, and none of what is gone is stored', async ({ page }) => {
   await page.goto('/admin/settings');
   await expect(page.locator('label[for$="_KEY"] > span:first-child, label[for$="_TOKEN"] > span:first-child, label[for*="_CLIENT_"] > span:first-child, label[for$="_CONTACT"] > span:first-child'))
-    .toHaveText(['FANART API KEY', 'TRAVELPAYOUTS TOKEN', 'IGNAV API KEY', 'SPOTIFY CLIENT ID', 'SPOTIFY CLIENT SECRET', 'GOOGLE CLIENT ID', 'GOOGLE CLIENT SECRET', 'SETLISTFM API KEY', 'TRANSITOUS CONTACT']);
+    .toHaveText(['FANART API KEY', 'TRAVELPAYOUTS TOKEN', 'IGNAV API KEY', 'SPOTIFY CLIENT ID', 'SPOTIFY CLIENT SECRET', 'GOOGLE CLIENT ID', 'GOOGLE CLIENT SECRET', 'SETLISTFM API KEY', 'TRANSITOUS CONTACT', 'CONCERT SEARCH KEY']);
   await expect(page.getByText(/webshare|proxy/i)).toHaveCount(0);
   // A page opened before the update still sends the old ones.
   const gone = ['WEBSHARE_PROXY_URL', 'LASTFM_API_KEY'];
