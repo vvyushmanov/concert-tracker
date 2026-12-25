@@ -60,6 +60,7 @@ export default function FollowSearch() {
     setQ(v);
     typed.current = v;
     setSearchFailed(false);
+    asked.current++; // what is on its way is an answer to something else
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (v.trim().length < 2) runSearch(); // nothing to ask: only drops what is on its way
     else {

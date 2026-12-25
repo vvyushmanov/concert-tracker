@@ -64,36 +64,77 @@ async function main() {
 
   console.log('— the artist it becomes —');
   has(theirs(3, `მგზავრები ${P}`, { aliases: GEORGIAN, area: { name: 'Georgia' } }));
-  const first = await artistByMbid(id(3), `${P}Mgzavrebi`);
+  const first = await artistByMbid(fan, id(3), `${P}Mgzavrebi`);
   const kept = await artist('Mgzavrebi');
   eq([first, kept?.mbid, kept?.mbidSource, kept?.mbidCheckedAt], [{ id: kept?.id, created: true }, id(3), 'musicbrainz', null], 'a new one, with its MBID, in the letters that were typed');
   await followArtist(friend, { artistId: kept!.id });
   const asked = musicbrainz.asked.length;
-  eq([await artistByMbid(id(3), `Мгзавреби ${P}`), musicbrainz.asked.length], [{ id: kept!.id, created: false }, asked], 'whoever types another name of theirs gets the same one, and nobody is asked');
+  eq([await artistByMbid(fan, id(3), `Мгзавреби ${P}`), musicbrainz.asked.length], [{ id: kept!.id, created: false }, asked], 'whoever types another name of theirs gets the same one, and nobody is asked');
   eq([(await lookUpArtist(friend, `Мгзавреби ${P}`)).choices[0], (await lookUpArtist(fan, `Мгзавреби ${P}`)).choices[0].following], [{ mbid: id(3), name: 'Mgzavrebi', about: 'Georgia', following: true }, false], 'the choice has the name we have, and says who follows them');
 
   has(theirs(4, `${P}Rush`));
   await lookUpArtist(fan, `${P}Rush`);
   musicbrainz.answers('unreachable');
-  const all = await Promise.all(Array.from({ length: 8 }, () => artistByMbid(id(4), `${P}Rush`)));
+  const all = await Promise.all(Array.from({ length: 8 }, () => artistByMbid(fan, id(4), `${P}Rush`)));
   eq([new Set(all.map((a) => typeof a === 'object' && a.id)).size, all.filter((a) => typeof a === 'object' && a.created).length], [1, 1], 'eight at the same moment make one artist, and what the look-up has said isn’t asked again');
+
+  const both = theirs(8, `ქარი ${P}`, { aliases: [{ name: `${P}Kari`, locale: 'en', type: 'Artist name', primary: true }, { name: `Кари ${P}`, locale: 'ru', type: 'Artist name', primary: true }] });
+  has(both);
+  await lookUpArtist(fan, `${P}Kari`);
+  const alphabets = await Promise.all(Array.from({ length: 8 }, (_, i) => artistByMbid(fan, id(8), i % 2 ? `${P}Kari` : `Кари ${P}`)));
+  eq([new Set(alphabets.map((a) => typeof a === 'object' && a.id)).size, await prisma.artist.count({ where: { mbid: id(8) } })], [1, 1], 'also when half of them type another alphabet');
+
+  console.log('— when there are two of them here —');
+  const old = (name: string, more: object) => prisma.artist.create({ data: { name: P + name, mbid: id(9), mbidSource: 'musicbrainz', createdAt: now, updatedAt: now, ...more } });
+  const [few, many] = [await old('Dusk', {}), await old('Dusk (GE)', {})];
+  await followArtist(friend, { artistId: many.id });
+  has(theirs(9, `${P}Dusk`));
+  const offers = async (who: number) => (await lookUpArtist(who, `${P}Dusk`)).choices.map((c) => [c.name, c.following])[0];
+  eq([await offers(fan), await artistByMbid(fan, id(9), `${P}Dusk`)], [['Dusk (GE)', false], { id: many.id, created: false }], 'the one offered is the one that is followed: whom most follow');
+  await followArtist(fan, { artistId: few.id });
+  eq([await offers(fan), await offers(friend)], [['Dusk', true], ['Dusk (GE)', true]], 'or whom the user follows already');
+
+  console.log('— when an MBID is from before anybody checked them —');
+  const legacy = await prisma.artist.create({ data: { name: `${P}Stranger`, mbid: id(10), createdAt: now, updatedAt: now } });
+  await followArtist(fan, { artistId: legacy.id });
+  has(theirs(10, `${P}Ember`));
+  eq((await lookUpArtist(fan, `${P}Ember`)).choices[0], { mbid: id(10), name: 'Ember', about: null, following: false }, 'it may be a stranger’s: nobody is offered for it');
+  const ember = await artistByMbid(fan, id(10), `${P}Ember`);
+  eq([typeof ember === 'object' && ember.created, (await artist('Ember'))?.id !== legacy.id], [true, true], 'nor followed');
 
   console.log('— when the name is here already —');
   has(...gojiras);
-  await artistByMbid(id(1), `${P}Gojira`);
-  eq([await artistByMbid(id(2), `${P}Gojira`), (await artist('Gojira'))?.mbid], ['namesake', id(1)], 'with another MBID: a name is one artist’s');
+  await artistByMbid(fan, id(1), `${P}Gojira`);
+  eq([await artistByMbid(fan, id(2), `${P}Gojira`), (await artist('Gojira'))?.mbid], ['namesake', id(1)], 'with another MBID: a name is one artist’s');
   const bare = (name: string) => prisma.artist.create({ data: { name: P + name, mbidCheckedAt: 5, createdAt: now, updatedAt: now } });
   const [lone, loved] = [await bare('Lone'), await bare('Loved')];
   await followArtist(friend, { artistId: loved.id });
   has(theirs(5, `${P}Lone`), theirs(6, `${P}Loved`));
-  eq([await artistByMbid(id(5), `${P}Lone`), (await artist('Lone'))?.mbid], [{ id: lone.id, created: false }, id(5)], 'without one, and nobody’s: it is this one now');
-  eq([await artistByMbid(id(6), `${P}Loved`), (await artist('Loved'))?.mbid], [{ id: loved.id, created: false }, null], 'somebody follows it: who that is isn’t for others to say');
+  eq([await artistByMbid(fan, id(5), `${P}Lone`), (await artist('Lone'))?.mbid], [{ id: lone.id, created: false }, id(5)], 'without one, and nobody’s: it is this one now');
+  eq([await artistByMbid(fan, id(6), `${P}Loved`), (await artist('Loved'))?.mbid], [{ id: loved.id, created: false }, null], 'somebody follows it: who that is isn’t for others to say');
+
+  const nobody = await prisma.artist.create({ data: { name: `${P}Nobody`, mbidSource: 'none', createdAt: now, updatedAt: now } });
+  await followArtist(friend, { artistId: nobody.id });
+  has(theirs(11, `${P}Nobody`));
+  eq([await artistByMbid(fan, id(11), `${P}Nobody`), (await artist('Nobody'))?.mbid], ['namesake', null], 'whoever follows it said that it is none of those: it isn’t this one');
+  await prisma.userArtist.deleteMany({ where: { artistId: nobody.id } });
+  eq([await artistByMbid(fan, id(11), `${P}Nobody`), (await artist('Nobody'))?.mbid], [{ id: nobody.id, created: false }, id(11)], 'until nobody wants it any more');
+
+  console.log('— when it wants to be left alone —');
+  const at = Math.floor(musicbrainz.now / 1000);
+  await prisma.providerCooldown.create({ data: { provider: 'musicbrainz', nextAttemptAt: at + 600, reason: 'made up', updatedAt: at } });
+  const quiet = musicbrainz.asked.length;
+  eq([(await lookUpArtist(fan, `${P}Later`)).isBusy, await artistByMbid(fan, id(12), `${P}Later`), musicbrainz.asked.length - quiet], [true, 'busy', 0], 'a pause of the jobs holds for users, too');
+  await prisma.providerCooldown.deleteMany({ where: { provider: 'musicbrainz' } });
+  musicbrainz.answer = () => ({ status: 503, headers: { 'Retry-After': '900' } });
+  eq([(await lookUpArtist(fan, `${P}Later`)).isBusy, (await prisma.providerCooldown.findFirst({ where: { provider: 'musicbrainz' } })) !== null], [true, true], 'and what it tells a user holds for the jobs');
+  await prisma.providerCooldown.deleteMany({ where: { provider: 'musicbrainz' } });
 
   console.log('— when it can’t be known —');
   has();
-  eq([await artistByMbid(id(7), `${P}Gone`), await artist('Gone')], ['unknown', null], 'nobody has that MBID: nothing is stored');
+  eq([await artistByMbid(fan, id(7), `${P}Gone`), await artist('Gone')], ['unknown', null], 'nobody has that MBID: nothing is stored');
   musicbrainz.answers('unreachable');
-  eq([await artistByMbid(id(7), `${P}Gone`), await artist('Gone')], ['busy', null], 'nor without an answer');
+  eq([await artistByMbid(fan, id(7), `${P}Gone`), await artist('Gone')], ['busy', null], 'nor without an answer');
 }
 
 main()

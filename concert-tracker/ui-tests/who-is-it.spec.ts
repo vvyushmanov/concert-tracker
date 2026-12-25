@@ -42,6 +42,26 @@ test('nobody is a new artist before it is known whom we have', async ({ page }) 
   await expect(results(page)).toContainText('Glass Cathedral');
 });
 
+test('an answer to what was typed before says nothing about what is typed now', async ({ page }) => {
+  await page.clock.install(); // the page only asks once the typing has paused
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/artists/search?q=First', async (route) => { await held; await route.fulfill({ json: { artists: [] } }); });
+  await page.goto('/artists');
+  const asked = page.waitForRequest('**/api/artists/search?q=First');
+  await box(page).fill('First');
+  await page.clock.runFor(400);
+  await asked;
+  const answered = page.waitForResponse('**/api/artists/search?q=First');
+  await box(page).fill('Glass Cathedra');
+  answer();
+  await (await answered).finished();
+  for (let i = 0; i < 10; i++) expect(await results(page).textContent()).toBe('Searching…');
+  await page.clock.runFor(400);
+  await expect(results(page)).toContainText('Glass Cathedral');
+  await expect(add(page)).toBeVisible();
+});
+
 test('of several the user chooses, and a name is one artist’s', async ({ page, user, allowErrors }) => {
   allowErrors(/status of 409/);
   const name = `${user.username} Gojira`;
@@ -127,6 +147,12 @@ test('without an answer the user decides, and nobody waits for one that isn’t 
   await answer;
   await expect(add(page)).toBeEnabled();
   expect(await follows(user, slow)).toBeNull();
+});
+
+test('an artist who isn’t one of MusicBrainz’s is not followed by the name', async ({ page, user }) => {
+  const name = `${user.username} Metalica`;
+  const answer = await page.request.post('/api/user-artists', { data: { mbid: 'nonsense', name } });
+  expect([answer.status(), await prisma.artist.count({ where: { name } })]).toEqual([400, 0]);
 });
 
 test('without a session nobody is looked up', async ({ browser, baseURL }) => {

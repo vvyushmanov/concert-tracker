@@ -29,7 +29,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const chosen = isMbid(body.mbid) ? await artistByMbid(body.mbid, String(body.name ?? '')) : null;
+  if (body.mbid !== undefined && !isMbid(body.mbid)) {
+    return NextResponse.json({ error: 'mbid is not one of MusicBrainz' }, { status: 400 }); // not just the name then: that would be somebody else
+  }
+  const chosen = body.mbid !== undefined ? await artistByMbid(userId, body.mbid, String(body.name ?? '')) : null;
   if (typeof chosen === 'string') return NextResponse.json({ error: chosen }, { status: { busy: 503, unknown: 404, namesake: 409 }[chosen] });
   const result = await followArtist(userId, chosen ? { artistId: chosen.id } : { artistId: body.artistId, name: body.name, noneOfThese: body.noneOfThese === true });
   if (!result.ok) {

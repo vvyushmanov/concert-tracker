@@ -5,10 +5,12 @@
  *
  * Server only.
  */
+import type { Prisma } from '@prisma/client';
 import { choicesOf, nameFor, type Named } from '@/lib/artistNames';
 import { prisma } from '@/lib/prisma';
+import { ProviderGuard } from '@/lib/providers/guard';
 import { failed, type Asker, type Lookup } from '@/lib/providers/lookup';
-import { artistsNamed, profileOf } from '@/lib/providers/musicbrainz';
+import { artistsNamed, MUSICBRAINZ, profileOf } from '@/lib/providers/musicbrainz';
 import { retryWrite } from '@/lib/retryWrite';
 
 /** Somebody waits for it. At times three of four answers are "busy", and it may be asked once a second: then one name in fifty has none by now. An object, so that a test waits less. */
@@ -18,11 +20,14 @@ const offered = ((globalThis as { __offeredArtists?: Map<string, Named> }).__off
 const MOST_OFFERED = 1000;
 const LONGEST = 255;
 
-/** Null: no answer in time. */
+/** Null: no answer in time, or it wants to be left alone for a while. */
 async function inTime<T>(ask: (who: Asker) => Promise<Lookup<T>>): Promise<Exclude<Lookup<T>, { kind: 'retryable' | 'config_error' }> | null> {
   const signal = AbortSignal.timeout(PATIENCE.ms);
+  const guard = await ProviderGuard.load(MUSICBRAINZ, 'MusicBrainz', '[artists]');
+  if (await guard.blocked(undefined, false)) return null;
   try {
     const answer = await ask({ tag: '[artists]', signal, isWaitedFor: true });
+    await guard.record(answer, undefined, false);
     if (!failed(answer)) return answer;
     console.warn(`[artists] MusicBrainz: ${answer.detail}`);
   } catch (e) {
@@ -52,15 +57,40 @@ export async function lookUpArtist(userId: number, typed: string): Promise<Looke
   const { choices, isSure } = choicesOf(typed, answer.kind === 'found' ? answer.value.filter((c) => c.name.length <= LONGEST) : []);
   for (const c of choices) offered.set(c.id.toLowerCase(), c);
   for (const old of [...offered.keys()].slice(0, -MOST_OFFERED)) offered.delete(old);
-  const ours = await prisma.artist.findMany({ where: { mbid: { in: choices.map((c) => c.id) } }, select: { mbid: true, name: true, userStats: { where: { userId }, select: { id: true } } } });
   return {
     isBusy: false, isSure,
-    choices: choices.map((c) => {
-      const here = ours.filter((a) => a.mbid!.toLowerCase() === c.id.toLowerCase());
-      const theirs = here.find((a) => a.userStats.length > 0);
-      return { mbid: c.id, name: (theirs ?? here[0])?.name ?? nameFor(typed, c), about: c.about, following: theirs !== undefined };
-    }),
+    choices: await Promise.all(choices.map(async (c) => {
+      const name = nameFor(typed, c);
+      const here = await ourArtist(prisma, userId, c.id, name);
+      return { mbid: c.id, name: here?.name ?? name, about: c.about, following: here?.kind === 'theirs' && here.isFollowed };
+    })),
   };
+}
+
+type Ours = { kind: 'theirs' | 'free' | 'namesake'; id: number; name: string; isFollowed: boolean };
+const chosenFrom = (userId: number) => ({
+  id: true, name: true, mbid: true, mbidSource: true, _count: { select: { userStats: true, concerts: true } }, userStats: { where: { userId }, select: { id: true } },
+}) satisfies Prisma.ArtistSelect;
+
+/** Of that MBID the one the user follows, else the one most do. Only one that came from MusicBrainz's own answer counts, an older one may be a stranger's (#64). */
+async function ofMbid(db: Prisma.TransactionClient, userId: number, mbid: string): Promise<Ours | null> {
+  const all = await db.artist.findMany({ where: { mbid, mbidSource: 'musicbrainz' }, orderBy: [{ userStats: { _count: 'desc' } }, { id: 'asc' }], select: chosenFrom(userId) });
+  const one = all.find((a) => a.userStats.length > 0) ?? all[0];
+  return one ? { kind: 'theirs', id: one.id, name: one.name, isFollowed: one.userStats.length > 0 } : null;
+}
+
+/** Else whoever has the name. 'free': nobody follows them, and there are no concerts. 'namesake': that is somebody else. */
+async function ourArtist(db: Prisma.TransactionClient, userId: number, mbid: string, name: string): Promise<Ours | null> {
+  const known = await ofMbid(db, userId, mbid);
+  if (known) return known;
+  const named = await db.artist.findUnique({ where: { name }, select: chosenFrom(userId) });
+  if (!named) return null;
+  const isUnused = named._count.userStats === 0 && named._count.concerts === 0;
+  const kind = named.mbid && named.mbidSource === 'musicbrainz' ? 'namesake'
+    : isUnused ? 'free'
+    // Whoever added them said that it is none of those MusicBrainz has. Of any other nobody has said who it is, and that isn't this user's to decide for the others
+    : named.mbidSource === 'none' ? 'namesake' : 'theirs';
+  return { kind, id: named.id, name: named.name, isFollowed: named.userStats.length > 0 };
 }
 
 /**
@@ -68,8 +98,8 @@ export async function lookUpArtist(userId: number, typed: string): Promise<Looke
  * comes from MusicBrainz. What else that knows, their site and other names, the concert search asks for itself
  * (concertSearch/job.ts). 'namesake': another artist has the name here, and a name is one artist's.
  */
-export async function artistByMbid(mbid: string, typed: string): Promise<{ id: number; created: boolean } | 'busy' | 'unknown' | 'namesake'> {
-  const known = await prisma.artist.findFirst({ where: { mbid }, orderBy: [{ userStats: { _count: 'desc' } }, { id: 'asc' }], select: { id: true } });
+export async function artistByMbid(userId: number, mbid: string, typed: string): Promise<{ id: number; created: boolean } | 'busy' | 'unknown' | 'namesake'> {
+  const known = await ofMbid(prisma, userId, mbid);
   if (known) return { id: known.id, created: false };
   let who = offered.get(mbid.toLowerCase());
   if (!who) {
@@ -81,13 +111,14 @@ export async function artistByMbid(mbid: string, typed: string): Promise<{ id: n
   const name = nameFor(typed, who);
   if (name.length > LONGEST) return 'unknown';
   return retryWrite(() => prisma.$transaction(async (tx) => {
+    // Of two at the same moment, who may have typed it in two alphabets, the second one waits here or is done again
+    await tx.$queryRaw`SELECT id FROM Artist WHERE mbid = ${mbid} FOR UPDATE`;
+    const here = await ourArtist(tx, userId, mbid, name);
     const now = Math.floor(Date.now() / 1000);
     const theirs = { mbid: mbid.toLowerCase(), mbidSource: 'musicbrainz', updatedAt: now };
-    const named = await tx.artist.findUnique({ where: { name }, select: { id: true, mbid: true, _count: { select: { userStats: true, concerts: true } } } });
-    if (!named) return { id: (await tx.artist.create({ data: { name, ...theirs, createdAt: now }, select: { id: true } })).id, created: true };
-    if (named.mbid) return named.mbid.toLowerCase() === theirs.mbid ? { id: named.id, created: false } : 'namesake';
-    // Somebody's already, and nobody has said which one of that name: that isn't this user's to decide for them
-    if (named._count.userStats === 0 && named._count.concerts === 0) await tx.artist.update({ where: { id: named.id }, data: theirs });
-    return { id: named.id, created: false };
+    if (!here) return { id: (await tx.artist.create({ data: { name, ...theirs, createdAt: now }, select: { id: true } })).id, created: true };
+    if (here.kind === 'namesake') return 'namesake';
+    if (here.kind === 'free') await tx.artist.update({ where: { id: here.id }, data: theirs });
+    return { id: here.id, created: false };
   }));
 }

@@ -92,6 +92,7 @@ model Artist {
   search    ArtistSearch?
   answers   SearchAnswer[]
 
+  @@index([mbid])
   @@index([spotifyId])
 }
 
