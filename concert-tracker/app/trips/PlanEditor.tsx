@@ -16,10 +16,17 @@ import type { TripData } from '@/lib/trips/load';
 import { dayCount, daysOf, LENGTH_NAME, missed, moveDays, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
 import { about, citiesOf, dayText, daysText, factsText, listed, missedText, nowhereText, plural } from '@/lib/trips/view';
 import DayStrip from '@/app/components/DayStrip';
+import type { Ticket } from '@/lib/trips/tickets';
 import Costs from './Costs';
 import Days from './Days';
 import Visas from './Visas';
 import New from './[id]/New';
+
+/** What the page keeps of a trip: the plan, and what is chosen for its ways (#358). */
+export interface Draft {
+  plan: Address;
+  tickets: Ticket[];
+}
 
 const RouteMap = dynamic(() => import('./RouteMap'), { ssr: false, loading: () => <div className="h-64 rounded-xl bg-gray-200 dark:bg-gray-800 lg:h-72" /> });
 
@@ -33,6 +40,8 @@ interface PlanEditorProps {
   open: OpenPlan;
   /** `text`: what the change did. */
   onChange: (next: Address, text: string) => void;
+  tickets: Ticket[];
+  onTickets: (next: Ticket[], text: string) => void;
   /** The concerts around a new must are on their way: until then a version may lack the best of them. */
   loading: boolean;
   /** Of a saved trip: the versions are behind this, and a concert the plan has no place for stays in the trip until it is taken out. */
@@ -49,7 +58,7 @@ interface PlanEditorProps {
   children?: ReactNode;
 }
 
-export default function PlanEditor({ trip, address, open, onChange, loading, saved, children }: PlanEditorProps) {
+export default function PlanEditor({ trip, address, open, onChange, tickets, onTickets, loading, saved, children }: PlanEditorProps) {
   const { concerts, rules, home } = trip;
   const { must, versions: list, length, plan, moved } = open;
 
@@ -77,7 +86,7 @@ export default function PlanEditor({ trip, address, open, onChange, loading, sav
 
   const cards = list.length > 0 && (
     <div role="group" aria-label="How long" aria-busy={loading} className="mt-4 grid gap-3 md:grid-cols-3">
-      {list.map((v) => <VersionCard key={v.length} version={v} chosen={plan && v.length === length ? plan : null} rules={rules} loading={loading} onPick={() => pick(v)} />)}
+      {list.map((v) => <VersionCard key={v.length} version={v} chosen={plan && v.length === length ? plan : null} rules={plan && v.length === length ? { ...rules, tickets } : rules} loading={loading} onPick={() => pick(v)} />)}
     </div>
   );
   const away = plan ? missed(plan, rules.going) : [];
@@ -122,12 +131,12 @@ export default function PlanEditor({ trip, address, open, onChange, loading, sav
               </div>
             ))}
             {saved && <New plan={plan} concerts={concerts} rules={rules} fresh={saved.fresh} onAdd={add} onTurnDown={saved.onTurnDown} />}
-            <Days plan={plan} must={must} concerts={concerts} rules={rules} home={home} onDrop={drop} onAdd={add} onPin={pin} />
+            <Days plan={plan} must={must} concerts={concerts} rules={rules} home={home} tickets={tickets} onTickets={onTickets} onDrop={drop} onAdd={add} onPin={pin} />
           </div>
           <div className="grid min-w-0 content-start gap-4">
             {plan.picks.length > 0 && <RouteMap cities={plan.picks.map((c) => c.city)} home={home} />}
             <Visas plan={plan} trip={trip} />
-            <Costs plan={plan} rules={rules} home={home} fare={saved?.fare} />
+            <Costs plan={plan} rules={rules} fare={saved?.fare} tickets={tickets} />
             {children}
           </div>
         </div>
@@ -155,7 +164,7 @@ function Stepper({ name, day, earlier, later, onStep }: { name: string; day: num
 const card = 'grid content-start gap-2 rounded-xl border-2 bg-white p-4 text-left dark:bg-gray-800';
 
 /** `chosen`: the plan as it is now, if it is this version, changed by hand or not. Pressing it again takes the changes back. */
-function VersionCard({ version, chosen, rules, loading, onPick }: { version: Version; chosen: Plan | null; rules: TripData['rules']; loading: boolean; onPick: () => void }) {
+function VersionCard({ version, chosen, rules, loading, onPick }: { version: Version; chosen: Plan | null; rules: Parameters<typeof costsOf>[1]; loading: boolean; onPick: () => void }) {
   const shown = chosen ?? version.plan;
   const name = <b className="font-semibold">{LENGTH_NAME[version.length]}</b>;
   if (!shown) {

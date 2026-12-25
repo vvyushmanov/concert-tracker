@@ -39,6 +39,11 @@ const { unreadable, ...read } = readBackup(text, now);
 eq([unreadable, VERSION], [0, 1], 'one of version 1 is read');
 eq(sorted(read), sorted(file()), 'and nothing of it is lost');
 
+const leg = { start: 'home', end: { city: 'Wien', country: 'at' }, day: 1_801_872_000, leaves: '12:10', arrives: '16:40', nights: 0, minutes: null, changes: null, from: '', to: '', lines: ['TP 1'] };
+const ticket = { by: 'air', legs: [leg, { ...leg, start: leg.end, end: 'home' }], euros: 90, name: null, link: null };
+const ticketsOf = (tickets: unknown[]) => readBackup(JSON.stringify(changed((f) => { f.trips[0].tickets = tickets; })), now).trips[0]?.tickets;
+eq([ticketsOf([ticket]), ticketsOf([{ ...ticket, link: 'javascript:1' }, { ...ticket, legs: [{ ...leg, end: 7 }] }, null])], [[ticket], []] as any, 'what is chosen for a trip goes by the name of its city; one that can’t be read costs nothing else');
+
 console.log('What is none:');
 eq(['', 'PK\u0003\u0004', '[]', 'null', '7', '{"app":"other"}'].map((t) => refused(t)?.startsWith('This is no backup')), Array(6).fill(true), 'another file');
 eq(refused({ ...file(), version: VERSION + 1 })?.includes('newer version of the app'), true, 'one of a newer version, whatever is in it');

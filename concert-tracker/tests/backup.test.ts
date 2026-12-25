@@ -16,6 +16,7 @@ import { prisma } from '@/lib/prisma';
 import { finishHistory, storePart } from '@/lib/spotify/history';
 import { remindEverybody } from '@/lib/trips/reminders';
 import { changePlan, changeTells } from '@/lib/trips/saved';
+import { readTickets, storeTickets } from '@/lib/trips/tickets';
 import { visaTold } from '@/lib/trips/tell';
 import { getVisas, setVisas } from '@/lib/trips/visaSettings';
 import { sourceIdFromUrl } from '@/lib/sameShow';
@@ -79,6 +80,17 @@ const mark = (concert: string, more: Partial<Backup['marks'][number]> = {}): Bac
 const ALL = { visa: true, gone: true, near: true, price: true };
 const NEWS = { bell: false, telegram: true, others: 'some', countries: ['de'], km: 500 };
 
+/** A flight there, and a train from the city of one concert to that of another, on their days. */
+async function chosen(first: number, second: number): Promise<string> {
+  const [a, b] = await Promise.all([first, second].map(async (id) => (await prisma.concert.findUniqueOrThrow({ where: { id }, include: { cityMapping: true } })).cityMapping.cityNormalizedId));
+  const leg = { leaves: '12:10', arrives: '16:40', nights: 0, minutes: 210, changes: 0, from: 'LIS', to: 'VIE', lines: ['TP 1'] };
+  const ticket = { euros: 90, name: 'TAP', link: 'https://example.org/' };
+  return storeTickets([
+    { ...ticket, by: 'air', legs: [{ start: 'home', end: a, day: today + 29 * DAY, ...leg }, { start: b, end: 'home', day: today + 35 * DAY, ...leg }] },
+    ...(a === b ? [] : [{ ...ticket, by: 'land' as const, legs: [{ start: a, end: b, day: today + 31 * DAY, ...leg }] }]),
+  ])!;
+}
+
 /** A user with something of everything. */
 async function fill(): Promise<number> {
   const me = await newUser('one');
@@ -119,7 +131,7 @@ async function fill(): Promise<number> {
   ];
   await prisma.userSetting.createMany({ data: settings.map(([key, value, valueType], i) => ({ userId: me, key, value, valueType, ...at(40 + i) })) });
   await setVisas(me, { passport: 'pt', own: { us: { say: 'have', until: today + 300 * DAY, weeks: null } } });
-  await prisma.trip.create({ data: { userId: me, name: 'Wien 🎻', notes: 'Zug', dayOut: today + 29 * DAY, dayBack: today + 35 * DAY, ...at(9), remindNear: false, shown: true, groupId: 1, concerts: { create: [{ concertId: ids[0], must: true }, { concertId: ids[1], must: false }] }, told: { create: [{ what: `seen:${ids[3]}`, at: now }, { what: `near:${ids[4]}`, at: now }, { what: visaTold(14, today + 5 * DAY), at: now, day: today + 5 * DAY }] } } });
+  await prisma.trip.create({ data: { userId: me, name: 'Wien 🎻', notes: 'Zug', dayOut: today + 29 * DAY, dayBack: today + 35 * DAY, ...at(9), tickets: await chosen(ids[0], ids[1]), remindNear: false, shown: true, groupId: 1, concerts: { create: [{ concertId: ids[0], must: true }, { concertId: ids[1], must: false }] }, told: { create: [{ what: `seen:${ids[3]}`, at: now }, { what: `near:${ids[4]}`, at: now }, { what: visaTold(14, today + 5 * DAY), at: now, day: today + 5 * DAY }] } } });
   await prisma.trip.create({ data: { userId: me, name: 'Nothing left', dayOut: today + 2 * DAY, dayBack: today + 3 * DAY, ...at(9) } });
   await prisma.trip.create({ data: { userId: me, name: 'Deleted', dayOut: today + 2 * DAY, dayBack: today + 3 * DAY, ...at(8), deletedAt: now } });
   await prisma.turnedDownWeek.create({ data: { userId: me, dayBack: today + 62 * DAY, concertIds: JSON.stringify([ids[3], ids[4]]), createdAt: now } });
@@ -301,6 +313,16 @@ async function mergedAndTrips() {
   eq((await row()).told, [`seen:${other}`, visaTold(14, today + 9 * DAY)], 'one they turned down there is turned down here');
   await add(me, trip({ name: 'New name', concerts: [{ concert: url(3), must: false }], updatedAt: now - DAY + 4 }));
   eq([(await row()).told, (await row()).known], [[visaTold(14, today + 9 * DAY)], [shows[0] - DAY, shows[1]]], 'until it is in the trip');
+
+  const vie = { city: `${P}Lisbon`, country: 'pt' };
+  const flight = { by: 'air' as const, legs: [{ start: 'home' as const, end: vie, day: today + 29 * DAY, leaves: '12:10', arrives: '16:40', nights: 0, minutes: 210, changes: 0, from: 'LIS', to: 'VIE', lines: ['TP 1'] }], euros: 90, name: null, link: null };
+  const nowhere = { ...flight, legs: [{ ...flight.legs[0], end: { city: `${P}Nowhere`, country: 'pt' } }] };
+  const theirs = async () => readTickets((await prisma.trip.findUniqueOrThrow({ where: { id } })).tickets).map((t) => [t.legs[0].start, typeof t.legs[0].end, t.euros]);
+  await add(me, trip({ name: 'New name', tickets: [flight, nowhere], updatedAt: now - DAY + 5 }));
+  eq(await theirs(), [['home', 'number', 90]], 'a chosen flight comes with it, but not one to a city nobody knows here');
+  await add(me, trip({ name: 'New name', tickets: [{ ...flight, euros: 10 }], updatedAt: now - 3 * DAY }));
+  await add(me, trip({ name: 'New name', updatedAt: now - DAY + 6 }));
+  eq(await theirs(), [['home', 'number', 90]], 'an older file doesn’t change it, and one without any takes nothing away');
 
   const twins = trip();
   twins.trips = ['One', 'Two'].map((name) => ({ ...twins.trips[0], name, createdAt: now - 2 * DAY }));

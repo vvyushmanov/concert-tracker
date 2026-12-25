@@ -3,6 +3,8 @@
  * on fixed ones, far from the seed's, of artists only its user follows.
  */
 import { concertDay, serverToday } from '../lib/concertDates';
+import { retryWrite } from '../lib/retryWrite';
+import type { Connection, Part, Times } from '../lib/trips/timetable';
 import { daysText } from '../lib/trips/view';
 import { createUser, prisma, test, type Account } from './fixtures';
 
@@ -58,3 +60,18 @@ export const savedWith = async (user: Account, concerts: number[], more: { name?
   (await prisma.trip.create({ data: {
     userId: user.id, name: 'Spring', dayOut: on(0), dayBack: on(8), createdAt: serverToday(), updatedAt: serverToday(), ...more, concerts: { create: concerts.map((concertId) => ({ concertId, must: false })) },
   } })).id;
+
+const round = (n: number) => Number(n.toFixed(2));
+/** Of a city, as the timetables are asked. */
+export const place = async (city: string) => {
+  const c = await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: city }, orderBy: { id: 'asc' } });
+  return `${round(c.latitude!)},${round(c.longitude!)}`;
+};
+export const conn = (leaves: string, arrives: string, minutes: number, line: string, more: Partial<Connection> = {}): Connection =>
+  ({ leaves, arrives, nights: 0, minutes, door: minutes + 40, changes: 0, from: 'Wien Hbf', to: 'Praha hl.n.', lines: [line], ...more });
+/** The table is everybody's, so each test has weeks of its own; the computer's and the phone's write the same. */
+export async function known(fromAt: string, toAt: string, day: number, part: Part, connections: Times) {
+  const row = { fromAt, toAt, day: on(day), part };
+  const data = { connections: JSON.stringify(connections), askedAt: Math.floor(Date.now() / 1000) };
+  await retryWrite(() => prisma.rideTimes.upsert({ where: { fromAt_toAt_day_part: row }, update: data, create: { ...row, ...data } }));
+}

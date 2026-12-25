@@ -66,6 +66,25 @@ weeks, costs) goes on with the estimate: it compares hundreds of rides. There ar
 - **Kept for everybody** in `RideTimes`, by the two places, the day and the part of the day: for a week, in the last two weeks for a day. An older answer stays when there is no new one.
   Rows go when their day is over. One question at a time for the whole server; after three failures in a row a pause, as for the other sources.
 
+## Choosing a flight, a train or a bus (#357, #358, `lib/trips/tickets.ts`)
+
+Each way in the days, there, back and between two cities, opens what there is for it. What the user chooses is kept in the trip.
+
+- **Flights** (`lib/flights/onSale.ts`): what is on sale for exactly these days, there and back on one ticket or one way, with numbers, times
+  and price, from one of the user's airports to one near the city. Asked for when somebody opens the list ([FLIGHTS.md](FLIGHTS.md)). Those
+  that are too late for the first concert go last, those during working hours after the others.
+- **Trains and buses:** the connections of the timetables above. Their price isn't known, so the user can add it.
+- **By hand:** what no source has, with its times, and a number, price and link if they like.
+- **Links** to a search elsewhere on the right day: Aviasales, and Google Maps for trains and buses. Google documents no day in such an
+  address; it is in the part after `/data=`, and if Google changes that, the link opens for today.
+- **Which way it is for** is kept with it: the two ends and the day (`chosenFor()`). A plan that changes may have no such way any more. The page
+  names the ticket then, and it costs nothing until it fits again or is removed. A ticket there and back fits only as a whole.
+- **Stored** in `Trip.tickets`, sent with the plan and its version, so that two devices can't overwrite each other. A plan that isn't saved yet
+  keeps them in the browser's tab.
+- **The costs** count its price instead of the estimate. Once a flight is chosen, nobody looks its price up any more or tells about a cheaper one.
+- **Where to buy** a chosen flight: the airline and the cheapest sellers, found by its numbers in the search of these days.
+- Friends don't see any of it. It is in the user's backup.
+
 ## The address
 
 `/trips/plan?must=12&len=week&out=2027-02-06&back=2027-02-14&with=12,15` (`lib/trips/address.ts`). With only
@@ -187,6 +206,6 @@ read Wikipedia for two months, the admin's Deliveries page says so, and trips go
 
 `tests/trip-rules.test.ts` checks the calculation and the good weeks, `tests/trip-random.test.ts` that hundreds of made-up
 lists keep to the rules, `tests/trip-load.test.ts` what they are made from,
-`tests/saved-trips.test.ts` what is saved, `tests/trip-reminders.test.ts` and `tests/trip-fares.test.ts` the reminders and the price, `tests/good-weeks.test.ts` what a user is suggested, `tests/trip-visas.test.ts` what a trip takes at the
+`tests/saved-trips.test.ts` what is saved, `tests/trip-reminders.test.ts` and `tests/trip-fares.test.ts` the reminders and the price, `tests/trip-tickets.test.ts` and `tests/on-sale.test.ts` what is chosen for a trip, `tests/good-weeks.test.ts` what a user is suggested, `tests/trip-visas.test.ts` what a trip takes at the
 borders, `tests/visa-settings.test.ts` whose passport that is and how the rules are renewed, `tests/ride-times.test.ts` the trains and buses, and `ui-tests/trips.spec.ts`,
-`ui-tests/saved-trips.spec.ts`, `ui-tests/trip-reminders.spec.ts`, `ui-tests/good-weeks.spec.ts`, `ui-tests/visas.spec.ts` and `ui-tests/ride-times.spec.ts` the pages.
+`ui-tests/saved-trips.spec.ts`, `ui-tests/trip-reminders.spec.ts`, `ui-tests/good-weeks.spec.ts`, `ui-tests/visas.spec.ts`, `ui-tests/ride-times.spec.ts` and `ui-tests/trip-tickets.spec.ts` the pages.

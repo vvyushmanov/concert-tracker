@@ -55,17 +55,13 @@ test('the plan: versions, days, costs and searches', async ({ page, user }) => {
   await expect(costs.getByText('~€560', { exact: true })).toBeVisible(); // 8 nights of €70
   await expect(costs.getByText('~€31', { exact: true })).toBeVisible();
   await expect(costs.getByText(`Not in the sum: the tickets for ${Birch.name} in Praha (CZK 900) and ${Cedar.name} in Berlin.`)).toBeVisible();
-  const ddmm = (day: number) => new Date(day * 1000).toISOString().slice(5, 10).split('-').reverse().join('');
-  await expect(costs.getByRole('link', { name: 'Flight there' })).toHaveAttribute('href', new RegExp(`^https://www\\.aviasales\\.com/search/LIS${ddmm(on(0))}[A-Z]{3}1$`));
-  await expect(costs.getByRole('link', { name: 'Flight back' })).toHaveAttribute('href', new RegExp(`^https://www\\.aviasales\\.com/search/[A-Z]{3}${ddmm(on(8))}LIS1$`));
-  await expect(costs.getByRole('link', { name: 'Wien to Praha' })).toHaveAttribute('href', /google\.com\/maps\/dir\/\?api=1&origin=Wien%2C\+Austria&destination=Praha%2C\+Czech\+Republic&travelmode=transit/);
+  await expect(costs).toContainText('Rides between cities are worked out from the distance.');
   await expect(page.getByRole('region', { name: 'Map of the route: Wien, Praha, Berlin' })).toBeVisible();
   await fine(page);
 
   await version(page, 'Short').click();
   await expect(version(page, 'Short')).toHaveAttribute('aria-pressed', 'true');
   await expect(costs.getByText('Housing, 2 nights')).toBeVisible();
-  await expect(costs.getByRole('link', { name: 'Flights there and back' })).toHaveAttribute('href', new RegExp(`/search/LIS${ddmm(on(3))}VIE${ddmm(on(5))}1$`));
 });
 
 test('a few days don’t end with a flight longer than “closer to home”', async ({ page, user }) => {
@@ -287,10 +283,16 @@ test('the same ride twice: its search goes with it', async ({ page, user }) => {
   const { Alder, Birch, Cedar, Dogwood } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 }, Cedar: { city: 'Wien', day: 8 }, Dogwood: { city: 'Praha', day: 10 } });
   const all = [Alder, Birch, Cedar, Dogwood].map((c) => c.id).join();
   await page.goto(`/trips/plan?must=${Birch.id}&out=${concertDayKey(on(0))}&back=${concertDayKey(on(14))}&with=${all}`);
-  const link = page.getByRole('region', { name: 'What it costs' }).getByRole('link', { name: 'Wien to Praha' });
+  const rides = page.getByRole('group', { name: 'Choose for Wien → Praha' });
+  await expect(rides).toHaveCount(2);
+  for (const n of [0, 1]) await rides.nth(n).getByRole('button', { name: 'Choose a train or bus' }).click();
+  const link = rides.getByRole('link', { name: 'Search on Google Maps' });
   await expect(link).toHaveCount(2);
+  const later = (await link.nth(1).getAttribute('href'))!;
+  expect(later, 'each on its own day').not.toBe(await link.first().getAttribute('href'));
   await page.getByRole('button', { name: `Take out ${Alder.name}` }).click();
   await expect(link).toHaveCount(1);
+  await expect(link, 'the later one stays open').toHaveAttribute('href', later);
 });
 
 test('the only concert is taken out and comes back', async ({ page, user }) => {

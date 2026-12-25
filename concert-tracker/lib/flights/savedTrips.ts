@@ -24,14 +24,12 @@ import { holdTrip, tell, telegramAt } from '@/lib/trips/tell';
 import { airport, arrivalAirports } from './airports';
 import type { MonthRoutes, Paid } from './ask';
 import { bestOffer, type Offer } from './offers';
-import { MONTH_EVERY } from './rules';
+import { LAST_DAY_AHEAD, MONTH_EVERY } from './rules';
 import { ignavLegs, ignavRoundTrip, type Answer, type Leg } from './sources';
 import { dayOf, landsFor, leavesAfter } from './tripDays';
 import { euros, offerCost } from './view';
 
 const HOUR = 3_600;
-/** Airlines sell about eleven months ahead. */
-const LAST_DAY_AHEAD = 330;
 /** A user who tries out other days pays for the ones they keep. */
 const SETTLED = HOUR;
 /** The paid source once found nothing for a route: so long another one is tried first. */
@@ -69,7 +67,7 @@ async function watched(now: number): Promise<Watched[]> {
     const data = saved && await loadTrip(userId, saved.plan, now);
     if (!data || 'problem' in data) continue;
     const plan = openPlan(saved.plan, data.concerts, data.rules, () => [], true).plan!;
-    if (!isWatched(plan, { free: true, live: true }, today)) continue;
+    if (!isWatched(plan, { free: true, live: true }, today, saved.tickets)) continue;
     const { departures } = await getHome(userId);
     list.push({ id, userId, name: saved.name, version: saved.version, plan, key: storedKey(plan, departures)!, departures: departures.map((d) => d.code) });
   }

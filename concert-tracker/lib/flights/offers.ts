@@ -2,6 +2,7 @@
  * Flight offers (#39): what both sources answer, in one shape, and which offer
  * a concert shows. Pure functions.
  */
+import type { FlightOffer, Journey } from '@/lib/trips/tickets';
 import { timesKey } from './tripDays';
 import { offerCost } from './view';
 
@@ -157,6 +158,35 @@ export function fromIgnavLegs(v: unknown, count: number): LegsOffer | null {
     price: amount, minutes: lengths as number[],
     landsAt: legs.map((l) => time(l.segments![l.segments!.length - 1].arrival_time_local)), leavesAt: legs.map((l) => time(l.segments![0].departure_time_local)),
   };
+}
+
+/** An offer with its flights, and the source's own name for it: with that one asks where it is sold. */
+export type StoredOffer = FlightOffer & { id: string | null };
+
+/** "TP 1234, LH 1400": the whole way from one airport to the other. */
+function journeyFrom(v: unknown): Journey | null {
+  const { duration_minutes, segments } = (v ?? {}) as { duration_minutes?: unknown; segments?: Record<string, unknown>[] };
+  if (!Array.isArray(segments) || segments.length === 0) return null;
+  const [first, last] = [segments[0], segments[segments.length - 1]];
+  const [leaves, arrives] = [time(first.departure_time_local), time(last.arrival_time_local)];
+  const [from, to] = [code(first.departure_airport), code(last.arrival_airport)];
+  if (!leaves || !arrives || !from || !to) return null;
+  const lines = segments.flatMap((s) => (s.marketing_carrier_code && s.flight_number ? `${s.marketing_carrier_code} ${s.flight_number}`.slice(0, 60) : []));
+  return {
+    leaves: leaves.slice(11), arrives: arrives.slice(11), nights: Math.max(0, (Date.parse(arrives.slice(0, 10)) - Date.parse(leaves.slice(0, 10))) / 86_400_000),
+    minutes: minutes(duration_minutes), changes: segments.length - 1, from, to, lines,
+  };
+}
+/** One of Ignav's `itineraries`, there and back or by `legs`, with all one wants to know before choosing it. */
+export function fromIgnavFlights(v: unknown, count: number): StoredOffer | null {
+  if (!v || typeof v !== 'object') return null;
+  const { ignav_id, price, legs, outbound, inbound } = v as Record<string, any>;
+  const ways: unknown[] = Array.isArray(legs) ? legs : [outbound, inbound].filter(Boolean);
+  const journeys = ways.map(journeyFrom);
+  const amount = price?.currency === 'EUR' ? euros(price.amount) : null;
+  if (amount === null || journeys.length !== count || journeys.some((j) => j === null)) return null;
+  const names = Array.from(new Set(ways.map((w) => text((w as { carrier?: unknown }).carrier)).filter((n) => n !== null)));
+  return { id: typeof ignav_id === 'string' && ignav_id.length <= 2000 ? ignav_id : null, euros: amount, name: names.join(', ') || null, legs: journeys as Journey[] };
 }
 
 /** An offer for other days of the month is only a hint: it counts as this many euros dearer. */

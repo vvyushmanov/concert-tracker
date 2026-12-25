@@ -14,10 +14,14 @@ import type { TripData } from '@/lib/trips/load';
 import type { Plan } from '@/lib/trips/rules';
 import { about, dayText, daysText, listed, plural, tripName } from '@/lib/trips/view';
 import Bottom from '../Bottom';
-import PlanEditor from '../PlanEditor';
+import { chosenFor, parseTickets, type Ticket } from '@/lib/trips/tickets';
+import PlanEditor, { type Draft } from '../PlanEditor';
 import { send } from '../send';
 import { usePlan } from '../usePlan';
 import { carryOver } from '../useRefresh';
+
+/** What is chosen isn't in the address: it would be too long. A tab keeps it for the plan in it. */
+const KEPT = 'plan-tickets';
 
 export default function PlanClient({ trip }: { trip: TripData }) {
   const { concerts, rules, loaded } = trip;
@@ -25,7 +29,8 @@ export default function PlanClient({ trip }: { trip: TripData }) {
   const query = useSearchParams();
   const [address, setAddress] = useState<Address>(() => readAddress(query));
   /** What the last change did, and the plan before it. */
-  const [undo, setUndo] = useState<{ text: string; before: Address } | null>(null);
+  const [undo, setUndo] = useState<{ text: string; before: Draft } | null>(null);
+  const [tickets, setTickets] = useState<Ticket[]>([]);
   const [saving, setSaving] = useState<'no' | 'yes' | 'failed'>('no');
   const title = useRef<HTMLHeadingElement>(null);
   const [loading, startLoading] = useTransition();
@@ -49,12 +54,34 @@ export default function PlanClient({ trip }: { trip: TripData }) {
     return () => clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    if (!plan) return;
+    try {
+      const kept = parseTickets(JSON.parse(sessionStorage.getItem(KEPT) ?? '[]')) ?? [];
+      const { loose } = chosenFor(plan, rules, kept);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the server doesn't know them
+      setTickets(kept.filter((t) => !loose.includes(t)));
+    } catch {
+      // Not kept in this browser
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once: those of another plan aren't for this one
+  }, []);
+  const choose = (next: Ticket[]) => {
+    setTickets(next);
+    try {
+      sessionStorage.setItem(KEPT, JSON.stringify(next));
+    } catch {
+      // Then a reload forgets them
+    }
+  };
+
   const change = (next: Address, text: string) => {
-    setUndo({ text, before: address });
+    setUndo({ text, before: { plan: address, tickets } });
     show(next);
   };
   const goBack = () => {
-    show(undo!.before);
+    show(undo!.before.plan);
+    choose(undo!.before.tickets);
     setUndo(null);
     title.current?.focus(); // the button is gone
   };
@@ -62,8 +89,9 @@ export default function PlanClient({ trip }: { trip: TripData }) {
   const save = async (plan: Plan) => {
     setSaving('yes');
     const wanted = { must: must.map((c) => c.id), length: null, days: { out: plan.out, back: plan.back }, picks: plan.picks.map((c) => c.id) };
-    const answer = await send('', 'POST', { name: tripName(plan), plan: writeAddress(wanted) });
+    const answer = await send('', 'POST', { name: tripName(plan), plan: writeAddress(wanted), tickets });
     if (!answer?.ok) return setSaving('failed');
+    sessionStorage.removeItem(KEPT);
     const { id, marked } = answer.body;
     carryOver({ text: `Saved to your trips${marked > 0 ? `. ${plural(marked, 'concert')} marked Interested` : ''}` });
     router.replace(`/trips/${id}`);
@@ -83,7 +111,7 @@ export default function PlanClient({ trip }: { trip: TripData }) {
         <h1 ref={title} tabIndex={-1} className="break-words text-4xl font-bold outline-none">{heading}</h1>
         {must.length > 0 && <p className="mt-1 text-gray-600 dark:text-gray-400">{must.map((c) => `${c.city.name}, ${dayText(c.day)}`).join(' · ')}</p>}
         {!plan && open.versions.length === 0 && <p className="mt-4">Nothing is left of this plan: its concerts are over, or the source doesn’t have them any more.</p>}
-        <PlanEditor trip={trip} address={address} open={open} onChange={change} loading={loading} />
+        <PlanEditor trip={trip} address={address} open={open} onChange={change} tickets={tickets} onTickets={(next, text) => { setUndo({ text, before: { plan: address, tickets } }); choose(next); }} loading={loading} />
       </div>
 
       <Bottom
@@ -94,7 +122,7 @@ export default function PlanClient({ trip }: { trip: TripData }) {
           <div className="pointer-events-auto border-t border-gray-300 bg-white dark:border-gray-700 dark:bg-gray-800">
             <div className="page-column flex items-center justify-between gap-3 py-2">
               <p className="min-w-0 text-sm">
-                <b className="text-lg tabular-nums">{about(costsOf(plan, rules).total)}</b> · {plural(plan.picks.length, 'concert')}
+                <b className="text-lg tabular-nums">{about(costsOf(plan, { ...rules, tickets }).total)}</b> · {plural(plan.picks.length, 'concert')}
                 <span className="text-gray-600 dark:text-gray-400 max-sm:block"><span className="max-sm:hidden"> · </span>{daysText(plan)}</span>
               </p>
               <button

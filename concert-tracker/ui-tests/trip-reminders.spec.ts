@@ -103,10 +103,9 @@ test('a plan that isn’t saved is still said, whatever else is pressed', async 
 });
 
 /** The price of its flights, some days ago, as the job stores it. */
-async function fares(user: Account, id: number, concert: number, days: number[], prices: [ago: number, euros: number][]) {
-  const { cityMapping } = await prisma.concert.findUniqueOrThrow({ where: { id: concert }, include: { cityMapping: true } });
-  const city = { key: cityMapping!.cityNormalizedId };
-  const plan = { out: on(0), back: on(8), picks: days.map((n) => ({ city, day: on(n), last: on(n) })) } as unknown as Plan;
+async function fares(user: Account, id: number, concerts: { id: number }[], prices: [ago: number, euros: number][]) {
+  const rows = await prisma.concert.findMany({ where: { id: { in: concerts.map((c) => c.id) } }, include: { cityMapping: true }, orderBy: { dateStart: 'asc' } });
+  const plan = { out: on(0), back: on(8), picks: rows.map((c) => ({ city: { key: c.cityMapping!.cityNormalizedId }, day: c.dateStart, last: c.dateEnd })) } as unknown as Plan;
   const key = storedKey(plan, (await getHome(user.id)).departures)!;
   await prisma.tripFare.createMany({ data: prices.map(([ago, euros]) => ({ tripId: id, key, live: true, day: today - ago * DAY, euros, minutes: 420, route: 'LIS-VIE VIE-LIS' })) });
 }
@@ -118,7 +117,7 @@ test('how the price of the flights went, and what it changes in the costs', asyn
   const price = card(page, 'Flight price');
   await expect(price).toContainText('Not looked up yet for these days.');
 
-  await fares(user, id, Alder.id, [4, 6], [[10, 230], [7, 251], [3, 240], [0, 187]]);
+  await fares(user, id, [Alder, Birch], [[10, 230], [7, 251], [3, 240], [0, 187]]);
   await page.reload();
   await expect(price).toContainText('€187 now, €230 when you saved the trip');
   await expect(price).toContainText(`There and back, for exactly these days. On sale, looked up on ${dayText(today)}.`);
@@ -132,6 +131,20 @@ test('how the price of the flights went, and what it changes in the costs', asyn
   await page.getByRole('button', { name: 'Return a day later' }).click();
   await expect(price).toContainText('Not looked up yet for these days.');
   await done;
+});
+
+test('there by a train that is chosen, back by a flight whose price is known', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Paris', day: 7 } });
+  await prisma.userSetting.updateMany({ where: { userId: user.id, key: 'HOME_CITY' }, data: { value: JSON.stringify({ name: 'Bratislava, Slovakia', lat: 48.15, lon: 17.11 }) } });
+  const id = await trip(user, [Alder, Birch]);
+  const { cityMapping } = await prisma.concert.findUniqueOrThrow({ where: { id: Alder.id }, include: { cityMapping: true } });
+  const leg = { start: 'home', end: cityMapping!.cityNormalizedId, day: on(0), leaves: '10:00', arrives: '11:06', nights: 0, minutes: 66, changes: 0, from: 'Bratislava hl.st.', to: 'Wien Hbf', lines: ['REX 2541'] };
+  await prisma.trip.update({ where: { id }, data: { tickets: JSON.stringify([{ by: 'land', legs: [leg], euros: 11, name: null, link: null }]) } });
+  await fares(user, id, [Alder, Birch], [[0, 140]]);
+  await page.goto(`/trips/${id}`);
+  const costs = card(page, 'What it costs');
+  await expect(costs).toContainText(`The way there costs what you chose, the flight back what was on sale for these days on ${dayText(today)}.`);
+  await expect(costs).toContainText('€151');
 });
 
 test('no price where nobody looks the flights up', async ({ page, user }) => {
@@ -153,7 +166,7 @@ test('a trip that can’t be made as planned: its price stays, but nobody looks 
   await expect(card(page, 'Tell me when').getByRole('checkbox')).toHaveCount(3);
   await expect(cheaper).toHaveCount(0);
   await expect(card(page, 'Flight price')).toHaveCount(0);
-  await fares(user, id, Alder.id, [4, 8], [[1, 210]]);
+  await fares(user, id, [Alder, Birch], [[1, 210]]);
   await page.reload();
   await expect(card(page, 'Flight price')).toContainText('€210 now');
   await expect(cheaper).toHaveCount(0);
