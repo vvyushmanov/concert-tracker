@@ -103,7 +103,7 @@ eq(days('MARCH\nDublin\nSat 27\nGlasgow\nSun 28\nAPRIL\nLeeds\nThu 1\nYork\nFri 
 eq(days('Wed\n31\nMAR\nBerlin\nThu\n1\nAPR\nUlm\nFri\n2\nAPR\nBonn'), ['31.3.', '1.4.', '2.4.'], 'but a month below each day is that day’s');
 eq(days('MAI\nParis – 3\nLondon, The O2 – 24\nJUNI\nParis – 9\nBari – 25'), ['3.5.', '24.5.', '9.6.', '25.6.'], 'nor does "The O2" with the next month below it');
 eq(days('JUNE\n21 – London\nFR\nJULY\n5 – York\n14 – Marburg'), ['21.6.', '5.7.', '14.7.'], 'nor a country above a month');
-eq(days('MARCH\n2 – Berlin\n12. bis 14. März\n20 – Ulm'), ['12.3.-14.3.'], 'a whole date in a row says that it is no such list');
+eq(days('MARCH\n2 – Berlin\n12. bis 14. März\nHof\n20 – Ulm'), ['2.3.', '12.3.-14.3.'], 'a whole date in a row says that it is no such list');
 eq(findDays('march\n3 & 4: berlin\n06: hamburg').map((d) => [d.from, d.to]), [[6, 11], [20, 22]], 'where each of them ends');
 
 console.log('— no day —');
