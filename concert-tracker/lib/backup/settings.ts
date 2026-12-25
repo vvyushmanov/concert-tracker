@@ -58,4 +58,6 @@ export const SETTINGS: Record<string, Kind> = {
 /** Key → why not. */
 export const NOT_IN_IT: Record<string, string> = {
   SETUP: 'how far they are with the first steps on this server',
+  SPOTIFY_LISTED: "an admin's word on whom this server's app at Spotify lets in",
+  CALENDAR_OFFERED: 'this server has offered them its calendar',
 };

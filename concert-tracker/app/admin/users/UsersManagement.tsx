@@ -10,6 +10,8 @@ interface User {
   role: 'USER' | 'ADMIN';
   createdAt: number;
   updatedAt: number;
+  /** An admin said that they are on this app's list at Spotify (#359). */
+  spotifyListed: boolean;
   _count: {
     settings: number;
     concerts: number;
@@ -20,7 +22,8 @@ interface User {
 
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
-export default function UsersManagement() {
+/** `spotify`: this server has an app there. */
+export default function UsersManagement({ spotify }: { spotify: boolean }) {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<StatusMessage>(null);
@@ -140,6 +143,16 @@ export default function UsersManagement() {
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message });
     }
+  };
+
+  const handleSpotifyListed = async ({ id, username }: User, spotifyListed: boolean) => {
+    const show = (listed: boolean) => setUsers((all) => all.map((u) => (u.id === id ? { ...u, spotifyListed: listed } : u)));
+    show(spotifyListed);
+    setMessage(null);
+    const r = await fetch(`/api/admin/users/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spotifyListed }) }).catch(() => null);
+    if (r?.ok) return setMessage({ type: 'success', text: spotifyListed ? `${username} is offered Spotify in the first steps` : `${username} is not offered Spotify in the first steps any more` });
+    show(!spotifyListed);
+    setMessage({ type: 'error', text: "Couldn't save. Try again." });
   };
 
   const handleDeleteUser = async (userId: number, username: string) => {
@@ -264,6 +277,12 @@ export default function UsersManagement() {
         </form>
       )}
 
+      {spotify && (
+        <p className="text-sm text-gray-600 dark:text-gray-400">
+          Spotify lets in only the owner of its app and the people put on a list in Spotify&apos;s dashboard. Tick them here, too: only they are offered Spotify in the first steps.
+        </p>
+      )}
+
       {/* Users Table */}
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-x-auto">
         <table className="w-full">
@@ -317,6 +336,12 @@ export default function UsersManagement() {
                     <Globe aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                     {user._count.activeCountries} countries
                   </div>
+                  {spotify && (
+                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2">
+                      <input type="checkbox" checked={user.spotifyListed} onChange={(e) => handleSpotifyListed(user, e.target.checked)} aria-label={`${user.username} is on the list at Spotify`} className="h-5 w-5 flex-none accent-blue-600" />
+                      On the list at Spotify
+                    </label>
+                  )}
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
                   {format(new Date(user.createdAt * 1000), 'MMM dd, yyyy')}

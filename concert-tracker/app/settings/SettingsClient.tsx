@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import SetupAgain from '@/app/components/SetupAgain';
 import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
 import NotificationsTab from './NotificationsTab';
@@ -84,6 +85,11 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
           <HomeCitySection onLoaded={onHomeLoaded} />
           <TripLimits settled={homeLoaded} onLoaded={onLimitsLoaded} />
           <Visas settled={homeLoaded && limitsLoaded} />
+          <section aria-labelledby="setup-title" className="rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100">
+            <h2 id="setup-title" className="text-lg font-semibold">The first steps</h2>
+            <p className="mb-3 mt-1 text-sm text-gray-600 dark:text-gray-400">The questions of your first visit once more, with what you have set. Some may be new.</p>
+            <SetupAgain step="city" className="min-h-[44px] rounded-md border border-gray-300 px-4 text-sm font-semibold hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700">Go through the setup again</SetupAgain>
+          </section>
         </>
       )}
     </div>

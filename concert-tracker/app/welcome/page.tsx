@@ -6,10 +6,13 @@ import HomeCitySection from '@/app/settings/HomeCitySection';
 import NotificationsTab from '@/app/settings/NotificationsTab';
 import { getHome } from '@/lib/homeCity';
 import { prisma } from '@/lib/prisma';
-import { countryChoices, getSetup, playingSoon } from '@/lib/setup';
+import { beginning, countryChoices, fromFriend, getSetup, playingSoon } from '@/lib/setup';
+import { getMore, stepsFor, type More } from '@/lib/setupMore';
 import { isStep, type Step } from '@/lib/setupSteps';
-import { getSpotifyState } from '@/lib/spotify/account';
+import { getSpotifyState, listedUsers } from '@/lib/spotify/account';
 import Countries from './Countries';
+import GoogleCard from './GoogleCard';
+import Passport from './Passport';
 import PlayingSoon from './PlayingSoon';
 import SetupFrame from './SetupFrame';
 
@@ -18,25 +21,38 @@ export const metadata = { title: 'Welcome – Concert Tracker' };
 
 type Query = string | string[];
 type View = { content: React.ReactNode; filled: boolean };
+interface Asked {
+  userId: number;
+  more: More;
+  /** How the way to Google or Spotify ended, if they are back from there. */
+  ended: string | null;
+}
 
-const VIEWS: Record<Step, (userId: number, spotify?: Query) => Promise<View>> = {
-  async city(userId) {
+const VIEWS: Record<Step, (asked: Asked) => Promise<View>> = {
+  async city({ userId }) {
     return { content: <HomeCitySection brief />, filled: (await getHome(userId)).home !== null };
   },
-  async countries(userId) {
+  async countries({ userId }) {
     const choices = await countryChoices(userId);
     return { content: <Countries choices={choices} />, filled: choices.some((c) => c.chosen) };
   },
-  async artists(userId, spotify) {
-    const [state, soon, followed] = await Promise.all([getSpotifyState(userId), playingSoon(userId), prisma.userArtist.count({ where: { userId } })]);
+  async artists({ userId, ended }) {
+    const { friend } = await beginning(userId);
+    const [state, listed, theirs, most, followed] = await Promise.all([
+      getSpotifyState(userId), listedUsers(userId), friend ? fromFriend(userId, friend) : [], playingSoon(userId), prisma.userArtist.count({ where: { userId } }),
+    ]);
     const connected = state.account !== null && state.account.trouble !== 'ended';
+    // Whoever had it connected is on Spotify's list, too
+    const letsIn = listed.has(userId) || state.account !== null;
+    const soon = most.filter((a) => !theirs.some((t) => t.id === a.id));
     return {
       content: (
         <div className="space-y-6">
-          {(state.available || connected) && (
-            <SpotifyArtists setup ended={typeof spotify === 'string' ? spotify : null} available={state.available} connected={connected} lacks={state.account?.lacks ?? false} hasPlays={state.plays !== null} />
+          {(connected || (state.available && letsIn)) && (
+            <SpotifyArtists setup ended={ended} available={state.available} connected={connected} lacks={state.account?.lacks ?? false} hasPlays={state.plays !== null} />
           )}
-          <PlayingSoon artists={soon} />
+          {friend && <PlayingSoon artists={theirs} title={`Whom ${friend.username} wants to see`} about="From the concerts they have marked. Press the ones you like, too." />}
+          <PlayingSoon artists={soon} title="On stage in your countries" about="Those with the most concerts ahead. Press the ones you like." />
           <section className="rounded-lg bg-white p-6 shadow-md dark:bg-gray-800">
             <FollowSearch />
           </section>
@@ -49,16 +65,49 @@ const VIEWS: Record<Step, (userId: number, spotify?: Query) => Promise<View>> = 
   async news() {
     return { content: <NotificationsTab brief />, filled: true };
   },
+  async more({ more, ended }) {
+    return {
+      content: (
+        <div className="space-y-6">
+          {(more.google || ended === 'connected') && <GoogleCard offer={more.google} ended={ended} />}
+          {more.passport && <Passport {...more.passport} />}
+        </div>
+      ),
+      filled: true,
+    };
+  },
 };
 
-/** A new user's first minutes (#198): four questions, each of which can be skipped. */
-export default async function WelcomePage({ searchParams }: { searchParams: Promise<{ step?: Query; spotify?: Query }> }) {
+async function Welcome({ userId, username }: { userId: number; username: string }) {
+  const { first, friend } = await beginning(userId);
+  if (!first) return <p>Everything is as you have set it. Change what you like, or skip it.</p>;
+  return (
+    <>
+      <p>Welcome, {username}! A few short questions. Skip what you like: all of it is in the settings, too.</p>
+      {friend && (
+        <p className="text-sm text-gray-600 dark:text-gray-400">
+          You and {friend.username} are friends here: {friend.hides ? 'they see the concerts you mark' : 'you see the concerts each other marks'}. You can hide yours in the settings, under Privacy.
+        </p>
+      )}
+    </>
+  );
+}
+
+/** A new user's first minutes (#198): a few questions, each of which can be skipped. And once more, whenever they like (#359). */
+export default async function WelcomePage({ searchParams }: { searchParams: Promise<{ step?: Query; spotify?: Query; google?: Query }> }) {
   const session = await auth();
   if (!session) redirect('/login');
   const userId = parseInt(session.user.id);
-  const [at, query] = await Promise.all([getSetup(userId), searchParams]);
+  const [at, query, more] = await Promise.all([getSetup(userId), searchParams, getMore(userId)]);
   if (at === null) redirect('/');
   const step = isStep(query.step) ? query.step : at;
-  const { content, filled } = await VIEWS[step](userId, query.spotify);
-  return <SetupFrame step={step} username={session.user.username} filled={filled}>{content}</SetupFrame>;
+  const said = step === 'more' ? query.google : query.spotify;
+  const ended = typeof said === 'string' ? said : null;
+  const steps = await stepsFor(userId, step, more);
+  if (step === 'more' && !steps.includes(step)) {
+    if (ended !== 'connected') redirect('/welcome?step=news'); // nothing is left of it
+    steps.push(step);
+  }
+  const { content, filled } = await VIEWS[step]({ userId, more, ended });
+  return <SetupFrame step={step} steps={steps} welcome={<Welcome userId={userId} username={session.user.username} />} filled={filled}>{content}</SetupFrame>;
 }
