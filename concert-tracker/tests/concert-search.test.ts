@@ -59,11 +59,14 @@ class FakeEngine implements Engine {
   says = new Map<string, Show[] | Failure | (() => Promise<never>)>();
   atOnce = 0;
   most = 0;
+  /** So many have to be under way before it answers: a slow machine may start the next one late. */
+  together = 1;
   async ask(question: Question, { leftOut }: { leftOut: string[] }): Promise<Answer> {
     const artist = short(question.artist);
     this.asked.push({ artist, question, leftOut });
     this.most = Math.max(this.most, ++this.atOnce);
-    await new Promise((r) => setTimeout(r, 50));
+    const giveUp = performance.now() + 10_000;
+    do await new Promise((r) => setTimeout(r, 50)); while (this.most < this.together && performance.now() < giveUp);
     this.atOnce--;
     const says = this.says.get(artist) ?? [];
     if (typeof says === 'function') return says();
@@ -248,6 +251,7 @@ async function wrong() {
   same(await prisma.artistSearch.count({ where: { failures: { gt: 0 } } }), 0, 'busy says nothing about the artist');
   engine.asked = [];
   engine.says.clear();
+  engine.together = 3;
   same([(await search()).asked, engine.most], [8, 3], 'so all of them are asked in the next run, three at a time');
 
   await section('an answer that can’t be read');
