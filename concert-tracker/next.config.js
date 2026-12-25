@@ -41,6 +41,10 @@ const nextConfig = {
     ],
   },
   output: 'standalone',
+  // The places the app knows the names of (lib/places.ts) are read at run time, by a path the tracer doesn't see
+  outputFileTracingIncludes: {
+    '*': ['./lib/places.tsv.gz'],
+  },
   // Next's tracer pulls TypeScript (~9 MB) into the standalone bundle; the
   // production server never loads it
   outputFileTracingExcludes: {

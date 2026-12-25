@@ -22,13 +22,14 @@ const check = (c: boolean, m: string) => {
 const CHECKS = [
   'country codes that are not ISO 3166-1 alpha-2',
   'likely duplicates (same day, same city or venue, same headliner or one lineup inside the other)',
+  'cities to regroup (/admin/ingest)',
   'cities without coordinates',
   'concerts without an artist',
   'concerts over before they were stored',
   'concerts more than two years ahead',
   'concerts with a broken ticket link',
 ];
-const [CODES, DUPLICATES, NO_COORDS, NO_ARTIST, OVER, FAR, LINKS] = CHECKS;
+const [CODES, DUPLICATES, REGROUP, NO_COORDS, NO_ARTIST, OVER, FAR, LINKS] = CHECKS;
 
 const stamp = { createdAt: NOW, updatedAt: NOW };
 let countryId = 0;
@@ -105,7 +106,8 @@ async function cleanup() {
 async function city(name: string) {
   const { id: cityNormalizedId } = await prisma.cityNormalized.create({ data: { normalizedCity: P + name, countryId, ...stamp } });
   return prisma.cityMapping.create({
-    data: { originalCity: P + name, cityNormalizedId, countryId, latitude: 52.5, longitude: 13.4, source: 'manual', ...stamp },
+    // In the North Sea: nobody's suburb
+    data: { originalCity: P + name, cityNormalizedId, countryId, latitude: 54.8, longitude: 6.5, source: 'manual', ...stamp },
   });
 }
 
@@ -186,6 +188,14 @@ async function main() {
   check(unknown.length === 1 && unknown[0].includes('does not know it'), 'the geocoder does not know it');
   await change(there, { dateStart: TODAY - 3 * DAY, dateEnd: TODAY - 3 * DAY, createdAt: TODAY - 9 * DAY });
   await nothing('no finding once its concerts are over');
+
+  console.log('— cities to regroup —');
+  // As the old rule left it. The made-up name is the city's only: the list of places has to know the spelling
+  const dortmund = await prisma.cityNormalized.create({ data: { normalizedCity: `${P}Dortmund`, countryId, geonameId: 2935517, ...stamp } });
+  const bochum = await prisma.cityMapping.create({ data: { originalCity: 'Bochum', cityNormalizedId: dortmund.id, countryId, latitude: 51.48, longitude: 7.216, source: 'geocoded', ...stamp } });
+  const grouped = await lines(REGROUP);
+  check(grouped.length === 1 && grouped[0] === `Bochum (de) in ${P}Dortmund: should be Bochum`, `a neighbour that is stored as a suburb: ${JSON.stringify(grouped)}`);
+  await prisma.cityMapping.delete({ where: { id: bochum.id } });
 
   console.log('— likely duplicates —');
   const day = SOON + 10 * DAY;

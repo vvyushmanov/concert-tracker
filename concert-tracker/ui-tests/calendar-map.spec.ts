@@ -588,3 +588,8 @@ test.describe('a map that changes its size', () => {
     await expect.poll(() => awayFrom(page, there)).toBeLessThan(3);
   });
 });
+
+test('the map names GeoNames, whose places the app knows', async ({ page }) => {
+  await page.goto('/map');
+  await expect(page.getByRole('link', { name: 'GeoNames' })).toHaveAttribute('href', 'https://www.geonames.org');
+});

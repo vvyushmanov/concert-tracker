@@ -16,6 +16,7 @@ const NAME: Record<Job, string> = {
   calendar: 'Google Calendars',
   'entry-rules': 'Entry rules for visas',
   'drive-backup': 'Backups to Google Drive',
+  cities: 'Cities',
 };
 const OUTCOME: Record<JobOutcome, { text: string; color: string }> = {
   RUNNING: { text: 'Running', color: '' },

@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
+import { pointOfCity } from '@/lib/cityGroups';
 import { airport, arrivalAirports } from '@/lib/flights/airports';
 import { getHome } from '@/lib/homeCity';
-import { prisma } from '@/lib/prisma';
 
 const named = (a: { code: string; name: string } | null | undefined) => (a ? [{ code: a.code, name: a.name }] : []);
 
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   if (!/^[1-9]\d{0,8}$/.test(id)) return NextResponse.json({ error: 'city is required' }, { status: 400 });
   const [{ departures }, city] = await Promise.all([
     getHome(parseInt(session.user.id)),
-    prisma.cityMapping.findFirst({ where: { cityNormalizedId: Number(id), latitude: { not: null }, longitude: { not: null } }, orderBy: { id: 'asc' } }),
+    pointOfCity(Number(id)),
   ]);
-  return NextResponse.json({ home: departures.flatMap((d) => named(airport(d.code))), city: city ? arrivalAirports({ lat: city.latitude!, lon: city.longitude! }).flatMap(named) : [] });
+  return NextResponse.json({ home: departures.flatMap((d) => named(airport(d.code))), city: city ? arrivalAirports(city).flatMap(named) : [] });
 }

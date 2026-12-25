@@ -1,11 +1,13 @@
 /**
- * A city as the source spells it → CityMapping → CityNormalized, one per city and country. A new one is
- * stored without coordinates: they are looked up once the crawl is over (lib/cityCoords.ts), so that no
- * page waits for a geocoder. For the caller's transaction.
+ * A city as the source spells it → CityMapping → CityNormalized, one per city and country, with its suburbs. A place
+ * the app knows (lib/places.ts) gets its coordinates at once; another one is stored without: they are looked up once
+ * the crawl is over (lib/cityCoords.ts), so that no page waits for a geocoder. For the caller's transaction.
  */
 import type { CityMapping, Prisma } from '@prisma/client';
 import { countryOf } from '@/lib/addCountry';
+import { cityForPlace } from '@/lib/cityGroups';
 import { OWN_CITY } from '@/lib/concertList';
+import { placeOf } from '@/lib/places';
 import { toLatin } from '@/lib/sameShow';
 
 const ABBREVIATIONS = [['St.', 'Saint'], ['St ', 'Saint '], ['Ste.', 'Sainte'], ['Ste ', 'Sainte ']];
@@ -24,6 +26,10 @@ export function normalizeCity(city: string): string {
   return beforeBrackets.trim().replace(/\p{L}+/gu, (word) => word[0].toUpperCase() + word.slice(1).toLowerCase());
 }
 
+/** Not in a suburb and then in the city, though these are stored as one: an old hall isn't in the new town. */
+export const sameTown = (a: CityMapping, b: CityMapping): boolean =>
+  (a.geonameId !== null && b.geonameId !== null ? a.geonameId === b.geonameId : a.cityNormalizedId === b.cityNormalizedId);
+
 /** The mapping of exactly this spelling (diacritics count), stored if it is new; a new country is said in `log`. Throws UnknownCountryError. */
 export async function cityOf(tx: Prisma.TransactionClient, city: string, countryName: string, log: string[]): Promise<CityMapping> {
   const { country, created } = await countryOf(tx, countryName);
@@ -33,6 +39,12 @@ export async function cityOf(tx: Prisma.TransactionClient, city: string, country
   if (known) return known;
   const now = Math.floor(Date.now() / 1000);
   const stamps = { createdAt: now, updatedAt: now };
+  const place = placeOf(country.code, city);
+  if (place) {
+    const cityNormalizedId = await cityForPlace(tx, country, place, city);
+    const { id: geonameId, latitude, longitude } = place;
+    return tx.cityMapping.create({ data: { originalCity: city, countryId, cityNormalizedId, geonameId, latitude, longitude, source: 'geonames', ...stamps } });
+  }
   const normalizedCity = normalizeCity(city);
   const { id: cityNormalizedId } = await tx.cityNormalized.findFirst({ where: { normalizedCity, countryId } })
     ?? await tx.cityNormalized.create({ data: { normalizedCity, countryId, ...stamps } });
