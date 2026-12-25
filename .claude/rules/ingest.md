@@ -4,8 +4,8 @@ paths:
   - "concert-tracker/app/admin/ingest/**"
   - "concert-tracker/lib/ingest*/**"
   - "concert-tracker/lib/ingest*.ts"
-  - "concert-tracker/lib/{crawlCoverage,delisted,duplicates,sameShow,dataSanity}.ts"
-  - "concert-tracker/tests/{same-show*,ingest*}"
+  - "concert-tracker/lib/{crawlCoverage,delisted,duplicates,sameShow,sameEvening,tell,dataSanity}.ts"
+  - "concert-tracker/tests/{same-*,tell*,ingest*}"
   - "agent/**"
 ---
 # From the source site to the database

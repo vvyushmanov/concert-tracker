@@ -16,8 +16,8 @@ interface Place {
   countryId: number;
   /** CityNormalized */
   cityId: number;
-  /** As it is spelled there. */
-  city: string;
+  /** Every spelling of it that is stored: "Munich", "München", "Munchen". */
+  cityNames: string[];
   /** Of the city, when it is known. */
   at: { lat: number; lon: number } | null;
   venue: string;
@@ -38,21 +38,30 @@ export interface StoredShow extends Evening {
   wholeBill: boolean;
 }
 
-/** They say no more than that there is a concert. */
-const COMMON = new Set(('the le la les l of am im der die das de du des and und et at in on with for from a an o2 02 club hall halle arena academy '
-  + 'open air fest festival live music venue theatre theater teatro centre center zentrum stage salle room park '
-  + 'tour tournee world europe european uk ireland germany deutschland france summer winter spring autumn night nights day days show shows concert concerts konzert presents special guest guests support '
+/** They say nothing about which one it is. */
+const FILLERS = new Set(('the le la les l of am im der die das de du des del und and et at in on with for from a an open air fest festival festivals live music musik musique venue '
+  + 'tour tournee tourne world europe european uk ireland germany deutschland france winter spring summer autumn fall night nights day days '
+  + 'show shows concert concerts konzert presents present special guest guests support headline headliner headlining co farewell final last reunion album release new '
   + 'sold out tickets anniversary years tribute metal rock not listed tba tbd tbc').split(' '));
+/** Every town has them. They tell two halls of one house apart, but two houses that both have a "sala" aren't one. */
+const KINDS = new Set(('o2 02 club klub clubs hall halle hala arena academy theatre theater teatro teatr zenith centre center centro centrum zentrum cultural kulturhaus kulturzentrum culture '
+  + 'house haus maison casa sala salle saal room rooms stage bar pub cafe park parc stadium stadion stade garden square place plaza north south main small big').split(' '));
 
 const split = (text: string): string[] => fold(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-/** The words that tell a venue or an event from others: no numbers, and not those of the city or of who plays. */
-function tellingWords(texts: string[], known: string[]): Set<string> {
-  const said = new Set(known.flatMap(split));
-  return new Set(texts.flatMap(split).filter((w) => w.length > 2 && !/^\d+$/.test(w) && !COMMON.has(w) && !said.has(w)));
-}
+/** The words of a venue or an event, without numbers, and those of the city and of who plays. */
+const wordsOf = (text: string, known: Set<string>, fillers = FILLERS): Set<string> => new Set(split(text).filter((w) => !/^\d+$/.test(w) && !fillers.has(w) && !known.has(w)));
 
-const shared = (a: Set<string>, b: Set<string>): number => [...a].filter((w) => b.has(w)).length;
+/**
+ * How many telling words two names share, when one of them has none that the other lacks: "Backstage Werk" is
+ * "Backstage", and not "Backstage Halle". The very same name counts as well, if it says anything: "The O2", "Wacken Open Air".
+ */
+function shared(a: string, b: string, known: Set<string>): number {
+  const [few, many] = [wordsOf(a, known), wordsOf(b, known)].sort((x, y) => x.size - y.size);
+  const telling = [...few].every((w) => many.has(w)) ? [...few].filter((w) => w.length > 2 && !KINDS.has(w)).length : 0;
+  const plain = (text: string) => [...wordsOf(text, new Set(), new Set())].join(' ');
+  return telling || (plain(a) === plain(b) && wordsOf(a, new Set()).size > 0 ? 1 : 0);
+}
 
 /** The one with the most, null when none has any or two have as many. */
 function best(indexes: number[], score: (i: number) => number): number | null {
@@ -76,20 +85,23 @@ const names = (text: string, name: string): boolean => name.length > 3 && ` ${sp
  * alike: Rock am Ring is in Nürburg for one site and in Andernach for the other. The artist's own name says
  * nothing there: every show of theirs has it.
  *
- * Where the artist isn't on the bill, it is the show of the same day in the same city that is called alike:
- * two bands of one evening may each be known from an answer of its own. The venue counts only there. A listing
- * of concerts-metal.com would have named the artist, and in one house there are often two shows on one evening:
- * 176 of 7,177 stored concerts have another one beside them. So there the event has to be the same.
+ * Where the artist isn't on the bill, it is the show of the same day in the same city that is called alike, or
+ * whose event is, near by: two bands of one evening may each be known from an answer of its own. The house and
+ * the next town count only there, and at a festival, whose bill grows until the last week. A listing of one
+ * evening would have named the artist, and in one house there are often two shows at once: 176 of 7,177 stored
+ * concerts have another one beside them. So there it has to be the same city and event.
  */
 export function findEvening(found: Found, stored: StoredShow[]): number | null {
   const artist = fold(found.artist);
-  const words = tellingWords([found.venue, found.eventName], [found.city, artist]);
   const alikeIn = (i: number, withVenue: boolean) => {
-    const { city, venue, eventName, lineup } = stored[i];
+    const { cityNames, venue, eventName, lineup } = stored[i];
+    const known = new Set([...found.cityNames, ...cityNames, artist, ...lineup].flatMap(split));
+    const theirs = withVenue ? [eventName, venue] : [eventName];
+    const ours = withVenue ? [found.eventName, found.venue] : [found.eventName];
+    const alike = Math.max(...ours.flatMap((a) => theirs.map((b) => shared(a, b, known))));
     // Half a tour may be on the bill of the festival it stops at
     const others = oneEvening(stored[i]) ? lineup.filter((name) => !names(artist, name)) : [];
-    return shared(words, tellingWords([eventName, withVenue ? venue : ''], [city, ...lineup]))
-      + (names(eventName, artist) && !lineup.some((name) => names(name, artist)) ? 1 : 0)
+    return alike + (names(eventName, artist) && !lineup.some((name) => names(name, artist)) ? 1 : 0)
       + others.filter((name) => names(found.eventName, name)).length;
   };
   const alike = (i: number) => alikeIn(i, true);
@@ -105,5 +117,9 @@ export function findEvening(found: Found, stored: StoredShow[]): number | null {
     const those = theirs.filter(theSame);
     if (those.length > 0) return those.length === 1 ? those[0] : best(those, alike);
   }
-  return best(thatDay.filter((i) => stored[i].cityId === found.cityId), (i) => alikeIn(i, !stored[i].wholeBill));
+  const mayLack = (i: number) => !stored[i].wholeBill || !oneEvening(stored[i]);
+  const inCity = (i: number) => (stored[i].cityId === found.cityId ? alikeIn(i, mayLack(i)) : 0);
+  if (thatDay.some((i) => inCity(i) > 0)) return best(thatDay, inCity);
+  // Download is in Donington for one site and in Derby for the other
+  return best(thatDay.filter((i) => mayLack(i) && near(stored[i], found)), (i) => alikeIn(i, false));
 }

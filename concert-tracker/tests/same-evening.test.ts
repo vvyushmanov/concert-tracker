@@ -12,13 +12,13 @@ const eq = (got: unknown, want: unknown, msg: string) => {
   console.log(ok ? `  ✅ ${msg}` : `  ❌ ${msg}\n     got  ${JSON.stringify(got)}\n     want ${JSON.stringify(want)}`);
 };
 
-const FRANKFURT = { countryId: 1, cityId: 1, city: 'Frankfurt', at: { lat: 50.11, lon: 8.68 } };
-const WIESBADEN = { countryId: 1, cityId: 2, city: 'Wiesbaden', at: { lat: 50.08, lon: 8.24 } };
-const NURBURG = { countryId: 1, cityId: 3, city: 'Nürburg', at: { lat: 50.34, lon: 6.95 } };
-const ANDERNACH = { countryId: 1, cityId: 4, city: 'Andernach', at: { lat: 50.44, lon: 7.4 } };
-const NUREMBERG = { countryId: 1, cityId: 5, city: 'Nurnberg', at: { lat: 49.45, lon: 11.08 } };
-const BERLIN = { countryId: 1, cityId: 6, city: 'Berlin', at: { lat: 52.52, lon: 13.4 } };
-const PARIS = { countryId: 2, cityId: 7, city: 'Paris', at: { lat: 48.86, lon: 2.35 } };
+const FRANKFURT = { countryId: 1, cityId: 1, cityNames: ['Frankfurt'], at: { lat: 50.11, lon: 8.68 } };
+const WIESBADEN = { countryId: 1, cityId: 2, cityNames: ['Wiesbaden'], at: { lat: 50.08, lon: 8.24 } };
+const NURBURG = { countryId: 1, cityId: 3, cityNames: ['Nürburg'], at: { lat: 50.34, lon: 6.95 } };
+const ANDERNACH = { countryId: 1, cityId: 4, cityNames: ['Andernach'], at: { lat: 50.44, lon: 7.4 } };
+const NUREMBERG = { countryId: 1, cityId: 5, cityNames: ['Nurnberg', 'Nürnberg', 'Nuremberg'], at: { lat: 49.45, lon: 11.08 } };
+const BERLIN = { countryId: 1, cityId: 6, cityNames: ['Berlin'], at: { lat: 52.52, lon: 13.4 } };
+const PARIS = { countryId: 2, cityId: 7, cityNames: ['Paris'], at: { lat: 48.86, lon: 2.35 } };
 
 const evening = (day: number, end = day) => ({ start: day, end });
 /** A concert out of a listing: it names everybody who plays. */
@@ -54,7 +54,7 @@ console.log('\n== a festival ==');
 const ring = listed(ANDERNACH, evening(20, 22), 'Nürburgring', 'Rock am Ring 2027', 'big name', 'iron fog', 'other band');
 const imPark = listed(NUREMBERG, evening(20, 22), 'Zeppelinfeld', 'Rock im Park 2027', 'big name', 'iron fog', 'other band');
 is(found('Iron Fog', NURBURG, evening(21), 'Nürburgring', 'Rock am Ring'), [ring, imPark], 0, 'the day within it, and near');
-is(found('Iron Fog', { ...NUREMBERG, city: 'Nürnberg' }, evening(20)), [ring, imPark], 1, 'of two on the same days, the one in its city');
+is(found('Iron Fog', NUREMBERG, evening(20)), [ring, imPark], 1, 'of two on the same days, the one in its city');
 is(found('Iron Fog', { ...NURBURG, at: null }, evening(21), 'Nürburgring', 'Rock am Ring'), [ring, imPark], 0, 'far off, but of the same name');
 is(found('Iron Fog', BERLIN, evening(21), 'SO36', 'Iron Fog - Tour 2027'), [ring, imPark], null, 'a club on a day of the festival is a show of its own');
 is(found('Iron Fog', BERLIN, evening(21), 'SO36', 'Iron Fog + Other Band'), [ring], null, 'though its support plays the festival too');
@@ -74,6 +74,19 @@ is(found('Third Band', FRANKFURT, evening(30), 'Columbiahalle'), [answered(BERLI
 is(found('Third Band', BERLIN, evening(30), 'Columbiahalle'), [
   answered(BERLIN, evening(30), 'Columbiahalle', '', 'old moon'), answered(BERLIN, evening(30), 'Columbiahalle', '', 'other band')], null, 'two that are as much alike: nobody can tell');
 is(found('Third Band', BERLIN, evening(30)), [], null, 'nothing is stored that day');
+const other = (venue: string, eventName = '') => answered(BERLIN, evening(30), venue, eventName, 'old moon');
+is(found('Third Band', BERLIN, evening(30), 'Sala Razzmatazz', 'Farewell Tour'), [other('Sala Apolo', 'Old Moon - Farewell Tour')], null, 'nor do a "sala" and a farewell');
+is(found('Third Band', BERLIN, evening(30), 'Backstage Werk'), [other('Backstage Halle')], null, 'two halls of one house');
+is(found('Third Band', BERLIN, evening(30), 'The O2'), [other('the o2')], 0, 'a name of nothing but such words, when it is the very same');
+is(found('Third Band', BERLIN, evening(30), 'TBA', 'Tour 2027'), [other('TBA', 'Tour 2027')], null, 'but not when it says nothing');
+is(found('Third Band', NURBURG, evening(30), '', 'Night of Iron'), [{ ...answered(ANDERNACH, evening(30), '', 'Night of Iron 2027', 'old moon') }], 0, 'the same event in the next town');
+is(found('Third Band', NURBURG, evening(30), '', 'Night of Iron'), [listed(ANDERNACH, evening(30), '', 'Night of Iron', 'old moon')], null, 'unless a listing there has the whole bill');
+is(found('Third Band', NURBURG, evening(30), 'Kulturfabrik'), [{ ...answered(ANDERNACH, evening(30), 'Kulturfabrik', '', 'old moon') }], null, 'but a house of the same name there is another one');
+is(found('Third Band', BERLIN, evening(30), 'Backstage'), [other('Backstage Halle')], 0, 'the house, and one of its halls');
+is(found('Third Band', { ...BERLIN, cityNames: ['Munich', 'München'] }, evening(30), 'Muffathalle München'), [{ ...other('Halle München'), cityNames: ['Munich', 'München'] }], null, 'the city in its own language is no house');
+is(found('Third Band', BERLIN, evening(30), 'Columbiahalle', 'Third Band - Tour 2027'), [listed(BERLIN, evening(30), '', 'Old Moon - Live at Columbiahalle', 'old moon')], null,
+  'the house in the name of a listed event says no more than the house');
+is(found('Late Addition', NURBURG, evening(21), 'Nürburgring'), [{ ...ring, cityId: NURBURG.cityId }], 0, 'the bill of a festival still grows: there the house is enough');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

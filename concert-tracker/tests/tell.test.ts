@@ -41,6 +41,7 @@ function told(sources: Source[], order?: string[]): Told {
 }
 const links = (t: Told) => (JSON.parse(t.ticketLinks) as { url: string }[]).map((l) => l.url);
 const bill = (t: Told) => JSON.parse(t.performers) as string[];
+const DAY = Date.UTC(2027, 4, 20) / 1000;
 const SHOP = 'https://en.concerts-metal.com/lkt_1.html';
 const WEB_FIRST = ['web', 'cm'];
 
@@ -82,7 +83,8 @@ eq([t.eventName, t.venue, t.eventUrl, t.imageUrl, t.organizer, bill(t), links(t)
 eq(t.postalCode, null, 'but not the postal code of a hall that is called something else');
 eq(told([listing(), page({ venue: 'OLYMPIA' })], WEB_FIRST).postalCode, '75009', 'of the same hall it is');
 eq(told([listing(), page({ venue: null })], WEB_FIRST).postalCode, '75009', 'and with the hall that it fills in');
-eq(told([listing({ performers: ['Fest head', 'Head'] }), page()], WEB_FIRST).organizer, null, "the festival's organizer isn't that of a band's own evening");
+t = told([listing({ performers: ['Fest head', 'Head'] }), page()], WEB_FIRST);
+eq([bill(t), t.organizer], [['Fest head', 'Head'], 'Promoter'], 'a page names one artist: who is the headliner, and who organizes it, the listing says');
 const two = told([page({ performers: ['Head'] }), page({ performers: ['Other'], ticket_links: [] }, { leads: false }, 8)]);
 eq([bill(two), links(two)], [['Head', 'Other'], ['https://band.example/tickets/1']], 'two artists of one evening, found one by one');
 
@@ -92,6 +94,8 @@ t = told([old, listing({ image_url: null, venue: null })]);
 eq([t.venue, bill(t), links(t)], ['Old hall', ['Head', 'Support'], [SHOP]], 'the marked one speaks; the other fills only what it leaves out');
 eq(told([old, listing({ venue: 'TBA' })]).venue, 'TBA', '"TBA" is not left out: the site knows its other listing');
 eq(told([old, listing({ venue: 'TBA' }), page()]).venue, "L'Olympia", 'a page may still know better');
+eq(told([listing({ performers: ['Head'], organizer: null, organizer_url: null }), listing({ performers: ['Fest head', 'Head'] }, { leads: false }, 9)]).organizer, null,
+  "a festival's organizer isn't that of a band's own evening");
 eq([links(told([old, listing({ ticket_links: null })])), links(told([old, listing({ ticket_links: [] })]))], [['https://en.concerts-metal.com/lkt_9.html'], []], 'nothing about tickets, and no tickets');
 
 console.log('\n== gone ==');
@@ -104,6 +108,25 @@ t = told([listing({ venue: 'TBA' }), page({ performers: ['Head', 'Guest'] }, gon
 eq([t.venue, bill(t), links(t)], ['TBA', ['Head', 'Support'], [SHOP]], 'the page: what it added goes with it');
 t = told([listing({}, gone), page({ performers: ['Head', 'Guest'] }, gone)]);
 eq([t.eventUrl, bill(t), links(t)], ['https://en.concerts-metal.com/concert_-_x-1.html', ['Head', 'Support', 'Guest'], [SHOP, 'https://band.example/tickets/1']], 'both: it stays as it was');
+
+const later = { goneAt: 10 };
+t = told([listing({}, gone), page({ date_start: '2027-05-21' }, later)]);
+eq([t.eventUrl, t.dateStart], ['https://band.example/tour', DAY + 86_400], 'the listing first, then the page that has led since: what the listing said does not come back');
+t = told([listing({}, later), page({ performers: ['Head', 'Guest'] }, gone)]);
+eq([bill(t), links(t)], [['Head', 'Support'], [SHOP]], 'the page first, then the listing: nor does what the page had added');
+t = told([listing({}, gone), page({ performers: ['Support'], organizer: null, organizer_url: null })]);
+eq([bill(t), t.organizer], [['Head', 'Support'], 'Promoter'], "a support's page leads: the headliner stays the headliner, and the organizer theirs");
+eq(links(told([listing({}, gone), { ...old, goneAt: null }])), ['https://en.concerts-metal.com/lkt_9.html'], 'tickets come from the listing that is up, not from the marked one that is gone');
+
+console.log('\n== the last day ==');
+const fest = { date_end: '2027-05-22' };
+t = told([listing(fest, gone), page({ date_end: null })]);
+eq(t.dateEnd, DAY + 2 * 86_400, 'a page without one leads: the festival stays as long as it is');
+eq(told([listing(fest), page({ date_start: '2027-05-22', date_end: null })], WEB_FIRST).dateEnd, DAY + 2 * 86_400, 'not that of a source that begins on another day');
+eq(bill(told([listing(fest, gone), page({ date_end: null }), page({ date_start: '2027-05-22', performers: ['Closer'] }, { leads: false }, 8)])),
+  ['Head', 'Support', 'Closer'], 'who plays on the last day is on the bill');
+
+eq(told([page({ venue: 'TBA' }), page({ venue: 'Olympia', performers: ['Other'] }, { leads: false }, 8)]).venue, 'Olympia', '"TBA" of one page says nothing about another');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

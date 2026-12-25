@@ -10,7 +10,8 @@
  * artists of one evening: each adds its own.
  *
  * What a page no longer names is taken off again. A listing that is gone still says who plays and where, as
- * nobody has said otherwise, but sells no tickets. When all sources are gone, the concert stays as it was.
+ * nobody has said otherwise, but sells no tickets. When all sources are gone, the concert stays as the last of
+ * them left it.
  */
 import { storedJson } from '@/lib/ingest/record';
 import type { Said } from '@/lib/ingest/said';
@@ -61,8 +62,8 @@ const namesOf = (said: Said): string[] => JSON.parse(said.performers) as string[
 const headliner = (said: Said): string => fold(namesOf(said)[0]);
 
 /** Those that count more first. The listings are gone when all of them are: a second one may still be up. */
-function inOrder(sources: Source[], order: readonly string[]): Source[] {
-  const there = new Set(sources.filter((s) => s.goneAt === null).map((s) => kindOf(s.sourceId)));
+function inOrder(sources: Source[], order: readonly string[], isThere: (s: Source) => boolean): Source[] {
+  const there = new Set(sources.filter(isThere).map((s) => kindOf(s.sourceId)));
   const rank = (s: Source): number[] => {
     const kind = kindOf(s.sourceId);
     const at = order.indexOf(kind);
@@ -75,12 +76,15 @@ function inOrder(sources: Source[], order: readonly string[]): Source[] {
 
 /** Null: there is no source. */
 export function tell(sources: Source[], order: readonly string[] = ORDER): Telling | null {
-  const allGone = sources.every((s) => s.goneAt !== null);
-  const isThere = (s: Source) => allGone || s.goneAt === null;
-  const [leader, ...others] = inOrder(sources.filter((s) => isListing(s.sourceId) || isThere(s)), order);
+  // Null while one is there: then those without one are. Else those that went last
+  const left = sources.some((s) => s.goneAt === null) ? null : Math.max(...sources.map((s) => s.goneAt!));
+  const isThere = (s: Source) => s.goneAt === left;
+  const [leader, ...others] = inOrder(sources.filter((s) => isListing(s.sourceId) || isThere(s)), order, isThere);
   if (!leader) return null;
   const { said, city } = leader;
-  const [from, to] = [said.dateStart, said.dateEnd ?? said.dateStart];
+  const from = said.dateStart;
+  // A band's page names the first day of a festival, or its own, and no last one
+  const to = [leader, ...others].find((s) => s.said.dateStart === from && s.said.dateEnd !== null)?.said.dateEnd ?? from;
   const itsKind = (s: Source) => kindOf(s.sourceId) === kindOf(leader.sourceId);
   // One of another kind that says another day is wrong or late, and so may be all it says
   const all = [leader, ...others.filter((s) => itsKind(s) || (s.said.dateStart <= to && (s.said.dateEnd ?? s.said.dateStart) >= from))];
@@ -97,22 +101,26 @@ export function tell(sources: Source[], order: readonly string[] = ORDER): Telli
   };
 
   const sameCity = all.filter((s) => s.city.cityNormalizedId === city.cityNormalizedId);
-  // "TBA" is an answer of its kind: the site knows of its other listing. When nobody knows better, it is what is shown
-  const answered = said.venue !== null;
-  const venue = first('venue', sameCity.filter((s) => s === leader || !answered || !itsKind(s)), (s) => (noVenue(s.said.venue) ? null : s.said.venue))
+  // "TBA" of a listing is an answer: the site knows of its other listings. When nobody knows better, it is what is shown
+  const answered = isListing(leader.sourceId) && said.venue !== null;
+  const venue = first('venue', sameCity.filter((s) => s === leader || !answered || !isListing(s.sourceId)), (s) => (noVenue(s.said.venue) ? null : s.said.venue))
     ?? sameCity.map((s) => s.said.venue).find((v) => v !== null) ?? '';
   const atVenue = sameCity.filter((s) => s === leader || fold(s.said.venue) === fold(venue));
-  const sameHeadliner = all.filter((s) => headliner(s.said) === headliner(said)); // a band's own evening has another organizer than its festival (#135)
-  const organizer = first('organizer', sameHeadliner, (s) => s.said.organizer);
 
   const speaker = all.find((s) => isListing(s.sourceId)); // one listing for all of them
   const adding = all.filter((s) => !isListing(s.sourceId) || s === speaker);
-  const bill = namesOf(said);
-  for (const name of adding.flatMap((s) => namesOf(s.said))) if (!bill.some((n) => fold(n) === fold(name))) bill.push(name);
+  // An answer names the artist it was asked about, a listing says who is the headliner
+  const plays = (names: string[], name: string) => names.some((n) => fold(n) === fold(name));
+  const whole = speaker && namesOf(said).every((name) => plays(namesOf(speaker.said), name)) ? namesOf(speaker.said) : namesOf(said);
+  const bill = [...whole];
+  for (const name of adding.flatMap((s) => namesOf(s.said))) if (!plays(bill, name)) bill.push(name);
+  // A band's own evening has another organizer than its festival (#135)
+  const sameHeadliner = all.filter((s) => s === leader || headliner(s.said) === fold(bill[0]));
+  const organizer = first('organizer', sameHeadliner, (s) => s.said.organizer);
 
   const listed = all.some((s) => isListing(s.sourceId) && isThere(s));
   // Null is no answer, `[]` is one: there are none
-  const selling = adding.flatMap((s) => (s !== speaker ? [s] : listed ? all.find((o) => isListing(o.sourceId) && o.said.ticketLinks !== null) ?? [] : []));
+  const selling = adding.flatMap((s) => (s !== speaker ? [s] : listed ? all.find((o) => isListing(o.sourceId) && isThere(o) && o.said.ticketLinks !== null) ?? [] : []));
   const offers = new Map<string, { url: string; vendor?: string; price?: string }>();
   for (const s of selling) {
     for (const { url, vendor, price } of normalizeTicketLinks(s.said.ticketLinks, s.eventUrl)) {
@@ -126,8 +134,8 @@ export function tell(sources: Source[], order: readonly string[] = ORDER): Telli
     told: {
       eventName: first('eventName', all, (s) => s.said.eventName) ?? bill[0] ?? '',
       eventUrl: leader.eventUrl,
-      dateStart: said.dateStart,
-      dateEnd: said.dateEnd ?? said.dateStart,
+      dateStart: from,
+      dateEnd: to,
       venue,
       cityMappingId: city.id,
       countryId: city.countryId,
