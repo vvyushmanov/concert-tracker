@@ -397,22 +397,40 @@ async function judged() {
   same([await judge(vale, null, null, at()), await gone()], [{ isStored: true }, [[true, false], [true, true]]], 'but one that its page had dropped before stays gone');
   same([await judge(2_000_000_000, 'wrong', null, at()), await judge((await prisma.searchClaim.findFirstOrThrow({ where: { verdict: 'held back' } })).id, 'wrong', null, at())], [null, null], 'one that isn’t there, or was never seen on a page, can’t be judged');
 
+  await section('taken back by a later answer', 'store');
+  await user('fan', ['Vale']);
+  plays('Vale', ['2027-04-12', 'Hamburg']);
+  await search();
+  await drain();
+  await mode('keep');
+  later(7);
+  await search();
+  const [older, newer] = await prisma.searchClaim.findMany({ orderBy: { id: 'asc' } });
+  same([older.dry, newer.dry, await judge(older.id, 'wrong', null, at()), await gone()], [false, true, { isStored: true }, [[true, true]]], 'one is stored, and the next only counted');
+  same([(await judgedLately(at(), 10)).map((c) => c.id), await judge(newer.id, null, null, at()), await gone()], [[newer.id], { isStored: true }, [[false, false]]], 'the list has the newer, and undoing that brings back the stored one');
+  same([await judge(newer.id, 'wrong', null, at()), await gone()], [{ isStored: true }, [[true, true]]], 'as it is wrong by either');
+
   await section('a wrong one, and the artist plays elsewhere that day', 'store');
   await user('fan', ['Vale', 'Mire']);
   plays('Vale', ['2027-04-12', 'Hamburg']);
-  plays('Mire', ['2027-04-20', 'Ulm']);
+  plays('Mire', ['2027-04-20', 'Bonn']);
   await search();
   await drain();
   await judge((await prisma.searchClaim.findFirstOrThrow({ where: { day: day('2027-04-12') } })).id, 'wrong', null, at());
   plays('Vale', ['2027-04-12', 'Bonn']);
-  plays('Mire', ['2027-04-12', 'Hamburg']);
+  plays('Mire', ['2027-04-12', 'Hamburg'], ['2027-04-20', 'Bonn']);
   later(7);
   await search();
   await drain();
-  same([await concerts(), await gone()], [['04-12 Hamburg Hall: web web', '04-12 Bonn Hall: web', '04-20 Ulm Hall: web'], [[true, true], [false, false], [false, false]]], 'the right one is stored, and what another artist’s page has comes back');
-  same((await toLookAt(at(), 10)).map((c) => `${short(c.artist)} ${short(c.city)}`).sort(), ['Mire Hamburg', 'Mire Ulm', 'Vale Bonn'], 'both are to be looked at');
-  const [ulm] = await prisma.concertSource.findMany({ where: { concert: { dateStart: day('2027-04-20') } } });
-  await prisma.concertSource.updateMany({ where: { sourceId: { startsWith: 'web:' }, wrongAt: null, concert: { cityMapping: { originalCity: `${P}Bonn` } } }, data: { concertId: ulm.concertId } });
+  same([await concerts(), await gone()], [['04-12 Hamburg Hall: web web', '04-20 Bonn Hall: web'], [[true, true], [false, false]]], 'another artist’s page brings it back. Where Bonn is nobody knows yet: it may be the wrong one under another name');
+  for (const [city, latitude, longitude] of [['Hamburg', 53.55, 10], ['Bonn', 50.73, 7.1]] as const) await prisma.cityMapping.updateMany({ where: { originalCity: `${P}${city}` }, data: { latitude, longitude } });
+  later(7);
+  await search();
+  await drain();
+  same([await concerts(), await gone()], [['04-12 Hamburg Hall: web web', '04-12 Bonn Hall: web', '04-20 Bonn Hall: web'], [[true, true], [false, false], [false, false]]], 'far away it is another one, and stored');
+  same((await toLookAt(at(), 10)).map((c) => `${short(c.artist)} ${short(c.city)}`).sort(), ['Mire Bonn', 'Mire Hamburg', 'Vale Bonn'], 'both are to be looked at');
+  const { concertId } = await prisma.concertSource.findFirstOrThrow({ where: { concert: { dateStart: day('2027-04-20') } } });
+  await prisma.concertSource.updateMany({ where: { sourceId: { startsWith: 'web:' }, wrongAt: null, concert: { cityMapping: { originalCity: `${P}Bonn` } } }, data: { concertId } });
   same((await toLookAt(at(), 10)).length, 2, 'two that have been merged since are one');
 
   await section('and before anything is stored');

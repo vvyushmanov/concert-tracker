@@ -103,8 +103,10 @@ const names = (text: string, name: string): boolean => name.length > 3 && ` ${sp
  * counts only there. A listing would have named the artist, and in one house there are often two shows at once:
  * 176 of 7,177 stored concerts have another one beside them. So there it has to be the event, and the next town
  * counts only for a festival, whose bill grows until the last week.
+ *
+ * `countryIsEnough`: false where the place has to say so on one evening, too.
  */
-export function mayBe(found: Found, stored: StoredShow[]): number[] {
+export function mayBe(found: Found, stored: StoredShow[], countryIsEnough = true): number[] {
   const artist = fold(found.artist);
   /** By the names of the events alone; also by an event that the answer takes for the house, as it does at festivals; or by the houses, too. */
   const alikeBy = (by: 'event' | 'festival' | 'house') => (i: number) => {
@@ -132,7 +134,7 @@ export function mayBe(found: Found, stored: StoredShow[]): number[] {
     const those = theirs.filter(theSame);
     if (those.length > 0) return best(those, alike, 0);
   }
-  const thatEvening = oneEvening(found) ? theirs.filter((i) => oneEvening(stored[i])) : [];
+  const thatEvening = countryIsEnough && oneEvening(found) ? theirs.filter((i) => oneEvening(stored[i])) : [];
   if (thatEvening.length > 0) return thatEvening.length === 1 ? thatEvening : []; // two, and neither is near
   const inCity = (i: number) => (stored[i].cityId !== found.cityId ? 0 : alikeBy(!stored[i].wholeBill ? 'house' : oneEvening(stored[i]) ? 'event' : 'festival')(i));
   if (thatDay.some((i) => inCity(i) > 0)) return best(thatDay, inCity);

@@ -5,10 +5,10 @@ import { useState } from 'react';
 type Word = 'right' | 'wrong';
 const button = 'rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-100 disabled:opacity-60 dark:border-gray-600 dark:hover:bg-gray-700';
 
-/** Is this concert right? `name` says which one, for whoever can't see the row; `was` is what somebody has said before. */
-export default function Judge({ id, name, was = null }: { id: number; name: string; was?: Word | null }) {
+/** Is this concert right? `name` says which one, for whoever can't see the row; `was` is what somebody has said before, and `reason` why. */
+export default function Judge({ id, name, was = null, reason = null }: { id: number; name: string; was?: Word | null; reason?: string | null }) {
   const [judged, setJudged] = useState<Word | null>(was);
-  const [why, setWhy] = useState('');
+  const [why, setWhy] = useState(reason ?? '');
   const [asksWhy, setAsksWhy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -16,10 +16,11 @@ export default function Judge({ id, name, was = null }: { id: number; name: stri
   const say = async (word: Word | null) => {
     setBusy(true);
     setError(null);
-    const r = await fetch(`/api/admin/search/claims/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ judged: word, why }) }).catch(() => null);
+    const r = await fetch(`/api/admin/search/claims/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ judged: word, ...(word === 'wrong' && { why }) }) }).catch(() => null);
     if (r?.ok) {
       setJudged(word);
       setAsksWhy(false);
+      if (word === null) setWhy('');
     } else setError((await r?.json().catch(() => null))?.error ?? "That couldn't be saved. Try again.");
     setBusy(false);
   };
@@ -28,7 +29,7 @@ export default function Judge({ id, name, was = null }: { id: number; name: stri
     <div className="mt-2" role="group" aria-label={name}>
       {judged ? (
         <p role="status" className="text-sm">
-          {judged === 'right' ? 'Marked as right.' : 'Marked as wrong: this answer no longer counts.'}{' '}
+          {judged === 'right' ? 'Marked as right.' : `Marked as wrong${why.trim() && ` (${why.trim()})`}: this answer no longer counts.`}{' '}
           <button type="button" onClick={() => say(null)} disabled={busy} className="text-blue-700 underline dark:text-blue-400">Undo</button>
         </p>
       ) : asksWhy ? (

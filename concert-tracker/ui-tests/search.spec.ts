@@ -26,13 +26,13 @@ test('an admin reads what the search found, and says that a concert is wrong', a
   await it.getByRole('button', { name: 'Wrong' }).click();
   await it.getByLabel('What is wrong?').fill('A cover band');
   await it.getByRole('button', { name: 'Take it off' }).click();
-  await expect(it.getByRole('status')).toContainText('Marked as wrong: this answer no longer counts.');
+  await expect(it.getByRole('status')).toContainText('Marked as wrong (A cover band): this answer no longer counts.');
   expect(await judged()).toEqual(['wrong', 'A cover band']);
   expect(await sideways(page)).toBe(0);
   await page.reload();
   await expect(it).toBeHidden();
   await page.getByText(/^Looked at in the last two weeks/).click();
-  await expect(page.getByText('What is wrong: A cover band')).toBeVisible();
+  await expect(it.getByRole('status')).toContainText('(A cover band)');
   await noSeriousProblems(page);
   await it.getByRole('button', { name: 'Undo' }).click();
   await expect(it.getByRole('button', { name: 'Wrong' })).toBeVisible();

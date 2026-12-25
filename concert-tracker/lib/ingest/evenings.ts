@@ -3,7 +3,7 @@
  */
 import type { CityMapping, Prisma } from '@prisma/client';
 import { resolveCountry } from '@/lib/countryNames';
-import { findEvening, isNear, mayBe, type Evening, type Found, type StoredShow } from '@/lib/sameEvening';
+import { findEvening, mayBe, type Evening, type Found, type StoredShow } from '@/lib/sameEvening';
 import { fold, isListing, lineupOf } from '@/lib/sameShow';
 import { readSaid, saidBy, type StoredSaid } from './said';
 
@@ -100,14 +100,16 @@ export function placeOf(found: Found, artistId: number, shows: Shown[]): number 
 
 /**
  * Which of an artist's rows is about this evening? Not one in a city that the same answer names, too: that is the other
- * show's. What an admin has called wrong is about its own place only: the artist plays elsewhere that day.
+ * show's. What an admin has called wrong is about its own place only: when this one is elsewhere for sure, the artist plays there.
  */
 export async function rowOf<R extends Row & { wrongAt: number | null }>(db: Db, found: Found, rows: R[], elsewhere: number[]): Promise<R | null> {
   const those: { row: R; show: StoredShow }[] = [];
   for (const row of rows) {
     const evening = await foundBy(db, row);
     if (!evening || elsewhere.includes(evening.cityId)) continue;
-    if (row.wrongAt === null || evening.cityId === found.cityId || isNear(evening, found)) those.push({ row, show: { ...evening, lineup: [fold(evening.artist)], wholeBill: false } });
+    const show = { ...evening, lineup: [fold(evening.artist)], wholeBill: false };
+    const isElsewhere = found.at !== null && show.at !== null && mayBe(found, [show], false).length === 0;
+    if (row.wrongAt === null || !isElsewhere) those.push({ row, show });
   }
   // Two of their rows for one evening, when an answer had named two days of a festival and this one names them all: the first
   const [first] = mayBe(found, those.map((t) => t.show));

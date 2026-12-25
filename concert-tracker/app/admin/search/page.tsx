@@ -88,8 +88,7 @@ function ToJudge({ claims }: { claims: ClaimSeen[] }) {
         <li key={c.id} className="py-3 first:pt-0 last:pb-0">
           <Concert claim={c} />
           {c.concertId !== null && <p className={`mt-1 ${quiet}`}><Link href={`/concerts/${c.concertId}`} className={link}>As the app shows it</Link></p>}
-          {c.judgedWhy && <p className={`mt-1 ${quiet}`}>What is wrong: {c.judgedWhy}</p>}
-          <Judge id={c.id} name={`${c.artist}, ${c.day === null ? 'no day' : concertDayKey(c.day)}`} was={c.judged as 'right' | 'wrong' | null} />
+          <Judge id={c.id} name={`${c.artist}, ${c.day === null ? 'no day' : concertDayKey(c.day)}`} was={c.judged as 'right' | 'wrong' | null} reason={c.judgedWhy} />
         </li>
       ))}
     </ul>
