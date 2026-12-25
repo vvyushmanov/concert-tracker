@@ -553,4 +553,38 @@ test.describe('a map that changes its size', () => {
     await expect.poll(() => awayFrom(page, opened)).toBeLessThan(3);
     await expect(popup).toBeVisible();
   });
+
+  test('stays where it is while a popup is open that is cut off at its edge', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'a phone that is turned');
+    const [before, after] = sizes(true);
+    await open(page, before, '/map?cc=at,pl,ro', 6);
+    // Above the middle of the map: held sideways, there is no room for the whole popup over it.
+    const krakow = page.getByRole('button', { name: 'Ashen Meridian - Hollow Sun Tour' }).last();
+    const opened = await fromMiddle(page, krakow);
+    await krakow.click();
+    const popup = page.locator('.leaflet-popup');
+    await expect(popup).toContainText('Kraków');
+    await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
+    expect(await awayFrom(page, opened, krakow), 'there was room for the popup').toBeLessThan(3);
+    await page.setViewportSize(after);
+    await expect.poll(() => awayFrom(page, opened, krakow)).toBeLessThan(3);
+    const [map, shown] = [await box(page.locator('.leaflet-container')), await box(popup)];
+    expect(shown.y + shown.height / 2, 'its upper half is cut off').toBeLessThan(map.y);
+    await expect(popup.getByRole('link', { name: 'View details' })).toBeInViewport();
+  });
+
+  test('shows the concerts again when an open popup would be outside it', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'only beside the list the map gets so much narrower');
+    const after = { width: 1024, height: 768 };
+    await open(page, after);
+    const there = await fromMiddle(page);
+    await open(page, { width: 1920, height: 1000 });
+    const opened = await fromMiddle(page);
+    await istanbul(page).click();
+    await expect(page.locator('.leaflet-popup')).toBeVisible();
+    await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
+    expect(await awayFrom(page, opened), 'there was room for the popup').toBeLessThan(3);
+    await page.setViewportSize(after);
+    await expect.poll(() => awayFrom(page, there)).toBeLessThan(3);
+  });
 });

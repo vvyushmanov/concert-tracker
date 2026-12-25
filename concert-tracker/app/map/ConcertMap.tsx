@@ -152,9 +152,11 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     // opened (#331). Leaflet keeps the zoom then, and concerts would be out of view. Not while one sees a
     // popup, or a group whose concerts are all in one place, spread out around it: another zoom closes them.
     const openInView = () => {
-      const open = popup?.getElement() ?? map.getContainer().querySelector('.custom-cluster-icon[aria-expanded="true"]');
-      if (!open) return false;
-      const [at, view] = [open, map.getContainer()].map((el) => el.getBoundingClientRect());
+      const place = popup?.getLatLng(); // its marker: a popup cut off at the edge is still being read
+      if (place && map.getBounds().contains(place)) return true;
+      const group = map.getContainer().querySelector('.custom-cluster-icon[aria-expanded="true"]');
+      if (!group) return false;
+      const [at, view] = [group, map.getContainer()].map((el) => el.getBoundingClientRect());
       const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
       return x > view.left && x < view.right && y > view.top && y < view.bottom;
     };
