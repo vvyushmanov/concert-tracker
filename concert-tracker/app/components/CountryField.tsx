@@ -5,7 +5,7 @@
  * called here. "England" finds the United Kingdom, and its name in the browser's language finds it, too.
  * The list pushes down what follows it, so that a phone's keyboard hides neither.
  */
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { countryCalled, findCountries } from '@/lib/countryNames';
 
 const SHOWN = 6;
@@ -41,6 +41,11 @@ export default function CountryField({ label, button, placeholder, disabled, onA
   const inOwn = useMemo(() => (typing ? namesInOwnLanguage() : undefined), [typing]);
   const found = useMemo(() => findCountries(text, SHOWN, inOwn), [text, inOwn]);
   const listed = open && found.length > 0;
+  // The field may be at the foot of the screen, with the setup's bar below it
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (listed) list.current?.scrollIntoView({ block: 'nearest' });
+  }, [listed, found.length]);
 
   const type = (typed: string) => {
     setText(typed);
@@ -90,7 +95,7 @@ export default function CountryField({ label, button, placeholder, disabled, onA
       </div>
       <p role="status" className="text-sm text-gray-700 dark:text-gray-300">{unclear && <span className="mt-2 block">Several countries fit. Pick one from the list.</span>}</p>
       {listed && (
-        <ul id={`${id}-list`} role="listbox" aria-label="Countries that fit" className="mt-2 divide-y divide-gray-200 overflow-hidden rounded-md border border-gray-300 dark:divide-gray-700 dark:border-gray-600">
+        <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Countries that fit" className="mt-2 scroll-mb-24 divide-y divide-gray-200 overflow-hidden rounded-md border border-gray-300 dark:divide-gray-700 dark:border-gray-600">
           {found.map((c, i) => (
             <li key={c.code} id={`${id}-${c.code}`} role="option" aria-selected={i === at} onMouseDown={(e) => e.preventDefault()} onClick={() => add(c.name)}
               className={`flex min-h-[44px] cursor-pointer flex-wrap items-center gap-x-2 px-3 py-2 text-base text-gray-900 dark:text-gray-100 ${i === at ? 'bg-blue-100 dark:bg-blue-900' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>

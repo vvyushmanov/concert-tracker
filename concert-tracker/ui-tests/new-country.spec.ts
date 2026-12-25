@@ -1,5 +1,5 @@
 /** A country nobody had before (#361): it says that its concerts are on their way, until it has been crawled. */
-import type { TestInfo } from '@playwright/test';
+import type { Locator, TestInfo } from '@playwright/test';
 import { expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
 
 // Tests run at the same time, and a crawl counts for everybody: each worker has a country of its own
@@ -31,7 +31,15 @@ test('the setup says so, where the country is chosen and at the artists', async 
   await page.goto('/welcome');
   await expect(page.getByRole('button', { name: 'Germany', pressed: true })).toBeVisible();
   await expect(page.getByText("We haven't looked")).toHaveCount(0); // those of the seed have concerts
-  await page.getByLabel('Another country').fill(name);
+  // The whole list is seen as one types, above the bar with Next
+  const field = page.getByLabel('Another country');
+  await field.pressSequentially('uni');
+  const last = page.getByRole('option').last();
+  await expect(last).toHaveText('United States Minor Outlying Islands');
+  const bottom = async (what: Locator) => { const box = (await what.boundingBox())!; return box.y + box.height; };
+  const bar = page.getByRole('button', { name: 'Next' });
+  await expect.poll(async () => (await bottom(last)) < (await bar.boundingBox())!.y).toBe(true);
+  await field.fill(name);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByText(text(name))).toBeVisible();
   await noSeriousProblems(page);
