@@ -89,7 +89,11 @@ async function find(claim: Claim, row: Row, read: Reader): Promise<Finding> {
   return { kind: pages.some((p) => !('kind' in p) && p.days.length > 0) ? 'missing' : 'elsewhere' };
 }
 
-/** The one other day its pages have it on. Not one that was known beside this one, or came with the same answer: that is a second show. */
+/**
+ * The one other day its pages have it on. Not one that was known beside this one, or came with the same answer: that is
+ * a second show. Nor one on which they play somewhere else: a page that names the month only once ("April / 2 – Glasgow /
+ * 7 – Munich") is easily read wrongly.
+ */
 async function newDay(claim: Claim, row: Row, found: Found, read: Reader, now: number): Promise<string | null> {
   if (row.from !== row.to) return null;
   const pages = (await Promise.all(pagesOf(row).map(read))).filter((p): p is Page => !('kind' in p));
@@ -98,7 +102,10 @@ async function newDay(claim: Claim, row: Row, found: Found, read: Reader, now: n
   if (days.size !== 1) return null;
   const start = parseDayKey(day)!;
   const there = { ...found, start, end: start };
-  const id = placeOf(there, artistOf(row.sourceId), (await showsBetween(prisma, found.countryId, there)).filter((s) => s.id !== row.concertId));
+  const artistId = artistOf(row.sourceId);
+  const id = placeOf(there, artistId, (await showsBetween(prisma, found.countryId, there)).filter((s) => s.id !== row.concertId));
+  const elsewhere = { dateStart: start, dateEnd: start, id: { notIn: [row.concertId, id ?? row.concertId] }, artists: { some: { artistId } } };
+  if (await prisma.concert.findFirst({ where: elsewhere, select: { id: true } })) return null;
   const other = id === null ? null : await prisma.concert.findUnique({ where: { id }, select: { createdAt: true, sources: { select: { firstSeenAt: true } } } });
   const since = other && Math.min(...other.sources.map((s) => s.firstSeenAt ?? other.createdAt));
   return since !== null && since <= seenAt(row) + DAY ? null : day;

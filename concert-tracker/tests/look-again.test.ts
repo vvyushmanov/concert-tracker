@@ -28,7 +28,7 @@ let now = START;
 const key = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
 const shown = (day: string) => `${day.slice(8)}.${day.slice(5, 7)}.${day.slice(0, 4)}`;
 type Show = [day: string, city: string, venue?: string, more?: string];
-/** What each address gives: a tour page with these shows, or why it doesn't open. */
+/** What each address gives: a tour page with these shows, one of its own (<…>), or why it doesn't open. */
 const site = new Map<string, Show[] | string>();
 const opened: string[] = [];
 let onOpen: (() => Promise<unknown>) | undefined;
@@ -36,6 +36,7 @@ const open = async (url: string): Promise<Opened> => {
   opened.push(url);
   await onOpen?.();
   const has = site.get(url);
+  if (has?.[0] === '<') return { kind: 'page', url, on: key(now), html: has as string };
   if (has === undefined || typeof has === 'string') return { kind: 'unopened', why: has ?? 'HTTP 404', again: has?.startsWith('HTTP 5') ?? false };
   const band = P + new URL(url).hostname.split('.')[0];
   return { kind: 'page', url, on: key(now), html: `<html><head><title>${band} – Official Website</title></head><body><h1>${band} on tour</h1>
@@ -208,6 +209,11 @@ async function moved() {
   await later(7);
   await later(7);
   same(await all(), ['04-10 Berlin', '04-12 Hamburg gone (gone)'], 'on another day in another house is another show');
+  await section('a day on which they play somewhere else');
+  await find('Vale', [A, B]);
+  site.set(tourOf('Vale'), `<html><head><title>${P}Vale</title></head><body><h1>${P}Vale 2027</h1><p>April</p><p>10 – ${P}Berlin, Hall</p><p>12 – ${P}Hamburg, Hall</p></body></html>`);
+  await later(7);
+  same([(await later(7)).includes('moved'), (await all()).filter((c) => c.startsWith('04-10'))], [false, ['04-10 Berlin']], 'is no new day: the page is only read wrongly');
   await section('cancelled');
   await find('Vale', [A, B]);
   site.set(tourOf('Vale'), [A, [B[0], B[1], 'Hall', 'CANCELLED']]);
