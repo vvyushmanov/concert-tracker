@@ -395,3 +395,115 @@ test('an area of the map without concerts lists none', async ({ page, isMobile }
     await expect(count).toHaveText(none, { timeout: 1000 });
   }).toPass();
 });
+
+test('a list that loads after the map leaves no concert out of view (#331)', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'on a phone the list is over the map, not beside it');
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let asked!: () => void;
+  const list = new Promise<void>((resolve) => (asked = resolve));
+  await page.route('**/_next/static/chunks/**/*.js', async (route) => {
+    const response = await route.fetch();
+    if ((await response.text()).includes('at selected location')) {
+      asked();
+      await held;
+    }
+    await route.fulfill({ response });
+  });
+  await page.goto('/map');
+  await list;
+  // The map has opened with the list's place, too.
+  await expect(page.locator('.custom-cluster-icon').first()).toBeVisible();
+  const map = page.locator('.leaflet-container');
+  const { width } = await box(map);
+  await expect(page.getByRole('textbox', { name: 'Search concerts' })).toHaveCount(0);
+  answer();
+  await expect(page.getByRole('textbox', { name: 'Search concerts' })).toBeVisible();
+  expect((await box(map)).width).toBeLessThan(width);
+  // Where the markers are, first: for a moment the list still counts what the wider map showed.
+  const outside = () =>
+    map.evaluate((el) => {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      return [...el.querySelectorAll('.custom-cluster-icon, .custom-concert-marker')].filter((marker) => {
+        const at = marker.getBoundingClientRect();
+        return at.left < left || at.right > right || at.top < top || at.bottom > bottom;
+      }).length;
+    });
+  await expect.poll(outside, 'markers outside the map').toBe(0);
+  // All but the one without coordinates.
+  await expect(page.getByText(/in this area$/)).toHaveText('38 concerts in this area');
+});
+
+test.describe('a map that changes its size', () => {
+  /** Two concerts: Paris and İstanbul. */
+  const TWO = '/map?period=14&lens=saved';
+  const sizes = (isMobile: boolean) =>
+    isMobile ? [{ width: 390, height: 844 }, { width: 844, height: 390 }] : [{ width: 1440, height: 900 }, { width: 1024, height: 768 }];
+  /** How far İstanbul is from the middle of the map: another zoom or another middle changes it, another size alone doesn't. */
+  const fromMiddle = async (page: Page) => {
+    const [map, marker] = await Promise.all([
+      box(page.locator('.leaflet-container')),
+      box(page.getByRole('button', { name: 'Glass Cathedral - European Tour' })),
+    ]);
+    return { x: marker.x + marker.width / 2 - map.x - map.width / 2, y: marker.y + marker.height / 2 - map.y - map.height / 2 };
+  };
+  const awayFrom = async (page: Page, place: { x: number; y: number }) => {
+    const now = await fromMiddle(page);
+    return Math.hypot(now.x - place.x, now.y - place.y);
+  };
+  const open = async (page: Page, size: { width: number; height: number }) => {
+    await page.setViewportSize(size);
+    await page.goto(TWO);
+    await expect(page.locator('.custom-concert-marker')).toHaveCount(2);
+    // On a computer the list is there too, and the map has the size it keeps.
+    if (size.width >= 1024) await expect(page.getByText('2 concerts in this area')).toBeVisible();
+  };
+
+  test('shows the concerts as if it had opened with that size', async ({ page, isMobile }) => {
+    const [before, after] = sizes(isMobile);
+    await open(page, after);
+    const there = await fromMiddle(page);
+    await open(page, before);
+    expect(await awayFrom(page, there), 'the two sizes need another zoom').toBeGreaterThan(20);
+    await page.setViewportSize(after);
+    await expect.poll(() => awayFrom(page, there)).toBeLessThan(3);
+  });
+
+  for (const by of ['zoom', 'hand']) {
+    test(`stays where the user has moved it, by ${by}`, async ({ page, isMobile }) => {
+      const [before, after] = sizes(isMobile);
+      await open(page, before);
+      const opened = await fromMiddle(page);
+      if (by === 'zoom') {
+        await page.getByRole('button', { name: 'Zoom out' }).click();
+        await expect.poll(() => awayFrom(page, opened)).toBeGreaterThan(20);
+        await expect(page.locator('.leaflet-zoom-anim')).toHaveCount(0);
+      } else {
+        const map = await box(page.locator('.leaflet-container'));
+        await page.mouse.move(map.x + 20, map.y + map.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(map.x + 20, map.y + map.height / 2 + 60, { steps: 4 });
+        await page.waitForTimeout(100); // a still hand: the map doesn't slide on
+        await page.mouse.up();
+        expect(await awayFrom(page, opened)).toBeGreaterThan(20);
+      }
+      const left = await fromMiddle(page);
+      await page.setViewportSize(after);
+      await expect.poll(() => awayFrom(page, left)).toBeLessThan(3);
+    });
+  }
+
+  test('stays where it is while a popup is open', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'beside the list the map is so narrow that it moves to show the popup');
+    await open(page, { width: 1000, height: 800 });
+    const opened = await fromMiddle(page);
+    await page.getByRole('button', { name: 'Glass Cathedral - European Tour' }).click();
+    const popup = page.locator('.leaflet-popup');
+    await expect(popup).toBeVisible();
+    await page.waitForFunction(() => !document.querySelector('.leaflet-pan-anim'));
+    expect(await awayFrom(page, opened), 'there was room for the popup').toBeLessThan(3);
+    await page.setViewportSize({ width: 700, height: 1000 });
+    await expect.poll(() => awayFrom(page, opened)).toBeLessThan(3);
+    await expect(popup).toBeVisible();
+  });
+});

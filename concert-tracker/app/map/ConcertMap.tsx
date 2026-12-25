@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
 import { MapConcert } from '@/app/types/map';
@@ -80,7 +80,8 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
   const onMarkerClickRef = useRef(onMarkerClick);
   
   // The map opens on the concerts that pass the filters. Until the user moves it, it widens when
-  // others join them (a filter from another page taken off); after that, the view is the user's.
+  // others join them (a filter from another page taken off), and fits them again when its size
+  // changes; after that, the view is the user's.
   const fittedRef = useRef(false);
   const fittingRef = useRef(false);
   const movedRef = useRef(false);
@@ -92,6 +93,16 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     onViewportChangeRef.current = onViewportChange;
     onMarkerClickRef.current = onMarkerClick;
   }, [currentUserId, selectedFriendIds, concerts, onViewportChange, onMarkerClick]);
+
+  /** Shows all concerts that have a place on the map. */
+  const fit = useCallback(() => {
+    const places = concertsRef.current.flatMap((c) => (c.coordinates ? [L.latLng(c.coordinates)] : []));
+    if (!mapRef.current || places.length === 0) return;
+    fittingRef.current = true;
+    mapRef.current.fitBounds(L.latLngBounds(places), { padding: [50, 50], maxZoom: 12, animate: false });
+    fittingRef.current = false;
+    fittedRef.current = true;
+  }, []);
 
   // Initialize map AND cluster layer together (only once)
   useEffect(() => {
@@ -137,8 +148,13 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       if (at && !map.getBounds().pad(L.Browser.mobile ? 0 : 1).contains(at)) map.closePopup();
     });
 
-    // Its size changes with the window and with the list next to it.
-    const resize = new ResizeObserver(() => map.invalidateSize());
+    // Its size changes with the window and with the list next to it, which may load after the map has
+    // opened (#331). Leaflet keeps the zoom then, and concerts would be out of view. An open popup stays
+    // where it is: closer or further away its marker may join a group, and take it along.
+    const resize = new ResizeObserver(() => {
+      map.invalidateSize();
+      if (fittedRef.current && !movedRef.current && !popup) fit();
+    });
     resize.observe(map.getContainer());
 
     // Initial update after map is fully loaded
@@ -238,7 +254,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
       mapRef.current = null;
       markersLayerRef.current = null;
     };
-  }, []); // Only create once on mount
+  }, [fit]); // Only create once on mount: it never changes
 
   // Track markers by concert ID for diffing
   const markerMapRef = useRef<Map<number, L.Marker>>(new Map());
@@ -468,13 +484,8 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     if (changed.length > 0) markers.refreshClusters(changed); // the groups they are in show marks, too
 
     const outOfView = () => !mapRef.current!.getBounds().contains(L.latLngBounds(bounds));
-    if (bounds.length > 0 && (!fittedRef.current || (!movedRef.current && outOfView()))) {
-      fittingRef.current = true;
-      mapRef.current.fitBounds(bounds, { padding: [50, 50], maxZoom: 12, animate: false });
-      fittingRef.current = false;
-      fittedRef.current = true;
-    }
-  }, [concerts, currentUserId, selectedFriendIds]);
+    if (bounds.length > 0 && (!fittedRef.current || (!movedRef.current && outOfView()))) fit();
+  }, [concerts, currentUserId, selectedFriendIds, fit]);
 
   // Other concerts in the same view: which of them are in it
   useEffect(() => {
