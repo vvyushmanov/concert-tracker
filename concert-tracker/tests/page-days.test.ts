@@ -62,13 +62,30 @@ eq([days('12/13 March'), days('28.-29. August 2027')], [['12.3.-13.3.'], ['28.8.
 
 eq([days('25 €\n13.03.'), days('25 zł\n13.03. Kraków'), days('25\n€\n13.03.'), days('€\n27.10'), days('$\n27.10')], [['13.3.'], ['13.3.'], ['13.3.'], [], []], 'the price of the row before');
 
+console.log('— a list with the month as its heading —');
+const news = 'Tour dates\nAPRIL\n2 – Manchester, Hall\n3 – London, Arena\nMAY\n7 – Munich, Zenith\n9 – Vienna, Gasometer';
+eq(days(news), ['2.4.', '3.4.', '7.5.', '9.5.'], 'the day before the town');
+eq(days('APRIL\nManchester – 2\nLondon – 3\nMAY\nMunich – 7'), ['2.4.', '3.4.', '7.5.'], 'the day behind it, and a month with one evening');
+eq(days('March 2027:\n29. Dublin\n31. Glasgow\nApril 2027:\n1. Leeds'), ['29.3.2027', '31.3.2027', '1.4.2027'], 'with the year');
+eq(days('März\n3 & 4: Berlin\n6: Hamburg'), ['3.3.-4.3.', '6.3.'], 'two evenings in one town');
+eq(days('MARCH\n29\n–\nDublin\n31\n–\nGlasgow'), ['29.3.', '31.3.'], 'its parts in elements of their own');
+eq(days('Juli 2027\nSa\n31\nLeipzig\nAugust 2027\nSo\n1\nDresden'), ['31.7.2027', '1.8.2027'], 'with the day of the week, one evening a month');
+eq(days('Juli 2027\nMo\n31\nLeipzig'), [], 'but not with one that is wrong');
+eq(is(news, '2027-04-07'), ['no', 'no', 'no', 'no'], 'a day of one month isn’t taken for another month’s');
+eq([days('3 – London'), days('APRIL\n3 – London'), days('APRIL\n5 – Fünf\n3 – Drei')], [[], ['3.4.'], ['5.4.']], 'a number alone is no day, and neither are two that go down');
+eq(days('News\nMay\n1. Song\n2. Other\n' + 'Text\n'.repeat(20) + '3. Third'), ['1.5.', '2.5.'], 'and what stands far below isn’t in the list any more');
+eq(days('MAR\n12\nFRI\nBerlin\nMAR\n14\nSUN\nHamburg'), ['12.3.', '14.3.'], 'calendar sheets are read as before');
+eq(days('JUN\n20\nSUN\nHurricane\n4-day pass\nJUN\n24\nTHU\nWerchter\n2 – Extra\n5 – Extra'), ['20.6.', '24.6.'], 'whatever stands below them');
+eq(days('April\n12.04. Berlin\n14.04. Hamburg'), ['12.4.', '14.4.'], 'whole dates below a heading, too');
+
 console.log('— no day —');
 for (const text of ['19.30 Uhr', 'um 20.15', 'Doors 7:30 pm', '€ 27.10', '£27.10', 'EUR 20.11', '27.10 €', '27.10 zł', 'um 20.10', 'kl. 19.10', '20.10 Uhr', '21:30', '1.10.4', '31.02.2027', '45.13.', 'Halle 7', '5 out of 10', 'Section 12 on sale', '192.168.10.12', '10.000 fans', '+49 30 12 34 56']) {
   eq(days(text), [], text);
 }
 
 console.log('— a page from outside can\'t keep it busy —');
-for (const [what, text] of [['numbers', '1.1.'.repeat(250_000)], ['a list of days', '1 & 2 & 3 & '.repeat(80_000)], ['months', 'march '.repeat(200_000)], ['no spaces', '9'.repeat(1_000_000)], ['spaces', `12${' '.repeat(1_000_000)}march`]]) {
+for (const [what, text] of [['numbers', '1.1.'.repeat(250_000)], ['a list of days', '1 & 2 & 3 & '.repeat(80_000)], ['months', 'march '.repeat(200_000)], ['no spaces', '9'.repeat(1_000_000)], ['spaces', `12${' '.repeat(1_000_000)}march`],
+  ['a list by months', `march\n${'1 – a\n'.repeat(160_000)}`], ['headings', 'march\n'.repeat(160_000)], ['a long line of signs', `march\na${' –'.repeat(500_000)}`]]) {
   const from = Date.now();
   findDays(text);
   const ms = Date.now() - from;
