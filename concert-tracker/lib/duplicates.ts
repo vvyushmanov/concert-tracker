@@ -79,7 +79,7 @@ export function storedShow(
   crawls: Map<string, Coverage[]>,
   listed?: Show,
 ): Show {
-  const listedAt = Math.max(0, ...c.sources.map((s) => s.listedAt ?? 0));
+  const listedAt = Math.max(0, ...c.sources.filter((s) => isListing(s.sourceId)).map((s) => s.listedAt ?? 0)); // a search's own look isn't a crawl's
   const show = listed ?? showOf({
     start: c.dateStart, end: c.dateEnd, cityId: c.cityMapping.cityNormalizedId, venue: c.venue, performers: c.performers,
     sourceId: sourceIdFromUrl(c.eventUrl), listings: c.sources.map((s) => s.sourceId),

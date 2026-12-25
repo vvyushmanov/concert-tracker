@@ -6,7 +6,8 @@
  *  - It is there: the source was seen today.
  *  - It isn't, on a page that opens: the second time in a row it is gone. At once when the page says cancelled.
  *  - It isn't, but may be somewhere else on the site: the page was taken down, or has no dates at all any more, or none of
- *    three or more concerts of the artist is found. Then it takes three weeks, in which a search can find the new page.
+ *    three or more concerts of the artist is found; or on another of its pages that doesn't open now. Then it takes three
+ *    weeks, in which a search can find the new page.
  *  - It isn't, but the page has the artist in the same house on one other day: it moved. If that day is stored, too,
  *    lib/duplicates.ts makes one of the two.
  *  - No page opens: that says nothing.
@@ -80,13 +81,14 @@ async function find(claim: Claim, row: Row, read: Reader): Promise<Finding> {
   for (let day = row.from; day <= row.to && day < row.from + MOST_DAYS * DAY; day += DAY) {
     const verdict = await verify({ ...claim, day: concertDayKey(day) }, pagesOf(row), read);
     if (verdict.kind === 'confirmed') return { kind: 'there' };
-    if (verdict.kind === 'unopened') { unopened = verdict.why; break; }
-    isCancelled ||= verdict.missing === 'cancelled';
+    if (verdict.kind === 'unopened') unopened = verdict.why; // perhaps one of several pages
+    else isCancelled ||= verdict.missing === 'cancelled';
   }
   if (isCancelled) return { kind: 'cancelled' };
   const pages = await Promise.all(pagesOf(row).map(read));
-  if (unopened !== undefined) return pages.every((p) => 'kind' in p && isTakenDown(p)) ? { kind: 'elsewhere' } : { kind: 'unopened', why: unopened };
-  return { kind: pages.some((p) => !('kind' in p) && p.days.length > 0) ? 'missing' : 'elsewhere' };
+  const opened = pages.filter((p): p is Page => !('kind' in p));
+  if (opened.length === 0 && !pages.every((p) => 'kind' in p && isTakenDown(p))) return { kind: 'unopened', why: unopened ?? 'no page' };
+  return { kind: unopened === undefined && opened.some((p) => p.days.length > 0) ? 'missing' : 'elsewhere' };
 }
 
 /**
@@ -128,7 +130,7 @@ async function lookFor(artistId: number, all: Row[], now: number, open: typeof o
     if (!found) continue;
     const { artist } = found;
     longerNames ??= (await prisma.artist.findMany({ where: { name: { contains: artist }, id: { not: artistId } }, select: { name: true } })).map((a) => a.name).filter((name) => fold(name) !== fold(artist));
-    const claim: Claim = { artist, day: concertDayKey(row.from), cities: found.cityNames, venue: found.venue || undefined, longerNames };
+    const claim: Claim = { artist, day: concertDayKey(row.from), cities: [...found.cityNames, readSaid(row.said)?.city_on_pages ?? []].flat(), venue: found.venue || undefined, longerNames };
     let finding = await find(claim, row, read);
     // The second time in a row, or the page says so: where is it now?
     if (finding.kind === 'cancelled' || (finding.kind === 'missing' && row.missedAt !== null)) {
@@ -152,10 +154,10 @@ function isOver({ row: { missedAt }, finding: { kind } }: Looked, now: number): 
 }
 
 /** The source says the new day, and its concert what its sources say. */
-const move = (row: Row, to: string, now: number): Promise<string[]> => retryWrite(() => prisma.$transaction(async (tx) => {
+const move = (row: Row, to: string, at: number): Promise<string[]> => retryWrite(() => prisma.$transaction(async (tx) => {
   const { count } = await tx.concertSource.updateMany({
     where: { sourceId: row.sourceId, lastSeenAt: row.lastSeenAt }, // else a search has just found it, and knows better
-    data: { said: JSON.stringify({ ...readSaid(row.said)!, date_start: to, date_end: null }), lookedAt: now, listedAt: now, missedAt: null, goneAt: null },
+    data: { said: JSON.stringify({ ...readSaid(row.said)!, date_start: to, date_end: null }), lookedAt: at, listedAt: at, missedAt: null, goneAt: null },
   });
   const done = nothingYet();
   if (count > 0) await retell(tx, row.concertId, done);
@@ -178,6 +180,9 @@ export interface LookReport {
 
 /** `open`: the tests have pages of their own. */
 export async function lookAtFound(now: number, tag: string, signal?: AbortSignal, open = openPage): Promise<LookReport> {
+  const began = Date.now();
+  /** When something is written: a run takes a while, and lib/delisted.ts asks what has changed since its own last one. */
+  const clock = () => now + Math.floor((Date.now() - began) / 1000);
   const all = await toCome(now);
   const waiting = [...all].map(([id, rows]) => ({ id, rows, since: Math.min(...rows.map(checkedAt)) })).filter((a) => a.since <= now - WEEK).sort((a, b) => a.since - b.since || a.id - b.id);
   const due = waiting.slice(0, Math.max(ARTISTS_A_RUN, Math.ceil(all.size / 5)));
@@ -192,9 +197,9 @@ export async function lookAtFound(now: number, tag: string, signal?: AbortSignal
         for (const l of looked) {
           const { row, finding } = l;
           if (finding.kind === 'moved') {
-            for (const line of await move(row, finding.to, now)) console.log(`${tag} ${line}`);
+            for (const line of await move(row, finding.to, clock())) console.log(`${tag} ${line}`);
           } else if (finding.kind === 'there') {
-            await mark(row, { lookedAt: now, listedAt: now, missedAt: null, goneAt: null });
+            await mark(row, { lookedAt: now, listedAt: clock(), missedAt: null, goneAt: null });
             if (row.goneAt !== null) back.push(row.concertId);
           } else if (finding.kind === 'unopened') {
             await mark(row, { lookedAt: now });
@@ -216,7 +221,7 @@ export async function lookAtFound(now: number, tag: string, signal?: AbortSignal
   const isHeld = new Set(recent.map((l) => artistOf(l.row.sourceId))).size > Math.max(MOST_ARTISTS_AT_ONCE, due.length / 5);
   for (const l of over) {
     const wait = isHeld && recent.includes(l);
-    await mark(l.row, { lookedAt: now, missedAt: l.row.missedAt ?? now, ...(!wait && { goneAt: now }) });
+    await mark(l.row, { lookedAt: now, missedAt: l.row.missedAt ?? now, ...(!wait && { goneAt: clock() }) });
     if (wait) report.held++;
     else report.gone.push(l);
   }

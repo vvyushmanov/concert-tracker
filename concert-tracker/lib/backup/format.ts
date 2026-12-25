@@ -176,13 +176,17 @@ export function readBackup(text: string, now: number = Math.floor(Date.now() / 1
     }
   });
 
-  const saidIn = (l: Entry): StoredSaid => ({
-    event_name: l.text('event_name'), date_start: l.day('date_start'), date_end: l.text('date_end'), venue: l.text('venue'),
-    city: l.text('city') ?? '', country: l.text('country') ?? '', postal_code: l.text('postal_code'),
-    performers: l.get('performers', (v): v is string[] => Array.isArray(v) && v.length <= 1000 && v.every((name) => typeof name === 'string')),
-    image_url: l.text('image_url'), organizer: l.text('organizer'), organizer_url: l.text('organizer_url'),
-    ticket_links: l.get('ticket_links', (v): v is unknown[] | null => v === null || isList(1000)(v)),
-  });
+  const saidIn = (l: Entry): StoredSaid => {
+    const onPages = l.text('city_on_pages');
+    return {
+      event_name: l.text('event_name'), date_start: l.day('date_start'), date_end: l.text('date_end'), venue: l.text('venue'),
+      city: l.text('city') ?? '', country: l.text('country') ?? '', postal_code: l.text('postal_code'),
+      performers: l.get('performers', (v): v is string[] => Array.isArray(v) && v.length <= 1000 && v.every((name) => typeof name === 'string')),
+      image_url: l.text('image_url'), organizer: l.text('organizer'), organizer_url: l.text('organizer_url'),
+      ticket_links: l.get('ticket_links', (v): v is unknown[] | null => v === null || isList(1000)(v)),
+      ...(onPages && { city_on_pages: onPages }),
+    };
+  };
   const known = new Set<string>();
   const isKnown = (v: unknown): v is string => typeof v === 'string' && known.has(v);
   const concerts = each(list('concerts', MAX_LIST), (c): BackupConcert => {

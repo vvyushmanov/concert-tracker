@@ -120,6 +120,15 @@ async function week() {
   await later(0);
   site.set(tourOf('Vale'), []);
   same(await later(7), '2027-04-12 elsewhere', 'the day before it isn’t looked for: a page may have cleared it away');
+
+  await section('when it was noticed');
+  await find('Vale', [A, B]);
+  site.set(tourOf('Vale'), [A]);
+  await later(7);
+  onOpen = () => new Promise((done) => { setTimeout(done, 1100); });
+  await later(7);
+  const { goneAt } = await prisma.concertSource.findFirstOrThrow({ where: { goneAt: { not: null }, concert: ours } });
+  same(goneAt! > now, true, 'is when it was written, not when the run began: else the job after it could take it for old');
 }
 
 async function crawled() {
@@ -151,6 +160,15 @@ async function nothing() {
   const states = [];
   for (let i = 0; i < 4; i++) { await later(7); states.push(await all()); }
   same(states, Array(4).fill(['04-10 Berlin', '04-12 Hamburg']), 'a page that doesn’t open, however long');
+  await section('one of two pages doesn’t open now');
+  await find('Vale', [A, B], { pages: ['https://hall.example/shows'] });
+  site.set('https://hall.example/shows', 'HTTP 503');
+  same(await later(7), '2027-04-10 there, 2027-04-12 there', 'the other one has them');
+  site.set(tourOf('Vale'), [A]);
+  same([await later(7), await later(7), await later(7)], Array(3).fill('2027-04-10 there, 2027-04-12 elsewhere'), 'the other one has only the first: this one may still have the second');
+  same(await all(), ['04-10 Berlin', '04-12 Hamburg (missed)'], 'so it isn’t gone after two weeks');
+  await later(7);
+  same(await all(), ['04-10 Berlin', '04-12 Hamburg gone (gone)'], 'but not for ever');
   await section('a page that was taken down');
   await find('Vale', [A, B]);
   site.set(tourOf('Vale'), 'HTTP 404');
@@ -214,6 +232,14 @@ async function moved() {
   site.set(tourOf('Vale'), `<html><head><title>${P}Vale</title></head><body><h1>${P}Vale 2027</h1><p>April</p><p>10 – ${P}Berlin, Hall</p><p>12 – ${P}Hamburg, Hall</p></body></html>`);
   await later(7);
   same([(await later(7)).includes('moved'), (await all()).filter((c) => c.startsWith('04-10'))], [false, ['04-10 Berlin']], 'is no new day: the page is only read wrongly');
+  await section('a hall between two towns');
+  await find('Vale', [A, B]);
+  const source = { sourceId: { endsWith: ':2027-04-12' }, concert: ours };
+  const { said } = await prisma.concertSource.findFirstOrThrow({ where: source });
+  site.set(tourOf('Vale'), [A, [B[0], 'Altona']]);
+  same(await later(7), '2027-04-10 there, 2027-04-12 missing', 'its pages put it into the next one');
+  await prisma.concertSource.updateMany({ where: source, data: { said: JSON.stringify({ ...JSON.parse(said!), city_on_pages: `${P}Altona` }) } });
+  same([await later(7), await all()], ['2027-04-10 there, 2027-04-12 there', ['04-10 Berlin', '04-12 Hamburg']], 'and is found there, when that is known (lib/ingest/found.ts)');
   await section('cancelled');
   await find('Vale', [A, B]);
   site.set(tourOf('Vale'), [A, [B[0], B[1], 'Hall', 'CANCELLED']]);

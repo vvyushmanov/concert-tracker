@@ -128,6 +128,14 @@ test('a concert says which site has dropped it, and is only called gone when all
   }
 });
 
+test('a past concert that its site had dropped says so', async ({ page }) => {
+  const id = await concertId('Northlane Ghosts', 'Praha');
+  for (const [address, scope] of [[`/?concert=${id}`, panel(page)], [`/concerts/${id}`, page.getByRole('main')]] as const) {
+    await page.goto(address);
+    await expect(scope.getByRole('note')).toHaveText(/^No longer listedexample\.com stopped listing this concert before its date \(noticed .*\)\. It may not have taken place\.$/);
+  }
+});
+
 test('a concert that could not be loaded is not called gone', async ({ page, allowErrors }) => {
   allowErrors(/50[03]|404|Failed to load/);
   const heading = page.getByRole('heading', { level: 1 });

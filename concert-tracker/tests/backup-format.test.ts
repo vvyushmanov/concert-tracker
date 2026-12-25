@@ -42,6 +42,7 @@ eq(sorted(read), sorted(listings(file())), 'and nothing of it is lost');
 const tour = 'https://band.example/tour';
 const searched = (more: object) => readBackup(JSON.stringify(changed((f) => f.concerts[0].sources.push({ ...f.concerts[0].sources[0], url: tour, artist: 'Glass Cathedral', pages: [tour, 'https://hall.example/7'], ...more }))), now);
 eq(searched({}).concerts[0].sources.map((s) => [s.artist, s.pages]), [[null, []], [null, []], ['Glass Cathedral', [tour, 'https://hall.example/7']]], 'what a search has found says for whom, and on which pages');
+eq(searched({ said: { ...file().concerts[0].listing, city_on_pages: 'Derby' } }).concerts[0].sources.map((s) => s.said?.city_on_pages), [undefined, undefined, 'Derby'], 'and where these put it');
 eq([searched({ pages: [''] }), searched({ artist: 7 })].map((f) => f.concerts.length + f.concerts.flatMap((c) => c.sources).length), [0, 0], 'no address, no name: such a concert is left out');
 const goneAlone = (seenAt: number) => readBackup(JSON.stringify(changed((f) => { f.concerts[0].goneAt = 1_797_950_000; for (const s of f.concerts[0].sources) Object.assign(s, { seenAt, goneAt: null }); })), now).concerts[0].sources.map((s) => s.goneAt);
 eq([goneAlone(1_797_900_000), goneAlone(1_797_960_000)], [[1_797_950_000, 1_797_950_000], [null, null]], 'a concert that is gone is so by its listings, but for those that were seen since then');

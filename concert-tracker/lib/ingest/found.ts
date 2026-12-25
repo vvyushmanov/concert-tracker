@@ -42,10 +42,10 @@ export async function writeFound(tx: Tx, record: FoundRecord, now: number, done:
 
   const before = row && without(readSaid(row.said)!, record.dropped ?? {});
   const known = before && await foundBy(tx, row);
-  let spelled: Pick<StoredSaid, 'city' | 'country'> = record;
+  let spelled: Pick<StoredSaid, 'city' | 'country' | 'city_on_pages'> = { city: record.city, country: record.country };
   if (known && known.cityId !== found.cityId && isNear(known, found) && fold(said.venue ?? '') === fold(before.venue ?? '')) {
     // Donington Park is in Castle Donington for one answer and in Derby for the next: the festival hasn't moved
-    spelled = before;
+    spelled = { city: before.city, country: before.country, city_on_pages: record.city };
     city = await cityOf(tx, before.city, before.country, done.log);
     found = { artist, ...await eveningOf(tx, said, city) };
   }

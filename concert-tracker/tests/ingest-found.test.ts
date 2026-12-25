@@ -182,6 +182,13 @@ async function which() {
   await mergeDuplicates();
   same((await told()).map((t) => [t[0], t[1], t[4]]), [['05-20…05-22', 'City', rows.join(' ')]], 'two concerts of one answer are one once the job has looked, in the town that was named first');
   await wipe();
+  const cities = async () => (await all()).flatMap((c) => c.sources.map((s) => JSON.parse(s.said!) as Rec)).map((s) => [s.city, s.city_on_pages].map((c) => c && short(c as string)));
+  await write(found(head, { venue: P + 'Hall' }));
+  await write(found(head, { venue: P + 'Hall', city: nearby }));
+  same(await cities(), [['City', 'Nearby']], 'the same house in the next town: it stays, and what its pages say is kept, to find it there (lib/lookAgain.ts)');
+  await write(found(head, { venue: P + 'Hall' }));
+  same(await cities(), [['City', undefined]], 'until they say what we do');
+  await wipe();
   await write(found(head, { venue: P + 'Hall' }));
   await write(found(head, { venue: P + 'Club', city: nearby }));
   same((await told()).map((t) => [t[1], t[2], t[4]]), [['Nearby', 'Club', `web:Headliner:${D1}`]], 'another house in the next town: it has moved');
