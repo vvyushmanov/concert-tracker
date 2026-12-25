@@ -62,7 +62,8 @@ const TAKE_BACK = 14 * DAY;
 /**
  * New concerts that only the search knows, for a person to look at: first those that one page alone has confirmed. Each
  * once, whichever of its answers has it (while nothing is stored, once for each artist), and none that somebody has
- * judged. Where another artist's answer about it was wrong, what is left isn't new, but has to be looked at, too.
+ * judged. Where another artist's answer about it was wrong, what is left isn't new, but has to be looked at, too. What is
+ * stored is shown as its newest answer has it: the concert may have moved to another city since.
  */
 export async function toLookAt(now: number, most: number): Promise<ClaimSeen[]> {
   const rows = await prisma.searchClaim.findMany({
@@ -74,8 +75,13 @@ export async function toLookAt(now: number, most: number): Promise<ClaimSeen[]> 
     select: { sourceId: true, goneAt: true, concertId: true, concert: { select: { sources: { select: { sourceId: true, wrongAt: true } } } } },
   });
   const sourceOf = new Map(stored.map((s) => [s.sourceId, s]));
+  const newest = new Map<string, { id: number; judged: string | null; pages: string | null }>();
+  for (const c of await prisma.searchClaim.findMany({
+    where: { sourceId: { in: [...sourceOf.keys()] }, dry: false, verdict: 'confirmed' }, orderBy: { id: 'desc' }, select: { id: true, sourceId: true, judged: true, pages: true },
+  })) if (!newest.has(c.sourceId!)) newest.set(c.sourceId!, c);
   const each = new Map<string, { id: number; confirming: number }>();
   for (const r of rows) {
+    let shown: { id: number; pages: string | null } = r;
     let key = `${whoOf(r.answer)} ${r.day} ${r.country} ${r.city.toLowerCase()}`;
     let isLeft = false;
     if (!r.dry) {
@@ -83,9 +89,12 @@ export async function toLookAt(now: number, most: number): Promise<ClaimSeen[]> 
       if (!source || source.goneAt !== null || source.concert.sources.some((s) => isListing(s.sourceId))) continue; // wrong, off its page, or the crawl has it by now
       key = `${source.concertId}`;
       isLeft = source.concert.sources.some((s) => s.wrongAt !== null);
+      const last = newest.get(source.sourceId)!;
+      if (last.judged !== null) continue;
+      shown = last;
     }
     if (r.fate !== 'new' && !isLeft) continue;
-    if (!each.has(key)) each.set(key, { id: r.id, confirming: pagesOf(r.pages).filter((p) => p.has).length });
+    if (!each.has(key)) each.set(key, { id: shown.id, confirming: pagesOf(shown.pages).filter((p) => p.has).length });
   }
   const ids = [...each.values()].sort((a, b) => a.confirming - b.confirming || b.id - a.id).slice(0, most).map((r) => r.id);
   const claims = await claimsWith({ id: { in: ids } }, most);

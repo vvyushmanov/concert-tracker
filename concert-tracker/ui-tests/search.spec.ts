@@ -37,9 +37,15 @@ test('an admin reads what the search found, and says that a concert is wrong', a
   await it.getByRole('button', { name: 'Undo' }).click();
   await expect(it.getByRole('button', { name: 'Wrong' })).toBeVisible();
   expect(await judged()).toEqual([null, null]);
+  await it.getByRole('button', { name: 'Wrong' }).click();
+  await expect(it.getByLabel('What is wrong?')).toHaveValue('');
   await page.reload();
+  await it.getByRole('button', { name: 'Wrong' }).click();
+  await it.getByLabel('What is wrong?').fill('Never mind');
+  await it.getByRole('button', { name: 'Cancel' }).click();
   await it.getByRole('button', { name: 'Right' }).click();
   await expect(it.getByRole('status')).toContainText('Marked as right.');
+  expect(await judged()).toEqual(['right', null]);
   await it.getByRole('button', { name: 'Undo' }).click();
   await expect(it.getByRole('button', { name: 'Right' })).toBeVisible();
   expect(await judged()).toEqual([null, null]);
