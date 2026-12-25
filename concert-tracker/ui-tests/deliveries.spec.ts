@@ -226,8 +226,10 @@ test('an admin sees how the cities would be regrouped, and only the button does 
     await noSeriousProblems(page);
     expect(await lightInTheDark(page)).toEqual([]);
 
-    await section.getByRole('button', { name: /^Regroup \(\d+ moved\)$/ }).click();
-    await expect(section.getByRole('status')).toContainText('1 spelling(s) moved');
+    await expect(async () => { // refused while another test's backup is being read
+      await section.getByRole('button', { name: /^Regroup \(\d+ moved\)$/ }).click();
+      await expect(section.getByRole('status')).toContainText('1 spelling(s) moved', { timeout: 2000 });
+    }).toPass();
     await expect(line).toHaveCount(0);
     expect((await prisma.cityMapping.findUniqueOrThrow({ where: { id: roubaix.id } })).cityNormalizedId).toBe(lille.cityNormalizedId);
   } finally {

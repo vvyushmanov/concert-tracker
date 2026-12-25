@@ -298,6 +298,8 @@ async function main() {
         for (const [i, [sourceId, page]] of [[`web:${artistId.get(t.acts[0])}:${dateStart}`, tour], [`cm:${100000 + n}`, eventUrl]].entries()) {
           await prisma.concertSource.create({ data: { sourceId, concertId: concert.id, eventUrl: page, leads: page === eventUrl, firstSeenAt: now - 3 * DAY, lastSeenAt: now - 2 * DAY, goneAt: i < dropped ? now - DAY : null } });
         }
+      } else if (gone) {
+        await prisma.concertSource.create({ data: { sourceId: `cm:${100000 + n}`, concertId: concert.id, eventUrl, leads: true, firstSeenAt: now - 30 * DAY, lastSeenAt: now - 2 * DAY, goneAt: now - DAY } });
       }
       for (const o of (!t.days && FLIGHTS[`${t.acts[0]} @ ${city}`]) || []) {
         await prisma.flightOffer.create({
