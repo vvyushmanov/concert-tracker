@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Globe, Headphones, Heart, Music, Volume2, X } from 'lucide-react';
+import { Globe, Headphones, Heart, Music, Search, Volume2, X } from 'lucide-react';
 import FavoriteButton from './FavoriteButton';
 import FavoritesByPlays from './FavoritesByPlays';
 import { useFavorites } from './useFavorites';
@@ -20,6 +20,8 @@ type Artist = {
   upcomingConcertCount: number;
   countryCount: number;
   countries: string[];
+  /** Their concerts are looked for now, or over the next days (#350). */
+  search: 'now' | 'later' | null;
 };
 
 /** Which of the followed artists: those with upcoming concerts, the favorites (#15), or all. */
@@ -173,7 +175,7 @@ export default function ArtistsList({ artists: loaded, show: opensWith = 'concer
             {show === 'favorites' && inView.length === 0 ? (
               'No favorites yet.'
             ) : show === 'concerts' && counts.concerts === 0 ? (
-              <>None of your followed artists have upcoming concerts. Switch to <button onClick={() => setShow('all')} className="text-blue-600 dark:text-blue-400 hover:underline">All followed</button> to manage them.</>
+              <>{artists.some((a) => a.search) ? 'No upcoming concerts yet.' : 'None of your followed artists have upcoming concerts.'} Switch to <button onClick={() => setShow('all')} className="text-blue-600 dark:text-blue-400 hover:underline">All followed</button> to manage them.</>
             ) : (
               'No artists found matching your search.'
             )}
@@ -242,10 +244,16 @@ export default function ArtistsList({ artists: loaded, show: opensWith = 'concer
                         <span>{artist.countryCount} {artist.countryCount === 1 ? 'country' : 'countries'}</span>
                       </div>
                     </>
-                  ) : (
+                  ) : artist.search ? null : (
                     <div className="flex items-center gap-2 text-gray-400 dark:text-gray-500">
                       <Music aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
                       <span>No upcoming concerts in your countries</span>
+                    </div>
+                  )}
+                  {artist.search && (
+                    <div className="flex items-center gap-2">
+                      <Search aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                      <span>{artist.search === 'now' ? 'Looking for concerts…' : 'Looked for over the next days'}</span>
                     </div>
                   )}
                 </div>

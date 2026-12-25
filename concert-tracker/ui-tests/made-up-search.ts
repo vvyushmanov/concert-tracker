@@ -20,7 +20,7 @@ export async function madeUpSearch(artist: string): Promise<{ claimId: number; d
   });
   await ask(9, { known: 2, knownNamed: 1, knownSeen: 1, claims: { create: [claim(40, 'Ulm', { verdict: 'confirmed', fate: 'joined', dry: true }, [at('band.example', {})])] } });
   await ask(8, { state: 'FAILED', failure: 'timeout', detail: 'No answer within 5 minutes', price: 80_000, guessed: true });
-  const { claims } = await ask(0, { known: 2, knownNamed: 2, knownSeen: 1, why: 'followed', claims: { create: [
+  const { claims } = await ask(0, { known: 2, knownNamed: 2, knownSeen: 1, why: 'followed', atOnce: true, claims: { create: [
     claim(40, 'Ulm', { verdict: 'confirmed', fate: 'joined', dry: true }, [at('band.example', {})]),
     claim(41, 'Freiburg im Breisgau', { verdict: 'confirmed', fate: 'new', dry: true }, [at('band.example', {}), at('club.example', { opened: false, days: false, has: false, why: 'HTTP 403' })]),
     claim(42, 'Kiel', { verdict: 'not there', why: 'day' }, [at('band.example', { has: false })]),

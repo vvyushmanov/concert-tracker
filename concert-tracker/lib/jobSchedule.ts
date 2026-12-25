@@ -6,8 +6,8 @@
  * A job is due when a page was stored after its last good run began, and none has come for a while.
  * Some also run once a day. A run that left work behind is tried again, after a wait that grows.
  *
- * Not here: what a user starts (lib/metadataJobs.ts), it runs at once; flights and Spotify, they have
- * a time of their own per concert and account (FlightOffer.nextAt, SpotifyAccount.nextAt).
+ * Not here: what a user starts (lib/metadataJobs.ts, lib/concertSearch/soon.ts), it runs at once; flights and
+ * Spotify, they have a time of their own per concert and account (FlightOffer.nextAt, SpotifyAccount.nextAt).
  *
  * Server only.
  */
@@ -15,6 +15,7 @@ import type { JobOutcome } from '@prisma/client';
 import { betweenBatches, drainLoop } from '@/app/api/ingest/worker';
 import { fillCityCoords } from '@/lib/cityCoords';
 import { searchDaily } from '@/lib/concertSearch/job';
+import { searchSoon } from '@/lib/concertSearch/soon';
 import { runDataCheck } from '@/lib/dataSanity';
 import { checkDelisted, someFoundChanged } from '@/lib/delisted';
 import { copyBackups, someCopyIsDue } from '@/lib/driveBackup/copy';
@@ -154,6 +155,7 @@ export async function startDueJobs(uptime = process.uptime()): Promise<void> {
 function everyMinute(): void {
   void drainLoop().then(() => startDueJobs());
   void sendDue();
+  void searchSoon(); // who has followed somebody just now doesn't wait for the daily search (#350)
 }
 
 /** Boot hook (instrumentation.ts). */

@@ -15,9 +15,11 @@ type ArtistConcertsProps = {
   concerts: CardConcert[];
   /** Today as the server sees it; the browser switches to the viewer's own day. */
   serverToday: number;
+  /** The page says that they are looked for: then it isn't known that there are none. */
+  isLookedFor: boolean;
 };
 
-export default function ArtistConcerts({ concerts: initialConcerts, serverToday }: ArtistConcertsProps) {
+export default function ArtistConcerts({ concerts: initialConcerts, serverToday, isLookedFor }: ArtistConcertsProps) {
   const [showPastEvents, setShowPastEvents] = useState(false);
   
   const today = useViewerToday(serverToday);
@@ -148,7 +150,7 @@ export default function ArtistConcerts({ concerts: initialConcerts, serverToday 
       )}
 
       {/* No concerts message */}
-      {upcomingConcerts.length === 0 && pastConcerts.length === 0 && (
+      {!isLookedFor && upcomingConcerts.length === 0 && pastConcerts.length === 0 && (
         <div className="text-center py-12 text-gray-500 dark:text-gray-400">
           No concerts found for this artist.
         </div>

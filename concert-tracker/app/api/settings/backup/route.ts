@@ -10,6 +10,7 @@ import { alone, Busy } from '@/lib/backup/turn';
 import { codeOf } from '@/lib/codeOf';
 import { concertDayKey } from '@/lib/concertDates';
 import { NoCopy, readCopy } from '@/lib/driveBackup/account';
+import { searchSoon } from '@/lib/concertSearch/soon';
 import { kickFlights } from '@/lib/flights/job';
 import { kickCalendar } from '@/lib/googleCalendar/sync';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
@@ -79,6 +80,7 @@ export async function POST(request: Request) {
     if (!dry) {
       if (outcome.artists.added > 0) enrichUserMetadata(userId);
       kickFlights();
+      void searchSoon();
       kickCalendar(userId);
       console.log(`[backup] user ${userId}: imported`);
     }

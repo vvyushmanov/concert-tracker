@@ -33,6 +33,7 @@ export const NOT_EXPORTED: Record<string, string> = {
   Friendship: 'belongs to two',
   Notification: 'said once, about this server',
   SettingAuditLog: 'what admins changed on this server',
+  SearchAnswer: 'what a search has cost this server, and for whom it was asked at once',
 };
 
 type Tx = Prisma.TransactionClient;

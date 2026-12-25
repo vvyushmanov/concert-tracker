@@ -14,7 +14,7 @@ let id = 0;
 const claim = (day: number, city: string, more: Partial<ClaimRow> = {}): ClaimRow =>
   ({ id: ++id, day: day * DAY, city, country: 'de', venue: null, verdict: 'confirmed', why: null, pages: [], fate: null, dry: false, concertId: null, judged: null, ...more });
 const answer = (artistId: number, askedAt: number, claims: ClaimRow[], more: Partial<AnswerRow> = {}): AnswerRow =>
-  ({ id: ++id, artistId, name: `Band ${artistId}`, model: 'm', question: 4, check: 1, state: 'CHECKED', failure: null, askedAt: askedAt * DAY, seconds: 20, price: 25_000, guessed: false, known: 0, knownNamed: 0, knownSeen: 0, claims, ...more });
+  ({ id: ++id, artistId, name: `Band ${artistId}`, model: 'm', question: 4, check: 1, state: 'CHECKED', failure: null, askedAt: askedAt * DAY, atOnce: false, seconds: 20, price: 25_000, guessed: false, known: 0, knownNamed: 0, knownSeen: 0, claims, ...more });
 
 console.log('— the way of a concert —');
 const some = numbersOf([

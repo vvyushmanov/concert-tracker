@@ -17,7 +17,7 @@ import { searchSettings } from './settings';
 
 const CLAIM = { id: true, day: true, city: true, country: true, verdict: true, why: true, pages: true, fate: true, dry: true, concertId: true, judged: true, said: true } satisfies Prisma.SearchClaimSelect;
 const ANSWER = {
-  id: true, artistId: true, name: true, model: true, question: true, check: true, state: true, failure: true, askedAt: true, seconds: true, price: true, guessed: true,
+  id: true, artistId: true, name: true, model: true, question: true, check: true, state: true, failure: true, askedAt: true, atOnce: true, seconds: true, price: true, guessed: true,
   known: true, knownNamed: true, knownSeen: true, claims: { select: CLAIM, orderBy: { id: 'asc' } },
 } satisfies Prisma.SearchAnswerSelect;
 
@@ -28,18 +28,23 @@ export async function answersBetween(from: number, to: number): Promise<AnswerRo
   return rows.map((a) => ({ ...a, claims: a.claims.map(({ said, ...c }): ClaimRow => ({ ...c, venue: (JSON.parse(said) as { venue?: string | null }).venue ?? null, pages: pagesOf(c.pages) })) }));
 }
 
+/** `scope`: `at-once`, for somebody who waited (soon.ts); null, the others. */
+const lastRun = (scope: string | null) => prisma.jobRun.findFirst({
+  where: { job: 'search', scope }, orderBy: { id: 'desc' }, select: { outcome: true, startedAt: true, finishedAt: true, summary: true, error: true },
+});
+
 /** What it is set to, what it has spent and who waits. */
 export async function searchState(now: number) {
-  const [{ key, mode, month, newPerUser, perDay }, spent, run, artists] = await Promise.all([
-    searchSettings(), spentSince(monthStart(now)), prisma.jobRun.findFirst({ where: { job: 'search' }, orderBy: { id: 'desc' } }), followedArtists(now),
+  const [{ key, mode, month, newPerUser, perDay }, spent, last, lastAtOnce, artists] = await Promise.all([
+    searchSettings(), spentSince(monthStart(now)), lastRun(null), lastRun('at-once'), followedArtists(now),
   ]);
   const { due, later } = whoIsDue(artists, { now, newPerUser });
   return {
     mode, hasKey: key !== null, storesHere: workerEnabled(), version: VERSION,
     month: { spent: spent / DOLLAR, most: month / DOLLAR }, perDay,
     artists: artists.length, due: due.length + later,
-    isRunning: runsHere('search').length > 0,
-    last: run && { outcome: run.outcome, startedAt: run.startedAt, finishedAt: run.finishedAt, summary: run.summary, error: run.error },
+    isRunning: runsHere('search').some((r) => r.scope === undefined),
+    last, lastAtOnce,
   };
 }
 
@@ -120,7 +125,7 @@ export async function judgedLately(now: number, most: number): Promise<ClaimSeen
 export async function lastAnswers(most: number) {
   const answers = await prisma.searchAnswer.findMany({
     orderBy: { id: 'desc' }, take: most,
-    select: { id: true, name: true, why: true, state: true, failure: true, detail: true, askedAt: true, price: true, known: true, knownNamed: true },
+    select: { id: true, name: true, why: true, atOnce: true, state: true, failure: true, detail: true, askedAt: true, price: true, known: true, knownNamed: true },
   });
   const claims = await claimsWith({ answerId: { in: answers.map((a) => a.id) } }, 2000);
   const answerOf = new Map((await prisma.searchClaim.findMany({ where: { answerId: { in: answers.map((a) => a.id) } }, select: { id: true, answerId: true } })).map((c) => [c.id, c.answerId]));

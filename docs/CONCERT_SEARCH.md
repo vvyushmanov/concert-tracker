@@ -16,6 +16,8 @@ It is off, and costs nothing, until an admin turns it on in **Global settings**:
 | `CONCERT_SEARCH_MONTH_USD` | what it may spend in a calendar month (UTC); empty: 20 |
 | `CONCERT_SEARCH_PER_DAY` | questions a day; empty: 60 |
 | `CONCERT_SEARCH_NEW_PER_USER` | of artists that only one user follows, so many are asked about for the first time in one run; empty: 40 |
+| `CONCERT_SEARCH_AT_ONCE` | artists one user may have searched for at once in 24 hours; empty: 10; 0: none |
+| `CONCERT_SEARCH_AT_ONCE_NEW_USER` | the same for a new user, once: they come with a whole list; empty: 100 |
 
 Give the key a workspace of its own with a spending limit there, too. In December 2026 a question cost some
 2.5 cents, and never more than 8.
@@ -43,6 +45,22 @@ One run a day (the job `search`), when no page of a crawl waits:
 5. **Storing** (`store.ts`): through the ingest queue, in batches whose id begins with `web-`. With `keep` the
    same writer does it in a transaction that is taken back.
 
+**At once** (`soon.ts`, #350). Who has just followed somebody, or added a country far away, doesn't wait for the daily
+run: with `store` their artists are asked about right then, five side by side, and the pages say "Looking for concerts
+of…" until the answer is checked and stored. That takes about a minute for one artist, some ten for a list of a hundred.
+
+- Asked is about whom nobody was asked in the last four weeks, and about countries that weren't in the last question. A
+  second user who follows the same artist waits for the same answer. Who is still choosing countries has a minute and a
+  half for it, so three new ones are one question.
+- There is no queue: who is due is read from the follows and countries of the last 24 hours, after each of them and once
+  a minute. So a restart loses nothing, and what is left after a day belongs to the daily run.
+- Favorites come first, then artists without any concert, then the most played; and whoever has had the fewest questions
+  today comes before the others. Each user has a limit of their own (above), and all of them together 70% of the month's
+  money, so the daily run always has the rest. They don't count against `CONCERT_SEARCH_PER_DAY`.
+- With `keep`, or where no job runs (`INGEST_WORKER_ENABLED=false`), nobody is asked at once.
+- When the API is busy it tries again after five minutes; when the key is refused, or three questions in a row fail,
+  after an hour.
+
 Only the artist's name, the countries and what MusicBrainz knows of them are sent, never who follows them.
 
 Every question is a row of `SearchAnswer`, every concert it named one of `SearchClaim`, with what became of it:
@@ -50,7 +68,8 @@ verdict, what was new, which concert. A run that is cut off goes on where it was
 words it cites are deleted after 90 days, the numbers stay.
 
 **News.** The first answers name whole tours that were announced long ago. They are news only for who followed
-the artist by then (`ArtistConcert.tellSince`), not for everybody who comes later.
+the artist by then (`ArtistConcert.tellSince`), not for everybody who comes later. What was asked at once is no news for
+whoever has just followed the artist: they see it on the page.
 
 ## Its numbers (#348)
 
@@ -80,4 +99,4 @@ For the monitoring `/api/ingest/metrics` has `concert_search_*`: the month's mon
 answered and failed, concerts by verdict, and how many of the crawl's concerts were named and seen, each of the
 last 7 days.
 
-`tests/concert-search.test.ts` plays a whole run, `tests/search-numbers.test.ts` counts, `tests/search-question.test.ts` has the API. No test asks the real one.
+`tests/concert-search.test.ts` plays a whole run, `tests/search-at-once.test.ts` those that somebody waits for, `tests/search-numbers.test.ts` counts, `tests/search-question.test.ts` has the API. No test asks the real one.

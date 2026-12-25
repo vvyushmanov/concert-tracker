@@ -8,16 +8,18 @@
  *
  * Server only.
  */
-import type { SearchAnswer, SearchClaim } from '@prisma/client';
+import type { Prisma, SearchAnswer, SearchClaim } from '@prisma/client';
 import { concertDayKey, DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
 import { cut } from '@/lib/cut';
 import { artistOf, isFoundId } from '@/lib/ingest/evenings';
 import { workerEnabled } from '@/lib/ingestSwitch';
 import { jobTag, redact } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
+import { findMbids } from '@/lib/metadata/mbids';
 import { openPage } from '@/lib/pageCheck/openPage';
 import { isClosedSite, isNotForTickets } from '@/lib/pageCheck/sites';
 import { reader, type Reader } from '@/lib/pageCheck/verify';
+import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
 import { clock } from '@/lib/providers/clock';
 import { ProviderGuard } from '@/lib/providers/guard';
@@ -28,7 +30,7 @@ import { book, monthStart, spentSince, type NoMoney } from './budget';
 import { CHECK_VERSION, checkOne, heldBack, isAskedFor, type PageSeen } from './check';
 import { longerNamesOf, namesOfCity } from './claim';
 import { claude } from './claude';
-import { nextAfter, whoIsDue, type Due, type Followed } from './due';
+import { DEAD_AFTER_S, nextAfter, whoIsDue, type Due, type Followed } from './due';
 import { DOLLAR, type Engine, type Failure } from './engine';
 import { isUsual, VERSION, type Named } from './question';
 import { searchSettings } from './settings';
@@ -39,11 +41,9 @@ import { measure } from './yardstick';
 const DEADLINE_S = 3 * 3600;
 /** Nobody new is asked after this: what has been answered is still to be checked and stored. */
 const ASK_FOR_S = 2 * 3600;
-const AT_ONCE = 3;
+const SIDE_BY_SIDE = 3;
 /** So many questions in a row that came to nothing: it isn't the artists. */
-const TOO_MANY = 3;
-/** A question has ten minutes (claude.ts): one that is older has nobody who waits for its answer. */
-const DEAD_AFTER_S = 15 * 60;
+export const TOO_MANY = 3;
 /** A page that didn't open but may is tried in so many runs. */
 const TRIES = 3;
 /** Not in each of a few runs by hand: a page that is down for a minute would have used up its tries. */
@@ -55,10 +55,14 @@ const KEEP_TEXT_S = 90 * DAY;
 /** What the pages of a site were worth is read from the answers of these days: longer than a site is left out. */
 const SITES_FOR_S = 90 * DAY;
 const PROFILE_FOR_S = 90 * DAY;
+/** Who has just followed somebody waits for the answer: longer than this the question doesn't wait for MusicBrainz. */
+const LOOK_UP_MS = 15_000;
+/** Questions under way have booked the rest of the money: most of it is back when they are answered. */
+const REST_BOOKED_MS = 5000;
 /** Countries far away in one question. */
 const MOST_BEYOND = 40;
 
-const nowS = () => Math.floor(clock.now() / 1000);
+export const nowS = () => Math.floor(clock.now() / 1000);
 const listOf = (codes: string): string[] => codes.split(',').filter(Boolean);
 
 export interface Asking {
@@ -73,21 +77,22 @@ export interface Asking {
 
 // -- who ----------------------------------------------------------------------------
 
-/** Every artist somebody follows, as due.ts wants to know them. */
-export async function followedArtists(now: number): Promise<Followed[]> {
+/** Every artist somebody follows, as due.ts wants to know them. `userId`: only of this one, as if nobody else followed them, and no `lostAt`. */
+export async function followedArtists(now: number, userId?: number): Promise<Followed[]> {
   const today = serverToday(now);
+  const theirs = userId === undefined ? {} : { artist: { userStats: { some: { userId } } } };
   const [follows, countries, searches, active, missed] = await Promise.all([
-    prisma.userArtist.findMany({ select: { userId: true, artistId: true, createdAt: true, artist: { select: { name: true } } } }),
-    prisma.userActiveCountry.findMany({ select: { userId: true, country: { select: { code: true } } } }),
-    prisma.artistSearch.findMany(),
-    prisma.artistConcert.findMany({ where: { concert: { dateEnd: { gte: today }, delistedAt: null } }, distinct: ['artistId'], select: { artistId: true } }),
-    prisma.concertSource.findMany({
+    prisma.userArtist.findMany({ where: { userId }, include: { artist: { select: { name: true } } } }),
+    prisma.userActiveCountry.findMany({ where: { userId }, select: { userId: true, createdAt: true, country: { select: { code: true } } } }),
+    prisma.artistSearch.findMany({ where: theirs }),
+    prisma.artistConcert.findMany({ where: { ...theirs, concert: { dateEnd: { gte: today }, delistedAt: null } }, distinct: ['artistId'], select: { artistId: true } }),
+    userId !== undefined ? [] : prisma.concertSource.findMany({
       where: { OR: [{ goneAt: { not: null } }, { missedAt: { not: null } }], wrongAt: null, concert: { dateStart: { gt: today } } },
       select: { sourceId: true, goneAt: true, missedAt: true, concert: { select: { artists: { where: { isPrimary: true }, select: { artistId: true } } } } },
     }),
   ]);
-  const beyondOf = new Map<number, string[]>();
-  for (const { userId, country: { code } } of countries) if (!isUsual(code)) beyondOf.set(userId, [...(beyondOf.get(userId) ?? []), code]);
+  const beyondOf = new Map<number, Map<string, number>>();
+  for (const { userId: id, createdAt, country: { code } } of countries) if (!isUsual(code)) beyondOf.set(id, (beyondOf.get(id) ?? new Map()).set(code, createdAt));
   const lostAt = new Map<number, number>();
   for (const { sourceId, goneAt, missedAt, concert } of missed) {
     for (const id of isFoundId(sourceId) ? [artistOf(sourceId)] : concert.artists.map((a) => a.artistId)) lostAt.set(id, Math.max(lostAt.get(id) ?? 0, goneAt ?? 0, missedAt ?? 0));
@@ -95,10 +100,12 @@ export async function followedArtists(now: number): Promise<Followed[]> {
   const isActive = new Set(active.map((a) => a.artistId));
   const searchOf = new Map(searches.map((s) => [s.artistId, { ...s, beyond: listOf(s.beyond) }]));
   const artists = new Map<number, Followed>();
-  for (const { userId, artistId: id, createdAt: since, artist: { name } } of follows) {
+  for (const follow of follows) {
+    const { artistId: id, createdAt: since, favorite: isFavorite, artist: { name } } = follow;
+    const beyond = beyondOf.get(follow.userId);
     const artist = artists.get(id) ?? { id, name, followers: [], beyond: [], isActive: isActive.has(id), lostAt: lostAt.get(id) ?? null, search: searchOf.get(id) ?? null };
-    artist.followers.push({ userId, since });
-    artist.beyond = [...new Set([...artist.beyond, ...beyondOf.get(userId) ?? []])].sort();
+    artist.followers.push({ userId: follow.userId, since, beyond, isFavorite, plays: withPlays(follow).playcount12month });
+    artist.beyond = [...new Set([...artist.beyond, ...beyond?.keys() ?? []])].sort();
     artists.set(id, artist);
   }
   // As many as fit into one question: the others must not make the artist due either
@@ -122,20 +129,40 @@ async function profile(id: number, { tag, signal, guard }: Asking): Promise<{ si
   return fresh;
 }
 
+/** Who MusicBrainz says they are: for an artist that came with a follow just now, before the metadata job gets to them. */
+async function lookUpMbid(id: number, { tag, signal, guard }: Asking): Promise<void> {
+  if (!guard) return;
+  const enough = AbortSignal.any([AbortSignal.timeout(LOOK_UP_MS), ...(signal ? [signal] : [])]);
+  try {
+    await findMbids({ artists: { id }, tag, signal: enough, musicbrainz: guard, guards: new Set([guard]), unsaved: 0, progress() {} });
+  } catch (e) {
+    signal?.throwIfAborted();
+    if (!enough.aborted) throw e;
+  }
+}
+
 // -- asking -------------------------------------------------------------------------
 
 type Asked = { id: number; failure?: Failure; detail?: string };
 
-/** Asks about one artist and writes down what comes back. Null: another process has just asked. */
-export async function askAbout({ artist, why }: Due, leftOut: string[], asking: Asking): Promise<Asked | NoMoney | null> {
+/** Asks about one artist and writes down what comes back. Null: another process has just asked. `userId`: at once, for this user. */
+export async function askAbout({ artist, why, userId }: Due, leftOut: string[], asking: Asking): Promise<Asked | NoMoney | null> {
   const { engine, signal } = asking;
-  const askedAt = nowS();
   const { beyond } = artist;
   await retryWrite(() => prisma.artistSearch.createMany({ data: [{ artistId: artist.id, nextAt: 0 }], skipDuplicates: true }));
   const crawled = await prisma.concertSource.count({ where: { sourceId: { startsWith: 'cm:' }, concert: { artists: { some: { artistId: artist.id } } } } }) > 0;
+  if (userId !== undefined) await lookUpMbid(artist.id, asking);
   const { site, about } = await profile(artist.id, asking);
   const failures = artist.search?.failures ?? 0;
-  const id = await book(engine.highestPrice, askedAt, async (tx) => {
+  let askedAt = nowS();
+  /** Whoever took it back while this waited (for MusicBrainz, or for money) has nothing asked for them. */
+  const isStillWanted = async (tx: Prisma.TransactionClient) => {
+    if (await tx.userArtist.count({ where: { artistId: artist.id, userId } }) === 0) return false;
+    const missing = beyond.filter((country) => !artist.search?.beyond.includes(country));
+    return userId === undefined || why !== 'country' || await tx.userActiveCountry.count({ where: { userId, country: { code: { in: missing } } } }) > 0;
+  };
+  const booked = () => book(engine.highestPrice, askedAt, async (tx) => {
+    if (!await isStillWanted(tx)) return null;
     const { count } = await tx.artistSearch.updateMany({
       where: { artistId: artist.id, askedAt: artist.search?.askedAt ?? null },
       data: { askedAt, nextAt: nextAfter(askedAt, { failures: failures + 1, isActive: artist.isActive }) },
@@ -143,9 +170,16 @@ export async function askAbout({ artist, why }: Due, leftOut: string[], asking: 
     if (count === 0) return null;
     return (await tx.searchAnswer.create({ data: {
       artistId: artist.id, name: artist.name, engine: engine.name, model: engine.model, question: VERSION, check: CHECK_VERSION, why,
-      beyond: beyond.join(','), crawled, leftOut: leftOut.length, askedAt, price: engine.highestPrice,
+      beyond: beyond.join(','), crawled, leftOut: leftOut.length, atOnce: userId !== undefined, userId, askedAt, price: engine.highestPrice,
     }, select: { id: true } })).id;
-  });
+  }, userId);
+  let id = await booked();
+  // Not for ever: one that nobody waits for any more counts as spent (budget.ts)
+  while (id === 'the rest is booked') {
+    await clock.sleep(REST_BOOKED_MS, signal);
+    askedAt = nowS();
+    id = await booked();
+  }
   if (typeof id !== 'number') return id;
 
   const answer = await engine.ask({ artist: artist.name, about: about ?? undefined, site: site ?? undefined, beyond, today: serverToday(askedAt) }, { leftOut, signal });
@@ -158,7 +192,8 @@ export async function askAbout({ artist, why }: Due, leftOut: string[], asking: 
       const { count } = await tx.searchAnswer.updateMany({ where: ours, data: { state: 'FAILED', failure, detail: cut(redact(detail), 500), text, seconds, ...bill } });
       // Turned away before it began: that says nothing about the artist, who is next again
       const isFree = failure === 'busy' || failure === 'key';
-      if (count > 0) await tx.artistSearch.updateMany({ where: { artistId: artist.id }, data: isFree ? { nextAt: artist.search?.nextAt ?? 0 } : { failures: { increment: 1 } } });
+      const asBefore = { nextAt: artist.search?.nextAt ?? 0, askedAt: artist.search?.askedAt ?? null };
+      if (count > 0) await tx.artistSearch.updateMany({ where: { artistId: artist.id }, data: isFree ? asBefore : { failures: { increment: 1 } } });
       return { id, failure, detail };
     }
     const { count } = await tx.searchAnswer.updateMany({ where: ours, data: { state: 'ANSWERED', text, seconds, ...answer.bill } });
@@ -237,13 +272,13 @@ async function checkAgain(claims: (SearchClaim & { answer: SearchAnswer })[], { 
 
 async function each<T>(items: T[], work: (item: T) => Promise<unknown>): Promise<void> {
   const queue = items.values();
-  await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (const item of queue) await work(item); }));
+  await Promise.all(Array.from({ length: SIDE_BY_SIDE }, async () => { for (const item of queue) await work(item); }));
 }
 
 // -- a run --------------------------------------------------------------------------
 
 /** Questions whose process is gone. What they cost nobody knows: the highest price stays. */
-async function sweep(now: number): Promise<number> {
+export async function sweep(now: number): Promise<number> {
   const dead = await prisma.searchAnswer.findMany({ where: { state: 'ASKED', askedAt: { lt: now - DEAD_AFTER_S } }, select: { id: true, artistId: true } });
   for (const { id, artistId } of dead) {
     await retryWrite(() => prisma.$transaction(async (tx) => {
@@ -287,8 +322,8 @@ export async function searchNow(given: Omit<Asking, 'guard'>, { most = Infinity,
   };
   const stop = (why: string, isWrong = true) => { report.stopped ??= { why, isWrong }; };
   await sweep(started);
-  // What the last run has left
-  await each(await prisma.searchAnswer.findMany({ where: { state: 'ANSWERED' }, select: { id: true, name: true } }), async ({ id, name }) => {
+  // What the last run has left. One asked at once may be at its check this very moment (soon.ts)
+  await each(await prisma.searchAnswer.findMany({ where: { state: 'ANSWERED', OR: [{ atOnce: false }, { askedAt: { lt: started - DEAD_AFTER_S } }] }, select: { id: true, name: true } }), async ({ id, name }) => {
     await checkAnswer(id, asking).catch((e) => failed(name, e));
   });
   const stillAhead = { day: { gt: serverToday(started) }, answer: { state: 'CHECKED' as const } };
@@ -340,22 +375,23 @@ export async function searchNow(given: Omit<Asking, 'guard'>, { most = Infinity,
   return report;
 }
 
-const dollars = (price: number) => `$${(price / DOLLAR).toFixed(2)}`;
+export const dollars = (price: number) => `$${(price / DOLLAR).toFixed(2)}`;
 
 async function run(engine: Engine, tag: string, signal: AbortSignal, most?: number): Promise<RunResult> {
   const started = nowS();
   const mayStore = workerEnabled();
   const report = await searchNow({ engine, tag, signal }, { most, mayStore });
-  const [spent, month, claims] = await Promise.all([
-    spentSince(started), spentSince(monthStart(started)),
-    prisma.searchClaim.groupBy({ by: ['verdict'], where: { answer: { askedAt: { gte: started } } }, _count: { _all: true } }),
+  const ours = { askedAt: { gte: started }, atOnce: false };
+  const [{ _sum: { price: spent } }, month, claims] = await Promise.all([
+    prisma.searchAnswer.aggregate({ where: ours, _sum: { price: true } }), spentSince(monthStart(started)),
+    prisma.searchClaim.groupBy({ by: ['verdict'], where: { answer: ours }, _count: { _all: true } }),
   ]);
   const count = (verdict?: string) => claims.filter((c) => !verdict || c.verdict === verdict).reduce((sum, c) => sum + c._count._all, 0);
   const { mode } = await searchSettings();
   const stored = report.handed > 0 ? `, ${report.handed} handed to the writer` : report.tried > 0 ? `, ${report.tried} tried without storing${mode === 'store' && !mayStore ? ' (the ingest worker is off)' : ''}` : '';
   return {
     outcome: report.stopped?.isWrong ? 'PARTIAL' : 'DONE',
-    summary: `${report.answered} of ${report.asked} questions answered: ${count()} concerts named, ${count('confirmed')} seen on their pages${stored}; ${dollars(spent)}, this month ${dollars(month)}`
+    summary: `${report.answered} of ${report.asked} questions answered: ${count()} concerts named, ${count('confirmed')} seen on their pages${stored}; ${dollars(spent ?? 0)}, this month ${dollars(month)}`
       + `${report.left > 0 ? `; ${report.left} artists wait${report.stopped ? `, ${report.stopped.why}` : ''}` : ''}`,
     error: [report.stopped?.isWrong && `Stopped: ${report.stopped.why}.`, ...report.failed.slice(0, 3).map((f) => `${f.artist}: ${f.failure}, ${f.detail}`)].filter(Boolean).join(' ') || null,
   };
