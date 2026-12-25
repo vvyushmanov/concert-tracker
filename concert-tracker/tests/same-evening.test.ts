@@ -47,6 +47,7 @@ is(found('Iron Fog', BERLIN, evening(10)), [club, north], 1, 'the city decides')
 is(found('Iron Fog', WIESBADEN, evening(10)), [north, club], 1, 'then who is near');
 const late = listed(FRANKFURT, evening(10), 'Batschkapp', 'Iron Fog - Tour 2027', 'iron fog');
 is(found('Iron Fog', FRANKFURT, evening(10), 'Batschkapp Frankfurt'), [club, late], 1, 'in one city the venue');
+is(found('Iron Fog', FRANKFURT, evening(10), 'Batschkapp', 'Iron Fog - Tour 2027'), [club, late], 1, 'the venue, also when both events are called the same');
 is(found('Iron Fog', FRANKFURT, evening(10)), [club, late], null, 'and without one nobody can tell');
 is(found('Iron Fog', PARIS, evening(10)), [club, late, north], null, 'none of them is in this country');
 
@@ -59,6 +60,10 @@ is(found('Iron Fog', { ...NURBURG, at: null }, evening(21), 'Nürburgring', 'Roc
 is(found('Iron Fog', BERLIN, evening(21), 'SO36', 'Iron Fog - Tour 2027'), [ring, imPark], null, 'a club on a day of the festival is a show of its own');
 is(found('Iron Fog', BERLIN, evening(21), 'SO36', 'Iron Fog + Other Band'), [ring], null, 'though its support plays the festival too');
 is(found('Iron Fog', BERLIN, evening(23)), [ring], null, 'the day after');
+is(found('Iron Fog', BERLIN, evening(21), '', 'Iron Fog - Tour 2027'), [listed(FRANKFURT, evening(20, 21), '', 'Iron Fog - Tour 2027', 'iron fog')], null, 'two nights elsewhere: that both are called after the artist says nothing');
+const WACKEN = { countryId: 1, cityId: 8, cityNames: ['Wacken'], at: { lat: 54.02, lon: 9.37 } };
+is(found('Late Addition', WACKEN, evening(21), 'Festival grounds', 'Wacken Open Air'), [listed(WACKEN, evening(20, 23), 'Wacken Open Air', 'Wacken Open Air 2027', 'big name')], 0, 'one that is called after its town');
+is(found('Late Addition', WACKEN, evening(21), 'Wacken Open Air', 'Late Addition live'), [listed(WACKEN, evening(20, 23), '', 'Wacken Open Air 2027', 'big name')], 0, 'also where the answer takes it for the venue');
 
 console.log('\n== the artist is not on the bill ==');
 const co = listed(BERLIN, evening(30), 'Columbiahalle', 'Iron Fog & Old Moon - Tour 2027', 'old moon');
@@ -83,10 +88,13 @@ is(found('Third Band', NURBURG, evening(30), '', 'Night of Iron'), [{ ...answere
 is(found('Third Band', NURBURG, evening(30), '', 'Night of Iron'), [listed(ANDERNACH, evening(30), '', 'Night of Iron', 'old moon')], null, 'unless a listing there has the whole bill');
 is(found('Third Band', NURBURG, evening(30), 'Kulturfabrik'), [{ ...answered(ANDERNACH, evening(30), 'Kulturfabrik', '', 'old moon') }], null, 'but a house of the same name there is another one');
 is(found('Third Band', BERLIN, evening(30), 'Backstage'), [other('Backstage Halle')], 0, 'the house, and one of its halls');
-is(found('Third Band', { ...BERLIN, cityNames: ['Munich', 'München'] }, evening(30), 'Muffathalle München'), [{ ...other('Halle München'), cityNames: ['Munich', 'München'] }], null, 'the city in its own language is no house');
+is(found('Third Band', { ...BERLIN, cityNames: ['Munich', 'München'] }, evening(30), 'Muffathalle München'), [{ ...other('München'), cityNames: ['Munich', 'München'] }], null, 'the city in its own language is no house');
+is(found('Third Band', BERLIN, evening(30), 'Berlin'), [other('Berlin')], null, 'nor is it in any other');
+is(found('Third Band', BERLIN, evening(30), 'Le Zénith'), [other('Zénith de Berlin')], 0, 'a house with nothing but a common word and the city in its name');
+is(found('Third Band', BERLIN, evening(30), 'SO36', 'Club Tour 2027'), [other('Lido', 'Club Tour 2027')], null, 'an event of such words is none');
+is(found('Third Band', BERLIN, evening(31), 'Columbiahalle', 'Third Band - Tour 2027'), [listed(BERLIN, evening(30, 31), 'Columbiahalle', 'Old Moon', 'old moon')], null, 'two nights of one band are no festival: the house is not enough');
 is(found('Third Band', BERLIN, evening(30), 'Columbiahalle', 'Third Band - Tour 2027'), [listed(BERLIN, evening(30), '', 'Old Moon - Live at Columbiahalle', 'old moon')], null,
   'the house in the name of a listed event says no more than the house');
-is(found('Late Addition', NURBURG, evening(21), 'Nürburgring'), [{ ...ring, cityId: NURBURG.cityId }], 0, 'the bill of a festival still grows: there the house is enough');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

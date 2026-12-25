@@ -116,6 +116,8 @@ t = told([listing({}, later), page({ performers: ['Head', 'Guest'] }, gone)]);
 eq([bill(t), links(t)], [['Head', 'Support'], [SHOP]], 'the page first, then the listing: nor does what the page had added');
 t = told([listing({}, gone), page({ performers: ['Support'], organizer: null, organizer_url: null })]);
 eq([bill(t), t.organizer], [['Head', 'Support'], 'Promoter'], "a support's page leads: the headliner stays the headliner, and the organizer theirs");
+t = told([listing({}, gone), page({ performers: ['Support', 'Guest'], organizer: null, organizer_url: null })]);
+eq([bill(t), t.organizer], [['Head', 'Support', 'Guest'], 'Promoter'], 'also when the page names one more');
 eq(links(told([listing({}, gone), { ...old, goneAt: null }])), ['https://en.concerts-metal.com/lkt_9.html'], 'tickets come from the listing that is up, not from the marked one that is gone');
 
 console.log('\n== the last day ==');
