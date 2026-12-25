@@ -7,7 +7,10 @@ import { currentIds, loadTrip, type Problem } from '@/lib/trips/load';
 import PlanClient from './PlanClient';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Plan a trip' };
+// The page has a <title> of its own: Next.js draws the one from here anew with every answer of the server, and a change
+// of the plan that loads more days would leave the page without a title for a moment (#333).
+export const metadata = { title: null };
+const title = <title>Plan a trip</title>;
 
 const link = 'text-blue-700 underline underline-offset-2 dark:text-blue-400';
 const WHY: Record<Problem, ReactNode> = {
@@ -30,9 +33,10 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   if (must.join() !== address.must.join() || picks.join() !== address.picks.join()) redirect(planHref({ ...address, must, picks }));
 
   const trip = await loadTrip(parseInt(session.user.id), address);
-  if (!('problem' in trip)) return <PlanClient trip={trip} />;
+  if (!('problem' in trip)) return <>{title}<PlanClient trip={trip} /></>;
   return (
     <div className="min-h-page bg-gray-50 py-6 dark:bg-gray-900 sm:py-8">
+      {title}
       <div className="page-column">
         <h1 className="text-4xl font-bold">Plan a trip</h1>
         <p className="mt-4">{WHY[trip.problem]}</p>
