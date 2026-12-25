@@ -22,7 +22,7 @@ import { resolveCountry } from '@/lib/countryNames';
 import { isMissing, type Coverage } from '@/lib/crawlCoverage';
 import { crawlsByCountry } from '@/lib/delisted';
 import { MARKS } from '@/lib/duplicates';
-import { normalizeCity } from '@/lib/ingest/city';
+import { cityOf, normalizeCity } from '@/lib/ingest/city';
 import { writeRecord } from '@/lib/ingest/concert';
 import { FOUND, foundBy, foundId, foundOf, isFoundId, placeOf, rowOf, showsBetween } from '@/lib/ingest/evenings';
 import { fitted, given, isFound, NO_LINEUP, NO_LISTING, problemOf, type FoundRecord, type ListingRecord } from '@/lib/ingest/record';
@@ -33,6 +33,7 @@ import { readTickets, storeTickets, withEnds } from '@/lib/trips/tickets';
 import type { End } from '@/lib/trips/timetable';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
+import type { Found } from '@/lib/sameEvening';
 import { canBeMerged, findShow, fold, showOf, sourceIdFromUrl } from '@/lib/sameShow';
 import { match } from '@/lib/spotify/artists';
 import { recountPlays } from '@/lib/spotify/count';
@@ -417,7 +418,12 @@ async function sameShows(db: Tx, concerts: BackupConcert[]): Promise<Map<string,
   return found;
 }
 
-const askedAbout = (c: BackupConcert) => c.sources.filter((s): s is BackupSource & { artist: string; said: StoredSaid } => s.artist !== null && s.said !== null && s.goneAt === null);
+/** What a search has found of it: what still holds, else what did. */
+function askedAbout(c: BackupConcert) {
+  const all = c.sources.filter((s): s is BackupSource & { artist: string; said: StoredSaid } => s.artist !== null && s.said !== null);
+  const there = all.filter((s) => s.goneAt === null);
+  return there.length > 0 ? there : all;
+}
 
 /**
  * Those of them that no listing has, and that are a show this server has, as an answer of a search finds it
@@ -426,21 +432,28 @@ const askedAbout = (c: BackupConcert) => c.sources.filter((s): s is BackupSource
 async function sameFound(db: Tx, concerts: BackupConcert[], file: Catalogue): Promise<Map<string, number>> {
   const all = new Map<string, number>();
   for (const c of concerts.filter((c) => numbersOf(c).length === 0)) {
+    const answers: { found: Found; artistId: number; elsewhere: number[] }[] = [];
     for (const { artist, said } of askedAbout(c)) {
       const found = await foundOf(db, artist, said);
-      if (!found) continue;
-      const elsewhere: number[] = [];
-      for (const other of file.also(c, artist)) elsewhere.push((await foundOf(db, artist, other))?.cityId ?? 0);
-      const there = elsewhere.filter((id) => id !== found.cityId);
       const artistId = (await db.artist.findFirst({ where: { name: artist }, select: { id: true } }))?.id ?? 0;
-      const id = placeOf(found, artistId, (await showsBetween(db, found.countryId, found)).filter((s) => !there.includes(s.cityId)))
-        ?? (await rowOf(db, found, await rowsOf(db, artistId), there))?.concertId;
-      if (!id) continue;
-      all.set(c.name, id);
-      break;
+      if (found) answers.push({ found, artistId, elsewhere: await elsewhere(db, file, c, found) });
     }
+    let id: number | null = null;
+    for (const { found, artistId, elsewhere } of answers) {
+      id ??= placeOf(found, artistId, (await showsBetween(db, found.countryId, found)).filter((s) => !elsewhere.includes(s.cityId)));
+    }
+    // In another city only when nobody who plays is where the file says
+    for (const { found, artistId, elsewhere } of answers) id ??= (await rowOf(db, found, await rowsOf(db, artistId), elsewhere))?.concertId ?? null;
+    if (id !== null) all.set(c.name, id);
   }
   return all;
+}
+
+/** The cities where the file has the artist on these days, too, but for this one. */
+async function elsewhere(db: Tx, file: Catalogue, concert: BackupConcert, { artist, cityId }: Found): Promise<number[]> {
+  const ids: number[] = [];
+  for (const other of file.also(concert, artist)) ids.push((await foundOf(db, artist, other))?.cityId ?? cityId);
+  return ids.filter((id) => id !== cityId);
 }
 
 /**
@@ -508,18 +521,21 @@ async function addConcert(tx: Tx, catalogue: Catalogue, concert: BackupConcert, 
   const find = async () => (await catalogue.idsOf(tx, [name])).get(name);
   if ((await find()) !== undefined) return false;
   const first = firstOf(concert);
-  const country = await tx.country.findUnique({ where: { code: listing.country }, select: { name: true } }); // ISO may not know its code
+  const country = (await tx.country.findUnique({ where: { code: listing.country }, select: { name: true } }))?.name ?? listing.country; // ISO may not know its code
   const search = isFound(first.record) ? first.record : null;
-  const theirs = search ? await rowsOf(tx, await artistNamed(tx, search.artist, nothingYet())) : [];
-  const { created, source: own } = await writeRecord(tx, { ...first.record, country: country?.name ?? listing.country, ...(search && { also: catalogue.also(concert, search.artist) }) }, first.seenAt);
-  if (theirs.some((r) => r.sourceId === own)) return false; // its city was new here, and the writer knew the show all the same
+  if (search) {
+    // Where its city was unknown nothing could be compared, and the writer would take the file for a newer answer
+    await cityOf(tx, search.city, country, []);
+    if ((await find()) !== undefined) return false;
+  }
+  const { created, source: own } = await writeRecord(tx, { ...first.record, country, ...(search && { also: catalogue.also(concert, search.artist) }) }, first.seenAt);
   const { concertId: id } = await tx.concertSource.findUniqueOrThrow({ where: { sourceId: own! }, select: { concertId: true } });
   const added = new Set([own!]);
   for (const source of sources) {
     const { url, said: text, since, seenAt: lastSeenAt, goneAt: gone, artist, pages } = source;
     const record = text && asTaken({ event_url: url, ...text });
     // A band's tour page is the page of each day of a festival: not by its address
-    const sourceId = search && source === first.source ? own : sourceIdFromUrl(url) ?? (record && artist !== null ? await freeRow(tx, artist, record, added) : null);
+    const sourceId = search && source === first.source ? own : sourceIdFromUrl(url) ?? (record && artist !== null ? await freeRow(tx, catalogue, concert, artist, record, added) : null);
     if (!sourceId) continue;
     added.add(sourceId);
     const data = {
@@ -554,14 +570,19 @@ const rowsOf = (db: Tx, artistId: number) => db.concertSource.findMany({
   where: { sourceId: { startsWith: `${FOUND}${artistId}:` } }, orderBy: { sourceId: 'asc' }, select: { sourceId: true, said: true, concertId: true },
 });
 
-/** A row for what a search has found of the artist. Null: this server has one of theirs for these days, not `added` just now, and its own search knows better. */
-async function freeRow(tx: Tx, artist: string, said: ListingRecord, added: Set<string>): Promise<string | null> {
+/**
+ * A row for what a search has found of the artist. Null: this server has one of theirs for these days, and its own search
+ * knows better. Not one that was `added` just now, or that is of another show in the file.
+ */
+async function freeRow(tx: Tx, file: Catalogue, concert: BackupConcert, artist: string, said: ListingRecord, added: Set<string>): Promise<string | null> {
   const id = await artistNamed(tx, artist, nothingYet());
   const { dateStart: start, dateEnd } = saidBy(said);
+  const found = await foundOf(tx, artist, said);
+  const others = found ? await elsewhere(tx, file, concert, found) : [];
   const rows = await rowsOf(tx, id);
   for (const row of rows.filter((r) => !added.has(r.sourceId))) {
     const theirs = await foundBy(tx, row);
-    if (theirs && theirs.start <= (dateEnd ?? start) && theirs.end >= start) return null;
+    if (theirs && !others.includes(theirs.cityId) && theirs.start <= (dateEnd ?? start) && theirs.end >= start) return null;
   }
   for (let nth = 1; ; nth++) {
     const sourceId = foundId(id, said.date_start!, nth);

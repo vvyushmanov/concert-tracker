@@ -11,7 +11,7 @@
 import { NotificationType } from '@prisma/client';
 import { DAY_SECONDS as DAY, serverToday, utcDayStart } from '@/lib/concertDates';
 import { artistsLabel, rowArtists } from '@/lib/concertRow';
-import { FOUND } from '@/lib/ingest/evenings';
+import { isFoundId } from '@/lib/ingest/evenings';
 import { readSaid, saidBy } from '@/lib/ingest/said';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
@@ -19,6 +19,7 @@ import { tellEverybody } from '@/lib/newsDigest';
 import { trimNotifications } from '@/lib/notifications';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
+import { isListing } from '@/lib/sameShow';
 import { COMMIT_LAG_SECONDS } from '@/lib/visits';
 import { openPlan, type OpenPlan } from './address';
 import { currentIds, loadTrip, type TripData } from './load';
@@ -45,18 +46,20 @@ async function tellMoved(trip: Trip, { now, today, telegramAt }: Context): Promi
   const rows = await prisma.tripConcert.findMany({
     where: { tripId: trip.id, concert: { delistedAt: null } }, // of one that is gone they are told when it is back
     include: { concert: { select: { dateStart: true, dateEnd: true, cityMappingId: true, eventName: true, performers: true, cityMapping: { select: { originalCity: true, cityNormalizedId: true } },
-      sources: { where: { sourceId: { startsWith: FOUND }, goneAt: null }, select: { said: true } } } } },
+      sources: { where: { goneAt: null }, select: { sourceId: true, said: true } } } } },
   });
   const known = new Map((await prisma.cityMapping.findMany({ where: { id: { in: rows.flatMap((r) => r.knownCityId ?? []) } }, select: { id: true, cityNormalizedId: true } })).map((c) => [c.id, c.cityNormalizedId]));
   let messages = 0;
   for (const { concertId, knownDay, knownCityId, concert: c } of rows) {
     // A festival of which a band's page has named only that day so far, or names one more now, wasn't moved (#345). A
-    // listing has all its days: when it begins on another one, it was
+    // listing has all its days: when it begins on another one, it was, unless a page has the band on just that day
+    const listed = c.sources.some((s) => isListing(s.sourceId));
     const stays = knownDay !== null && (knownDay === c.dateStart || c.sources.some((s) => {
-      const said = readSaid(s.said);
+      const said = isFoundId(s.sourceId) ? readSaid(s.said) : null;
       if (!said) return false;
       const { dateStart: from, dateEnd } = saidBy(said);
-      return from <= knownDay && (dateEnd ?? from) >= knownDay && from >= c.dateStart && (dateEnd ?? from) <= c.dateEnd;
+      const to = dateEnd ?? from;
+      return from <= knownDay && to >= knownDay && from >= c.dateStart && to <= c.dateEnd && (!listed || from === to);
     }));
     const next = { knownDay: stays ? knownDay : c.dateStart, knownCityId: c.cityMappingId };
     if (next.knownDay === knownDay && next.knownCityId === knownCityId) continue;

@@ -399,13 +399,30 @@ async function foundOnly(file: Backup, tour: string) {
   const [show] = file.concerts;
   const alone = { ...file, concerts: [show], marks: file.marks.filter((m) => m.concert === show.name) };
   const find = (more: object) => prisma.$transaction((tx) => writeRecord(tx, { artist: `${P}Alder`, event_url: tour, date_start: day(30), city: `${P}Porto`, country: 'pt', performers: [], ...more }, now - 60));
-  await find({});
   const state = async () => JSON.stringify(await prisma.concert.findMany({ where: { eventUrl: tour }, include: { sources: true, artists: true } }));
-  const was = await state();
-  const [four, five] = [await newUser('four'), await newUser('five')];
-  for (const [who, what] of [[four, 'a city this server has never heard of'], [five, 'and one it knows']] as const) {
-    eq([(await add(who, alone, { admin: true })).concerts, await theirs(who), await state() === was], [0, [['no. 0', day(30), day(30), 'Porto', 1]], true], `the show has moved to another city here: it stays there, and the mark comes to it (${what})`);
+  for (const [seenAt, when] of [[now - DAY, 'before'], [now - 1, 'after']] as const) {
+    const seen = { ...alone, concerts: [{ ...show, seenAt, sources: show.sources.map((s) => ({ ...s, seenAt })) }] };
+    await find({});
+    const was = await state();
+    for (const what of ['a city this server has never heard of', 'and one it knows']) {
+      const who = await newUser(what);
+      eq([(await add(who, seen, { admin: true })).concerts, await theirs(who), await state() === was], [0, [['no. 0', day(30), day(30), 'Porto', 1]], true], `the show has moved to another city here, found ${when} the file's: it stays there, and the mark comes to it (${what})`);
+    }
+    await wipe();
   }
+
+  // Two bands on the road together, and an answer about each: they play twice on that day, too
+  const birch = (c: BackupConcert): BackupConcert => ({ ...c, listing: { ...c.listing, performers: [`${P}Alder`, `${P}Birch`] },
+    sources: [...c.sources, { ...c.sources[0], artist: `${P}Birch`, said: { ...c.sources[0].said!, performers: [`${P}Birch`] } }] });
+  const three = await newUser('three');
+  await add(three, { ...file, concerts: file.concerts.map(birch) }, { admin: true });
+  eq([await theirs(three), await prisma.artistConcert.count({ where: { artist: { name: `${P}Birch` } } })], [all.map((a) => [...a.slice(0, 4), 2]), 3], 'two bands that play together twice on one day: both are at both shows');
+  await wipe();
+  await find({});
+  await find({ artist: `${P}Birch`, city: `${P}Lisbon`, event_url: `https://hall.example/${P}`, performers: [`${P}Cedar`] });
+  const four = await newUser('four');
+  await add(four, { ...alone, concerts: [birch(show)] });
+  eq((await theirs(four)).map((t) => t[3]), ['Lisbon'], 'one of them is where the file says, and the other elsewhere by now: it is the show of the first');
   await wipe();
 
   // A band's page names each day of a festival, an answer all of them
