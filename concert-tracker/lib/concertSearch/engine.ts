@@ -32,7 +32,9 @@ export type Failure =
   | 'lost'
   /** Busy or down: asked later, it may work. */
   | 'busy'
-  /** The key, the account, the request itself: asked again, it fails again. */
+  /** Whoever is asked next, the answer is the same: the key isn't good. */
+  | 'key'
+  /** The request itself, or an account without money: asked again, it fails again. */
   | 'config';
 
 export type Answer =

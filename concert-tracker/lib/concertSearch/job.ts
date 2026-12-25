@@ -1,0 +1,348 @@
+/**
+ * The concert search (#344): once a day the artists whose turn it is (due.ts) are asked about, one question each
+ * (question.ts, engine.ts). Our own check opens the pages the answers name (check.ts), and what it has seen there is
+ * stored, or only counted (store.ts). Every question and every concert of an answer has a row (SearchAnswer, SearchClaim), and each
+ * step leaves its rows in a state the next run goes on from: what was paid for isn't lost with a restart.
+ *
+ * Off until an admin turns it on (settings.ts), and it never spends more than that allows (budget.ts).
+ *
+ * Server only.
+ */
+import type { SearchAnswer, SearchClaim } from '@prisma/client';
+import { concertDayKey, DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
+import { cut } from '@/lib/cut';
+import { artistOf, isFoundId } from '@/lib/ingest/evenings';
+import { workerEnabled } from '@/lib/ingestSwitch';
+import { jobTag, redact } from '@/lib/jobLog';
+import { runTask, type RunResult } from '@/lib/jobRuns';
+import { openPage } from '@/lib/pageCheck/openPage';
+import { isClosedSite, isNotForTickets } from '@/lib/pageCheck/sites';
+import { reader, type Reader } from '@/lib/pageCheck/verify';
+import { prisma } from '@/lib/prisma';
+import { clock } from '@/lib/providers/clock';
+import { profileOf } from '@/lib/providers/musicbrainz';
+import { retryWrite } from '@/lib/retryWrite';
+import { book, monthStart, spentSince, type NoMoney } from './budget';
+import { CHECK_VERSION, checkOne, heldBack, isAskedFor, type PageSeen } from './check';
+import { longerNamesOf, namesOfCity } from './claim';
+import { claude } from './claude';
+import { nextAfter, whoIsDue, type Due, type Followed } from './due';
+import { DOLLAR, type Engine, type Failure } from './engine';
+import { isUsual, VERSION, type Named } from './question';
+import { searchSettings } from './settings';
+import { attemptsOf, sitesToLeaveOut } from './sites';
+import { storeWaiting, tryWaiting, waiting } from './store';
+import { measure } from './yardstick';
+
+const DEADLINE_S = 3 * 3600;
+/** Nobody new is asked after this: what has been answered is still to be checked and stored. */
+const ASK_FOR_S = 2 * 3600;
+const AT_ONCE = 3;
+/** So many questions in a row that came to nothing: it isn't the artists. */
+const TOO_MANY = 3;
+/** A question has ten minutes (claude.ts): one that is older has nobody who waits for its answer. */
+const DEAD_AFTER_S = 15 * 60;
+/** A page that didn't open but may is tried in so many runs. */
+const TRIES = 3;
+/** What was seen longer ago is looked at again before it is stored. */
+const FRESH_S = 7 * DAY;
+/** An answer's text and the words it cites are other people's: long enough to find out what went wrong. */
+const KEEP_TEXT_S = 90 * DAY;
+/** What the pages of a site were worth is read from the answers of these days: longer than a site is left out. */
+const SITES_FOR_S = 90 * DAY;
+const PROFILE_FOR_S = 90 * DAY;
+
+const nowS = () => Math.floor(clock.now() / 1000);
+const listOf = (codes: string): string[] => codes.split(',').filter(Boolean);
+
+export interface Asking {
+  engine: Engine;
+  tag: string;
+  signal?: AbortSignal;
+  /** Opens a page: a test has its own. */
+  open?: typeof openPage;
+}
+
+// -- who ----------------------------------------------------------------------------
+
+/** Every artist somebody follows, as due.ts wants to know them. */
+export async function followedArtists(now: number): Promise<Followed[]> {
+  const today = serverToday(now);
+  const [follows, countries, searches, active, missed] = await Promise.all([
+    prisma.userArtist.findMany({ select: { userId: true, artistId: true, createdAt: true, artist: { select: { name: true } } } }),
+    prisma.userActiveCountry.findMany({ select: { userId: true, country: { select: { code: true } } } }),
+    prisma.artistSearch.findMany(),
+    prisma.artistConcert.findMany({ where: { concert: { dateEnd: { gte: today }, delistedAt: null } }, distinct: ['artistId'], select: { artistId: true } }),
+    prisma.concertSource.findMany({
+      where: { OR: [{ goneAt: { not: null } }, { missedAt: { not: null } }], concert: { dateStart: { gt: today } } },
+      select: { sourceId: true, goneAt: true, missedAt: true, concert: { select: { artists: { where: { isPrimary: true }, select: { artistId: true } } } } },
+    }),
+  ]);
+  const beyondOf = new Map<number, string[]>();
+  for (const { userId, country: { code } } of countries) if (!isUsual(code)) beyondOf.set(userId, [...(beyondOf.get(userId) ?? []), code]);
+  const lostAt = new Map<number, number>();
+  for (const { sourceId, goneAt, missedAt, concert } of missed) {
+    for (const id of isFoundId(sourceId) ? [artistOf(sourceId)] : concert.artists.map((a) => a.artistId)) lostAt.set(id, Math.max(lostAt.get(id) ?? 0, goneAt ?? 0, missedAt ?? 0));
+  }
+  const isActive = new Set(active.map((a) => a.artistId));
+  const searchOf = new Map(searches.map((s) => [s.artistId, { ...s, beyond: listOf(s.beyond) }]));
+  const artists = new Map<number, Followed>();
+  for (const { userId, artistId: id, createdAt: since, artist: { name } } of follows) {
+    const artist = artists.get(id) ?? { id, name, followers: [], beyond: [], isActive: isActive.has(id), lostAt: lostAt.get(id) ?? null, search: searchOf.get(id) ?? null };
+    artist.followers.push({ userId, since });
+    artist.beyond = [...new Set([...artist.beyond, ...beyondOf.get(userId) ?? []])].sort();
+    artists.set(id, artist);
+  }
+  return [...artists.values()];
+}
+
+/** Which one of that name, and their own site: MusicBrainz knows both, for nothing. Without an answer the question does without. */
+async function profile(id: number, { tag, signal }: Asking): Promise<{ site: string | null; about: string | null }> {
+  const { mbid, search } = await prisma.artist.findUniqueOrThrow({ where: { id }, select: { mbid: true, search: { select: { site: true, about: true, lookedUpAt: true } } } });
+  const known = { site: search?.site ?? null, about: search?.about ?? null };
+  if (!mbid || (search?.lookedUpAt && search.lookedUpAt > nowS() - PROFILE_FOR_S)) return known;
+  const found = await profileOf(mbid, { tag, signal });
+  if (found.kind === 'retryable' || found.kind === 'config_error') return known;
+  const { sites = [], about = null } = found.kind === 'found' ? found.value : {};
+  const own = sites.find((s) => s.length <= 500 && /^https?:\/\//.test(s) && URL.canParse(s) && !isClosedSite(new URL(s).hostname) && !isNotForTickets(new URL(s).hostname)); // no "site" that is a page on Facebook
+  const fresh = { site: own ?? null, about: about && cut(about, 255) };
+  await retryWrite(() => prisma.artistSearch.updateMany({ where: { artistId: id }, data: { ...fresh, lookedUpAt: nowS() } }));
+  return fresh;
+}
+
+// -- asking -------------------------------------------------------------------------
+
+type Asked = { id: number; failure?: Failure; detail?: string };
+
+/** Asks about one artist and writes down what comes back. Null: another process has just asked. */
+export async function askAbout({ artist, why }: Due, leftOut: string[], asking: Asking): Promise<Asked | NoMoney | null> {
+  const { engine, signal } = asking;
+  const askedAt = nowS();
+  const beyond = artist.beyond.slice(0, 40);
+  await retryWrite(() => prisma.artistSearch.createMany({ data: [{ artistId: artist.id, nextAt: 0 }], skipDuplicates: true }));
+  const crawled = await prisma.concertSource.count({ where: { sourceId: { startsWith: 'cm:' }, concert: { artists: { some: { artistId: artist.id } } } } }) > 0;
+  const { site, about } = await profile(artist.id, asking);
+  const failures = artist.search?.failures ?? 0;
+  const id = await book(engine.highestPrice, askedAt, async (tx) => {
+    const { count } = await tx.artistSearch.updateMany({
+      where: { artistId: artist.id, askedAt: artist.search?.askedAt ?? null },
+      data: { askedAt, nextAt: nextAfter(askedAt, { failures: failures + 1, isActive: artist.isActive }) },
+    });
+    if (count === 0) return null;
+    return (await tx.searchAnswer.create({ data: {
+      artistId: artist.id, name: artist.name, engine: engine.name, model: engine.model, question: VERSION, check: CHECK_VERSION, why,
+      beyond: beyond.join(','), crawled, leftOut: leftOut.length, askedAt, price: engine.highestPrice,
+    }, select: { id: true } })).id;
+  });
+  if (typeof id !== 'number') return id;
+
+  const answer = await engine.ask({ artist: artist.name, about: about ?? undefined, site: site ?? undefined, beyond, today: serverToday(askedAt) }, { leftOut, signal });
+  const seconds = Math.max(0, nowS() - askedAt);
+  const text = answer.text ?? null;
+  return retryWrite(() => prisma.$transaction(async (tx) => {
+    const ours = { id, state: 'ASKED' as const };
+    if (answer.kind === 'failed') {
+      const { failure, detail, bill } = answer;
+      const { count } = await tx.searchAnswer.updateMany({ where: ours, data: { state: 'FAILED', failure, detail: cut(redact(detail), 500), text, seconds, ...bill } });
+      // Turned away before it began: that says nothing about the artist, who is next again
+      const isFree = failure === 'busy' || failure === 'key';
+      if (count > 0) await tx.artistSearch.updateMany({ where: { artistId: artist.id }, data: isFree ? { nextAt: artist.search?.nextAt ?? 0 } : { failures: { increment: 1 } } });
+      return { id, failure, detail };
+    }
+    const { count } = await tx.searchAnswer.updateMany({ where: ours, data: { state: 'ANSWERED', text, seconds, ...answer.bill } });
+    if (count === 0) return { id };
+    await tx.searchClaim.createMany({ data: answer.named.map((n) => rowOf(id, n)) });
+    await tx.artistSearch.updateMany({ where: { artistId: artist.id }, data: { answeredAt: askedAt, failures: 0, beyond: beyond.join(','), nextAt: nextAfter(askedAt, { isActive: artist.isActive || answer.named.length > 0 }) } });
+    return { id };
+  }));
+}
+
+type SaidOfClaim = Pick<Named, 'venue' | 'event' | 'from' | 'to' | 'with' | 'urls'>;
+function rowOf(answerId: number, { day, city, country, status, byOthers, evidence, venue, event, from, to, with: others, urls }: Named) {
+  return { answerId, day, city, country, status, byOthers, evidence: evidence || null, said: JSON.stringify({ venue, event, from, to, with: others, urls } satisfies SaidOfClaim) };
+}
+export const namedOf = (c: SearchClaim): Named =>
+  ({ ...JSON.parse(c.said) as SaidOfClaim, day: c.day, city: c.city, country: c.country, status: c.status as Named['status'], byOthers: c.byOthers, evidence: c.evidence ?? '' });
+
+// -- checking -----------------------------------------------------------------------
+
+/** Opens the pages of these concerts of one answer. */
+async function checkClaims(answer: Pick<SearchAnswer, 'name' | 'beyond'>, claims: SearchClaim[], read: Reader, signal?: AbortSignal): Promise<void> {
+  const today = serverToday(nowS());
+  const beyond = listOf(answer.beyond);
+  let longerNames: string[] | undefined;
+  for (const claim of claims) {
+    signal?.throwIfAborted();
+    const named = namedOf(claim);
+    const why = heldBack(named, { today, beyond });
+    if (why) {
+      await prisma.searchClaim.update({ where: { id: claim.id }, data: { verdict: 'held back', why, again: false } });
+      continue;
+    }
+    longerNames ??= await longerNamesOf(answer.name);
+    const { pages, confirmed, ...checked } = await checkOne({ ...named, day: named.day! }, { artist: answer.name, longerNames, cities: await namesOfCity(named.country!, named.city) }, read);
+    signal?.throwIfAborted(); // a page that didn't open because of that says nothing
+    await prisma.searchClaim.update({ where: { id: claim.id }, data: {
+      ...checked, why: checked.why && cut(checked.why, 100), tries: { increment: 1 }, seenAt: nowS(), pages: JSON.stringify(pages), confirmed: confirmed && JSON.stringify(confirmed),
+    } });
+  }
+}
+
+/** Checks what isn't checked of an answer, and holds it against what the crawl has. */
+export async function checkAnswer(id: number, { open, signal }: Pick<Asking, 'open' | 'signal'>): Promise<void> {
+  const answer = await prisma.searchAnswer.findUniqueOrThrow({ where: { id }, include: { claims: { where: { verdict: null }, orderBy: { id: 'asc' } } } });
+  await checkClaims(answer, answer.claims, reader(signal, open), signal);
+  const claims = await prisma.searchClaim.findMany({ where: { answerId: id, status: 'on', byOthers: false, day: { not: null } } });
+  const beyond = listOf(answer.beyond);
+  const known = answer.artistId === null ? [] : await prisma.concert.findMany({
+    where: { dateStart: { gt: serverToday(answer.askedAt) }, delistedAt: null, artists: { some: { artistId: answer.artistId } }, sources: { some: { sourceId: { startsWith: 'cm:' }, goneAt: null } } },
+    select: { id: true, dateStart: true, dateEnd: true, countryObj: { select: { code: true } } },
+  });
+  const measured = measure(
+    known.filter((c) => isAskedFor(c.countryObj.code, beyond)).map((c) => ({ id: c.id, country: c.countryObj.code, from: c.dateStart, to: Math.max(c.dateStart, c.dateEnd ?? 0) })),
+    claims.map((c) => { const { from, to } = namedOf(c); return { country: c.country, from: from ?? c.day!, to: to ?? c.day!, isConfirmed: c.verdict === 'confirmed' }; }),
+  );
+  await prisma.searchAnswer.updateMany({ where: { id, state: 'ANSWERED' }, data: { state: 'CHECKED', known: measured.known, knownNamed: measured.named, knownSeen: measured.confirmed, missed: measured.missed.join(',') || null } });
+}
+
+/** Claims of several answers, each answer's pages once. */
+async function checkAgain(claims: (SearchClaim & { answer: SearchAnswer })[], { open, signal }: Asking): Promise<void> {
+  const answers = new Map(claims.map((c) => [c.answerId, c.answer]));
+  await each([...answers.values()], (answer) => checkClaims(answer, claims.filter((c) => c.answerId === answer.id), reader(signal, open), signal));
+}
+
+async function each<T>(items: T[], work: (item: T) => Promise<unknown>): Promise<void> {
+  const queue = items.values();
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (const item of queue) await work(item); }));
+}
+
+// -- a run --------------------------------------------------------------------------
+
+/** Questions whose process is gone. What they cost nobody knows: the highest price stays. */
+async function sweep(now: number): Promise<number> {
+  const dead = await prisma.searchAnswer.findMany({ where: { state: 'ASKED', askedAt: { lt: now - DEAD_AFTER_S } }, select: { id: true, artistId: true } });
+  for (const { id, artistId } of dead) {
+    await retryWrite(() => prisma.$transaction(async (tx) => {
+      const { count } = await tx.searchAnswer.updateMany({ where: { id, state: 'ASKED' }, data: { state: 'FAILED', failure: 'interrupted' } });
+      if (count > 0 && artistId !== null) await tx.artistSearch.updateMany({ where: { artistId }, data: { failures: { increment: 1 } } });
+    }));
+  }
+  return dead.length;
+}
+
+/** The sites that no question is to use now. */
+export async function leftOutNow(now: number): Promise<string[]> {
+  const rows = await prisma.searchClaim.findMany({ where: { pages: { not: null }, answer: { askedAt: { gt: now - SITES_FOR_S } } }, select: { answerId: true, pages: true, answer: { select: { askedAt: true } } } });
+  return sitesToLeaveOut(attemptsOf(rows.map((r) => ({ answerId: r.answerId, at: r.answer.askedAt, pages: JSON.parse(r.pages!) as PageSeen[] }))), now);
+}
+
+export interface SearchReport {
+  asked: number;
+  answered: number;
+  /** 'error': not the engine's fault, but ours. */
+  failed: { artist: string; failure: Failure | 'error'; detail: string }[];
+  /** Due, and not asked in this run. */
+  left: number;
+  /** Why it stopped asking before everybody was asked. `isWrong`: a person has to look at it. */
+  stopped: { why: string; isWrong: boolean } | null;
+  handed: number;
+  tried: number;
+}
+
+/** `most`: so many questions at most; `mayStore`: false: nobody would take what is to be stored. */
+export async function searchNow(asking: Asking, { most = Infinity, mayStore = workerEnabled() }: { most?: number; mayStore?: boolean } = {}): Promise<SearchReport> {
+  const { signal, tag } = asking;
+  const started = nowS();
+  const report: SearchReport = { asked: 0, answered: 0, failed: [], left: 0, stopped: null, handed: 0, tried: 0 };
+  /** One artist that goes wrong mustn't end it for the others. */
+  const failed = (artist: string, e: unknown) => {
+    signal?.throwIfAborted();
+    console.error(`${tag} ${artist}:`, e);
+    report.failed.push({ artist, failure: 'error', detail: e instanceof Error ? e.message.trim().split('\n').pop()! : String(e) });
+  };
+  const stop = (why: string, isWrong = true) => { report.stopped ??= { why, isWrong }; };
+  await sweep(started);
+  // What the last run has left
+  await each(await prisma.searchAnswer.findMany({ where: { state: 'ANSWERED' }, select: { id: true, name: true } }), async ({ id, name }) => {
+    await checkAnswer(id, asking).catch((e) => failed(name, e));
+  });
+  const stillAhead = { day: { gt: serverToday(started) }, answer: { state: 'CHECKED' as const } };
+  await checkAgain(await prisma.searchClaim.findMany({ where: { ...stillAhead, verdict: 'unopened', again: true, tries: { lt: TRIES } }, include: { answer: true } }), asking);
+
+  const { newPerUser } = await searchSettings();
+  const { due, later } = whoIsDue(await followedArtists(started), { now: started, newPerUser });
+  const leftOut = await leftOutNow(started);
+  let inARow = 0;
+  await each(due.slice(0, most), async (next) => {
+    const { name } = next.artist;
+    signal?.throwIfAborted();
+    if (nowS() - started > ASK_FOR_S) stop('the time is up');
+    if (report.stopped) return;
+    try {
+      const asked = await askAbout(next, leftOut, asking);
+      if (asked === null) return;
+      if (typeof asked === 'string') return stop(asked, asked === 'the month is used up');
+      report.asked++;
+      if (asked.failure) {
+        const detail = redact(asked.detail ?? '');
+        console.warn(`${tag} ${name}: ${asked.failure}, ${detail}`);
+        report.failed.push({ artist: name, failure: asked.failure, detail });
+        if (asked.failure === 'key') stop('the key was refused');
+        else if (++inARow >= TOO_MANY) stop(`${TOO_MANY} questions in a row failed`);
+        return;
+      }
+      inARow = 0;
+      report.answered++;
+      await checkAnswer(asked.id, asking);
+    } catch (e) {
+      failed(name, e);
+      if (++inARow >= TOO_MANY) stop(`${TOO_MANY} questions in a row failed`);
+    }
+  });
+  report.left = later + due.length - report.asked;
+
+  // All at once: each batch starts the quarter of an hour that the message about new concerts waits for (lib/jobSchedule.ts)
+  const { mode } = await searchSettings();
+  if (mode === 'store' && mayStore) {
+    const old = await prisma.searchClaim.findMany({ where: { ...waiting(nowS()), seenAt: { lt: nowS() - FRESH_S } }, include: { answer: true } });
+    await checkAgain(old, asking);
+    report.handed = await storeWaiting(nowS(), tag);
+  } else if (mode !== 'off') report.tried = (await tryWaiting(nowS(), tag, signal)).tried;
+
+  const old = nowS() - KEEP_TEXT_S;
+  await prisma.searchAnswer.updateMany({ where: { askedAt: { lt: old }, text: { not: null } }, data: { text: null } });
+  await prisma.searchClaim.updateMany({ where: { answer: { askedAt: { lt: old } }, evidence: { not: null } }, data: { evidence: null } });
+  return report;
+}
+
+const dollars = (price: number) => `$${(price / DOLLAR).toFixed(2)}`;
+
+async function run(engine: Engine, { most, tag, signal }: { most?: number; tag: string; signal: AbortSignal }): Promise<RunResult> {
+  const started = nowS();
+  const mayStore = workerEnabled();
+  const report = await searchNow({ engine, tag, signal }, { most, mayStore });
+  const [spent, month, claims] = await Promise.all([
+    spentSince(started), spentSince(monthStart(started)),
+    prisma.searchClaim.groupBy({ by: ['verdict'], where: { answer: { askedAt: { gte: started } } }, _count: { _all: true } }),
+  ]);
+  const count = (verdict?: string) => claims.filter((c) => !verdict || c.verdict === verdict).reduce((sum, c) => sum + c._count._all, 0);
+  const { mode } = await searchSettings();
+  const stored = report.handed > 0 ? `, ${report.handed} handed to the writer` : report.tried > 0 ? `, ${report.tried} tried without storing${mode === 'store' && !mayStore ? ' (the ingest worker is off)' : ''}` : '';
+  return {
+    outcome: report.stopped?.isWrong ? 'PARTIAL' : 'DONE',
+    summary: `${report.answered} of ${report.asked} questions answered: ${count()} concerts named, ${count('confirmed')} seen on their pages${stored}; ${dollars(spent)}, this month ${dollars(month)}`
+      + `${report.left > 0 ? `; ${report.left} artists wait${report.stopped ? `, ${report.stopped.why}` : ''}` : ''}`,
+    error: [report.stopped?.isWrong && `Stopped: ${report.stopped.why}.`, ...report.failed.slice(0, 3).map((f) => `${f.artist}: ${f.failure}, ${f.detail}`)].filter(Boolean).join(' ') || null,
+  };
+}
+
+/** Null: it is off, or a run is at it already. */
+async function start(startedBy: 'schedule' | 'user', most?: number): Promise<RunResult | null> {
+  const { key, mode } = await searchSettings();
+  if (!key || mode === 'off') return null;
+  const tag = jobTag('search');
+  return runTask({ job: 'search', startedBy, deadlineS: DEADLINE_S, tag }, (signal) => run(claude(key), { most, tag, signal }));
+}
+export const searchDaily = (): Promise<RunResult | null> => start('schedule');
+/** An admin asks for it: so many questions at most. */
+export const searchByHand = (most: number): Promise<RunResult | null> => start('user', most);

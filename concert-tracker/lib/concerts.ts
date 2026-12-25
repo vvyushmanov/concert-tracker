@@ -173,7 +173,7 @@ async function withRelated(concerts: Concert[]) {
   const [links, places, countries] = await Promise.all([
     prisma.artistConcert.findMany({
       where: { concertId: { in: concerts.map((c) => c.id) } },
-      select: { id: true, artistId: true, concertId: true, isPrimary: true, createdAt: true },
+      select: { id: true, artistId: true, concertId: true, isPrimary: true, createdAt: true, tellSince: true },
       orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }],
     }),
     prisma.cityMapping.findMany({

@@ -113,7 +113,7 @@ export function claude(apiKey: string, baseURL = 'https://api.anthropic.com'): E
           const status = e instanceof Anthropic.APIError ? e.status : undefined;
           if (e instanceof Anthropic.APIError && status !== undefined && status !== 504) { // answered: what is turned away isn't billed
             const after = parseRetryAfter(e.headers?.get('retry-after') ?? null) ?? undefined;
-            return failed(status === 429 || status >= 500 ? 'busy' : 'config', `HTTP ${status}: ${e.message}`, { after });
+            return failed(status === 429 || status >= 500 ? 'busy' : status === 401 || status === 403 ? 'key' : 'config', `HTTP ${status}: ${e.message}`, { after });
           }
           bill = { ...bill, price: Math.max(bill.price, HIGHEST), guessed: true };
           return failed('lost', e instanceof Error ? e.message : String(e));

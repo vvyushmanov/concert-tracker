@@ -33,8 +33,21 @@ export interface Written {
   updated: boolean;
   artists: number;
   links: number;
+  /** The columns that were changed, by concert. */
+  changes: Map<number, string[]>;
+  /** What became of a record of a search. */
+  fate?: Fate;
+  /** Of such a record: whom the links it adds are news to (ArtistConcert.tellSince), and the artist whose source it has just made. */
+  brought?: { tellSince: number | null; newSourceOf?: number };
 }
-export const nothingYet = (): Written => ({ source: null, log: [], warnings: [], created: false, updated: false, artists: 0, links: 0 });
+export interface Fate {
+  /** `new`: nobody had the concert. `joined`: a source more of one that others had. `again`: a search had found it before. */
+  fate: 'new' | 'joined' | 'again';
+  concertId: number;
+  sourceId: string;
+  changed: string[];
+}
+export const nothingYet = (): Written => ({ source: null, log: [], warnings: [], created: false, updated: false, artists: 0, links: 0, changes: new Map() });
 
 /** One record of a festival writes a few hundred rows. Prisma's own limit is 5 s. */
 export const TRANSACTION = { maxWait: 10_000, timeout: 30_000 };
@@ -113,6 +126,7 @@ export async function retell(tx: Tx, id: number, done: Written): Promise<void> {
   if (changes.length > 0) {
     await tx.concert.update({ where: { id }, data: { ...Object.fromEntries(changes.map((field) => [field, told[field]])), updatedAt: nowSec() } });
     done.updated = true;
+    done.changes.set(id, changes);
     const by = (field: keyof Told) => (field in filled ? ` (${filled[field as keyof typeof filled]})` : '');
     done.log.push(`Updated concert ${id} '${told.eventName}': ${changes.map((field) => change(field, concert[field], told[field]) + by(field)).join('; ')}`);
   }
@@ -199,7 +213,8 @@ export async function artistNamed(tx: Tx, name: string, done: Written): Promise<
  * Links the concert's bill to it, the headliner first, and stores the artists that are new. The links say the same as
  * the bill afterwards (#57): who isn't on it loses the link.
  *
- * Whom a search was asked about is there for as long as its source: a source that moves to the concert it belongs to is no news (lib/news.ts).
+ * Whom a search was asked about is there for as long as its source: a source that moves to the concert it belongs to is no
+ * news (lib/news.ts). A new one is, from now on: its page was seen some time ago, and by now a message may have gone out.
  */
 async function linkArtists(tx: Tx, concert: { id: number; eventName: string }, sources: Pick<SourceRow, 'sourceId' | 'firstSeenAt'>[], names: string[], done: Written): Promise<void> {
   if (names.length === 0) return;
@@ -214,7 +229,10 @@ async function linkArtists(tx: Tx, concert: { id: number; eventName: string }, s
   if (missing.length > 0) {
     const since = new Map(sources.flatMap((s) => (isListing(s.sourceId) || s.firstSeenAt === null ? [] : [[artistOf(s.sourceId), s.firstSeenAt] as const])));
     await tx.artistConcert.createMany({
-      data: missing.map((artistId) => ({ artistId, concertId: concert.id, isPrimary: artistId === ids[0], createdAt: Math.min(now, since.get(artistId) ?? now), updatedAt: now })),
+      data: missing.map((artistId) => ({
+        artistId, concertId: concert.id, isPrimary: artistId === ids[0], updatedAt: now, tellSince: done.brought?.tellSince ?? null,
+        createdAt: artistId === done.brought?.newSourceOf ? now : Math.min(now, since.get(artistId) ?? now),
+      })),
     });
   }
   done.links += missing.length;

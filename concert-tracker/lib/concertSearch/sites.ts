@@ -4,6 +4,7 @@
  * page that can be read (#342). Pure: the attempts come from what was written down with each claim.
  */
 import { CLOSED_SITES, siteOf } from '@/lib/pageCheck/sites';
+import type { PageSeen } from './check';
 
 /** Where everybody has a site of their own: one band's says nothing about the next one's. */
 const SHARED = new Set(['wordpress.com', 'blogspot.com', 'bandcamp.com', 'tumblr.com', 'wixsite.com', 'weebly.com', 'jimdofree.com', 'jimdosite.com', 'squarespace.com',
@@ -48,4 +49,17 @@ export function sitesToLeaveOut(attempts: Attempt[], now: number): string[] {
   const useless = [...vain].filter(([, v]) => v.answers >= IN_VAIN && v.last - v.first >= DAY_S && now - v.last < ANOTHER_CHANCE_S)
     .sort(([a, x], [b, y]) => y.answers - x.answers || (a < b ? -1 : 1)).map(([site]) => site);
   return [...new Set([...CLOSED_SITES, ...useless])].filter(isDomain).slice(0, MOST);
+}
+
+/** What the pages of each answer say of their sites (SearchClaim.pages). */
+export function attemptsOf(claims: { answerId: number; at: number; pages: PageSeen[] }[]): Attempt[] {
+  const all = new Map<string, Attempt>();
+  for (const { answerId, at, pages } of claims) {
+    for (const { site, days, again } of pages) {
+      if (again) continue;
+      const key = `${answerId} ${site}`;
+      all.set(key, { site, at, good: days || (all.get(key)?.good ?? false) });
+    }
+  }
+  return [...all.values()];
 }
