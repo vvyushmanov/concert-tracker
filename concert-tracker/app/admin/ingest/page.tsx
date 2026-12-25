@@ -4,8 +4,10 @@ import { concertDayKey } from '@/lib/concertDates';
 import { idsOf, waitingDuplicates } from '@/lib/duplicates';
 import { ingestHealth, KEPT_DAYS } from '@/lib/ingestHealth';
 import { jobHealth } from '@/lib/jobHealth';
+import { planRegroup, storedCities } from '@/lib/regroup';
 import Ago from './Ago';
 import BackgroundJobs from './BackgroundJobs';
+import CityGroups from './CityGroups';
 import MergeDuplicates from './MergeDuplicates';
 import RetryFailed from './RetryFailed';
 
@@ -31,7 +33,9 @@ export default async function AdminIngestPage() {
 
   // eslint-disable-next-line react-hooks/purity -- a server component: it renders once for each request
   const now = Math.floor(Date.now() / 1000);
-  const [{ workerOn, counts, last, failures, countries }, jobs, duplicates] = await Promise.all([ingestHealth(now), jobHealth(now), waitingDuplicates()]);
+  const [{ workerOn, counts, last, failures, countries }, jobs, duplicates, cities] = await Promise.all([
+    ingestHealth(now), jobHealth(now), waitingDuplicates(), storedCities().then(planRegroup),
+  ]);
   const failed = counts.PARTIAL + counts.ERROR;
 
   return (
@@ -128,6 +132,11 @@ export default async function AdminIngestPage() {
               </>
             )}
             <MergeDuplicates shows={duplicates.map(idsOf)} />
+          </section>
+
+          <section aria-labelledby="cities" className={card}>
+            <h2 id="cities" className={heading}>Cities</h2>
+            <CityGroups plan={cities} />
           </section>
 
           <section aria-labelledby="jobs" className={card}>

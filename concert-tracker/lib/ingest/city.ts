@@ -1,11 +1,13 @@
 /**
- * A city as the source spells it → CityMapping → CityNormalized, one per city and country. A new one is
- * stored without coordinates: they are looked up once the crawl is over (lib/cityCoords.ts), so that no
- * page waits for a geocoder. For the caller's transaction.
+ * A city as the source spells it → CityMapping → CityNormalized, one per city and country, with its suburbs. A place
+ * the app knows (lib/places.ts) gets its coordinates at once; another one is stored without: they are looked up once
+ * the crawl is over (lib/cityCoords.ts), so that no page waits for a geocoder. For the caller's transaction.
  */
 import type { CityMapping, Prisma } from '@prisma/client';
 import { countryOf } from '@/lib/addCountry';
+import { cityForPlace } from '@/lib/cityGroups';
 import { OWN_CITY } from '@/lib/concertList';
+import { placeOf } from '@/lib/places';
 import { toLatin } from '@/lib/sameShow';
 
 const ABBREVIATIONS = [['St.', 'Saint'], ['St ', 'Saint '], ['Ste.', 'Sainte'], ['Ste ', 'Sainte ']];
@@ -33,6 +35,12 @@ export async function cityOf(tx: Prisma.TransactionClient, city: string, country
   if (known) return known;
   const now = Math.floor(Date.now() / 1000);
   const stamps = { createdAt: now, updatedAt: now };
+  const place = placeOf(country.code, city);
+  if (place) {
+    const cityNormalizedId = await cityForPlace(tx, country, place, city);
+    const { id: geonameId, latitude, longitude } = place;
+    return tx.cityMapping.create({ data: { originalCity: city, countryId, cityNormalizedId, geonameId, latitude, longitude, source: 'geonames', ...stamps } });
+  }
   const normalizedCity = normalizeCity(city);
   const { id: cityNormalizedId } = await tx.cityNormalized.findFirst({ where: { normalizedCity, countryId } })
     ?? await tx.cityNormalized.create({ data: { normalizedCity, countryId, ...stamps } });
