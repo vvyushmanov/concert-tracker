@@ -13,6 +13,7 @@ const ORDER: Word[] = ['visa', 'evisa', 'refused', 'unknown', 'eta', 'arrival', 
 
 export default function Passport({ passports, countries }: PassportQuestion) {
   const [chosen, setChosen] = useState('');
+  /** What the stored passport means. It stays when another couldn't be saved. */
   const [mine, setMine] = useState<VisaPage['mine']>(null);
   const [state, setState] = useState<'saving' | 'saved' | 'failed' | null>(null);
   /** One request after another, or an older one could arrive last. */
@@ -28,10 +29,12 @@ export default function Passport({ passports, countries }: PassportQuestion) {
     queue.current = queue.current.then(async () => {
       const r = await fetch('/api/settings/visas', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passport, own: {} }) }).catch(() => null);
       const page: VisaPage | null = r?.ok ? await r.json().catch(() => null) : null;
-      if (page) stored.current = passport;
+      if (page) {
+        stored.current = passport;
+        setMine(page.mine);
+      }
       if (number === newest.current) {
         setChosen(stored.current);
-        setMine(page?.mine ?? null);
         setState(page ? 'saved' : 'failed');
       }
       return page !== null;
@@ -59,7 +62,7 @@ export default function Passport({ passports, countries }: PassportQuestion) {
         {passports.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
       </select>
       <div role="status">
-        {state === 'saved' && (
+        {mine && state !== 'saving' && (
           <dl aria-label="Your countries" className="mt-4 space-y-2 text-sm">
             {ORDER.filter((word) => words.has(word)).map((word) => (
               <div key={word}>
@@ -71,7 +74,7 @@ export default function Passport({ passports, countries }: PassportQuestion) {
         )}
       </div>
       {state === 'failed' && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">Couldn&rsquo;t save. Choose it again.</p>}
-      {state === 'saved' && mine && <RulesFrom passport={mine.info} className="mt-4" />}
+      {mine && state !== 'saving' && <RulesFrom passport={mine.info} className="mt-4" />}
     </section>
   );
 }

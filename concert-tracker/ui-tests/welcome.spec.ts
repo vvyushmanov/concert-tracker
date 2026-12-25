@@ -219,6 +219,19 @@ test('Google is connected on the way, and leads back to where it was', async ({ 
   expect(await prisma.identity.count({ where: { userId: user.id, provider: 'google' } })).toBe(1);
 });
 
+test('without countries of their own, the passport is asked for all of them, and needs no visa for its own', async ({ page, user }) => {
+  await settled(user);
+  await page.goto('/welcome?step=more');
+  const passport = page.getByRole('region', { name: 'Where do you need a visa?' });
+  await passport.getByLabel('Your passport').selectOption('ge');
+  // No passport's rules say anything of its own country
+  await expect(passport.getByRole('term').last()).toHaveText('No visa needed');
+  await expect(passport.getByRole('definition').last()).toContainText('Georgia');
+});
+  await expect(free).toHaveCount(1);
+  await expect(passport.locator('div', { has: page.getByRole('definition') }).filter({ has: free }).getByRole('term').last()).toHaveText('No visa needed');
+});
+
 test('the passport says at once where it takes a visa', async ({ page, user, allowErrors }) => {
   allowErrors(/500/);
   await settled(user, 'Austria', 'Georgia', 'Germany');
@@ -229,13 +242,18 @@ test('the passport says at once where it takes a visa', async ({ page, user, all
   await expect(passport.getByRole('alert')).toHaveText('Couldn’t save. Choose it again.');
   await expect(passport.getByLabel('Your passport')).toHaveValue(''); // or the same one couldn't be chosen again
   await passport.getByLabel('Your passport').selectOption('ge');
-  // One's own country needs no visa, though no passport's rules say so
   await expect(passport.getByRole('definition')).toHaveText(['Austria, Georgia']);
   await expect(passport.getByRole('alert')).toHaveCount(0);
   await passport.getByLabel('Your passport').selectOption('tr');
   // Who lives in Germany needs no visa for Austria, whatever the passport. Their own country isn't in it
   await expect(passport.getByRole('definition')).toHaveText(['Austria, Georgia']);
   await expect(passport.getByRole('term')).toHaveText(['No visa needed']);
+  // Another one can't be saved: the stored one is back, with what it means
+  await page.route('**/api/settings/visas', (route) => route.fulfill({ status: 500 }), { times: 1 });
+  await passport.getByLabel('Your passport').selectOption('in');
+  await expect(passport.getByRole('alert')).toBeVisible();
+  await expect(passport.getByLabel('Your passport')).toHaveValue('tr');
+  await expect(passport.getByRole('definition')).toHaveText(['Austria, Georgia']);
   await passport.getByLabel('Your passport').selectOption('in');
   await expect(passport.getByRole('term').first()).not.toHaveText('No visa needed');
   await expect(passport.getByRole('definition').last()).toHaveText('Austria');
