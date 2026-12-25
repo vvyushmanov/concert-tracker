@@ -461,7 +461,7 @@
    "same": false,
    "better": [
     false,
-    false
+    true
    ],
    "place": false
   },
@@ -961,7 +961,7 @@
    "same": true,
    "better": [
     false,
-    false
+    true
    ]
   },
   {
@@ -1448,7 +1448,7 @@
    "same": false,
    "better": [
     false,
-    false
+    true
    ],
    "part": [
     false,

@@ -14,8 +14,8 @@ function eq<T>(actual: T, expected: T, msg: string) {
   (ok ? console.log : console.error)(`  ${ok ? '✅' : '❌'} ${msg}${ok ? '' : ` — expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`}`);
 }
 const now = 1_798_000_100;
-/** A file of the first version. It stays as it is: whoever changes the format has to go on reading it. */
-const text = readFileSync(join(__dirname, 'backup-v1.json'), 'utf8');
+/** Files of each version. They stay as they are: whoever changes the format has to go on reading them. */
+const [first, text] = ['backup-v1.json', 'backup-v2.json'].map((name) => readFileSync(join(__dirname, name), 'utf8'));
 const file = (): Backup => JSON.parse(text);
 const refused = (v: unknown, at = now): string | null => {
   try {
@@ -30,14 +30,17 @@ const changed = (change: (f: any) => void) => {
   change(f);
   return f;
 };
-const URL_1 = file().concerts[0].listing.event_url;
 
 console.log('A backup:');
 /** In one order: JSON doesn't care. */
 const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : typeof v === 'object' && v !== null ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, w]) => [k, sorted(w)])) : v);
 const { unreadable, ...read } = readBackup(text, now);
-eq([unreadable, VERSION], [0, 1], 'one of version 1 is read');
+eq([unreadable, VERSION], [0, 2], 'one of version 2 is read');
 eq(sorted(read), sorted(file()), 'and nothing of it is lost');
+const older = readBackup(first, now);
+const [address, unsaid] = [older.concerts[0].listing.event_url, { said: null, since: null, goneAt: null }];
+eq([older.unreadable, older.concerts[0].name, older.marks[0].concert, older.trips[0].concerts[0].concert, older.weeks[0].concerts], [0, address, address, address, [address]], 'in one of version 1 a concert goes by its address');
+eq(sorted(older.concerts[0].sources), sorted([{ url: address, seenAt: 1_797_900_000, ...unsaid }, { url: address.replace('01.html', '02.html'), seenAt: 1_797_000_000, ...unsaid }]), 'and what each listing says was not in it');
 
 const leg = { start: 'home', end: { city: 'Wien', country: 'at' }, day: 1_801_872_000, leaves: '12:10', arrives: '16:40', nights: 0, minutes: null, changes: null, from: '', to: '', lines: ['TP 1'] };
 const ticket = { by: 'air', legs: [leg, { ...leg, start: leg.end, end: 'home' }], euros: 90, name: null, link: null };
@@ -65,7 +68,7 @@ eq(left((f) => { f.trips.push({ ...f.trips[0], back: f.trips[0].out }, { ...f.tr
 eq(left((f) => { f.artists.push({ ...f.artists[0], name: '' }, { ...f.artists[0], name: 'x'.repeat(256) }, { ...f.artists[0], mbid: '../../' }, { ...f.artists[0], lastfm: { plays: -1, year: 0, at: 0 } }); }), [4, 1, 1, 1, 1, 2], 'artists');
 eq(readBackup(JSON.stringify(changed((f) => { f.marks[0].updatedAt = 2_000_000_000; f.settings.HOME_CITY.changedAt = 2_000_000_000; })), now).marks[0].updatedAt, 1_798_000_000, 'nothing in it was changed after it was made');
 eq((readBackup(text.replace('"HOME_CITY"', '"__proto__"'), now).settings as { value?: unknown }).value, undefined, "a setting's key does no harm");
-eq(readBackup(text, now).marks[0].concert, URL_1, 'a mark names its concert by address');
+eq(left((f) => { f.concerts.push({ ...f.concerts[0], name: 'other' }, f.concerts[0]); }), [1, 2, 1, 1, 1, 2], 'two concerts of one name');
 
 console.log(failed ? `\n${failed} failed` : '\nAll passed');
 process.exit(failed ? 1 : 0);

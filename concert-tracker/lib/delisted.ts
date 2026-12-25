@@ -5,16 +5,22 @@
  * concert's listings were last on a crawled page (ConcertSource), and how far each
  * crawl since then looked (IngestBatch, lib/crawlCoverage.ts). So running it twice,
  * or in the middle of a crawl, changes nothing.
+ *
+ * It is about what the crawl has had, and by when the crawl had it: that a crawl doesn't
+ * find a concert of another source says nothing (#345).
  */
 import { format } from 'date-fns';
 import { NotificationType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { concertDay, serverToday } from '@/lib/concertDates';
+import { readSaid } from '@/lib/ingest/said';
+import { retryWrite } from '@/lib/retryWrite';
+import { concertDay, parseDayKey, serverToday } from '@/lib/concertDates';
 import { artistsLabel } from '@/lib/concertRow';
 import { coverageOf, isMissing, parsePageBatchId, type Coverage } from '@/lib/crawlCoverage';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { trimNotifications } from '@/lib/notifications';
+import { LISTING } from '@/lib/sameShow';
 import { telegramAt } from '@/lib/trips/tell';
 import { listed } from '@/lib/trips/view';
 
@@ -62,20 +68,26 @@ export async function crawlsByCountry(now: number): Promise<Map<string, Coverage
 }
 
 async function upcomingConcerts(code: string, now: number) {
+  const crawled = { sourceId: { startsWith: LISTING } };
   const rows = await prisma.concert.findMany({
-    where: { countryObj: { code }, dateStart: { gte: serverToday(now) }, sources: { some: {} } },
+    where: { countryObj: { code }, dateStart: { gte: serverToday(now) }, sources: { some: crawled } },
     select: {
       id: true, eventName: true, dateStart: true, cityMappingId: true, delistedAt: true, performers: true,
       cityMapping: { select: { cityNormalizedId: true, originalCity: true } },
-      sources: { select: { lastSeenAt: true, listedAt: true } },
+      sources: { where: crawled, select: { sourceId: true, lastSeenAt: true, listedAt: true, goneAt: true, said: true } },
     },
   });
   return rows.map(({ sources, performers: json, cityMapping, ...c }) => {
     const performers = JSON.parse(json) as string[];
+    const listings = sources.map((s) => ({
+      sourceId: s.sourceId, seenAt: Math.max(s.lastSeenAt, s.listedAt ?? 0), goneAt: s.goneAt,
+      day: parseDayKey(readSaid(s.said)?.date_start ?? '') ?? c.dateStart, // of two listings one may be late with a new day
+    }));
     return {
       ...c,
+      listings,
       name: c.eventName || artistsLabel(performers), // the source may give none
-      lastSeenAt: Math.max(...sources.map((s) => Math.max(s.lastSeenAt, s.listedAt ?? 0))),
+      lastSeenAt: Math.max(...listings.map((l) => l.seenAt)),
       city: cityMapping.originalCity,
       place: `${c.dateStart} ${cityMapping.cityNormalizedId}`,
       performers: new Set(performers.map((p) => p.trim().toLowerCase())),
@@ -138,6 +150,16 @@ async function setDelisted(
   for (const userId of new Set(saved.map((s) => s.userId))) await trimNotifications(userId);
 }
 
+/** The same for each listing by itself: one of two may be gone while the concert is on (ConcertSource.goneAt). Nobody is told. */
+async function markListings(concerts: Upcoming[], crawls: Coverage[], now: number): Promise<void> {
+  const listings = concerts.flatMap((c) => c.listings);
+  const gone = listings.filter((l) => l.goneAt === null && l.day >= serverToday(now) && isMissing(crawls, { dateStart: l.day, lastSeenAt: l.seenAt }));
+  const back = listings.filter((l) => l.goneAt !== null && l.seenAt > l.goneAt); // seen by a release that doesn't know the column
+  for (const [some, goneAt] of [[gone, now], [back, null]] as const) {
+    if (some.length > 0) await retryWrite(() => prisma.concertSource.updateMany({ where: { sourceId: { in: some.map((l) => l.sourceId) } }, data: { goneAt } }));
+  }
+}
+
 /** Mark upcoming concerts the last crawls didn't find; clear those that are listed again. */
 export async function updateDelisted(now: number = Math.floor(Date.now() / 1000), signal?: AbortSignal): Promise<DelistedReport[]> {
   const reports: DelistedReport[] = [];
@@ -175,6 +197,7 @@ export async function updateDelisted(now: number = Math.floor(Date.now() / 1000)
 
     await setDelisted(gone, now, now);
     await setDelisted(back, null, now, relistedAs);
+    await markListings(held ? concerts.filter((c) => !recent.includes(c)) : concerts, crawls, now);
     reports.push({
       country, upcoming: concerts.length, held, relisted, gone: gone.map(label),
       back: back.map((c) => label(c) + (relistedAs.has(c.id) ? ` → ${relistedAs.get(c.id)!.id}` : '')),

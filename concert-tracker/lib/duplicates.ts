@@ -14,6 +14,7 @@ import { Prisma, type ConcertStatus } from '@prisma/client';
 import { concertDayKey } from '@/lib/concertDates';
 import { mayBeListed, type Coverage } from '@/lib/crawlCoverage';
 import { crawlsByCountry } from '@/lib/delisted';
+import { markLeading } from '@/lib/ingest/concert';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
@@ -131,7 +132,7 @@ export async function waitingDuplicates(): Promise<Duplicates[]> {
 
 /** For the log: what goes into what. */
 function lineOf({ keep, others, content }: Duplicates): string {
-  const one = (c: Stored) => `${c.id} "${c.eventName}" at ${c.venue || '?'} (${sourceIdFromUrl(c.eventUrl)})`;
+  const one = (c: Stored) => `${c.id} "${c.eventName}" at ${c.venue || '?'} (${sourceIdFromUrl(c.eventUrl) ?? c.eventUrl})`;
   return `${concertDayKey(keep.dateStart)} ${keep.cityMapping.originalCity}: ${[keep, ...others].map(one).join(' + ')}`
     + ` → ${keep.id} "${content.eventName}" at ${content.venue || '?'}`;
 }
@@ -240,7 +241,7 @@ const merge = (found: Duplicates, crawls: Map<string, Coverage[]>): Promise<stri
     await tx.tripTold.createMany({ data: told.map((t) => ({ ...t, what: `${what}:${keepId}` })), skipDuplicates: true });
   }
 
-  await tx.concert.deleteMany({ where: { id: { in: others } } }); // eventUrl is unique: first these
+  await tx.concert.deleteMany({ where: { id: { in: others } } });
   // What the listing doesn't say stays, as in the writer
   const { eventName, eventUrl, venue, cityMappingId, countryId, performers, ticketLinks } = content;
   await tx.concert.update({
@@ -253,6 +254,7 @@ const merge = (found: Duplicates, crawls: Map<string, Coverage[]>): Promise<stri
       ...(rows.some((c) => c.delistedAt === null) && { delistedAt: null }),
     },
   });
+  await markLeading(tx, { id: keepId, eventUrl });
   return lineOf(d) + (marked ? `; ${marked} user(s) had marked it` : '');
 }, { timeout: 30_000 }));
 

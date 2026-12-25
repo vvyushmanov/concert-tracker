@@ -209,7 +209,7 @@ async function main() {
 
   // ---- 3. USERCONCERT = PURE USER-STATE ----------------------------------
   console.log('\n— 3. A mark keeps its concert on the list —');
-  const x1 = await prisma.concert.findUnique({ where: { eventUrl: URL.X1 } });
+  const x1 = await prisma.concert.findFirst({ where: { eventUrl: URL.X1 } });
   await prisma.userConcert.upsert({
     where: { userId_concertId: { userId: u1.id, concertId: x1!.id } },
     update: { status: 'INTERESTED', updatedAt: now },

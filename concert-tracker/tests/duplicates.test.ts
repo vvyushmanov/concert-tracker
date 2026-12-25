@@ -37,15 +37,15 @@ let days = 100;
 const day = () => TODAY + days++ * DAY;
 const url = (number: number) => `https://en.concerts-metal.com/concert_-_${P}${number}-${number}.html`;
 
-type Fields = Partial<Prisma.ConcertUncheckedCreateInput> & { linked?: Named[]; listed?: number | null };
+type Fields = Partial<Prisma.ConcertUncheckedCreateInput> & { linked?: Named[]; listed?: number | null; sourceId?: string };
 /** A stored concert with its one listing → its id. */
-async function stored(start: number, number: number, venue: string, lineup = [head], { linked = lineup, listed = null, ...fields }: Fields = {}) {
+async function stored(start: number, number: number, venue: string, lineup = [head], { linked = lineup, listed = null, sourceId = `cm:${number}`, ...fields }: Fields = {}) {
   const eventUrl = fields.eventUrl ?? url(number);
   const { id } = await prisma.concert.create({
     data: {
       eventName: `${P}${number}`, dateStart: start, dateEnd: start, venue, cityMappingId: city.id, countryId: city.countryId,
       performers: JSON.stringify(lineup.map((a) => a.name)), ticketLinks: '[]', createdAt: NOW - 9 * DAY, updatedAt: NOW - 9 * DAY, ...fields, eventUrl,
-      sources: { create: { sourceId: `cm:${number}`, eventUrl, lastSeenAt: NOW, listedAt: listed } },
+      sources: { create: { sourceId, eventUrl, leads: true, lastSeenAt: NOW, listedAt: listed } },
     },
   });
   for (const [i, artist] of linked.entries()) await prisma.artistConcert.create({ data: { artistId: artist.id, concertId: id, isPrimary: i === 0, ...stamp } });
@@ -148,6 +148,10 @@ async function main() {
   const past = TODAY - 20 * DAY;
   const p1 = await stored(past, 9100060, 'TBC', [head], { createdAt: NOW - 90 * DAY });
   const p2 = await stored(past, 9100061, 'Hall', [head], { createdAt: NOW - 90 * DAY });
+  // Another kind of page had it first (#345)
+  const elsewhere = day();
+  const w1 = await stored(elsewhere, 9100070, 'Hall', [head], { eventUrl: `https://band.example/${P}tour`, sourceId: `web:1:${elsewhere}` });
+  const w2 = await stored(elsewhere, 9100071, 'Hall', [head, support]);
   // The last crawls read one full page: up to the day it begins with, nothing more
   const notRead = day();
   const r1 = await stored(notRead, 9100035, 'Hall', [head], { listed: NOW - 5 * DAY });
@@ -168,7 +172,6 @@ async function main() {
   await apart('posted weeks later, and gone', async (d) =>
     [await stored(d, 9100045, 'Hall', [head], { listed: NOW }), await stored(d, 9105045, 'Club', [head], { listed: NOW - 5 * DAY, delistedAt: NOW - DAY })]);
   await apart('another headliner and bill', async (d) => [await stored(d, 9100050, 'TBD', [head, guest]), await stored(d, 9100051, 'Hall', [support, head])]);
-  await apart('another site', async (d) => [await stored(d, 9100070, 'TBD', [head], { eventUrl: `https://other.example/${P}` }), await stored(d, 9100071, 'Hall')]);
   await apart('two bills with one band in common', async (d) => [await stored(d, 9100210, 'Hall', [head, support]), await stored(d, 9100211, 'Hall', [guest, support])]);
   await apart('a date that may be the day it was stored on', async (d) =>
     [await stored(d, 9100075, 'TBD', [head], { createdAt: d + 5 }), await stored(d, 9100076, 'Hall')]);
@@ -183,12 +186,12 @@ async function main() {
   await trip(anna, 'the later one', [[u2, true], [m1, false]]); // saved trips (#217)
   const { id: bensTrip } = await trip(ben, 'both', [[m1, false], [m2, true]]);
   await prisma.tripTold.createMany({ data: [`near:${u2}`, `near:${m1}`, `near:${m2}`, `seen:${g2}`, 'visa:14'].map((what) => ({ tripId: bensTrip, what, at: 7 })) }); // what was told (#220)
-  same((await findDuplicates()).map(idsOf), [[p1, p2], [u1, u2], [m1, m2], [g1, g2]],
-    'a past one, the unknown venue, the later posting, the listing that is gone');
+  same((await findDuplicates()).map(idsOf), [[p1, p2], [u1, u2], [m1, m2], [g1, g2], [w1, w2]],
+    'a past one, the unknown venue, the later posting, the listing that is gone, and what another site has, too');
 
   console.log('— after a crawl —');
   let { result, log } = await run();
-  same(result, { outcome: 'DONE', summary: '4 of 4 show(s) merged', error: null }, 'all four are merged');
+  same(result, { outcome: 'DONE', summary: '5 of 5 show(s) merged', error: null }, 'all five are merged');
   const line = log.find((l) => l.includes(`: ${u1} `)) ?? '';
   check(/^\[job=duplicates id=\w+\] \d{4}-/.test(line) && line.endsWith(`+ ${u2} "${P}9100002" at Hall (cm:9100002) → ${u1} "${P}9100002" at Hall`), `the log says which stays, its name and where: ${line}`);
   let [c] = await concerts(unknown);
@@ -201,6 +204,9 @@ async function main() {
   same(await links(m1), 'Head* Support', 'who left the lineup is not linked any more');
   [c] = await concerts(gone);
   same([c.id, c.venue, c.delistedAt], [g1, 'Club', null], 'the old listing is gone: the new venue, and it is listed');
+  same((await prisma.concertSource.findMany({ where: { concertId: { in: [u1, w1] } }, orderBy: { sourceId: 'asc' } })).map((s) => [s.sourceId, s.leads]),
+    [['cm:9100001', false], ['cm:9100002', true], ['cm:9100071', true], [`web:1:${elsewhere}`, true]], 'the listing it follows now is marked, the only one of its kind');
+  same((await concerts(elsewhere)).map((c) => [c.id, c.eventUrl]), [[w1, url(9100071)]], 'a listing comes before another kind of page');
   for (const [what, start] of two) check((await concerts(start)).length === 2, `untouched: ${what}`);
   same((await prisma.concertSource.findMany({ where: { concertId: u1 }, orderBy: { sourceId: 'asc' } })).map((s) => s.sourceId), ['cm:9100001', 'cm:9100002'], 'both listings are its own');
   same([await alias(u2), await alias(m2), await alias(g2)], [u1, m1, g1], 'the merged ids still lead to it');

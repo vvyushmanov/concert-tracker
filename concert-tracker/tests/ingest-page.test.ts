@@ -1,11 +1,13 @@
 /**
  * Integration test for the ingest's writer, everything through writePage() (lib/ingest/page.ts): which
- * concert a listing belongs to (#33, #89, #135), what a record may overwrite (#68), line-ups (#57),
+ * concert a listing belongs to (#33, #89, #135), what each source says (#345), what a record may overwrite (#68), line-ups (#57),
  * rejections (#60, #81, #92), countries (#32), cities, the log (#93) and another writer in between (#68).
  * Needs a test database (tools/test-db.sh):
  *   npx tsx tests/ingest-page.test.ts
  */
 import './require-test-db';
+import { readFileSync } from 'fs';
+import path from 'path';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { writePage } from '@/lib/ingest/page';
 import { normalizeCity } from '@/lib/ingest/city';
@@ -130,9 +132,8 @@ async function identity() {
   await isOne(url('x', 'A'), P + 'Venue', 2, 'crawl order A,B or B,A: stable');
 
   await fresh('6-8: other hosts, other line-ups, other spellings');
-  await up(data(`https://other.example/${P}one`));
-  await up(data(`https://other.example/${P}two`));
-  same([(await concerts()).length, await sourceCount()], [2, 0], 'URLs without a number: two concerts, no source rows');
+  const elsewhereToo = await write([data(`https://other.example/${P}one`)]);
+  same([elsewhereToo.rejected.map((r) => [r.reason, r.kind]), (await concerts()).length], [[['event_url names no listing', 'invalid']], 0], 'an address without a number: nothing would find it again, so it is not stored');
   for (const [second, expected, what] of [
     [[head, sup, other], [head, sup, other], 'a fuller lineup is taken'],
     [[head], [head, sup], 'a shorter one is not'],
@@ -170,11 +171,7 @@ async function identity() {
   });
   const old = await stored(url('x', 'C'), {});
   await up(data(url('x', 'C'), { venue: 'TBD' }));
-  same([(await concerts()).map((c) => c.id), await sourceCount()], [[old.id], 1], 'a row without a source gets one, by its URL');
-  await cleanup();
-  await up(data(`https://other.example/${P}plain`));
-  await up(data(url('x', 'A')));
-  same([(await concerts()).length, await sourceCount()], [2, 1], 'a row without a number is never a repost target');
+  same([(await concerts()).map((c) => [c.id === old.id, c.sources.length]), await sourceCount()], [[[true, 0], [false, 1]], 1], 'no concert is found by its address alone (#345)');
   await cleanup();
   const today = Math.floor(nowSec() / DAY) * DAY;
   await stored(url('x', 'A'), { dateStart: today, dateEnd: today, venue: P + 'Venue', performers: JSON.stringify([head, sup]), createdAt: nowSec() });
@@ -199,6 +196,91 @@ async function identity() {
   await prisma.artistConcert.deleteMany({ where: { artist: { name: xb } } });
   await up(data(url('x', 'B'), { performers: [xa, xb.toUpperCase()] }));
   same(linksOf(await one()), { [xa]: true, [xb]: false }, 'a second listing links who is on the bill, never as the headliner');
+}
+
+/** What each source says is kept with it (#345). */
+async function sources() {
+  await fresh('what each listing says, and which one the concert follows (#345)');
+  const saids = async () => (await prisma.concertSource.findMany({ where: ours, orderBy: { sourceId: 'asc' } })).map((s) => ({ ...s, says: JSON.parse(s.said!) as Rec }));
+  const seen = nowSec() - 3600;
+  await up(data(url('x', 'A'), { venue: 'TBD', postal_code: '10115', image_url: ' ' }), seen);
+  let [a, b] = await saids();
+  same(a.says, { event_name: P + 'Event', date_start: '2027-05-20', date_end: '2027-05-20', venue: 'TBD', city: town, country: 'Germany', postal_code: '10115',
+    performers: [head, sup], image_url: null, organizer: null, organizer_url: null, ticket_links: [] }, 'as the page says it, null where it says nothing');
+  same([a.leads, a.firstSeenAt, a.lastSeenAt, a.goneAt], [true, seen, seen, null], 'it leads, and since when it is there');
+  await up(data(url('x', 'B'), { event_name: null, venue: hall, ticket_links: null }), seen + 60);
+  [a, b] = await saids();
+  same([a.leads, b.leads, a.says.venue, b.says.venue, b.says.event_name, b.says.ticket_links], [false, true, 'TBD', hall, null, null],
+    'the one with the venue leads; what the concert shows from the other one is not what it said');
+  same([(await one()).venue, (await one()).eventName, (await one()).ticketLinks], [hall, P + 'Event', '[]'], 'the concert has both');
+  await prisma.concertSource.updateMany({ where: ours, data: { goneAt: 5 } });
+  await up(data(url('x', 'A'), { venue: null, postal_code: null, event_name: P + 'Renamed' }));
+  [a, b] = await saids();
+  same([a.says.venue, a.says.postal_code, a.says.event_name, a.firstSeenAt, a.goneAt, b.goneAt], ['TBD', '10115', P + 'Renamed', seen, null, 5],
+    'what it leaves out stays as it said it before, it is as old as it was, and not gone');
+  await up(data(url('x', 'A'), { venue: null, city: elsewhere }));
+  same((await saids())[0].says.venue, null, 'but no hall of another city');
+  await prisma.concertSource.updateMany({ where: ours, data: { said: null, leads: false } });
+  await up(data(url('x', 'B'), { venue: hall }));
+  same((await saids()).map((s) => [s.said !== null && s.says.venue, s.leads]), [[false, false], [hall, true]], 'a row of the release before gets it the next time the listing is met');
+
+  await fresh('rows from before (#345): the migration fills in what the writer would have');
+  await up(data(url('x', 'A'), { venue: 'TBD', image_url: 'https://img.example/"1".jpg', ticket_links: [{ vendor: 'Shop', url: 'https://t.example/1', price: '45 EUR' }] }), seen);
+  await up(data(url('x', 'B'), { performers: [head, P + 'Mötley "X"', P + 'Кино'], organizer: 'O\\B' }), seen + 60);
+  await up(data(url('alone', 'X'), { event_name: null, venue: null, date_start: '2027-06-01', date_end: '2027-06-03' }), seen);
+  const byWriter = await saids();
+  await prisma.concertSource.updateMany({ where: ours, data: { said: null, leads: false, firstSeenAt: null } });
+  const created = (await concerts()).map((c) => c.createdAt);
+  const migration = readFileSync(path.join(__dirname, '../prisma/migrations/20270114000000_what_sources_say/migration.sql'), 'utf8');
+  // All of it: it has run on this database, and one that failed halfway is run again
+  for (const statement of migration.replace(/^--.*$/gm, '').split(/;\n/).filter((s) => s.trim())) await prisma.$executeRawUnsafe(statement);
+  same((await prisma.concertSource.findMany({ where: ours, orderBy: { sourceId: 'asc' } })).map((s) => [s.sourceId, JSON.parse(s.said ?? 'null'), s.leads, s.firstSeenAt]), [
+    [`cm:${N.A}`, null, false, null],
+    // The one the concert follows is given what the concert shows, so also what only the other listing said
+    [`cm:${N.B}`, { ...byWriter[1].says, image_url: byWriter[0].says.image_url }, true, null],
+    [`cm:${N.X}`, byWriter[2].says, true, created[1]],
+  ], 'the one that leads, and since when where it is the only one');
+
+  await fresh('a page of another kind: one address, many dates (#345)');
+  await up(data(url('seed', 'J')));
+  const { cityMappingId, countryId } = await one();
+  await cleanup();
+  const tour = `https://band.example/${P}tour`;
+  const dates = ['2027-05-20', '2027-05-21', '2027-05-22'];
+  const stored: number[] = [];
+  for (const [i, date] of dates.entries()) {
+    stored.push((await prisma.concert.create({ data: {
+      eventName: P + 'Event', eventUrl: tour, dateStart: day(date), dateEnd: day(date), venue: i === 2 ? hall : P + 'Venue', cityMappingId, countryId, performers: JSON.stringify([head]), ticketLinks: '[]',
+      createdAt: 0, updatedAt: 0, sources: { create: { sourceId: `web:1:${day(date)}`, eventUrl: tour, leads: true, lastSeenAt: nowSec() } },
+    } })).id);
+  }
+  const on = (date: string, over: Rec = {}) => ({ date_start: date, date_end: date, ...over });
+  await up(data(url('x', 'A'), on(dates[1])));
+  await up(data(url('x', 'B'), on(dates[2], { performers: [head] })));
+  const now = async () => (await concerts()).map((c) => [c.id, c.eventUrl, c.venue, c.sources.map((s) => s.sourceId).sort()]);
+  const web = (i: number) => `web:1:${day(dates[i])}`;
+  same((await now()).slice(0, 2), [[stored[0], tour, P + 'Venue', [web(0)]], [stored[1], url('x', 'A'), P + 'Venue', [`cm:${N.A}`, web(1)]]],
+    'a listing joins the date it is about and says the rest; the others stay');
+  same((await concerts()).length, 4, 'another hall may be another show');
+  same((await prisma.concertSource.findMany({ where: { concertId: stored[1] }, orderBy: { sourceId: 'asc' } })).map((s) => s.leads), [true, true], 'each leads its kind');
+  await nextDay();
+  await up(data(url('x', 'A'), on(dates[1], { performers: [head, sup] })));
+  same([(await concerts()).length, names((await concerts())[1])], [4, [head, sup]], 'and so on the next day');
+  // A band's own evening at a festival (#135), and one that names fewer of the bill
+  await cleanup();
+  const bill = [P + 'Fest', head, sup];
+  const fest = (await prisma.concert.create({ data: {
+    eventName: P + 'Fest', eventUrl: tour, dateStart: day(dates[0]), dateEnd: day(dates[0]), venue: hall, cityMappingId, countryId, performers: JSON.stringify(bill), ticketLinks: '[]',
+    createdAt: 0, updatedAt: 0, sources: { create: { sourceId: web(0), eventUrl: tour, leads: true, lastSeenAt: nowSec() } },
+    artists: { create: bill.map((name) => ({ createdAt: 0, updatedAt: 0, artist: { create: { name, createdAt: 0, updatedAt: 0 } } })) },
+  } })).id;
+  for (const performers of [[head], [head], [P + 'Fest', head]]) await up(data(url('x', 'A'), on(dates[0], { performers, venue: hall })));
+  same([(await one()).id, (await one()).eventUrl, names(await one())], [fest, tour, bill], 'a listing that names fewer people takes nobody off the bill, on the next crawl neither');
+  await prisma.concertSource.updateMany({ where: { sourceId: web(0) }, data: { lastSeenAt: { decrement: 8 * DAY } } });
+  await up(data(url('x', 'A'), on(dates[0], { performers: [head], venue: hall })));
+  same(names(await one()), bill, 'nor when the page was not seen for a week');
+  await up(data(url('x', 'A'), on(dates[1], { performers: [head], venue: hall })));
+  same([(await one()).id, (await one()).dateStart], [fest, day(dates[1])], 'but it says the day of one whose page was not seen for a week');
 }
 
 async function venues() {
@@ -604,7 +686,7 @@ async function pages() {
   await fresh('a page: counts, shared artists, the same page twice');
   const users = await userRows();
   const two = [['a', 'BandA'], ['b', 'BandB']].map(([slug, name]) =>
-    data(`https://test.example/${P}${slug}`, { performers: [P + name, P + 'Shared'], date_end: '2027-05-22', ticket_links: ['https://t.example/1'] }));
+    data(link(slug, 9_320_001 + slug.charCodeAt(0)), { performers: [P + name, P + 'Shared'], date_end: '2027-05-22', ticket_links: ['https://t.example/1'] }));
   const before = await prisma.concert.count();
   let done = await write(two);
   const { lines: _l, said: _s, ...result } = done;
@@ -713,9 +795,9 @@ async function places() {
   await fresh('countries resolve from the bundled ISO data (#32)');
   let i = 0;
   const at = async (country: string) => {
-    const eventUrl = `https://test.example/${P}country${i++}`;
+    const eventUrl = link('country', 9_330_001 + i++);
     await up(data(eventUrl, { country, city: P + 'Somewhere' }));
-    const { countryId } = await prisma.concert.findFirstOrThrow({ where: { eventUrl } });
+    const { countryId } = await prisma.concert.findFirstOrThrow({ where: { sources: { some: { eventUrl } } } });
     return prisma.country.findUniqueOrThrow({ where: { id: countryId } });
   };
   for (const [name, code] of [['Kazakhstan', 'kz'], ['Armenia', 'am'], ['türkiye', 'tr'], ['TURKEY', 'tr'], ['KAZ', 'kz'], ['kz', 'kz'], ['Republic of Armenia', 'am']])
@@ -724,13 +806,13 @@ async function places() {
   same((await at('Czechia')).id, czech.id, 'Czechia is the cz row');
   same((await prisma.country.findMany({ where: { code: { startsWith: 'cz' } } })).length, 1, 'no second code for it');
   const count = await prisma.country.count();
-  const done = await write([data(`https://test.example/${P}atlantis`, { country: `${P}Atlantis` })]);
+  const done = await write([data(link('atlantis', 9_330_100), { country: `${P}Atlantis` })]);
   same([done.rejected.map((r) => [r.reason, r.kind]), await prisma.country.count(), await prisma.country.count({ where: { code: 'xx' } })],
     [[[`unknown country '${P}Atlantis'`, 'invalid']], count, 0], 'an unknown name: no row, no xx');
 
   await fresh('cities: a mapping per spelling, one normalized city');
   const spellings = [P + 'Testmunde', P + 'Testmünde', P + 'Testmunde'];
-  await write(spellings.map((city, n) => data(`https://test.example/${P}city${n}`, { city })));
+  await write(spellings.map((city, n) => data(link('city', 9_330_200 + n), { city, date_start: `2027-05-2${n}`, date_end: `2027-05-2${n}` })));
   const maps = (await concerts()).map((c) => c.cityMapping);
   same([maps.map((m) => m.originalCity), maps[0].id !== maps[1].id, maps[0].id === maps[2].id], [spellings, true, true], 'as it is spelled, and reused');
   same([...new Set(maps.map((m) => m.cityNormalizedId))].length, 1, 'all on one CityNormalized');
@@ -838,7 +920,7 @@ async function main() {
   await cleanupAll(); // of a run that was cut off
   countries = (await prisma.country.findMany({ select: { id: true } })).map((c) => c.id);
   try {
-    for (const part of [identity, venues, bills, lineups, missingValues, longTexts, pages, logs, places, races]) await part();
+    for (const part of [identity, sources, venues, bills, lineups, missingValues, longTexts, pages, logs, places, races]) await part();
   } finally {
     await cleanupAll();
     await second.$disconnect();

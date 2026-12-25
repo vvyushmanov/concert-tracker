@@ -150,7 +150,7 @@ model CityMapping {
 model Concert {
   id             Int           @id @default(autoincrement())
   eventName      String        @db.VarChar(500)
-  eventUrl       String        @unique @db.VarChar(500)
+  eventUrl       String        @db.VarChar(500) // the page that is shown, no key (#345): a band's tour page is that of all its dates
   dateStart      Int           // Unix timestamp (seconds since epoch)
   dateEnd        Int           // Unix timestamp (seconds since epoch)
   venue          String        @db.VarChar(500)
@@ -709,17 +709,21 @@ model SpotifyFileRange {
   @@id([userId, fromAt])
 }
 
-// One listing on the source site, by its own number (`cm:233624` from
-// `…/concert_-_<slug>-233624.html`). The number survives renames (the slug
-// changes); a show the source posted twice has two listings, one concert.
-// The writer finds a concert by this first, then by eventUrl (#33).
+// What one source says of one concert (#345). A listing of concerts-metal.com goes by its own
+// number, `cm:233624` from `…/concert_-_<slug>-233624.html`: it survives renames (the slug
+// changes), and a show that was posted twice has two listings, one concert (#33). Other kinds of
+// sources have another word before the colon.
 model ConcertSource {
-  sourceId   String  @id @db.VarChar(64)
-  concertId  Int
-  eventUrl   String  @db.VarChar(500) // the listing's URL as last seen
-  lastSeenAt Int                      // Unix ts the writer last met this listing
-  listedAt   Int?                     // Unix ts it was last on a crawled page, written or not (#92)
-  concert    Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
+  sourceId    String  @id @db.VarChar(64)
+  concertId   Int
+  eventUrl    String  @db.VarChar(500)  // its page, as last seen
+  said        String? @db.MediumText    // JSON, what it has said so far (lib/ingest/said.ts); null: written by a release before that
+  leads       Boolean @default(false)   // of several listings the one the concert follows (leadingOf in lib/sameShow.ts)
+  firstSeenAt Int?                      // Unix ts it first had the concert; null: nobody wrote it down
+  lastSeenAt  Int                       // Unix ts the writer last met it
+  listedAt    Int?                      // Unix ts it was last on a crawled page, written or not (#92)
+  goneAt      Int?                      // Unix ts the crawls were found to miss it (lib/delisted.ts); null while it is there
+  concert     Concert @relation(fields: [concertId], references: [id], onDelete: Cascade)
 
   @@index([concertId])
 }

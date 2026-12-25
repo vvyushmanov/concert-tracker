@@ -119,7 +119,7 @@ async function switchingOn() {
 async function following() {
   title('it follows');
   const { ann } = users;
-  const id = async (name: string) => (await prisma.concert.findUniqueOrThrow({ where: { eventUrl: P + name } })).id;
+  const id = async (name: string) => (await prisma.concert.findFirstOrThrow({ where: { eventUrl: P + name } })).id;
   eq(await asking(() => syncCalendar(ann)), [], 'nothing has changed: Google is not even asked');
   await mark(ann, await id('Maybe'), 'GOING');
   eq(await asking(() => syncCalendar(ann)), ['POST /calendars/CAL/events'], 'one more mark, one request');

@@ -1,34 +1,52 @@
 /**
  * A user's own backup (#326), docs/BACKUP.md: one JSON file with all that is theirs, and what of a file
- * is taken for one. Nothing in it depends on the server that made it: a concert goes by the address of
- * its page, an artist by name and MBID, a country by its code. Days are YYYY-MM-DD, times unix seconds.
+ * is taken for one. Nothing in it depends on the server that made it: an artist goes by name and MBID, a
+ * country by its code, and a concert by a name of its own in the file. Which one it is elsewhere, its listings'
+ * numbers say, or its day, city, venue and artists. Days are YYYY-MM-DD, times unix seconds.
  *
  * What the file holds changes in a way an older server would misread: VERSION goes up, and readBackup() still takes the older ones
- * (tests/backup-v1.json is one). Pure functions, no database.
+ * (tests/backup-v1.json, tests/backup-v2.json). Pure functions, no database.
  */
 import type { ConcertStatus } from '@prisma/client';
 import { parseDayKey } from '@/lib/concertDates';
 import { cut } from '@/lib/cut';
 import { given, MAX_CHARS, type ListingRecord } from '@/lib/ingest/record';
+import type { StoredSaid } from '@/lib/ingest/said';
 import { MAX_DAYS, MAX_IDS } from '@/lib/trips/address';
 import { MAX_NOTES_BYTES, parseName, parseNotes } from '@/lib/trips/saved';
 import { MAX_TICKETS, parseTicket, withEnds, type TicketFor } from '@/lib/trips/tickets';
 import { TELLS, type Tells } from '@/lib/trips/tell';
 
 export const APP = 'concert-tracker';
-export const VERSION = 1;
+/** 2: a concert has a name of its own, for a tour's page has many (#345), and its sources with what each says. */
+export const VERSION = 2;
 
+/** What one source says of a concert (ConcertSource). */
+export interface BackupSource {
+  /** Its page. The one the concert follows has the address that is in `listing`. */
+  url: string;
+  /** Null: nobody has written it down. */
+  said: StoredSaid | null;
+  /** When it first had the concert; null: nobody has written it down. */
+  since: number | null;
+  seenAt: number;
+  /** Since when it is missing there; null while it isn't. */
+  goneAt: number | null;
+}
 export interface BackupConcert {
-  /** As the ingest takes it, with the country's code. `event_url` names the concert everywhere in the file. */
+  /** What the marks, trips and weeks of the file call it. No two have the same. */
+  name: string;
+  /** What it shows, as the ingest takes it, with the country's code. */
   listing: ListingRecord;
   /** When the source last showed it. */
   seenAt: number;
   /** Since when the source doesn't list it any more; null while it does. */
   goneAt: number | null;
-  /** The show's other listings (lib/sameShow.ts): elsewhere it may be stored under one of them. */
-  also: { url: string; seenAt: number }[];
+  /** All of them: elsewhere it may be stored under another one. */
+  sources: BackupSource[];
 }
 export interface BackupMark {
+  /** Its `name` in the file. */
   concert: string;
   /** NONE: taken back, or only a note. */
   status: ConcertStatus;
@@ -155,23 +173,34 @@ export function readBackup(text: string, now: number = Math.floor(Date.now() / 1
     }
   });
 
+  const saidIn = (l: Entry): StoredSaid => ({
+    event_name: l.text('event_name'), date_start: l.day('date_start'), date_end: l.text('date_end'), venue: l.text('venue'),
+    city: l.text('city') ?? '', country: l.text('country') ?? '', postal_code: l.text('postal_code'),
+    performers: l.get('performers', (v): v is string[] => Array.isArray(v) && v.length <= 1000 && v.every((name) => typeof name === 'string')),
+    image_url: l.text('image_url'), organizer: l.text('organizer'), organizer_url: l.text('organizer_url'),
+    ticket_links: l.get('ticket_links', (v): v is unknown[] | null => v === null || isList(1000)(v)),
+  });
+  const known = new Set<string>();
+  const isKnown = (v: unknown): v is string => typeof v === 'string' && known.has(v);
   const concerts = each(list('concerts', MAX_LIST), (c): BackupConcert => {
     const l = entryOf(c.get('listing', isObject), latest);
-    return {
-      listing: {
-        event_url: l.get('event_url', isAddress),
-        event_name: l.text('event_name'), date_start: l.day('date_start'), date_end: l.text('date_end'), venue: l.text('venue'),
-        city: l.text('city') ?? '', country: l.text('country') ?? '', postal_code: l.text('postal_code'),
-        performers: l.get('performers', (v): v is string[] => Array.isArray(v) && v.length <= 1000 && v.every((name) => typeof name === 'string')),
-        image_url: l.text('image_url'), organizer: l.text('organizer'), organizer_url: l.text('organizer_url'), ticket_links: l.get('ticket_links', isList(1000)),
-      },
-      seenAt: c.time('seenAt'),
-      goneAt: c.get('goneAt', (v) => v === null || isTime(v)) === null ? null : c.time('goneAt'),
-      also: c.get('also', isList(100)).map((v) => entryOf(v, latest)).map((o) => ({ url: o.get('url', isAddress), seenAt: o.time('seenAt') })),
-    };
+    const listing = { event_url: l.get('event_url', isAddress), ...saidIn(l) };
+    const [seenAt, goneAt] = [c.time('seenAt'), c.timeOrNull('goneAt')];
+    // The first version named a concert by its address, and of the other listings it had only theirs
+    const old = version === 1;
+    const name = old ? listing.event_url : c.get('name', (v): v is string => isText(v) && v !== '' && v.length <= 1000);
+    if (known.has(name)) throw new Unreadable();
+    const sources = c.get(old ? 'also' : 'sources', isList(100)).map((v) => entryOf(v, latest)).map((s): BackupSource => {
+      const said = old ? null : s.get('said', isObjectOrNull);
+      return {
+        url: s.get('url', isAddress), said: said && saidIn(entryOf(said, latest)),
+        since: old ? null : s.timeOrNull('since'), seenAt: s.time('seenAt'), goneAt: old ? null : s.timeOrNull('goneAt'),
+      };
+    });
+    if (old) sources.unshift({ url: listing.event_url, said: null, since: null, seenAt, goneAt: null });
+    known.add(name);
+    return { name, listing, seenAt, goneAt, sources };
   });
-  const known = new Set(concerts.map((c) => c.listing.event_url));
-  const isKnown = (v: unknown): v is string => typeof v === 'string' && known.has(v);
 
   if (!isObject(file.settings)) damaged();
   const settings = each(Object.entries(file.settings as Fields).map(([key, v]) => (isObject(v) ? { ...v, key } : v)), (s) =>
@@ -264,6 +293,10 @@ function entryOf(v: unknown, latest: number) {
   return {
     get,
     time: (key: string) => Math.min(get(key, isTime), latest),
+    timeOrNull: (key: string) => {
+      const value = get(key, (v): v is number | null => v === null || isTime(v));
+      return value === null ? null : Math.min(value, latest);
+    },
     text: (key: string) => get(key, (value): value is string | null | undefined => value == null || isText(value)) ?? null,
     day: (key: string) => get(key, (value): value is string => isText(value) && isDay(value)),
   };
