@@ -28,5 +28,7 @@ paths:
 ## What each source says (#345)
 `ConcertSource` has a row for each source of a concert: `said` is what that one has said itself, merged by the same rules as above (`lib/ingest/said.ts`), `leads` marks the one the concert follows, `firstSeenAt`, `lastSeenAt` and `goneAt` say since when, when last, and since when it is missing. `cm:<number>` is a listing of concerts-metal.com, and `leadingOf` (`lib/sameShow.ts`) says which one leads. Before a release has filled them everywhere, `said` and `firstSeenAt` may be null.
 
+`tell()` (`lib/tell.ts`) works out what a concert shows from what its sources say, and `findEvening` (`lib/sameEvening.ts`) which stored show a search has found for an artist. **Nothing uses them yet:** the writer has rules of its own, and `tests/ingest-page.test.ts` compares every concert it stores with `tell()`. Whoever changes one of the two changes both.
+
 ## Vanished concerts (#92, `lib/delisted.ts`)
 `Concert.delistedAt` is set once 3 crawls over at least 20 h looked where the concert should be and didn't find it. What a page held (`IngestBatch.listings`, `firstDay`) says how far a crawl looked (`lib/crawlCoverage.ts`): a page limit, a stopped crawl or a lost page never marks anything. It is cleared when the concert is listed again, also under another number. Only a concert that has a `cm:` source can vanish: a crawl can't miss what it never had. `ConcertSource.goneAt` says the same of each listing by itself, and nobody is told.

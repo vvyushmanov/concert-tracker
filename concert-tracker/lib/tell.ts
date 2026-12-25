@@ -1,0 +1,142 @@
+/**
+ * What a concert shows, out of what each of its sources says (#345). Pure, no database.
+ *
+ * One source leads. What it says stays as it is, and what it doesn't know is filled from the others, so a
+ * concert of concerts-metal.com without a venue gets the one that a band's page names, and the other way
+ * round. What belongs together comes from one source: never the hall of one in the city of another.
+ *
+ * Several listings of concerts-metal.com are postings of one show (#33, #89): the one that is marked speaks
+ * for them (leadingOf in lib/sameShow.ts), and the others only fill gaps. Two answers of a search are two
+ * artists of one evening: each adds its own.
+ *
+ * What a page no longer names is taken off again. A listing that is gone still says who plays and where, as
+ * nobody has said otherwise, but sells no tickets. When all sources are gone, the concert stays as it was.
+ */
+import { storedJson } from '@/lib/ingest/record';
+import type { Said } from '@/lib/ingest/said';
+import { fold, isListing, noVenue } from '@/lib/sameShow';
+import { normalizeTicketLinks } from '@/lib/ticketLinks';
+
+/** The kinds, the one that leads first: a source's id is `<kind>:…`. */
+export const ORDER: readonly string[] = ['cm', 'web'];
+export const kindOf = (sourceId: string): string => sourceId.slice(0, sourceId.indexOf(':'));
+
+export interface Source {
+  sourceId: string;
+  /** Its page. Links in `said` may be relative to it. */
+  eventUrl: string;
+  leads: boolean;
+  goneAt: number | null;
+  said: Said;
+  /** The mapping of the city it names. */
+  city: { id: number; countryId: number; cityNormalizedId: number };
+}
+
+/** As the columns of Concert are. */
+export interface Told {
+  eventName: string;
+  eventUrl: string;
+  dateStart: number;
+  dateEnd: number;
+  venue: string;
+  cityMappingId: number;
+  countryId: number;
+  postalCode: string | null;
+  performers: string;
+  imageUrl: string | null;
+  organizer: string | null;
+  organizerUrl: string | null;
+  /** Whole addresses, each once. */
+  ticketLinks: string;
+}
+
+export interface Telling {
+  told: Told;
+  leader: Source;
+  /** Whose word a field is, where it isn't the leader's: for the log and the concert's page. */
+  filled: Partial<Record<'eventName' | 'venue' | 'postalCode' | 'imageUrl' | 'organizer', string>>;
+}
+
+const namesOf = (said: Said): string[] => JSON.parse(said.performers) as string[];
+const headliner = (said: Said): string => fold(namesOf(said)[0]);
+
+/** Those that count more first. The listings are gone when all of them are: a second one may still be up. */
+function inOrder(sources: Source[], order: readonly string[]): Source[] {
+  const there = new Set(sources.filter((s) => s.goneAt === null).map((s) => kindOf(s.sourceId)));
+  const rank = (s: Source): number[] => {
+    const kind = kindOf(s.sourceId);
+    const at = order.indexOf(kind);
+    return [there.has(kind) ? 0 : 1, at < 0 ? order.length : at, s.leads ? 0 : 1];
+  };
+  const by = sources.map((source) => ({ source, rank: rank(source) }));
+  by.sort((a, b) => a.rank.map((n, i) => n - b.rank[i]).find((d) => d !== 0) ?? (a.source.sourceId < b.source.sourceId ? -1 : 1));
+  return by.map((s) => s.source);
+}
+
+/** Null: there is no source. */
+export function tell(sources: Source[], order: readonly string[] = ORDER): Telling | null {
+  const allGone = sources.every((s) => s.goneAt !== null);
+  const isThere = (s: Source) => allGone || s.goneAt === null;
+  const [leader, ...others] = inOrder(sources.filter((s) => isListing(s.sourceId) || isThere(s)), order);
+  if (!leader) return null;
+  const { said, city } = leader;
+  const [from, to] = [said.dateStart, said.dateEnd ?? said.dateStart];
+  const itsKind = (s: Source) => kindOf(s.sourceId) === kindOf(leader.sourceId);
+  // One of another kind that says another day is wrong or late, and so may be all it says
+  const all = [leader, ...others.filter((s) => itsKind(s) || (s.said.dateStart <= to && (s.said.dateEnd ?? s.said.dateStart) >= from))];
+  const filled: Telling['filled'] = {};
+  /** The first of them that says it. */
+  const first = <T>(field: keyof Telling['filled'], from: Source[], what: (s: Source) => T | null): T | null => {
+    for (const source of from) {
+      const value = what(source);
+      if (value === null) continue;
+      if (source !== leader) filled[field] = source.sourceId;
+      return value;
+    }
+    return null;
+  };
+
+  const sameCity = all.filter((s) => s.city.cityNormalizedId === city.cityNormalizedId);
+  // "TBA" is an answer of its kind: the site knows of its other listing. When nobody knows better, it is what is shown
+  const answered = said.venue !== null;
+  const venue = first('venue', sameCity.filter((s) => s === leader || !answered || !itsKind(s)), (s) => (noVenue(s.said.venue) ? null : s.said.venue))
+    ?? sameCity.map((s) => s.said.venue).find((v) => v !== null) ?? '';
+  const atVenue = sameCity.filter((s) => s === leader || fold(s.said.venue) === fold(venue));
+  const sameHeadliner = all.filter((s) => headliner(s.said) === headliner(said)); // a band's own evening has another organizer than its festival (#135)
+  const organizer = first('organizer', sameHeadliner, (s) => s.said.organizer);
+
+  const speaker = all.find((s) => isListing(s.sourceId)); // one listing for all of them
+  const adding = all.filter((s) => !isListing(s.sourceId) || s === speaker);
+  const bill = namesOf(said);
+  for (const name of adding.flatMap((s) => namesOf(s.said))) if (!bill.some((n) => fold(n) === fold(name))) bill.push(name);
+
+  const listed = all.some((s) => isListing(s.sourceId) && isThere(s));
+  // Null is no answer, `[]` is one: there are none
+  const selling = adding.flatMap((s) => (s !== speaker ? [s] : listed ? all.find((o) => isListing(o.sourceId) && o.said.ticketLinks !== null) ?? [] : []));
+  const offers = new Map<string, { url: string; vendor?: string; price?: string }>();
+  for (const s of selling) {
+    for (const { url, vendor, price } of normalizeTicketLinks(s.said.ticketLinks, s.eventUrl)) {
+      if (!offers.has(url)) offers.set(url, { url, ...(vendor !== null && { vendor }), ...(price !== null && { price }) });
+    }
+  }
+
+  return {
+    leader,
+    filled,
+    told: {
+      eventName: first('eventName', all, (s) => s.said.eventName) ?? bill[0] ?? '',
+      eventUrl: leader.eventUrl,
+      dateStart: said.dateStart,
+      dateEnd: said.dateEnd ?? said.dateStart,
+      venue,
+      cityMappingId: city.id,
+      countryId: city.countryId,
+      postalCode: first('postalCode', atVenue, (s) => s.said.postalCode),
+      performers: storedJson(bill),
+      imageUrl: first('imageUrl', all, (s) => s.said.imageUrl),
+      organizer,
+      organizerUrl: sameHeadliner.find((s) => s.said.organizer === organizer && s.said.organizerUrl !== null)?.said.organizerUrl ?? null,
+      ticketLinks: storedJson([...offers.values()]),
+    },
+  };
+}

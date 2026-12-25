@@ -10,9 +10,13 @@ import { readFileSync } from 'fs';
 import path from 'path';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { writePage } from '@/lib/ingest/page';
+import { resolveCountry } from '@/lib/countryNames';
 import { normalizeCity } from '@/lib/ingest/city';
 import { MAX_CHARS } from '@/lib/ingest/record';
+import { readSaid, saidBy } from '@/lib/ingest/said';
 import { prisma } from '@/lib/prisma';
+import { tell } from '@/lib/tell';
+import { normalizeTicketLinks } from '@/lib/ticketLinks';
 
 const P = '__test_ip_';
 const DAY = 86400;
@@ -60,8 +64,26 @@ async function quietly<T>(work: () => Promise<T>) {
 }
 const write = async (records: unknown[], observedAt = nowSec()) => {
   const { result, lines } = await quietly(() => writePage(records, { observedAt, tag: '[t]' }));
+  await toldAlike();
   return { ...result, lines, said: lines.map((l) => l.text.replace('[t] ', '')) };
 };
+/** tell() (#345) makes the same out of what the listings say as the writer has just stored. What it doesn't: `unlike`. */
+let compared = 0;
+const unlike: unknown[] = [];
+async function toldAlike() {
+  for (const c of await concerts()) {
+    const saids = c.sources.map((s) => ({ ...s, says: readSaid(s.said) }));
+    if (saids.length === 0 || !saids.every((s) => s.says && s.sourceId.startsWith('cm:'))) continue;
+    const { told } = tell(await Promise.all(saids.map(async (s) => ({
+      ...s, said: saidBy(s.says!), city: await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: s.says!.city, countryObj: { code: resolveCountry(s.says!.country)!.code } } }),
+    }))))!;
+    compared++;
+    const links = (stored: string) => JSON.stringify(normalizeTicketLinks(stored, c.eventUrl));
+    const is = { ...told, eventName: c.eventName && told.eventName, ticketLinks: links(told.ticketLinks) }; // the headliner's name for one without a name: no concert of the crawl has none
+    const was = { ...c, ticketLinks: links(c.ticketLinks) };
+    for (const field of Object.keys(told) as (keyof typeof told)[]) if (is[field] !== was[field]) unlike.push([field, was[field], is[field]]);
+  }
+}
 /** One record that has to be stored. */
 const up = async (record: Rec, observedAt?: number) => {
   const done = await write([record], observedAt);
@@ -920,7 +942,10 @@ async function main() {
   await cleanupAll(); // of a run that was cut off
   countries = (await prisma.country.findMany({ select: { id: true } })).map((c) => c.id);
   try {
-    for (const part of [identity, sources, venues, bills, lineups, missingValues, longTexts, pages, logs, places, races]) await part();
+    for (const part of [identity, sources, venues, bills, lineups, missingValues, longTexts, pages, logs, places]) await part();
+    section('what the writer has stored is what the listings say, put together by tell() (#345)');
+    same([compared > 1000, unlike], [true, [['eventName', P + 'Event', P + 'Renamed']]], 'but for a gap: the listing that filled it says something else by now');
+    await races(); // where others write, too
   } finally {
     await cleanupAll();
     await second.$disconnect();
