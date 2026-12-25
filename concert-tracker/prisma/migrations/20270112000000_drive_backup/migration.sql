@@ -12,7 +12,7 @@ CREATE TABLE `DriveBackup` (
     `state` VARCHAR(8) NOT NULL DEFAULT 'ok',
     `problem` VARCHAR(255) NULL,
     `told` VARCHAR(8) NULL,
-    `firstLook` BOOLEAN NOT NULL DEFAULT true,
+    `foundBefore` BOOLEAN NULL,
     `copiedAt` INTEGER NULL,
     `checkedAt` INTEGER NULL,
     `nextAt` INTEGER NOT NULL,

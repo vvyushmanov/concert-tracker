@@ -53,7 +53,7 @@ export async function getDriveState(userId: number, now = nowSec()): Promise<Dri
       copiedAt: row.copiedAt,
       checkedAt: row.checkedAt,
       nextAt: row.nextAt,
-      found: row.state === 'ok' && !row.firstLook && row.checkedAt === null && !busy,
+      found: row.state === 'ok' && row.foundBefore === true && !busy,
       late: now - (row.checkedAt ?? row.createdAt) >= SILENCE,
       trouble: row.state === 'ok' ? null : (row.state as NonNullable<DriveState['drive']>['trouble']),
       problem: row.problem,
@@ -78,7 +78,7 @@ export async function connectDrive(userId: number, account: Account, grant: Gran
     // The copies are known by it: another way to the same server is no other server
     const data = {
       refreshToken: sealToken(grant.refresh), origin: (publicUrl() ?? before?.origin ?? origin).slice(0, 255),
-      state: 'ok', problem: null, told: null, firstLook: true, copiedAt: null, checkedAt: null, nextAt: now, createdAt: now, updatedAt: now,
+      state: 'ok', problem: null, told: null, foundBefore: null, copiedAt: null, checkedAt: null, nextAt: now, createdAt: now, updatedAt: now,
     };
     await tx.driveBackup.upsert({ where: { userId }, update: data, create: { userId, ...data } });
     return null;

@@ -105,7 +105,7 @@ They are told once, by a notification that leads to the settings. A full Drive o
 job says `DONE`. Anything else is `PARTIAL`, an error of this server's `FAILED`.
 
 **Copies from before** are found when it is switched on, on a new server for example. Then the settings offer them for the import first,
-and the first new copy is made a day later. `DriveBackup.firstLook` keeps that question open until Google has answered once.
+and the first new copy is made a day later. `DriveBackup.foundBefore` keeps that question open until Google has answered once.
 
 **Switched off**, the app still has Google's permission, until the user disconnects Google under Account: [why](GOOGLE_CALENDAR.md#how-it-works-libgooglecalendar).
 

@@ -312,6 +312,32 @@ async function theEnd() {
   eq([await copyBackup(ann, { now: now + 4 * DAY }), (await messages(ann)).length, await someCopyIsDue(now + 4 * DAY)], [null, 1, false], 'once');
   eq(await why(listCopies(ann)), 'Google Drive is not connected.', 'and there is nothing to choose');
 
+  title('the first copy breaks off');
+  await prisma.driveBackup.deleteMany({ where: { userId: ann } });
+  google.files.clear();
+  await connect(ann, 'ann');
+  google.files.clear();
+  // The process ends between Google's first answer and the copy, as in a rollout
+  await prisma.driveBackup.update({ where: { userId: ann }, data: { foundBefore: null, copiedAt: null, checkedAt: null, nextAt: now } });
+  const stopped = new AbortController();
+  let free = () => {};
+  const other = alone(() => new Promise<void>((resolve) => { free = resolve; })); // it waits here for its turn
+  const first = copyBackup(ann, { now, signal: stopped.signal }).then(() => 'done', () => 'stopped');
+  for (let i = 0; i < 500 && (await row(ann)).foundBefore === null; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  stopped.abort();
+  eq([await first, (await row(ann)).foundBefore], ['stopped', false], 'Google has answered that there are none, and then it is stopped');
+  free();
+  await other;
+  eq([(await row(ann)).state, (await row(ann)).checkedAt, (await getDriveState(ann)).drive?.found], ['ok', null, false], 'nobody is told of copies from before');
+  eq([await copyBackup(ann, { now: now + 2 * HOUR }), copies('ann').length], [{ copied: true }, 1], 'and the next look makes it');
+
+  title('the copies alone, and Google disconnected');
+  const key = openToken((await row(ann)).refreshToken)!;
+  await switchDriveOff(ann);
+  eq(google.holds(key), true, 'switched off, the permission stays');
+  await disconnectGoogle(ann);
+  eq(google.holds(key), false, 'then it is given back');
+
   title('with the calendar');
   const [calendar, drive] = [google.grant('ann'), google.grant('ann', BOTH)];
   await connectCalendar(ann, account('ann'), { refresh: calendar, scopes: `openid ${CALENDAR_SCOPE}` }, HERE, now);

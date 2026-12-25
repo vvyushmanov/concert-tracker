@@ -293,7 +293,7 @@ model DriveBackup {
   state        String  @default("ok") @db.VarChar(8) // 'ok' | 'retry': no answer lately | 'refused': also a full Drive | 'ended': the permission is over | 'off'
   problem      String? @db.VarChar(255) // what is wrong, unless 'ok'
   told         String? @db.VarChar(8) // the state the user was told of; null again once all is well
-  firstLook    Boolean @default(true) // switched on, and Google not yet asked whether copies from before are there
+  foundBefore  Boolean? // copies from before it was switched on are there, and none was made since; null: Google hasn't been asked yet
   copiedAt     Int? // Unix ts of the newest copy
   checkedAt    Int? // Unix ts: the last time the newest copy had all that is the user's
   nextAt       Int // not looked at before this; set before the work, so a crash doesn't begin it again at once

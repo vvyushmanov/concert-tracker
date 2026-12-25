@@ -115,11 +115,12 @@ async function copy(userId: number, { asked = false, signal, now = nowSec() }: H
     const all = copiesIn(files);
     const mine = all.filter((c) => c.server === labels.server && c.user === labels.user);
     copiedAt = mine[0]?.at ?? null;
-    if (row.firstLook) {
+    if (row.foundBefore === null) {
       // Kept in the row: when Google doesn't answer at first, a later look has to ask the user all the same
-      const waits = all.length > 0 && { state: 'ok', problem: null, told: null, copiedAt, nextAt: now + DAY };
-      await retryWrite(() => prisma.driveBackup.updateMany({ where: same(row), data: { ...waits, firstLook: false, updatedAt: now } }));
-      if (waits) return { waits: all.length };
+      const found = all.length > 0;
+      const waits = found && { state: 'ok', problem: null, told: null, copiedAt, nextAt: now + DAY };
+      await retryWrite(() => prisma.driveBackup.updateMany({ where: same(row), data: { ...waits, foundBefore: found, updatedAt: now } }));
+      if (found) return { waits: all.length };
     }
     const fresh = await whatIsNew(userId, mine[0] && now - mine[0].at < OLD ? mine[0].sum : null, now, signal);
     if (fresh) {
@@ -144,7 +145,7 @@ async function copy(userId: number, { asked = false, signal, now = nowSec() }: H
     await trouble(row, stop, now, asked);
     return { trouble: stop.detail, ours: stop.ours };
   }
-  await retryWrite(() => prisma.driveBackup.updateMany({ where: same(row), data: { state: 'ok', problem: null, told: null, copiedAt, checkedAt: now, nextAt: now + NEXT.good, updatedAt: now } }));
+  await retryWrite(() => prisma.driveBackup.updateMany({ where: same(row), data: { state: 'ok', problem: null, told: null, foundBefore: false, copiedAt, checkedAt: now, nextAt: now + NEXT.good, updatedAt: now } }));
   if (made) console.log(`[job=drive-backup] user ${userId}: copied, ${made.bytes} bytes`);
   return { copied: made !== null };
 }
