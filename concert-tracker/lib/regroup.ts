@@ -11,11 +11,13 @@
 import { createCity, STEPS } from '@/lib/cityGroups';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
-import { BIG_SUBURB_FROM, kmBetween, placeById, placeKey, placeOf, placesNamed, SAME_AREA_KM, suburbOf, type Place, type Point } from '@/lib/places';
+import { kmBetween, placeById, placeKey, placeOf, placesNamed, SAME_AREA_KM, suburbOf, type Place, type Point } from '@/lib/places';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { toLatin } from '@/lib/sameShow';
 
+/** From so many inhabitants on, a place that the rule wouldn't have put where it is is shown to the owner. */
+const SHOWN_FROM = 50_000;
 /** Stored coordinates this far from the place they are of are another place's. */
 const WRONG_COORDS_KM = 25;
 
@@ -225,7 +227,7 @@ function planCountry(countryId: number, code: string, mappings: MappingRow[], ci
       }
     }
 
-    if (place && place.inhabitants >= BIG_SUBURB_FROM && typeof to === 'object' && to.id !== place.id && belongs(m) && byRule(place).id !== to.id) {
+    if (place && place.inhabitants >= SHOWN_FROM && typeof to === 'object' && to.id !== place.id && belongs(m) && byRule(place).id !== to.id) {
       plan.apart.push({ mappingId: m.id, code, spelling: m.spelling, inhabitants: place.inhabitants, city: toLatin(to.name), km: Math.round(kmBetween(place, to)), concerts: m.concerts });
     }
 

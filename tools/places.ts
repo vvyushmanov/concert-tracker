@@ -10,6 +10,8 @@ import { placeKey, PLACES_FILE } from '../concert-tracker/lib/places';
 
 /** Parts of a city, and places that are gone. */
 const LEFT_OUT = ['PPLX', 'PPLH', 'PPLQ', 'PPLW'];
+/** Counted with its whole district: 125,000 people for a village beside Ramsgate, which would be its suburb. */
+const MISCOUNTED = ['2638703']; // Saint Peters, Kent
 const SMALLEST = 1000;
 /** Other names, only of places this big: the small ones have few that anybody writes. */
 const OTHER_NAMES_FROM = 5000;
@@ -18,7 +20,7 @@ const source = process.argv[2];
 if (!source) throw new Error('npx tsx ../tools/places.ts <path to cities1000.txt>');
 
 const places = readFileSync(source, 'utf8').split('\n').map((line) => line.split('\t'))
-  .filter((c) => c.length > 14 && !LEFT_OUT.includes(c[7]) && Number(c[14]) >= SMALLEST)
+  .filter((c) => c.length > 14 && !LEFT_OUT.includes(c[7]) && !MISCOUNTED.includes(c[0]) && Number(c[14]) >= SMALLEST)
   .map((c) => ({ c, country: c[8].toLowerCase() }))
   // By country, then number: lib/places.ts finds one by both
   .sort((a, b) => (a.country < b.country ? -1 : a.country > b.country ? 1 : Number(a.c[0]) - Number(b.c[0])));

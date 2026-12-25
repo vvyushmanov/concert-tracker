@@ -11,7 +11,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { gunzipSync } from 'zlib';
 import { distanceKm } from '@/lib/distance';
-import { fold } from '@/lib/sameShow';
+import { fold, toLatin } from '@/lib/sameShow';
 
 export interface Point {
   latitude: number;
@@ -41,7 +41,7 @@ const OWN_CITY_FROM = 400_000;
 /** How far a city of so many inhabitants reaches: MAX_RADIUS_KM from about 2 million. */
 const radiusKm = (inhabitants: number): number => Math.min(MAX_RADIUS_KM, 25 * Math.sqrt(inhabitants / 1_000_000));
 /** A place this big is a city people know: a suburb only within half of the other's reach (Bonn, Potsdam stay apart). */
-export const BIG_SUBURB_FROM = 100_000;
+const BIG_SUBURB_FROM = 100_000;
 /** Smaller places have no suburbs, and a city is more than twice its suburb. */
 const HAS_SUBURBS_FROM = 20_000;
 const TIMES_ITS_SUBURB = 2;
@@ -104,9 +104,13 @@ export function placeById(country: string, id: number): Place | undefined {
   }
 }
 
-/** The one of them that is meant, or null. `near`: the coordinates stored for the spelling. */
-function meant([first, second]: Place[], all: Place[], near?: Point): Place | null {
+/** The one of them, the biggest first, that is meant, or null. `near`: the coordinates stored for the spelling. */
+function meant(all: Place[], spelling: string, near?: Point): Place | null {
+  const [first, second] = all;
   if (!second || (first.inhabitants > 0 && first.inhabitants >= TIMES_BIGGER * second.inhabitants)) return first;
+  // Löhne and Lohne are two places with one key
+  const exact = all.filter((p) => p.name.toLowerCase() === spelling.trim().toLowerCase());
+  if (exact.length === 1 && exact[0].name !== toLatin(exact[0].name)) return exact[0];
   return (near && all.find((p) => kmBetween(near, p) <= NEARBY_KM)) ?? null;
 }
 
@@ -121,7 +125,7 @@ export const kmBetween = (a: Point, b: Point): number => distanceKm({ lat: a.lat
  * neither does a shortened spelling whose stored coordinates point elsewhere ("Hahn / Hunsrück").
  */
 export function placeOf(country: string, city: string, near?: Point): Place | undefined {
-  const pick = (all: Place[]) => meant(all, all, near);
+  const pick = (all: Place[]) => meant(all, city, near);
   const whole = placesNamed(country, city);
   if (whole.length) return pick(whole) ?? undefined;
   const found = shortened(country, city, pick);

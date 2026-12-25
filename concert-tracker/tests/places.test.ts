@@ -37,6 +37,8 @@ means('de', 'Neunkirchen (no such part)', undefined);
 eq(placeOf('de', 'Neunkirchen', { latitude: 49.35, longitude: 7.18 })?.inhabitants! > 40_000, true, 'the one at its stored coordinates');
 eq(placeOf('fr', 'Montreuil', { latitude: 50.46, longitude: 1.76 })?.latitude! < 49, true, 'the Montreuil beside Paris, wherever it was stored to be');
 
+eq([placeOf('de', 'Löhne', { latitude: 52.66, longitude: 8.24 })?.name, placeOf('de', 'Lohne')?.name], ['Löhne', undefined], 'Löhne is not Lohne, wherever it was stored to be');
+
 console.log('\n== a part in brackets, a suburb, what the list does not know ==');
 means('fr', 'Lyon (Villeurbanne)', 'Lyon');
 means('fr', 'Lyon (Décines-Charpieu)', 'Lyon');
