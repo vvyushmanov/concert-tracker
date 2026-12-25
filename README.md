@@ -43,7 +43,8 @@ first, 15 at most. The sign-in page says how long.
 
 People can also sign in with Google or Spotify, and join by an invitation link:
 [docs/SIGN_IN.md](docs/SIGN_IN.md). With Google, the concerts one goes to can also be in one's own
-Google Calendar: [docs/GOOGLE_CALENDAR.md](docs/GOOGLE_CALENDAR.md).
+Google Calendar ([docs/GOOGLE_CALENDAR.md](docs/GOOGLE_CALENDAR.md)), and a copy of all that is one's own on
+one's Google Drive ([docs/BACKUP.md](docs/BACKUP.md)).
 
 ### On one machine, without a cluster
 

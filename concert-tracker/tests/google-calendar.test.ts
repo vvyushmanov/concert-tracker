@@ -273,11 +273,11 @@ async function switchingOff() {
   google.trouble.delete('ann');
   const key = openToken((await row(ann)).refreshToken)!;
   eq(await disconnectCalendar(ann, 'delete'), null, 'then it could');
-  eq([google.of('ann').length, google.holds(key), await prisma.calendarEntry.count({ where: { userId: ann } })], [0, false, 0], 'calendar, permission and entries are gone');
+  eq([google.of('ann').length, google.holds(key), await prisma.calendarEntry.count({ where: { userId: ann } })], [0, true, 0], 'calendar and entries are gone. The permission is not given back: it may be one for the Drive too (tests/drive-backup.test.ts)');
   eq((await getCalendarState(ann)).account, 'ann@example.com', 'the account still signs them in');
   eq(await disconnectCalendar(bob, 'keep'), null, 'or without deleting it');
   const [kept] = google.of('bob');
-  eq([kept.id === (await row(bob)).calendarId, (await row(bob)).refreshToken, (await getCalendarState(bob)).calendar, await calendarSwitch(bob)], [true, '', null, 'off'], 'then it stays there, and the key is thrown away');
+  eq([kept.id === (await row(bob)).calendarId, (await getCalendarState(bob)).calendar, await calendarSwitch(bob)], [true, null, 'off'], 'then it stays there');
   eq([await disconnectCalendar(bob, 'keep'), await syncCalendar(bob)], [null, null], 'off is off');
   await mark(bob, await concert('Bob', 7), 'GOING');
   await connect(bob, 'bob');

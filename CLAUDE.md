@@ -34,6 +34,7 @@ concert-tracker/          The app: Next.js (App Router), TypeScript, Tailwind, N
 │   ├── spotify/, plays.ts, hints.ts, setlists/                             plays, follows, playlists, suggested artists
 │   ├── oauth/, google/, identities.ts, invites.ts, signIn*.ts, users.ts    signing in and joining
 │   ├── googleCalendar/, calendarEvent.ts, concertLinks.ts                  calendars, links to maps and hotels
+│   ├── backup/, driveBackup/                                               a user's own backup, and its copies on Google Drive
 │   └── trips/, flights/                                                    trips and what they cost
 ├── prisma/               schema.prisma (the one description of the database), migrations/
 ├── scripts/              Python, on its way out (#71): ingest_json.py stores a page; startup.sh, mariadb.cnf

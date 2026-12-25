@@ -30,6 +30,7 @@ enum NotificationType {
   SPOTIFY // the connection is over or about to end, or Spotify gives out nothing any more (#165)
   CALENDAR // the same for the calendar in Google Calendar (#237)
   TRIP // something about a saved trip (#220)
+  BACKUP // the copy of the user's backup on their Google Drive doesn't get there any more (#326)
 }
 
 // What a user decided about a concert (#35). "Saved" is INTERESTED or GOING.
@@ -228,6 +229,7 @@ model User {
   identities      Identity[]
   invites         Invite[]
   googleCalendar  GoogleCalendar?
+  driveBackup     DriveBackup?
   trips           Trip[]
   turnedDownWeeks TurnedDownWeek[]
   artistHints     ArtistHint[]
@@ -252,10 +254,10 @@ model Identity {
 // The calendar "Concerts" that the app keeps in a user's Google Calendar (#237), docs/GOOGLE_CALENDAR.md.
 model GoogleCalendar {
   userId       Int     @id
-  refreshToken String  @db.Text // sealed with this server's AUTH_SECRET (lib/secretBox.ts); '' when 'off'
-  calendarId   String? @db.VarChar(255) // its ID there; null: not made yet
+  refreshToken String  @db.Text // sealed with this server's AUTH_SECRET (lib/secretBox.ts). Kept when 'off': the permission is given back with it (lib/google/disconnect.ts)
+  calendarId   String? @db.VarChar(255) // its ID there; null: not made yet, or 'off' and deleted
   origin       String  @db.VarChar(255) // where the user opened this app: for the links in the entries, without PUBLIC_URL
-  state        String  @default("ok") @db.VarChar(8) // 'ok' | 'retry': no answer lately | 'refused' | 'gone': deleted there | 'ended': the permission is over | 'off': switched off, and left there
+  state        String  @default("ok") @db.VarChar(8) // 'ok' | 'retry': no answer lately | 'refused' | 'gone': deleted there | 'ended': the permission is over | 'off': switched off
   problem      String? @db.VarChar(255) // what Google said, unless 'ok'
   told         String? @db.VarChar(8) // the state the user was told of; null again once all is well
   checkedAt    Int? // Unix ts: the last time everything in it was as it should be
@@ -280,6 +282,25 @@ model CalendarEntry {
   @@id([userId, eventId])
   @@unique([userId, concertId])
   @@index([concertId])
+}
+
+/// A copy of the user's backup on their Google Drive, once a day (#326, lib/driveBackup/, docs/BACKUP.md).
+/// The copies themselves are only there: Google is asked for them.
+model DriveBackup {
+  userId       Int     @id
+  refreshToken String  @db.Text // sealed with this server's AUTH_SECRET (lib/secretBox.ts). Kept when 'off', as the calendar's
+  origin       String  @db.VarChar(255) // this server's address as the user opened it: the copies carry it, and it stays when they switch it off and on
+  state        String  @default("ok") @db.VarChar(8) // 'ok' | 'retry': no answer lately | 'refused': also a full Drive | 'ended': the permission is over | 'off'
+  problem      String? @db.VarChar(255) // what is wrong, unless 'ok'
+  told         String? @db.VarChar(8) // the state the user was told of; null again once all is well
+  foundBefore  Boolean? // copies from before it was switched on are there, and none was made since; null: Google hasn't been asked yet
+  copiedAt     Int? // Unix ts of the newest copy
+  checkedAt    Int? // Unix ts: the last time the newest copy had all that is the user's
+  nextAt       Int // not looked at before this; set before the work, so a crash doesn't begin it again at once
+  createdAt    Int // when it was switched on, the last time
+  updatedAt    Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // A plan the user has saved (#217), docs/TRIPS.md. Nobody else sees it, but friends see a part of one that is `shown` (#221).

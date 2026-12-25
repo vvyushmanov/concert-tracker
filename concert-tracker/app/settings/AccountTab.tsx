@@ -106,9 +106,9 @@ export default function AccountTab({ ended }: { ended: string | null }) {
         {(google.available || google.name) && (
           <li className={line}>
             <ProviderLogo id="google" />
-            {text('Google', google.name ? `Connected: ${google.name}.${google.calendar ? ' It also keeps your calendar “Concerts”.' : ''}` : 'Not connected.')}
+            {text('Google', google.name ? `Connected: ${google.name}.${google.calendar ? ' It also keeps your calendar “Concerts”.' : ''}${google.drive ? ' Your backup is copied to its Google Drive.' : ''}` : 'Not connected.')}
             {google.name
-              ? <button type="button" disabled={busy} onClick={() => act(`Google is disconnected.${google.calendar ? ' Your calendar “Concerts” stays there as it is now.' : ''}`, 'DELETE')} className={danger}>Disconnect Google</button>
+              ? <button type="button" disabled={busy} onClick={() => act(`Google is disconnected.${google.calendar ? ' Your calendar “Concerts” stays there as it is now.' : ''}${google.drive ? ' The copies of your backup stay on your Google Drive, and no new ones are made.' : ''}`, 'DELETE')} className={danger}>Disconnect Google</button>
               // Not a Link: it leaves the site, and looking ahead at it would start connecting.
               : <a href="/api/google/connect" className={plain}>Connect Google</a>}
           </li>

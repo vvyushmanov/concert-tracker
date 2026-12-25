@@ -58,10 +58,11 @@ async function clear() {
   await prisma.jobRun.deleteMany();
   await prisma.ingestBatch.deleteMany({ where: { batchId: { startsWith: P } } });
 }
-/** No page and no run yet, but for the job that has nothing to do with pages. */
+/** No page and no run yet, but for the jobs that have nothing to do with pages. */
 async function noCrawl() {
   await clear();
   await ran('entry-rules', 'DONE', HOUR);
+  await ran('drive-backup', 'DONE', HOUR);
 }
 /** Every job did its work that long ago, but for these. */
 async function allRan(ago: number, ...but: Job[]) {
@@ -90,7 +91,7 @@ async function look(uptime = ALONE_AFTER_S): Promise<string[]> {
 }
 const SETTLED = ['coords', 'delisted', 'metadata'];
 /** Whatever pages come. */
-const DAILY = ['calendar', 'coords', 'entry-rules', 'metadata', 'news'];
+const DAILY = ['calendar', 'coords', 'drive-backup', 'entry-rules', 'metadata', 'news'];
 const sorted = (jobs: string[]) => [...jobs].sort();
 
 async function main() {
@@ -139,7 +140,7 @@ async function main() {
   eq(sorted(await look()), DAILY, 'but some run every day');
   await allRan(24 * HOUR);
   await page(0, 'PENDING');
-  eq(await look(), ['entry-rules'], 'the entry rules have nothing to do with pages: none keeps them waiting');
+  eq(sorted(await look()), ['drive-backup', 'entry-rules'], 'the backups and the entry rules have nothing to do with pages: none keeps them waiting');
   await allRan(24 * HOUR);
   await ran('coords', 'DONE', HOUR, 'x');
   await ran('metadata', 'DONE', HOUR, 'artist-1');

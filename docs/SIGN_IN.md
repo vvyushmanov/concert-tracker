@@ -30,7 +30,8 @@ Once, by the owner of the server. It costs nothing.
 4. Copy the client ID and the client secret into **Global settings**. Google shows the secret only
    once. (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the environment fill them on the first start.)
 
-For the calendar "Concerts" there is a bit more to switch on: [GOOGLE_CALENDAR.md](GOOGLE_CALENDAR.md).
+For the calendar "Concerts" there is a bit more to switch on ([GOOGLE_CALENDAR.md](GOOGLE_CALENDAR.md)), and for the
+copies of a backup on Google Drive, too ([BACKUP.md](BACKUP.md#setting-it-up)).
 
 The address is `PUBLIC_URL`. Without it, it is the one the browser asked for.
 
@@ -80,7 +81,7 @@ only the browser that began it can finish it. Another site can't begin it.
 - **Whose account it is** says the ID there (`Identity.subject`: Google's `sub`, Spotify's `account_id`),
   never an email address. Two profiles are never merged.
 - **Google** is asked with PKCE, `state` and `nonce` (`lib/google/api.ts`, with `oauth4webapi`). No token
-  of theirs is kept, unless they switch on the calendar "Concerts" ([GOOGLE_CALENDAR.md](GOOGLE_CALENDAR.md)). The email address is stored only to show which account it is.
+  of theirs is kept, unless they switch on the calendar "Concerts" ([GOOGLE_CALENDAR.md](GOOGLE_CALENDAR.md)) or the copies on Google Drive ([BACKUP.md](BACKUP.md)): one for each. The email address is stored only to show which account it is.
 - **The session** is Auth.js's, the same as with a password. `flow.ts` gives the provider `identity` in
   `auth.ts` a ticket that never leaves the server and is good for a minute.
 - **A session follows its user** (`lib/sessionUser.ts`): every request takes the name and the role from the

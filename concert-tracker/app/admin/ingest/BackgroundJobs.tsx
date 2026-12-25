@@ -15,6 +15,7 @@ const NAME: Record<Job, string> = {
   spotify: 'Plays from Spotify',
   calendar: 'Google Calendars',
   'entry-rules': 'Entry rules for visas',
+  'drive-backup': 'Backups to Google Drive',
 };
 const OUTCOME: Record<JobOutcome, { text: string; color: string }> = {
   RUNNING: { text: 'Running', color: '' },

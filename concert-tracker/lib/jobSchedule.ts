@@ -16,6 +16,7 @@ import { betweenBatches, drainLoop } from '@/app/api/ingest/worker';
 import { fillCityCoords } from '@/lib/cityCoords';
 import { runDataCheck } from '@/lib/dataSanity';
 import { checkDelisted } from '@/lib/delisted';
+import { copyBackups, someCopyIsDue } from '@/lib/driveBackup/copy';
 import { mergeDuplicates } from '@/lib/duplicates';
 import { someCalendarWaits, syncCalendars } from '@/lib/googleCalendar/sync';
 import { workerEnabled } from '@/lib/ingestSwitch';
@@ -68,6 +69,8 @@ async function mergeWhatIsDouble(): Promise<boolean> {
 
 const RULES: Rule[] = [
   { job: 'entry-rules', quiet: 0, pages: false, daily: true, long: true, run: runEntryRules },
+  // Each user has a time of their own (DriveBackup.nextAt)
+  { job: 'drive-backup', quiet: 0, pages: false, daily: true, long: true, good: ['DONE', 'PARTIAL'], left: () => someCopyIsDue(), run: () => copyBackups() },
   { job: 'delisted', quiet: SETTLED, run: checkDelisted },
   { job: 'coords', quiet: SETTLED, daily: true, long: true, run: fillCityCoords },
   { job: 'metadata', quiet: SETTLED, daily: true, long: true, left: unfinishedSince, run: () => enrichAllArtists('schedule') },
