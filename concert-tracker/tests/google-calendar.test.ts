@@ -297,10 +297,12 @@ async function offering() {
   const user = async (name: string) => (await prisma.user.create({ data: { username: P + name, hashedPassword: 'x', createdAt: now, updatedAt: now } })).id;
   const [cat, dan] = [await user('cat'), await user('dan')];
   const [one, two] = [await concert('One', 8), await concert('Two', 9)];
+  await mark(cat, await concert('Was', -9), 'GOING');
+  eq(await offerCalendar(cat), false, 'not for a concert that is over: the calendar would be empty');
   await mark(cat, one, 'INTERESTED');
   eq(await offerCalendar(cat), false, 'not before they go anywhere');
   await mark(cat, one, 'GOING');
-  eq((await Promise.all([offerCalendar(cat), offerCalendar(cat)])).sort(), [false, true], 'at the first concert they go to, and to one of two tabs');
+  eq((await Promise.all([offerCalendar(cat), offerCalendar(cat)])).sort(), [false, true], 'at the first concert ahead that they go to, whatever they were at before, and to one of two tabs');
   await mark(cat, one, 'NONE');
   await mark(cat, two, 'GOING');
   eq(await offerCalendar(cat), false, 'never again');

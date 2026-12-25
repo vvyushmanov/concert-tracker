@@ -227,6 +227,11 @@ test('the passport says at once where it takes a visa', async ({ page, user, all
   await page.route('**/api/settings/visas', (route) => route.fulfill({ status: 500 }), { times: 1 });
   await passport.getByLabel('Your passport').selectOption('ge');
   await expect(passport.getByRole('alert')).toHaveText('Couldn’t save. Choose it again.');
+  await expect(passport.getByLabel('Your passport')).toHaveValue(''); // or the same one couldn't be chosen again
+  await passport.getByLabel('Your passport').selectOption('ge');
+  // One's own country needs no visa, though no passport's rules say so
+  await expect(passport.getByRole('definition')).toHaveText(['Austria, Georgia']);
+  await expect(passport.getByRole('alert')).toHaveCount(0);
   await passport.getByLabel('Your passport').selectOption('tr');
   // Who lives in Germany needs no visa for Austria, whatever the passport. Their own country isn't in it
   await expect(passport.getByRole('definition')).toHaveText(['Austria, Georgia']);

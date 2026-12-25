@@ -66,14 +66,14 @@ export async function calendarSwitch(userId: number): Promise<'on' | 'off' | nul
 
 const OFFERED = 'CALENDAR_OFFERED';
 /**
- * Offer them the calendar now? Only once, at the first concert they are Going to (#359): with
- * none it would be empty. A yes counts as offered: whoever asks has to show it.
+ * Offer them the calendar now? Only once, at the first concert ahead that they are Going to (#359):
+ * with none it would be empty. A yes counts as offered: whoever asks has to show it.
  */
 export async function offerCalendar(userId: number, now = nowSec()): Promise<boolean> {
   const [app, calendar, going, offered] = await Promise.all([
     googleApp(),
     prisma.googleCalendar.count({ where: { userId } }),
-    prisma.userConcert.count({ where: { userId, status: 'GOING' } }),
+    prisma.userConcert.count({ where: { userId, status: 'GOING', concert: { dateEnd: { gte: earliestToday(now) } } } }),
     prisma.userSetting.count({ where: { userId, key: OFFERED } }),
   ]);
   if (!app || calendar > 0 || going !== 1 || offered > 0) return false;
