@@ -44,12 +44,14 @@ const unknown = (file: Backup): Backup['concerts'][number] => {
   const number = 700_000_000 + (process.pid % 100_000) * 100 + made.length;
   const event_url = `https://en.concerts-metal.com/concert_-_Copper_Teeth-${number}.html`;
   made.push(event_url);
+  const seenAt = file.madeAt - DAY;
   return {
+    name: `${day} ${event_url}`,
     listing: {
       event_url, event_name: `Copper Teeth, the night no. ${number}`, date_start: day, date_end: day, venue: 'Salão Nove',
       city: 'Berlin', country: 'de', postal_code: null, performers: ['Copper Teeth'], image_url: null, organizer: null, organizer_url: null, ticket_links: [],
     },
-    seenAt: file.madeAt - DAY, goneAt: null, also: [],
+    seenAt, goneAt: null, sources: [{ url: event_url, said: null, since: null, seenAt, goneAt: null }],
   };
 };
 
@@ -66,7 +68,7 @@ test('a backup is downloaded, shown and imported', async ({ page, user }) => {
   await fine(page);
   const { name, text, file } = await download(page);
   expect(name).toMatch(/^concert-tracker-\d{4}-\d\d-\d\d\.json$/);
-  expect([file.app, file.version]).toEqual(['concert-tracker', 1]);
+  expect([file.app, file.version]).toEqual(['concert-tracker', 2]);
   expect(text).toContain('Hotel at the station');
   expect(text).not.toContain(user.hashedPassword);
 
@@ -82,7 +84,7 @@ test('a backup is downloaded, shown and imported', async ({ page, user }) => {
   Object.assign(theirs, { status: 'GOING', notes: 'Ana has the tickets', updatedAt: file.madeAt - 60 });
   const extra = unknown(file);
   file.concerts.push(extra);
-  file.marks.push({ concert: extra.listing.event_url, status: 'GOING', notes: null, private: false, createdAt: 2000, updatedAt: 2000 });
+  file.marks.push({ concert: extra.name, status: 'GOING', notes: null, private: false, createdAt: 2000, updatedAt: 2000 });
   await choose(page, file);
   await said(page, 'What my-backup.json would do:');
   await expect(line(page, 'Marks and notes')).toHaveText('1 added, 1 changed');
@@ -119,7 +121,7 @@ test('a wrong file and a broken connection say what to do', async ({ page, allow
   await choose(page, 'Dear diary');
   await expect(alert).toHaveText('This is no backup from this app, or it is damaged. Choose the file you downloaded here.');
   await fine(page);
-  await choose(page, { ...file, version: 2 });
+  await choose(page, { ...file, version: 3 });
   await expect(alert).toHaveText('This file is from a newer version of the app than this server has. Update the server first.');
   await page.route('**/api/settings/backup*', (route) => route.abort());
   await choose(page, file);
@@ -160,7 +162,7 @@ test.describe('for an admin', () => {
     const { file } = await download(page);
     const extra = unknown(file);
     file.concerts.push(extra);
-    file.marks.push({ concert: extra.listing.event_url, status: 'GOING', notes: 'My first one', private: true, createdAt: 2000, updatedAt: 2000 });
+    file.marks.push({ concert: extra.name, status: 'GOING', notes: 'My first one', private: true, createdAt: 2000, updatedAt: 2000 });
     await choose(page, file);
     await expect(line(page, 'Concerts new to this server')).toHaveText('1 added');
     await expect(line(page, 'Marks and notes')).toHaveText('1 added');

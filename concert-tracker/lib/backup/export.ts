@@ -7,8 +7,9 @@
  */
 import type { Prisma } from '@prisma/client';
 import { concertDayKey, serverToday } from '@/lib/concertDates';
+import { readSaid } from '@/lib/ingest/said';
 import { prisma } from '@/lib/prisma';
-import { sourceIdFromUrl } from '@/lib/sameShow';
+import { leadingOf } from '@/lib/sameShow';
 import { readTickets, withEnds, type TicketFor } from '@/lib/trips/tickets';
 import { SEEN, TELL_FIELD, TELLS, type Tells } from '@/lib/trips/tell';
 import { APP, VERSION, type Backup, type BackupArtist, type BackupConcert, type BackupPlays, type BackupEnd, type BackupTrip } from './format';
@@ -70,8 +71,8 @@ async function read(tx: Tx, userId: number, now: number): Promise<Backup> {
   const inWeeks = given.map(current);
   const turnedDown = notInTrip.map(current);
   const concerts = await concertsOf(tx, [...new Set([...marks.map((m) => m.concertId), ...trips.flatMap((t) => t.concerts.map((c) => c.concertId)), ...inWeeks.flat(), ...turnedDown.flat()])]);
-  const urlOf = (id: number) => concerts.get(id)!.listing.event_url;
-  const urlsOf = (ids: number[]) => ids.filter((id) => concerts.has(id)).map(urlOf).sort();
+  const nameOf = (id: number) => concerts.get(id)!.name;
+  const namesOf = (ids: number[]) => ids.filter((id) => concerts.has(id)).map(nameOf).sort();
 
   const tickets = await ticketsOf(tx, trips);
 
@@ -83,21 +84,21 @@ async function read(tx: Tx, userId: number, now: number): Promise<Backup> {
     })),
     countries: countries.map((c) => c.country.code).sort(),
     artists: await artistsOf(tx, userId),
-    marks: marks.map((m) => ({ concert: urlOf(m.concertId), status: m.status, notes: m.notes, private: m.isPrivate, createdAt: m.createdAt, updatedAt: m.updatedAt })).sort(by((m) => m.concert)),
+    marks: marks.map((m) => ({ concert: nameOf(m.concertId), status: m.status, notes: m.notes, private: m.isPrivate, createdAt: m.createdAt, updatedAt: m.updatedAt })).sort(by((m) => m.concert)),
     trips: trips.map((t, i): BackupTrip => ({
       name: t.name, notes: t.notes, out: concertDayKey(t.dayOut), back: concertDayKey(t.dayBack),
-      concerts: t.concerts.map((c) => ({ concert: urlOf(c.concertId), must: c.must })).sort(by((c) => c.concert)),
-      turnedDown: urlsOf(turnedDown[i]),
+      concerts: t.concerts.map((c) => ({ concert: nameOf(c.concertId), must: c.must })).sort(by((c) => c.concert)),
+      turnedDown: namesOf(turnedDown[i]),
       tells: Object.fromEntries(TELLS.map((k) => [k, t[TELL_FIELD[k]]])) as Tells,
       visaTold: t.told.flatMap(({ what, day }) => (day !== null && what.startsWith('visa:') ? { days: Number(what.split(':')[1]), by: concertDayKey(day) } : [])).sort(by((v) => `${v.by} ${v.days}`)),
       createdAt: t.createdAt, updatedAt: t.updatedAt,
       ...(tickets[i].length > 0 && { tickets: tickets[i] }),
     })),
     weeks: weeks
-      .map((w, i) => ({ back: concertDayKey(w.dayBack), concerts: urlsOf(inWeeks[i]) }))
+      .map((w, i) => ({ back: concertDayKey(w.dayBack), concerts: namesOf(inWeeks[i]) }))
       .filter((w) => w.concerts.length > 0).sort(by((w) => `${w.back} ${w.concerts.join(' ')}`)),
     plays: await playsOf(tx, userId),
-    concerts: [...concerts.values()].sort(by((c) => c.listing.event_url)),
+    concerts: [...concerts.values()].sort(by((c) => c.name)),
   };
 }
 
@@ -115,27 +116,32 @@ async function ticketsOf(tx: Tx, trips: { tickets: string | null; concerts: { kn
 }
 
 async function concertsOf(tx: Tx, ids: number[]): Promise<Map<number, BackupConcert>> {
-  const found = new Map<number, BackupConcert>();
+  const found: [id: number, concert: Omit<BackupConcert, 'name'>][] = [];
   for (let i = 0; i < ids.length; i += IDS) {
     const rows = await tx.concert.findMany({
       where: { id: { in: ids.slice(i, i + IDS) } },
       include: { cityMapping: { select: { originalCity: true } }, countryObj: { select: { code: true } }, sources: { orderBy: { sourceId: 'asc' } } },
     });
     for (const c of rows) {
-      const own = c.sources.find((s) => s.sourceId === sourceIdFromUrl(c.eventUrl));
-      found.set(c.id, {
+      found.push([c.id, {
         listing: {
           event_url: c.eventUrl, event_name: c.eventName, date_start: concertDayKey(c.dateStart), date_end: concertDayKey(c.dateEnd), venue: c.venue || null,
           city: c.cityMapping.originalCity, country: c.countryObj.code, postal_code: c.postalCode, performers: parseList(c.performers).map(String),
           image_url: c.imageUrl, organizer: c.organizer, organizer_url: c.organizerUrl, ticket_links: parseList(c.ticketLinks),
         },
-        seenAt: own?.lastSeenAt ?? c.updatedAt,
+        seenAt: leadingOf(c)?.lastSeenAt ?? c.updatedAt,
         goneAt: c.delistedAt,
-        also: c.sources.filter((s) => s !== own).map((s) => ({ url: s.eventUrl, seenAt: s.lastSeenAt })),
-      });
+        sources: c.sources.map((s) => ({ url: s.eventUrl, said: readSaid(s.said), since: s.firstSeenAt, seenAt: s.lastSeenAt, goneAt: s.goneAt })),
+      }]);
     }
   }
-  return found;
+  // Its day and address: a tour's page is the page of all its dates. Even one day may have two, which nothing but what they say tells apart
+  const times = new Map<string, number>();
+  return new Map(found.map(([id, c]) => ({ id, c, text: JSON.stringify(c.listing) })).sort(by((o) => o.text)).map(({ id, c }) => {
+    const name = `${c.listing.date_start} ${c.listing.event_url}`;
+    times.set(name, (times.get(name) ?? 0) + 1);
+    return [id, { name: times.get(name)! > 1 ? `${name} ${times.get(name)}` : name, ...c }];
+  }));
 }
 
 /** Followed, with old numbers of Last.fm, or turned down when they were suggested. */

@@ -11,6 +11,7 @@ import { importBackup, type Outcome } from '@/lib/backup/import';
 import { concertDayKey, DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
 import { getHome } from '@/lib/homeCity';
 import { writeRecord } from '@/lib/ingest/concert';
+import { saidBy, storeSaid } from '@/lib/ingest/said';
 import { tellEverybody } from '@/lib/newsDigest';
 import { prisma } from '@/lib/prisma';
 import { finishHistory, storePart } from '@/lib/spotify/history';
@@ -74,7 +75,8 @@ const NOTHING = { settings: 0, countries: 0, artists: [0, 0], turnedDown: 0, con
 const empty = (more: Partial<Backup> = {}): Backup => ({
   app: APP, version: VERSION, madeAt: now, settings: {}, countries: [], artists: [], marks: [], trips: [], weeks: [], plays: { files: [], tracks: [], at: [], track: [] }, concerts: [], ...more,
 });
-const from = (record: BackupConcert['listing'], more: Partial<BackupConcert> = {}): BackupConcert => ({ listing: record, seenAt: now - DAY, goneAt: null, also: [], ...more });
+const from = (record: BackupConcert['listing'], more: Partial<BackupConcert> = {}): BackupConcert =>
+  ({ name: record.event_url, listing: record, seenAt: now - DAY, goneAt: null, sources: [{ url: record.event_url, said: null, since: null, seenAt: more.seenAt ?? now - DAY, goneAt: null }], ...more });
 const mark = (concert: string, more: Partial<Backup['marks'][number]> = {}): Backup['marks'][number] => ({ concert, status: 'GOING', notes: null, private: false, createdAt: now - 50 * DAY, updatedAt: now - 50 * DAY, ...more });
 
 const ALL = { visa: true, gone: true, near: true, price: true };
@@ -97,9 +99,12 @@ async function fill(): Promise<number> {
   const ids = [
     await store(listing(1, 30, ['Alder', 'Birch'])), await store(listing(2, 33, ['Cedar'], { venue: null, date_end: day(34), image_url: null, organizer: null, organizer_url: null, postal_code: null, ticket_links: [] })),
     await store(listing(3, -200, ['Älder & "Söhne" 🤘'], { city: `${P}Köln`, country: 'de' }), now - 220 * DAY), await store(listing(4, 60, ['Dogwood'])), await store(listing(5, 61, ['Elm'])),
-    await store(listing(6, 90, ['Fir'], { event_url: `https://www.example.com/${P}fir` })),
+    await store(listing(6, 90, ['Fir'])),
   ];
-  await prisma.concertSource.create({ data: { sourceId: sourceIdFromUrl(url(11))!, concertId: ids[0], eventUrl: url(11), lastSeenAt: now - 9 * DAY } });
+  await prisma.concertSource.create({ data: {
+    sourceId: sourceIdFromUrl(url(11))!, concertId: ids[0], eventUrl: url(11), firstSeenAt: now - 40 * DAY, lastSeenAt: now - 9 * DAY, goneAt: now - 8 * DAY,
+    said: storeSaid(saidBy(listing(11, 30, ['Alder'], { venue: 'TBA' })), { city: `${P}Lissabon`, country: 'Portugal' }),
+  } });
   await prisma.concert.update({ where: { id: ids[3] }, data: { delistedAt: now - 3 * DAY } });
   const at = (days: number) => ({ createdAt: now - days * DAY - 5, updatedAt: now - days * DAY });
   await prisma.userConcert.createMany({ data: [
@@ -331,6 +336,50 @@ async function mergedAndTrips() {
   await wipe();
 }
 
+/** A band's tour page is the page of all its dates, and another server may have a show from elsewhere (#345). */
+async function shows() {
+  console.log('Which concert it is:');
+  const me = await newUser('one');
+  const tour = `https://band.example/${P}tour`;
+  const dates: [number, string][] = [[30, 'Lisbon'], [30, 'Porto'], [31, 'Lisbon']];
+  const ids: number[] = [];
+  for (const [i, [days, city]] of dates.entries()) {
+    const id = await store(listing(i + 1, days, ['Alder'], { city: P + city }));
+    await prisma.concertSource.updateMany({ where: { concertId: id }, data: { sourceId: `web:${P}${i}`, eventUrl: tour } });
+    await prisma.concert.update({ where: { id }, data: { eventUrl: tour } });
+    ids.push(id);
+  }
+  await prisma.userConcert.createMany({ data: ids.map((concertId, i) => ({ userId: me, concertId, status: 'GOING', notes: `no. ${i}`, createdAt: now - DAY, updatedAt: now - DAY })) });
+  const file = await exportBackup(me, now);
+  eq(file.concerts.map((c) => c.name), [`${day(30)} ${tour}`, `${day(30)} ${tour} 2`, `${day(31)} ${tour}`], 'each date of a tour page has a name of its own');
+  const you = await newUser('two');
+  const done = await add(you, file);
+  const marks = async (userId: number) => (await prisma.userConcert.findMany({ where: { userId }, orderBy: { concertId: 'asc' } })).map((m) => [m.concertId, m.notes]);
+  eq([done.marks.added, await marks(you)], [3, ids.map((id, i) => [id, `no. ${i}`])], 'and its mark comes to that date');
+  await prisma.concert.updateMany({ where: { id: { in: ids } }, data: { venue: 'Club' } });
+  const third = await newUser('three');
+  await add(third, file);
+  eq((await marks(third)).map(([id]) => id), ids, 'also when its page has another venue by now');
+  // A hall's page has two shows that evening, and this server knows only the first
+  const two = structuredClone(file);
+  two.concerts[1] = { ...two.concerts[0], name: two.concerts[1].name, listing: { ...two.concerts[0].listing, performers: [`${P}Birch`], venue: 'Cellar' } };
+  const fourth = await newUser('four');
+  const halls = await add(fourth, two);
+  eq([(await marks(fourth)).map(([id, notes]) => [id, notes]), halls.leftOut.concerts.length], [[[ids[0], 'no. 0'], [ids[2], 'no. 2']], 1], 'another show on that page is not it');
+  await wipe();
+
+  const here = [await store(listing(1, 30, ['Alder', 'Birch'], { city: `${P}Köln`, country: 'de', venue: 'Hall' })), await store(listing(2, 31, ['Cedar'], { venue: 'Hall' }))];
+  const they = await newUser('one');
+  const there = empty({ concerts: [
+    from(listing(5001, 30, ['ALDER'], { city: `${P}Koln`, country: 'de', venue: null })), // another spelling, and posted before the venue was known
+    from(listing(3, 31, ['Cedar'], { venue: 'Club' })), from(listing(5002, 30, ['Alder'], { city: `${P}Köln`, country: 'at', venue: 'Hall' })), from(listing(5003, 32, ['Cedar'], { venue: 'Hall' })),
+  ] });
+  there.marks = there.concerts.map((c) => mark(c.name));
+  const outcome = await add(they, there);
+  eq([await marks(they), outcome.leftOut.concerts.length], [[[here[0], null]], 3], 'a show this server has under another number is that one; not one at another hall, in another country or on another day');
+  await wipe();
+}
+
 /** A trip to Wien, imported where one of its concerts is unknown and another fits into it. */
 async function tripsAndNews() {
   console.log('What a user is told about an imported trip:');
@@ -398,7 +447,7 @@ async function catalogue() {
   const done = await add(me, file, { admin: true });
   eq([done.concerts, done.marks.added, done.leftOut.concerts.map((c) => c.why)], [4, 5, ['nobody knows its country', 'nobody is named as playing there', 'its address is none']], 'which ones are left out, and why');
   const row = async (n: number) => prisma.concert.findUniqueOrThrow({ where: { id: await idOf(url(n)) } });
-  eq([(await row(21)).id, (await row(1)).delistedAt], [live, null], 'a show that is here under another number is that one, and still on');
+  eq([await prisma.userConcert.count({ where: { userId: me, concertId: live } }), (await row(1)).delistedAt], [1, null], 'a show that is here under another number is that one, and still on');
   eq([(await row(22)).delistedAt, (await row(23)).delistedAt, (await row(24)).delistedAt], [now, null, null], 'one the last crawls would have found is gone; not one of the past');
   eq([(await row(28)).imageUrl, (await row(28)).organizerUrl], [null, null], 'no picture from elsewhere, and no link that is none');
   eq(await prisma.notification.count({ where: { userId: me } }), 0, 'and nobody is told');
@@ -448,7 +497,7 @@ async function main() {
   await wipe();
   const had = (await prisma.country.findMany({ select: { id: true } })).map((c) => c.id);
   try {
-    for (const part of [roundTrip, withoutAdmin, twoStates, mergedAndTrips, tripsAndNews, catalogue, plays, brokenOff]) await part();
+    for (const part of [roundTrip, withoutAdmin, twoStates, shows, mergedAndTrips, tripsAndNews, catalogue, plays, brokenOff]) await part();
   } finally {
     await wipe();
     await prisma.country.deleteMany({ where: { id: { notIn: had } } }); // the next file has the same database

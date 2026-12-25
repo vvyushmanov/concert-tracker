@@ -108,7 +108,7 @@ async function markListed(records: unknown[], now: number): Promise<void> {
   const sourceIds = [...new Set(urls.map(sourceIdFromUrl))].filter((id) => id !== null);
   await retryWrite(() => prisma.concertSource.updateMany({
     where: { sourceId: { in: sourceIds }, OR: [{ listedAt: null }, { listedAt: { lt: now } }] },
-    data: { listedAt: now },
+    data: { listedAt: now, goneAt: null },
   }));
 }
 

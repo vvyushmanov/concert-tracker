@@ -62,9 +62,10 @@ sql() { docker exec -i "$id-db" mariadb -uroot -proot concerts_test -N -B -e "$1
 answers() { [[ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$url/login")" == 200 ]]; }
 stored() { [[ "$(sql "SELECT status FROM IngestBatch WHERE batchId = '$1'")" == DONE ]]; }
 
+listing=0 # each run stores one of its own
 # try <image> <name of this run>
 try() {
-  local image="$1" run="$2" concert csrf page code
+  local image="$1" run="$2" number=$((++listing)) concert csrf page code
   docker rm -f "$id-web" >/dev/null 2>&1 || true
   docker run -d --name "$id-web" --network "$id" --memory 512m -p 127.0.0.1::3000 \
     -e DATABASE_URL="mysql://ci:ci@$id-db:3306/concerts_test" -e AUTH_SECRET=image-test-secret -e AUTH_TRUST_HOST=true \
@@ -74,12 +75,12 @@ try() {
 
   curl -fsS -m 30 -o /dev/null -H "Authorization: Bearer $token" -H 'Content-Type: application/json' "$url/api/ingest" -d '{
     "batchId": "image-test-'"$run"'", "source": "de p1", "concerts": [{
-      "event_url": "https://site.example/concert_-_'"$run"'-1.html", "event_name": "Image test '"$run"'",
+      "event_url": "https://en.concerts-metal.com/concert_-_'"$run"'-'"$number"'.html", "event_name": "Image test '"$run"'",
       "date_start": "2037-03-20", "date_end": "2037-03-20", "venue": "Hall", "city": "Berlin", "country": "Germany",
       "postal_code": null, "performers": ["Image Test '"$run"'"], "image_url": null, "organizer": null,
       "organizer_url": null, "ticket_links": [], "_sourceCountry": "de"}]}'
   wait_for 60 "$run: a crawled page is stored" stored "image-test-$run"
-  concert="$(sql "SELECT id FROM Concert WHERE eventUrl LIKE '%-_$run-1.html'")"
+  concert="$(sql "SELECT id FROM Concert WHERE eventUrl LIKE '%-_$run-$number.html'")"
   [[ -n "$concert" ]] || { echo "✗ $run: its concert is not there" >&2; return 1; }
 
   : >"$jar"

@@ -16,18 +16,21 @@ The copy of the whole database is another thing (#171).
 
 `tests/backup-complete.test.ts` fails on a table of a user's, a column of one or a setting that nobody has decided about.
 
-## The format (`lib/backup/format.ts`, an example: `tests/backup-v1.json`)
+## The format (`lib/backup/format.ts`, an example: `tests/backup-v2.json`)
 
-JSON, `{ app: "concert-tracker", version: 1, madeAt, settings, countries, artists, marks, trips, weeks, plays, concerts }`.
+JSON, `{ app: "concert-tracker", version: 2, madeAt, settings, countries, artists, marks, trips, weeks, plays, concerts }`.
 
-- **No ids of a server.** A concert is named by its page's address, an artist by name and MBID, a country by its code, a day as
-  `2027-03-05`. Times are Unix seconds.
-- `concerts` has each concert as the ingest takes it (`listing`), when the source last had it, whether it is gone, and the addresses of
-  others that were merged into it.
+- **No ids of a server.** An artist is named by name and MBID, a country by its code, a day as `2027-03-05`. Times are Unix seconds.
+- `concerts` has each concert as it is shown (`listing`, in the form the ingest takes), when the source last had it, whether it is gone,
+  and its `sources`: every listing it has, with what that one says itself and since when (#345).
+- **A concert has a `name`**, by which the marks, trips and weeks call it: its day and address, and a number if that isn't enough. The
+  address alone won't do, for a band's tour page is the page of all its dates (#345). The name means nothing outside the file.
 - `plays`: `at` and `track` are as long as each other, `track` is a place in `tracks`. `files` are the times a history file covers.
 - **The same data makes the same file**, but for `madeAt`.
 - **Another version:** a server refuses a file of a newer one than it knows and reads all older ones. A new field that older servers may
-  ignore needs no new version; whatever they would get wrong does. `tests/backup-v1.json` stays as it is, so that it can always be read.
+  ignore needs no new version; whatever they would get wrong does. `tests/backup-v1.json` and
+  `backup-v2.json` stay as they are, so that they can always be read. In version 1 a concert's address was its name, and nobody
+  wrote down what each listing says.
 
 ## The import (`lib/backup/import.ts`)
 
@@ -43,8 +46,10 @@ First a dry run, which writes nothing and says what would change; then the same 
   that is here already stays as it is. Who joined whose trip (`Trip.groupId`) is this server's own, so it isn't in the file either.
 - **News in Telegram alone** become news under the bell in the file, because the chat isn't in it. A chat that is connected here stays on.
 - **The same file a second time changes nothing.**
-- **A concert** is found by the number in its address, also when it was merged into another since. One the server doesn't know is left out
-  and named; only an admin's import stores it, with the ingest's own writer and in turns with it, because concerts belong to everybody.
+- **A concert** is found by the number of one of its listings, also when it was merged into another since. Else by its
+  days, city, venue and artists, by the ingest's own rules for what is one show (`lib/sameShow.ts`): this server may have it from
+  elsewhere. Without a number the venue may have changed since: then its page, day, city and headliner say it. One the server doesn't
+  know is left out and named; only an admin's import stores it, with the ingest's own writer and in turns with it, because concerts belong to everybody.
 - **Nobody gets a message** about imported concerts and marks: they count as old. A trip is news-free from its import on, as if it was
   planned then; what its user was told about a visa is in the file, so it isn't told again. The prices of its flights aren't: they are
   looked up anew.

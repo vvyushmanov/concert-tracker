@@ -18,7 +18,7 @@ const MAX_CONCERTS = 1000; // a page holds ~25
  *
  * Idempotent: a batch carries a client `batchId`; re-POSTing the same id (e.g. an
  * agent retry after a network blip) is a no-op — we never double-enqueue. (The
- * writer is also idempotent by unique eventUrl, so duplicates are safe
+ * writer is also idempotent by the listing's number, so duplicates are safe
  * even if a batchId ever collides across runs.)
  *
  * Body — either the envelope:
