@@ -22,15 +22,19 @@ const followed = (user: Account, name: string) => prisma.userArtist.count({ wher
 
 const PLAYED = { 'Moth Parade': 142, 'Fever Atlas': 60, 'Drowned Oak': 31, 'Kilometre Zero': 12, 'Second Winter': 9, 'Ashen Meridian': 300 };
 
-test('the line over the concerts leads to the list of them', async ({ page, user }, info) => {
-  const phone = info.project.name === 'phone';
+test('the line over the concerts leads to the list of them', async ({ page, user }) => {
   await plays(user, PLAYED);
   await page.goto('/');
   await expect(line(page)).toContainText("Moth Parade, Fever Atlas and 2 more have concerts in your countries. You play them on Spotify, but don't follow them.");
   await fine(page);
   await line(page).getByRole('link', { name: 'See them' }).click();
-
   await expect(list(page)).toBeInViewport();
+});
+
+test('the list says how much they play them, and where the next concert is', async ({ page, user }, info) => {
+  const phone = info.project.name === 'phone';
+  await plays(user, PLAYED);
+  await page.goto('/artists');
   await expect(list(page)).toContainText('4 artists from your Spotify with concerts in your countries.');
   // On a phone they are in a row to swipe through
   await expect(list(page).getByRole('listitem')).toHaveCount(phone ? 4 : 3);
@@ -43,8 +47,7 @@ test('the line over the concerts leads to the list of them', async ({ page, user
 
 test('one of them is followed, another is not suggested again', async ({ page, user }, info) => {
   await plays(user, PLAYED);
-  await page.goto('/');
-  await line(page).getByRole('link', { name: 'See them' }).click();
+  await page.goto('/artists');
   if (info.project.name !== 'phone') await list(page).getByRole('button', { name: 'Show 1 more' }).click();
   await hint(page, 'Kilometre Zero').getByRole('button', { name: 'Follow Kilometre Zero' }).click();
   await expect(hint(page, 'Kilometre Zero')).toContainText('Following');
@@ -56,18 +59,34 @@ test('one of them is followed, another is not suggested again', async ({ page, u
   await hint(page, 'Drowned Oak').getByRole('button', { name: 'Undo' }).click();
   await expect(hint(page, 'Drowned Oak').getByRole('button', { name: 'Follow Drowned Oak' })).toBeVisible();
   await fine(page);
+});
+
+test("their answers stay, and the line doesn't come back for those they have seen", async ({ page, user }, info) => {
+  await plays(user, PLAYED);
+  await page.goto('/');
+  await line(page).getByRole('link', { name: 'See them' }).click();
+  await hint(page, 'Fever Atlas').getByRole('button', { name: 'Not interested in Fever Atlas' }).click();
+  await expect(hint(page, 'Fever Atlas')).toContainText('Not suggested again.');
+  await hint(page, 'Drowned Oak').getByRole('button', { name: 'Not interested in Drowned Oak' }).click();
+  await hint(page, 'Drowned Oak').getByRole('button', { name: 'Undo' }).click();
+  await expect(hint(page, 'Drowned Oak').getByRole('button', { name: 'Follow Drowned Oak' })).toBeVisible();
+  if (info.project.name !== 'phone') await list(page).getByRole('button', { name: 'Show 1 more' }).click();
+  await hint(page, 'Kilometre Zero').getByRole('button', { name: 'Follow Kilometre Zero' }).click();
+  await expect(hint(page, 'Kilometre Zero')).toContainText('Following');
   await hint(page, 'Kilometre Zero').getByRole('link', { name: 'Their concerts' }).click();
   await expect(page.getByRole('heading', { name: 'Kilometre Zero', level: 1 })).toBeVisible();
 
-  // Their answers stay, and the line doesn't come back for those they have seen. Nor in what the browser has kept
+  // Not in what the browser has kept, either
   await page.goBack();
   await expect(list(page).getByRole('listitem')).toHaveCount(2);
+  await expect(hint(page, 'Drowned Oak')).toBeVisible(); // taken back
   await expect(hint(page, 'Fever Atlas')).toHaveCount(0);
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Concerts', exact: true })).toBeVisible();
   await expect(line(page)).toHaveCount(0);
   await page.goto('/artists');
   await expect(list(page).getByRole('listitem')).toHaveCount(2);
+  await expect(hint(page, 'Drowned Oak')).toBeVisible();
   await expect(hint(page, 'Fever Atlas')).toHaveCount(0);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Concerts', exact: true })).toBeVisible();

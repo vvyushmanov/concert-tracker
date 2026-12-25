@@ -51,7 +51,8 @@ async function settings(me: number, other: number) {
   await setVisas(other, { passport: 'at', own: {} });
   eq(await getVisas(me), good, 'stored and read again');
   const row = await prisma.userSetting.findFirstOrThrow({ where: { userId: me, key: 'TRIP_VISAS' } });
-  eq(/tr|gb|schengen|passport/.test(Buffer.from(row.value, 'base64url').toString('latin1')) || row.value.includes('{'), false, 'not readable in a copy of the database');
+  // Long words only: two letters turn up in random bytes by chance
+  eq(/schengen|passport/.test(Buffer.from(row.value, 'base64url').toString('latin1')) || row.value.includes('{'), false, 'not readable in a copy of the database');
   const page = (await visaPage(me)).mine!;
   eq([page.info.name, page.rows[0].name, page.rows.map((r) => r.area).filter((a) => ['gb', 'jp'].includes(a)), page.more.some((m) => m.area === 'gb')], ['Turkey', 'Schengen countries', ['jp', 'gb'], false], 'the settings page: Schengen first, then what they say something of');
   const kosovo: VisaSettings = { passport: 'xk', own: { xk: own('no') } };

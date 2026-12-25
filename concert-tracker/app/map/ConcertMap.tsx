@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
-import 'leaflet.markercluster';
+import { MarkerClusterGroup } from 'leaflet.markercluster';
 import { MapConcert } from '@/app/types/map';
 import { concertDay } from '@/lib/concertDates';
 import { getUserColor } from '@/app/lib/mapColors';
@@ -52,10 +52,10 @@ const idsInView = (map: L.Map, concerts: MapConcert[]) => {
 };
 
 /**
- * Keeps a popup and its marker on the map together: a marker that leaves the map takes its popup with
- * it. A long popup scrolls inside, and its top stays under the buttons over the map (MapClient) where
- * there is room for that, which there isn't on a phone held sideways. Leaflet reads these options each
- * time the popup opens, so they go by the sizes of that moment.
+ * Keeps a popup and its marker on the map together, so that one sees whose it is. A long popup scrolls
+ * inside, and its top stays under the buttons over the map (MapClient) where there is room for that,
+ * which there isn't on a phone held sideways. Leaflet reads these options each time the popup opens, so
+ * they go by the sizes of that moment.
  */
 const fitToMap = (popup: L.Popup) => {
   const mapHeight = () => popup.getElement()?.closest('.leaflet-container')?.clientHeight ?? 0;
@@ -70,7 +70,7 @@ const fitToMap = (popup: L.Popup) => {
 
 export default function ConcertMap({ concerts, currentUserId, selectedFriendIds, onMarkerClick, onViewportChange }: ConcertMapProps) {
   const mapRef = useRef<L.Map | null>(null);
-  const markersLayerRef = useRef<L.MarkerClusterGroup | null>(null);
+  const markersLayerRef = useRef<MarkerClusterGroup | null>(null);
 
   // Store current values in refs so iconCreateFunction can access them
   const currentUserIdRef = useRef(currentUserId);
@@ -127,6 +127,16 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     // Whenever the map comes to rest: after a drag, a zoom, or a change of its size.
     map.on('moveend', updateVisibleConcerts);
 
+    // Moved far away from its marker, a popup closes, and the list goes on with what is in view. The groups
+    // take away a marker that far off, but leave one with an open popup.
+    let popup: L.Popup | null = null;
+    map.on('popupopen', (e) => { popup = e.popup; });
+    map.on('popupclose', () => { popup = null; });
+    map.on('moveend', () => {
+      const at = popup?.getLatLng();
+      if (at && !map.getBounds().pad(L.Browser.mobile ? 0 : 1).contains(at)) map.closePopup();
+    });
+
     // Its size changes with the window and with the list next to it.
     const resize = new ResizeObserver(() => map.invalidateSize());
     resize.observe(map.getContainer());
@@ -140,11 +150,12 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
 
     // Create marker cluster group with custom icon
     // Without chunkedLoading: it adds a long list by a timer, also the markers a filter has removed meanwhile
-    const markers = L.markerClusterGroup({
+    const markers = new MarkerClusterGroup({
       spiderfyOnMaxZoom: true,
       showCoverageOnHover: false,
       zoomToBoundsOnClick: true,
       maxClusterRadius: 50,
+      clusterLabel: (cluster) => `${cluster.getChildCount()} concerts`, // for screen readers
       iconCreateFunction: (cluster) => {
         const childMarkers = cluster.getAllChildMarkers();
         const concerts = childMarkers.map((m: any) => m.options.concertData as MapConcert);
@@ -219,7 +230,7 @@ export default function ConcertMap({ concerts, currentUserId, selectedFriendIds,
     });
 
     markersLayerRef.current = markers;
-    map.addLayer(markers);
+    map.addLayer(markers as unknown as L.Layer); // its types are made for Leaflet 2
 
     return () => {
       resize.disconnect();
