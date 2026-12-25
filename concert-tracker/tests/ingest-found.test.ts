@@ -280,6 +280,14 @@ async function moves() {
   await write(found(head, { venue: P + 'Arena', event_name: P + 'Other', dropped: { performers: [support] } }));
   same((await told()).map((t) => [t[3], t[4]]), [['Support', cm(1)], ['Headliner Guest', `${cm(2)} web:Headliner:${D1}`]], 'a show of its own is stored since: it goes there, and the first one is as it was');
 
+  await section('to whom a new link is news');
+  const waited = clock - 90 * DAY;
+  const { id: known } = await prisma.artist.create({ data: { name: guest, createdAt: clock, updatedAt: clock } });
+  const answer = await prisma.searchAnswer.create({ data: { artistId: known, name: guest, engine: 'e', model: 'm', question: 1, check: 1, why: 'round', beyond: '', crawled: false, leftOut: 0, state: 'CHECKED', askedAt: clock - 20 * DAY, price: 0 } });
+  await write(found(head, { performers: [support, guest], tell_since: waited }));
+  same((await all())[0].artists.map((a) => [short(a.artist.name), a.tellSince]).sort(), [['Guest', null], ['Headliner', waited], ['Support', waited]], 'of who else plays, too, unless an earlier answer about them hadn’t got it');
+  await prisma.searchAnswer.delete({ where: { id: answer.id } });
+
   await section('who was found for longer than the concert is there is no news');
   const later = clock;
   clock = Math.floor(Date.now() / 1000) - 10 * DAY; // the clock of this test is in the future by now, and no link is

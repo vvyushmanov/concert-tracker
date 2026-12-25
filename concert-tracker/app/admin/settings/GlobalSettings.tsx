@@ -223,6 +223,15 @@ export default function GlobalSettings() {
   const renderInput = (setting: Setting) => {
     const commonClasses = 'w-full px-3 py-2 border border-gray-300 bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder:text-gray-500 dark:placeholder:text-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100';
 
+    if (setting.key === 'CONCERT_SEARCH') {
+      return (
+        <select id={setting.key} value={setting.value || 'off'} onChange={(e) => handleSettingChange(setting.key, e.target.value)} className={commonClasses}>
+          <option value="off">Off</option>
+          <option value="keep">Search, but only count what it finds</option>
+          <option value="store">Search, and store what it finds</option>
+        </select>
+      );
+    }
     switch (setting.valueType) {
       case 'int':
         return (
@@ -314,6 +323,11 @@ export default function GlobalSettings() {
                     {setting.key === 'GOOGLE_CLIENT_SECRET' && 'Client secret of the same app'}
                     {setting.key === 'SETLISTFM_API_KEY' && 'setlist.fm API key (free at setlist.fm/settings/api): concert pages show what the bands have played lately'}
                     {setting.key === 'TRANSITOUS_CONTACT' && 'An address on the web or for mail where Transitous reaches you: it wants one with every question. Trips show real trains and buses then (free; docs/TRIPS.md)'}
+                    {setting.key === 'CONCERT_SEARCH_KEY' && 'Claude API key from platform.claude.com: each followed artist is searched for on the web about once a week (paid, some 2.5 cents a question; docs/CONCERT_SEARCH.md)'}
+                    {setting.key === 'CONCERT_SEARCH' && 'What the search does. Nothing is spent while it is off'}
+                    {setting.key === 'CONCERT_SEARCH_MONTH_USD' && 'Dollars it may spend in a calendar month. Empty: 20'}
+                    {setting.key === 'CONCERT_SEARCH_PER_DAY' && 'Questions a day at most. Empty: 60'}
+                    {setting.key === 'CONCERT_SEARCH_NEW_PER_USER' && 'Artists only one user follows: so many of them are asked about for the first time in a day. Empty: 40'}
                   </span>
                 </label>
                 {renderInput(setting)}

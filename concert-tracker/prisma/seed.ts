@@ -122,7 +122,14 @@ async function main() {
     { key: 'GOOGLE_CLIENT_SECRET', envVar: process.env.GOOGLE_CLIENT_SECRET, valueType: 'string', description: 'Client secret of the Google app' },
     { key: 'SETLISTFM_API_KEY', envVar: process.env.SETLISTFM_API_KEY, valueType: 'string', description: 'setlist.fm API key for the songs to expect' },
     { key: 'TRANSITOUS_CONTACT', envVar: process.env.TRANSITOUS_CONTACT, valueType: 'string', description: 'Where Transitous reaches whoever runs this server' },
+    { key: 'CONCERT_SEARCH_KEY', envVar: process.env.CONCERT_SEARCH_KEY, valueType: 'string', description: 'Claude API key for the concert search' },
   ]
+
+  // Its row is the lock of what the concert search may spend (lib/concertSearch/budget.ts): it is there before anybody saves it
+  await prisma.setting.upsert({
+    where: { key: 'CONCERT_SEARCH' }, update: {},
+    create: { key: 'CONCERT_SEARCH', value: 'off', valueType: 'string', description: 'The concert search: off, keep (only counted) or store', createdAt: now, updatedAt: now },
+  })
 
   let seededSettings = 0
 

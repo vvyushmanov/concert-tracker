@@ -14,6 +14,7 @@
 import type { JobOutcome } from '@prisma/client';
 import { betweenBatches, drainLoop } from '@/app/api/ingest/worker';
 import { fillCityCoords } from '@/lib/cityCoords';
+import { searchDaily } from '@/lib/concertSearch/job';
 import { runDataCheck } from '@/lib/dataSanity';
 import { checkDelisted, someFoundChanged } from '@/lib/delisted';
 import { copyBackups, someCopyIsDue } from '@/lib/driveBackup/copy';
@@ -43,8 +44,8 @@ interface Rule {
   job: Job;
   /** Not before no page has come for this long. */
   quiet: number;
-  /** false: it has nothing to do with the pages. They neither start it nor keep it waiting. */
-  pages?: boolean;
+  /** false: it has nothing to do with the pages. They neither start it nor keep it waiting. 'wait': they only do that. */
+  pages?: boolean | 'wait';
   /** Also a day after the last good run: single lookups fail, and answers become old. */
   daily?: boolean;
   /** Has something been left to do since its last good run that no page tells of? */
@@ -86,6 +87,9 @@ const RULES: Rule[] = [
   // Every day: the last day to apply for a visa comes without a page, too
   { job: 'news', quiet: CRAWL_OVER, daily: true, run: () => tellUsers().then(() => sendDue()) },
   { job: 'data-sanity', quiet: CRAWL_OVER, run: runDataCheck },
+  // Last, after everything a crawl has started. What it stores counts as pages: the jobs above follow it. PARTIAL: out of
+  // money or of luck, which the same day won't change. Whom a failed run has asked, the next one doesn't ask again
+  { job: 'search', quiet: CRAWL_OVER, pages: 'wait', daily: true, long: true, good: ['DONE', 'PARTIAL'], scheduledOnly: true, run: () => searchDaily() },
 ];
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -119,7 +123,7 @@ async function isDue({ job, quiet, pages: byPages = true, daily = false, left, g
     return since >= (last.outcome === 'INTERRUPTED' && inARow === 1 ? 0 : WAITS[inARow - 1]) || (inARow === 1 && 'soon');
   }
   if (since < BETWEEN) return false;
-  if (lastPage !== null && lastPage >= last.startedAt) return true;
+  if (byPages !== 'wait' && lastPage !== null && lastPage >= last.startedAt) return true;
   if (daily && now - last.startedAt >= DAY) return true;
   return left ? left(last.startedAt) : false;
 }

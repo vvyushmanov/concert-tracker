@@ -15,7 +15,7 @@ import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { span } from '@/lib/deadline';
 
-export const JOBS = ['metadata', 'coords', 'look-again', 'delisted', 'duplicates', 'news', 'data-sanity', 'flights', 'spotify', 'calendar', 'entry-rules', 'drive-backup', 'cities'] as const;
+export const JOBS = ['metadata', 'coords', 'look-again', 'delisted', 'duplicates', 'news', 'data-sanity', 'flights', 'spotify', 'calendar', 'entry-rules', 'drive-backup', 'cities', 'search'] as const;
 export type Job = (typeof JOBS)[number];
 
 export interface RunOf {
@@ -41,7 +41,7 @@ const KEEP_S = 30 * 24 * 3600;
  * and a row that is older than this isn't the newcomer's.
  */
 export const ALONE_AFTER_S = 5 * 60;
-/** No run takes as long: the longest deadline is that of the metadata job, 3 h (lib/metadataJobs.ts). */
+/** No run takes as long: the longest deadlines are those of the metadata job (lib/metadataJobs.ts) and of the search, 3 h. */
 const LONGEST_S = 4 * 3600;
 const SWEEP_EVERY_MS = 60_000;
 /** When the database doesn't take the end of a run, it is tried again after these. */

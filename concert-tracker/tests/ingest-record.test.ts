@@ -56,6 +56,8 @@ const cases: [unknown, string | null][] = [
   [{ ...record, city: '🤘'.repeat(255) }, null], // the column counts characters
   [{ ...record, date_start: null }, 'date_start: no date'],
   [{ ...record, date_start: '2027-02-30' }, "date_start: '2027-02-30' is not a day (YYYY-MM-DD)"],
+  [{ ...record, artist: 'A', event_url: 'https://a.example/', claim: 7, tell_since: null }, null],
+  [{ ...record, artist: 'A', event_url: 'https://a.example/', claim: '7' }, 'claim or tell_since is no number'],
 ];
 for (const [value, want] of cases) same(problemOf(value), want, `${JSON.stringify(value)?.slice(0, 60)}: ${want}`);
 same([' ', '', null, undefined, '\x85', 'a'].map(given), [null, null, null, null, null, 'a'], 'a blank text says nothing');

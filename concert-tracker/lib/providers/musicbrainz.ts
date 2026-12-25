@@ -160,6 +160,24 @@ export function spotifyIdOf(mbid: string, who: Asker): Promise<Lookup<string>> {
   }, who);
 }
 
+// -- about them ---------------------------------------------------------------------
+
+export interface Profile {
+  /** Their official sites, the first one first. */
+  sites: string[];
+  /** Which one of that name: "US metalcore band", or "metalcore, United States". */
+  about: string | null;
+}
+
+export function profileOf(mbid: string, who: Asker): Promise<Lookup<Profile>> {
+  return get(`artist/${mbid}`, [['inc', 'url-rels+genres']], `profile of ${mbid}`, (body) => {
+    const sites = listOf(body, 'relations').filter((r) => r.type === 'official homepage' && !r.ended && typeof r.url?.resource === 'string').map((r) => r.url.resource as string);
+    const [genre] = listOf(body, 'genres').sort((a, b) => b.count - a.count).map((g) => String(g.name));
+    const area = typeof body.area?.name === 'string' ? body.area.name : null;
+    return found({ sites, about: String(body.disambiguation ?? '').trim() || [genre, area].filter(Boolean).join(', ') || null });
+  }, who);
+}
+
 // -- releases ---------------------------------------------------------------------
 
 const PAGE = 100; // its maximum

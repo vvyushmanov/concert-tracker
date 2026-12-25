@@ -239,12 +239,13 @@ async function mergeMarks(tx: Prisma.TransactionClient, ids: number[]): Promise<
 async function mergeLinks(tx: Prisma.TransactionClient, ids: number[], now: number): Promise<void> {
   const [keepId] = ids;
   const links = await tx.artistConcert.findMany({ where: { concertId: { in: ids } }, orderBy: { createdAt: 'desc' } });
-  const since = new Map(links.map((link) => [link.artistId, link.createdAt])); // the last one stays: the earliest
+  const first = new Map(links.map(({ artistId, createdAt, tellSince }) => [artistId, { createdAt, tellSince }])); // the last one stays: the earliest
   for (const { id, artistId, createdAt } of links.filter((l) => l.concertId === keepId)) {
-    if (since.get(artistId) !== createdAt) await tx.artistConcert.update({ where: { id }, data: { createdAt: since.get(artistId), updatedAt: now } });
-    since.delete(artistId);
+    const since = first.get(artistId)!;
+    if (since.createdAt !== createdAt) await tx.artistConcert.update({ where: { id }, data: { ...since, updatedAt: now } });
+    first.delete(artistId);
   }
-  await tx.artistConcert.createMany({ data: [...since].map(([artistId, createdAt]) => ({ artistId, concertId: keepId, isPrimary: false, createdAt, updatedAt: now })) });
+  await tx.artistConcert.createMany({ data: [...first].map(([artistId, since]) => ({ artistId, concertId: keepId, isPrimary: false, ...since, updatedAt: now })) });
 }
 
 /** All sources go to the one that is kept, and it says what they say from now on. */

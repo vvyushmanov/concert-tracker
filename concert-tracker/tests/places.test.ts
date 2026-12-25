@@ -2,7 +2,7 @@
  * Which place a spelling of the source means (lib/places.ts, #346), by the list that comes with the app:
  *   npx tsx tests/places.test.ts
  */
-import { areTwoCities, placeById, placeKey, placeOf, suburbOf } from '@/lib/places';
+import { areTwoCities, namesOf, placeById, placeKey, placeOf, suburbOf } from '@/lib/places';
 
 let passed = 0;
 let failed = 0;
@@ -74,6 +74,8 @@ console.log('\n== what is told about a place ==');
 const lyon = placeOf('fr', 'Lyon')!;
 eq([lyon.id, Math.round(lyon.latitude), Math.round(lyon.longitude), lyon.inhabitants > 400_000], [2996944, 46, 5, true], 'its number, coordinates and inhabitants');
 eq([placeById('fr', 2996944)?.name, placeById('de', 2996944)], ['Lyon', undefined], 'found by its number too');
+const cologne = namesOf('de', placeOf('de', 'Köln')!);
+eq([['koln', 'cologne', 'colonia'].filter((name) => !cologne.includes(name)), cologne.includes('bonn'), namesOf('xx', lyon)], [[], false, []], 'and all its names, for pages in other languages');
 eq(placeKey(' Ste-Foy /  St.Étienne '), 'ste foy saint etienne', 'a name as it is looked up');
 // Both ends of the list
 eq(placeOf('ad', 'Andorra la Vella')?.name, 'Andorra la Vella', 'the first country');

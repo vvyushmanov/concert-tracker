@@ -50,7 +50,7 @@ function concert(over: Partial<NewsConcert> & { artist?: [number, string]; city?
   return {
     id: ++id, eventName: `${name} - Hollow Sun Tour`, dateStart: T + 40 * DAY, dateEnd: T + 40 * DAY,
     performers: '[]', countryId: 10, createdAt: T - 30 * DAY,
-    artists: [{ artistId, createdAt: 0, isPrimary: true, artist: { id: artistId, name } as never }],
+    artists: [{ artistId, createdAt: 0, tellSince: null, isPrimary: true, artist: { id: artistId, name } as never }],
     ...over,
   };
 }
@@ -74,8 +74,8 @@ eq(
     concert({
       createdAt: T + 1,
       artists: [
-        { artistId: 7, createdAt: 0, isPrimary: true, artist: { id: 7, name: 'Headliner' } as never },
-        { artistId: 2, createdAt: 0, isPrimary: false, artist: { id: 2, name: 'Support' } as never },
+        { artistId: 7, createdAt: 0, tellSince: null, isPrimary: true, artist: { id: 7, name: 'Headliner' } as never },
+        { artistId: 2, createdAt: 0, tellSince: null, isPrimary: false, artist: { id: 2, name: 'Support' } as never },
       ],
     }),
     ctx({ followedAt: new Map([[7, T + 9], [2, T - DAY]]) })
@@ -108,13 +108,15 @@ console.log('\nnew tour, new date');
 
 console.log('\nAn artist joins the bill');
 {
-  const link = (artistId: number, createdAt: number) => ({ artistId, createdAt, isPrimary: artistId === 9, artist: { id: artistId, name: `Artist ${artistId}` } as never });
+  const link = (artistId: number, createdAt: number) => ({ artistId, createdAt, tellSince: null as number | null, isPrimary: artistId === 9, artist: { id: artistId, name: `Artist ${artistId}` } as never });
   const old = { createdAt: T - 30 * DAY };
   eq(isNew(concert({ ...old, artists: [link(9, T - 30 * DAY), link(1, T + 1)] }), ctx()), true, 'a followed artist was added to an old show: it is on the list only since');
   eq(isNew(concert({ ...old, artists: [link(2, T - 30 * DAY), link(1, T + 1)] }), ctx()), false, 'the show was on the list for another artist');
   eq(isNew(concert({ ...old, artists: [link(9, T - 30 * DAY), link(1, T + 1)] }), ctx({ followedAt: new Map([[1, T + 2]]) })), false, 'followed after they joined: no news');
   const joined = (markedAt: number | null) => isNew(concert({ ...old, markedAt, artists: [link(9, T - 30 * DAY), link(1, T + 5)] }), ctx());
   eq([joined(null), joined(T - DAY), joined(T + 1), joined(T + 9)], [true, false, false, true], 'already on the list for its mark when they joined: no news; marked after they joined: still news');
+  const told = (tellSince: number, followedAt: number) => isNew(concert({ createdAt: T + 1, artists: [{ ...link(1, T + 1), tellSince }] }), ctx({ followedAt: new Map([[1, followedAt]]) }));
+  eq([told(T - 9 * DAY, T - 20 * DAY), told(T - 9 * DAY, T - 8 * DAY), told(T + 9 * DAY, T + 2)], [true, false, false], 'a tour that a search finds late is news only for who waited for it when it began to look (#344)');
   eq(isNew(concert({ createdAt: T + 1, markedAt: T + 9, artists: [link(1, T + 1), link(2, T + 20)] }), ctx()), true, 'a new show the user has marked stays new for this visit, also when another artist joins');
 }
 

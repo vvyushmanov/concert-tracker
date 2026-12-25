@@ -139,8 +139,9 @@ export interface RelevantConcert {
     artistId: number;
     concertId: number;
     isPrimary: boolean;
-    /** When the artist joined the bill (lib/news.ts). */
+    /** When the artist joined the bill, and to whom that is news (lib/news.ts). */
     createdAt: number;
+    tellSince: number | null;
     artist: RelevantArtist;
   }>;
 }
@@ -173,7 +174,7 @@ async function withRelated(concerts: Concert[]) {
   const [links, places, countries] = await Promise.all([
     prisma.artistConcert.findMany({
       where: { concertId: { in: concerts.map((c) => c.id) } },
-      select: { id: true, artistId: true, concertId: true, isPrimary: true, createdAt: true },
+      select: { id: true, artistId: true, concertId: true, isPrimary: true, createdAt: true, tellSince: true },
       orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }],
     }),
     prisma.cityMapping.findMany({
@@ -285,6 +286,7 @@ export async function getRelevantConcerts(
         concertId: ac.concertId,
         isPrimary: ac.isPrimary,
         createdAt: ac.createdAt,
+        tellSince: ac.tellSince,
         artist: {
           ...ac.artist,
           playcount: stats?.playcount ?? 0,

@@ -141,8 +141,9 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
   }
 });
 
-test('an admin merges the concerts that are one show, after a look at them', async ({ page, user }, info) => {
+test('an admin merges the concerts that are one show, after a look at them', async ({ page, user, allowErrors }, info) => {
   test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
+  allowErrors(/status of 409/); // refused while another test's backup is being read
   const now = Math.floor(Date.now() / 1000);
   const { cityMappingId, countryId } = await prisma.concert.findFirstOrThrow({ select: { cityMappingId: true, countryId: true } });
   const number = 700_000_000 + user.id * 10;
@@ -176,13 +177,18 @@ test('an admin merges the concerts that are one show, after a look at them', asy
     // Meanwhile a crawl brings another one: it isn't merged before somebody has seen it
     for (const [n, venue] of [[3, 'TBD'], [4, 'Cellar']] as const) newer.push((await concert(n, venue, ['Late Comer'])).id);
     const button = section.getByRole('button', { name: /^Merge all \(\d+\)$/ });
-    await button.click();
+    const merge = () => expect(async () => {
+      await button.click();
+      await expect(section.getByRole('status')).not.toBeEmpty();
+      await expect(section.getByRole('status')).not.toContainText('The app is writing concerts', { timeout: 100 });
+    }).toPass();
+    await merge();
     await expect(section.getByRole('status')).toHaveText(/^(\d+) of \1 show\(s\) merged\. 1 have changed since the list was made, or are new$/);
     await expect(show).toHaveCount(1);
     await expect(show).toContainText('Late Comer');
     await expect(button).toHaveText('Merge all (1)');
     await noSeriousProblems(page); // the answer in red
-    await button.click();
+    await merge();
     await expect(section.getByRole('status')).toHaveText('1 of 1 show(s) merged');
     await expect(section).toContainText('Nothing waits for a merge.');
     await noSeriousProblems(page); // and in green

@@ -258,13 +258,14 @@ async function main() {
   const f2 = await stored(filtered, 9100096, 'Hall', [head, support, guest], { linked: [support, guest, stranger] });
   await prisma.artistConcert.updateMany({ where: { concertId: f2 }, data: { createdAt: NOW - 3 * DAY } });
   await prisma.artistConcert.updateMany({ where: { concertId: f1, artistId: stranger.id }, data: { createdAt: NOW - 8 * DAY } });
+  await prisma.artistConcert.updateMany({ where: { concertId: f2, artistId: support.id }, data: { tellSince: NOW - 9 * DAY } });
   await run();
   same(await links(a1), 'Head* Support', 'linked because the lineup names them, others not');
   same(await links(f1), 'Head* Support Guest', 'the headliner is the first of the lineup, and who is not on it is not linked');
-  const joined = async (artist: { id: number }) =>
-    (await prisma.artistConcert.findUniqueOrThrow({ where: { artistId_concertId: { artistId: artist.id, concertId: f1 } } })).createdAt;
+  const link = (artist: { id: number }) => prisma.artistConcert.findUniqueOrThrow({ where: { artistId_concertId: { artistId: artist.id, concertId: f1 } } });
+  const joined = async (artist: { id: number }) => (await link(artist)).createdAt;
   same(await joined(guest), NOW - 3 * DAY, 'who comes from the other copy keeps the day they joined, or they would be news');
-  same(await joined(support), NOW - 3 * DAY, 'who is on both has the earlier day');
+  same([await joined(support), (await link(support)).tellSince], [NOW - 3 * DAY, NOW - 9 * DAY], 'who is on both has the earlier day, and since when it is news with it');
   same(await joined(head), NOW, 'who is only on the kept one has their own');
 
   console.log('— one show under different headliners (#135) —');
