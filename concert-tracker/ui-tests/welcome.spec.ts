@@ -312,6 +312,8 @@ test('the setup is gone through again from the settings, with what they have set
   allowErrors(/500/);
   await prisma.userSetting.deleteMany({ where: { userId: user.id, key: 'SETUP' } });
   await settled(user, 'Germany');
+  // Here since yesterday: a setup begun in the very second somebody joined is their first
+  await prisma.user.update({ where: { id: user.id }, data: { createdAt: user.createdAt - 86_400 } });
   await page.goto('/settings');
   const again = page.getByRole('button', { name: 'Go through the setup again' });
   await page.route('**/api/settings/setup', (route) => route.fulfill({ status: 500 }), { times: 1 });
