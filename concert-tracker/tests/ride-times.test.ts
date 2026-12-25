@@ -175,6 +175,8 @@ async function asking() {
   await age(8 * DAY);
   reply = () => Response.json({ error: 'query time is outside of loaded timetable window' }, { status: 400 });
   eq([(await ask())?.length, asked.length, (await ask())?.length, asked.length], [1, 1, 1, 0], 'trains they had before stay');
+  await prisma.rideTimes.updateMany({ data: { connections: '[]', askedAt: now - 8 * DAY } });
+  eq(await ask(), 'later', 'that they had none isn’t worth keeping');
 
   console.log('Left alone:');
   await prisma.rideTimes.deleteMany();

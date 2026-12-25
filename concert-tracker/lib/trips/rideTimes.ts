@@ -81,7 +81,7 @@ export async function rideTimes(userId: number, { from, to, day, part }: Ask, no
     line.failures = guard.failures;
     if (answer.kind !== 'ok') return old;
     // Trains they had are worth more than none
-    const times = answer.value === 'later' && old ? old : answer.value;
+    const times = answer.value === 'later' && old?.length ? old : answer.value;
     const data = { connections: JSON.stringify(times), askedAt: now };
     await retryWrite(() => prisma.rideTimes.upsert({ where: { fromAt_toAt_day_part: key }, update: data, create: { ...key, ...data } }));
     await retryWrite(() => prisma.rideTimes.deleteMany({ where: { day: { lt: today } } }));
