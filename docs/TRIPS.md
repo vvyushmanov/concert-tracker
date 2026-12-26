@@ -110,8 +110,11 @@ When flying up to three days earlier or later saves enough, the trip says so, wi
   don't count as a saving. Moving both ways is suggested when that saves €20 more than moving one.
 - **Never suggested:** days that lose a concert of the trip, or make the user miss another one they are going to; the day of the first concert
   as the day of the flight there; a trip longer than the user's limit; days for which a chosen ticket or a price of housing doesn't fit any more.
-- The prices are asked for when a plan is opened, a second after its days have settled ([FLIGHTS.md](FLIGHTS.md)). Without any, or without one for the
-  day as it is, the page says nothing; when they could not be loaded it says so.
+- The prices are asked for when a plan is opened, a second after its days have settled ([FLIGHTS.md](FLIGHTS.md)). Without any the page says nothing; when they could not be loaded it says so.
+- **A day without a flight** (#404): the month has no price for it. The page says so, and offers the nearest three days up to three days earlier or
+  later that have one and suit the trip. Below "Choose a flight" it does the same when nothing is on sale, for the airports chosen there.
+- **Two single tickets**, also of different airlines, are named with their sum when there is no ticket for both ways, or when they cost €10 less
+  than the cheapest one. Once one way has a ticket of its own, the other is looked for by itself, too.
 
 ## The address
 

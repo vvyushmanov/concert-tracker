@@ -4,7 +4,7 @@
  *   npx tsx tests/cheaper-days.test.ts
  */
 import { concertDayKey, DAY_SECONDS as DAY, parseDayKey } from '@/lib/concertDates';
-import { canCompare, cheaperDays, daysChanged, openFlights, whatChanges, type DayPrices } from '@/lib/trips/cheaperDays';
+import { canCompare, cheaperDays, daysChanged, daysWithFlight, openFlights, otherDaysFor, whatChanges, type DayPrices, type End } from '@/lib/trips/cheaperDays';
 import type { City } from '@/lib/trips/rides';
 import { DEFAULT_LIMITS, type Plan, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
 import type { PaidStay } from '@/lib/trips/stays';
@@ -81,6 +81,22 @@ console.log('Nothing to compare:');
 const both_ = openFlights(plan, { ...RULES, tickets: [] });
 eq([{ there: OUT, back: null }, { there: {}, back: {} }, { there: { '2027-02-06': 90 }, back: null }, { there: { '2027-02-05': 90 }, back: null }, { there: { '2027-02-06': 90, '2027-02-02': 9 }, back: null }, { there: {}, back: BACK }].map((p) => canCompare(both_, p)),
   [true, false, false, false, false, true], 'without a price of the day as it is and of one near it');
+
+console.log('A day without a flight:');
+const near = (end: End, prices: DayPrices, more: More = {}, p = plan) => {
+  const rules = { ...RULES, tickets: [], stays: [], ...more };
+  const found = daysWithFlight(openFlights(p, rules)[end]!, end, otherDaysFor(p, end, rules) ?? [], prices);
+  return found && found.map((n) => `${concertDayKey(end === 'there' ? n.days.out : n.days.back).slice(8)} €${n.price}`);
+};
+const weekdays = { '2027-02-01': 43, '2027-02-03': 47, '2027-02-05': 51, '2027-02-08': 43, '2027-02-10': 43 };
+eq(near('there', weekdays), ['03 €47', '05 €51', '08 €43'], 'the nearest that have one, by date; not on the day of the first concert, nor further away');
+eq(near('there', { ...weekdays, '2027-02-06': 90 }), null, 'nothing to say when there is one');
+eq(near('there', { ...weekdays, '2027-02-04': 60, '2027-02-07': 60 }), ['05 €51', '07 €60', '08 €43'], 'three of them; of two as near the cheaper one');
+eq([near('there', {}), near('there', { '2027-02-10': 43 })], [[], []], 'none near');
+eq(near('back', { '2027-02-12': 80, '2027-02-13': 70, '2027-02-15': 60 }), ['13 €70', '15 €60'], 'the way back: not before the last concert is over');
+eq(near('there', weekdays, { maxDays: 9 }), ['08 €43'], 'not for a trip over the limit');
+eq([otherDaysFor(plan, 'there', { ...RULES, tickets: [], stays: [], today: plan.out }), otherDaysFor({ ...plan, picks: [] }, 'back', { ...RULES, tickets: [], stays: [] })], [null, null], 'none on the day itself, and without a concert');
+eq([false, true].map((any) => otherDaysFor(twoFares, 'there', { ...RULES, tickets: [], stays: [] }, any)!.some((n) => n.out === d('2027-02-05'))), [false, true], 'a day with another airport only when one looks for flights of an airport oneself');
 
 console.log('In words:');
 const [both, back, there] = cheaperDays(plan, { there: with_(OUT, '2027-02-05', 60), back: with_(BACK, '2027-02-15', 50) }, { ...RULES, tickets: [], stays: [] });

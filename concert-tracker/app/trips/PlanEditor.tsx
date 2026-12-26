@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Pin } from 'lucide-react';
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { planHref, type Address, type OpenPlan } from '@/lib/trips/address';
+import { otherDaysFor } from '@/lib/trips/cheaperDays';
 import { costsOf } from '@/lib/trips/costs';
 import type { Fare } from '@/lib/trips/fares';
 import type { TripData } from '@/lib/trips/load';
@@ -98,6 +99,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
       {list.map((v) => <VersionCard key={v.length} version={v} chosen={plan && v.length === length ? plan : null} rules={plan && v.length === length ? { ...rules, tickets, stays } : rules} loading={loading} onPick={() => pick(v)} />)}
     </div>
   );
+  const near = (end: 'there' | 'back') => plan && otherDaysFor(plan, end, { ...rules, tickets, stays }, true);
   const away = plan ? missed(plan, rules.going) : [];
   const pinIcon = <Pin aria-label="the pin" className="inline h-4 w-4 align-text-bottom" />;
   const countries = [...(plan?.picks ?? []).map((c) => c.city.country), trip.currencies.home ?? ''];
@@ -144,7 +146,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
               </div>
             ))}
             {saved && <New plan={plan} concerts={concerts} rules={rules} fresh={saved.fresh} onAdd={add} onTurnDown={saved.onTurnDown} />}
-            <Days plan={plan} must={must} concerts={concerts} rules={rules} home={home} tickets={tickets} onTickets={onTickets} onDrop={drop} onAdd={add} onPin={pin} />
+            <Days plan={plan} must={must} concerts={concerts} rules={rules} home={home} tickets={tickets} onTickets={onTickets} near={{ there: near('there'), back: near('back') }} onDays={shift} onDrop={drop} onAdd={add} onPin={pin} />
           </div>
           <div className="grid min-w-0 content-start gap-4">
             {plan.picks.length > 0 && <RouteMap cities={plan.picks.map((c) => c.city)} home={home} />}

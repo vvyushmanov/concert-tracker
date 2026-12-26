@@ -1,13 +1,17 @@
 'use client';
 
-/** When flying a few days earlier or later is cheaper (#392): what one saves, what else changes, and one press to take these days. */
+/**
+ * When flying a few days earlier or later is cheaper (#392): what one saves, what else changes, and one press to take these days.
+ * And when there is no flight on a day of the trip (#404).
+ */
 import { utcDayStart } from '@/lib/concertDates';
 import { euros } from '@/lib/flights/view';
-import { AROUND, canCompare, cheaperDays, daysChanged, openFlights, whatChanges, type CheaperDays, type OpenFlight } from '@/lib/trips/cheaperDays';
+import { AROUND, canCompare, cheaperDays, daysChanged, daysWithFlight, openFlights, otherDaysFor, whatChanges, type CheaperDays, type OpenFlight } from '@/lib/trips/cheaperDays';
 import type { Plan, TripDays, TripRules } from '@/lib/trips/rules';
 import type { PaidStay } from '@/lib/trips/stays';
 import type { Ticket } from '@/lib/trips/tickets';
 import { dayText, plural } from '@/lib/trips/view';
+import NoFlight from './NoFlight';
 import { button, quiet } from './styles';
 import { useDayPrices } from './useDayPrices';
 
@@ -37,10 +41,21 @@ export default function OtherDays({ plan, onTake, ...props }: OtherDaysProps) {
 
   const monthOf = (f: OpenFlight | null) => { const m = f && of(f); return m && m !== 'failed' ? m : null; };
   const prices = { there: monthOf(there)?.prices ?? null, back: monthOf(back)?.prices ?? null };
-  if (!canCompare({ there, back }, prices)) return null;
+  const none = (['there', 'back'] as const).flatMap((end) => {
+    const [flight, list] = [{ there, back }[end], prices[end]];
+    const near = flight && list && daysWithFlight(flight, end, otherDaysFor(plan, end, rules) ?? [], list);
+    return near ? [{ end, flight, near }] : [];
+  });
+  const missing = none.length > 0 && (
+    <section aria-label="Days without a flight" className="mt-3 grid gap-3 rounded-xl border border-amber-600 bg-amber-50 p-3 text-sm dark:border-amber-500 dark:bg-amber-950/40">
+      {none.map((n) => <NoFlight key={n.end} {...n} onTake={onTake} />)}
+      <p>Another airport may have one on that day: see “Choose a flight” below.</p>
+    </section>
+  );
+  if (!canCompare({ there, back }, prices)) return missing || null;
   const list = cheaperDays(plan, prices, rules);
   const seen = dayText(utcDayStart(Math.min(...flights.flatMap((f) => monthOf(f)?.seenAt ?? []))));
-  if (list.length === 0) return <p className={line}>Flying up to {AROUND} days earlier or later saves nothing worth it, by the prices of {seen}.</p>;
+  if (list.length === 0) return missing || <p className={line}>Flying up to {AROUND} days earlier or later saves nothing worth it, by the prices of {seen}.</p>;
   const row = (c: CheaperDays) => {
     const name = daysChanged(c.days, plan);
     return (
@@ -54,7 +69,7 @@ export default function OtherDays({ plan, onTake, ...props }: OtherDaysProps) {
     );
   };
   const [best, ...more] = list;
-  return (
+  const cheaper = (
     <section aria-label="Cheaper on other days" className="mt-3 rounded-xl border border-green-700 bg-green-50 px-3 text-sm dark:border-green-600 dark:bg-green-950/40">
       {row(best)}
       {more.length > 0 && (
@@ -66,4 +81,5 @@ export default function OtherDays({ plan, onTake, ...props }: OtherDaysProps) {
       <p className="pb-3">All concerts still fit. By the lowest prices of single tickets on {seen}, for one person: a ticket there and back may cost another sum.</p>
     </section>
   );
+  return <>{missing}{cheaper}</>;
 }
