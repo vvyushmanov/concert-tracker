@@ -67,16 +67,17 @@ test('the Artists page leads to the history file until one is loaded', async ({ 
   await prisma.spotifyAccount.create({ data: { userId: user.id, name: 'Ann', refreshToken: 'x', scopes: '', connectedAt: now, nextAt: now + 86_400, createdAt: now, updatedAt: now } });
   await page.reload();
   await expect(offer).toBeVisible();
+  await expect(page.getByText('403 plays (12 months)')).toBeVisible(); // Glass Cathedral, by Last.fm
   await fine(page);
   await offer.click();
   await expect(page).toHaveURL('/settings?tab=spotify#history');
   await expect(page.getByRole('heading', { name: 'Your whole history' })).toBeInViewport();
   await expect(page.getByRole('link', { name: "Spotify's privacy page" })).toBeInViewport();
 
-  await choose(page).setInputFiles(zip(songs(3, 2, 'Glass Cathedral')));
-  await expect(page.getByRole('status')).toContainText('3 plays from');
+  await choose(page).setInputFiles(zip(songs(500, 2, 'Glass Cathedral')));
+  await expect(page.getByRole('status')).toContainText('500 plays from');
   await page.goBack();
-  await expect(page.getByLabel('Search Artists')).toBeVisible();
+  await expect(page.getByText('500 plays (12 months)')).toBeVisible();
   await expect(offer).toBeHidden();
 
   // It is there for who follows nobody yet, too: whom they listened to is whom to follow
