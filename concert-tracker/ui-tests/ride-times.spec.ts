@@ -136,16 +136,17 @@ test('a train of a similar day is looked for again once the timetables are out',
   const again = ride.getByText(/: look again before you buy$/);
   await expect(again).toHaveText(`Its times are those of ${dayText(like)}: look again before you buy`);
 
-  await answer({ connections: [conn('17:30', '21:40', 250, 'EC 181', { from: 'Berlin Hbf' })], similar: null });
+  // On its own day it arrives a day later: that is another one
+  await answer({ connections: [{ ...train, nights: 1 }], similar: null });
   await page.reload();
   await expect(ride).toContainText('Chosen');
   await expect(again).toHaveText('We don’t find it in the timetables of this day: look again before you buy');
   await noSeriousProblems(page);
 
   await answer({ connections: [train], similar: null });
-  const looked = page.waitForResponse(/\/api\/trips\/rides/);
   await page.reload();
-  await looked;
+  // The timetables are there
+  await expect(page.getByRole('link', { name: 'Transitous' })).toBeVisible();
   await expect(ride).toContainText('Chosen');
   await expect(again).toHaveCount(0);
 });
