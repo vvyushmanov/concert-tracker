@@ -7,10 +7,11 @@ import { Music, Pin, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { concertDay, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { shortPlace } from '@/lib/distance';
+import type { Ends } from '@/lib/trips/cheaperDays';
 import { swapText } from '@/lib/trips/costs';
 import { place } from '@/lib/trips/links';
 import type { TripData } from '@/lib/trips/load';
-import { isWeekend, otherConcerts, ridesOf, wayProblems, waysOf, type Plan, type Swap, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
+import { isWeekend, otherConcerts, ridesOf, wayProblems, waysOf, type Plan, type Swap, type TripConcert, type TripDays, type TripRules, type Way } from '@/lib/trips/rules';
 import { chosenFor, ticketName, wayKey, waysThere, type Ticket } from '@/lib/trips/tickets';
 import { PART, type Ask, type Part } from '@/lib/trips/timetable';
 import { dayText } from '@/lib/trips/view';
@@ -33,12 +34,15 @@ interface DaysProps extends Pick<TripData, 'concerts' | 'rules' | 'home'> {
   /** What is chosen for its ways (#358). */
   tickets: Ticket[];
   onTickets: (next: Ticket[], text: string) => void;
+  /** Other days the trip could have for the way there, and back. */
+  near: Ends<TripDays[]>;
+  onDays: (days: TripDays) => void;
   onDrop: (c: TripConcert) => void;
   onAdd: (swap: Swap) => void;
   onPin: (c: TripConcert) => void;
 }
 
-export default function Days({ plan, must, concerts, rules, home, tickets, onTickets, onDrop, onAdd, onPin }: DaysProps) {
+export default function Days({ plan, must, concerts, rules, home, tickets, onTickets, near, onDays, onDrop, onAdd, onPin }: DaysProps) {
   const others = useMemo(() => {
     const byDay = new Map<number, Swap[]>();
     for (const o of otherConcerts(concerts, plan, rules)) byDay.set(o.concert.day, [...(byDay.get(o.concert.day) ?? []), o]);
@@ -65,12 +69,12 @@ export default function Days({ plan, must, concerts, rules, home, tickets, onTic
     const chosen = of(way);
     return {
       chosen, concertDay: concert,
-      choice: way.day < rules.today ? null : { way, places, part, concert, air, other, otherOver: other !== null && other.day < rules.today, chosen, tickets, onTickets },
+      choice: way.day < rules.today ? null : { way, places, part, concert, air, other, otherOver: other !== null && other.day < rules.today, chosen, otherTicket: (other && of(other)?.ticket) ?? null, tickets, onTickets },
     };
   };
   const airOf = (mine: Way, other: NamedWay, others: Way, cityId: number): ByAir | null =>
     mine.by === 'air' && mine.from && mine.to
-      ? { home: mine.from, city: mine.to, cityId, other: others.by === 'air' && others.to && other.day >= rules.today ? { way: other, city: others.to, concert: other.start === 'home' ? first.day : null } : null } : null;
+      ? { home: mine.from, city: mine.to, cityId, near, onDays, other: others.by === 'air' && others.from && others.to && other.day >= rules.today ? { way: other, home: others.from, city: others.to, concert: other.start === 'home' ? first.day : null } : null } : null;
 
   return (
     <>
