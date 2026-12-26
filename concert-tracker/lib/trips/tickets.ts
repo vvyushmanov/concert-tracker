@@ -173,7 +173,7 @@ export const ticketOf = (offer: FlightOffer, ways: Stretch[]): Ticket =>
 export function likeText(leg: TicketLeg, known: Known | undefined): string {
   if (leg.like === undefined || known === undefined) return '';
   const out = known.like === null && Array.isArray(known.times) ? known.times : [];
-  if (out.some((c) => c.leaves === leg.leaves && c.arrives === leg.arrives && c.lines.join() === leg.lines.join())) return '';
+  if (out.some((c) => c.leaves === leg.leaves && c.arrives === leg.arrives && c.nights === leg.nights && c.lines.join() === leg.lines.join())) return '';
   return `${out.length > 0 ? 'We don’t find it in the timetables of this day' : `Its times are those of ${dayText(leg.like)}`}: look again before you buy`;
 }
 

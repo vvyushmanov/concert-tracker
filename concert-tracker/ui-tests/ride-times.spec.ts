@@ -1,6 +1,6 @@
 /** Trains and buses out of the timetables in a plan (#222). Nobody is asked here: what is known is in the table already. */
 import type { Page } from '@playwright/test';
-import { serverToday } from '../lib/concertDates';
+import { concertDayKey, serverToday } from '../lib/concertDates';
 import { setHome } from '../lib/homeCity';
 import { similarDay } from '../lib/trips/timetable';
 import { dayText } from '../lib/trips/view';
@@ -115,6 +115,38 @@ test('until they are out, the trains of a similar day are shown, and one of them
   await ride.getByRole('form', { name: 'Enter by hand' }).getByLabel('Price, €').fill('29');
   await ride.getByRole('form', { name: 'Enter by hand' }).getByRole('button', { name: 'Save' }).click();
   await expect(ride).toContainText('€29');
+  await expect(again).toHaveCount(0);
+});
+
+test('a train of a similar day is looked for again once the timetables are out', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Berlin', day: 123 }, Birch: { city: 'Praha', day: 125 } });
+  const like = similarDay(on(124), serverToday())!;
+  // Not out of the table: both screens would change the same row
+  const answer = (times: object) => page.route('**/api/trips/rides?**part=evening', (route) => route.fulfill({ json: times }));
+  const train = conn('17:16', '21:24', 248, 'EC 179', { from: 'Berlin Hbf' });
+  await answer({ connections: 'later', similar: { day: concertDayKey(like), connections: [train] } });
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.getByRole('button', { name: 'Save trip' }).click();
+  await expect(page).toHaveURL(/\/trips\/\d+$/);
+  const ride = dayRow(page, 5);
+  await ride.getByRole('button', { name: 'Choose a train or bus' }).click();
+  const kept = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok());
+  await ride.getByRole('button', { name: 'Choose EC 179 at 17:16' }).click();
+  await kept;
+  const again = ride.getByText(/: look again before you buy$/);
+  await expect(again).toHaveText(`Its times are those of ${dayText(like)}: look again before you buy`);
+
+  await answer({ connections: [conn('17:30', '21:40', 250, 'EC 181', { from: 'Berlin Hbf' })], similar: null });
+  await page.reload();
+  await expect(ride).toContainText('Chosen');
+  await expect(again).toHaveText('We don’t find it in the timetables of this day: look again before you buy');
+  await noSeriousProblems(page);
+
+  await answer({ connections: [train], similar: null });
+  const looked = page.waitForResponse(/\/api\/trips\/rides/);
+  await page.reload();
+  await looked;
+  await expect(ride).toContainText('Chosen');
   await expect(again).toHaveCount(0);
 });
 
