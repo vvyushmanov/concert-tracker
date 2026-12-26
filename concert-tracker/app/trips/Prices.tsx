@@ -3,7 +3,7 @@
 /** A price in the currency it was paid in (#391): the field for it, and the list of currencies of all such fields of a trip. */
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { CURRENCIES, currencyName, offered, parseMoney, type Money, type Rates } from '@/lib/currencies';
-import { field, problemText } from './styles';
+import { field } from './styles';
 
 interface Prices {
   /** Of the trip and of home: their currencies are offered, too. */
@@ -11,31 +11,28 @@ interface Prices {
   own: string[];
   /** To the user's own ones. */
   add: (currency: string) => void;
-  /** Those that could not be added. */
-  unsaved: string[];
   /** What a new price begins with: as the last one that was entered. */
   usual: string;
   /** One was entered in this. */
   used: (currency: string) => void;
   rates: Rates | undefined;
 }
-const Context = createContext<Prices>({ countries: [], own: [], add: () => {}, unsaved: [], usual: 'EUR', used: () => {}, rates: undefined });
+const Context = createContext<Prices>({ countries: [], own: [], add: () => {}, usual: 'EUR', used: () => {}, rates: undefined });
 export const usePrices = (): Prices => useContext(Context);
 
-export function PricesProvider({ countries, own: stored, usual, rates, children }: Omit<Prices, 'add' | 'unsaved' | 'used'> & { children: ReactNode }) {
+export function PricesProvider({ countries, own: stored, usual, rates, onProblem, children }: Omit<Prices, 'add' | 'used'> & { onProblem: (text: string) => void; children: ReactNode }) {
   const [added, setAdded] = useState<string[]>([]);
-  const [unsaved, setUnsaved] = useState<string[]>([]);
   const [last, setLast] = useState<string | null>(null);
   const value = useMemo(() => ({
-    countries, usual: last ?? usual, used: setLast, unsaved, rates, own: [...stored, ...added.filter((c) => !stored.includes(c))],
+    countries, usual: last ?? usual, used: setLast, rates, own: [...stored, ...added.filter((c) => !stored.includes(c))],
     // When it can't be kept, it is there until the page is left
     add: (currency: string) => {
       setAdded((list) => [...list.filter((c) => c !== currency), currency]);
       fetch('/api/settings/currencies', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ currency, own: true }) })
         .then((res) => res.ok, () => false)
-        .then((ok) => setUnsaved((list) => [...list.filter((c) => c !== currency), ...(ok ? [] : [currency])]));
+        .then((ok) => { if (!ok) onProblem(`${currencyName(currency)} could not be added to your currencies. You can still use it for this trip.`); });
     },
-  }), [countries, usual, last, unsaved, rates, stored, added]);
+  }), [countries, usual, last, rates, stored, added, onProblem]);
   return <Context value={value}>{children}</Context>;
 }
 
@@ -50,7 +47,7 @@ export const priceIn = ({ amount, currency }: Typed): Money | null | undefined =
 
 /** `name`: of the amount. */
 export function PriceField({ name, value, onChange, required = false }: { name: string; value: Typed; onChange: (next: Typed) => void; required?: boolean }) {
-  const { countries, own, add, unsaved } = usePrices();
+  const { countries, own, add } = usePrices();
   const list = offered(countries, own, value.currency);
   const others = CURRENCIES.filter((c) => !list.includes(c)).map((code) => ({ code, name: currencyName(code) })).sort((a, b) => a.name.localeCompare(b.name));
   return (
@@ -74,7 +71,6 @@ export function PriceField({ name, value, onChange, required = false }: { name: 
           </optgroup>
         </select>
       </label>
-      {unsaved.includes(value.currency) && <p role="alert" className={`col-span-2 mt-1 ${problemText}`}>{currencyName(value.currency)} could not be added to your currencies. You can still use it for this price.</p>}
     </div>
   );
 }

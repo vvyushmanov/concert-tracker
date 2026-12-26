@@ -42,6 +42,8 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
   const open = usePlan(trip, address, { saved: true, withVersions: showVersions });
   const [message, setMessage] = useState<{ text: string; before?: Draft } | null>(null);
   const [failed, setFailed] = useState<'plan' | 'delete' | 'turn down' | null>(null);
+  /** Of a currency: said until it is closed. */
+  const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -140,7 +142,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
       <PlanEditor
         trip={trip} address={address} open={open} tickets={tickets}
         onChange={(plan, text) => change({ plan }, text)} onTickets={(next, text) => change({ tickets: next }, text)}
-        stays={stays} onStays={(next, text) => change({ stays: next }, text)}
+        stays={stays} onStays={(next, text) => change({ stays: next }, text)} onProblem={setProblem}
         loading={(saving || refreshing) && (need.out < loaded.out || need.back > loaded.back)}
         saved={{
           showVersions, onShowVersions: setShowVersions, fare, onTurnDown: turnDown,
@@ -160,6 +162,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
           failed === 'plan' ? { text: 'The last change is not saved.', button: 'Try again', onPress: () => save(draft) }
           : failed === 'delete' ? { text: 'The trip is not deleted. Try again in a moment.', onClose: () => setFailed(null) }
           : failed === 'turn down' ? { text: 'That is not saved. Try again in a moment.', onClose: () => setFailed(null) }
+          : problem ? { text: problem, onClose: () => setProblem('') }
           : message && { text: message.text, onClose: () => setMessage(null), ...(message.before && { button: 'Undo', onPress: goBack }) }
         }
       />

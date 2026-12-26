@@ -3,6 +3,9 @@ import type { Page } from '@playwright/test';
 import { createUser, expect, noSeriousProblems, sideways, signIn, test, prisma } from './fixtures';
 import { on, savedWith, shows } from './trip-shows';
 import { concertDayKey } from '../lib/concertDates';
+import { airport } from '../lib/flights/airports';
+import { setDepartures, setHome } from '../lib/homeCity';
+import { MAX_STAYS } from '../lib/trips/stays';
 
 const region = (page: Page, name: string) => page.getByRole('region', { name });
 const stays = (page: Page) => region(page, 'Where to stay');
@@ -141,6 +144,63 @@ test('a new price begins with the currency of the last one, be it for a bed or a
   await expect(praha.getByLabel('Currency')).toHaveValue('CZK');
 });
 
+test('a price that a night on the way puts aside is still there after a reload, and back without that ticket', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  const wien = stays(page).getByRole('listitem', { name: /^Wien/ });
+  await wien.getByRole('button', { name: 'Enter the price for Wien' }).click();
+  await wien.getByLabel(/^Your part/).fill('321');
+  await wien.getByRole('button', { name: 'Save' }).click();
+  await expect(wien).toContainText('€321 your price');
+  const there = page.getByRole('group', { name: /^Choose for .* → Wien$/ });
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await there.getByRole('button', { name: 'Enter by hand' }).click();
+  await there.getByLabel('Leaves').fill('20:00');
+  await there.getByLabel('Arrives', { exact: true }).fill('11:00');
+  await there.getByRole('checkbox', { name: 'Arrives the next day' }).check();
+  await there.getByRole('button', { name: 'Choose it' }).click();
+  const loose = page.getByRole('list', { name: 'Prices for nights that are not in this plan' });
+  await expect(loose).toContainText('€321');
+  await page.reload();
+  await expect(loose).toContainText('€321');
+  await there.getByRole('button', { name: 'Remove' }).click();
+  await expect(wien).toContainText('€321 your price');
+  await expect(loose).toHaveCount(0);
+});
+
+test('a trip keeps so many prices of housing, and says so', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
+  const id = await savedWith(user, [Alder.id, Birch.id]);
+  const { cityNormalizedId: city } = await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: 'Wien' } });
+  const others = Array.from({ length: MAX_STAYS - 1 }, (_, i) => ({ city, from: on(20 + i), to: on(21 + i), price: { amount: 10, currency: 'EUR' } }));
+  await prisma.trip.update({ where: { id }, data: { stays: JSON.stringify([{ city, from: on(0), to: on(5), price: { amount: 200, currency: 'EUR' } }, ...others]) } });
+  await page.goto(`/trips/${id}`);
+  const [wien, praha] = [stays(page).getByRole('listitem', { name: /^Wien/ }), stays(page).getByRole('listitem', { name: /^Praha/ })];
+  await praha.getByRole('button', { name: 'Enter the price for Praha' }).click();
+  await praha.getByLabel(/^Your part/).fill('90');
+  await praha.getByRole('button', { name: 'Save' }).click();
+  await expect(praha.getByRole('alert')).toHaveText(`A trip keeps ${MAX_STAYS} prices of housing. Remove one that is for other nights first.`);
+  await expect(praha).toContainText('at your usual €70 a night');
+  await praha.getByRole('button', { name: 'Cancel' }).click();
+  await wien.getByRole('button', { name: 'Change the price for Wien' }).click();
+  await wien.getByLabel(/^Your part/).fill('250');
+  const done = saved(page);
+  await wien.getByRole('button', { name: 'Save' }).click();
+  await expect(wien).toContainText('€250 your price');
+  await done;
+  expect(JSON.parse((await prisma.trip.findUniqueOrThrow({ where: { id } })).stays!)).toHaveLength(MAX_STAYS);
+});
+
+test('the money of the home country is offered, also to one who leaves from an airport abroad', async ({ page, user }) => {
+  await setHome(user.id, { name: 'Stockholm, Sweden', lat: 59.3293, lon: 18.0686 });
+  await setDepartures(user.id, [airport('CPH')!, airport('ARN')!]);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  const wien = stays(page).getByRole('listitem', { name: /^Wien/ });
+  await wien.getByRole('button', { name: 'Enter the price for Wien' }).click();
+  await expect(wien.getByLabel('Currency').locator('> option')).toHaveText(['EUR, Euro', 'USD, US Dollar', 'GBP, British Pound', 'SEK, Swedish Krona']);
+});
+
 test('what is entered before the trip is saved is not shown to the next user of the same tab', async ({ page, context, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
   const wien = stays(page).getByRole('listitem', { name: /^Wien/ });
@@ -192,16 +252,21 @@ test('another currency goes from the list into one’s own, and from the setting
 test('a currency that can’t be added is said to be for this price only', async ({ page, user, allowErrors }) => {
   allowErrors(/500/);
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
-  await page.route('**/api/settings/currencies', (route) => route.fulfill({ status: 500, json: {} }));
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/api/settings/currencies', async (route) => { await waits; await route.fulfill({ status: 500, json: {} }); });
   await page.goto(`/trips/plan?must=${Alder.id}`);
   const wien = stays(page).getByRole('listitem', { name: /^Wien/ });
   await wien.getByRole('button', { name: 'Enter the price for Wien' }).click();
   await wien.getByLabel('Currency').selectOption('PLN');
-  await expect(wien.getByRole('alert')).toHaveText('Polish Zloty could not be added to your currencies. You can still use it for this price.');
-  await fine(page);
   await wien.getByLabel(/^Your part/).fill('400');
   await wien.getByRole('button', { name: 'Save' }).click();
   await expect(wien).toContainText(/PLN\s400 \(~€100\) your price/);
+  answer(); // the form is closed by now
+  await expect(said(page)).toContainText('Polish Zloty could not be added to your currencies. You can still use it for this trip.');
+  await fine(page);
+  await said(page).getByRole('button', { name: 'Close' }).click();
+  await expect(said(page).getByRole('button', { name: 'Undo' })).toBeVisible();
 });
 
 test('without a rate the price is shown, and the sum says that it is an estimate', async ({ page, user }) => {

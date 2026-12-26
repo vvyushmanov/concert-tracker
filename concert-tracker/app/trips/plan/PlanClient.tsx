@@ -41,6 +41,8 @@ export default function PlanClient({ trip, userId }: { trip: TripData; userId: s
   const [address, setAddress] = useState<Address>(() => readAddress(query));
   /** What the last change did, and the plan before it. */
   const [undo, setUndo] = useState<{ text: string; before: Draft } | null>(null);
+  /** Said until it is closed; then the undo is there again. */
+  const [problem, setProblem] = useState('');
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [stays, setStays] = useState<PaidStay[]>([]);
   const [saving, setSaving] = useState<'no' | 'yes' | 'failed'>('no');
@@ -72,7 +74,8 @@ export default function PlanClient({ trip, userId }: { trip: TripData; userId: s
       const kept = parseTickets(keptAs(keys.tickets)) ?? [];
       const paid = parseStays(keptAs(keys.stays)) ?? [];
       const { loose } = chosenFor(plan, rules, kept);
-      const gone = looseStays(staysOf(plan, { ...rules, tickets: kept }), paid);
+      // One for other nights only because of the ticket that is chosen now stays
+      const gone = looseStays([...staysOf(plan, { ...rules, tickets: kept }), ...staysOf(plan, rules)], paid);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- the server doesn't know them
       setTickets(kept.filter((t) => !loose.includes(t)));
       setStays(paid.filter((s) => !gone.includes(s)));
@@ -130,11 +133,12 @@ export default function PlanClient({ trip, userId }: { trip: TripData; userId: s
         <h1 ref={title} tabIndex={-1} className="break-words text-4xl font-bold outline-none">{heading}</h1>
         {must.length > 0 && <p className="mt-1 text-gray-600 dark:text-gray-400">{must.map((c) => `${c.city.name}, ${dayText(c.day)}`).join(' · ')}</p>}
         {!plan && open.versions.length === 0 && <p className="mt-4">Nothing is left of this plan: its concerts are over, or the source doesn’t have them any more.</p>}
-        <PlanEditor trip={trip} address={address} open={open} onChange={change} tickets={tickets} onTickets={(next, text) => { setUndo({ text, before: draft }); choose(next); }} stays={stays} onStays={(next, text) => { setUndo({ text, before: draft }); pay(next); }} loading={loading} />
+        <PlanEditor trip={trip} address={address} open={open} onChange={change} tickets={tickets} onTickets={(next, text) => { setUndo({ text, before: draft }); choose(next); }} stays={stays} onStays={(next, text) => { setUndo({ text, before: draft }); pay(next); }} onProblem={setProblem} loading={loading} />
       </div>
 
       <Bottom
         message={saving === 'failed' ? { text: 'The trip is not saved. Try again in a moment.', onClose: () => setSaving('no') }
+          : problem ? { text: problem, onClose: () => setProblem('') }
           : undo && { text: undo.text, button: 'Undo', onPress: goBack, onClose: () => setUndo(null) }}
       >
         {plan && (
