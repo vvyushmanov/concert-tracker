@@ -18,6 +18,9 @@ export const PAID_PER_MONTH = 300;
 /** Beside those: what somebody who chooses a flight asks for (#357). The jobs mustn't wait for that, nor it for them. */
 export const BY_HAND_PER_DAY = 30;
 export const BY_HAND_PER_MONTH = 300;
+/** And for the prices of the days around a trip (#392), which every plan that is opened asks for by itself. */
+export const DAYS_PER_DAY = 20;
+export const DAYS_PER_MONTH = 200;
 
 const MINUTE = 60;
 const TRIP_AFTER = 3;
@@ -98,12 +101,14 @@ export async function endPause(source: Provider): Promise<void> {
 /** Counted once more under this, those for saved trips. */
 const FOR_TRIPS = 'ignav-trips';
 const BY_HAND = 'ignav-by-hand';
+const FOR_DAYS = 'ignav-days';
 
 export const paidRequests = (forTrips = false): Promise<{ today: number; month: number }> => used(forTrips ? FOR_TRIPS : 'ignav');
 export const requestsByHand = () => used(BY_HAND);
+export const requestsForDays = () => used(FOR_DAYS);
 /** All there ever were from this database. Ignav counts only those it answered, so it is a few less there. */
 export const requestsEver = async (): Promise<number> =>
-  (await prisma.providerUsage.aggregate({ where: { provider: { in: ['ignav', BY_HAND] } }, _sum: { requests: true } }))._sum.requests ?? 0;
+  (await prisma.providerUsage.aggregate({ where: { provider: { in: ['ignav', BY_HAND, FOR_DAYS] } }, _sum: { requests: true } }))._sum.requests ?? 0;
 async function used(provider: string): Promise<{ today: number; month: number }> {
   const today = utcDayStart(now());
   const rows = await prisma.providerUsage.findMany({ where: { provider, day: { gt: today - 30 * 86_400 } } });
@@ -113,6 +118,7 @@ async function used(provider: string): Promise<{ today: number; month: number }>
 /** Counted before the request is sent: one that fails or is never answered may still be billed. */
 export const countPaidRequest = (forTrips = false): Promise<void> => count(forTrips ? ['ignav', FOR_TRIPS] : ['ignav']);
 export const countByHand = (): Promise<void> => count([BY_HAND]);
+export const countForDays = (): Promise<void> => count([FOR_DAYS]);
 async function count(providers: string[]): Promise<void> {
   for (const provider of providers) {
     const key = { provider, day: utcDayStart(now()) };

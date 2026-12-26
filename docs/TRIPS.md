@@ -100,6 +100,18 @@ Each way in the days, there, back and between two cities, opens what there is fo
 - **Where to buy** a chosen flight: the airline and the cheapest sellers, found by its numbers in the search of these days.
 - Friends don't see any of it. It is in the user's backup.
 
+## Cheaper on other days (#392, `lib/trips/cheaperDays.ts`)
+
+When flying up to three days earlier or later saves enough, the trip says so, with one press to take these days.
+
+- **Compared** are the lowest prices of single tickets for each day, so the ways there and back can be moved each by itself. The page
+  says when they were seen. Only ways by air on which nothing is chosen yet.
+- **Enough** is €25, and 15% of what these flights cost now, after what more nights of housing cost. Fewer nights are named, but
+  don't count as a saving. Moving both ways is suggested when that saves €20 more than moving one.
+- **Never suggested:** days that lose a concert of the trip, or make the user miss another one they are going to; the day of the first concert
+  as the day of the flight there; a trip longer than the user's limit; days for which a chosen ticket or a price of housing doesn't fit any more.
+- The prices are asked for when a plan is opened, a second after its days have settled ([FLIGHTS.md](FLIGHTS.md)). Without any the page says nothing.
+
 ## The address
 
 `/trips/plan?must=12&len=week&out=2027-02-06&back=2027-02-14&with=12,15` (`lib/trips/address.ts`). With only

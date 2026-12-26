@@ -67,6 +67,10 @@ that is only Interested and in a saved trip to come has no paid search of its ow
 one ticket, and once more for who sells a chosen one. The answer is kept six hours for everybody (`FlightSearch`). These requests have limits of
 their own, 30 a day and 300 in 30 days, so that neither the job nor the user waits for the other.
 
+**The days around a trip** (#392, `lib/flights/dayPrices.ts`): Ignav's `cheapest-dates` without a length of stay gives the lowest price of a
+single ticket for each of 31 days, in one paid request. So a plan costs two, there and back, and other days of it none. Kept for a day in
+`FlightDays`, for everybody. Since every plan that is opened asks, it has a limit of its own: 20 a day, 200 in 30 days.
+
 **How many are left.** Ignav doesn't say, so the app counts what it sends (`ProviderUsage`). The metrics have the sum
 (`concert_api_quota_used{quota="free"}`, `lib/apiUsage.ts`); servers that share a key have to be added up.
 

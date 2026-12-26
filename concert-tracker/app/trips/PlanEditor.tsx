@@ -19,6 +19,7 @@ import DayStrip from '@/app/components/DayStrip';
 import { priceOf, type Ticket } from '@/lib/trips/tickets';
 import type { PaidStay } from '@/lib/trips/stays';
 import Costs from './Costs';
+import OtherDays from './OtherDays';
 import Days from './Days';
 import { PricesProvider } from './Prices';
 import Stays from './Stays';
@@ -121,6 +122,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
             <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
               {factsText(plan)}. {saved ? 'Every change is saved at once.' : <>Press {pinIcon} on a concert you must see: the versions above are built around it.</>}
             </p>
+            <OtherDays plan={plan} rules={rules} tickets={tickets} stays={stays} onTake={shift} />
             {away.length > 0 && <p className="mt-3 text-red-700 dark:text-red-400">{missedText(away)}</p>}
             {moved.map((c) => (
               <div key={c.id} className="mt-3">
