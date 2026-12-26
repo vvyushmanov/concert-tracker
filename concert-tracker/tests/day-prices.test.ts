@@ -67,6 +67,10 @@ async function main() {
   eq([asked.length, await prisma.flightDays.count()], [4, 1], 'after a day it is asked again, and old ones are gone');
 
   asked = [];
+  await Promise.all([around(200), new Promise((resolve) => setTimeout(resolve, 5)).then(() => around(201))]);
+  eq(asked.length, 1, 'nor is the next day asked for while the month is on its way');
+
+  asked = [];
   await around(2);
   await around(327);
   await around(2);

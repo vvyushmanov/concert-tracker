@@ -5,7 +5,7 @@
 import { concertDayKey, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { euros } from '@/lib/flights/view';
 import { costsOf } from './costs';
-import { dayCount, isWeekend, missed, moveDays, wayProblems, waysOf, type Plan, type TripDays, type TripRules } from './rules';
+import { canBe, dayCount, isWeekend, missed, moveDays, wayProblems, waysOf, type Plan, type TripDays, type TripRules } from './rules';
 import { looseStays, staysOf, type PaidStay } from './stays';
 import { chosenFor, waysThere, type Ticket } from './tickets';
 import { dayText, listed, plural } from './view';
@@ -55,6 +55,13 @@ export interface CheaperDays {
   workdays: number[];
 }
 
+/** Is there a price for the day as it is, and for another one, of any of these flights? Without that nobody knows whether other days are cheaper. */
+export const canCompare = (flights: Ends<OpenFlight>, prices: Ends<DayPrices>): boolean => (['there', 'back'] as const).some((end) => {
+  const [flight, list] = [flights[end], prices[end]];
+  const has = (n: number) => flight && list?.[concertDayKey(flight.day + n * DAY)] !== undefined;
+  return has(0) && Array.from({ length: AROUND }, (_, i) => i + 1).some((n) => has(n) || has(-n));
+});
+
 /**
  * Other days that are cheaper by enough: for the way there, the way back, and both, the best one each, the cheapest
  * first. Only days with which all stays as it is: the concerts, what is chosen for the ways, what was entered for housing.
@@ -64,17 +71,21 @@ export function cheaperDays(plan: Plan, prices: Ends<DayPrices>, rules: Rules): 
   const daysOf = (end: 'there' | 'back', day: number): number[] =>
     price(end, day) === undefined ? [day] : Array.from({ length: 2 * AROUND + 1 }, (_, i) => day + (i - AROUND) * DAY).filter((d) => price(end, d) !== undefined);
   const costOf = ({ out, back }: TripDays) => (price('there', out) ?? 0) + (price('back', back) ?? 0);
-  const [now, housing, going] = [costOf(plan), costsOf(plan, rules).housing, missed(plan, rules.going).length];
+  const [now, housing, going] = [costOf(plan), costsOf(plan, rules).housing, missed(plan, rules.going).map((g) => g.id)];
   const enough = Math.max(WORTH_EUROS, WORTH_PART * now);
-  const looseWith = (p: Plan) => chosenFor(p, rules, rules.tickets).loose.length + looseStays(staysOf(p, rules), rules.stays).length;
+  const looseWith = (p: Plan) => [...chosenFor(p, rules, rules.tickets).loose, ...looseStays(staysOf(p, rules), rules.stays)];
   const loose = looseWith(plan);
+  const routes = (p: Plan) => { const { there, back } = openFlights(p, rules); return [there, back].map((f) => f && `${f.from}-${f.to}`).join(); };
 
   const fits = (next: Plan): boolean => {
     const [isOut, isBack] = [next.out !== plan.out, next.back !== plan.back];
-    if (next.picks.length < plan.picks.length || next.back <= next.out || (dayCount(next) > rules.maxDays && dayCount(next) > dayCount(plan))) return false;
+    if (next.picks.length < plan.picks.length || !canBe(next, plan, rules)) return false;
     // Nobody knows the hour of the cheap flight: not on the day of the first concert
-    if (isOut && (next.out <= rules.today || next.out >= plan.picks[0].day || wayProblems(next).there)) return false;
-    return !(isBack && wayProblems(next).back) && looseWith(next) <= loose && missed(next, rules.going).length <= going;
+    if (isOut && (next.out >= plan.picks[0].day || wayProblems(next).there)) return false;
+    if (isBack && wayProblems(next).back) return false;
+    // The prices are of these flights: with other days a ticket may be for one of them, or another airport be better
+    if (routes(next) !== routes(plan)) return false;
+    return looseWith(next).every((x) => loose.includes(x)) && missed(next, rules.going).every((g) => going.includes(g.id));
   };
   const list = daysOf('there', plan.out).flatMap((out) => daysOf('back', plan.back).flatMap((back): CheaperDays[] => {
     const next = moveDays(plan, { out, back });

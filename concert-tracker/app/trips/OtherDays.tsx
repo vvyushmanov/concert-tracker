@@ -3,7 +3,7 @@
 /** When flying a few days earlier or later is cheaper (#392): what one saves, what else changes, and one press to take these days. */
 import { utcDayStart } from '@/lib/concertDates';
 import { euros } from '@/lib/flights/view';
-import { AROUND, cheaperDays, daysChanged, openFlights, whatChanges, type CheaperDays } from '@/lib/trips/cheaperDays';
+import { AROUND, canCompare, cheaperDays, daysChanged, openFlights, whatChanges, type CheaperDays, type OpenFlight } from '@/lib/trips/cheaperDays';
 import type { Plan, TripDays, TripRules } from '@/lib/trips/rules';
 import type { PaidStay } from '@/lib/trips/stays';
 import type { Ticket } from '@/lib/trips/tickets';
@@ -26,13 +26,20 @@ export default function OtherDays({ plan, onTake, ...props }: OtherDaysProps) {
   const rules = { ...props.rules, tickets: props.tickets, stays: props.stays };
   const { there, back } = openFlights(plan, rules);
   const flights = [there, back].filter((f) => f !== null);
-  const of = useDayPrices(flights);
-  const months = flights.map(of);
-  if (months.every((m) => m === null)) return null;
-  if (months.some((m) => m === undefined)) return <p className={line}>Looking for cheaper flights up to {AROUND} days earlier or later…</p>;
+  const { of, retry } = useDayPrices(flights);
+  const found = flights.map(of);
+  if (found.every((m) => m === null)) return null;
+  if (found.some((m) => m === undefined)) return <p className={line}>Looking for cheaper flights up to {AROUND} days earlier or later…</p>;
 
-  const list = cheaperDays(plan, { there: there && (of(there)?.prices ?? null), back: back && (of(back)?.prices ?? null) }, rules);
-  const seen = dayText(utcDayStart(Math.min(...months.flatMap((m) => m?.seenAt ?? []))));
+  if (found.includes('failed')) {
+    return <p className={line}>Flight prices of other days could not be loaded.<button type="button" onClick={retry} className="ml-1 min-h-[44px] px-2 font-medium underline underline-offset-2">Try again</button></p>;
+  }
+
+  const monthOf = (f: OpenFlight | null) => { const m = f && of(f); return m && m !== 'failed' ? m : null; };
+  const prices = { there: monthOf(there)?.prices ?? null, back: monthOf(back)?.prices ?? null };
+  if (!canCompare({ there, back }, prices)) return null;
+  const list = cheaperDays(plan, prices, rules);
+  const seen = dayText(utcDayStart(Math.min(...flights.flatMap((f) => monthOf(f)?.seenAt ?? []))));
   if (list.length === 0) return <p className={line}>Flying up to {AROUND} days earlier or later saves nothing worth it, by the prices of {seen}.</p>;
   const row = (c: CheaperDays) => {
     const name = daysChanged(c.days, plan);

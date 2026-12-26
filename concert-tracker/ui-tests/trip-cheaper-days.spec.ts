@@ -66,3 +66,34 @@ test('without prices nothing is said', async ({ page, user }) => {
   await expect(page.getByText('Looking for cheaper flights')).toHaveCount(0);
   await expect(cheaper(page)).toHaveCount(0);
 });
+
+test('days before the trip are not suggested over a concert the user is going to', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: -1 } });
+  await prisma.userConcert.create({ data: { userId: user.id, concertId: Birch.id, status: 'GOING', createdAt: 0, updatedAt: 0 } });
+  await prices(page, { 'LIS-VIE': { [-1]: 10 }, 'VIE-LIS': { 9: 30 } });
+  await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
+  await expect(cheaper(page)).toContainText(`Return ${dayText(on(9))}: about €100 less`);
+  await expect(cheaper(page)).not.toContainText('Leave');
+  await expect(cheaper(page)).not.toContainText('to save');
+});
+
+test('a month without a price for these days says nothing of other days', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await page.route('**/api/trips/flights/days?**', (route) => route.fulfill({ json: { first: on(-11), last: on(19), seenAt: serverToday(), prices: {} } }));
+  await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
+  await expect(page.getByText('Looking for cheaper flights')).toBeVisible();
+  await expect(page.getByText('Looking for cheaper flights')).toHaveCount(0);
+  await expect(page.getByText('saves nothing worth it')).toHaveCount(0);
+});
+
+test('prices that could not be loaded are said, and asked for again', async ({ page, user, allowErrors }) => {
+  allowErrors(/500/);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await prices(page, { 'LIS-VIE': { [-1]: 40 } });
+  await page.route('**/api/trips/flights/days?**', (route) => route.fulfill({ status: 500, json: {} }), { times: 2 }); // there and back
+  await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
+  await expect(page.getByText('Flight prices of other days could not be loaded.')).toBeVisible();
+  await noSeriousProblems(page);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(cheaper(page)).toContainText(`Leave ${dayText(on(-1))}: about €90 less`);
+});

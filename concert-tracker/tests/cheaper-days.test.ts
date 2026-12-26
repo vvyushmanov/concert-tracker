@@ -4,7 +4,7 @@
  *   npx tsx tests/cheaper-days.test.ts
  */
 import { concertDayKey, DAY_SECONDS as DAY, parseDayKey } from '@/lib/concertDates';
-import { cheaperDays, daysChanged, openFlights, whatChanges, type DayPrices } from '@/lib/trips/cheaperDays';
+import { canCompare, cheaperDays, daysChanged, openFlights, whatChanges, type DayPrices } from '@/lib/trips/cheaperDays';
 import type { City } from '@/lib/trips/rides';
 import { DEFAULT_LIMITS, type Plan, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
 import type { PaidStay } from '@/lib/trips/stays';
@@ -63,6 +63,20 @@ eq(found(with_(OUT, '2027-02-04', 10), BACK, { maxDays: 9 }), [], 'longer than t
 eq(found(with_(OUT, '2027-02-05', 10), BACK, { going: [{ id: 9, who: 'Z', city: 'Lisbon', day: d('2027-02-05'), last: d('2027-02-05'), atHome: true }] }), [], 'over a concert the user is going to at home');
 const bed: PaidStay = { city: 1, from: plan.out, to: d('2027-02-11'), price: { amount: 100, currency: 'EUR' } };
 eq([found(with_(OUT, '2027-02-05', 10), BACK, { stays: [bed] }), found(OUT, with_(BACK, '2027-02-15', 10), { stays: [bed] })], [[], [['06', '15', 140]]], 'when housing with a price is for other nights then; the rest may change');
+
+const at = (key: string, id: number) => ({ id, who: 'Z', city: 'Lisbon', day: d(key), last: d(key), atHome: false });
+eq(found(with_(OUT, '2027-02-07', 10), with_(BACK, '2027-02-15', 10), { going: [at('2027-02-06', 8), at('2027-02-15', 9)] }).filter(([, back]) => back === '15'), [], 'over another concert, also when one that is missed now no longer is');
+eq(found(with_(OUT, '2027-02-05', 10), BACK, { stays: [bed, { ...bed, from: d('2027-02-05') }] }), [], 'when a price of housing no longer fits, also when another one does then');
+eq([found(with_(OUT, '2027-02-05', 10), with_(BACK, '2027-02-15', 10), { maxDays: 7 }), found(null, with_(BACK, '2027-02-13', 10), { maxDays: 7 })], [[], [['06', '13', 190]]], 'a trip over the limit as long or longer, only shorter');
+const begun = { ...plan, picks: [show(1, '2027-02-07', WIEN, way('VIE'))] };
+eq(found(null, with_(BACK, '2027-02-12', 10), { today: d('2027-02-12') }, begun), [], 'home today, from a trip that has begun');
+const early: Ticket = { ...flight('there'), legs: [{ ...flight('there').legs[0], day: d('2027-02-05') }] };
+eq(found(with_(OUT, '2027-02-05', 10), BACK, { tickets: [early] }), [], 'days for which a flight is chosen: it costs what it costs');
+
+console.log('Nothing to compare:');
+const both_ = openFlights(plan, { ...RULES, tickets: [] });
+eq([{ there: OUT, back: null }, { there: {}, back: {} }, { there: { '2027-02-06': 90 }, back: null }, { there: { '2027-02-05': 90 }, back: null }, { there: { '2027-02-06': 90, '2027-02-02': 9 }, back: null }, { there: {}, back: BACK }].map((p) => canCompare(both_, p)),
+  [true, false, false, false, false, true], 'without a price of the day as it is and of one near it');
 
 console.log('In words:');
 const [both, back, there] = cheaperDays(plan, { there: with_(OUT, '2027-02-05', 60), back: with_(BACK, '2027-02-15', 50) }, { ...RULES, tickets: [], stays: [] });

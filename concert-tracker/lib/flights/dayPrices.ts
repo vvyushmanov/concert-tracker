@@ -25,25 +25,34 @@ export interface MonthOfPrices {
 }
 type Answer = MonthOfPrices | { why: WhyNot };
 
-/** On globalThis, for all of this server: each month is asked for once, however many wait. */
-const asking = ((globalThis as { __dayPrices?: Map<string, Promise<Answer>> }).__dayPrices ??= new Map());
+interface Asked {
+  route: string;
+  first: number;
+  last: number;
+  answer: Promise<Answer>;
+}
+/** On globalThis, for all of this server: what is on its way isn't asked for again, however many wait, nor for another day of that month. */
+const asking = ((globalThis as { __dayPrices?: Set<Asked> }).__dayPrices ??= new Set());
 
 export async function pricesAround({ from, to, day }: Leg, now = Math.floor(Date.now() / 1000)): Promise<Answer> {
   const at = parseDayKey(day)!;
   const [tomorrow, end] = [serverToday(now) + DAY, serverToday(now) + (LAST_DAY_AHEAD - 1) * DAY];
   if (at > end) return { why: 'later' };
   const route = { origin: from, destination: to };
+  const [needFirst, needLast] = [Math.max(at - AROUND * DAY, tomorrow), Math.min(at + AROUND * DAY, end)];
+  const onItsWay = () => Array.from(asking).find((a) => a.route === `${from}-${to}` && a.first <= needFirst && needLast <= a.last)?.answer;
+  const early = onItsWay();
+  if (early) return early;
   const known = await prisma.flightDays.findFirst({
-    where: { ...route, firstDay: { lte: Math.max(at - AROUND * DAY, tomorrow) }, lastDay: { gte: Math.min(at + AROUND * DAY, end) }, askedAt: { gt: now - KEPT } }, orderBy: { askedAt: 'desc' },
+    where: { ...route, firstDay: { lte: needFirst }, lastDay: { gte: needLast }, askedAt: { gt: now - KEPT } }, orderBy: { askedAt: 'desc' },
   });
   if (known) return { first: known.firstDay, last: known.lastDay, prices: JSON.parse(known.prices), seenAt: known.askedAt };
 
   const first = Math.max(tomorrow, at - Math.floor(DAYS / 2) * DAY);
   const last = Math.min(first + (DAYS - 1) * DAY, end);
-  const key = `${from} ${to} ${first}`;
-  const waiting = asking.get(key);
-  if (waiting) return waiting;
-  const asked = (async (): Promise<Answer> => {
+  const late = onItsWay();
+  if (late) return late;
+  const answer = (async (): Promise<Answer> => {
     const answer = await askPaid('days', (k) => ignavDays(k, from, to, concertDayKey(first), concertDayKey(last)));
     if ('why' in answer) return answer;
     const prices = Object.fromEntries(answer.value.map((d) => [d.day, d.price]));
@@ -51,7 +60,8 @@ export async function pricesAround({ from, to, day }: Leg, now = Math.floor(Date
     await retryWrite(() => prisma.flightDays.upsert({ where: { origin_destination_firstDay: { ...route, firstDay: first } }, update: data, create: { ...route, firstDay: first, ...data } }));
     await retryWrite(() => prisma.flightDays.deleteMany({ where: { askedAt: { lte: now - KEPT } } }));
     return { first, last, prices, seenAt: now };
-  })().finally(() => asking.delete(key));
-  asking.set(key, asked);
-  return asked;
+  })();
+  const entry = { route: `${from}-${to}`, first, last, answer };
+  asking.add(entry);
+  return answer.finally(() => asking.delete(entry));
 }

@@ -157,7 +157,8 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
     passport: visas && visas.passport,
     rules: {
       ...limits, rates, nearHours, today, visas: visas && Object.fromEntries(Array.from(countries, (code) => [code, visas.entryFor(code)])),
-      going: concerts.filter((c) => goingIds.has(c.id)).map((c) => ({
+      // Also some days before and after: the plan's days can be moved (#392)
+      going: found.filter((c) => goingIds.has(c.id)).map((c) => ({
         id: c.id, who: artistsLabel(rowArtists(c)) || c.eventName, city: c.cityMapping.originalCity, day: c.dateStart, last: lastDay(c), atHome: c.distanceKm !== null && isEveningOut(c.distanceKm),
       })),
     },

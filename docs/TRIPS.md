@@ -110,7 +110,8 @@ When flying up to three days earlier or later saves enough, the trip says so, wi
   don't count as a saving. Moving both ways is suggested when that saves €20 more than moving one.
 - **Never suggested:** days that lose a concert of the trip, or make the user miss another one they are going to; the day of the first concert
   as the day of the flight there; a trip longer than the user's limit; days for which a chosen ticket or a price of housing doesn't fit any more.
-- The prices are asked for when a plan is opened, a second after its days have settled ([FLIGHTS.md](FLIGHTS.md)). Without any the page says nothing.
+- The prices are asked for when a plan is opened, a second after its days have settled ([FLIGHTS.md](FLIGHTS.md)). Without any, or without one for the
+  day as it is, the page says nothing; when the app itself doesn't answer it says so.
 
 ## The address
 

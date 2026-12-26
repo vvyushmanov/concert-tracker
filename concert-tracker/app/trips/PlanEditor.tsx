@@ -13,7 +13,7 @@ import { planHref, type Address, type OpenPlan } from '@/lib/trips/address';
 import { costsOf } from '@/lib/trips/costs';
 import type { Fare } from '@/lib/trips/fares';
 import type { TripData } from '@/lib/trips/load';
-import { dayCount, daysOf, LENGTH_NAME, missed, moveDays, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
+import { canBe, daysOf, LENGTH_NAME, missed, moveDays, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
 import { about, citiesOf, dayText, daysText, factsText, listed, missedText, nowhereText, plural } from '@/lib/trips/view';
 import DayStrip from '@/app/components/DayStrip';
 import { priceOf, type Ticket } from '@/lib/trips/tickets';
@@ -157,11 +157,6 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
       )}
     </PricesProvider>
   );
-}
-
-/** Not in the past, a night at least, and no longer than the user's limit; a trip that is longer already may get shorter, one that has begun may end earlier or later. */
-function canBe(next: TripDays, now: TripDays, rules: TripData['rules']): boolean {
-  return (next.out > rules.today || next.out === now.out) && next.back > Math.max(next.out, rules.today) && (dayCount(next) <= rules.maxDays || dayCount(next) < dayCount(now));
 }
 
 function Stepper({ name, day, earlier, later, onStep }: { name: string; day: number; earlier: boolean; later: boolean; onStep: (days: 1 | -1) => void }) {
