@@ -5,20 +5,25 @@ import { useEffect, useRef, useState } from 'react';
 import { concertDayKey } from '@/lib/concertDates';
 import type { WhyNot } from '@/lib/flights/onSale';
 import { euros } from '@/lib/flights/view';
+import { codesOf, costOf, pairsOf, type NamedAirport } from '@/lib/trips/airportPairs';
 import { daysWithFlight, type End, type Ends } from '@/lib/trips/cheaperDays';
 import { flightLink, transitLink } from '@/lib/trips/links';
 import type { TripDays } from '@/lib/trips/rules';
 import type { Connection, Part } from '@/lib/trips/timetable';
-import { atWork, isFlight, journeyText, lateFor, linesOf, priceOf, rideTicket, ticketName, ticketOf, withTicket, type Chosen, type FlightOffer, type InTimeFor, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
+import { atWork, isFlight, journeyText, lateFor, linesOf, priceOf, rideTicket, ticketName, ticketOf, withTicket, type Chosen, type InTimeFor, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
 import { dayText, plural } from '@/lib/trips/view';
+import { PickAirports, useAirports } from './Airports';
 import ByHand, { type NamedWay } from './ByHand';
 import { Out, Sellers } from './Chosen';
 import NoFlight from './NoFlight';
 import { useDayPrices } from './useDayPrices';
-import { button, field, problemText, quiet } from './styles';
+import { useFlights } from './useFlights';
+import { button, problemText, quiet } from './styles';
 
 /** So many flights are shown at first. */
 const SHOWN = 6;
+/** And so many more with each press: with the first ones all of one pair of airports. */
+const MORE = 24;
 /** Two single tickets are suggested when they save so many euros. */
 const WORTH_TWO_TICKETS = 10;
 
@@ -59,6 +64,13 @@ export default function Choose({ choice, rides, like }: { choice: Choice; rides:
   const [open, setOpen] = useState<'list' | 'new' | 'edit' | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const ticket = chosen?.ticket ?? null;
+  const { onOpen } = useAirports();
+  const end: End | null = air && (way.end === 'home' ? 'back' : 'there');
+  useEffect(() => (end ? onOpen(end, () => {
+    setOpen('list');
+    box.current?.focus({ preventScroll: true });
+    box.current?.scrollIntoView({ block: 'center' });
+  }) : undefined), [end, onOpen]);
   const done = (next: Ticket[], text: string) => {
     onTickets(next, text);
     setOpen(null);
@@ -125,17 +137,12 @@ function Rides({ way, rides, concert, like, onTake }: { way: NamedWay; rides: Co
   );
 }
 
-type Found = { offers: FlightOffer[] } | { why: WhyNot };
 const WHY: Record<WhyNot, string> = {
   off: 'Flights can’t be looked up on this server.',
   later: 'Flights for these days aren’t on sale yet.',
   limit: 'No more flights can be looked up here today.',
   failed: 'No answer about flights.',
 };
-interface Named {
-  code: string;
-  name: string;
-}
 
 /** `alone`: the flight chosen now is for this way only, or that of the other way is. `isOpen`: none is chosen for either. */
 function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; air: ByAir; concert: InTimeFor | null; alone: boolean; isOpen: boolean; onTake: (t: Ticket) => void }) {
@@ -148,110 +155,142 @@ function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; 
     setWasAlone(alone);
     setBoth(other !== null && !alone);
   }
-  const [home, setHome] = useState(air.home);
-  const [city, setCity] = useState(air.city);
-  const [airports, setAirports] = useState<{ home: Named[]; city: Named[] }>({ home: [], city: [] });
-  const [found, setFound] = useState<Record<string, Found>>({});
-  const [tries, setTries] = useState(0);
-  const [all, setAll] = useState(false);
-  const which = useRef<HTMLDivElement>(null);
-
-  // Of one and the same city also the same airport
-  const otherCity = other && other.way.start === way.end && other.way.end === way.start ? city : other?.city ?? '';
-  const leg = (w: NamedWay, c: string) => ({ from: w.end === 'home' ? c : home, to: w.end === 'home' ? home : c, day: w.day });
-  const mine = { way, leg: leg(way, city), concert };
-  const others = other && { way: other.way, leg: leg(other.way, otherCity), concert: other.concert };
-  const list = both && others ? (isBack ? [others, mine] : [mine, others]) : [mine];
-  const legs = list.map(({ leg: l }) => `${l.from}-${l.to}-${concertDayKey(l.day)}`).join(',');
+  const picked = useAirports();
+  /** Those there are to choose from; undefined until they are here. */
+  const [airports, setAirports] = useState<{ home: NamedAirport[]; city: NamedAirport[] } | 'failed'>();
+  const [shown, setShown] = useState(SHOWN);
+  const top = useRef<HTMLDivElement>(null);
+  const focusTop = () => top.current?.focus(); // the button is gone
 
   useEffect(() => {
     const gone = new AbortController();
-    fetch(`/api/trips/airports?city=${air.cityId}`, { signal: gone.signal }).then(async (res) => { if (res.ok) setAirports(await res.json()); }).catch(() => {});
+    const keep = (next: typeof airports) => { if (!gone.signal.aborted) setAirports(next); };
+    fetch(`/api/trips/airports?city=${air.cityId}`, { signal: gone.signal }).then(async (res) => keep(res.ok ? await res.json() : 'failed')).catch(() => keep('failed'));
     return () => gone.abort();
   }, [air.cityId]);
-  useEffect(() => {
-    const gone = new AbortController();
-    const keep = (answer: Found) => { if (!gone.signal.aborted) setFound((now) => ({ ...now, [legs]: answer })); };
-    fetch(`/api/trips/flights?${new URLSearchParams({ legs })}`, { signal: gone.signal })
-      .then(async (res) => keep(res.ok ? await res.json() : { why: 'failed' })).catch(() => keep({ why: 'failed' }));
-    return () => gone.abort();
-  }, [legs, tries]);
 
-  const answer = found[legs];
-  const again = () => {
-    setFound(({ [legs]: _, ...rest }) => rest);
-    setTries(tries + 1);
-  };
-  const offers = answer && 'offers' in answer ? answer.offers.map((o) => {
+  const lists = airports === undefined || airports === 'failed' ? { home: [], city: [] } : airports;
+  const [pickedHome, pickedCity] = [picked.home, picked.city[air.cityId]];
+  const homes = codesOf(pickedHome, air.home, lists.home);
+  const cities = codesOf(pickedCity, air.city, lists.city);
+  // All of them: which are these?
+  const isReady = airports !== undefined || (pickedHome !== 'all' && pickedCity !== 'all');
+  const pairs = isReady ? pairsOf(homes, cities) : [];
+  const isSome = (codes: string[], list: NamedAirport[]) => list.some((a) => !codes.includes(a.code));
+  const hasMore = isSome(homes, lists.home) || isSome(cities, lists.city);
+
+  // Of one and the same city also the same airport
+  const isSameCity = other !== null && other.way.start === way.end && other.way.end === way.start;
+  const leg = (w: NamedWay, home: string, c: string) => ({ from: w.end === 'home' ? c : home, to: w.end === 'home' ? home : c, day: w.day });
+  const kmOf = (list: NamedAirport[], code: string) => list.find((a) => a.code === code)?.km ?? 0;
+  const searches = pairs.flatMap(({ home, city }) => {
+    const [kmHome, kmCity] = [kmOf(lists.home, home), kmOf(lists.city, city)];
+    const mine = { way, leg: leg(way, home, city), concert, km: kmHome + kmCity };
+    const others = other && { way: other.way, leg: leg(other.way, home, isSameCity ? city : other.city), concert: other.concert,
+      // From another city it is the same in all of them: it needn't count
+      km: kmHome + (isSameCity ? kmCity : 0) };
+    const list = both && others ? (isBack ? [others, mine] : [mine, others]) : [mine];
+    // Home from another city it may be the airport there
+    if (list.some(({ leg: l }) => l.from === l.to)) return [];
+    return [{ home, city, list, km: list.reduce((sum, l) => sum + l.km, 0), key: list.map(({ leg: l }) => `${l.from}-${l.to}-${concertDayKey(l.day)}`).join(',') }];
+  });
+  const several = searches.length > 1;
+  const { of, retry } = useFlights(searches.map((s) => s.key));
+
+  const answers = searches.map((s) => ({ ...s, answer: of(s.key) }));
+  const waiting = answers.filter((a) => a.answer === undefined).length;
+  const isWaiting = !isReady || waiting > 0;
+  const looked = answers.filter((a) => a.answer && 'offers' in a.answer);
+  /** Those without an answer, by why. */
+  const missing = (Object.keys(WHY) as WhyNot[]).flatMap((why) => {
+    const list = answers.filter((a) => a.answer && 'why' in a.answer && a.answer.why === why);
+    return list.length > 0 ? [{ why, list }] : [];
+  });
+  const onlyWhy = !isWaiting && looked.length === 0 && missing.length === 1 ? missing[0].why : null;
+
+  const offers = answers.flatMap(({ answer, list, km, key }) => (answer && 'offers' in answer ? answer.offers.map((o, n) => {
     const ticket = ticketOf(o, list.map((l) => l.way));
     const notes = ticket.legs.map((l, i) => { const by = list[i].concert; return by === null ? '' : lateFor(l, by); });
-    return { ticket, late: notes.find(Boolean) ?? '', work: ticket.legs.map(atWork) };
-  }) : [];
+    // With its key a button stays that of its flight when more flights come in
+    return { key: `${key} ${n}`, ticket, list, late: notes.find(Boolean) ?? '', work: ticket.legs.map(atWork), cost: costOf(o, km) };
+  }) : []));
   // The best stay first among those that are in time, and outside working hours
   const rank = (o: (typeof offers)[number]) => (o.late ? 2 : o.work.some(Boolean) ? 1 : 0);
-  offers.sort((a, b) => rank(a) - rank(b));
+  offers.sort((a, b) => rank(a) - rank(b) || a.cost - b.cost);
 
   // Nothing is sold: which days near these have a flight? (#404) And do two single tickets cost less than one for both? Asked
   // only for the flights the page has looked at itself (OtherDays): their prices are there already, others take a paid request each
-  const isNothing = answer !== undefined && 'offers' in answer && offers.length === 0;
-  const isOwn = isOpen && home === air.home && city === air.city && (!other || (home === other.home && otherCity === other.city));
-  const asked = isNothing || (both && offers.length > 0 && isOwn) ? list.flatMap(({ way: w, leg: flight }) => {
+  const isNothing = !isWaiting && looked.length > 0 && offers.length === 0;
+  const isOwn = isOpen && searches.length === 1 && searches[0].home === air.home && searches[0].city === air.city && (!other || (air.home === other.home && (!isSameCity || air.city === other.city)));
+  const asked = isNothing || (both && offers.length > 0 && isOwn) ? looked.flatMap(({ list }) => list).flatMap(({ way: w, leg: flight }, i, all) => {
     const end: End = w.end === 'home' ? 'back' : 'there';
     const days = air.near[end];
-    return days ? [{ end, flight, days }] : [];
+    // With trips home from another city its flight is in each search
+    return days && all.findIndex((o) => o.leg.from === flight.from && o.leg.to === flight.to) === i ? [{ end, flight, days }] : [];
   }) : [];
   const months = useDayPrices(asked.map((a) => a.flight));
   const around = asked.map((a) => ({ ...a, month: months.of(a.flight) }));
-  const none = !isNothing ? [] : around.flatMap(({ end, flight, days, month }) => {
-    const near = month && month !== 'failed' && daysWithFlight(flight, end, days, month.prices);
-    return near ? [{ end, flight, near }] : [];
+  const ends = (['there', 'back'] as const).map((end) => {
+    const list = around.filter((a) => a.end === end);
+    return { end, list, known: list.flatMap(({ flight, month }) => (month && month !== 'failed' ? [{ flight, prices: month.prices }] : [])) };
   });
-  const singles = !both ? [] : around.flatMap(({ flight, end, month }) => {
-    const price = month && month !== 'failed' ? month.prices[concertDayKey(flight.day)] : undefined;
+  const none = !isNothing ? [] : ends.flatMap(({ end, list, known }) => {
+    const near = list.every((a) => a.month !== undefined) && daysWithFlight(known, end, list[0]?.days ?? []);
+    return near ? [{ end, flights: known.map((k) => k.flight), near }] : [];
+  });
+  /** The cheapest one there, and back. */
+  const singles = !both ? [] : ends.flatMap(({ end, known }) => known.flatMap(({ flight, prices }) => {
+    const price = prices[concertDayKey(flight.day)];
     return price === undefined ? [] : [{ flight, end, price }];
-  });
+  }).sort((a, b) => a.price - b.price).slice(0, 1));
   const together = singles.length === 2 ? singles[0].price + singles[1].price : null;
   const isCheaper = together !== null && offers.length > 0 && together <= Math.min(...offers.map((o) => o.ticket.euros!)) - WORTH_TWO_TICKETS;
   const mineAlone = singles.some((x) => x.end === (isBack ? 'back' : 'there'));
-  const onlyThis = () => {
-    setBoth(false);
-    which.current?.focus(); // the button is gone
-  };
+  const wayText = ({ from, to }: { from: string; to: string }) => `${from} → ${to}`;
+  const onlyText = isBack ? 'Only back' : 'Only there';
+  const cityName = isBack ? way.from : way.to;
+  const best = offers[0]?.list ?? searches[0]?.list;
 
   return (
     <>
-      {other && (
-        <div ref={which} tabIndex={-1} role="group" aria-label="Which flights" className="flex flex-wrap gap-2 outline-none">
-          {([[true, 'There and back'], [false, isBack ? 'Only back' : 'Only there']] as const).map(([value, text]) => (
-            <button key={text} type="button" aria-pressed={both === value} onClick={() => setBoth(value)} className={`${button} ${both === value ? 'border-blue-700 ring-1 ring-blue-700 dark:border-blue-400 dark:ring-blue-400' : ''}`}>{text}</button>
-          ))}
-        </div>
-      )}
-      {(airports.home.length > 1 || airports.city.length > 1) && (
-        <div className="grid grid-cols-2 gap-3">
-          <Airport name="Home airport" list={airports.home} value={home} onChange={setHome} />
-          <Airport name={`Airport for ${isBack ? way.from : way.to}`} list={airports.city} value={city} onChange={setCity} />
-        </div>
-      )}
+      <div ref={top} tabIndex={-1} role="group" aria-label="Which flights" className="grid min-w-0 gap-3 outline-none">
+        {other && (
+          <div className="flex flex-wrap gap-2">
+            {([[true, 'There and back'], [false, onlyText]] as const).map(([value, text]) => (
+              <button key={text} type="button" aria-pressed={both === value} onClick={() => setBoth(value)} className={`${button} ${both === value ? 'border-blue-700 ring-1 ring-blue-700 dark:border-blue-400 dark:ring-blue-400' : ''}`}>{text}</button>
+            ))}
+          </div>
+        )}
+        {(lists.home.length > 1 || lists.city.length > 1) && (
+          <div className="grid items-start gap-2 sm:grid-cols-2">
+            <PickAirports name="Home airports" list={lists.home} codes={homes} own={air.home} onPick={picked.pickHome} />
+            <PickAirports name={`Airports for ${cityName}`} list={lists.city} codes={cities} own={air.city} onPick={(next) => picked.pickCity(air.cityId, next)} />
+          </div>
+        )}
+        {hasMore && <button type="button" onClick={() => { picked.pickAll(air.cityId); focusTop(); }} className={`${button} justify-self-start`}>Look at all airports</button>}
+        {airports === 'failed' && <p className={quiet}>Which other airports there are could not be loaded.</p>}
+      </div>
       <p role="status" className={quiet}>
-        {!answer ? 'Looking for flights. This can take a minute.' : 'why' in answer ? WHY[answer.why] : offers.length === 0 ? 'No flights found for these days.' : `${plural(offers.length, 'flight')} for one person, the best by price and time first.`}
+        {isWaiting ? 'Looking for flights. This can take a minute.' : searches.length === 0 ? (pairs.length > 0 ? `One of these flights would end where it begins. Choose another airport${both ? `, or ${onlyText.toLowerCase()}` : ''}.` : 'Choose an airport on each side.') : onlyWhy ? WHY[onlyWhy] : offers.length === 0 ? 'No flights found for these days.' : `${plural(offers.length, 'flight')} for one person, the best by price and time first.`}
+        {isWaiting && several && <span aria-hidden="true"> {searches.length - waiting} of {searches.length} pairs of airports looked at.</span>}
       </p>
+      {!onlyWhy && missing.map(({ why, list }) => <p key={why} className={quiet}>{WHY[why]} Not looked at: {list.map(({ home, city }) => (isBack ? `${city} → ${home}` : `${home} → ${city}`)).join(', ')}.</p>)}
       {around.some(({ month }) => month === undefined) && <p className={quiet}>{isNothing ? 'Looking at the days around…' : 'Comparing with single tickets…'}</p>}
       {none.map((n) => <NoFlight key={n.end} {...n} onTake={air.onDays} />)}
       {singles.length > 0 && (isNothing || isCheaper) && (
         <div role="group" aria-label="Single tickets" className="grid justify-items-start gap-2 text-sm">
           {together !== null
-            ? <p>Two single tickets, also of different airlines: from about {euros(together)} together.</p>
-            : singles.map(({ flight, price }) => <p key={flight.from}>A single ticket {flight.from} → {flight.to} on {dayText(flight.day)}: from about {euros(price)}.</p>)}
-          {mineAlone && <button type="button" onClick={onlyThis} className={button}>See the flights {isBack ? 'back' : 'there'} by themselves</button>}
+            ? <p>Two single tickets{several && `, ${singles.map((x) => wayText(x.flight)).join(' and ')}`}, also of different airlines: from about {euros(together)} together.</p>
+            : singles.map(({ flight, price }) => <p key={flight.from}>A single ticket {wayText(flight)} on {dayText(flight.day)}: from about {euros(price)}.</p>)}
+          {mineAlone && <button type="button" onClick={() => { setBoth(false); focusTop(); }} className={button}>See the flights {isBack ? 'back' : 'there'} by themselves</button>}
         </div>
       )}
       {around.some(({ month }) => month === 'failed') && <p className={quiet}>{isNothing ? 'The days around could not be looked at.' : 'Single tickets could not be compared.'}<button type="button" onClick={months.retry} className="ml-1 min-h-[44px] px-2 font-medium underline underline-offset-2">Try again</button></p>}
-      {answer && 'why' in answer && answer.why === 'failed' && <button type="button" onClick={again} className={`${button} justify-self-start`}>Try again</button>}
+      {!isWaiting && missing.some((m) => m.why === 'failed') && <button type="button" onClick={retry} className={`${button} justify-self-start`}>Try again</button>}
       {offers.length > 0 && (
-        <ul aria-label={`Flights ${list.map(({ leg: l }) => `${l.from} to ${l.to}`).join(', ')}`}>
-          {(all ? offers : offers.slice(0, SHOWN)).map(({ ticket, late, work }, i) => (
-            <li key={i} className={row}>
+        <ul aria-label={several ? `Flights from ${way.from} to ${way.to}${both ? ' and back' : ''}` : `Flights ${best.map(({ leg: l }) => `${l.from} to ${l.to}`).join(', ')}`}>
+          {offers.slice(0, shown).map(({ key, ticket, late, work }) => (
+            <li key={key} className={row}>
               <div className="grid min-w-0 flex-1 gap-1 break-words">
                 <p><b className="font-semibold tabular-nums">{euros(ticket.euros!)}</b>{ticket.name && ` · ${ticket.name}`}</p>
                 {ticket.legs.map((l: TicketLeg, j) => (
@@ -267,20 +306,8 @@ function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; 
           ))}
         </ul>
       )}
-      {!all && offers.length > SHOWN && <button type="button" onClick={() => setAll(true)} className={`${button} justify-self-start`}>{offers.length - SHOWN} more</button>}
-      {answer && <Out href={flightLink(list.map((l) => l.leg))}>Search on Aviasales</Out>}
+      {offers.length > shown && <button type="button" onClick={() => setShown(shown + MORE)} className={`${button} justify-self-start`}>{Math.min(MORE, offers.length - shown)} more</button>}
+      {best && !isWaiting && <Out href={flightLink(best.map((l) => l.leg))}>{several ? `Search ${wayText(best[0].leg)} on Aviasales` : 'Search on Aviasales'}</Out>}
     </>
-  );
-}
-
-function Airport({ name, list, value, onChange }: { name: string; list: Named[]; value: string; onChange: (code: string) => void }) {
-  const all = list.some((a) => a.code === value) ? list : [{ code: value, name: '' }, ...list];
-  return (
-    <label className="grid min-w-0 content-end gap-1 text-sm">
-      {name}
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={field}>
-        {all.map((a) => <option key={a.code} value={a.code}>{[a.code, a.name].filter(Boolean).join(', ')}</option>)}
-      </select>
-    </label>
   );
 }

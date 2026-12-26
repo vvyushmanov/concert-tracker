@@ -97,17 +97,25 @@ export interface DayWithFlight {
   days: TripDays;
   /** Euros. */
   price: number;
+  /** The one it is the price of. */
+  flight: OpenFlight;
 }
 /** So many of them are offered. */
 const NEAREST = 3;
-/** When none is sold on the day of a flight (#404): the nearest ones of `days` that have one, by date. Null: there is one that day. */
-export function daysWithFlight(flight: OpenFlight, end: End, days: TripDays[], prices: DayPrices): DayWithFlight[] | null {
-  if (prices[concertDayKey(flight.day)] !== undefined) return null;
-  const away = (d: DayWithFlight) => Math.abs(d.day - flight.day);
+/**
+ * When none is sold on the day of a flight (#404): the nearest ones of `days` that have one, by date. Null: there is one
+ * that day. `routes`: between which airports it could be, all on the same day; of each day the cheapest (#417).
+ */
+export function daysWithFlight(routes: { flight: OpenFlight; prices: DayPrices }[], end: End, days: TripDays[]): DayWithFlight[] | null {
+  if (routes.length === 0 || routes.some(({ flight, prices }) => prices[concertDayKey(flight.day)] !== undefined)) return null;
+  const away = (d: DayWithFlight) => Math.abs(d.day - routes[0].flight.day);
   const sold = days.flatMap((d) => {
     const day = end === 'there' ? d.out : d.back;
-    const price = prices[concertDayKey(day)];
-    return price === undefined ? [] : [{ day, days: d, price }];
+    const best = routes.flatMap(({ flight, prices }) => {
+      const price = prices[concertDayKey(day)];
+      return price === undefined ? [] : [{ day, days: d, price, flight }];
+    }).sort((a, b) => a.price - b.price)[0];
+    return best ? [best] : [];
   });
   return sold.sort((a, b) => away(a) - away(b) || a.price - b.price).slice(0, NEAREST).sort((a, b) => a.day - b.day);
 }

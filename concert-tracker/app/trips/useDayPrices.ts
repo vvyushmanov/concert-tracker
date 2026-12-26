@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { concertDayKey, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import type { MonthOfPrices } from '@/lib/flights/dayPrices';
 import { AROUND, type OpenFlight } from '@/lib/trips/cheaperDays';
+import { flightTurn } from './useFlights';
 
 /** Somebody who tries out other days or concerts isn't asking about each of them. */
 const SETTLED_MS = 1_000;
@@ -48,12 +49,13 @@ export function useDayPrices(flights: OpenFlight[]): { of: (flight: OpenFlight) 
 
 async function get(flight: OpenFlight, signal: AbortSignal): Promise<Found> {
   try {
-    const res = await fetch(`/api/trips/flights/days?${new URLSearchParams({ leg: legOf(flight) })}`, { signal });
-    if (res.ok) {
-      const answer = await res.json();
+    return await flightTurn(async () => {
+      const res = await fetch(`/api/trips/flights/days?${new URLSearchParams({ leg: legOf(flight) })}`, { signal });
+      const answer = res.ok ? await res.json() : { why: 'failed' };
       if (!('why' in answer)) return answer;
-      if (answer.why !== 'failed') return null;
-    }
-  } catch { /* the same */ }
-  return 'failed';
+      return answer.why === 'failed' ? 'failed' : null;
+    }, signal);
+  } catch {
+    return 'failed';
+  }
 }
