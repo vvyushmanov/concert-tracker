@@ -12,6 +12,7 @@ import { getRates } from '@/lib/exchangeRates';
 import { getNews } from '@/lib/news';
 import { getOwnCurrencies } from '@/lib/ownCurrencies';
 import { prisma } from '@/lib/prisma';
+import { NEAR_DAYS } from './nearDays';
 import { daysNeeded, type Address } from './address';
 import { getTripLimits } from './limits';
 import { isEveningOut, rideEuros, rideHours, type City } from './rides';
@@ -86,7 +87,11 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
   if (about.length === 0 && !address.days) return { problem: 'gone' };
   if (about.length > 0 && !address.days && about.every((c) => c.dateStart <= today)) return { problem: 'over' };
 
-  const loaded = daysNeeded(about.map((c) => ({ day: c.dateStart, last: lastDay(c) })), address.days, today);
+  const needed = daysNeeded(about.map((c) => ({ day: c.dateStart, last: lastDay(c) })), address.days, today);
+  // A plan also names what is on just before and after its days (#406)
+  const loaded = address.days && address.picks.length > 0
+    ? { out: Math.max(today, Math.min(needed.out, address.days.out - NEAR_DAYS * DAY)), back: Math.max(needed.back, address.days.back + NEAR_DAYS * DAY) }
+    : needed;
   // Some days more, for their fares: a concert has the same one in every plan, whatever days that is about
   const wide = { out: Math.max(today, loaded.out - FARE_DAYS * DAY), back: loaded.back + FARE_DAYS * DAY };
   // What they are going to comes too, wherever it is: a trip must not be planned over it unnoticed

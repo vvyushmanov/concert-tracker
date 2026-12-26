@@ -32,6 +32,10 @@ has found itself. This is a part of the trip planner (#215). To come: housing (#
   with a favorite, more plays or a mark of the user, and with several artists they follow; a band they
   have seen on this trip already counts nothing, or a tour would fill the week. Against that count fares, hours and nights.
 
+- **Just before and after** (`nearDays.ts`, #406): a week from weekend to weekend leaves one day before a concert on a Sunday, and six after it.
+  So a plan names the user's concerts up to a week outside its days that go with all of its own, the best first, with the days the trip has then: as many as now if
+  that is possible, else a few more, and what it costs more or less. Not offered is one for which a chosen ticket, a bed that is paid for or a concert the user is going to would have to go.
+
 ## What it costs (`lib/trips/costs.ts`)
 
 Everything but the tickets is an estimate, and the page says so.
