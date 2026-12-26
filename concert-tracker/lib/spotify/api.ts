@@ -198,6 +198,17 @@ export const FOLLOW_AT_ONCE = 40;
 export const followOnSpotify = (access: string, ids: string[]) =>
   ask(`${apiUrl()}/v1/me/library?${new URLSearchParams({ uris: ids.map((id) => `spotify:artist:${id}`).join(',') })}`, { method: 'PUT', headers: { Authorization: `Bearer ${access}` } }, () => true);
 
+/** What Spotify calls each artist, by the ID asked for. At most 50 at once; one it doesn't have any more isn't in it. */
+export const artistNames = (access: string, ids: string[]) =>
+  get<Map<string, string>>(access, `artists?ids=${ids.join(',')}`, (body) => {
+    if (!Array.isArray(body?.artists) || body.artists.length !== ids.length) return null;
+    // In the order asked: one that was merged comes back with another ID
+    return new Map(body.artists.flatMap((entry: any, i: number) => {
+      const artist = readArtist(entry);
+      return artist ? [[ids[i], artist.name] as const] : [];
+    }));
+  });
+
 /** The first artist of each song, by the song's ID. At most 50 at once; one Spotify doesn't have any more isn't in it. */
 export const songArtists = (access: string, ids: string[]) =>
   get<Map<string, SpotifyArtist>>(access, `tracks?ids=${ids.join(',')}`, (body) => {

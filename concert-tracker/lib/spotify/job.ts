@@ -9,6 +9,7 @@ import { spotifyApp } from './account';
 import { collectPlays, EVERY, nextCollection, remindOfEnd } from './collect';
 import { recountPlays } from './count';
 import { compareFollows } from './follows';
+import { findRenamed } from './names';
 import { refreshPlaylists } from './playlist';
 import { askForPhotosAgain } from './photos';
 import { readTop } from './top';
@@ -72,6 +73,7 @@ export async function runSpotify(now?: number): Promise<RunResult> {
     troubles.push(...done.troubles.map((trouble) => `user ${userId}: ${trouble}`));
   });
   await remindOfEnd(now);
+  await each(connected.map((a) => a.userId), (userId) => findRenamed(userId, now));
   // Everybody, also without a connection or a play: 12 months move on.
   await each((await prisma.userArtist.groupBy({ by: ['userId'] })).map((f) => f.userId), (id) => recountPlays(id, now));
   return {

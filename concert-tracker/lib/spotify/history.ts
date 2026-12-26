@@ -9,6 +9,7 @@ import { retryWrite } from '@/lib/retryWrite';
 import { songArtists } from './api';
 import { recountPlays } from './count';
 import type { Part } from './historyFile';
+import { findRenamed } from './names';
 import { asUser } from './token';
 
 export const MOST_PLAYS = 10_000;
@@ -120,5 +121,6 @@ export async function finishHistory(userId: number): Promise<void> {
     }
     for (const [trackId, artist] of answer.value) await rename(trackId, artist.name, artist.id);
   }
+  await findRenamed(userId);
   await recountPlays(userId);
 }

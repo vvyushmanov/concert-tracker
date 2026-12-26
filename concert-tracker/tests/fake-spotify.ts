@@ -107,6 +107,14 @@ export class FakeSpotify {
       ${back('<label>Account <input name="code"></label>', 'Agree')}${back('<input type="hidden" name="error" value="access_denied">', 'Cancel')}</html>`;
   }
 
+  /** Asked for by their IDs. */
+  asked: string[] = [];
+  private artists(url: URL) {
+    const ids = url.searchParams.get('ids')!.split(',');
+    this.asked.push(...ids);
+    return ids.map((id) => ({ id, name: this.names.get(id) ?? id, images: [] }));
+  }
+
   private answer(url: URL, raw: string, authorization: string): FakeAnswer {
     if (url.pathname === '/') return { status: 200, body: 'ready' };
     // The UI tests' setlist.fm, too: it knows nobody
@@ -135,7 +143,7 @@ export class FakeSpotify {
       return { status: 200 };
     }
     if (url.pathname === '/api/token') return this.token(new URLSearchParams(raw), authorization);
-    if (url.pathname === '/v1/artists') return { status: 200, body: { artists: url.searchParams.get('ids')!.split(',').map((id) => ({ id, name: this.names.get(id) ?? id, images: [] })) } };
+    if (url.pathname === '/v1/artists') return { status: 200, body: { artists: this.artists(url) } };
     const name = /^Bearer access:(.+):\d+$/.exec(authorization)?.[1];
     const account = name === undefined ? undefined : this.accounts.get(name);
     if (!account) return { status: 401, body: { error: { status: 401, message: 'Invalid access token' } } };
