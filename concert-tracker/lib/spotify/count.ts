@@ -8,7 +8,8 @@
  * whole year (the history file, #180), theirs alone.
  *
  * A play is that of the followed artist with its Spotify ID, else of the one with its name: Spotify writes some
- * differently (#394). It counts for one only. Of two with the same ID it is the one whose name it has.
+ * differently (#394). It counts for one only. Of two with the same ID it is the one whose name it has. In the
+ * history file it is the other way round: the name is the file's, the ID mostly what names.ts made of it.
  *
  * What Spotify adds is kept beside Last.fm's numbers. For 12 months it is less than nothing once Last.fm's
  * are too old, also for somebody without Spotify.
@@ -42,24 +43,24 @@ export async function recountPlays(userId: number, now: number = Math.floor(Date
              SUM(p.playedAt > COALESCE(f.playcountAt, IF(f.playcount > 0, f.updatedAt, 0))) AS since_lastfm,
              SUM(p.playedAt > ${yearAgo}) AS this_year
       FROM (
-        SELECT artistName, artistId, MIN(followId) AS followId
+        SELECT artistName, artistId, source, MIN(followId) AS followId
         FROM (
-          SELECT fits.*, MIN(rung) OVER (PARTITION BY artistName, artistId) AS best
+          SELECT fits.*, MIN(rung) OVER (PARTITION BY artistName, artistId, source) AS best
           FROM (
-            SELECT DISTINCT p.artistName, p.artistId, n.id AS followId, IF(p.artistId = a.spotifyId, 1, 3) AS rung
+            SELECT DISTINCT p.artistName, p.artistId, p.source, n.id AS followId, IF(p.artistId = a.spotifyId, 1, IF(p.source = 'file', 2, 4)) AS rung
             FROM UserArtist n JOIN Artist a ON a.id = n.artistId JOIN SpotifyPlay p ON p.userId = n.userId AND p.artistName = a.name
             WHERE n.userId = ${userId}
             UNION ALL
-            SELECT DISTINCT p.artistName, p.artistId, i.id, 2
+            SELECT DISTINCT p.artistName, p.artistId, p.source, i.id, 3
             FROM SpotifyPlay p JOIN Artist a ON a.spotifyId = p.artistId JOIN UserArtist i ON i.artistId = a.id AND i.userId = p.userId
             WHERE p.userId = ${userId}
           ) fits
         ) ranked
         WHERE rung = best
-        GROUP BY artistName, artistId
+        GROUP BY artistName, artistId, source
       ) whose
       JOIN UserArtist f ON f.id = whose.followId
-      JOIN SpotifyPlay p ON p.userId = f.userId AND p.artistName = whose.artistName AND p.artistId <=> whose.artistId
+      JOIN SpotifyPlay p ON p.userId = f.userId AND p.artistName = whose.artistName AND p.artistId <=> whose.artistId AND p.source = whose.source
       GROUP BY f.id
     ) s ON s.id = ua.id
     SET ua.extraPlays = GREATEST(ua.playcount, COALESCE(s.before_lastfm, 0)) + COALESCE(s.since_lastfm, 0) - ua.playcount,

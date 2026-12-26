@@ -119,10 +119,11 @@ show the sum (`lib/plays.ts`).
   without a hole since before its end (`SpotifyAccount.wholeSince`). A week without an answer from
   Spotify, and it is the larger one again.
 
-A play belongs to the followed artist with its Spotify ID, else to the one with its name; never to two.
-Spotify writes some names differently, in Latin letters or longer (#394). The history file has no IDs: so
-Spotify is asked what it calls those with an ID of whom there is no play under our name, and the file's plays of that
-name get the ID (`lib/spotify/names.ts`). That happens after a file and with each round, for who is connected. An
+A play belongs to the followed artist with its Spotify ID, else to the one with its name; never to two. In
+the history file the name comes first, as the file has no IDs. Spotify writes some names differently, in Latin
+letters or longer (#394). So it is asked what it calls those with an ID of whom there is no play under our
+name, and the file's plays of that name get the ID (`lib/spotify/names.ts`), unless two of them have the name. That happens after a file and with
+each round, with the app's own key: nobody needs to be connected, and it keeps to the photos' pause and quota. An
 artist without an ID here whose name differs isn't counted: nothing proves who it is.
 
 Plays of artists nobody follows are kept

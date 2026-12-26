@@ -85,3 +85,20 @@ test('a wrong file and a broken connection say what to do', async ({ page, user,
   await expect(page.getByRole('status')).toContainText('6,002 plays from');
   expect(await prisma.spotifyPlay.count({ where: { userId: user.id } })).toBe(6002);
 });
+
+test('an artist whom Spotify writes differently gets the plays of the file', async ({ page, user }) => {
+  const [here, there, spotifyId] = [`Король ${user.username}`, `Korol ${user.username}`, `0${String(user.id).padStart(21, '0')}`];
+  await fetch(`${process.env.SPOTIFY_API_URL}/account`, { method: 'POST', body: JSON.stringify({ name: user.username, names: { [spotifyId]: there } }) });
+  const now = Math.floor(Date.now() / 1000);
+  await prisma.artist.create({ data: { name: here, spotifyId, spotifyIdSource: 'musicbrainz', userStats: { create: { userId: user.id, createdAt: now, updatedAt: now } } } });
+  await page.goto('/settings?tab=spotify');
+  await expect(page.getByRole('button', { name: 'Choose the file' })).toBeVisible();
+  await choose(page).setInputFiles(zip([...songs(4, 500, there), ...songs(3, 2, there)]));
+  await expect(page.getByRole('status')).toContainText('7 plays from');
+
+  await page.goto('/artists');
+  await page.getByRole('button', { name: /^All followed/ }).click();
+  await page.getByLabel('Search Artists').fill(here);
+  await expect(page.getByText('3 plays (12 months)')).toBeVisible();
+  await expect(page.getByText('7 all-time plays')).toBeVisible();
+});
