@@ -1,9 +1,11 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
+import { ExternalLink } from 'lucide-react';
 import { concertDayKey } from '@/lib/concertDates';
 import { idsOf, waitingDuplicates } from '@/lib/duplicates';
 import { ingestHealth, KEPT_DAYS } from '@/lib/ingestHealth';
 import { jobHealth } from '@/lib/jobHealth';
+import { monitoringLinks } from '@/lib/monitoringLinks';
 import { planRegroup, storedCities } from '@/lib/regroup';
 import Ago from './Ago';
 import BackgroundJobs from './BackgroundJobs';
@@ -37,6 +39,7 @@ export default async function AdminIngestPage() {
     ingestHealth(now), jobHealth(now), waitingDuplicates(), storedCities().then(planRegroup),
   ]);
   const failed = counts.PARTIAL + counts.ERROR;
+  const watched = monitoringLinks();
 
   return (
     <div className="min-h-page bg-gray-50 dark:bg-gray-900">
@@ -46,6 +49,17 @@ export default async function AdminIngestPage() {
           <p className="mb-6 text-gray-600 dark:text-gray-400">
             Pages of concerts from the scraper agent, the queue that writes them to the database, and the jobs that run after it
           </p>
+          {watched.length > 0 && (
+            <nav aria-label="Monitoring" className="mb-6 flex flex-wrap gap-2">
+              {watched.map(({ name, url }) => (
+                <a key={url} href={url} target="_blank" rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700">
+                  {name}
+                  <ExternalLink aria-hidden="true" className="h-4 w-4 text-gray-500 dark:text-gray-400" />
+                </a>
+              ))}
+            </nav>
+          )}
 
           <section aria-labelledby="queue" className={card}>
             <h2 id="queue" className={heading}>Queue</h2>

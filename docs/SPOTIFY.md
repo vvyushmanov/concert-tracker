@@ -220,4 +220,5 @@ Besides the usual rate limit, Spotify gives each developer account
 
 Only the photos of artists (`lib/providers/spotifyPhotos.ts`) have come near it. The metadata job then pauses
 Spotify (`ProviderCooldown`) for as long as it says; Global settings shows until when. A new server gets
-its photos over some days, the artists people see first on the first one.
+its photos over some days, the artists people see first on the first one. A run that only waits for the quota
+is `DONE`: nothing is wrong, and nobody is alerted.
