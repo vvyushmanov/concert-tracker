@@ -9,7 +9,7 @@ import { daysWithFlight, type End, type Ends } from '@/lib/trips/cheaperDays';
 import { flightLink, transitLink } from '@/lib/trips/links';
 import type { TripDays } from '@/lib/trips/rules';
 import type { Connection, Part } from '@/lib/trips/timetable';
-import { atWork, isFlight, journeyText, lateFor, linesOf, priceOf, rideTicket, ticketName, ticketOf, wayKey, withTicket, type Chosen, type FlightOffer, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
+import { atWork, isFlight, journeyText, lateFor, linesOf, priceOf, rideTicket, ticketName, ticketOf, withTicket, type Chosen, type FlightOffer, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
 import { dayText, plural } from '@/lib/trips/view';
 import ByHand, { type NamedWay } from './ByHand';
 import { Out, Sellers } from './Chosen';
@@ -47,13 +47,15 @@ export interface Choice {
   /** Its day is over: nothing new is chosen for it. */
   otherOver: boolean;
   chosen: ReturnType<Chosen['of']>;
+  /** What is chosen for the other way. */
+  otherTicket: Ticket | null;
   tickets: Ticket[];
   onTickets: (next: Ticket[], text: string) => void;
 }
 
 /** `rides`: out of the timetables; `like`: of that day, while those of its own aren't out yet. */
 export default function Choose({ choice, rides, like }: { choice: Choice; rides: Connection[]; like: number | null }) {
-  const { way, places, part, concert, air, other, otherOver, chosen, tickets, onTickets } = choice;
+  const { way, places, part, concert, air, other, otherOver, chosen, otherTicket, tickets, onTickets } = choice;
   const [open, setOpen] = useState<'list' | 'new' | 'edit' | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const ticket = chosen?.ticket ?? null;
@@ -66,8 +68,7 @@ export default function Choose({ choice, rides, like }: { choice: Choice; rides:
   const toggle = (what: 'list' | 'edit') => setOpen(open === what ? null : what);
   const name = `${way.from} → ${way.to}`;
   /** When the other way has a ticket of its own, this one gets one, too, of whatever airline. */
-  const others = other && tickets.find((t) => t.legs.some((l) => wayKey(l) === wayKey(other)));
-  const alone = (ticket ?? others)?.legs.length === 1;
+  const alone = (ticket ?? otherTicket)?.legs.length === 1;
 
   return (
     <div ref={box} tabIndex={-1} role="group" aria-label={`Choose for ${name}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 outline-none">
@@ -85,7 +86,7 @@ export default function Choose({ choice, rides, like }: { choice: Choice; rides:
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-gray-300 bg-white p-3 dark:border-gray-600 dark:bg-gray-800">
           {open === 'list' ? (
             <>
-              {air ? <Flights key={alone ? 'one' : 'both'} way={way} air={air} concert={concert} alone={alone} isOpen={!ticket && !others} onTake={take} /> : (
+              {air ? <Flights way={way} air={air} concert={concert} alone={alone} isOpen={!ticket && !otherTicket} onTake={take} /> : (
                 <>
                   {like !== null && <p className={quiet}>These leave on {dayText(like)}. Your day should be much the same.</p>}
                   {rides.length > 0 && <Rides way={way} rides={rides} concert={concert} like={like} onTake={take} />}
@@ -141,6 +142,12 @@ function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; 
   const { other } = air;
   const isBack = way.end === 'home';
   const [both, setBoth] = useState(other !== null && !alone);
+  // Chosen for the other way while this is open: the airports stay
+  const [wasAlone, setWasAlone] = useState(alone);
+  if (alone !== wasAlone) {
+    setWasAlone(alone);
+    setBoth(other !== null && !alone);
+  }
   const [home, setHome] = useState(air.home);
   const [city, setCity] = useState(air.city);
   const [airports, setAirports] = useState<{ home: Named[]; city: Named[] }>({ home: [], city: [] });

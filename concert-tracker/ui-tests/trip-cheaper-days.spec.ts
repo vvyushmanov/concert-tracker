@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { concertDayKey, serverToday } from '../lib/concertDates';
 import type { FlightOffer, Journey } from '../lib/trips/tickets';
+import { tripKey } from '../lib/flights/rules';
 import { dayText } from '../lib/trips/view';
 import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 import { DAY, on, savedWith, shows, span } from './trip-shows';
@@ -151,7 +152,7 @@ test('without a ticket for both ways, or when two cost less, each way is chosen 
   await prices(page, { 'LIS-VIE': { 0: 40 }, 'VIE-LIS': { 8: 60 } });
   await onSale(page, {
     'LIS-VIE': [{ euros: 40, name: 'First Air', legs: [flight('LIS', 'VIE', 'XX 1')] }],
-    'VIE-LIS': [{ euros: 60, name: 'Other Air', legs: [flight('VIE', 'LIS', 'YY 2')] }],
+    'BTS-LIS': [{ euros: 60, name: 'Other Air', legs: [flight('BTS', 'LIS', 'YY 2')] }],
   });
   await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
   const [there, back] = ['Lisbon → Wien', 'Wien → Lisbon'].map((way) => page.getByRole('group', { name: `Choose for ${way}` }));
@@ -159,9 +160,10 @@ test('without a ticket for both ways, or when two cost less, each way is chosen 
   await expect(there).toContainText('Two single tickets, also of different airlines: from about €100 together.');
   await back.getByRole('button', { name: 'Choose a flight' }).click();
   await expect(back.getByRole('button', { name: 'There and back' })).toHaveAttribute('aria-pressed', 'true');
+  await back.getByLabel('Airport for Wien').selectOption('BTS');
   await there.getByRole('button', { name: 'See the flights there by themselves' }).click();
   await there.getByRole('button', { name: /^Choose Flight XX 1/ }).click();
-  // The way back is looked for by itself at once, also when it was open before
+  // The way back is looked for by itself at once, also when it was open before, and from the airport chosen there
   await expect(back.getByRole('button', { name: 'Only back' })).toHaveAttribute('aria-pressed', 'true');
   await back.getByRole('button', { name: /^Choose Flight YY 2/ }).click();
   const costs = page.getByRole('region', { name: 'What it costs' });
@@ -216,6 +218,26 @@ test('when the days around or single tickets could not be looked at, the chooser
   await expect(there).toContainText('from about €100 together');
 });
 
+test('single tickets are compared when nothing is chosen for these ways, also after a chosen one no longer fits', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await prices(page, { 'LIS-VIE': { 0: 40, 1: 40 }, 'VIE-LIS': { 8: 60 } });
+  await onSale(page, { 'LIS-VIE,VIE-LIS': [{ euros: 150, name: null, legs: [flight('LIS', 'VIE', 'XX 1'), flight('VIE', 'LIS', 'XX 2')] }] });
+  await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
+  const there = page.getByRole('group', { name: 'Choose for Lisbon → Wien' });
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await expect(there).toContainText('from about €100 together');
+  await there.getByRole('button', { name: /^Choose Flight XX 1/ }).click();
+  await there.getByRole('button', { name: 'Choose another' }).click();
+  await expect(there).toContainText('€150');
+  await expect(there).not.toContainText('Comparing');
+  await expect(there.getByRole('group', { name: 'Single tickets' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Leave a day later' }).click();
+  await expect(page.getByRole('list', { name: 'Chosen, but not in this plan' })).toBeVisible();
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await expect(there).toContainText('from about €100 together');
+});
+
 test('single tickets are not asked for for airports the page has not looked at', async ({ page, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
   const asked = await prices(page, {});
@@ -228,6 +250,25 @@ test('single tickets are not asked for for airports the page has not looked at',
   await expect(there).toContainText('€150');
   await expect(there).not.toContainText('Comparing');
   expect(asked.filter((leg) => leg.includes('FAO'))).toEqual([]);
+});
+
+test('nor when the plan flies home to another airport than it leaves from', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 3 }, Birch: { city: 'Praha', day: 6 } });
+  const birch = await prisma.concert.findUniqueOrThrow({ where: { id: Birch.id }, include: { cityMapping: true } });
+  const now = serverToday();
+  await prisma.flightOffer.create({ data: {
+    concertId: birch.id, origin: 'FAO', kind: 'month', tripKey: tripKey(birch), nextAt: now + 60 * DAY, checkedAt: now, destination: 'PRG', price: 90, outMinutes: 200, backMinutes: 200, outStops: 0, backStops: 0,
+    outDay: on(5), firstNight: on(5), backDay: on(7), fits: true, pricedAt: now,
+  } });
+  const asked = await prices(page, { 'LIS-VIE': { 0: 40 }, 'PRG-FAO': { 8: 60 } });
+  await onSale(page, { 'LIS-VIE,PRG-LIS': [{ euros: 350, name: null, legs: [flight('LIS', 'VIE', 'XX 1'), flight('PRG', 'LIS', 'XX 2')] }] });
+  await page.goto(`/trips/${await savedWith(user, [Alder.id, Birch.id])}`);
+  await expect(page.getByText('saves nothing worth it')).toBeVisible();
+  const there = page.getByRole('group', { name: 'Choose for Lisbon → Wien' });
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await expect(there).toContainText('€350');
+  await expect(there).not.toContainText('Comparing');
+  expect(asked.map((leg) => leg.slice(0, 7)).sort()).toEqual(['LIS-VIE', 'PRG-FAO']);
 });
 
 test('prices that could not be loaded are said, and asked for again', async ({ page, user, allowErrors }) => {

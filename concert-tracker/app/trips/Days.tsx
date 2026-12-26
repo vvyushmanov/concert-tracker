@@ -69,7 +69,7 @@ export default function Days({ plan, must, concerts, rules, home, tickets, onTic
     const chosen = of(way);
     return {
       chosen, concertDay: concert,
-      choice: way.day < rules.today ? null : { way, places, part, concert, air, other, otherOver: other !== null && other.day < rules.today, chosen, tickets, onTickets },
+      choice: way.day < rules.today ? null : { way, places, part, concert, air, other, otherOver: other !== null && other.day < rules.today, chosen, otherTicket: (other && of(other)?.ticket) ?? null, tickets, onTickets },
     };
   };
   const airOf = (mine: Way, other: NamedWay, others: Way, cityId: number): ByAir | null =>
