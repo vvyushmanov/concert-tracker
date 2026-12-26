@@ -3,6 +3,7 @@
 /** Settings: what a trip may be like (#216). Saved as soon as it is chosen, as the home city above it. */
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import OwnCurrencies from './OwnCurrencies';
 import { DAYS_OPTIONS, MAX_NIGHT_EUROS, RIDE_OPTIONS, type TripLimits as Limits } from '@/lib/trips/rules';
 
 const field = 'mt-1.5 min-h-[44px] w-full rounded-md border border-gray-300 bg-white px-3 text-base text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 sm:w-auto';
@@ -14,16 +15,18 @@ export default function TripLimits({ settled, onLoaded }: { settled: boolean; on
   const router = useRouter();
   const [limits, setLimits] = useState<Limits | null>(null);
   const [night, setNight] = useState('');
+  const [currencies, setCurrencies] = useState<string[] | null>(null);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
   /** Back to a plan shows it with the new limits. "Saved." waits for that: Next.js drops a refresh when one goes back during it. */
   const [refreshing, startRefresh] = useTransition();
 
   useEffect(() => {
-    fetch('/api/settings/trips')
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((l: Limits) => {
+    const get = (url: string) => fetch(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+    Promise.all([get('/api/settings/trips'), get('/api/settings/currencies')])
+      .then(([l, own]: [Limits, { currencies: string[] }]) => {
         setLimits(l);
         setNight(String(l.nightEuros));
+        setCurrencies(own.currencies);
       })
       .catch(() => setMessage({ error: true, text: "Couldn't load your limits. Reload the page." }))
       .finally(onLoaded);
@@ -83,6 +86,7 @@ export default function TripLimits({ settled, onLoaded }: { settled: boolean; on
               onChange={(e) => setNight(e.target.value)} onBlur={saveNight} onKeyDown={(e) => e.key === 'Enter' && saveNight()}
             />
           </div>
+          {currencies && <OwnCurrencies stored={currencies} field={field} label={label} />}
         </div>
       )}
       <p role="status" className={`text-sm ${message ? 'mt-3' : ''} ${message?.error ? 'text-red-700 dark:text-red-400' : 'text-gray-700 dark:text-gray-300'}`}>{!refreshing && message?.text}</p>

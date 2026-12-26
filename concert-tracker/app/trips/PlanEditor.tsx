@@ -16,16 +16,20 @@ import type { TripData } from '@/lib/trips/load';
 import { dayCount, daysOf, LENGTH_NAME, missed, moveDays, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
 import { about, citiesOf, dayText, daysText, factsText, listed, missedText, nowhereText, plural } from '@/lib/trips/view';
 import DayStrip from '@/app/components/DayStrip';
-import type { Ticket } from '@/lib/trips/tickets';
+import { priceOf, type Ticket } from '@/lib/trips/tickets';
+import type { PaidStay } from '@/lib/trips/stays';
 import Costs from './Costs';
 import Days from './Days';
+import { PricesProvider } from './Prices';
+import Stays from './Stays';
 import Visas from './Visas';
 import New from './[id]/New';
 
-/** What the page keeps of a trip: the plan, and what is chosen for its ways (#358). */
+/** What the page keeps of a trip: the plan, what is chosen for its ways (#358), and what was paid for housing (#391). */
 export interface Draft {
   plan: Address;
   tickets: Ticket[];
+  stays: PaidStay[];
 }
 
 const RouteMap = dynamic(() => import('./RouteMap'), { ssr: false, loading: () => <div className="h-64 rounded-xl bg-gray-200 dark:bg-gray-800 lg:h-72" /> });
@@ -42,6 +46,10 @@ interface PlanEditorProps {
   onChange: (next: Address, text: string) => void;
   tickets: Ticket[];
   onTickets: (next: Ticket[], text: string) => void;
+  stays: PaidStay[];
+  onStays: (next: PaidStay[], text: string) => void;
+  /** Something that didn't work, for the page to say. */
+  onProblem: (text: string) => void;
   /** The concerts around a new must are on their way: until then a version may lack the best of them. */
   loading: boolean;
   /** Of a saved trip: the versions are behind this, and a concert the plan has no place for stays in the trip until it is taken out. */
@@ -58,7 +66,7 @@ interface PlanEditorProps {
   children?: ReactNode;
 }
 
-export default function PlanEditor({ trip, address, open, onChange, tickets, onTickets, loading, saved, children }: PlanEditorProps) {
+export default function PlanEditor({ trip, address, open, onChange, tickets, onTickets, stays, onStays, onProblem, loading, saved, children }: PlanEditorProps) {
   const { concerts, rules, home } = trip;
   const { must, versions: list, length, plan, moved } = open;
 
@@ -86,13 +94,16 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
 
   const cards = list.length > 0 && (
     <div role="group" aria-label="How long" aria-busy={loading} className="mt-4 grid gap-3 md:grid-cols-3">
-      {list.map((v) => <VersionCard key={v.length} version={v} chosen={plan && v.length === length ? plan : null} rules={plan && v.length === length ? { ...rules, tickets } : rules} loading={loading} onPick={() => pick(v)} />)}
+      {list.map((v) => <VersionCard key={v.length} version={v} chosen={plan && v.length === length ? plan : null} rules={plan && v.length === length ? { ...rules, tickets, stays } : rules} loading={loading} onPick={() => pick(v)} />)}
     </div>
   );
   const away = plan ? missed(plan, rules.going) : [];
   const pinIcon = <Pin aria-label="the pin" className="inline h-4 w-4 align-text-bottom" />;
+  const countries = [...(plan?.picks ?? []).map((c) => c.city.country), trip.currencies.home ?? ''];
+  // Until one is entered here
+  const usual = [...tickets.map(priceOf), ...stays.map((s) => s.price)].findLast((p) => p !== null)?.currency ?? 'EUR';
   return (
-    <>
+    <PricesProvider countries={countries} own={trip.currencies.own} usual={usual} rates={rules.rates} onProblem={onProblem}>
       {saved ? (
         <details open={saved.showVersions} onToggle={(e) => saved.onShowVersions(e.currentTarget.open)} className="mt-3">
           <summary className={`inline-flex min-h-[44px] cursor-pointer items-center text-sm font-medium ${link}`}>Shorter or longer</summary>
@@ -136,12 +147,13 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
           <div className="grid min-w-0 content-start gap-4">
             {plan.picks.length > 0 && <RouteMap cities={plan.picks.map((c) => c.city)} home={home} />}
             <Visas plan={plan} trip={trip} />
-            <Costs plan={plan} rules={rules} fare={saved?.fare} tickets={tickets} />
+            <Stays plan={plan} concerts={trip.concerts} rules={rules} tickets={tickets} paid={stays} onPaid={onStays} />
+            <Costs plan={plan} rules={rules} fare={saved?.fare} tickets={tickets} stays={stays} />
             {children}
           </div>
         </div>
       )}
-    </>
+    </PricesProvider>
   );
 }
 

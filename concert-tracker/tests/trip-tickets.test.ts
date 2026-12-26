@@ -45,6 +45,8 @@ eq([storeTickets([]), readTickets(null), readTickets('{'), readTickets('[{}]')],
 const wrong = (more: object, of: object = {}) => parseTicket({ ...ticket([{ ...there, ...of } as TicketLeg]), ...more });
 eq([wrong({ by: 'sea' }), wrong({ euros: -1 }), wrong({ euros: 1.5 }), wrong({ legs: [] }), wrong({ legs: [there, back, ride] }), wrong({ link: 'http://example.org' }), wrong({ link: 'javascript:alert(1)' })], Array(7).fill(null), 'not without a way, a whole price and a safe link');
 eq([wrong({}, { leaves: '24:00' }), wrong({}, { arrives: '' }), wrong({}, { day: there.day + 1 }), wrong({}, { end: 'home' }), wrong({}, { start: -1 }), wrong({}, { nights: 9 }), wrong({}, { lines: ['x'.repeat(61)] }), wrong({}, { from: 7 })], Array(8).fill(null), 'nor without times, a day and two ends');
+const paidIn = (amount: number, currency: string) => ticket([there], { euros: null, price: { amount, currency } });
+eq([parseTicket(paidIn(99.999, 'PLN')), parseTicket(paidIn(5, 'XAU')), parseTicket(paidIn(-5, 'PLN')), parseTicket({ ...paidIn(5, 'PLN'), price: null })], [paidIn(100, 'PLN'), null, null, null], 'a price in the currency it was paid in, to the cent');
 eq([parseTickets(Array(MAX_TICKETS).fill(good))?.length, parseTickets(Array(MAX_TICKETS + 1).fill(good)), parseTickets({}), parseTickets([good, {}])], [MAX_TICKETS, null, null, null], 'a list, not too long');
 eq(parseTickets(Array(MAX_TICKETS).fill({ ...good, legs: [there, back].map((l) => ({ ...l, lines: Array(10).fill('ü'.repeat(60)), from: 'ü'.repeat(100), to: 'ü'.repeat(100) })) , link: `https://example.org/${'x'.repeat(1900)}` })), null, 'nor larger than its column');
 
@@ -65,6 +67,11 @@ const costs = (tickets: Ticket[], more: object = {}) => { const c = costsOf(plan
 eq(costs([]), [140, 39], 'as estimated: €70 each way, €39 by train');
 eq([costs([good]), costs([later]), costs([later, ticket([back], { euros: 55 })])], [[100, 39], [150, 39], [135, 39]], 'one price for both ways, for one of them, and for each');
 eq([costs([train(20)]), costs([train(null)]), costs([ticket([there], { euros: null })])], [[140, 20], [140, 39], [140, 39]], 'the ride too; without a price the estimate stays');
+const inZloty = [ticket([ride], { by: 'land', euros: null, price: { amount: 43, currency: 'PLN' } }), ticket([there, back], { euros: 90, price: { amount: 100.5, currency: 'EUR' } })];
+eq([costs(inZloty, { rates: { PLN: 4.3 } }), costs(inZloty)], [[101, 10], [101, 39]], 'one in złoty is converted; without a rate the estimate stays; what they paid goes before what it was on sale for');
+eq([costsOf(plan, { ...RULES, tickets: inZloty }).unrated, costsOf(plan, { ...RULES, tickets: inZloty, rates: { PLN: 4.3 } }).unrated, costsOf(plan, { ...RULES, tickets: inZloty, rates: { PLN: 4.3 } }).converted], [[{ amount: 43, currency: 'PLN' }], [], true], 'and that is said');
+const abroad: Plan = { ...plan, picks: [{ ...plan.picks[0], ticket: { amount: 86, currency: 'PLN' } }, plan.picks[1]] };
+eq([RULES, { ...RULES, rates: { PLN: 4.3 } }].map((r) => { const c = costsOf(abroad, r); return [c.tickets, c.unpriced.length]; }), [[30, 1], [50, 0]], 'concert tickets, too');
 eq(costs([ticket([ride], { euros: 60 })]), [140, 60], 'a flight between two cities is no flight home');
 eq(costsOf({ ...plan, back: plan.back + DAY }, { ...RULES, tickets: [good] }).ways, 140, 'one that is for no way any more costs nothing');
 eq([waysBasis(plan, { ...RULES, tickets: [good] }), waysBasis(plan, { ...RULES, tickets: [later] })], ['The ways there and back cost what you chose.', 'The way there costs what you chose, the way back is estimated.'], 'it says so');

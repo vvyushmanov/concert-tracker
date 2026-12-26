@@ -1,6 +1,6 @@
 /** The concerts a trip can be made of (#216), and the user's limits. Server only. */
 import { resolveConcertId } from '@/lib/concertAlias';
-import { homeAsCity } from '@/lib/closer';
+import { homeAsCity, homeCountry } from '@/lib/closer';
 import { dayWindowWhere, getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS as DAY, lastDay, serverToday } from '@/lib/concertDates';
 import { artistsLabel, eventLine, lowestPrice, rowArtists } from '@/lib/concertRow';
@@ -8,7 +8,9 @@ import { distanceKm, flightHours, NO_FLIGHT_KM, type Departure, type Place } fro
 import { airport, arrivalAirports, type NearAirport } from '@/lib/flights/airports';
 import { flightsFor } from '@/lib/flights/read';
 import type { Flight } from '@/lib/flights/view';
+import { getRates } from '@/lib/exchangeRates';
 import { getNews } from '@/lib/news';
+import { getOwnCurrencies } from '@/lib/ownCurrencies';
 import { prisma } from '@/lib/prisma';
 import { daysNeeded, type Address } from './address';
 import { getTripLimits } from './limits';
@@ -36,6 +38,8 @@ export interface TripData {
   passport: PassportInfo | null;
   /** Of these concerts, those that came onto the user's list after `newSince`. */
   fresh: number[];
+  /** To enter a price in (#391): the currencies the user has added, and the country they live in, "pt". */
+  currencies: { own: string[]; home: string | null };
 }
 
 /** Without a fare seen for the city: about what the cheapest ones cost for the distance, one way. */
@@ -90,10 +94,12 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
     where: { userId, status: 'GOING', concert: { delistedAt: null, ...dayWindowWhere(wide.out, wide.back) } }, select: { concertId: true },
   });
   const goingIds = new Set(going.map((g) => g.concertId));
-  const [{ concerts: found, home: info }, limits, visas] = await Promise.all([
+  const [{ concerts: found, home: info }, limits, visas, rates, own] = await Promise.all([
     getRelevantConcerts(userId, { startDate: wide.out, endDate: wide.back, alsoIds: [...names, ...Array.from(goingIds)] }),
     getTripLimits(userId),
     visaFacts(userId),
+    getRates(),
+    getOwnCurrencies(userId),
   ]);
   const { home, nearHours, departures } = info;
   if (!home) return { problem: 'home' };
@@ -146,10 +152,11 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
   const news = newSince === Infinity ? null : await getNews(userId, concerts, newSince);
   return {
     home,
+    currencies: { own, home: (homeCountry(home) ?? departures[0]?.country)?.toLowerCase() ?? null },
     fresh: news ? list.flatMap(({ id }) => (news.has(id) ? id : [])) : [],
     passport: visas && visas.passport,
     rules: {
-      ...limits, nearHours, today, visas: visas && Object.fromEntries(Array.from(countries, (code) => [code, visas.entryFor(code)])),
+      ...limits, rates, nearHours, today, visas: visas && Object.fromEntries(Array.from(countries, (code) => [code, visas.entryFor(code)])),
       going: concerts.filter((c) => goingIds.has(c.id)).map((c) => ({
         id: c.id, who: artistsLabel(rowArtists(c)) || c.eventName, city: c.cityMapping.originalCity, day: c.dateStart, last: lastDay(c), atHome: c.distanceKm !== null && isEveningOut(c.distanceKm),
       })),

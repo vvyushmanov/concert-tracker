@@ -2,8 +2,9 @@
 
 /** A ticket entered by hand (#358): one no source has, or a chosen one with another time or its price. */
 import { useId, useState, type FormEvent } from 'react';
-import { MAX_EUROS, parseTicket, type Stretch, type Ticket } from '@/lib/trips/tickets';
+import { parseTicket, priceOf, type Stretch, type Ticket } from '@/lib/trips/tickets';
 import { dayText } from '@/lib/trips/view';
+import { PriceField, priceIn, typed, usePrices } from './Prices';
 import { button, field, problemText } from './styles';
 
 /** A way of the trip, with the names its row has. */
@@ -27,7 +28,8 @@ export default function ByHand({ way, other, by: guess, old, onDone, onCancel }:
 }) {
   const [by, setBy] = useState(old?.by ?? guess);
   const [legs, setLegs] = useState<Leg[]>(old?.legs.map((l) => ({ ...l, lines: l.lines.join(', '), nextDay: l.nights > 0 })) ?? [EMPTY]);
-  const [euros, setEuros] = useState(old?.euros?.toString() ?? '');
+  const { usual, used } = usePrices();
+  const [price, setPrice] = useState(() => typed(old && priceOf(old), usual));
   const [href, setHref] = useState(old?.link ?? '');
   const [wrong, setWrong] = useState(false);
   const id = useId();
@@ -39,7 +41,7 @@ export default function ByHand({ way, other, by: guess, old, onDone, onCancel }:
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const ticket = parseTicket({
-      by, euros: euros.trim() === '' ? null : Math.round(Number(euros)), link: href.trim() || null, name: by === old?.by ? old.name : null,
+      by, euros: null, price: priceIn(price), link: href.trim() || null, name: by === old?.by ? old.name : null,
       legs: legs.map((l, i) => {
         const was = old?.legs[i];
         const nights = l.nextDay ? Math.max(1, was?.nights ?? 1) : 0;
@@ -51,6 +53,7 @@ export default function ByHand({ way, other, by: guess, old, onDone, onCancel }:
         };
       }),
     });
+    if (ticket?.price) used(ticket.price.currency);
     if (ticket) onDone(ticket);
     else setWrong(true);
   };
@@ -80,10 +83,8 @@ export default function ByHand({ way, other, by: guess, old, onDone, onCancel }:
           <Field name={by === 'air' ? 'To, airport' : 'To, station'}><input value={l.to} maxLength={100} onChange={(e) => change(i, { to: e.target.value })} className={field} /></Field>
         </fieldset>
       ))}
-      <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-        <Field name="Price, €"><input type="number" inputMode="decimal" min={0} max={MAX_EUROS} step="any" value={euros} onChange={(e) => setEuros(e.target.value)} className={field} /></Field>
-        <Field name="Link"><input type="url" value={href} maxLength={2000} placeholder="https://" onChange={(e) => setHref(e.target.value)} className={field} /></Field>
-      </div>
+      <PriceField name="Price" value={price} onChange={setPrice} />
+      <Field name="Link"><input type="url" value={href} maxLength={2000} placeholder="https://" onChange={(e) => setHref(e.target.value)} className={field} /></Field>
       {wrong && <p role="alert" className={problemText}>That can’t be kept. A link has to begin with https://, and a number has at most 60 letters.</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className="min-h-[44px] rounded-lg bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800">{old ? 'Save' : 'Choose it'}</button>

@@ -78,7 +78,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
   const run = (job: string, outcome: JobOutcome, endedAgo: number, took: number, more = {}) => ({
     job, outcome, startedBy: 'schedule', startedAt: now - endedAgo - took, finishedAt: outcome === 'RUNNING' ? null : now - endedAgo, ...more,
   });
-  const jobs = ['metadata', 'data-sanity', 'delisted', 'flights', 'news'];
+  const jobs = ['metadata', 'data-sanity', 'delisted', 'flights', 'news', 'exchange-rates'];
   const scope = `artist-${user.id}-ui`;
   const artist = await prisma.artist.create({ data: { name: `${user.username} waits`, createdAt: now, updatedAt: now } });
   /** Who the artist is, says MusicBrainz. null: it is still thinking. */
@@ -100,6 +100,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
         run('flights', 'INTERRUPTED', 5 * HOUR, HOUR),
         run('flights', 'RUNNING', 0, 600),
         run('news', 'DONE', 2 * HOUR, 1, { summary: '2 message(s) for 5 user(s)' }),
+        run('exchange-rates', 'DONE', 2 * HOUR, 1, { summary: '40 currencies' }),
         // A minute ahead: other tests start such runs too, and the page shows the latest
         run('metadata', 'FAILED', -120, 60, { scope, startedBy: 'user', error: `no artist ${scope}` }),
       ],
@@ -119,6 +120,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
     await expect(job('Data check')).toHaveText('Data checkDone about 3 hours ago, took 2 s2 likely duplicates');
     await expect(job('Vanished concerts')).toHaveText('Vanished concertsFailed about 3 hours ago, took 1 h 15 minno such tableNo good run yet');
     await expect(job('Messages to users')).toHaveText('Messages to usersDone about 2 hours ago, took 1 s2 message(s) for 5 user(s)');
+    await expect(job('Exchange rates')).toHaveText('Exchange ratesDone about 2 hours ago, took 1 s40 currencies');
     await expect(job('Flights')).toContainText('Interrupted, started about 6 hours ago');
     await expect(job('Flights')).toContainText('The server was restarted during a run that started 10 minutes ago'); // not one of this server
 

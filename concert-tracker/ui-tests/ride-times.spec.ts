@@ -112,7 +112,7 @@ test('until they are out, the trains of a similar day are shown, and one of them
   const again = ride.getByText(/: look again before you buy$/);
   await expect(again).toHaveText(`Its times are those of ${dayText(like)}: look again before you buy`);
   await ride.getByRole('button', { name: 'Add its price' }).click();
-  await ride.getByRole('form', { name: 'Enter by hand' }).getByLabel('Price, €').fill('29');
+  await ride.getByRole('form', { name: 'Enter by hand' }).getByLabel('Price', { exact: true }).fill('29');
   await ride.getByRole('form', { name: 'Enter by hand' }).getByRole('button', { name: 'Save' }).click();
   await expect(ride).toContainText('€29');
   await expect(again).toHaveCount(0);

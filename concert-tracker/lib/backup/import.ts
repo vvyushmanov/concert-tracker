@@ -27,6 +27,7 @@ import { showOfStored, STORED, writeRecord } from '@/lib/ingest/concert';
 import { fitted, given, NO_LINEUP, NO_LISTING, problemOf, type ListingRecord } from '@/lib/ingest/record';
 import { saidBy, storeSaid } from '@/lib/ingest/said';
 import { parseNewsRules, type NewsRules } from '@/lib/newsRules';
+import { readStays, storeStays } from '@/lib/trips/stays';
 import { readTickets, storeTickets, withEnds } from '@/lib/trips/tickets';
 import type { End } from '@/lib/trips/timetable';
 import { prisma } from '@/lib/prisma';
@@ -569,14 +570,14 @@ async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Cata
     ];
   };
 
-  const tickets = await ticketsOf(tx, trip);
+  const { tickets, stays } = await chosenOf(tx, trip);
 
   // Two can be saved in one second
   const then = (await tx.trip.findMany({ where: { userId, createdAt }, include: { concerts: true, told: { select: { what: true } } }, orderBy: { id: 'asc' } })).filter((t) => !matched.has(t.id));
   const mine = then.find((t) => t.name === name && t.dayOut === days.dayOut && t.dayBack === days.dayBack) ?? then[0];
   if (!mine) {
     if (dry) return { id: null, what: 'added', unknown };
-    const { id } = await tx.trip.create({ data: { userId, name, notes, tickets, ...days, ...tells, createdAt, updatedAt, newSince: now, concerts: { create: await rowsOf(concerts) } }, select: { id: true } });
+    const { id } = await tx.trip.create({ data: { userId, name, notes, tickets, stays, ...days, ...tells, createdAt, updatedAt, newSince: now, concerts: { create: await rowsOf(concerts) } }, select: { id: true } });
     await tx.tripTold.createMany({ data: toldOf(concerts).map((t) => ({ tripId: id, ...t })), skipDuplicates: true });
     return { id, what: 'added', unknown };
   }
@@ -595,8 +596,8 @@ async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Cata
   for (const [id, must] of concerts) if (newer || (!after.has(id) && !isOut(id) && fits(id))) if (after.has(id) || after.size < MAX_IDS) after.set(id, must);
   const added = new Map([...after].filter(([id]) => !before.has(id)));
   const other = [...before].filter(([id, must]) => after.get(id) !== must).map(([id]) => id);
-  const is = { name: mine.name, notes: mine.notes, dayOut: mine.dayOut, dayBack: mine.dayBack, remindVisa: mine.remindVisa, remindGone: mine.remindGone, remindNear: mine.remindNear, remindPrice: mine.remindPrice, tickets: storeTickets(readTickets(mine.tickets)) };
-  const will = newer ? { name, notes: notes ?? mine.notes, tickets: tickets ?? is.tickets, ...days, ...tells } : is;
+  const is = { name: mine.name, notes: mine.notes, dayOut: mine.dayOut, dayBack: mine.dayBack, remindVisa: mine.remindVisa, remindGone: mine.remindGone, remindNear: mine.remindNear, remindPrice: mine.remindPrice, tickets: storeTickets(readTickets(mine.tickets)), stays: storeStays(readStays(mine.stays)) };
+  const will = newer ? { name, notes: notes ?? mine.notes, tickets: tickets ?? is.tickets, stays: stays ?? is.stays, ...days, ...tells } : is;
   const told = toldOf(after).filter((t) => !mine.told.some((m) => m.what === t.what));
   // Deleted here less than a day ago: it is in the file, so it comes back, as it would tomorrow
   const changed = added.size > 0 || other.length > 0 || told.length > 0 || mine.deletedAt !== null || (Object.keys(is) as (keyof typeof is)[]).some((field) => is[field] !== will[field]);
@@ -614,13 +615,16 @@ async function oneTrip(tx: Tx, userId: number, trip: BackupTrip, catalogue: Cata
   return { id: mine.id, what: changed ? 'changed' : 'same', unknown };
 }
 
-/** What is chosen for its ways, as it is stored; without that for a city nobody knows here. */
-async function ticketsOf(tx: Tx, { tickets = [] }: BackupTrip): Promise<string | null> {
-  const cities = tickets.flatMap((t) => t.legs.flatMap((l) => [l.start, l.end])).filter((e) => e !== 'home');
-  if (cities.length === 0) return null;
+/** What is chosen for its ways, and what was paid for housing, as it is stored; without that for a city nobody knows here. */
+async function chosenOf(tx: Tx, { tickets = [], stays = [] }: BackupTrip): Promise<{ tickets: string | null; stays: string | null }> {
+  const cities = [...tickets.flatMap((t) => t.legs.flatMap((l) => [l.start, l.end])).filter((e) => e !== 'home'), ...stays.map((s) => s.city)];
+  if (cities.length === 0) return { tickets: null, stays: null };
   const known = await tx.cityMapping.findMany({ where: { originalCity: { in: cities.map((c) => c.city) } }, include: { countryObj: { select: { code: true } } } });
-  return storeTickets(withEnds(tickets, (end): End | null =>
-    end === 'home' ? end : known.find((c) => c.originalCity === end.city && c.countryObj.code === end.country)?.cityNormalizedId ?? null));
+  const numberOf = ({ city, country }: { city: string; country: string }): number | null => known.find((c) => c.originalCity === city && c.countryObj.code === country)?.cityNormalizedId ?? null;
+  return {
+    tickets: storeTickets(withEnds(tickets, (end): End | null => (end === 'home' ? end : numberOf(end)))),
+    stays: storeStays(stays.flatMap((s) => { const city = numberOf(s.city); return city ? [{ ...s, city, from: parseDayKey(s.from)!, to: parseDayKey(s.to)! }] : []; })),
+  };
 }
 
 /** Those that are over say nothing any more (lib/trips/suggestions.ts). */

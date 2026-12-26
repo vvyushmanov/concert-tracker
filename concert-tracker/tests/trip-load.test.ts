@@ -5,6 +5,7 @@
  */
 import './require-test-db';
 import { concertDayKey, DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
+import { getRates } from '@/lib/exchangeRates';
 import { airport } from '@/lib/flights/airports';
 import { tripKey } from '@/lib/flights/rules';
 import { setDepartures, setHome } from '@/lib/homeCity';
@@ -173,6 +174,10 @@ async function run() {
   eq(await flown(await show('madrid', madrid, 64)), ['air', 'LIS', 'MAD'], 'but one to a far city whose airport the user leaves from, too');
   await setHome(me, { name: 'Stockholm, Sweden', lat: 59.3293, lon: 18.0686 });
   await setDepartures(me, [airport('ARN')!, airport('VST')!, airport('NYO')!]);
+  eq(((await load(`must=${main.id}`)) as TripData).currencies.home, 'se', 'whose money is offered: the country of the home city');
+  await setDepartures(me, [airport('CPH')!, airport('ARN')!]);
+  eq(((await load(`must=${main.id}`)) as TripData).currencies.home, 'se', 'also for one who leaves from an airport abroad');
+  await setDepartures(me, [airport('ARN')!, airport('VST')!, airport('NYO')!]);
   const [orebro] = await city('Orebro', await country('Sweden', 'se'), 59.2753, 15.2134);
   eq(await flown(await show('orebro', orebro, 64)), ['land', null, null], 'served by another airport at home: no flight there either');
   await setHome(me, { name: 'Palma, Spain', lat: 39.5696, lon: 2.6502 });
@@ -189,7 +194,7 @@ async function run() {
   console.log('\nlimits');
   eq(await getTripLimits(me), DEFAULT_LIMITS, 'the usual ones at first');
   await setTripLimits(me, { rideHours: 3, maxDays: 9, nightEuros: 40 });
-  eq(((await load(`must=${main.id}`)) as TripData).rules, { rideHours: 3, maxDays: 9, nightEuros: 40, nearHours: 4, today, visas: null, going: [] }, 'my own in the plan');
+  eq(((await load(`must=${main.id}`)) as TripData).rules, { rideHours: 3, maxDays: 9, nightEuros: 40, rates: await getRates(), nearHours: 4, today, visas: null, going: [] }, 'my own in the plan');
   eq(await getTripLimits(other), DEFAULT_LIMITS, 'and nobody else’s');
   const atOnce = [];
   for (let i = 0; i < 5; i++) {
