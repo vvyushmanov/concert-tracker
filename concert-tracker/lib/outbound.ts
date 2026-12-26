@@ -87,7 +87,10 @@ export function watchRequests(): void {
     count(serviceOf(String(request.origin), String(request.path)), code, (performance.now() - since) / 1000);
   };
   subscribe('undici:request:create', (message) => { open.set((message as Message).request, performance.now()); });
-  subscribe('undici:request:headers', (message) => ended(message as Message, String((message as Message).response?.statusCode)));
+  subscribe('undici:request:headers', (message) => {
+    const status = (message as Message).response?.statusCode ?? 0;
+    if (status >= 200) ended(message as Message, String(status)); // a 103 only says that the answer is on its way
+  });
   subscribe('undici:request:error', (message) => {
     const name = ((message as Message).error as Error | undefined)?.name;
     ended(message as Message, name === 'TimeoutError' ? 'timeout' : name === 'AbortError' ? 'aborted' : 'error');

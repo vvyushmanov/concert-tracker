@@ -9,7 +9,10 @@ function eq(got: unknown, want: unknown, msg: string) {
 const a = { name: 'Dashboard', url: 'https://grafana.example/d/one?var-a=b&c=d' };
 const b = { name: 'Alerts', url: 'http://localhost:9093/#/alerts' };
 
-eq([monitoringLinks(undefined), monitoringLinks(''), monitoringLinks(' \n')], [[], [], []], 'none');
+delete process.env.MONITORING_LINKS;
+eq([monitoringLinks(), monitoringLinks(''), monitoringLinks(' \n')], [[], [], []], 'none');
+process.env.MONITORING_LINKS = `${a.name}=${a.url}`;
+eq(monitoringLinks(), [a], "the environment's");
 eq(monitoringLinks(`\n  ${a.name} = ${a.url}\n${b.name}=${b.url}\n`), [a, b], 'one a line; the address may have a = in it');
 eq(monitoringLinks(`${a.name}=${a.url}; ${b.name}=${b.url}`), [a, b], 'or on one line');
 eq(monitoringLinks(`x=javascript:alert(1);=https://a.example;https://a.example;y=https://;${b.name}=${b.url}`), [b], 'what is no link is left out');

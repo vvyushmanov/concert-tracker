@@ -22,6 +22,7 @@ async function main() {
 
   const server = http.createServer((request, response) => {
     if (request.url === '/never') return;
+    if (request.url === '/ok') response.writeEarlyHints({ link: '</a>; rel=preload' });
     if (request.url === '/moved') return void response.writeHead(302, { location: '/ok' }).end();
     response.writeHead(request.url === '/ok' ? 200 : Number(request.url!.slice(1))).end('{}');
   });
@@ -62,7 +63,7 @@ async function main() {
 
   eq([
     'refused: HTTP 402 (billing_required)', 'HTTP 429 (monthly_spend_limit_reached)', '1 failure(s) in a row, last: HTTP 429 (rate limited)', '1 failure(s) in a row, last: its quota is used up',
-    'refused: HTTP 401', 'refused: HTTP 403 (forbidden)', '3 failure(s) in a row, last: HTTP 503 (server error)', 'timeout',
+    'refused: HTTP 401', 'refused: HTTP 403 (forbidden)', '3 failure(s) in a row, last: HTTP 503 (server error)', '3 failure(s) in a row, last: HTTP 403',
   ].map(whyPaused), ['limit', 'limit', 'limit', 'limit', 'key', 'key', 'failures', 'failures'], 'why one is paused');
   const limits = renderLimitMetrics({
     paused: [{ service: 'ignav', why: 'limit', until: 1600 }, { service: 'fanart', why: 'failures', until: 990 }],

@@ -2,7 +2,7 @@
  * How much of their limits the outside services have left (#396), for the metrics: who is paused and why,
  * and what is used of the limits there are, theirs and those we set ourselves. Server only.
  */
-import { BY_HAND_PER_DAY, BY_HAND_PER_MONTH, FREE_ONCE, PAID_PER_DAY, PAID_PER_MONTH, paidRequests, requestsByHand, requestsEver } from '@/lib/flights/limits';
+import { BY_HAND_PER_DAY, BY_HAND_PER_MONTH, FREE_ONCE, PAID_FOR_TRIPS, PAID_PER_DAY, PAID_PER_MONTH, paidRequests, requestsByHand, requestsEver } from '@/lib/flights/limits';
 import { utcDayStart } from '@/lib/concertDates';
 import { SPOTIFY_PHOTOS } from '@/lib/outbound';
 import { prisma } from '@/lib/prisma';
@@ -15,9 +15,10 @@ export interface ApiLimits {
 }
 
 export async function apiLimits(now = Math.floor(Date.now() / 1000)): Promise<ApiLimits> {
-  const [cooldowns, jobs, byHand, ever, rides] = await Promise.all([
+  const [cooldowns, jobs, trips, byHand, ever, rides] = await Promise.all([
     prisma.providerCooldown.findMany({ where: { nextAttemptAt: { gt: now } } }),
     paidRequests(),
+    paidRequests(true),
     requestsByHand(),
     requestsEver(),
     prisma.providerUsage.findUnique({ where: { provider_day: { provider: 'transitous', day: utcDayStart(now) } } }),
@@ -28,6 +29,8 @@ export async function apiLimits(now = Math.floor(Date.now() / 1000)): Promise<Ap
     quotas: [
       { service: 'ignav', quota: 'free', used: ever, limit: FREE_ONCE },
       { service: 'ignav', quota: 'jobs_day', used: jobs.today, limit: PAID_PER_DAY },
+      // A part of those of the day
+      { service: 'ignav', quota: 'jobs_day_trips', used: trips.today, limit: PAID_FOR_TRIPS },
       { service: 'ignav', quota: 'jobs_30d', used: jobs.month, limit: PAID_PER_MONTH },
       { service: 'ignav', quota: 'by_hand_day', used: byHand.today, limit: BY_HAND_PER_DAY },
       { service: 'ignav', quota: 'by_hand_30d', used: byHand.month, limit: BY_HAND_PER_MONTH },

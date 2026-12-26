@@ -9,5 +9,6 @@ export type PauseReason =
 
 export function whyPaused(reason: string): PauseReason {
   if (/\bHTTP (402|429)\b|quota/i.test(reason)) return 'limit';
-  return /^refused: |\bHTTP 40[13]\b/.test(reason) ? 'key' : 'failures';
+  // Not any 403: the cover archive has no key, and gives one now and then (coverArt.ts)
+  return reason.startsWith('refused: ') ? 'key' : 'failures';
 }
