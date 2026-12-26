@@ -4,7 +4,7 @@
  * A plan and all one can change of it (#216): how long, day by day, on a map, and what it costs. The page
  * keeps the plan: in its address while it is in the making, on the server once it is saved (#217).
  */
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Pin } from 'lucide-react';
@@ -15,11 +15,12 @@ import { costsOf } from '@/lib/trips/costs';
 import { nearConcerts, type NearConcert } from '@/lib/trips/nearDays';
 import type { Fare } from '@/lib/trips/fares';
 import type { TripData } from '@/lib/trips/load';
-import { canBe, daysOf, LENGTH_NAME, missed, moveDays, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
-import { about, citiesOf, dayText, daysText, factsText, listed, missedText, nowhereText, plural } from '@/lib/trips/view';
+import { canBe, daysOf, LENGTH_NAME, missed, moveDays, visasFor, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
+import { about, citiesOf, dayText, daysText, factsText, listed, missedText, nowhereText, plural, plusTickets } from '@/lib/trips/view';
+import { atLeast, EASY } from '@/lib/trips/visas';
 import DayStrip from '@/app/components/DayStrip';
 import { priceOf, type Ticket } from '@/lib/trips/tickets';
-import type { PaidStay } from '@/lib/trips/stays';
+import { leftOut, type PaidStay } from '@/lib/trips/stays';
 import Costs from './Costs';
 import OtherDays from './OtherDays';
 import NearConcerts from './NearConcerts';
@@ -27,6 +28,7 @@ import Days from './Days';
 import { PricesProvider } from './Prices';
 import Stays from './Stays';
 import Visas from './Visas';
+import VisaTag from './VisaTag';
 import New from './[id]/New';
 
 /** What the page keeps of a trip: the plan, what is chosen for its ways (#358), and what was paid for housing (#391). */
@@ -58,6 +60,7 @@ interface PlanEditorProps {
   loading: boolean;
   /** Of a saved trip: the versions are behind this, and a concert the plan has no place for stays in the trip until it is taken out. */
   saved?: {
+    id: number;
     showVersions: boolean;
     onShowVersions: (show: boolean) => void;
     /** The price of its flights (#220). */
@@ -82,7 +85,9 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
       picks.push(...address.picks.filter((id) => !seen.includes(id) && !picks.includes(id)));
       musts.push(...address.must.filter((id) => !seen.includes(id)));
     }
-    onChange({ must: musts.filter((id) => picks.includes(id)), length: next.length ?? length, days: { out: now.out, back: now.back }, picks }, text);
+    // Said next to Undo: money was spent on it
+    const gone = next.plan && plan ? leftOut(plan, next.plan, rules, tickets, stays) : [];
+    onChange({ must: musts.filter((id) => picks.includes(id)), length: next.length ?? length, days: { out: now.out, back: now.back }, picks }, gone.length > 0 ? `${text}. No longer in the plan: ${listed(gone)}` : text);
   };
   const pick = (v: Version) => v.plan && change({ length: v.length, plan: v.plan }, `${LENGTH_NAME[v.length]}: ${daysText(v.plan)}`);
   const drop = (c: TripConcert) => change({ plan: { ...plan!, picks: plan!.picks.filter((p) => p !== c) } }, `${c.who} taken out`);
@@ -104,6 +109,9 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
     </div>
   );
   const near = (end: 'there' | 'back') => plan && otherDaysFor(plan, end, { ...rules, tickets, stays }, true);
+  const others = plan ? trip.trips.filter((t) => t.id !== saved?.id && t.out < plan.back && t.back > plan.out) : [];
+  /** On a phone what is to be done about them is far below. */
+  const visas = plan ? visasFor(plan, rules).filter((v) => !atLeast(v.state, EASY)) : [];
   const away = plan ? missed(plan, rules.going) : [];
   const pinIcon = <Pin aria-label="the pin" className="inline h-4 w-4 align-text-bottom" />;
   const countries = [...(plan?.picks ?? []).map((c) => c.city.country), trip.currencies.home ?? ''];
@@ -121,14 +129,25 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
       {plan && (
         <div className={`${saved ? 'mt-3' : 'mt-6'} grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]`}>
           <div className="min-w-0">
+            {visas.length > 0 && (
+              <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm lg:hidden">
+                {visas.map((v) => <Fragment key={v.entry.area}><b className="font-semibold">{v.entry.name}</b><VisaTag visa={v} /></Fragment>)}
+                <a href="#visas-title" className={`inline-flex min-h-[44px] items-center ${link}`}>More</a>
+              </p>
+            )}
             <div className="flex flex-wrap gap-x-6 gap-y-2">
               <Stepper name="Leave" day={plan.out} earlier={canBe({ ...plan, out: plan.out - DAY }, plan, rules)} later={canBe({ ...plan, out: plan.out + DAY }, plan, rules)} onStep={(n) => shift({ out: plan.out + n * DAY, back: plan.back })} />
               <Stepper name="Return" day={plan.back} earlier={canBe({ ...plan, back: plan.back - DAY }, plan, rules)} later={canBe({ ...plan, back: plan.back + DAY }, plan, rules)} onStep={(n) => shift({ out: plan.out, back: plan.back + n * DAY })} />
             </div>
             <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
-              {factsText(plan)}. {saved ? 'Every change is saved at once.' : <>Press {pinIcon} on a concert you must see: the versions above are built around it.</>}
+              {factsText(plan)}. {saved ? 'Every change is saved at once.' : <>Press {pinIcon} on a concert you must see: {cards ? 'the versions above are built around it' : 'then there are other versions of the trip around it'}.</>}
             </p>
             <OtherDays plan={plan} rules={rules} tickets={tickets} stays={stays} onTake={shift} />
+            {others.length > 0 && (
+              <p className="mt-3 text-red-700 dark:text-red-400">
+                You have {others.length > 1 ? 'other trips' : 'another trip'} on these days: {others.map((t, i) => <Fragment key={t.id}>{i > 0 && ', '}<Link href={`/trips/${t.id}`} className="underline underline-offset-2">{t.name}</Link> ({daysText(t)})</Fragment>)}.
+              </p>
+            )}
             {away.length > 0 && <p className="mt-3 text-red-700 dark:text-red-400">{missedText(away)}</p>}
             {moved.map((c) => (
               <div key={c.id} className="mt-3">
@@ -191,6 +210,7 @@ function VersionCard({ version, chosen, rules, loading, onPick }: { version: Ver
       </div>
     );
   }
+  const costs = costsOf(shown, rules);
   return (
     <button
       type="button"
@@ -202,7 +222,7 @@ function VersionCard({ version, chosen, rules, loading, onPick }: { version: Ver
       <span>{name}<span className="text-sm text-gray-600 dark:text-gray-400"> · {daysText(shown)}</span></span>
       <DayStrip out={shown.out} back={shown.back} busy={shown.picks.flatMap(daysOf)} />
       <span className="text-sm">
-        <b className="text-lg tabular-nums">{about(costsOf(shown, rules).total)}</b> · {plural(shown.picks.length, 'concert')}
+        <b className="text-lg tabular-nums">{about(costs.total)}{plusTickets(costs.unpriced.length)}</b> · {plural(shown.picks.length, 'concert')}
         {shown.picks.length > 0 && ` · ${citiesOf(shown.picks).join(', ')}`}
       </span>
     </button>

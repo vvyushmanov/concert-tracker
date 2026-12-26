@@ -12,7 +12,7 @@ import { daysNeeded, planHref, readAddress, writeAddress, type Address } from '@
 import { costsOf } from '@/lib/trips/costs';
 import type { TripData } from '@/lib/trips/load';
 import type { Plan } from '@/lib/trips/rules';
-import { about, dayText, daysText, listed, plural, tripName } from '@/lib/trips/view';
+import { about, dayText, daysText, listed, plural, tripName, plusTickets } from '@/lib/trips/view';
 import Bottom from '../Bottom';
 import { looseStays, parseStays, staysOf, type PaidStay } from '@/lib/trips/stays';
 import { chosenFor, parseTickets, type Ticket } from '@/lib/trips/tickets';
@@ -120,6 +120,7 @@ export default function PlanClient({ trip, userId }: { trip: TripData; userId: s
   };
 
   const first = must[0];
+  const costs = plan && costsOf(plan, { ...rules, tickets, stays });
   const heading = must.length > 0 ? `Trip around ${listed(must.map((c) => c.who))}` : plan ? `Trip ${daysText(plan)}` : 'Plan a trip';
   return (
     <div className="min-h-page bg-gray-50 pb-40 pt-4 text-gray-900 dark:bg-gray-900 dark:text-gray-100 sm:pt-6">
@@ -145,7 +146,7 @@ export default function PlanClient({ trip, userId }: { trip: TripData; userId: s
           <div className="pointer-events-auto border-t border-gray-300 bg-white dark:border-gray-700 dark:bg-gray-800">
             <div className="page-column flex items-center justify-between gap-3 py-2">
               <p className="min-w-0 text-sm">
-                <b className="text-lg tabular-nums">{about(costsOf(plan, { ...rules, tickets, stays }).total)}</b> · {plural(plan.picks.length, 'concert')}
+                <b className="text-lg tabular-nums">{about(costs!.total)}{plusTickets(costs!.unpriced.length)}</b> · {plural(plan.picks.length, 'concert')}
                 <span className="text-gray-600 dark:text-gray-400 max-sm:block"><span className="max-sm:hidden"> · </span>{daysText(plan)}</span>
               </p>
               <button

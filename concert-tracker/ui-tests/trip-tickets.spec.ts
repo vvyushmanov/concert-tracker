@@ -34,7 +34,7 @@ test('a flight there and back is opened from its day, chosen, counted and saved'
     { euros: 178, name: 'TAP Air Portugal', legs: [flight('LIS', 'VIE', ['TP 1274']), flight('VIE', 'LIS', ['TP 1273'], '17:30', '20:20')] },
     { euros: 141, name: 'Lufthansa', legs: [flight('LIS', 'VIE', ['LH 1173', 'LH 1238'], '19:30', '08:20', { nights: 1, minutes: 710 }), flight('VIE', 'LIS', ['LH 1235', 'LH 1172'], '06:10', '12:05')] },
   ]);
-  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.goto(`/trips/plan?must=${Alder.id}&len=week`);
   const there = dayRow(page, 0);
   await there.getByRole('button', { name: 'Choose a flight' }).click();
   const list = there.getByRole('list', { name: 'Flights LIS to VIE, VIE to LIS' });
@@ -85,7 +85,7 @@ test('only the way there: another price, and one that comes too late for the con
   await onSale([['LIS-VIE', 119], ['VIE-LIS', 127]], []);
   await onSale([['LIS-VIE', 120], ['VIE-LIS', 127]], [{ euros: 30, name: null, legs: [late, back] }, { euros: 99, name: null, legs: [there('XX 1', '08:00', '12:30'), back] }]);
   await onSale([['LIS-VIE', 120]], [{ euros: 20, name: null, legs: [late] }, { euros: 60, name: null, legs: [there('XX 1', '08:00', '12:30')] }, { euros: 75, name: null, legs: [there('XX 2', '14:00', '18:30')] }]);
-  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.goto(`/trips/plan?must=${Alder.id}&len=week`);
   const out = dayRow(page, 0);
   await out.getByRole('button', { name: 'Choose a flight' }).click();
   await expect(out).toContainText('No flights found for these days.');
@@ -112,7 +112,7 @@ test('from another airport, and to another one', async ({ page, user }) => {
   await onSale([['LIS-VIE', 147], ['VIE-LIS', 155]], []);
   await onSale([['LIS-BTS', 147], ['BTS-LIS', 155]], []);
   await onSale([['FAO-BTS', 147], ['BTS-FAO', 155]], [{ euros: 64, name: null, legs: [flight('FAO', 'BTS', ['XX 3']), flight('BTS', 'FAO', ['XX 4'])] }]);
-  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.goto(`/trips/plan?must=${Alder.id}&len=week`);
   const there = dayRow(page, 0);
   await there.getByRole('button', { name: 'Choose a flight' }).click();
   await there.getByLabel('Airport for Wien').selectOption('BTS');
@@ -198,7 +198,7 @@ test('a train is chosen and gets its price; on another day it is said to fit no 
 
 test('a flight entered by hand, there and back on one ticket; without a source the page says so', async ({ page, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 11 } });
-  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.goto(`/trips/plan?must=${Alder.id}&len=week`);
   const back = dayRow(page, 8);
   await back.getByRole('button', { name: 'Choose a flight' }).click();
   await expect(back).toContainText('Flights can’t be looked up on this server.');
@@ -228,7 +228,7 @@ test('where a chosen flight is sold', async ({ page, user }) => {
   await onSale([['LIS-VIE', 140], ['VIE-LIS', 148]], [{ euros: 178, name: 'TAP', legs: [flight('LIS', 'VIE', ['TP 1274']), flight('VIE', 'LIS', ['TP 1273'], '17:30', '20:20')] }]);
   let sellers: object = { sellers: [{ name: 'TAP', href: 'https://example.org/tap', euros: 181, leg: null }, { name: 'Shop', href: 'https://example.org/shop', euros: null, leg: 1 }] };
   await page.route('**/api/trips/flights/sellers?**', (route) => route.fulfill({ json: sellers }));
-  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.goto(`/trips/plan?must=${Alder.id}&len=week`);
   const there = dayRow(page, 0);
   await there.getByRole('button', { name: 'Choose a flight' }).click();
   await there.getByRole('button', { name: /^Choose Flight TP 1274/ }).click();

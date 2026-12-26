@@ -127,6 +127,7 @@ async function run() {
   eq([busy.concerts.some((c) => c.id === elsewhere.id), busy.concerts.some((c) => c.id === atHome.id)], [true, false], 'one away can be a part of the trip');
   await prisma.concert.update({ where: { id: elsewhere.id }, data: { dateEnd: 0 } });
   eq(((await load(`must=${main.id}`)) as TripData).rules.going.map((g) => g.id), [elsewhere.id, atHome.id], 'also one stored with a last day before its first');
+  await prisma.concert.update({ where: { id: atHome.id }, data: { dateStart: main.dateStart, dateEnd: main.dateStart } });
   const over = await getTripTeaser(me, main.id, now);
   eq(over.problem ?? over.missed.includes(`${P}Mine in ${P}Lisbon`), true, 'the concert says what the trip would miss');
   await prisma.userConcert.deleteMany({ where: { userId: me } });
@@ -142,7 +143,7 @@ async function run() {
   } });
   await offer(after, 200);
   const way = async () => ((await load(`must=${main.id}`)) as TripData).concerts.find((c) => c.id === main.id)!.way;
-  eq(await way(), { by: 'air', hours: 4, hoursOut: 3.5, euros: 100, basis: 'fare', from: 'LIS', to: 'VIE', lands: 'at', airportKm: 18, fareDays: { out: after.dateStart - DAY, back: after.dateStart + DAY }, ahead: 2 }, 'a fare seen for another concert there: half of it, and the longer way');
+  eq(await way(), { by: 'air', hours: 4, hoursOut: 3.5, euros: 100, basis: 'fare', from: 'LIS', to: 'VIE', lands: 'at', airportKm: 18, kmFrom: { VIE: 18, BTS: 62, GRZ: 152, LNZ: 162, JCL: 165 }, fareDays: { out: after.dateStart - DAY, back: after.dateStart + DAY }, ahead: 2 }, 'a fare seen for another concert there: half of it, and the longer way');
   const days = (out: number, back: number) => `out=${concertDayKey(today + out * DAY)}&back=${concertDayKey(today + back * DAY)}`;
   const few = (await load(`${days(58, 62)}&with=${main.id}`)) as TripData;
   eq([few.concerts.some((c) => c.id === after.id), few.concerts.find((c) => c.id === main.id)!.way], [false, await way()], 'the same in a plan of a few days, without that other concert');

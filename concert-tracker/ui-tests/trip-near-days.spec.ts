@@ -11,7 +11,7 @@ const near = (page: Page) => page.getByRole('region', { name: 'Just before and a
 
 test('a favorite three days before a concert on a Sunday is named, and the trip moves to have both', async ({ page, user }) => {
   const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 8 }, Birch: { city: 'Wien', day: 5, favorite: true } });
-  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.goto(`/trips/plan?must=${Alder.id}&len=week`);
   await expect(page.getByText(span(7, 15)).first()).toBeVisible();
   const row = near(page).getByRole('listitem');
   await expect(row).toContainText(`${Birch.name}, Wien, ${dayText(on(5))}`);

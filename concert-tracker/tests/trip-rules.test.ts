@@ -8,7 +8,7 @@ import { daysNeeded, openPlan, readAddress, writeAddress } from '@/lib/trips/add
 import { costsOf, waysBasis } from '@/lib/trips/costs';
 import { rideEuros, rideHours, type City } from '@/lib/trips/rides';
 import {
-  clash, dayCount, DEFAULT_LIMITS, firstVersion, fitsDays, missed, moveDays, otherConcerts, parseLimits, ridesOf, solve, swapIn, versions, wayProblems, waysOf, weekday, worth,
+  clash, dayCount, DEFAULT_LIMITS, firstVersion, fitsDays, missed, moveDays, otherConcerts, parseLimits, ridesOf, solve, swapIn, versionOf, versions, wayProblems, waysOf, weekday, worth,
   type TripConcert, type TripRules, type Way,
 } from '@/lib/trips/rules';
 import { citiesOf, tripName } from '@/lib/trips/view';
@@ -172,7 +172,11 @@ console.log('\nshort, a week, two weeks');
   eq(days(short.plan), '2027-02-09 2027-02-11', 'short: Tuesday evening to Thursday');
   eq(days(week.plan), '2027-02-06 2027-02-14', 'a week: Saturday to Sunday');
   eq(days(two.plan), '2027-02-06 2027-02-21', 'two weeks: from the Saturday before, if an earlier one is no better');
-  eq(firstVersion((l) => ({ short, week, two })[l])?.length, 'week', 'the week comes first');
+  const first = (concerts: TripConcert[], c: TripConcert) => firstVersion((l) => versionOf(l, concerts, RULES, [c]))?.length;
+  eq(first([must], must), 'short', 'the short one comes first when a week has no more concerts');
+  eq(first([must, show('2027-02-12', PRAHA, { who: 'Other' })], must), 'week', 'a week that has more does');
+  const distant = show('2027-02-10', WIEN, { way: fly(5.5, 180) });
+  eq(first([distant], distant), 'week', 'and where a short one isn’t made');
   for (const [day, name, trip] of [['2027-02-12', 'Friday', '2027-02-11 2027-02-13'], ['2027-02-13', 'Saturday', '2027-02-12 2027-02-14'], ['2027-02-14', 'Sunday', '2027-02-13 2027-02-15']]) {
     const c = show(day, WIEN);
     eq(days(versions([c], RULES, [c])[0].plan), trip, `short, around a ${name}: there the evening before, back the day after`);

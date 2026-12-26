@@ -29,6 +29,8 @@ export interface Way {
   lands: string | null;
   /** From that airport to the city. */
   airportKm: number;
+  /** From each airport near the city, by its code: a flight may be chosen to another one. */
+  kmFrom?: Record<string, number>;
   /** The days that fare was for. */
   fareDays: TripDays | null;
   /** How many hours earlier evening comes there than at home; less than 0 to the west. */
@@ -168,7 +170,7 @@ export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'ri
 }
 
 /** From the airport to the city. */
-const GROUND_KM_PER_HOUR = 80;
+export const GROUND_KM_PER_HOUR = 80;
 /** To the city itself, not to its airport. */
 const doorHours = (w: Way, hours = w.hours): number => hours + w.airportKm / GROUND_KM_PER_HOUR;
 
@@ -371,13 +373,13 @@ export function versionOf(length: Length, concerts: TripConcert[], rules: TripRu
 /** All three, for the user to choose from. */
 export const versions = (concerts: TripConcert[], rules: TripRules, must: TripConcert[]): Version[] => LENGTHS.map((l) => versionOf(l, concerts, rules, must));
 
-/** The one to start with: a week, else what there is. */
+/** The one to start with: the short one, unless a week has more concerts; else what there is. */
 export function firstVersion(of: (length: Length) => Version): (Version & { plan: Plan }) | null {
-  for (const length of ['week', 'short', 'two'] as const) {
-    const v = of(length);
-    if (v.plan) return v;
-  }
-  return null;
+  const isMade = (v: Version): v is Version & { plan: Plan } => v.plan !== null;
+  const [short, week] = [of('short'), of('week')];
+  if (isMade(week) && !(isMade(short) && short.plan.picks.length >= week.plan.picks.length)) return week;
+  const v = isMade(short) ? short : of('two');
+  return isMade(v) ? v : null;
 }
 
 export interface Swap {

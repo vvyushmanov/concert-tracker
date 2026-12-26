@@ -6,7 +6,7 @@
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { parseMoney, toEuros, type Money, type Rates } from '@/lib/currencies';
 import { formatHours } from '@/lib/flights/view';
-import { isWeekend, ridesOf, type Plan, type TripRules } from './rules';
+import { GROUND_KM_PER_HOUR, isWeekend, ridesOf, type Plan, type TripConcert, type TripRules, type Way } from './rules';
 import type { Connection, End, Known } from './timetable';
 import { dayText, plural } from './view';
 
@@ -181,7 +181,7 @@ export const rideTicket = ({ leaves, arrives, nights, minutes, changes, from, to
 export const ticketOf = (offer: FlightOffer, ways: Stretch[]): Ticket =>
   ({ by: 'air', legs: offer.legs.map((l, i) => ({ start: ways[i].start, end: ways[i].end, day: ways[i].day, ...l })), euros: offer.euros, name: offer.name, link: null });
 
-/** What is to be said of a connection of another day, until the timetables of its own have it. Whoever changes it by hand has looked. */
+/** What is to be said of a connection of another day, until the timetables of its own have it. Whoever gives it other times by hand has looked. */
 export function likeText(leg: TicketLeg, known: Known | undefined): string {
   if (leg.like === undefined || known === undefined) return '';
   const out = known.like === null && Array.isArray(known.times) ? known.times : [];
@@ -200,12 +200,19 @@ export function linesOf(j: Journey): string {
   const places = [j.from, j.to].filter(Boolean).join(' → ');
   return [j.lines.join(', '), places].filter(Boolean).join(': ');
 }
-/** The first concert may be on the day one gets there: doors, and the way from the station or the airport. */
-const CONCERT = '18:00';
-/** What is wrong with it, for a concert that begins on `day`. */
-export function lateFor(leg: Pick<TicketLeg, 'day' | 'nights' | 'arrives'>, day: number): string {
-  const there = leg.day + leg.nights * DAY;
-  return there > day || (there === day && leg.arrives > CONCERT) ? `There at ${leg.arrives}${later(leg.nights)}, too late for the concert` : '';
+/** The first concert may be on the day one gets there: doors, and the way from the station or an airport as near as most. */
+const CONCERT = 18 * 60;
+const NEAR_AIRPORT_KM = 30;
+/** What one gets there for: the day it begins, and what is known of its airports. */
+export type InTimeFor = Pick<TripConcert, 'day'> & { way?: Pick<Way, 'to' | 'airportKm' | 'kmFrom'> };
+/** What is wrong with it for this concert. */
+export function lateFor({ day, nights, arrives, to }: Pick<TicketLeg, 'day' | 'nights' | 'arrives' | 'to'>, { day: concert, way }: InTimeFor): string {
+  const there = day + nights * DAY;
+  const [h, m] = arrives.split(':').map(Number);
+  const km = way?.kmFrom?.[to] ?? (way?.to === to ? way.airportKm : 0);
+  const late = (minutes: number) => there > concert || (there === concert && h * 60 + m + minutes > CONCERT);
+  if (late(0)) return `There at ${arrives}${later(nights)}, too late for the concert`;
+  return late((Math.max(0, km - NEAR_AIRPORT_KM) / GROUND_KM_PER_HOUR) * 60) ? `Lands at ${arrives}${later(nights)}, ${Math.round(km)} km from the city: too late for the concert` : '';
 }
 /** On a work day one leaves after work, or is there before it. */
 export const atWork = (leg: Pick<TicketLeg, 'day' | 'nights' | 'leaves' | 'arrives'>): boolean =>

@@ -42,7 +42,7 @@ test('the way from home and back by land', async ({ page, user }) => {
   await known('48.15,17.11', wien, 91, 'day', [conn('08:15', '09:20', 65, 'REX 2505', { from: 'Bratislava hl.st.', to: 'Wien Hbf' })]);
   await known(wien, '48.15,17.11', 99, 'day', 'later');
   await known(wien, '48.15,17.11', (like - SAT) / DAY, 'day', [conn('10:16', '11:22', 66, 'REX 2512', { to: 'Bratislava hl.st.' })]);
-  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.goto(`/trips/plan?must=${Alder.id}&len=week`);
   await expect(page.getByRole('button', { name: /^One week/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(dayRow(page, 0)).toContainText(/Bratislava → Wien08:15 – 09:20 · 1\.1 h, direct · ~€\d+REX 2505: Bratislava hl\.st\. → Wien Hbf/);
   const back = dayRow(page, 8);
@@ -115,6 +115,12 @@ test('until they are out, the trains of a similar day are shown, and one of them
   await ride.getByRole('form', { name: 'Enter by hand' }).getByLabel('Price', { exact: true }).fill('29');
   await ride.getByRole('form', { name: 'Enter by hand' }).getByRole('button', { name: 'Save' }).click();
   await expect(ride).toContainText('€29');
+  // It is still one of another day, until it is given other times
+  await expect(again).toBeVisible();
+  await ride.getByRole('button', { name: 'Edit' }).click();
+  await ride.getByRole('form', { name: 'Enter by hand' }).getByLabel('Leaves').fill('17:20');
+  await ride.getByRole('form', { name: 'Enter by hand' }).getByRole('button', { name: 'Save' }).click();
+  await expect(ride).toContainText('17:20 – 21:24');
   await expect(again).toHaveCount(0);
 });
 

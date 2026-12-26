@@ -9,7 +9,7 @@ import { costsOf, housingBasis } from '@/lib/trips/costs';
 import type { City } from '@/lib/trips/rides';
 import { DEFAULT_LIMITS, type Plan, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
 import type { Ticket } from '@/lib/trips/tickets';
-import { looseStays, MAX_STAYS, nightsOf, paidFor, parseStays, placeOf, readStays, staysOf, storeStays, withStay, type PaidStay } from '@/lib/trips/stays';
+import { leftOut, looseStays, MAX_STAYS, nightsOf, paidFor, parseStays, placeOf, readStays, staysOf, storeStays, withStay, type PaidStay } from '@/lib/trips/stays';
 
 let failed = 0;
 function eq<T>(actual: T, expected: T, msg: string) {
@@ -67,6 +67,9 @@ eq([costs.housing, costs.unrated], [410, [{ amount: 100, currency: 'PLN' }]], 'w
 eq([[], paid, unknown, withStay(paid, praha, { amount: 0, currency: 'EUR' })].map((s) => housingBasis(plan, { ...RULES, stays: s })), ['Housing is your usual €70 a night.', 'Housing costs what you entered, and your usual €70 a night for the rest.', 'Housing costs what you entered, and your usual €70 a night for the rest.', 'Housing costs what you entered.'], 'what it is based on; a bed for nothing is a price, too');
 const longer: Plan = { ...plan, out: plan.out - 86_400 };
 eq([looseStays(staysOf(longer, RULES), paid), costsOf(longer, { ...RULES, stays: paid }).housing, looseStays(stays, paid)], [paid, 630, []], 'a day more: it is for other nights, and not counted');
+
+eq([leftOut(plan, longer, RULES, [on('air', 0, '23:50')], paid), leftOut(plan, { ...plan, back: plan.back + 86_400 }, RULES, [on('air', 0, '23:50')], paid), leftOut(longer, plan, RULES, [on('air', 0, '23:50')], paid)], [['Flight', 'housing in Wien'], [], []], 'a change says what it leaves out');
+eq([costsOf(longer, { ...RULES, tickets: [on('air', 0, '23:50')], stays: paid }).loose, costsOf(plan, { ...RULES, tickets: [on('air', 0, '23:50')], stays: paid }).loose], [[{ amount: 50, currency: 'EUR' }, { amount: 500, currency: 'GEL' }], []], 'and the costs what was paid for it');
 
 console.log('Stored:');
 eq([readStays(storeStays(unknown)), storeStays([]), readStays(null), readStays('{'), readStays('[{}]')], [unknown, null, [], [], []] as any, 'and read again');
