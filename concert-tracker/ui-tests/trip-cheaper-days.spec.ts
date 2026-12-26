@@ -1,5 +1,5 @@
 /** When flying a few days earlier or later is cheaper, a trip says so (#392). The prices are made up here: nobody is asked. */
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { concertDayKey, serverToday } from '../lib/concertDates';
 import type { FlightOffer, Journey } from '../lib/trips/tickets';
 import { tripKey } from '../lib/flights/rules';
@@ -184,6 +184,122 @@ test('a day without a flight: one press looks at all airports, and what is picke
   await expect(there).toContainText('Choose an airport on each side.');
   await expect(there.getByRole('listitem')).toHaveCount(0);
   expect(asked.filter((leg) => /FAO|BTS/.test(leg))).toEqual([]);
+});
+
+const chooser = (page: Page, way = 'Lisbon → Wien') => page.getByRole('group', { name: `Choose for ${way}` });
+const airportsOf = (choose: Locator, name: string) => choose.locator('summary').filter({ hasText: name });
+
+test('all airports of one side, or of both, in the chooser itself', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await prices(page, {});
+  await onSale(page, { 'LIS-VIE,VIE-LIS': [{ euros: 150, name: null, legs: [flight('LIS', 'VIE', 'XX 1'), flight('VIE', 'LIS', 'XX 2')] }] });
+  await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
+  const there = chooser(page);
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  const summary = airportsOf(there, 'Airports for Wien');
+  await expect(summary).toHaveText(/VIE \(1 of \d\)/);
+  await summary.click();
+  const boxes = there.getByRole('group', { name: 'Airports for Wien' });
+  await expect(boxes).toContainText('BTS, M. R. Štefánik · 62 km');
+  await boxes.getByRole('checkbox', { name: 'All' }).check();
+  await expect(summary).toHaveText(/VIE, BTS.* \((\d) of \1\)/);
+  await expect(boxes.getByRole('checkbox', { checked: false })).toHaveCount(0);
+  await expect(airportsOf(there, 'Home airports')).toContainText('LIS (1 of 2)');
+  await boxes.getByRole('checkbox', { name: 'All' }).uncheck();
+  await expect(boxes.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect(boxes.getByRole('checkbox', { name: /^VIE/ })).toBeChecked();
+
+  await there.getByRole('button', { name: 'Look at all airports' }).click();
+  await expect(summary).toHaveText(/\((\d) of \1\)/);
+  await expect(airportsOf(there, 'Home airports')).toContainText('LIS, FAO (2 of 2)');
+  await expect(there.getByRole('button', { name: 'Look at all airports' })).toHaveCount(0);
+});
+
+test('when the other airports could not be loaded, the plan’s own is still looked at', async ({ page, user, allowErrors }) => {
+  allowErrors(/ERR_FAILED/);
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await prices(page, { 'LIS-VIE': { 0: null } });
+  await onSale(page, { 'LIS-VIE,VIE-LIS': [{ euros: 150, name: null, legs: [flight('LIS', 'VIE', 'XX 1'), flight('VIE', 'LIS', 'XX 2')] }] });
+  await page.route('**/api/trips/airports?**', (route) => route.abort());
+  await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
+  await without(page).getByRole('button', { name: 'Look at all airports' }).click();
+  await expect(chooser(page)).toContainText('Which other airports there are could not be loaded.');
+  await expect(chooser(page).getByRole('button', { name: /^Choose Flight XX 1/ })).toBeVisible();
+});
+
+test('flights that come in later leave each button to its flight; the rest comes in steps', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await prices(page, {});
+  const many = (city: string, from: number): FlightOffer[] => Array.from({ length: 20 }, (_, i) => ({ euros: from + i, name: null, legs: [flight('LIS', city, `${city} ${i}`), flight(city, 'LIS', `${city} ${i + 50}`)] }));
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/api/trips/flights?**', async (route) => {
+    const isLate = route.request().url().includes('BTS');
+    if (isLate) await held;
+    await route.fulfill({ json: { offers: isLate ? many('BTS', 40) : many('VIE', 100) } });
+  });
+  await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
+  const there = chooser(page);
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await flyFrom(there, { 'Airports for Wien': 'VIE BTS' });
+  await expect(there).toContainText('1 of 2 pairs of airports looked at');
+  const offers = there.getByRole('listitem');
+  await there.getByRole('button', { name: '14 more' }).click();
+  const first = there.getByRole('button', { name: /^Choose Flight VIE 0 / });
+  const button = await first.elementHandle();
+  answer();
+  await expect(offers.first()).toContainText('€40');
+  expect(await button!.getAttribute('aria-label')).toMatch(/^Choose Flight VIE 0 /);
+  await expect(offers).toHaveCount(30);
+  await there.getByRole('button', { name: '10 more' }).click();
+  await expect(offers).toHaveCount(40);
+  await expect(there.getByRole('button', { name: /^\d+ more$/ })).toHaveCount(0);
+  await first.click();
+  await expect(there.locator('xpath=..')).toContainText('VIE 0: LIS → VIE');
+});
+
+test('two single tickets may be of different airports', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await prices(page, { 'LIS-VIE': { 0: 40 }, 'LIS-BTS': { 0: 70 }, 'VIE-LIS': { 8: 90 }, 'BTS-LIS': { 8: 30 } });
+  await onSale(page, { 'LIS-VIE': [{ euros: 40, name: null, legs: [flight('LIS', 'VIE', 'XX 1')] }], 'LIS-BTS': [{ euros: 70, name: null, legs: [flight('LIS', 'BTS', 'YY 1')] }] });
+  await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
+  const there = chooser(page);
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await flyFrom(there, { 'Airports for Wien': 'VIE BTS' });
+  await expect(there).toContainText('Two single tickets, LIS → VIE and BTS → LIS, also of different airlines: from about €70 together.');
+  await there.getByRole('button', { name: 'See the flights there by themselves' }).click();
+  await expect(there.getByRole('list', { name: 'Flights from Lisbon to Wien' }).getByRole('listitem')).toHaveText([/€40.*LIS → VIE/, /€70.*LIS → BTS/]);
+});
+
+test('home from another city: its airport stays, and no flight goes from an airport to itself', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 3 }, Birch: { city: 'Praha', day: 6 } });
+  await prices(page, {});
+  const asked: string[] = [];
+  await page.route('**/api/trips/flights?**', (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get('legs')!.split(',').map((l) => l.slice(0, 7)).join());
+    return route.fulfill({ json: { offers: [] } });
+  });
+  // One of the home airports is the one it flies home from
+  await page.route('**/api/trips/airports?**', (route) => route.fulfill({ json: { home: [{ code: 'LIS', name: 'Lisbon', km: 7 }, { code: 'PRG', name: 'Prague', km: 90 }], city: [{ code: 'VIE', name: 'Vienna', km: 18 }] } }));
+  await page.goto(`/trips/${await savedWith(user, [Alder.id, Birch.id])}`);
+  const there = chooser(page);
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await there.getByRole('button', { name: 'Look at all airports' }).click();
+  await expect(there).toContainText('No flights found for these days.');
+  expect(new Set(asked)).toEqual(new Set(['LIS-VIE,PRG-LIS']));
+});
+
+test('only the airports that were looked at are said to have no flight', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const none = Object.fromEntries([-3, -2, -1, 0, 1, 2, 3].map((n) => [n, null]));
+  await prices(page, { 'LIS-VIE': none, 'FAO-BTS': none });
+  await page.route('**/api/trips/flights?**', (route) => route.fulfill({ json: /LIS-BTS|FAO-VIE/.test(route.request().url()) ? { why: 'limit' } : { offers: [] } }));
+  await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
+  const there = chooser(page);
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await flyFrom(there, { 'Airports for Wien': 'VIE BTS', 'Home airports': 'LIS FAO' });
+  await expect(there).toContainText('Not looked at: LIS → BTS, FAO → VIE.');
+  await expect(there).toContainText(`No flight LIS → VIE and FAO → BTS found on ${dayText(on(0))}, nor`);
 });
 
 test('without a flight from any of several airports, the nearest days say which one theirs is from', async ({ page, user }) => {

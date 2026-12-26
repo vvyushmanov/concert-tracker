@@ -29,9 +29,9 @@ export function codesOf(picked: Picked | undefined, own: string, list: NamedAirp
 export const pairsOf = (homes: string[], cities: string[]): AirportPair[] =>
   homes.flatMap((home) => cities.filter((city) => city !== home).map((city) => ({ home, city })));
 
-/** By price and time, as the server sorts those of one pair, and with the rides at both ends of each flight. */
-export function costOf(offer: { euros: number; legs: { minutes: number | null }[] }, kmEachWay: number): number {
+/** By price and time, as the server sorts those of one pair, and with the rides at both ends of its flights, `kmOfRides` together. */
+export function costOf(offer: { euros: number; legs: { minutes: number | null }[] }, kmOfRides: number): number {
   const minutes = offer.legs.reduce((sum, l) => sum + (l.minutes ?? 0), 0);
   // Its distance is there and back
-  return offerCost({ price: offer.euros, outMinutes: minutes, backMinutes: 0 }, (kmEachWay * offer.legs.length) / 2);
+  return offerCost({ price: offer.euros, outMinutes: minutes, backMinutes: 0 }, kmOfRides / 2);
 }

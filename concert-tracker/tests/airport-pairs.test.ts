@@ -22,7 +22,7 @@ async function main() {
   console.log('What they cost:');
   const offer = (euros: number, minutes: (number | null)[]) => ({ euros, legs: minutes.map((m) => ({ minutes: m })) });
   eq([costOf(offer(100, [120, 120]), 0), costOf(offer(100, [120]), 0)], [160, 130], 'price and time');
-  eq([costOf(offer(100, [120, 120]), 80), costOf(offer(100, [120]), 80)], [190, 145], 'and an hour to and from the airports of each flight');
+  eq([costOf(offer(100, [120, 120]), 160), costOf(offer(100, [120]), 80)], [190, 145], 'and an hour to and from the airports of each flight');
   eq(costOf(offer(100, [null]), 0), 100, 'of one entered without its time the price');
 
   console.log('In turns:');
@@ -30,11 +30,16 @@ async function main() {
   const done: number[] = [];
   const stop = new AbortController();
   const run = async (n: number) => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 1)); now--; done.push(n); };
-  await inTurns([1, 2, 3, 4, 5, 6, 7], 3, run);
+  const three = inTurns(3);
+  await Promise.all([1, 2, 3, 4, 5, 6, 7].map((n) => three(() => run(n))));
   eq([most, [...done].sort()], [3, [1, 2, 3, 4, 5, 6, 7]], 'all of them, three at a time');
   done.length = 0;
-  await inTurns([1, 2, 3, 4, 5, 6], 2, async (n) => { await run(n); if (n === 2) stop.abort(); }, stop.signal);
-  eq(done.length < 5, true, 'no new one after a stop');
+  const ended = await Promise.allSettled([1, 2, 3, 4, 5, 6].map((n) => three(async () => { await run(n); stop.abort(); }, stop.signal)));
+  eq([done.length, ended.filter((e) => e.status === 'rejected').length], [3, 3], 'no new one after a stop');
+  await Promise.allSettled([1, 2, 3].map(() => three(() => Promise.reject(new Error('no')))));
+  [now, most] = [0, 0];
+  await Promise.all([1, 2, 3, 4, 5].map((n) => three(() => run(n))));
+  eq(most, 3, 'one that failed gives its turn back');
 
   console.log(failed === 0 ? '\nAll good.' : `\n${failed} failed.`);
   process.exit(failed === 0 ? 0 : 1);

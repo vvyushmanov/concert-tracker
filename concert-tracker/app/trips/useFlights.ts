@@ -6,8 +6,8 @@ import { inTurns } from '@/lib/inTurns';
 import type { FlightOffer } from '@/lib/trips/tickets';
 
 export type Found = { offers: FlightOffer[] } | { why: WhyNot };
-/** A browser has six connections at most, and the page needs some, too. */
-export const AT_ONCE = 4;
+/** For all of the page: a browser has six connections at most, and the rest of it needs some, too. */
+export const flightTurn = inTurns(4);
 
 /** What is on sale for each of these searches ("LIS-VIE-2027-02-06,VIE-LIS-2027-02-14"): undefined until there is an answer. */
 export function useFlights(searches: string[]): { of: (search: string) => Found | undefined; retry: () => void } {
@@ -20,12 +20,13 @@ export function useFlights(searches: string[]): { of: (search: string) => Found 
   useEffect(() => {
     const gone = new AbortController();
     const list = wanted.split('|').filter((s) => s && !known.current[s]);
-    void inTurns(list, AT_ONCE, async (search) => {
-      const answer = await get(search, gone.signal);
-      if (gone.signal.aborted) return;
-      known.current = { ...known.current, [search]: answer };
-      setFound(known.current);
-    }, gone.signal);
+    for (const search of list) {
+      void get(search, gone.signal).then((answer) => {
+        if (gone.signal.aborted) return;
+        known.current = { ...known.current, [search]: answer };
+        setFound(known.current);
+      });
+    }
     return () => gone.abort();
   }, [wanted, tries]);
 
@@ -41,8 +42,11 @@ export function useFlights(searches: string[]): { of: (search: string) => Found 
 
 async function get(legs: string, signal: AbortSignal): Promise<Found> {
   try {
-    const res = await fetch(`/api/trips/flights?${new URLSearchParams({ legs })}`, { signal });
-    if (res.ok) return await res.json();
-  } catch { /* the same */ }
-  return { why: 'failed' };
+    return await flightTurn(async () => {
+      const res = await fetch(`/api/trips/flights?${new URLSearchParams({ legs })}`, { signal });
+      return res.ok ? await res.json() : { why: 'failed' };
+    }, signal);
+  } catch {
+    return { why: 'failed' };
+  }
 }
