@@ -8,7 +8,7 @@ import { euros } from '@/lib/flights/view';
 import { flightLink, transitLink } from '@/lib/trips/links';
 import type { Connection, Part } from '@/lib/trips/timetable';
 import { atWork, isFlight, journeyText, lateFor, linesOf, rideTicket, ticketName, ticketOf, withTicket, type Chosen, type FlightOffer, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
-import { plural } from '@/lib/trips/view';
+import { dayText, plural } from '@/lib/trips/view';
 import ByHand, { type NamedWay } from './ByHand';
 import { Out, Sellers } from './Chosen';
 import { button, field, problemText, quiet } from './styles';
@@ -42,8 +42,8 @@ export interface Choice {
   onTickets: (next: Ticket[], text: string) => void;
 }
 
-/** `rides`: out of the timetables. */
-export default function Choose({ choice, rides }: { choice: Choice; rides: Connection[] }) {
+/** `rides`: out of the timetables; `like`: of that day, while those of its own aren't out yet. */
+export default function Choose({ choice, rides, like }: { choice: Choice; rides: Connection[]; like: number | null }) {
   const { way, places, part, concert, air, other, otherOver, chosen, tickets, onTickets } = choice;
   const [open, setOpen] = useState<'list' | 'new' | 'edit' | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -75,6 +75,7 @@ export default function Choose({ choice, rides }: { choice: Choice; rides: Conne
             <>
               {air ? <Flights way={way} air={air} concert={concert} alone={ticket?.legs.length === 1} onTake={take} /> : (
                 <>
+                  {like !== null && <p className={quiet}>These leave on {dayText(like)}. Your day should be much the same.</p>}
                   {rides.length > 0 && <Rides way={way} rides={rides} concert={concert} onTake={take} />}
                   <Out href={transitLink(places.from, places.to, way.day, part)}>{rides.length > 0 ? 'More on Google Maps' : 'Search on Google Maps'}</Out>
                 </>

@@ -11,7 +11,7 @@ import { endPause, Guard } from '@/lib/flights/limits';
 import { getHome } from '@/lib/homeCity';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import type { Ask, End, Times } from './timetable';
+import { similarDay, type Ask, type End, type Known, type Part, type Times } from './timetable';
 import { askTransitous, type At } from './transitous';
 
 export const CONTACT_KEY = 'TRANSITOUS_CONTACT';
@@ -53,11 +53,22 @@ const read = (row: { connections: string }): Times => JSON.parse(row.connections
 /** A timetable changes now and then, and more often shortly before; one that isn't out yet may come any day. */
 const keptFor = (times: Times, day: number, now: number): number => (times === 'later' || day - now < 14 * DAY ? DAY : 7 * DAY);
 
-/** What the timetables have for a ride. null: nobody knows. Without a train or bus in it the estimate stays. */
-export async function rideTimes(userId: number, { from, to, day, part }: Ask, now = Math.floor(Date.now() / 1000)): Promise<Times | null> {
+/**
+ * What the timetables have for a ride. Without a train or bus in it the estimate stays. While those of its day
+ * aren't out yet, what they have for the same day of the week in a few weeks (#386).
+ */
+export async function rideTimes(userId: number, { from, to, day, part }: Ask, now = Math.floor(Date.now() / 1000)): Promise<Known> {
   const [a, b] = await Promise.all([placeOf(userId, from), placeOf(userId, to)]);
   const today = serverToday(now);
-  if (!a || !b || distanceKm(a, b) > FARTHEST_KM || day < today || day > today + LAST_DAY_AHEAD * DAY) return null;
+  if (!a || !b || distanceKm(a, b) > FARTHEST_KM || day < today || day > today + LAST_DAY_AHEAD * DAY) return { times: null, like: null };
+  const times = await timesOn(a, b, day, part, now);
+  const like = times === 'later' ? similarDay(day, today) : null;
+  const those = like === null ? null : await timesOn(a, b, like, part, now);
+  return those && those !== 'later' && those.length > 0 ? { times: those, like } : { times, like: null };
+}
+
+async function timesOn(a: At, b: At, day: number, part: Part, now: number): Promise<Times | null> {
+  const today = serverToday(now);
   const key = { fromAt: `${a.lat},${a.lon}`, toAt: `${b.lat},${b.lon}`, day, part };
   if (key.fromAt === key.toAt) return null;
   const known = () => prisma.rideTimes.findUnique({ where: { fromAt_toAt_day_part: key } });

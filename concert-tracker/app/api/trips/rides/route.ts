@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { parseDayKey } from '@/lib/concertDates';
+import { concertDayKey, parseDayKey } from '@/lib/concertDates';
 import { rideTimes } from '@/lib/trips/rideTimes';
 import { WINDOW, type End, type Part } from '@/lib/trips/timetable';
 
@@ -8,7 +8,8 @@ const end = (value: string | null): End | null => (value === 'home' ? value : /^
 
 /**
  * The trains and buses of one ride of a trip (#222): `?from=12&to=34&day=2027-02-06&part=evening`, two cities
- * (CityNormalized.id) or `home`, and when one leaves → `{ connections }`: a list, 'later' when the timetables aren't out yet, null when nobody knows. It may take a while: others may be asking, too.
+ * (CityNormalized.id) or `home`, and when one leaves → `{ connections, like }`: a list, 'later' when the timetables aren't out yet, null when nobody knows;
+ * `like`: the other day the list is of, while the timetables of this one aren't out. It may take a while: others may be asking, too.
  */
 export async function GET(request: Request) {
   const session = await auth();
@@ -16,5 +17,6 @@ export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const [from, to, day, part] = [end(query.get('from')), end(query.get('to')), parseDayKey(query.get('day') ?? ''), query.get('part') ?? ''];
   if (from === null || to === null || day === null || !Object.hasOwn(WINDOW, part)) return NextResponse.json({ error: 'from, to, day and part are required' }, { status: 400 });
-  return NextResponse.json({ connections: await rideTimes(parseInt(session.user.id), { from, to, day, part: part as Part }) });
+  const { times, like } = await rideTimes(parseInt(session.user.id), { from, to, day, part: part as Part });
+  return NextResponse.json({ connections: times, like: like === null ? null : concertDayKey(like) });
 }

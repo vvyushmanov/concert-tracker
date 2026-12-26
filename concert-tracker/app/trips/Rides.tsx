@@ -2,18 +2,17 @@
 import type { ReactNode } from 'react';
 import { Plane, TrainFront } from 'lucide-react';
 import type { Ride, TripConcert, TripRules, Way } from '@/lib/trips/rules';
-import { bestOf, bestRide, connectionText, lateText, linesText, rideProblem, type Ask, type Connection, type Times } from '@/lib/trips/timetable';
+import { bestOf, bestRide, connectionText, lateText, linesText, rideProblem, type Ask, type Connection, type Known } from '@/lib/trips/timetable';
 import { lateFor } from '@/lib/trips/tickets';
-import { about, plural, rideText, wayText } from '@/lib/trips/view';
+import { about, dayText, plural, rideText, wayText } from '@/lib/trips/view';
 import { ChosenText } from './Chosen';
 import Choose, { type Choice } from './Choose';
 import { link, problemText, quiet } from './styles';
 
 const train = <TrainFront aria-hidden="true" className="h-5 w-5" />;
 
-/** undefined: being asked for; null: nobody knows. */
-type Known = Times | null | undefined;
-export const listed = (times: Known): Connection[] => (Array.isArray(times) ? times : []);
+/** undefined: being asked for. */
+export const listed = (known: Known | undefined): Connection[] => (Array.isArray(known?.times) ? known.times : []);
 
 function Move({ icon, from, to, children }: { icon: ReactNode; from: string; to: string; children: ReactNode }) {
   return (
@@ -27,25 +26,26 @@ function Move({ icon, from, to, children }: { icon: ReactNode; from: string; to:
   );
 }
 
-function Timed({ best, others, euros }: { best: Connection; others: number; euros: number }) {
+function Timed({ best, others, euros, like }: { best: Connection; others: number; euros: number; like: number | null }) {
   return (
     <>
       <p className="text-sm tabular-nums">{connectionText(best)} <span className="text-gray-600 dark:text-gray-400">· {about(euros)}</span></p>
       <p className={quiet}>{linesText(best)}{others > 0 && ` · ${plural(others, 'other')}`}</p>
+      {like !== null && <p className={quiet}>As on {dayText(like)}: the timetables of this day aren’t out yet</p>}
     </>
   );
 }
 
-const Guess = ({ times }: { times: Known }) =>
-  times === undefined ? null : (
+const Guess = ({ known }: { known: Known | undefined }) =>
+  known === undefined ? null : (
     <p className={quiet}>
-      {times === null ? 'Estimated from the distance' : times === 'later' ? 'The timetables of this day aren’t out yet: estimated from the distance' : 'No train or bus in the timetables we know: estimated from the distance'}
+      {known.times === null ? 'Estimated from the distance' : known.times === 'later' ? 'The timetables of this day aren’t out yet: estimated from the distance' : 'No train or bus in the timetables we know: estimated from the distance'}
     </p>
   );
 
 /** `choice`: null when the day is over. */
 interface RowProps {
-  times: Known;
+  known: Known | undefined;
   chosen: Choice['chosen'];
   choice: Choice | null;
   /** The day of the concert it has to be in time for. */
@@ -53,41 +53,43 @@ interface RowProps {
 }
 const iconOf = (by: 'air' | 'land'): ReactNode => (by === 'air' ? <Plane aria-hidden="true" className="h-5 w-5" /> : train);
 
-export function WayRow({ from, to, way, when, problem, ask, times, concert = false, chosen, choice, concertDay }: RowProps & {
+export function WayRow({ from, to, way, when, problem, ask, known, concert = false, chosen, choice, concertDay }: RowProps & {
   from: string; to: string; way: Way; when: string; problem: string;
   /** By land only. `concert`: there is one that evening. */
   ask: Ask | null; concert?: boolean;
 }) {
-  const list = listed(times);
+  const list = listed(known);
+  const like = known?.like ?? null;
   const best = ask ? bestOf(list, ask.part, concert) : null;
   const wrong = chosen ? concertDay !== null && lateFor(chosen.leg, concertDay) : problem || (best && lateText(best, ask!.part, concert));
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <Move icon={iconOf(chosen?.ticket.by ?? way.by)} from={from} to={to}>
-        {chosen ? <ChosenText {...chosen} /> : best ? <Timed best={best} others={list.length - 1} euros={way.euros} /> : (
+        {chosen ? <ChosenText {...chosen} like={like} /> : best ? <Timed best={best} others={list.length - 1} euros={way.euros} like={like} /> : (
           <>
             <p className={quiet}>{wayText(way)}, {when} · {about(way.euros)}</p>
-            {ask && <Guess times={times} />}
+            {ask && <Guess known={known} />}
           </>
         )}
         {wrong && <p className={problemText}>{wrong}</p>}
       </Move>
-      {choice && <Choose choice={choice} rides={list} />}
+      {choice && <Choose choice={choice} rides={list} like={like} />}
     </div>
   );
 }
 
-export function RideRow({ ride, times, rules, onDrop, chosen, choice, concertDay }: RowProps & { ride: Ride; rules: Pick<TripRules, 'rideHours'>; onDrop: (c: TripConcert) => void }) {
-  const list = listed(times);
+export function RideRow({ ride, known, rules, onDrop, chosen, choice, concertDay }: RowProps & { ride: Ride; rules: Pick<TripRules, 'rideHours'>; onDrop: (c: TripConcert) => void }) {
+  const list = listed(known);
+  const like = known?.like ?? null;
   const best = bestRide(ride, list, rules);
   const problem = chosen ? concertDay !== null && lateFor(chosen.leg, concertDay) : best ? rideProblem(ride, best, rules) : ride.problem;
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <Move icon={iconOf(chosen?.ticket.by ?? 'land')} from={ride.from.name} to={ride.to.name}>
-        {chosen ? <ChosenText {...chosen} /> : best ? <Timed best={best} others={list.length - 1} euros={ride.euros} /> : ride.hours !== Infinity && (
+        {chosen ? <ChosenText {...chosen} like={like} /> : best ? <Timed best={best} others={list.length - 1} euros={ride.euros} like={like} /> : ride.hours !== Infinity && (
           <>
             <p className={quiet}>{rideText(ride.hours)} by train or bus, {ride.when} · {about(ride.euros)}</p>
-            <Guess times={times} />
+            <Guess known={known} />
           </>
         )}
         {problem && (
@@ -99,7 +101,7 @@ export function RideRow({ ride, times, rules, onDrop, chosen, choice, concertDay
           </div>
         )}
       </Move>
-      {choice && <Choose choice={choice} rides={list} />}
+      {choice && <Choose choice={choice} rides={list} like={like} />}
     </div>
   );
 }

@@ -10,8 +10,11 @@ import { byEffort, WINDOW, type Connection, type Part, type Times } from './time
 export type At = { lat: number; lon: number };
 
 const TIMEOUT_S = 30;
-/** To the first station and from the last one, on foot. */
-const WALK_S = 1800;
+/**
+ * To the first station and from the last one: half an hour by bicycle, about as far and as fast as a city's own
+ * trains and buses go. Those are missing for days some weeks ahead, and on foot Paris had no Gare de l'Est (#386).
+ */
+const REACH_S = 1800;
 const LONGEST_MINUTES = 16 * 60;
 /** No plane. RAIL has all trains in it, the underground too. */
 const MODES = 'RAIL,COACH,BUS,TRAM,FERRY,FUNICULAR';
@@ -46,7 +49,7 @@ export function planUrl(from: At, to: At, day: number, part: Part, tz: string): 
   const url = new URL('https://api.transitous.org/api/v6/plan');
   url.search = new URLSearchParams({
     fromPlace: `${from.lat},${from.lon}`, toPlace: `${to.lat},${to.lon}`, time: new Date(momentOf(day, hour, tz)).toISOString(), searchWindow: String(hours * 3600),
-    transitModes: MODES, maxPreTransitTime: String(WALK_S), maxPostTransitTime: String(WALK_S), maxTravelTime: String(LONGEST_MINUTES),
+    transitModes: MODES, preTransitModes: 'BIKE', postTransitModes: 'BIKE', maxPreTransitTime: String(REACH_S), maxPostTransitTime: String(REACH_S), maxTravelTime: String(LONGEST_MINUTES),
     detailedLegs: 'false', detailedTransfers: 'false', numItineraries: '1', // more would be looked for on other days, too
   }).toString();
   return url;

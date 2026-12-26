@@ -2,6 +2,7 @@
  * Trains and buses out of the timetables, for a ride of a trip (#222): which ones to look for, which
  * one is the best, and what is wrong with it. Pure functions, for server and browser. Who is asked: rideTimes.ts.
  */
+import { concertDayKey, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { formatHours } from '@/lib/flights/view';
 import { clash, EARLY_RIDE_HOURS, type Ride, type TripRules } from './rules';
 import { plural } from './view';
@@ -49,6 +50,22 @@ export interface Connection {
 
 /** 'later': the timetables of that day aren't out yet. An empty list: they have nothing. */
 export type Times = Connection[] | 'later';
+/** What is known for a ride; `times` null: nothing. `like`: the day these times are of, while those of the ride's own day aren't out yet (#386). */
+export interface Known {
+  times: Times | null;
+  like: number | null;
+}
+
+/** So far ahead every timetable is out, also those of buses. */
+const OUT_DAYS = 42;
+/** Christmas and New Year have timetables of their own. */
+const isHoliday = (day: number): boolean => { const key = concertDayKey(day).slice(5); return key >= '12-19' || key <= '01-06'; };
+/** The same day of the week a few weeks from now, whose trains and buses are about those of `day`. null: `day` is no later. */
+export function similarDay(day: number, today: number): number | null {
+  let like = day - Math.ceil((day - today - OUT_DAYS * DAY) / (7 * DAY)) * 7 * DAY;
+  while (isHoliday(like)) like += 7 * DAY;
+  return like < day ? like : null;
+}
 
 /** A change is worth so many minutes. */
 const PER_CHANGE = 20;

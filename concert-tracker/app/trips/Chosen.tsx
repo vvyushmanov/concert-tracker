@@ -11,11 +11,13 @@ import { flightLink } from '@/lib/trips/links';
 import { journeyText, linesOf, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
 import { button, link, quiet } from './styles';
 
-export function ChosenText({ ticket, leg }: { ticket: Ticket; leg: TicketLeg }) {
+/** `like`: the timetables of its day aren't out yet. With a price it was found elsewhere. */
+export function ChosenText({ ticket, leg, like }: { ticket: Ticket; leg: TicketLeg; like: number | null }) {
   return (
     <>
       <p className="text-sm tabular-nums">{journeyText(leg, ticket.by)}{ticket.euros !== null && <> · <b className="font-semibold">{euros(ticket.euros)}</b>{ticket.legs.length > 1 && ' for both ways'}</>}</p>
       <p className={quiet}>{[linesOf(leg), ticket.name].filter(Boolean).join(' · ')}</p>
+      {like !== null && ticket.by === 'land' && ticket.euros === null && <p className={quiet}>The timetables of this day aren’t out yet: look again before you buy</p>}
       <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm">
         <span className="rounded bg-green-100 px-1.5 py-0.5 text-xs font-medium text-green-900 dark:bg-green-900/60 dark:text-green-100">Chosen</span>
         {ticket.link && <Out href={ticket.link}>Your link</Out>}
