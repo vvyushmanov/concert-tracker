@@ -184,14 +184,15 @@ function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; 
   const leg = (w: NamedWay, home: string, c: string) => ({ from: w.end === 'home' ? c : home, to: w.end === 'home' ? home : c, day: w.day });
   const kmOf = (list: NamedAirport[], code: string) => list.find((a) => a.code === code)?.km ?? 0;
   const searches = pairs.flatMap(({ home, city }) => {
-    const mine = { way, leg: leg(way, home, city), concert };
-    const others = other && { way: other.way, leg: leg(other.way, home, isSameCity ? city : other.city), concert: other.concert };
+    const [kmHome, kmCity] = [kmOf(lists.home, home), kmOf(lists.city, city)];
+    const mine = { way, leg: leg(way, home, city), concert, km: kmHome + kmCity };
+    const others = other && { way: other.way, leg: leg(other.way, home, isSameCity ? city : other.city), concert: other.concert,
+      // From another city it is the same in all of them: it needn't count
+      km: kmHome + (isSameCity ? kmCity : 0) };
     const list = both && others ? (isBack ? [others, mine] : [mine, others]) : [mine];
     // Home from another city it may be the airport there
     if (list.some(({ leg: l }) => l.from === l.to)) return [];
-    // That of the other city is the same in all of them: it needn't count
-    const km = list.reduce((sum, { leg: l }) => sum + kmOf(lists.home, home) + (l.from === city || l.to === city ? kmOf(lists.city, city) : 0), 0);
-    return [{ home, city, list, km, key: list.map(({ leg: l }) => `${l.from}-${l.to}-${concertDayKey(l.day)}`).join(',') }];
+    return [{ home, city, list, km: list.reduce((sum, l) => sum + l.km, 0), key: list.map(({ leg: l }) => `${l.from}-${l.to}-${concertDayKey(l.day)}`).join(',') }];
   });
   const several = searches.length > 1;
   const { of, retry } = useFlights(searches.map((s) => s.key));
@@ -246,6 +247,7 @@ function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; 
   const isCheaper = together !== null && offers.length > 0 && together <= Math.min(...offers.map((o) => o.ticket.euros!)) - WORTH_TWO_TICKETS;
   const mineAlone = singles.some((x) => x.end === (isBack ? 'back' : 'there'));
   const wayText = ({ from, to }: { from: string; to: string }) => `${from} → ${to}`;
+  const onlyText = isBack ? 'Only back' : 'Only there';
   const cityName = isBack ? way.from : way.to;
   const best = offers[0]?.list ?? searches[0]?.list;
 
@@ -254,7 +256,7 @@ function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; 
       <div ref={top} tabIndex={-1} role="group" aria-label="Which flights" className="grid min-w-0 gap-3 outline-none">
         {other && (
           <div className="flex flex-wrap gap-2">
-            {([[true, 'There and back'], [false, isBack ? 'Only back' : 'Only there']] as const).map(([value, text]) => (
+            {([[true, 'There and back'], [false, onlyText]] as const).map(([value, text]) => (
               <button key={text} type="button" aria-pressed={both === value} onClick={() => setBoth(value)} className={`${button} ${both === value ? 'border-blue-700 ring-1 ring-blue-700 dark:border-blue-400 dark:ring-blue-400' : ''}`}>{text}</button>
             ))}
           </div>
@@ -269,7 +271,7 @@ function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; 
         {airports === 'failed' && <p className={quiet}>Which other airports there are could not be loaded.</p>}
       </div>
       <p role="status" className={quiet}>
-        {isWaiting ? 'Looking for flights. This can take a minute.' : searches.length === 0 ? 'Choose an airport on each side.' : onlyWhy ? WHY[onlyWhy] : offers.length === 0 ? 'No flights found for these days.' : `${plural(offers.length, 'flight')} for one person, the best by price and time first.`}
+        {isWaiting ? 'Looking for flights. This can take a minute.' : searches.length === 0 ? (pairs.length > 0 ? `One of these flights would end where it begins. Choose another airport${both ? `, or ${onlyText.toLowerCase()}` : ''}.` : 'Choose an airport on each side.') : onlyWhy ? WHY[onlyWhy] : offers.length === 0 ? 'No flights found for these days.' : `${plural(offers.length, 'flight')} for one person, the best by price and time first.`}
         {isWaiting && several && <span aria-hidden="true"> {searches.length - waiting} of {searches.length} pairs of airports looked at.</span>}
       </p>
       {!onlyWhy && missing.map(({ why, list }) => <p key={why} className={quiet}>{WHY[why]} Not looked at: {list.map(({ home, city }) => (isBack ? `${city} → ${home}` : `${home} → ${city}`)).join(', ')}.</p>)}

@@ -287,6 +287,11 @@ test('home from another city: its airport stays, and no flight goes from an airp
   await there.getByRole('button', { name: 'Look at all airports' }).click();
   await expect(there).toContainText('No flights found for these days.');
   expect(new Set(asked)).toEqual(new Set(['LIS-VIE,PRG-LIS']));
+  await flyFrom(there, { 'Home airports': 'PRG' });
+  await expect(there).toContainText('One of these flights would end where it begins. Choose another airport, or only there.');
+  await there.getByRole('button', { name: 'Only there' }).click();
+  await expect(there).toContainText('No flights found for these days.');
+  expect(asked).toContain('PRG-VIE');
 });
 
 test('only the airports that were looked at are said to have no flight', async ({ page, user }) => {
