@@ -1,5 +1,7 @@
-/** Prometheus text exposition (0.0.4) for the ingest queue and the background jobs. Pure: no database. */
+/** Prometheus text exposition (0.0.4) for the ingest queue, the background jobs and the outside services. Pure: no database. */
+import type { ApiLimits } from '@/lib/apiUsage';
 import type { JobStatus } from '@/lib/jobHealth';
+import { SECONDS, type ServiceStats } from '@/lib/outbound';
 
 export const INGEST_STATUSES = ['PENDING', 'PROCESSING', 'DONE', 'PARTIAL', 'ERROR'] as const;
 
@@ -19,7 +21,7 @@ export interface IngestMetricsInput {
   version: string;
 }
 
-/** Label values are fixed enums or the package version: escape anyway. */
+/** Label values are fixed enums, a host's name or the package version: escape anyway. */
 function esc(v: string): string {
   return v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
 }
@@ -76,4 +78,31 @@ export const renderJobMetrics = (jobs: JobStatus[], now: number): string => gaug
   add('concert_job_running_age_seconds', 'How long a background job has been running; 0 if it is not.',
     ({ job }) => Math.max(0, ...jobs.map((j) => (j.job === job && j.running ? now - j.running.startedAt : 0))));
   add('concert_job_waiting', 'Artists (metadata) and cities (coords) that are due and not looked up yet.', (j) => j.waiting);
+});
+
+/**
+ * What was asked of others since the process started (lib/outbound.ts). A service nobody has asked yet has no
+ * sample. The label is "api": "service" is what the monitoring calls the web app itself.
+ */
+export function renderRequestMetrics(stats: ReadonlyMap<string, ServiceStats>): string {
+  const all = [...stats].sort(([a], [b]) => a.localeCompare(b));
+  const requests = all.flatMap(([service, { codes }]) => Object.entries(codes).map(([code, n]) => `concert_api_requests_total{api="${esc(service)}",code="${esc(code)}"} ${n}`));
+  const seconds = all.flatMap(([service, { took, seconds: sum }]) => {
+    let upTo = 0;
+    const buckets = took.map((n, i) => `concert_api_request_duration_seconds_bucket{api="${esc(service)}",le="${SECONDS[i] ?? '+Inf'}"} ${(upTo += n)}`);
+    return [...buckets, `concert_api_request_duration_seconds_sum{api="${esc(service)}"} ${sum.toFixed(3)}`, `concert_api_request_duration_seconds_count{api="${esc(service)}"} ${upTo}`];
+  });
+  return [
+    '# HELP concert_api_requests_total Requests to outside services by HTTP status, or timeout, aborted, error.', '# TYPE concert_api_requests_total counter', ...requests,
+    '# HELP concert_api_request_duration_seconds Until an outside service began to answer, or the request failed.', '# TYPE concert_api_request_duration_seconds histogram', ...seconds,
+  ].join('\n') + '\n';
+}
+
+/** Which outside services are left alone, and how much of the limits is used (lib/apiUsage.ts). */
+export const renderLimitMetrics = ({ paused, quotas }: ApiLimits, now: number): string => gauges((gauge) => {
+  const of = (q: ApiLimits['quotas'][number]) => `{api="${esc(q.service)}",quota="${esc(q.quota)}"}`;
+  gauge('concert_api_paused_seconds', 'How much longer an outside service is not asked, and why: limit, key or failures. None while it is asked.',
+    paused.map(({ service, why, until }) => `concert_api_paused_seconds{api="${esc(service)}",why="${why}"} ${Math.max(0, until - now)}`));
+  gauge('concert_api_quota_used', 'Requests that count towards a limit, the one of the service (free) or our own.', quotas.map((q) => `concert_api_quota_used${of(q)} ${q.used}`));
+  gauge('concert_api_quota_limit', 'That limit.', quotas.map((q) => `concert_api_quota_limit${of(q)} ${q.limit}`));
 });

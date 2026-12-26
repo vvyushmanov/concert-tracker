@@ -8,7 +8,9 @@ import { utcDayStart } from '@/lib/concertDates';
 import { retryWrite } from '@/lib/retryWrite';
 import type { Answer, Source } from './sources';
 
-/** Ignav gives 1,000 requests once. A normal month takes 30 to 60, and a saved trip some 10 until it begins. */
+/** What Ignav gives for nothing, once and not every month. Then it answers 402 until somebody pays. */
+export const FREE_ONCE = 1000;
+/** A normal month takes 30 to 60, and a saved trip some 10 until it begins. */
 export const PAID_PER_DAY = 40;
 /** Of these, for the flights of saved trips (#220): many trips must not keep the concerts waiting. */
 export const PAID_FOR_TRIPS = 15;
@@ -99,6 +101,9 @@ const BY_HAND = 'ignav-by-hand';
 
 export const paidRequests = (forTrips = false): Promise<{ today: number; month: number }> => used(forTrips ? FOR_TRIPS : 'ignav');
 export const requestsByHand = () => used(BY_HAND);
+/** All there ever were from this database. Ignav counts only those it answered, so it is a few less there. */
+export const requestsEver = async (): Promise<number> =>
+  (await prisma.providerUsage.aggregate({ where: { provider: { in: ['ignav', BY_HAND] } }, _sum: { requests: true } }))._sum.requests ?? 0;
 async function used(provider: string): Promise<{ today: number; month: number }> {
   const today = utcDayStart(now());
   const rows = await prisma.providerUsage.findMany({ where: { provider, day: { gt: today - 30 * 86_400 } } });
