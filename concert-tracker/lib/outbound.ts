@@ -18,6 +18,7 @@ const SERVICES: [host: string, service: string][] = [
   ['setlist.fm', 'setlistfm'],
   ['webservice.fanart.tv', 'fanart'],
   ['transitous.org', 'transitous'],
+  ['frankfurter.dev', 'frankfurter'],
   ['nominatim.openstreetmap.org', 'nominatim'],
   ['musicbrainz.org', 'musicbrainz'],
   ['archive.org', 'coverartarchive'],
