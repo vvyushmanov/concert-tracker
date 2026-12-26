@@ -4,6 +4,7 @@
  * functions, for server and browser. Kept as JSON in Trip.tickets.
  */
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
+import { parseMoney, toEuros, type Money, type Rates } from '@/lib/currencies';
 import { formatHours } from '@/lib/flights/view';
 import { isWeekend, ridesOf, type Plan, type TripRules } from './rules';
 import type { Connection, End, Known } from './timetable';
@@ -39,8 +40,10 @@ export interface Ticket {
   by: 'air' | 'land';
   /** Two of a ticket there and back. */
   legs: TicketLeg[];
-  /** For one person, all of it. Null: not known. */
+  /** For one person, all of it, as it was on sale. Null: not known, or `price` says it. */
   euros: number | null;
+  /** What the user says they paid (#391). */
+  price?: Money;
   /** Of the airline. */
   name: string | null;
   link: string | null;
@@ -85,6 +88,8 @@ export function parseJourney(v: unknown): Journey | null {
 export function parseTicket(v: unknown): Ticket | null {
   if (!isObject(v) || (v.by !== 'air' && v.by !== 'land') || !Array.isArray(v.legs) || v.legs.length < 1 || v.legs.length > 2) return null;
   const { by, euros = null, name = null, link = null } = v;
+  const price = v.price === undefined ? undefined : parseMoney(v.price);
+  if (price === null) return null;
   if ((euros !== null && !isCount(euros, MAX_EUROS)) || (name !== null && !text(name, 100)) || (link !== null && !linkFrom(link))) return null;
   const legs = v.legs.map((l): TicketLeg | null => {
     const journey = parseJourney(l);
@@ -92,7 +97,14 @@ export function parseTicket(v: unknown): Ticket | null {
     return { start: l.start, end: l.end, day: l.day, ...journey, ...(l.like !== undefined && { like: l.like }) };
   });
   if (legs.some((l) => l === null)) return null;
-  return { by, legs: legs as TicketLeg[], euros, name: name === null ? null : text(name, 100)!, link: link === null ? null : linkFrom(link) };
+  return { by, legs: legs as TicketLeg[], euros, name: name === null ? null : text(name, 100)!, link: link === null ? null : linkFrom(link), ...(price && { price }) };
+}
+/** What it costs, in the currency it was paid in. Null: not known. */
+export const priceOf = ({ price, euros }: Pick<Ticket, 'price' | 'euros'>): Money | null => price ?? (euros === null ? null : { amount: euros, currency: 'EUR' });
+/** Null: not known, or there is no rate for its currency. */
+export function ticketEuros(ticket: Pick<Ticket, 'price' | 'euros'>, rates: Rates | undefined): number | null {
+  const price = priceOf(ticket);
+  return price && toEuros(price, rates);
 }
 /** Null: that is no list of tickets. */
 export function parseTickets(v: unknown): Ticket[] | null {

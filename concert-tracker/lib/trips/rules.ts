@@ -4,6 +4,7 @@
  * rules in words. Days are midnight UTC, like a concert's (lib/concertDates.ts). Pure functions,
  * for server and browser.
  */
+import type { Rates } from '@/lib/currencies';
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import type { Price } from '@/lib/concertRow';
 import { isSaved, type ConcertStatus } from '@/lib/concertStatus';
@@ -104,6 +105,8 @@ export interface TripRules extends TripLimits {
   visas: Record<string, Entry> | null;
   /** The worst that a country may take for the app to plan a trip there by itself. Without: SURE. */
   least?: State;
+  /** What a euro is in other currencies (#391). */
+  rates?: Rates;
 }
 
 export interface TripDays {

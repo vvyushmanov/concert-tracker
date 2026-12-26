@@ -7,7 +7,7 @@ import type { WhyNot } from '@/lib/flights/onSale';
 import { euros } from '@/lib/flights/view';
 import { flightLink, transitLink } from '@/lib/trips/links';
 import type { Connection, Part } from '@/lib/trips/timetable';
-import { atWork, isFlight, journeyText, lateFor, linesOf, rideTicket, ticketName, ticketOf, withTicket, type Chosen, type FlightOffer, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
+import { atWork, isFlight, journeyText, lateFor, linesOf, priceOf, rideTicket, ticketName, ticketOf, withTicket, type Chosen, type FlightOffer, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
 import { dayText, plural } from '@/lib/trips/view';
 import ByHand, { type NamedWay } from './ByHand';
 import { Out, Sellers } from './Chosen';
@@ -63,7 +63,7 @@ export default function Choose({ choice, rides, like }: { choice: Choice; rides:
         <button type="button" onClick={() => toggle('list')} aria-expanded={open === 'list' || open === 'new'} className={button}>{ticket ? 'Choose another' : air ? 'Choose a flight' : 'Choose a train or bus'}</button>
         {ticket && (
           <>
-            <button type="button" onClick={() => toggle('edit')} aria-expanded={open === 'edit'} className={button}>{ticket.euros === null ? 'Add its price' : 'Edit'}</button>
+            <button type="button" onClick={() => toggle('edit')} aria-expanded={open === 'edit'} className={button}>{priceOf(ticket) === null ? 'Add its price' : 'Edit'}</button>
             <button type="button" onClick={() => done(tickets.filter((t) => t !== ticket), `${ticketName(ticket)} removed`)} className={button}>Remove</button>
             {isFlight(ticket) && <Sellers key={ticketName(ticket)} ticket={ticket} />}
           </>

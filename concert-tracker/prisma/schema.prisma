@@ -327,6 +327,8 @@ model Trip {
   shown     Boolean @default(false)
   // The flights, trains and buses the user chose for it, JSON (#358, lib/trips/tickets.ts). A change of them is one of the plan, too
   tickets   String? @db.Text
+  // What they paid for housing, JSON (#391, lib/trips/stays.ts). A change of it is one of the plan, too
+  stays     String? @db.Text
   // Trips of one group are the original and the copies of those who joined. The id of the original, which may be gone; null: nobody has joined
   groupId   Int?
 
@@ -435,6 +437,13 @@ model EntryRules {
   revision String @db.VarChar(32)
   asOf     Int // when the article was changed last
   rules    String @db.Text // JSON: the countries of each word
+}
+
+// What a euro is in another currency (#391): lib/exchangeRates.ts. Without a row, a price in it isn't converted.
+model ExchangeRate {
+  currency String @id @db.Char(3) // "GEL"
+  perEuro  Float
+  day      Int // of the rate
 }
 
 // A link with which one new person can join (#196). Gone once used or taken back.

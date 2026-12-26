@@ -36,8 +36,8 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
   const { id } = saved;
   const { refresh, refreshing } = useRefresh();
   const { describe, remove } = useSaved(saved, refresh);
-  const [draft, setDraft] = useState<Draft>({ plan: saved.plan, tickets: saved.tickets });
-  const { plan: address, tickets } = draft;
+  const [draft, setDraft] = useState<Draft>({ plan: saved.plan, tickets: saved.tickets, stays: saved.stays });
+  const { plan: address, tickets, stays } = draft;
   const [showVersions, setShowVersions] = useState(false);
   const open = usePlan(trip, address, { saved: true, withVersions: showVersions });
   const [message, setMessage] = useState<{ text: string; before?: Draft } | null>(null);
@@ -60,7 +60,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
   useEffect(() => {
     if (saved.version <= server.current || wanted.current) return;
     server.current = saved.version;
-    setDraft({ plan: saved.plan, tickets: saved.tickets });
+    setDraft({ plan: saved.plan, tickets: saved.tickets, stays: saved.stays });
     setMessage((m) => (m?.before ? null : m));
   }, [saved]);
 
@@ -74,7 +74,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
     let problem = false;
     while (wanted.current && !problem) {
       const sent: Draft = unanswered.current ?? wanted.current;
-      const answer = await send(`/${id}`, 'PATCH', { plan: writeAddress(sent.plan), tickets: sent.tickets, version: server.current });
+      const answer = await send(`/${id}`, 'PATCH', { plan: writeAddress(sent.plan), tickets: sent.tickets, stays: sent.stays, version: server.current });
       unanswered.current = null;
       if (answer?.ok) {
         server.current = answer.body.version;
@@ -140,6 +140,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
       <PlanEditor
         trip={trip} address={address} open={open} tickets={tickets}
         onChange={(plan, text) => change({ plan }, text)} onTickets={(next, text) => change({ tickets: next }, text)}
+        stays={stays} onStays={(next, text) => change({ stays: next }, text)}
         loading={(saving || refreshing) && (need.out < loaded.out || need.back > loaded.back)}
         saved={{
           showVersions, onShowVersions: setShowVersions, fare, onTurnDown: turnDown,

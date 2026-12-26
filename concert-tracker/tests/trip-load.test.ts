@@ -3,6 +3,7 @@
  *
  *   eval "$(tools/test-db.sh up)" && npx tsx tests/trip-load.test.ts
  */
+import { getRates } from '@/lib/exchangeRates';
 import './require-test-db';
 import { concertDayKey, DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
 import { airport } from '@/lib/flights/airports';
@@ -189,7 +190,7 @@ async function run() {
   console.log('\nlimits');
   eq(await getTripLimits(me), DEFAULT_LIMITS, 'the usual ones at first');
   await setTripLimits(me, { rideHours: 3, maxDays: 9, nightEuros: 40 });
-  eq(((await load(`must=${main.id}`)) as TripData).rules, { rideHours: 3, maxDays: 9, nightEuros: 40, nearHours: 4, today, visas: null, going: [] }, 'my own in the plan');
+  eq(((await load(`must=${main.id}`)) as TripData).rules, { rideHours: 3, maxDays: 9, nightEuros: 40, rates: await getRates(), nearHours: 4, today, visas: null, going: [] }, 'my own in the plan');
   eq(await getTripLimits(other), DEFAULT_LIMITS, 'and nobody else’s');
   const atOnce = [];
   for (let i = 0; i < 5; i++) {

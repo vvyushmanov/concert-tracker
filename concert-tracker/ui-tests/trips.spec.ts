@@ -53,8 +53,8 @@ test('the plan: versions, days, costs and searches', async ({ page, user }) => {
   const costs = page.getByRole('region', { name: 'What it costs' });
   await expect(costs.getByText('Housing, 8 nights')).toBeVisible();
   await expect(costs.getByText('~€560', { exact: true })).toBeVisible(); // 8 nights of €70
-  await expect(costs.getByText('~€31', { exact: true })).toBeVisible();
-  await expect(costs.getByText(`Not in the sum: the tickets for ${Birch.name} in Praha (CZK 900) and ${Cedar.name} in Berlin.`)).toBeVisible();
+  await expect(costs.getByText('~€67', { exact: true })).toBeVisible(); // €30.50, and CZK 900 are €36
+  await expect(costs.getByText(`Not in the sum: the ticket for ${Cedar.name} in Berlin.`)).toBeVisible();
   await expect(costs).toContainText('Rides between cities are worked out from the distance.');
   const map = page.getByRole('region', { name: 'Map of the route: Wien, Praha, Berlin' });
   await expect(map).toBeVisible();

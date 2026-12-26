@@ -46,6 +46,9 @@ const leg = { start: 'home', end: { city: 'Wien', country: 'at' }, day: 1_801_87
 const ticket = { by: 'air', legs: [leg, { ...leg, start: leg.end, end: 'home' }], euros: 90, name: null, link: null };
 const ticketsOf = (tickets: unknown[]) => readBackup(JSON.stringify(changed((f) => { f.trips[0].tickets = tickets; })), now).trips[0]?.tickets;
 eq([ticketsOf([ticket]), ticketsOf([{ ...ticket, link: 'javascript:1' }, { ...ticket, legs: [{ ...leg, end: 7 }] }, null])], [[ticket], []] as any, 'what is chosen for a trip goes by the name of its city; one that can’t be read costs nothing else');
+const stay = { city: { city: 'Wien', country: 'at' }, from: '2027-02-06', to: '2027-02-11', price: { amount: 380.5, currency: 'GEL' } };
+const staysOf = (stays: unknown[]) => readBackup(JSON.stringify(changed((f) => { f.trips[0].stays = stays; })), now).trips[0]?.stays;
+eq([staysOf([stay]), staysOf([{ ...stay, to: stay.from }, { ...stay, city: 7 }, { ...stay, price: { amount: 1, currency: 'XAU' } }, null])], [[stay], []] as any, 'so does what was paid for housing');
 
 console.log('What is none:');
 eq(['', 'PK\u0003\u0004', '[]', 'null', '7', '{"app":"other"}'].map((t) => refused(t)?.startsWith('This is no backup')), Array(6).fill(true), 'another file');

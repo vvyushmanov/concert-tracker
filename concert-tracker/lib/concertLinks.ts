@@ -46,6 +46,13 @@ export const bookingUrl = (c: ConcertPlaceFacts, stay: Stay): string =>
 /** Around the venue, or in the city when Airbnb doesn't know it. */
 export const airbnbUrl = (c: ConcertPlaceFacts, stay: Stay): string => search('https://www.airbnb.com/s/homes', stay, { query: placeText(c) });
 
+/** Where to look for a bed, on a concert's page and a trip's. `near`: about the venue, when it is known; else about the city. `days`: for these nights. */
+export const bedSites = (c: ConcertPlaceFacts, stay: Stay): { name: string; href: string; near: boolean; days: boolean }[] => [
+  { name: 'Google Maps', href: hotelsUrl(c), near: true, days: false },
+  { name: 'Booking.com', href: bookingUrl(c, stay), near: false, days: true },
+  { name: 'Airbnb', href: airbnbUrl(c, stay), near: true, days: true },
+];
+
 /** The calendar, open at the month the concert starts in. */
 export const calendarHref = (dateStart: number): string => `/calendar?month=${monthKey(concertDay(dateStart))}`;
 

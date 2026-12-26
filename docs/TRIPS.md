@@ -43,8 +43,18 @@ Everything but the tickets is an estimate, and the page says so.
 - **Trains and buses** (`rides.ts`): from the distance over land, slower in the Balkans and the Caucasus. Bridges and
   tunnels are known (Channel Tunnel, Øresund, Sicily), ferries are not: across a sea there is
   "no train or bus". Outside Europe rides stay within a country, or a group of neighbours the file lists.
-- **Housing:** the user's usual price of a night. **Tickets:** the lowest known price in euros, also when most shops sell in
-  another currency. A ticket nobody sells in euros, or without a price, is named and not counted.
+- **Housing:** what the user paid (below), and their usual price of a night for the rest. **Tickets:** the lowest known price in euros, also when most
+  shops sell in another currency; one nobody sells in euros is converted. A ticket without a price is named and not counted.
+
+## Where to stay, and prices in other currencies (#391, `lib/trips/stays.ts`, `lib/currencies.ts`)
+
+- **The nights in each city** follow from the plan: from the day of the ride there to that of the ride on. Google Maps, Booking.com and Airbnb open for them, near
+  the venue when all concerts of the stay are at one.
+- **A price** can be entered for those nights, and for a flight, train or bus: one person's part, in the currency it was paid in. It is stored like that (`Trip.stays`, `Trip.tickets`)
+  and converted each time it is read. The price of housing belongs to its city and nights: when the plan has them no more, the page says so and doesn't count it. Friends never see one.
+- **Offered are** euros, dollars, pounds, the money of the trip's countries and of the user's own. Any other can be picked in the same list and then is one of their own (`UserSetting` `CURRENCIES`; also in the settings, "Trips").
+- **The rates** are those of central banks, by [Frankfurter](https://frankfurter.dev) (open source, no key). The job `exchange-rates` asks for all of them once a day, with nothing of a user in the request (table `ExchangeRate`).
+  A currency without a rate is shown as it is, and the sum keeps the estimate and says so.
 
 ## Real trains and buses (#222, `lib/trips/rideTimes.ts`)
 

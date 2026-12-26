@@ -140,7 +140,7 @@ test('during the trip the flight back gets its price, on the ticket for both way
   await back.getByRole('button', { name: 'Add its price' }).click();
   const form = back.getByRole('form', { name: 'Enter by hand' });
   await expect(form.getByRole('group')).toHaveCount(3);
-  await form.getByLabel('Price, €').fill('210');
+  await form.getByLabel('Price', { exact: true }).fill('210');
   const done = saved(page);
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(back).toContainText('17:30 – 20:20 · 3.5 h, direct · €210 for both ways');
@@ -170,12 +170,13 @@ test('a train is chosen and gets its price; on another day it is said to fit no 
   await ride.getByRole('button', { name: 'Add its price' }).click();
   const form = ride.getByRole('form', { name: 'Enter by hand' });
   await expect(form.getByLabel('Number')).toHaveValue('FlixBus 903');
-  await form.getByLabel('Price, €').fill('24.99');
+  await form.getByLabel('Price', { exact: true }).fill('624.90');
+  await form.getByLabel('Currency').selectOption('CZK');
   await form.getByLabel('Link').fill('https://example.org/my-ticket');
   await fine(page);
   done = saved(page);
   await form.getByRole('button', { name: 'Save' }).click();
-  await expect(ride).toContainText('4.3 h, 1 change · €25');
+  await expect(ride).toContainText(/4\.3 h, 1 change · CZK\s624\.90 \(~€25\)/);
   await done;
   await expect(ride.getByRole('link', { name: 'Your link' })).toHaveAttribute('href', 'https://example.org/my-ticket');
   await expect(costs(page)).toContainText('Rides between cities cost what you chose.');
@@ -214,7 +215,7 @@ test('a flight entered by hand, there and back on one ticket; without a source t
   await out.getByLabel('Arrives', { exact: true }).fill('02:30');
   await out.getByLabel('Arrives the next day').check();
   await out.getByLabel('Number').fill('XX 12');
-  await form.getByLabel('Price, €').fill('150');
+  await form.getByLabel('Price', { exact: true }).fill('150');
   await fine(page);
   await form.getByRole('button', { name: 'Choose it' }).click();
   await expect(dayRow(page, 0)).toContainText('22:00 – 02:30 the next day · €150 for both ways');

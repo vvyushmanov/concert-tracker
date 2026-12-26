@@ -1,12 +1,14 @@
-/** What a trip costs one person (#216). An estimate, but for the tickets. Pure functions. */
+/** What a trip costs one person (#216), in euros. An estimate, but for the tickets and what the user paid. Pure functions. */
+import { toEuros, type Money } from '@/lib/currencies';
 import { euros } from '@/lib/flights/view';
 import { byAir, fareNow, type Fare } from './fares';
-import { chosenFor, waysThere, type Ticket } from './tickets';
+import { nightsOf, paidFor, staysOf, type PaidStay } from './stays';
+import { chosenFor, priceOf, ticketEuros, waysThere, type Ticket } from './tickets';
 import { dayCount, ridesOf, waysOf, type Plan, type Swap, type TripConcert, type TripRules } from './rules';
 import { dayText, daysText, listed } from './view';
 
-/** `fare`: of a saved trip, the price of its flights as it was looked up. `tickets`: what the user chose. */
-type CostRules = Pick<TripRules, 'rideHours' | 'nightEuros' | 'today'> & { fare?: Fare | null; tickets?: Ticket[] };
+/** `fare`: of a saved trip, the price of its flights as it was looked up. `tickets`: what the user chose. `stays`: what they paid for housing. */
+type CostRules = Pick<TripRules, 'rideHours' | 'nightEuros' | 'today' | 'rates'> & { fare?: Fare | null; tickets?: Ticket[]; stays?: PaidStay[] };
 
 export interface Costs {
   /** There and back; by land for a city next door. */
@@ -16,36 +18,49 @@ export interface Costs {
   housing: number;
   tickets: number;
   total: number;
-  /** Concerts whose ticket isn't in the sum: no price yet, or one in another currency. */
+  /** Concerts whose ticket isn't in the sum: no price yet, or no rate for its currency. */
   unpriced: TripConcert[];
+  /** What the user paid in a currency there is no rate for: the sum has the estimate instead. */
+  unrated: Money[];
+  /** Is there a price of another currency in the sum? */
+  converted: boolean;
 }
-
-const inEuros = (c: TripConcert): number | null => (c.ticket?.currency === 'EUR' ? c.ticket.amount : null);
 
 export function costsOf(plan: Plan, rules: CostRules): Costs {
   const { picks } = plan;
   const nights = dayCount(plan) - 1;
-  const housing = nights * rules.nightEuros;
-  const { there, back, rides: between, fare, paid } = pricedWays(plan, rules);
+  const stays = staysOf(plan, rules).map((s) => ({ nights: nightsOf(s), price: paidFor(s, rules.stays ?? [])?.price ?? null }));
+  const known = stays.map(({ price }) => price && toEuros(price, rules.rates));
+  const usual = nights - stays.reduce((all, s, i) => all + (known[i] === null ? 0 : s.nights), 0);
+  const housing = Math.round(usual * rules.nightEuros + known.reduce<number>((all, e) => all + (e ?? 0), 0));
+  const { there, back, rides: between, fare, paid, unrated } = pricedWays(plan, rules);
+  const inEuros = (c: TripConcert): number | null => c.ticket && toEuros(c.ticket, rules.rates);
   const open = [there, back].filter((w) => w !== null);
   const guess = (list: typeof open) => list.reduce((sum, w) => sum + w.euros, 0);
   const isTo = (t: Ticket) => t.legs.some((l) => l.start === 'home' || l.end === 'home');
-  const sum = (list: Ticket[]) => list.reduce((all, t) => all + t.euros!, 0);
+  const sum = (list: Ticket[]) => list.reduce((all, t) => all + ticketEuros(t, rules.rates)!, 0);
   const ways = Math.round(sum(paid.filter(isTo)) + (fare === null ? guess(open) : fare + guess(open.filter((w) => w.by === 'land'))));
   const rides = Math.round(sum(paid.filter((t) => !isTo(t))) + between.reduce((all, r) => all + (r.hours === Infinity ? 0 : r.euros), 0));
   const tickets = Math.round(picks.reduce((sum, c) => sum + (inEuros(c) ?? 0), 0));
-  return { ways, rides, nights, housing, tickets, total: ways + rides + housing + tickets, unpriced: picks.filter((c) => inEuros(c) === null) };
+  const foreign = [...paid.map(priceOf), ...picks.map((c) => c.ticket), ...stays.map((s) => s.price)].filter((p): p is Money => p !== null && p.currency !== 'EUR');
+  const converted = foreign.some((p) => toEuros(p, rules.rates) !== null);
+  return { ways, rides, nights, housing, tickets, total: ways + rides + housing + tickets, converted, unpriced: picks.filter((c) => inEuros(c) === null), unrated: [...unrated, ...stays.flatMap((s, i) => (s.price && known[i] === null ? [s.price] : []))] };
 }
 
 /** The tickets whose price is known, and the ways that are left to estimate. */
-function pricedWays(plan: Plan, rules: Pick<CostRules, 'today' | 'fare' | 'tickets' | 'rideHours'>) {
+function pricedWays(plan: Plan, rules: Pick<CostRules, 'today' | 'fare' | 'tickets' | 'rideHours' | 'rates'>) {
   const both = waysOf(plan);
   const ends = waysThere(plan);
   const { of } = chosenFor(plan, rules, rules.tickets ?? []);
   const paid = new Set<Ticket>();
+  const unrated = new Set<Ticket>();
   const has = (way: Parameters<typeof of>[0]): boolean => {
     const ticket = of(way)?.ticket;
-    if (!ticket || ticket.euros === null) return false;
+    if (!ticket) return false;
+    if (ticketEuros(ticket, rules.rates) === null) {
+      if (priceOf(ticket)) unrated.add(ticket);
+      return false;
+    }
     paid.add(ticket);
     return true;
   };
@@ -54,7 +69,7 @@ function pricedWays(plan: Plan, rules: Pick<CostRules, 'today' | 'fare' | 'ticke
   const rides = ridesOf(plan.picks, rules).filter((r) => !has({ start: r.from.key, end: r.to.key, day: r.day }));
   // It is one price for all the flights
   const all = both && (there || both.there.by === 'land') && (back || both.back.by === 'land');
-  return { there, back, rides, fare: all ? fareNow(plan, rules.fare, rules.today) : null, paid: Array.from(paid) };
+  return { there, back, rides, fare: all ? fareNow(plan, rules.fare, rules.today) : null, paid: Array.from(paid), unrated: Array.from(unrated, (t) => priceOf(t)!) };
 }
 
 /** What another concert would change of the plan: "travel +€40", or whose place it would take. */
@@ -67,7 +82,7 @@ export function swapText({ picks, gone, why }: Pick<Swap, 'picks' | 'gone' | 'wh
 }
 
 /** What the price of the flights is based on. */
-export function waysBasis(plan: Plan, rules: Pick<CostRules, 'fare' | 'today' | 'tickets' | 'rideHours'>): string {
+export function waysBasis(plan: Plan, rules: Pick<CostRules, 'fare' | 'today' | 'tickets' | 'rideHours' | 'rates'>): string {
   const both = waysOf(plan);
   if (!both) return '';
   const open = pricedWays(plan, rules);
@@ -92,7 +107,15 @@ export function waysBasis(plan: Plan, rules: Pick<CostRules, 'fare' | 'today' | 
 }
 
 /** The same of the rides between the cities. */
-export function ridesBasis(plan: Plan, rules: Pick<CostRules, 'fare' | 'today' | 'tickets' | 'rideHours'>): string {
+export function ridesBasis(plan: Plan, rules: Pick<CostRules, 'fare' | 'today' | 'tickets' | 'rideHours' | 'rates'>): string {
   const [all, open] = [ridesOf(plan.picks, rules).length, pricedWays(plan, rules).rides.length];
   return all > 0 && open === 0 ? 'Rides between cities cost what you chose.' : `Rides between cities are worked out from the distance${open < all ? ', but for those you chose' : ''}.`;
+}
+
+/** And of housing. */
+export function housingBasis(plan: Plan, rules: CostRules): string {
+  const stays = staysOf(plan, rules);
+  const paid = stays.filter((s) => { const p = paidFor(s, rules.stays ?? []); return p !== null && toEuros(p.price, rules.rates) !== null; }).length;
+  const usual = `your usual ${euros(rules.nightEuros)} a night`;
+  return paid === 0 ? `Housing is ${usual}.` : paid === stays.length ? 'Housing costs what you entered.' : `Housing costs what you entered, and ${usual} for the rest.`;
 }
