@@ -1,7 +1,8 @@
 /** Prometheus text exposition (0.0.4) for the ingest queue, the background jobs and the outside services. Pure: no database. */
 import type { ApiLimits } from '@/lib/apiUsage';
 import type { JobStatus } from '@/lib/jobHealth';
-import { SECONDS, type ServiceStats } from '@/lib/outbound';
+import type { inboundStats } from '@/lib/inbound';
+import { SECONDS, type RequestStats } from '@/lib/requestStats';
 
 export const INGEST_STATUSES = ['PENDING', 'PROCESSING', 'DONE', 'PARTIAL', 'ERROR'] as const;
 
@@ -80,21 +81,38 @@ export const renderJobMetrics = (jobs: JobStatus[], now: number): string => gaug
   add('concert_job_waiting', 'Artists (metadata) and cities (coords) that are due and not looked up yet.', (j) => j.waiting);
 });
 
+/** A counter by status and a histogram of the time, for each name. */
+function requestMetrics(stats: ReadonlyMap<string, RequestStats>, label: string, [counter, counted]: [string, string], [histogram, timed]: [string, string]): string {
+  const all = [...stats].sort(([a], [b]) => a.localeCompare(b));
+  const requests = all.flatMap(([name, { codes }]) => Object.entries(codes).map(([code, n]) => `${counter}{${label}="${esc(name)}",code="${esc(code)}"} ${n}`));
+  const seconds = all.flatMap(([name, { took, seconds: sum }]) => {
+    const who = `${label}="${esc(name)}"`;
+    let upTo = 0;
+    const buckets = took.map((n, i) => `${histogram}_bucket{${who},le="${SECONDS[i] ?? '+Inf'}"} ${(upTo += n)}`);
+    return [...buckets, `${histogram}_sum{${who}} ${sum.toFixed(3)}`, `${histogram}_count{${who}} ${upTo}`];
+  });
+  return [
+    `# HELP ${counter} ${counted}`, `# TYPE ${counter} counter`, ...requests,
+    `# HELP ${histogram} ${timed}`, `# TYPE ${histogram} histogram`, ...seconds,
+  ].join('\n') + '\n';
+}
+
 /**
  * What was asked of others since the process started (lib/outbound.ts). A service nobody has asked yet has no
  * sample. The label is "api": "service" is what the monitoring calls the web app itself.
  */
-export function renderRequestMetrics(stats: ReadonlyMap<string, ServiceStats>): string {
-  const all = [...stats].sort(([a], [b]) => a.localeCompare(b));
-  const requests = all.flatMap(([service, { codes }]) => Object.entries(codes).map(([code, n]) => `concert_api_requests_total{api="${esc(service)}",code="${esc(code)}"} ${n}`));
-  const seconds = all.flatMap(([service, { took, seconds: sum }]) => {
-    let upTo = 0;
-    const buckets = took.map((n, i) => `concert_api_request_duration_seconds_bucket{api="${esc(service)}",le="${SECONDS[i] ?? '+Inf'}"} ${(upTo += n)}`);
-    return [...buckets, `concert_api_request_duration_seconds_sum{api="${esc(service)}"} ${sum.toFixed(3)}`, `concert_api_request_duration_seconds_count{api="${esc(service)}"} ${upTo}`];
-  });
-  return [
-    '# HELP concert_api_requests_total Requests to outside services by HTTP status, or timeout, aborted, error.', '# TYPE concert_api_requests_total counter', ...requests,
-    '# HELP concert_api_request_duration_seconds Until an outside service began to answer, or the request failed.', '# TYPE concert_api_request_duration_seconds histogram', ...seconds,
+export const renderRequestMetrics = (stats: ReadonlyMap<string, RequestStats>): string => requestMetrics(stats, 'api',
+  ['concert_api_requests_total', 'Requests to outside services by HTTP status, or timeout, aborted, error.'],
+  ['concert_api_request_duration_seconds', 'Until an outside service began to answer, or the request failed.']);
+
+/** What the server itself answered, and the errors nobody caught (lib/inbound.ts). */
+export function renderResponseMetrics({ responses, errors }: ReturnType<typeof inboundStats>): string {
+  return requestMetrics(responses, 'kind',
+    ['concert_http_responses_total', 'Responses of the web app by kind (page, api, asset) and HTTP status.'],
+    ['concert_http_response_duration_seconds', 'Until a response was sent.'],
+  ) + [
+    '# HELP concert_http_errors_total Errors that a page, an API route or an action did not catch, by route.', '# TYPE concert_http_errors_total counter',
+    ...errors.map(({ route, type, count }) => `concert_http_errors_total{route="${esc(route)}",type="${esc(type)}"} ${count}`),
   ].join('\n') + '\n';
 }
 
