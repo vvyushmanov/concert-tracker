@@ -86,7 +86,9 @@ async function ourArtist(db: Prisma.TransactionClient, userId: number, mbid: str
   const named = await db.artist.findUnique({ where: { name }, select: chosenFrom(userId) });
   if (!named) return null;
   const isUnused = named._count.userStats === 0 && named._count.concerts === 0;
-  const kind = named.mbid && named.mbidSource === 'musicbrainz' ? 'namesake'
+  const isAnother = !!named.mbid && named.mbid.toLowerCase() !== mbid.toLowerCase();
+  // An older MBID is nearly always right, too: somebody's artist isn't taken for one with another
+  const kind = isAnother && (named.mbidSource === 'musicbrainz' || !isUnused) ? 'namesake'
     : isUnused ? 'free'
     // Whoever added them said that it is none of those MusicBrainz has. Of any other nobody has said who it is, and that isn't this user's to decide for the others
     : named.mbidSource === 'none' ? 'namesake' : 'theirs';
@@ -118,7 +120,11 @@ export async function artistByMbid(userId: number, mbid: string, typed: string):
     const theirs = { mbid: mbid.toLowerCase(), mbidSource: 'musicbrainz', updatedAt: now };
     if (!here) return { id: (await tx.artist.create({ data: { name, ...theirs, createdAt: now }, select: { id: true } })).id, created: true };
     if (here.kind === 'namesake') return 'namesake';
-    if (here.kind === 'free') await tx.artist.update({ where: { id: here.id }, data: theirs });
+    if (here.kind === 'free') {
+      // What was known of whoever had the name before may be about somebody else: it is looked up anew
+      await tx.artist.update({ where: { id: here.id }, data: { ...theirs, mbidCheckedAt: null, imageUrl: null, imageSource: null, imageCheckedAt: null, spotifyId: null, spotifyIdSource: null, spotifyCheckedAt: null } });
+      await tx.artistSearch.updateMany({ where: { artistId: here.id }, data: { site: null, about: null, names: null, lookedUpAt: null } });
+    }
     return { id: here.id, created: false };
   }));
 }

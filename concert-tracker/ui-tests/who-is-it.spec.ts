@@ -43,20 +43,30 @@ test('nobody is a new artist before it is known whom we have', async ({ page }) 
 });
 
 test('an answer to what was typed before says nothing about what is typed now', async ({ page }) => {
-  await page.clock.install(); // the page only asks once the typing has paused
+  // The page only asks once the typing has paused: here time stands still, but for runFor
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const json = Response.prototype.json;
+    Response.prototype.json = async function () {
+      const body = await json.call(this);
+      if (this.url.endsWith('q=First')) setTimeout(() => document.body.setAttribute('data-first', 'read')); // after whatever the page does with it
+      return body;
+    };
+  });
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
   await page.route('**/api/artists/search?q=First', async (route) => { await held; await route.fulfill({ json: { artists: [] } }); });
   await page.goto('/artists');
+  await expect(box(page)).toBeEditable();
+  await page.clock.pauseAt(Date.now() + 60_000);
   const asked = page.waitForRequest('**/api/artists/search?q=First');
   await box(page).fill('First');
   await page.clock.runFor(400);
   await asked;
-  const answered = page.waitForResponse('**/api/artists/search?q=First');
   await box(page).fill('Glass Cathedra');
   answer();
-  await (await answered).finished();
-  for (let i = 0; i < 10; i++) expect(await results(page).textContent()).toBe('Searching…');
+  await expect(async () => { await page.clock.runFor(1); await expect(page.locator('body')).toHaveAttribute('data-first', 'read', { timeout: 50 }); }).toPass({ intervals: [20], timeout: 5000 });
+  await expect(results(page)).toHaveText('Searching…');
   await page.clock.runFor(400);
   await expect(results(page)).toContainText('Glass Cathedral');
   await expect(add(page)).toBeVisible();

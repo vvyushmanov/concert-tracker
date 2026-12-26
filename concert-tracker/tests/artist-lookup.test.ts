@@ -112,6 +112,17 @@ async function main() {
   has(theirs(5, `${P}Lone`), theirs(6, `${P}Loved`));
   eq([await artistByMbid(fan, id(5), `${P}Lone`), (await artist('Lone'))?.mbid], [{ id: lone.id, created: false }, id(5)], 'without one, and nobody’s: it is this one now');
   eq([await artistByMbid(fan, id(6), `${P}Loved`), (await artist('Loved'))?.mbid], [{ id: loved.id, created: false }, null], 'somebody follows it: who that is isn’t for others to say');
+  const before = { imageUrl: 'https://example.com/1.jpg', imageSource: 'fanart', imageCheckedAt: 5, spotifyId: 'x'.repeat(22), spotifyIdSource: 'musicbrainz', spotifyCheckedAt: 5 };
+  const aged = await prisma.artist.create({ data: { name: `${P}Aged`, mbid: id(13), ...before, createdAt: now, updatedAt: now, search: { create: { nextAt: 5, site: 'https://aged.example', about: 'metal', names: '["Другие"]', lookedUpAt: 5 } } } });
+  has(theirs(14, `${P}Aged`));
+  await artistByMbid(fan, id(14), `${P}Aged`);
+  const anew = await prisma.artist.findUniqueOrThrow({ where: { id: aged.id }, include: { search: true } });
+  eq([anew.mbid, ...Object.keys(before).map((k) => anew[k as keyof typeof before]), anew.search?.site, anew.search?.about, anew.search?.names, anew.search?.lookedUpAt], [id(14), ...Array(10).fill(null)], 'nobody’s, with an old MBID: nothing stays of whoever that was');
+  const taken = await prisma.artist.create({ data: { name: `${P}Taken`, mbid: id(15), createdAt: now, updatedAt: now } });
+  await followArtist(friend, { artistId: taken.id });
+  has(theirs(16, `${P}Taken`), theirs(15, `${P}Taken`));
+  await lookUpArtist(fan, `${P}Taken`);
+  eq([await artistByMbid(fan, id(16), `${P}Taken`), await artistByMbid(fan, id(15), `${P}Taken`)], ['namesake', { id: taken.id, created: false }], 'somebody’s, with an old MBID: it is that one and no other');
 
   const nobody = await prisma.artist.create({ data: { name: `${P}Nobody`, mbidSource: 'none', createdAt: now, updatedAt: now } });
   await followArtist(friend, { artistId: nobody.id });
@@ -128,6 +139,11 @@ async function main() {
   await prisma.providerCooldown.deleteMany({ where: { provider: 'musicbrainz' } });
   musicbrainz.answer = () => ({ status: 503, headers: { 'Retry-After': '900' } });
   eq([(await lookUpArtist(fan, `${P}Later`)).isBusy, (await prisma.providerCooldown.findFirst({ where: { provider: 'musicbrainz' } })) !== null], [true, true], 'and what it tells a user holds for the jobs');
+  await prisma.providerCooldown.deleteMany({ where: { provider: 'musicbrainz' } });
+
+  const start = musicbrainz.now;
+  musicbrainz.answer = () => ({ status: 503, headers: { 'Retry-After': '25' } });
+  eq([(await lookUpArtist(fan, `${P}Later`)).isBusy, (musicbrainz.now - start) / 1000 < 5, (await prisma.providerCooldown.findFirst({ where: { provider: 'musicbrainz' } }))!.nextAttemptAt - Math.floor(start / 1000) >= 25], [true, true, true], 'one longer than a person waits isn’t waited out, but kept');
   await prisma.providerCooldown.deleteMany({ where: { provider: 'musicbrainz' } });
 
   console.log('— when it can’t be known —');

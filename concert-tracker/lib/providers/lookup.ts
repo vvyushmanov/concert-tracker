@@ -26,6 +26,8 @@ export const failed = <T>(r: Lookup<T>): r is Failure => r.kind === 'retryable' 
 
 /** A Retry-After longer than this is not waited out: the provider is paused, and a later run goes on. */
 export const MAX_INLINE_WAIT_S = 30;
+/** While a person waits: a longer one is the ProviderGuard's to keep, before the person's patience ends and nobody heard of it. */
+const MAX_WAIT_FOR_A_PERSON_S = 5;
 
 /**
  * The provider is up but turned this request away: a 503 that says to come back in a moment.
@@ -123,7 +125,7 @@ export async function askAgain<T>(
   let [busyTries, tries] = [0, 0];
   for (;;) {
     const result = await call();
-    if (result.kind !== 'retryable' || (result.retryAfter ?? 0) > MAX_INLINE_WAIT_S) return result;
+    if (result.kind !== 'retryable' || (result.retryAfter ?? 0) > (isWaitedFor ? MAX_WAIT_FOR_A_PERSON_S : MAX_INLINE_WAIT_S)) return result;
     const busy = whenBusy > attempts && isBusy(result);
     const [tried, most] = busy ? [++busyTries, isWaitedFor ? Infinity : whenBusy] : [++tries, attempts];
     if (tried >= most) return result;
