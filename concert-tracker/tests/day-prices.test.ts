@@ -71,6 +71,14 @@ async function main() {
   eq(asked.length, 1, 'nor is the next day asked for while the month is on its way');
 
   asked = [];
+  status = 500;
+  const next = around(217); // its month begins at 202, and has the days around 210 too
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  eq([Array.isArray(await around(210)), await next, asked.length], [true, 'failed', 1], 'what is stored is there at once, also while another month is on its way');
+  status = 200;
+  await prisma.providerCooldown.deleteMany({ where: { provider: 'ignav' } });
+
+  asked = [];
   await around(2);
   await around(327);
   await around(2);

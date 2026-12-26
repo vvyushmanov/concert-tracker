@@ -42,7 +42,6 @@ export async function pricesAround({ from, to, day }: Leg, now = Math.floor(Date
   const [needFirst, needLast] = [Math.max(at - AROUND * DAY, tomorrow), Math.min(at + AROUND * DAY, end)];
   const onItsWay = () => Array.from(asking).find((a) => a.route === `${from}-${to}` && a.first <= needFirst && needLast <= a.last)?.answer;
   const early = onItsWay();
-  if (early) return early;
   const known = await prisma.flightDays.findFirst({
     where: { ...route, firstDay: { lte: needFirst }, lastDay: { gte: needLast }, askedAt: { gt: now - KEPT } }, orderBy: { askedAt: 'desc' },
   });
@@ -50,8 +49,8 @@ export async function pricesAround({ from, to, day }: Leg, now = Math.floor(Date
 
   const first = Math.max(tomorrow, at - Math.floor(DAYS / 2) * DAY);
   const last = Math.min(first + (DAYS - 1) * DAY, end);
-  const late = onItsWay();
-  if (late) return late;
+  const waiting = early ?? onItsWay();
+  if (waiting) return waiting;
   const answer = (async (): Promise<Answer> => {
     const answer = await askPaid('days', (k) => ignavDays(k, from, to, concertDayKey(first), concertDayKey(last)));
     if ('why' in answer) return answer;

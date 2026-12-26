@@ -77,6 +77,18 @@ test('days before the trip are not suggested over a concert the user is going to
   await expect(cheaper(page)).not.toContainText('to save');
 });
 
+test('a day for which a flight was chosen before is not suggested, other days are', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const { cityNormalizedId: city } = await prisma.cityMapping.findFirstOrThrow({ where: { originalCity: 'Wien' } });
+  const id = await savedWith(user, [Alder.id]);
+  const leg = { start: 'home', end: city, day: on(-1), leaves: '10:00', arrives: '14:00', nights: 0, minutes: 240, changes: 0, from: 'LIS', to: 'VIE', lines: ['TP 1'] };
+  await prisma.trip.update({ where: { id }, data: { tickets: JSON.stringify([{ by: 'air', euros: 90, name: null, link: null, legs: [leg] }]) } });
+  await prices(page, { 'LIS-VIE': { [-1]: 10, 1: 100 } });
+  await page.goto(`/trips/${id}`);
+  await expect(cheaper(page).getByRole('button', { name: /^Take/ })).toHaveCount(1);
+  await expect(cheaper(page).getByRole('button', { name: `Take: Leave ${dayText(on(1))}` })).toBeVisible();
+});
+
 test('a month without a price for these days says nothing of other days', async ({ page, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
   await page.route('**/api/trips/flights/days?**', (route) => route.fulfill({ json: { first: on(-11), last: on(19), seenAt: serverToday(), prices: {} } }));
@@ -90,7 +102,9 @@ test('prices that could not be loaded are said, and asked for again', async ({ p
   allowErrors(/500/);
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
   await prices(page, { 'LIS-VIE': { [-1]: 40 } });
-  await page.route('**/api/trips/flights/days?**', (route) => route.fulfill({ status: 500, json: {} }), { times: 2 }); // there and back
+  // The app fails for one way, the source for the other
+  let n = 0;
+  await page.route('**/api/trips/flights/days?**', (route) => route.fulfill(n++ === 0 ? { status: 500, json: {} } : { json: { why: 'failed' } }), { times: 2 });
   await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
   await expect(page.getByText('Flight prices of other days could not be loaded.')).toBeVisible();
   await noSeriousProblems(page);

@@ -15,7 +15,7 @@ const legOf = (f: OpenFlight): string => `${routeOf(f)}-${concertDayKey(f.day)}`
 
 type Found = MonthOfPrices | null | 'failed';
 
-/** The prices of the days around each of these flights: undefined while they are asked for, null when there are none, 'failed' when the app didn't answer. */
+/** The prices of the days around each of these flights: undefined while they are asked for, null when there are none, 'failed' when the app or the source didn't answer. */
 export function useDayPrices(flights: OpenFlight[]): { of: (flight: OpenFlight) => Found | undefined; retry: () => void } {
   const [months, setMonths] = useState<Month[]>([]);
   const [none, setNone] = useState<{ leg: string; why: null | 'failed' }[]>([]);
@@ -51,7 +51,8 @@ async function get(flight: OpenFlight, signal: AbortSignal): Promise<Found> {
     const res = await fetch(`/api/trips/flights/days?${new URLSearchParams({ leg: legOf(flight) })}`, { signal });
     if (res.ok) {
       const answer = await res.json();
-      return 'why' in answer ? null : answer;
+      if (!('why' in answer)) return answer;
+      if (answer.why !== 'failed') return null;
     }
   } catch { /* the same */ }
   return 'failed';

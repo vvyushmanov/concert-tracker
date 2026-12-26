@@ -73,6 +73,10 @@ eq(found(null, with_(BACK, '2027-02-12', 10), { today: d('2027-02-12') }, begun)
 const early: Ticket = { ...flight('there'), legs: [{ ...flight('there').legs[0], day: d('2027-02-05') }] };
 eq(found(with_(OUT, '2027-02-05', 10), BACK, { tickets: [early] }), [], 'days for which a flight is chosen: it costs what it costs');
 
+const twoFares: Plan = { ...plan, picks: [show(1, '2027-02-10', WIEN, way('VIE', { fareDays: { out: d('2027-02-06'), back: d('2027-02-14') } })), show(3, '2027-02-11', WIEN, way('BTS', { fareDays: { out: d('2027-02-05'), back: d('2027-02-14') } }))] };
+const routeOn = (out: string) => openFlights({ ...twoFares, out: d(out) }, { ...RULES, tickets: [] }).there?.to;
+eq([routeOn('2027-02-06') === routeOn('2027-02-05'), found(with_(OUT, '2027-02-05', 10), BACK, {}, twoFares).length], [false, 0], 'days for which one would fly to another airport: that price isn’t known');
+
 console.log('Nothing to compare:');
 const both_ = openFlights(plan, { ...RULES, tickets: [] });
 eq([{ there: OUT, back: null }, { there: {}, back: {} }, { there: { '2027-02-06': 90 }, back: null }, { there: { '2027-02-05': 90 }, back: null }, { there: { '2027-02-06': 90, '2027-02-02': 9 }, back: null }, { there: {}, back: BACK }].map((p) => canCompare(both_, p)),
