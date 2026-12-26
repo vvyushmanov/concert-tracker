@@ -74,7 +74,7 @@ export default function Days({ plan, must, concerts, rules, home, tickets, onTic
   };
   const airOf = (mine: Way, other: NamedWay, others: Way, cityId: number): ByAir | null =>
     mine.by === 'air' && mine.from && mine.to
-      ? { home: mine.from, city: mine.to, cityId, near, onDays, other: others.by === 'air' && others.to && other.day >= rules.today ? { way: other, city: others.to, concert: other.start === 'home' ? first.day : null } : null } : null;
+      ? { home: mine.from, city: mine.to, cityId, near, onDays, other: others.by === 'air' && others.from && others.to && other.day >= rules.today ? { way: other, home: others.from, city: others.to, concert: other.start === 'home' ? first.day : null } : null } : null;
 
   return (
     <>

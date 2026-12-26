@@ -64,7 +64,7 @@ function fitsFor(plan: Plan, rules: Rules, anyRoute = false): (next: Plan) => bo
   const going = missed(plan, rules.going).map((g) => g.id);
   const looseWith = (p: Plan) => [...chosenFor(p, rules, rules.tickets).loose, ...looseStays(staysOf(p, rules), rules.stays)];
   const loose = looseWith(plan);
-  const routes = (p: Plan) => { const { there, back } = openFlights(p, rules); return [there, back].map((f) => f && `${f.from}-${f.to}`).join(); };
+  const routes = (p: Plan) => { const { there, back } = openFlights(p, rules); return [there, back].map((f) => f && (anyRoute || `${f.from}-${f.to}`)).join(); };
   return (next) => {
     const [isOut, isBack] = [next.out !== plan.out, next.back !== plan.back];
     if (next.picks.length < plan.picks.length || !canBe(next, plan, rules)) return false;
@@ -72,7 +72,7 @@ function fitsFor(plan: Plan, rules: Rules, anyRoute = false): (next: Plan) => bo
     if (isOut && (next.out >= plan.picks[0].day || wayProblems(next).there)) return false;
     if (isBack && wayProblems(next).back) return false;
     // The prices are of these flights: with other days a ticket may be for one of them, or another airport be better
-    if (!anyRoute && routes(next) !== routes(plan)) return false;
+    if (routes(next) !== routes(plan)) return false;
     return looseWith(next).every((x) => loose.includes(x)) && missed(next, rules.going).every((g) => going.includes(g.id));
   };
 }

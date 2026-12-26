@@ -97,6 +97,7 @@ eq(near('back', { '2027-02-12': 80, '2027-02-13': 70, '2027-02-15': 60 }), ['13 
 eq(near('there', weekdays, { maxDays: 9 }), ['08 €43'], 'not for a trip over the limit');
 eq([otherDaysFor(plan, 'there', { ...RULES, tickets: [], stays: [], today: plan.out }), otherDaysFor({ ...plan, picks: [] }, 'back', { ...RULES, tickets: [], stays: [] })], [null, null], 'none on the day itself, and without a concert');
 eq([false, true].map((any) => otherDaysFor(twoFares, 'there', { ...RULES, tickets: [], stays: [] }, any)!.some((n) => n.out === d('2027-02-05'))), [false, true], 'a day with another airport only when one looks for flights of an airport oneself');
+eq(otherDaysFor(plan, 'there', { ...RULES, tickets: [early], stays: [] }, true)!.some((n) => n.out === d('2027-02-05')), false, 'never a day for which a flight is chosen already');
 
 console.log('In words:');
 const [both, back, there] = cheaperDays(plan, { there: with_(OUT, '2027-02-05', 60), back: with_(BACK, '2027-02-15', 50) }, { ...RULES, tickets: [], stays: [] });

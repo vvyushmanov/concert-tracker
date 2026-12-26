@@ -157,10 +157,11 @@ test('without a ticket for both ways, or when two cost less, each way is chosen 
   const [there, back] = ['Lisbon → Wien', 'Wien → Lisbon'].map((way) => page.getByRole('group', { name: `Choose for ${way}` }));
   await there.getByRole('button', { name: 'Choose a flight' }).click();
   await expect(there).toContainText('Two single tickets, also of different airlines: from about €100 together.');
+  await back.getByRole('button', { name: 'Choose a flight' }).click();
+  await expect(back.getByRole('button', { name: 'There and back' })).toHaveAttribute('aria-pressed', 'true');
   await there.getByRole('button', { name: 'See the flights there by themselves' }).click();
   await there.getByRole('button', { name: /^Choose Flight XX 1/ }).click();
-  // The way back is looked for by itself at once
-  await back.getByRole('button', { name: 'Choose a flight' }).click();
+  // The way back is looked for by itself at once, also when it was open before
   await expect(back.getByRole('button', { name: 'Only back' })).toHaveAttribute('aria-pressed', 'true');
   await back.getByRole('button', { name: /^Choose Flight YY 2/ }).click();
   const costs = page.getByRole('region', { name: 'What it costs' });
@@ -180,13 +181,53 @@ test('two single tickets are named next to a dearer one for both ways, not next 
   await expect(there.getByRole('button', { name: /^Choose Flight XX 1 and XX 2/ })).toBeVisible();
 
   await onSale(page, { 'LIS-VIE,VIE-LIS': [{ euros: 105, name: null, legs: both }] });
-  const months = Promise.all(['LIS-VIE', 'VIE-LIS'].map((r) => page.waitForResponse((res) => res.url().includes(`days?leg=${r}`))));
   await page.goto(url);
   await there.getByRole('button', { name: 'Choose a flight' }).click();
   await expect(there).toContainText('€105');
-  await months;
-  await expect(page.getByText('saves nothing worth it').or(cheaper(page))).toBeVisible();
+  await expect(there).toContainText('Comparing with single tickets…');
+  await expect(there).not.toContainText('Comparing');
   await expect(there.getByRole('group', { name: 'Single tickets' })).toHaveCount(0);
+  await expect(there).not.toContainText('could not');
+});
+
+test('when the days around or single tickets could not be looked at, the chooser says so and asks again', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  await prices(page, { 'LIS-VIE': { 0: null, 1: 43 }, 'VIE-LIS': { 8: 60 } });
+  await onSale(page, {});
+  const url = `/trips/${await savedWith(user, [Alder.id])}`;
+  const there = page.getByRole('group', { name: 'Choose for Lisbon → Wien' });
+  const failing = () => page.route('**/api/trips/flights/days?**', (route) => route.fulfill({ json: { why: 'failed' } }), { times: 2 });
+  await page.goto(url);
+  await expect(without(page)).toBeVisible(); // the page has its answers
+  await failing();
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await expect(there).toContainText('The days around could not be looked at.');
+  await there.getByRole('button', { name: 'Try again' }).click();
+  await expect(there.getByRole('button', { name: `Leave ${dayText(on(1))}, from €43` })).toBeVisible();
+
+  await prices(page, { 'LIS-VIE': { 0: 40 }, 'VIE-LIS': { 8: 60 } });
+  await onSale(page, { 'LIS-VIE,VIE-LIS': [{ euros: 150, name: null, legs: [flight('LIS', 'VIE', 'XX 1'), flight('VIE', 'LIS', 'XX 2')] }] });
+  await page.goto(url);
+  await expect(page.getByText('saves nothing worth it')).toBeVisible();
+  await failing();
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await expect(there).toContainText('Single tickets could not be compared.');
+  await there.getByRole('button', { name: 'Try again' }).click();
+  await expect(there).toContainText('from about €100 together');
+});
+
+test('single tickets are not asked for for airports the page has not looked at', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
+  const asked = await prices(page, {});
+  await onSale(page, { 'FAO-VIE,VIE-FAO': [{ euros: 150, name: null, legs: [flight('FAO', 'VIE', 'XX 1'), flight('VIE', 'FAO', 'XX 2')] }] });
+  await page.goto(`/trips/${await savedWith(user, [Alder.id])}`);
+  await expect(page.getByText('saves nothing worth it')).toBeVisible();
+  const there = page.getByRole('group', { name: 'Choose for Lisbon → Wien' });
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await there.getByLabel('Home airport').selectOption('FAO');
+  await expect(there).toContainText('€150');
+  await expect(there).not.toContainText('Comparing');
+  expect(asked.filter((leg) => leg.includes('FAO'))).toEqual([]);
 });
 
 test('prices that could not be loaded are said, and asked for again', async ({ page, user, allowErrors }) => {
