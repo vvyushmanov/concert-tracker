@@ -66,7 +66,8 @@ weeks, costs) goes on with the estimate: it compares hundreds of rides. There ar
 - **No answer, or nothing found:** the estimate stays and says that it is one. Nothing found may mean that the line isn't in the timetables.
 - **Not out yet:** for a day beyond the timetables Transitous answers 400. It is asked again after a day. Until then
   the ride has the trains and buses of the same day of the week in five or six weeks (`similarDay()`, not around Christmas), said to be of that day, and one of them
-  can be chosen (#386). Only when there are none either, the estimate stays.
+  can be chosen (#386). Such a choice keeps the day its times are of, and says to look again before buying until the timetables of its own day have the same
+  connection, or the user changes it by hand (its price, say). Only when there are none either, the estimate stays.
 - **Kept for everybody** in `RideTimes`, by the two places, the day and the part of the day: for a week, in the last two weeks for a day. An older answer stays when there is no new one.
   Rows go when their day is over. One question at a time for the whole server; after three failures in a row a pause, as for the other sources.
 

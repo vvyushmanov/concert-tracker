@@ -11,7 +11,7 @@ import { fareKey, isWatched, type Fare } from '@/lib/trips/fares';
 import { flightLink, transitLink } from '@/lib/trips/links';
 import type { City } from '@/lib/trips/rides';
 import { DEFAULT_LIMITS, waysOf, type Plan, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
-import { atWork, chosenFor, isFlight, journeyText, lateFor, linesOf, MAX_TICKETS, parseTicket, parseTickets, readTickets, storeTickets, ticketName, withTicket, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
+import { atWork, chosenFor, isFlight, journeyText, lateFor, linesOf, MAX_TICKETS, likeText, parseTicket, parseTickets, readTickets, rideTicket, storeTickets, ticketName, withTicket, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
 
 let failed = 0;
 function eq<T>(actual: T, expected: T, msg: string) {
@@ -80,6 +80,13 @@ eq(waysOf(plan)!.there.euros, 70, 'the estimate itself is as it was');
 console.log('What is said about it:');
 eq([journeyText(there, 'air'), journeyText(back, 'air'), journeyText({ ...ride, nights: 1, changes: 2 }, 'land'), journeyText({ ...ride, minutes: null, changes: null }, 'land')], ['12:10 – 16:40 · 3.5 h, direct', '12:10 – 16:40 · 3.5 h, 1 stop', '18:10 – 22:10 the next day · 4.0 h, 2 changes', '18:10 – 22:10'], 'times, how long, how often one changes');
 eq([linesOf(ride), linesOf({ ...ride, lines: [] }), linesOf({ ...ride, from: '', to: '' })], ['RJX 52: Wien Hbf → Praha hl.n.', 'Wien Hbf → Praha hl.n.', 'RJX 52'], 'as much as is known');
+const late = { ...ride, like: ride.day - 70 * 86_400 };
+const conn = { leaves: ride.leaves, arrives: ride.arrives, nights: 0, minutes: 240, door: 280, changes: 0, from: 'Wien Hbf', to: 'Praha hl.n.', lines: ['RJX 52'] };
+eq([parseTicket(ticket([late], { by: 'land' }))?.legs[0].like, parseTicket(ticket([{ ...late, like: 5 }], { by: 'land' })), 'like' in parseTicket(ticket([ride]))!.legs[0]], [late.like, null, false], 'the day its times are of is kept');
+eq([rideTicket(conn, ride, late.like).legs[0].like, 'like' in rideTicket(conn, ride).legs[0]], [late.like, false], 'when that isn’t its own');
+const asOn = 'Its times are those of Thu 3 Dec: look again before you buy';
+eq([likeText(late, { times: [conn], like: late.like }), likeText(late, { times: 'later', like: null }), likeText(late, { times: null, like: null }), likeText(late, { times: [], like: null })], [asOn, asOn, asOn, asOn], 'and said until the timetables are out');
+eq([likeText(late, { times: [conn], like: null }), likeText(late, { times: [{ ...conn, leaves: '18:20' }], like: null }), likeText(late, undefined), likeText(ride, { times: 'later', like: null })], ['', 'We don’t find it in the timetables of this day: look again before you buy', '', ''], 'then it is there, or not');
 eq([ticketName(good), ticketName(train(1)), ticketName({ ...train(1), legs: [{ ...ride, lines: [] }] }), ticketName(ticket([{ ...there, lines: [] }]))], ['Flight TP 1274 and LH 1401, LH 1172', 'RJX 52', 'Train or bus', 'Flight'], 'its name');
 const at = (day: string, arrives: string, nights = 0) => lateFor({ day: d(day), arrives, nights }, d('2027-02-10'));
 eq([at('2027-02-10', '18:00'), at('2027-02-10', '18:01'), at('2027-02-09', '23:50'), at('2027-02-09', '01:10', 1), at('2027-02-10', '00:40', 1)], ['', 'There at 18:01, too late for the concert', '', '', 'There at 00:40 the next day, too late for the concert'], 'too late for the concert');

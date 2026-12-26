@@ -38,8 +38,8 @@ async function get({ from, to, day, part }: Ask, signal: AbortSignal): Promise<K
   try {
     const res = await fetch(`/api/trips/rides?${new URLSearchParams({ from: String(from), to: String(to), day: concertDayKey(day), part })}`, { signal });
     if (res.ok) {
-      const { connections, like } = await res.json();
-      return { times: connections, like: parseDayKey(like ?? '') };
+      const { connections, similar } = await res.json();
+      return similar ? { times: similar.connections, like: parseDayKey(similar.day) } : { times: connections, like: null };
     }
   } catch { /* nobody knows */ }
   return { times: null, like: null };

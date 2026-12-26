@@ -38,12 +38,20 @@ test('the way from home and back by land', async ({ page, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 95 } });
   await setHome(user.id, { name: 'Bratislava, Slovakia', lat: 48.151234, lon: 17.112345 });
   const wien = await place('Wien');
+  const like = similarDay(on(99), serverToday())!;
   await known('48.15,17.11', wien, 91, 'day', [conn('08:15', '09:20', 65, 'REX 2505', { from: 'Bratislava hl.st.', to: 'Wien Hbf' })]);
-  await known(wien, '48.15,17.11', 99, 'day', [conn('10:16', '11:22', 66, 'REX 2512', { to: 'Bratislava hl.st.' })]);
+  await known(wien, '48.15,17.11', 99, 'day', 'later');
+  await known(wien, '48.15,17.11', (like - SAT) / DAY, 'day', [conn('10:16', '11:22', 66, 'REX 2512', { to: 'Bratislava hl.st.' })]);
   await page.goto(`/trips/plan?must=${Alder.id}`);
   await expect(page.getByRole('button', { name: /^One week/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(dayRow(page, 0)).toContainText(/Bratislava → Wien08:15 – 09:20 · 1\.1 h, direct · ~€\d+REX 2505: Bratislava hl\.st\. → Wien Hbf/);
-  await expect(dayRow(page, 8)).toContainText(/Wien → Bratislava10:16 – 11:22 · 1\.1 h, direct/);
+  const back = dayRow(page, 8);
+  await expect(back).toContainText(/Wien → Bratislava10:16 – 11:22 · 1\.1 h, direct/);
+  await expect(back).toContainText(`As on ${dayText(like)}: the timetables of this day aren’t out yet`);
+  await back.getByRole('button', { name: 'Choose a train or bus' }).click();
+  await expect(back).toContainText(`These leave on ${dayText(like)}.`);
+  await back.getByRole('button', { name: 'Choose REX 2512 at 10:16' }).click();
+  await expect(back).toContainText(`Its times are those of ${dayText(like)}: look again before you buy`);
 });
 
 test('a ride that takes longer than the user wants is marked, and the plan goes on without one of the two', async ({ page, user }) => {
@@ -101,8 +109,8 @@ test('until they are out, the trains of a similar day are shown, and one of them
   await noSeriousProblems(page);
   expect(await sideways(page), 'scrolls sideways').toBe(0);
   await ride.getByRole('button', { name: 'Choose EC 179 at 17:16' }).click();
-  const again = ride.getByText('The timetables of this day aren’t out yet: look again before you buy');
-  await expect(again).toBeVisible();
+  const again = ride.getByText(/: look again before you buy$/);
+  await expect(again).toHaveText(`Its times are those of ${dayText(like)}: look again before you buy`);
   await ride.getByRole('button', { name: 'Add its price' }).click();
   await ride.getByRole('form', { name: 'Enter by hand' }).getByLabel('Price, €').fill('29');
   await ride.getByRole('form', { name: 'Enter by hand' }).getByRole('button', { name: 'Save' }).click();

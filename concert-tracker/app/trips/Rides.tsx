@@ -65,7 +65,7 @@ export function WayRow({ from, to, way, when, problem, ask, known, concert = fal
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <Move icon={iconOf(chosen?.ticket.by ?? way.by)} from={from} to={to}>
-        {chosen ? <ChosenText {...chosen} like={like} /> : best ? <Timed best={best} others={list.length - 1} euros={way.euros} like={like} /> : (
+        {chosen ? <ChosenText {...chosen} known={known} /> : best ? <Timed best={best} others={list.length - 1} euros={way.euros} like={like} /> : (
           <>
             <p className={quiet}>{wayText(way)}, {when} · {about(way.euros)}</p>
             {ask && <Guess known={known} />}
@@ -86,7 +86,7 @@ export function RideRow({ ride, known, rules, onDrop, chosen, choice, concertDay
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <Move icon={iconOf(chosen?.ticket.by ?? 'land')} from={ride.from.name} to={ride.to.name}>
-        {chosen ? <ChosenText {...chosen} like={like} /> : best ? <Timed best={best} others={list.length - 1} euros={ride.euros} like={like} /> : ride.hours !== Infinity && (
+        {chosen ? <ChosenText {...chosen} known={known} /> : best ? <Timed best={best} others={list.length - 1} euros={ride.euros} like={like} /> : ride.hours !== Infinity && (
           <>
             <p className={quiet}>{rideText(ride.hours)} by train or bus, {ride.when} · {about(ride.euros)}</p>
             <Guess known={known} />

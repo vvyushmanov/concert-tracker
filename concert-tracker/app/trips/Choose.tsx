@@ -76,7 +76,7 @@ export default function Choose({ choice, rides, like }: { choice: Choice; rides:
               {air ? <Flights way={way} air={air} concert={concert} alone={ticket?.legs.length === 1} onTake={take} /> : (
                 <>
                   {like !== null && <p className={quiet}>These leave on {dayText(like)}. Your day should be much the same.</p>}
-                  {rides.length > 0 && <Rides way={way} rides={rides} concert={concert} onTake={take} />}
+                  {rides.length > 0 && <Rides way={way} rides={rides} concert={concert} like={like} onTake={take} />}
                   <Out href={transitLink(places.from, places.to, way.day, part)}>{rides.length > 0 ? 'More on Google Maps' : 'Search on Google Maps'}</Out>
                 </>
               )}
@@ -91,7 +91,7 @@ export default function Choose({ choice, rides, like }: { choice: Choice; rides:
 
 const row = 'flex items-center gap-3 border-t border-gray-200 py-2 text-sm first:border-t-0 dark:border-gray-700';
 
-function Rides({ way, rides, concert, onTake }: { way: NamedWay; rides: Connection[]; concert: number | null; onTake: (t: Ticket) => void }) {
+function Rides({ way, rides, concert, like, onTake }: { way: NamedWay; rides: Connection[]; concert: number | null; like: number | null; onTake: (t: Ticket) => void }) {
   const list = [...rides].sort((a, b) => (a.leaves < b.leaves ? -1 : a.leaves > b.leaves ? 1 : a.door - b.door));
   return (
     <ul aria-label={`Trains and buses from ${way.from} to ${way.to}`}>
@@ -104,7 +104,7 @@ function Rides({ way, rides, concert, onTake }: { way: NamedWay; rides: Connecti
               <p className={quiet}>{linesOf(c)}</p>
               {late && <p className={problemText}>{late}</p>}
             </div>
-            <button type="button" onClick={() => onTake(rideTicket(c, way))} aria-label={`Choose ${c.lines.join(', ')} at ${c.leaves}`} className={`${button} flex-none`}>Choose</button>
+            <button type="button" onClick={() => onTake(rideTicket(c, way, like))} aria-label={`Choose ${c.lines.join(', ')} at ${c.leaves}`} className={`${button} flex-none`}>Choose</button>
           </li>
         );
       })}
