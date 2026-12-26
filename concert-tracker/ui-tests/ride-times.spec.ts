@@ -1,8 +1,11 @@
 /** Trains and buses out of the timetables in a plan (#222). Nobody is asked here: what is known is in the table already. */
 import type { Page } from '@playwright/test';
+import { concertDayKey, serverToday } from '../lib/concertDates';
 import { setHome } from '../lib/homeCity';
+import { similarDay } from '../lib/trips/timetable';
+import { dayText } from '../lib/trips/view';
 import { expect, noSeriousProblems, sideways, test } from './fixtures';
-import { conn, known, place, shows } from './trip-shows';
+import { conn, DAY, known, on, place, SAT, shows } from './trip-shows';
 
 /** Its nth day: they all begin on a Saturday. */
 const dayRow = (page: Page, n: number) => page.getByRole('list', { name: 'Day by day' }).locator('> li').nth(n);
@@ -35,12 +38,20 @@ test('the way from home and back by land', async ({ page, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 95 } });
   await setHome(user.id, { name: 'Bratislava, Slovakia', lat: 48.151234, lon: 17.112345 });
   const wien = await place('Wien');
+  const like = similarDay(on(99), serverToday())!;
   await known('48.15,17.11', wien, 91, 'day', [conn('08:15', '09:20', 65, 'REX 2505', { from: 'Bratislava hl.st.', to: 'Wien Hbf' })]);
-  await known(wien, '48.15,17.11', 99, 'day', [conn('10:16', '11:22', 66, 'REX 2512', { to: 'Bratislava hl.st.' })]);
+  await known(wien, '48.15,17.11', 99, 'day', 'later');
+  await known(wien, '48.15,17.11', (like - SAT) / DAY, 'day', [conn('10:16', '11:22', 66, 'REX 2512', { to: 'Bratislava hl.st.' })]);
   await page.goto(`/trips/plan?must=${Alder.id}`);
   await expect(page.getByRole('button', { name: /^One week/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(dayRow(page, 0)).toContainText(/Bratislava → Wien08:15 – 09:20 · 1\.1 h, direct · ~€\d+REX 2505: Bratislava hl\.st\. → Wien Hbf/);
-  await expect(dayRow(page, 8)).toContainText(/Wien → Bratislava10:16 – 11:22 · 1\.1 h, direct/);
+  const back = dayRow(page, 8);
+  await expect(back).toContainText(/Wien → Bratislava10:16 – 11:22 · 1\.1 h, direct/);
+  await expect(back).toContainText(`As on ${dayText(like)}: the timetables of this day aren’t out yet`);
+  await back.getByRole('button', { name: 'Choose a train or bus' }).click();
+  await expect(back).toContainText(`These leave on ${dayText(like)}.`);
+  await back.getByRole('button', { name: 'Choose REX 2512 at 10:16' }).click();
+  await expect(back).toContainText(`Its times are those of ${dayText(like)}: look again before you buy`);
 });
 
 test('a ride that takes longer than the user wants is marked, and the plan goes on without one of the two', async ({ page, user }) => {
@@ -80,6 +91,64 @@ test('a day whose timetables aren’t out yet says so', async ({ page, user }) =
   await page.goto(`/trips/plan?must=${Alder.id}`);
   await expect(dayRow(page, 5)).toContainText('~3.8 h by train or bus, after work · ~€39');
   await expect(dayRow(page, 5)).toContainText('The timetables of this day aren’t out yet: estimated from the distance');
+});
+
+test('until they are out, the trains of a similar day are shown, and one of them can be chosen', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Berlin', day: 116 }, Birch: { city: 'Praha', day: 118 } });
+  const like = similarDay(on(117), serverToday())!;
+  const [berlin, praha] = [await place('Berlin'), await place('Praha')];
+  await known(berlin, praha, 117, 'evening', 'later');
+  await known(berlin, praha, (like - SAT) / DAY, 'evening', [conn('17:16', '21:24', 248, 'EC 179', { from: 'Berlin Hbf' }), conn('18:00', '22:35', 275, 'FlixBus 176', { from: 'Berlin ZOB' })]);
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  const ride = dayRow(page, 5);
+  await expect(ride).toContainText(/Berlin → Praha17:16 – 21:24 · 4\.1 h, direct/);
+  await expect(ride).toContainText(`As on ${dayText(like)}: the timetables of this day aren’t out yet`);
+  await expect(source(page)).toBeVisible();
+  await ride.getByRole('button', { name: 'Choose a train or bus' }).click();
+  await expect(ride).toContainText(`These leave on ${dayText(like)}. Your day should be much the same.`);
+  await noSeriousProblems(page);
+  expect(await sideways(page), 'scrolls sideways').toBe(0);
+  await ride.getByRole('button', { name: 'Choose EC 179 at 17:16' }).click();
+  const again = ride.getByText(/: look again before you buy$/);
+  await expect(again).toHaveText(`Its times are those of ${dayText(like)}: look again before you buy`);
+  await ride.getByRole('button', { name: 'Add its price' }).click();
+  await ride.getByRole('form', { name: 'Enter by hand' }).getByLabel('Price, €').fill('29');
+  await ride.getByRole('form', { name: 'Enter by hand' }).getByRole('button', { name: 'Save' }).click();
+  await expect(ride).toContainText('€29');
+  await expect(again).toHaveCount(0);
+});
+
+test('a train of a similar day is looked for again once the timetables are out', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Berlin', day: 123 }, Birch: { city: 'Praha', day: 125 } });
+  const like = similarDay(on(124), serverToday())!;
+  // Not out of the table: both screens would change the same row
+  const answer = (times: object) => page.route('**/api/trips/rides?**part=evening', (route) => route.fulfill({ json: times }));
+  const train = conn('17:16', '21:24', 248, 'EC 179', { from: 'Berlin Hbf' });
+  await answer({ connections: 'later', similar: { day: concertDayKey(like), connections: [train] } });
+  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.getByRole('button', { name: 'Save trip' }).click();
+  await expect(page).toHaveURL(/\/trips\/\d+$/);
+  const ride = dayRow(page, 5);
+  await ride.getByRole('button', { name: 'Choose a train or bus' }).click();
+  const kept = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok());
+  await ride.getByRole('button', { name: 'Choose EC 179 at 17:16' }).click();
+  await kept;
+  const again = ride.getByText(/: look again before you buy$/);
+  await expect(again).toHaveText(`Its times are those of ${dayText(like)}: look again before you buy`);
+
+  // On its own day it arrives a day later: that is another one
+  await answer({ connections: [{ ...train, nights: 1 }], similar: null });
+  await page.reload();
+  await expect(ride).toContainText('Chosen');
+  await expect(again).toHaveText('We don’t find it in the timetables of this day: look again before you buy');
+  await noSeriousProblems(page);
+
+  await answer({ connections: [train], similar: null });
+  await page.reload();
+  // The timetables are there
+  await expect(page.getByRole('link', { name: 'Transitous' })).toBeVisible();
+  await expect(ride).toContainText('Chosen');
+  await expect(again).toHaveCount(0);
 });
 
 test('after work to a concert near home is in time', async ({ page, user }) => {

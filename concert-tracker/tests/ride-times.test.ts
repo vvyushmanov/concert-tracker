@@ -6,12 +6,12 @@
  *   eval "$(tools/test-db.sh up)" && npx tsx tests/ride-times.test.ts
  */
 import './require-test-db';
-import { DAY_SECONDS as DAY, parseDayKey, serverToday, utcDayStart } from '@/lib/concertDates';
+import { concertDayKey, DAY_SECONDS as DAY, parseDayKey, serverToday, utcDayStart } from '@/lib/concertDates';
 import { setHome } from '@/lib/homeCity';
 import { prisma } from '@/lib/prisma';
 import { askRidesNow, CONTACT_KEY, isContact, PER_DAY, rideTimes } from '@/lib/trips/rideTimes';
 import { ridesOf, type TripConcert } from '@/lib/trips/rules';
-import { bestOf, bestRide, connectionText, lateText, linesText, rideProblem, type Connection } from '@/lib/trips/timetable';
+import { bestOf, bestRide, connectionText, lateText, linesText, rideProblem, similarDay, type Connection } from '@/lib/trips/timetable';
 import { momentOf, readPlan } from '@/lib/trips/transitous';
 
 let failed = 0;
@@ -86,6 +86,12 @@ function choosing() {
   eq([bestOf(evening, 'evening', true)?.leaves, lateText(evening[0], 'evening', true), lateText(evening[1], 'evening', true)], ['17:16', '', 'The first one is there at 20:22, too late for the concert'], 'after work to a concert near home');
   eq(bestOf([], 'day', true), null, 'none at all');
 
+  console.log('A day like it:');
+  const like = (day: string, today: string) => { const d = similarDay(parseDayKey(day)!, parseDayKey(today)!); return d && concertDayKey(d); };
+  eq([like('2027-06-13', '2027-03-01'), like('2027-06-12', '2027-03-01')], ['2027-04-11', '2027-04-10'], 'the same day of the week, not more than six weeks from now');
+  eq([like('2027-03-20', '2026-11-20'), like('2027-03-22', '2026-11-20'), like('2027-03-21', '2026-11-20')], ['2027-01-09', '2027-01-11', '2027-01-10'], 'not around Christmas');
+  eq([like('2027-04-10', '2027-03-01'), like('2027-04-13', '2027-03-01'), like('2027-01-02', '2026-11-20')], [null, '2027-04-06', null], 'none for a day that is as near');
+
   console.log('What is wrong with it:');
   const city = (key: number, name: string, lat: number, lon: number, country: string) => ({ key, name, country, countryName: '', lat, lon });
   const concert = (id: number, day: string, at: ReturnType<typeof city>) => ({ id, who: `Artist ${id}`, day: parseDayKey(day)!, last: parseDayKey(day)!, city: at }) as TripConcert;
@@ -102,7 +108,8 @@ function choosing() {
 
 // -- asking -----------------------------------------------------------------------
 let asked: { url: URL; agent: string }[] = [];
-let reply: () => Response = () => Response.json({ itineraries: [way(new Date(day * 1000).toISOString().slice(0, 10), [RJX])] });
+const trainOn = (on: number) => Response.json({ itineraries: [way(new Date(on * 1000).toISOString().slice(0, 10), [RJX])] });
+let reply: (url: URL) => Response = () => trainOn(day);
 const good = reply;
 const today = serverToday();
 const now = today + DAY / 2;
@@ -111,7 +118,7 @@ globalThis.fetch = (async (input: any, init?: RequestInit) => {
   const url = new URL(String(input));
   if (url.origin !== 'https://api.transitous.org') throw new Error(`the test asked ${url}`);
   asked.push({ url, agent: new Headers(init?.headers).get('User-Agent') ?? '' });
-  return reply();
+  return reply(url);
 }) as typeof fetch;
 
 const P = '__test_rides_';
@@ -123,7 +130,8 @@ async function asking() {
     (await prisma.cityNormalized.create({ data: { normalizedCity: P + name, countryId: country.id, ...stamps, cityMappings: { create: { originalCity: P + name, countryId: country.id, latitude, longitude, source: 'manual', ...stamps } } } })).id;
   const [wien, praha, far, nowhere] = [await city('Wien', 48.2082, 16.3738), await city('Praha', 50.0755, 14.4378), await city('Melbourne', -37.81, 144.96), await city('Nowhere', null, null)];
   const user = (await prisma.user.create({ data: { username: `${P}user`, hashedPassword: '', ...stamps } })).id;
-  const ask = (more: Partial<Parameters<typeof rideTimes>[1]> = {}, at = now) => { asked = []; return rideTimes(user, { from: wien, to: praha, day, part: 'day', ...more }, at); };
+  const known = (more: Partial<Parameters<typeof rideTimes>[1]> = {}, at = now) => { asked = []; return rideTimes(user, { from: wien, to: praha, day, part: 'day', ...more }, at); };
+  const ask = async (...args: Parameters<typeof known>) => (await known(...args)).times;
   const contact = (value: string) => prisma.setting.upsert({ where: { key: CONTACT_KEY }, update: { value }, create: { key: CONTACT_KEY, value, valueType: 'string', ...stamps } });
 
   eq([await ask(), asked.length], [null, 0], 'without a contact nobody is asked');
@@ -133,7 +141,7 @@ async function asking() {
   const first = await ask();
   eq([(first as Connection[])?.map((c) => c.lines[0]), asked.length], [['RJX 254'], 1], 'with one they are');
   const q = asked[0].url.searchParams;
-  eq([asked[0].agent, q.get('fromPlace'), q.get('toPlace'), q.get('searchWindow')], ['ConcertTracker/1.0 (https://example.org/concerts)', '48.21,16.37', '50.08,14.44', '25200'], 'by name and contact, and about where the cities are');
+  eq([asked[0].agent, q.get('fromPlace'), q.get('toPlace'), q.get('searchWindow'), q.get('preTransitModes'), q.get('postTransitModes')], ['ConcertTracker/1.0 (https://example.org/concerts)', '48.21,16.37', '50.08,14.44', '25200', 'BIKE', 'BIKE'], 'by name and contact, and about where the cities are');
   eq([(await ask())?.length, asked.length], [1, 0], 'the next one has the same answer');
   await Promise.all([ask({ part: 'evening' }), rideTimes(user, { from: wien, to: praha, day, part: 'evening' }, now)]);
   eq(asked.length, 1, 'two pages at once ask once');
@@ -168,9 +176,27 @@ async function asking() {
   reply = () => Response.json({ error: 'query time is outside of loaded timetable window' }, { status: 400 });
   eq([await ask({ day: today + 200 * DAY }), await ask({ day: today + 201 * DAY }), await ask({ day: today + 202 * DAY }), await ask({ day: today + 203 * DAY })], ['later', 'later', 'later', 'later'], 'the timetables aren’t out, and that is no failure');
   eq([await ask({ day: today + 203 * DAY }), asked.length], ['later', 0], 'which is kept');
+  const near = similarDay(today + 203 * DAY, today)!;
+  eq(await prisma.rideTimes.count({ where: { day: near } }), 1, 'the same day of the week in a few weeks was asked about, too');
   reply = good;
   await ask({ day: today + 203 * DAY }, now + DAY + 1);
   eq(asked.length, 1, 'for a day');
+
+  console.log('Trains of a similar day:');
+  await prisma.rideTimes.deleteMany();
+  const dayOf = (url: URL) => utcDayStart(Date.parse(url.searchParams.get('time')!) / 1000);
+  const out = (url: URL) => dayOf(url) < today + 90 * DAY;
+  reply = (url) => (out(url) ? Response.json({ itineraries: [] }) : Response.json({ error: 'query time is outside of loaded timetable window' }, { status: 400 }));
+  eq([await known({ day: today + 210 * DAY }), asked.length], [{ times: 'later', like: null }, 2], 'without any the estimate stays');
+  await prisma.rideTimes.deleteMany();
+  reply = (url) => (out(url) ? trainOn(dayOf(url)) : Response.json({ error: 'query time is outside of loaded timetable window' }, { status: 400 }));
+  const found = await known({ day: today + 210 * DAY });
+  eq([(found.times as Connection[]).length, found.like, asked.length], [1, similarDay(today + 210 * DAY, today), 2], 'they are said to be of that day');
+  const next = await known({ day: today + 217 * DAY });
+  eq([(next.times as Connection[]).length, next.like, asked.length], [1, found.like, 1], 'a week later has the same ones, and only its own day is asked about');
+  eq([(await known({ day: today + 210 * DAY })).like, asked.length], [found.like, 0], 'both are kept');
+  await prisma.rideTimes.deleteMany();
+  reply = good;
   await ask();
   await age(8 * DAY);
   reply = () => Response.json({ error: 'query time is outside of loaded timetable window' }, { status: 400 });

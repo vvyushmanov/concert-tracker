@@ -8,7 +8,7 @@ import { euros } from '@/lib/flights/view';
 import { flightLink, transitLink } from '@/lib/trips/links';
 import type { Connection, Part } from '@/lib/trips/timetable';
 import { atWork, isFlight, journeyText, lateFor, linesOf, rideTicket, ticketName, ticketOf, withTicket, type Chosen, type FlightOffer, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
-import { plural } from '@/lib/trips/view';
+import { dayText, plural } from '@/lib/trips/view';
 import ByHand, { type NamedWay } from './ByHand';
 import { Out, Sellers } from './Chosen';
 import { button, field, problemText, quiet } from './styles';
@@ -42,8 +42,8 @@ export interface Choice {
   onTickets: (next: Ticket[], text: string) => void;
 }
 
-/** `rides`: out of the timetables. */
-export default function Choose({ choice, rides }: { choice: Choice; rides: Connection[] }) {
+/** `rides`: out of the timetables; `like`: of that day, while those of its own aren't out yet. */
+export default function Choose({ choice, rides, like }: { choice: Choice; rides: Connection[]; like: number | null }) {
   const { way, places, part, concert, air, other, otherOver, chosen, tickets, onTickets } = choice;
   const [open, setOpen] = useState<'list' | 'new' | 'edit' | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -75,7 +75,8 @@ export default function Choose({ choice, rides }: { choice: Choice; rides: Conne
             <>
               {air ? <Flights way={way} air={air} concert={concert} alone={ticket?.legs.length === 1} onTake={take} /> : (
                 <>
-                  {rides.length > 0 && <Rides way={way} rides={rides} concert={concert} onTake={take} />}
+                  {like !== null && <p className={quiet}>These leave on {dayText(like)}. Your day should be much the same.</p>}
+                  {rides.length > 0 && <Rides way={way} rides={rides} concert={concert} like={like} onTake={take} />}
                   <Out href={transitLink(places.from, places.to, way.day, part)}>{rides.length > 0 ? 'More on Google Maps' : 'Search on Google Maps'}</Out>
                 </>
               )}
@@ -90,7 +91,7 @@ export default function Choose({ choice, rides }: { choice: Choice; rides: Conne
 
 const row = 'flex items-center gap-3 border-t border-gray-200 py-2 text-sm first:border-t-0 dark:border-gray-700';
 
-function Rides({ way, rides, concert, onTake }: { way: NamedWay; rides: Connection[]; concert: number | null; onTake: (t: Ticket) => void }) {
+function Rides({ way, rides, concert, like, onTake }: { way: NamedWay; rides: Connection[]; concert: number | null; like: number | null; onTake: (t: Ticket) => void }) {
   const list = [...rides].sort((a, b) => (a.leaves < b.leaves ? -1 : a.leaves > b.leaves ? 1 : a.door - b.door));
   return (
     <ul aria-label={`Trains and buses from ${way.from} to ${way.to}`}>
@@ -103,7 +104,7 @@ function Rides({ way, rides, concert, onTake }: { way: NamedWay; rides: Connecti
               <p className={quiet}>{linesOf(c)}</p>
               {late && <p className={problemText}>{late}</p>}
             </div>
-            <button type="button" onClick={() => onTake(rideTicket(c, way))} aria-label={`Choose ${c.lines.join(', ')} at ${c.leaves}`} className={`${button} flex-none`}>Choose</button>
+            <button type="button" onClick={() => onTake(rideTicket(c, way, like))} aria-label={`Choose ${c.lines.join(', ')} at ${c.leaves}`} className={`${button} flex-none`}>Choose</button>
           </li>
         );
       })}
