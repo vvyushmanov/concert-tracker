@@ -7,6 +7,7 @@ import { withPlays } from '@/lib/plays';
 import ArtistsList from './ArtistsList';
 import ArtistManager from './ArtistManager';
 import Hints from './Hints';
+import HistoryOffer from './HistoryOffer';
 
 export const dynamic = 'force-dynamic';
 
@@ -96,6 +97,8 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
     };
   });
 
+  const offerHistory = spotify > 0 && loaded === 0;
+
   return (
     <div className="min-h-page py-6 sm:py-8 bg-gray-50 dark:bg-gray-900">
       <div className="page-column">
@@ -115,9 +118,10 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
             <p className="text-gray-600 dark:text-gray-400">
               Add them from Spotify or search for them above, then pick your countries in Settings.
             </p>
+            {offerHistory && <HistoryOffer />}
           </div>
         ) : (
-          <ArtistsList artists={allFollowed} offerHistory={spotify > 0 && loaded === 0} show={(await searchParams).show === 'favorites' ? 'favorites' : 'concerts'} />
+          <ArtistsList artists={allFollowed} offerHistory={offerHistory} show={(await searchParams).show === 'favorites' ? 'favorites' : 'concerts'} />
         )}
       </div>
     </div>

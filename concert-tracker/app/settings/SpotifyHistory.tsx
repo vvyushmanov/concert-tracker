@@ -6,6 +6,7 @@
  * what has arrived when it breaks off is right, and the same file again completes it.
  */
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { FileUp } from 'lucide-react';
 import type { SpotifyState } from '@/lib/spotify/account';
 
@@ -15,6 +16,7 @@ const day = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', { da
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 export default function SpotifyHistory({ file, onLoaded }: { file: SpotifyState['file']; onLoaded: (state: SpotifyState) => void }) {
+  const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   /** What is going on, and how much of it is done (0 to 1). */
   const [work, setWork] = useState<{ text: string; done: number } | null>(null);
@@ -54,6 +56,7 @@ export default function SpotifyHistory({ file, onLoaded }: { file: SpotifyState[
       }
       setWork({ text: 'Counting…', done: 0.95 });
       onLoaded(await send('?end=1'));
+      router.refresh(); // the page they came from has other numbers now, and Back would show the old ones
       const left = [history.short > 0 && `${count(history.short, 'song')} played for less than 30 seconds`, history.other > 0 && `${count(history.other, 'podcast, audiobook or other entry', 'podcasts, audiobooks and the like')}`].filter(Boolean).join(' and ');
       const { from } = history.ranges[0];
       setSaid({ ok: true, text: `${count(history.plays.length, 'play')} from ${day(from)} to ${day(history.ranges.at(-1)!.to)} loaded.${left && ` Not counted: ${left}.`}` });

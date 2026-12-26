@@ -8,6 +8,7 @@ import { Globe, Headphones, Heart, Music, Volume2, X } from 'lucide-react';
 import FavoriteButton from './FavoriteButton';
 import FavoritesByPlays from './FavoritesByPlays';
 import { useFavorites } from './useFavorites';
+import HistoryOffer from './HistoryOffer';
 
 type Artist = {
   id: number;
@@ -154,13 +155,7 @@ export default function ArtistsList({ artists: loaded, show: opensWith = 'concer
         )}
         {favoriteError && <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">Couldn&apos;t save your favorites. Try again.</p>}
 
-        {offerHistory && (
-          <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
-            Spotify tells the app your last 50 plays only.{' '}
-            <Link href="/settings?tab=spotify#history" className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400">Load your whole history</Link> to
-            count the plays from before, too.
-          </p>
-        )}
+        {offerHistory && <HistoryOffer />}
 
         {/* Stats Row */}
         <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between">
