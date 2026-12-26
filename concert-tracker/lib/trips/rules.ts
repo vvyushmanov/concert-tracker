@@ -141,6 +141,13 @@ export const canBe = (next: TripDays, now: TripDays, rules: Pick<TripRules, 'tod
   (next.out > rules.today || next.out === now.out) && next.back > Math.max(next.out, rules.today) && (dayCount(next) <= rules.maxDays || dayCount(next) < dayCount(now));
 export const byDay = (list: TripConcert[]): TripConcert[] => [...list].sort((a, b) => a.day - b.day || a.last - b.last || a.id - b.id);
 
+/** Those of them a trip on these days holds: of two on the same evening the earlier one. */
+export function heldBy(days: TripDays, list: TripConcert[]): TripConcert[] {
+  const picks: TripConcert[] = [];
+  for (const c of byDay(list)) if (c.day >= days.out && c.last <= days.back && !picks.some((p) => c.day <= p.last)) picks.push(c);
+  return picks;
+}
+
 /** Every day it is on. */
 export const daysOf = (c: Pick<TripConcert, 'day' | 'last'>): number[] => range(0, (c.last - c.day) / DAY).map((n) => c.day + n * DAY);
 

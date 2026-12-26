@@ -57,7 +57,8 @@ eq(near([show(2, '04')], { ...week, picks: [] }), [], 'nothing without a concert
 eq(near([show(2, '04')], week, { today: d('03') }), [], 'not when one had to leave today');
 eq(near([show(2, '16')], { ...week, picks: [show(1, '12')] }, { today: d('08') }), ['2: 06-17 1,2 150'], 'after the days of a trip that has begun: one can stay longer, but not leave later');
 eq([near([show(2, '21')], { ...week, picks: [show(1, '12')] }), near([show(2, '22')], { ...week, picks: [show(1, '12')] })], [['2: 11-22 1,2 150'], []], 'a week after them, not more');
-eq(near([show(2, '16')], { ...week, picks: [show(1, '12')] }, {}, [show(4, '16', WIEN)]), [], 'not when one of the trip that was put off would be there again in its place');
+eq(near([show(2, '16')], { ...week, picks: [show(1, '12')] }, {}, [show(4, '15', WIEN)]), [], 'not when one of the trip that was put off would be in it again, too');
+eq(near([show(2, '16')], { ...week, picks: [show(1, '12')] }, {}, [show(4, '12', WIEN)]).length, 1, 'but when that one is on the same evening as another of the trip, it stays out');
 eq(near([], { ...week, picks: [show(1, '12')] }, {}, [show(4, '16', WIEN)], [show(4, '16', WIEN)]).length, 1, 'but that one itself');
 
 console.log('\nwhat stays');

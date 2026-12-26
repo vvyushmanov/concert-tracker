@@ -3,7 +3,10 @@
  * on fixed ones, far from the seed's, of artists only its user follows.
  */
 import { concertDay, serverToday } from '../lib/concertDates';
+import { getHome } from '../lib/homeCity';
 import { retryWrite } from '../lib/retryWrite';
+import { storedKey } from '../lib/trips/fareRows';
+import type { Plan } from '../lib/trips/rules';
 import type { Connection, Part, Times } from '../lib/trips/timetable';
 import { daysText } from '../lib/trips/view';
 import { createUser, prisma, test, type Account } from './fixtures';
@@ -74,4 +77,12 @@ export async function known(fromAt: string, toAt: string, day: number, part: Par
   const row = { fromAt, toAt, day: on(day), part };
   const data = { connections: JSON.stringify(connections), askedAt: Math.floor(Date.now() / 1000) };
   await retryWrite(() => prisma.rideTimes.upsert({ where: { fromAt_toAt_day_part: row }, update: data, create: { ...row, ...data } }));
+}
+
+/** The price of its flights, some days ago, as the job stores it. */
+export async function fares(user: Account, id: number, concerts: { id: number }[], prices: [ago: number, euros: number][]) {
+  const rows = await prisma.concert.findMany({ where: { id: { in: concerts.map((c) => c.id) } }, include: { cityMapping: true }, orderBy: { dateStart: 'asc' } });
+  const plan = { out: on(0), back: on(8), picks: rows.map((c) => ({ city: { key: c.cityMapping!.cityNormalizedId }, day: c.dateStart, last: c.dateEnd })) } as unknown as Plan;
+  const key = storedKey(plan, (await getHome(user.id)).departures)!;
+  await prisma.tripFare.createMany({ data: prices.map(([ago, euros]) => ({ tripId: id, key, live: true, day: serverToday() - ago * DAY, euros, minutes: 420, route: 'LIS-VIE VIE-LIS' })) });
 }

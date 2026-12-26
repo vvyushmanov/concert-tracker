@@ -5,7 +5,7 @@
  */
 import { concertDayKey, DAY_SECONDS as DAY, parseDayKey } from '@/lib/concertDates';
 import { NEAR_DAYS } from './nearDays';
-import { byDay, dayCount, DAYS_OPTIONS, firstVersion, LENGTHS, versions, type Length, type Plan, type TripConcert, type TripDays, type TripRules, type Version } from './rules';
+import { byDay, dayCount, DAYS_OPTIONS, firstVersion, heldBy, LENGTHS, versions, type Length, type Plan, type TripConcert, type TripDays, type TripRules, type Version } from './rules';
 
 export interface Address {
   must: number[];
@@ -75,8 +75,7 @@ export function openPlan(
   const find = (list: number[]) => byDay(list.flatMap((id) => known.get(id) ?? []));
   const named = find(address.must);
   const { days } = address;
-  const picks: TripConcert[] = [];
-  if (days) for (const c of find(address.picks)) if (c.day >= days.out && c.last <= days.back && !picks.some((p) => c.day <= p.last)) picks.push(c);
+  const picks = days ? heldBy(days, find(address.picks)) : [];
   if (days && (saved || days.back > rules.today || picks.length > 0)) {
     const must = named.filter((c) => picks.includes(c));
     return { must, versions: around(must), length: address.length ?? lengthOf(days), plan: { ...days, picks }, moved: find(address.picks).filter((c) => !picks.includes(c)) };

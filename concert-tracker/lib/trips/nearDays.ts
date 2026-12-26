@@ -7,7 +7,7 @@ import { keepsWith, type Rules } from './cheaperDays';
 import { costsOf } from './costs';
 import type { Fare } from './fares';
 import { atLeast, type Visa } from './visas';
-import { byDay, canBe, fitsDays, moveDays, swapIn, visasFor, wayProblems, worth, type Plan, type TripConcert } from './rules';
+import { byDay, canBe, fitsDays, heldBy, moveDays, swapIn, visasFor, wayProblems, worth, type Plan, type TripConcert } from './rules';
 
 /** On so many days before the first and after the last one. */
 export const NEAR_DAYS = 7;
@@ -50,7 +50,8 @@ export function nearConcerts(concerts: TripConcert[], plan: Plan, rules: Rules &
       // Nobody has to leave on the day of the first concert who didn't before
       if ((days.out > plan.out && days.out >= first) || !canBe(days, plan, rules) || !fitsDays(c, days) || moveDays(plan, days).picks.length < picks.length) return null;
       const { there, back: home } = wayProblems(next);
-      if ((there && there !== problems.there) || (home && home !== problems.back) || back.some((w) => w.day >= days.out && w.last <= days.back)) return null;
+      if ((there && there !== problems.there) || (home && home !== problems.back)) return null;
+      if (heldBy(days, [...all, ...back]).some((h, i) => h.id !== all[i]?.id)) return null;
       return keeps(next) ? next : null;
     };
     for (let far = 1; far <= NEAR_DAYS + WAY_DAYS; far++) {

@@ -1,11 +1,11 @@
 /** Concerts just before and after a trip's days are named, and taken with one press (#406). */
 import type { Page } from '@playwright/test';
-import { concertDayKey } from '../lib/concertDates';
+import { concertDayKey, serverToday } from '../lib/concertDates';
 import { dayText } from '../lib/trips/view';
 import { SCHENGEN } from '../lib/trips/visas';
 import { setVisas } from '../lib/trips/visaSettings';
 import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
-import { DAY, on, savedWith, shows, span } from './trip-shows';
+import { DAY, fares, on, savedWith, shows, span } from './trip-shows';
 
 const near = (page: Page) => page.getByRole('region', { name: 'Just before and after these days' });
 
@@ -73,4 +73,37 @@ test('in a week the app has found, those near its days follow when the days move
   await page.getByRole('button', { name: 'Return a day later' }).click();
   await page.getByRole('button', { name: 'Return a day later' }).click();
   await expect(near(page).getByRole('listitem')).toContainText(Birch.name);
+});
+
+test('what it costs more is worked out from the price of the flights, once that is known', async ({ page, user }) => {
+  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 2 }, Birch: { city: 'Wien', day: 6 }, Cedar: { city: 'Wien', day: 9 } });
+  const id = await savedWith(user, [Alder.id, Birch.id]);
+  await page.goto(`/trips/${id}`);
+  const row = near(page).getByRole('listitem').filter({ hasText: Cedar.name });
+  await expect(row).toContainText('about €70 more');
+  await fares(user, id, [Alder, Birch], [[0, 5]]);
+  await page.reload();
+  // Other days have the estimate again, which is more than €5
+  await expect(row).toContainText(/about €\d{3} more/);
+});
+
+test('a trip that has begun gets longer, and keeps its first day', async ({ page, user }) => {
+  const now = (serverToday() - on(0)) / DAY;
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: now + 1 }, Birch: { city: 'Wien', day: now + 5, favorite: true } });
+  const id = await savedWith(user, [Alder.id]);
+  await prisma.trip.update({ where: { id }, data: { dayOut: on(now - 2), dayBack: on(now + 3) } });
+  await page.goto(`/trips/${id}`);
+  const done = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/trips/${id}`) && r.ok());
+  await near(page).getByRole('button', { name: `Add ${Birch.name}` }).click();
+  await done;
+  const trip = await prisma.trip.findUniqueOrThrow({ where: { id }, include: { concerts: true } });
+  expect([trip.dayOut, trip.dayBack, trip.concerts.length]).toEqual([on(now - 2), on(now + 6), 2]);
+});
+
+test('a concert of the trip that was put off to the evening of another one hides nothing', async ({ page, user }) => {
+  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 4 }, Cedar: { city: 'Wien', day: 9 } });
+  await page.goto(`/trips/${await savedWith(user, [Alder.id, Birch.id])}`);
+  await expect(page.getByText('no longer fits this trip')).toBeVisible();
+  await near(page).getByRole('button', { name: `Add ${Cedar.name}` }).click();
+  await expect(page.getByRole('button', { name: `Take out ${Cedar.name}` })).toBeVisible();
 });
