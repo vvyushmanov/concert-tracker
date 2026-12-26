@@ -1,6 +1,6 @@
 /**
  * What MusicBrainz says of an artist, as the search keeps it (`ArtistSearch`): their own site, which one of that name
- * they are, and what else pages call them. The run looks it up (job.ts), and so does a follow by name (lib/artistLookup.ts).
+ * they are, and what else pages call them. The run looks it up (job.ts).
  */
 import { otherNames } from '@/lib/artistNames';
 import { cut } from '@/lib/cut';
