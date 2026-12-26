@@ -50,6 +50,18 @@ test('a change says which ticket and which bed have no place any more, and the c
   await expect(costs(page)).not.toContainText('Not in the sum');
 });
 
+test('what is paid for stays when a concert that was put off takes the place of the one taken out', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 4 } });
+  const [id, city] = [await savedWith(user, [Alder.id, Birch.id]), await cityKey('Wien')];
+  await prisma.trip.update({ where: { id }, data: { tickets: JSON.stringify([{ by: 'air', legs: [flight('home', city, 0, { from: 'LIS', to: 'VIE' })], euros: 90, name: null, link: null }]) } });
+  await page.goto(`/trips/${id}`);
+  await page.getByRole('button', { name: `Take out ${Alder.name}` }).click();
+  await expect(page.getByRole('button', { name: `Take out ${Birch.name}` })).toBeVisible();
+  await expect(said(page)).toContainText(`${Alder.name} taken out`);
+  await expect(said(page)).not.toContainText('No longer in the plan');
+  await expect(dayRow(page, 0)).toContainText('Chosen');
+});
+
 test('tickets without a price are said wherever the sum is', async ({ page, user }) => {
   const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4, ticket: '30 EUR' }, Birch: { city: 'Wien', day: 6 } });
   const sum = /~€[\d,]+ \+ 1 ticket(?!s)/;
