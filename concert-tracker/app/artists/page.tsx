@@ -33,9 +33,11 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
 
   // Personalized read: relevant (upcoming) concerts for this user, then group by
   // the user's FOLLOWED artists that appear on them (see lib/concerts.ts).
-  const [{ concerts, followedArtistIds }, hints] = await Promise.all([
+  const [{ concerts, followedArtistIds }, hints, spotify, loaded] = await Promise.all([
     getRelevantConcerts(userId, { upcomingFrom: serverToday() }),
     getHints(userId).catch((e) => (console.error('[hints]', e), [])), // the page is there without them, too
+    prisma.spotifyAccount.count({ where: { userId } }),
+    prisma.spotifyFileRange.count({ where: { userId } }),
   ]);
   const followedSet = new Set(followedArtistIds);
 
@@ -115,7 +117,7 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
             </p>
           </div>
         ) : (
-          <ArtistsList artists={allFollowed} show={(await searchParams).show === 'favorites' ? 'favorites' : 'concerts'} />
+          <ArtistsList artists={allFollowed} offerHistory={spotify > 0 && loaded === 0} show={(await searchParams).show === 'favorites' ? 'favorites' : 'concerts'} />
         )}
       </div>
     </div>

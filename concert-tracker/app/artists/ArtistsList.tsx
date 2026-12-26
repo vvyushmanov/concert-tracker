@@ -26,12 +26,14 @@ type Artist = {
 type Show = 'concerts' | 'favorites' | 'all';
 
 type ArtistsListProps = {
+  /** They use Spotify and haven't loaded their history file. */
+  offerHistory?: boolean;
   artists: Artist[];
   /** What the page opens with. */
   show?: Show;
 };
 
-export default function ArtistsList({ artists: loaded, show: opensWith = 'concerts' }: ArtistsListProps) {
+export default function ArtistsList({ artists: loaded, show: opensWith = 'concerts', offerHistory = false }: ArtistsListProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'playcount' | 'playcount12month' | 'concerts'>('playcount12month');
   const [show, setShow] = useState<Show>(opensWith);
@@ -151,6 +153,14 @@ export default function ArtistsList({ artists: loaded, show: opensWith = 'concer
           </div>
         )}
         {favoriteError && <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">Couldn&apos;t save your favorites. Try again.</p>}
+
+        {offerHistory && (
+          <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
+            Spotify tells the app your last 50 plays only.{' '}
+            <Link href="/settings?tab=spotify#history" className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400">Load your whole history</Link> to
+            count the plays from before, too.
+          </p>
+        )}
 
         {/* Stats Row */}
         <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between">

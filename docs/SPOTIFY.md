@@ -87,7 +87,8 @@ Spotify for: [the account's privacy page](https://www.spotify.com/account/privac
 streaming history". A zip with JSON files arrives by email within 30 days. The ordinary "Account data"
 has one year without the tracks, and is refused with a word on what to ask for.
 
-Settings → Spotify → **Choose the file**. It works without a connection too.
+Settings → Spotify → **Choose the file**. It works without a connection too. The Artists page leads there
+as long as somebody who has connected Spotify has loaded none (#395).
 
 - **The browser reads it** (`lib/spotify/historyFile.ts`): the time, the length, the artist and the
   track. Addresses, devices and countries never leave the browser, and the file isn't stored.
