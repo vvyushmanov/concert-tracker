@@ -67,7 +67,7 @@ export async function lookUpArtist(userId: number, typed: string): Promise<Looke
   };
 }
 
-type Ours = { kind: 'theirs' | 'free' | 'namesake'; id: number; name: string; isFollowed: boolean };
+type Ours = { kind: 'theirs' | 'free' | 'namesake'; id: number; name: string; mbid: string | null; isFollowed: boolean };
 const chosenFrom = (userId: number) => ({
   id: true, name: true, mbid: true, mbidSource: true, _count: { select: { userStats: true, concerts: true } }, userStats: { where: { userId }, select: { id: true } },
 }) satisfies Prisma.ArtistSelect;
@@ -76,7 +76,7 @@ const chosenFrom = (userId: number) => ({
 async function ofMbid(db: Prisma.TransactionClient, userId: number, mbid: string): Promise<Ours | null> {
   const all = await db.artist.findMany({ where: { mbid, mbidSource: 'musicbrainz' }, orderBy: [{ userStats: { _count: 'desc' } }, { id: 'asc' }], select: chosenFrom(userId) });
   const one = all.find((a) => a.userStats.length > 0) ?? all[0];
-  return one ? { kind: 'theirs', id: one.id, name: one.name, isFollowed: one.userStats.length > 0 } : null;
+  return one ? { kind: 'theirs', id: one.id, name: one.name, mbid: one.mbid, isFollowed: one.userStats.length > 0 } : null;
 }
 
 /** Else whoever has the name. 'free': nobody follows them, and there are no concerts. 'namesake': that is somebody else. */
@@ -92,7 +92,7 @@ async function ourArtist(db: Prisma.TransactionClient, userId: number, mbid: str
     : isUnused ? 'free'
     // Whoever added them said that it is none of those MusicBrainz has. Of any other nobody has said who it is, and that isn't this user's to decide for the others
     : named.mbidSource === 'none' ? 'namesake' : 'theirs';
-  return { kind, id: named.id, name: named.name, isFollowed: named.userStats.length > 0 };
+  return { kind, id: named.id, name: named.name, mbid: named.mbid, isFollowed: named.userStats.length > 0 };
 }
 
 /**
@@ -120,10 +120,11 @@ export async function artistByMbid(userId: number, mbid: string, typed: string):
     const theirs = { mbid: mbid.toLowerCase(), mbidSource: 'musicbrainz', updatedAt: now };
     if (!here) return { id: (await tx.artist.create({ data: { name, ...theirs, createdAt: now }, select: { id: true } })).id, created: true };
     if (here.kind === 'namesake') return 'namesake';
-    if (here.kind === 'free') {
-      // What was known of whoever had the name before may be about somebody else: it is looked up anew
+    if (here.kind === 'free' && here.mbid?.toLowerCase() === theirs.mbid) await tx.artist.update({ where: { id: here.id }, data: theirs });
+    else if (here.kind === 'free') {
+      // What was known of whoever had the name before may be about somebody else: it is looked up and searched for anew
       await tx.artist.update({ where: { id: here.id }, data: { ...theirs, mbidCheckedAt: null, imageUrl: null, imageSource: null, imageCheckedAt: null, spotifyId: null, spotifyIdSource: null, spotifyCheckedAt: null } });
-      await tx.artistSearch.updateMany({ where: { artistId: here.id }, data: { site: null, about: null, names: null, lookedUpAt: null } });
+      await tx.artistSearch.deleteMany({ where: { artistId: here.id } });
     }
     return { id: here.id, created: false };
   }));
