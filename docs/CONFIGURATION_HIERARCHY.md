@@ -21,6 +21,7 @@ fills a global key the database doesn't have yet.
 | `SETLISTFM_API_KEY` | global | no songs to expect on a concert's page; playlists have the best-known songs ([SETLISTS.md](SETLISTS.md)) |
 | `TRANSITOUS_CONTACT` | global | rides of a trip are estimated from the distance ([TRIPS.md](TRIPS.md)) |
 | `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL` | the environment's, never in the database | no messages in Telegram; messages without a link ([TELEGRAM.md](TELEGRAM.md)) |
+| `MONITORING_LINKS` | the environment's, never in the database | no links to dashboards and alerts on the page Deliveries |
 
 Countries are not a setting. `UserActiveCountry` lists each user's, and the agent crawls
 those of all users (its own settings have a list for when the app doesn't answer). `COUNTRY_CODES` (environment) only names the countries

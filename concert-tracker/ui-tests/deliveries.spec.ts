@@ -63,6 +63,14 @@ test('an admin sees what the agent delivered and retries what was not written', 
   }
 });
 
+test('an admin gets from there to the dashboards and the alerts', async ({ page }) => {
+  await page.goto('/admin/ingest');
+  const links = page.getByRole('navigation', { name: 'Monitoring' }).getByRole('link');
+  await expect(links).toHaveText(['Dashboard', 'Alerts']);
+  await expect(links.first()).toHaveAttribute('href', 'https://grafana.example/d/one');
+  await expect(links.last()).toHaveAttribute('target', '_blank');
+});
+
 // The coordinates are left to pages.spec.ts: it opens this page at the same time.
 test('an admin sees how the background jobs are doing', async ({ page, user }, info) => {
   test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');

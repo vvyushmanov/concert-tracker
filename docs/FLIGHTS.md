@@ -67,6 +67,9 @@ that is only Interested and in a saved trip to come has no paid search of its ow
 one ticket, and once more for who sells a chosen one. The answer is kept six hours for everybody (`FlightSearch`). These requests have limits of
 their own, 30 a day and 300 in 30 days, so that neither the job nor the user waits for the other.
 
+**How many are left.** Ignav doesn't say, so the app counts what it sends (`ProviderUsage`). The metrics have the sum
+(`concert_api_quota_used{quota="free"}`, `lib/apiUsage.ts`); servers that share a key have to be added up.
+
 **Which offer.** The cheapest one is often a 25-hour trip. Offers are compared by price plus
 €15 for every hour on the way, the ride from the airport included (80 km/h). A live offer has
 to land by 15:00 on the first day and leave after 05:00 on the morning after the last.
