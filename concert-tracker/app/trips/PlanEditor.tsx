@@ -15,7 +15,7 @@ import { costsOf } from '@/lib/trips/costs';
 import { nearConcerts, type NearConcert } from '@/lib/trips/nearDays';
 import type { Fare } from '@/lib/trips/fares';
 import type { TripData } from '@/lib/trips/load';
-import { canBe, daysOf, LENGTH_NAME, missed, moveDays, visasFor, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
+import { canBe, daysOf, heldBy, LENGTH_NAME, missed, moveDays, overlap, visasFor, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
 import { about, citiesOf, dayText, daysText, factsText, listed, missedText, nowhereText, plural, plusTickets } from '@/lib/trips/view';
 import { atLeast, EASY } from '@/lib/trips/visas';
 import DayStrip from '@/app/components/DayStrip';
@@ -85,9 +85,16 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
       picks.push(...address.picks.filter((id) => !seen.includes(id) && !picks.includes(id)));
       musts.push(...address.must.filter((id) => !seen.includes(id)));
     }
-    // Said next to Undo: money was spent on it
-    const gone = next.plan && plan ? leftOut(plan, next.plan, rules, tickets, stays) : [];
-    onChange({ must: musts.filter((id) => picks.includes(id)), length: next.length ?? length, days: { out: now.out, back: now.back }, picks }, gone.length > 0 ? `${text}. No longer in the plan: ${listed(gone)}` : text);
+    const { out, back } = now;
+    // As it is opened then: a concert that was put off may fit again
+    const opened = { out, back, picks: heldBy({ out, back }, concerts.filter((c) => picks.includes(c.id))) };
+    onChange({ must: musts.filter((id) => picks.includes(id)), length: next.length ?? length, days: { out, back }, picks }, withLeftOut(text, { plan: opened, tickets }));
+  };
+  const choose = (next: Ticket[], text: string) => onTickets(next, withLeftOut(text, { plan: plan!, tickets: next }));
+  /** Said next to Undo: money was spent on it. */
+  const withLeftOut = (text: string, after: { plan: Plan; tickets: Ticket[] }) => {
+    const gone = plan ? leftOut({ plan, tickets }, after, rules, stays) : [];
+    return gone.length > 0 ? `${text}. No longer in the plan: ${listed(gone)}` : text;
   };
   const pick = (v: Version) => v.plan && change({ length: v.length, plan: v.plan }, `${LENGTH_NAME[v.length]}: ${daysText(v.plan)}`);
   const drop = (c: TripConcert) => change({ plan: { ...plan!, picks: plan!.picks.filter((p) => p !== c) } }, `${c.who} taken out`);
@@ -109,7 +116,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
     </div>
   );
   const near = (end: 'there' | 'back') => plan && otherDaysFor(plan, end, { ...rules, tickets, stays }, true);
-  const others = plan ? trip.trips.filter((t) => t.id !== saved?.id && t.out < plan.back && t.back > plan.out) : [];
+  const others = plan ? trip.trips.filter((t) => t.id !== saved?.id && overlap(t, plan)) : [];
   /** On a phone what is to be done about them is far below. */
   const visas = plan ? visasFor(plan, rules).filter((v) => !atLeast(v.state, EASY)) : [];
   const away = plan ? missed(plan, rules.going) : [];
@@ -144,7 +151,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
             </p>
             <OtherDays plan={plan} rules={rules} tickets={tickets} stays={stays} onTake={shift} />
             {others.length > 0 && (
-              <p className="mt-3 text-red-700 dark:text-red-400">
+              <p className="mt-3 break-words text-red-700 dark:text-red-400">
                 You have {others.length > 1 ? 'other trips' : 'another trip'} on these days: {others.map((t, i) => <Fragment key={t.id}>{i > 0 && ', '}<Link href={`/trips/${t.id}`} className="underline underline-offset-2">{t.name}</Link> ({daysText(t)})</Fragment>)}.
               </p>
             )}
@@ -170,7 +177,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
             ))}
             {saved && <New plan={plan} concerts={concerts} rules={rules} fresh={saved.fresh} onAdd={add} onTurnDown={saved.onTurnDown} />}
             <NearConcerts list={nearConcerts(concerts, plan, { ...rules, tickets, stays, fare: saved?.fare }, saved ? moved : [])} plan={plan} onAdd={addNear} />
-            <Days plan={plan} must={must} concerts={concerts} rules={rules} home={home} tickets={tickets} onTickets={onTickets} near={{ there: near('there'), back: near('back') }} onDays={shift} onDrop={drop} onAdd={add} onPin={pin} />
+            <Days plan={plan} must={must} concerts={concerts} rules={rules} home={home} tickets={tickets} onTickets={choose} near={{ there: near('there'), back: near('back') }} onDays={shift} onDrop={drop} onAdd={add} onPin={pin} />
           </div>
           <div className="grid min-w-0 content-start gap-4">
             {plan.picks.length > 0 && <RouteMap cities={plan.picks.map((c) => c.city)} home={home} />}

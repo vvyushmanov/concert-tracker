@@ -68,7 +68,10 @@ eq([[], paid, unknown, withStay(paid, praha, { amount: 0, currency: 'EUR' })].ma
 const longer: Plan = { ...plan, out: plan.out - 86_400 };
 eq([looseStays(staysOf(longer, RULES), paid), costsOf(longer, { ...RULES, stays: paid }).housing, looseStays(stays, paid)], [paid, 630, []], 'a day more: it is for other nights, and not counted');
 
-eq([leftOut(plan, longer, RULES, [on('air', 0, '23:50')], paid), leftOut(plan, { ...plan, back: plan.back + 86_400 }, RULES, [on('air', 0, '23:50')], paid), leftOut(longer, plan, RULES, [on('air', 0, '23:50')], paid)], [['Flight', 'housing in Wien'], [], []], 'a change says what it leaves out');
+const night = [on('air', 0, '23:50')];
+const out = (before: Plan, was: Ticket[], after: Plan, is: Ticket[]) => leftOut({ plan: before, tickets: was }, { plan: after, tickets: is }, RULES, paid);
+eq([out(plan, night, longer, night), out(plan, night, { ...plan, back: plan.back + 86_400 }, night), out(longer, night, plan, night)], [['Flight', 'housing in Wien'], [], []], 'a change says what it leaves out');
+eq([out(plan, night, plan, []), out(plan, [], plan, night), out(plan, [], plan, [on('air', 1, '14:00')])], [[], [], ['housing in Wien']], 'also one of the tickets: a night on the way needs no bed');
 eq([costsOf(longer, { ...RULES, tickets: [on('air', 0, '23:50')], stays: paid }).loose, costsOf(plan, { ...RULES, tickets: [on('air', 0, '23:50')], stays: paid }).loose], [[{ amount: 50, currency: 'EUR' }, { amount: 500, currency: 'GEL' }], []], 'and the costs what was paid for it');
 
 console.log('Stored:');

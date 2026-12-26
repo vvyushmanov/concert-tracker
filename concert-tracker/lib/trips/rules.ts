@@ -143,6 +143,9 @@ export const canBe = (next: TripDays, now: TripDays, rules: Pick<TripRules, 'tod
   (next.out > rules.today || next.out === now.out) && next.back > Math.max(next.out, rules.today) && (dayCount(next) <= rules.maxDays || dayCount(next) < dayCount(now));
 export const byDay = (list: TripConcert[]): TripConcert[] => [...list].sort((a, b) => a.day - b.day || a.last - b.last || a.id - b.id);
 
+/** Also when one ends on the day the other begins. */
+export const overlap = (a: TripDays, b: TripDays): boolean => a.out <= b.back && b.out <= a.back;
+
 /** Those of them a trip on these days holds: of two on the same evening the earlier one. */
 export function heldBy(days: TripDays, list: TripConcert[]): TripConcert[] {
   const picks: TripConcert[] = [];

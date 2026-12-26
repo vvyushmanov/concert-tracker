@@ -111,13 +111,21 @@ test('from another airport, and to another one', async ({ page, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 151 } });
   await onSale([['LIS-VIE', 147], ['VIE-LIS', 155]], []);
   await onSale([['LIS-BTS', 147], ['BTS-LIS', 155]], []);
-  await onSale([['FAO-BTS', 147], ['BTS-FAO', 155]], [{ euros: 64, name: null, legs: [flight('FAO', 'BTS', ['XX 3']), flight('BTS', 'FAO', ['XX 4'])] }]);
+  await onSale([['FAO-BTS', 147], ['BTS-FAO', 155]], [
+    { euros: 50, name: null, legs: [flight('FAO', 'BTS', ['XX 9'], '23:00', '17:50', { nights: 4 }), flight('BTS', 'FAO', ['XX 4'])] },
+    { euros: 64, name: null, legs: [flight('FAO', 'BTS', ['XX 3']), flight('BTS', 'FAO', ['XX 4'])] },
+  ]);
   await page.goto(`/trips/plan?must=${Alder.id}&len=week`);
   const there = dayRow(page, 0);
   await there.getByRole('button', { name: 'Choose a flight' }).click();
-  await there.getByLabel('Airport for Wien').selectOption('BTS');
-  await there.getByLabel('Home airport').selectOption('FAO');
-  await expect(there.getByRole('list', { name: 'Flights FAO to BTS, BTS to FAO' })).toContainText('€64');
+  // Seen from the way back, too: the cheaper one lands before six, but far from the city
+  const home = dayRow(page, 8);
+  await home.getByRole('button', { name: 'Choose a flight' }).click();
+  for (const row of [home, there]) {
+    await row.getByLabel('Airport for Wien').selectOption('BTS');
+    await row.getByLabel('Home airport').selectOption('FAO');
+    await expect(row.getByRole('list', { name: 'Flights FAO to BTS, BTS to FAO' }).getByRole('listitem')).toHaveText([/€64/, /€50.*Lands at 17:50 4 days later, 62 km from the city: too late for the concert/]);
+  }
   await expect(there.getByRole('link', { name: 'Search on Aviasales' })).toHaveAttribute('href', /\/FAO\d{4}BTS\d{4}1$/);
   await there.getByRole('button', { name: /^Choose Flight XX 3/ }).click();
   await expect(there).toContainText('XX 3: FAO → BTS');

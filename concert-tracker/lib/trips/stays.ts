@@ -88,13 +88,15 @@ export const withStay = (paid: PaidStay[], { city, from, to }: Nights, price: Mo
 /** Those the plan has no such nights for any more. */
 export const looseStays = (stays: Nights[], paid: PaidStay[]): PaidStay[] => paid.filter((p) => !stays.some((s) => same(s, p)));
 
-/** What is chosen or paid for and would have no place in `next` any more, in words: "Flight TP 1234", "housing in Wien". */
-export function leftOut(plan: Plan, next: Plan, rules: Pick<TripRules, 'rideHours'>, tickets: Ticket[], paid: PaidStay[]): string[] {
-  const was = chosenFor(plan, rules, tickets).loose;
-  const now = staysOf(plan, { ...rules, tickets });
+type Made = { plan: Plan; tickets: Ticket[] };
+/** What is chosen or paid for and has a place before a change, but none after it, in words: "Flight TP 1234", "housing in Wien". */
+export function leftOut(before: Made, after: Made, rules: Pick<TripRules, 'rideHours'>, paid: PaidStay[]): string[] {
+  const loose = ({ plan, tickets }: Made) => chosenFor(plan, rules, tickets).loose;
+  const stays = ({ plan, tickets }: Made) => staysOf(plan, { ...rules, tickets });
+  const [was, had] = [loose(before), stays(before)];
   return [
-    ...chosenFor(next, rules, tickets).loose.filter((t) => !was.includes(t)).map(ticketName),
-    ...looseStays(staysOf(next, { ...rules, tickets }), paid).flatMap((s) => now.find((n) => same(n, s)) ?? []).map((n) => `housing in ${n.place.name}`),
+    ...loose(after).filter((t) => !was.includes(t)).map(ticketName),
+    ...looseStays(stays(after), paid).flatMap((s) => had.find((n) => same(n, s)) ?? []).map((n) => `housing in ${n.place.name}`),
   ];
 }
 

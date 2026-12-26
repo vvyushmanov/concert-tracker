@@ -24,6 +24,9 @@ test('a flight to an airport far from the city is too late, though it lands in t
   await store('LNZ');
   await page.goto(`/trips/${id}`);
   await expect(dayRow(page, 0)).toContainText('Lands at 16:30, 205 km from the city: too late for the concert');
+  await store('lnz'); // as one may enter it by hand
+  await page.reload();
+  await expect(dayRow(page, 0)).toContainText('Lands at 16:30, 205 km from the city: too late for the concert');
   await store('PRG');
   await page.reload();
   await expect(dayRow(page, 0)).toContainText('LIS → PRG');
@@ -64,16 +67,17 @@ test('tickets without a price are said wherever the sum is', async ({ page, user
 });
 
 test('another trip on these days is named, but not the trip itself', async ({ page, user }) => {
-  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 6 } });
-  const id = await savedWith(user, [Alder.id], { name: 'Danube' });
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 9 } }); // there on the day the other one is back
+  const name = 'Danube'.repeat(16);
+  const id = await savedWith(user, [Alder.id], { name });
   const other = page.getByText('You have another trip on these days');
   await page.goto(`/trips/${id}`);
   await expect(dayRow(page, 4)).toContainText(Alder.name);
   await expect(other).toHaveCount(0);
   await page.goto(`/trips/plan?must=${Birch.id}`);
-  await expect(other).toHaveText(`You have another trip on these days: Danube (${span(0, 8)}).`);
+  await expect(other).toHaveText(`You have another trip on these days: ${name} (${span(0, 8)}).`);
   await fine(page);
-  await other.getByRole('link', { name: 'Danube' }).click();
+  await other.getByRole('link', { name }).click();
   await expect(page).toHaveURL(new RegExp(`/trips/${id}$`));
 });
 

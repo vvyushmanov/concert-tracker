@@ -93,6 +93,7 @@ export function parseTicket(v: unknown): Ticket | null {
   if ((euros !== null && !isCount(euros, MAX_EUROS)) || (name !== null && !text(name, 100)) || (link !== null && !linkFrom(link))) return null;
   const legs = v.legs.map((l): TicketLeg | null => {
     const journey = parseJourney(l);
+    if (journey && by === 'air') for (const end of ['from', 'to'] as const) if (/^[a-z]{3}$/i.test(journey[end])) journey[end] = journey[end].toUpperCase();
     if (!journey || !isEnd(l.start) || !isEnd(l.end) || l.start === l.end || !isDay(l.day) || (l.like !== undefined && !isDay(l.like))) return null;
     return { start: l.start, end: l.end, day: l.day, ...journey, ...(l.like !== undefined && { like: l.like }) };
   });

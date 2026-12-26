@@ -161,6 +161,7 @@ test('a price that a night on the way puts aside is still there after a reload, 
   await there.getByRole('button', { name: 'Choose it' }).click();
   const loose = page.getByRole('list', { name: 'Prices for nights that are not in this plan' });
   await expect(loose).toContainText('€321');
+  await expect(page.getByRole('status').filter({ hasText: 'No longer in the plan: housing in Wien' })).toBeVisible();
   await page.reload();
   await expect(loose).toContainText('€321');
   await there.getByRole('button', { name: 'Remove' }).click();
