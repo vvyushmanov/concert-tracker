@@ -183,8 +183,10 @@ test('a reminder pressed twice quickly keeps the last press', async ({ page, use
   await expect(near).not.toBeChecked();
   await expect(visa).toBeChecked();
   const done = saved(page);
+  await prisma.trip.update({ where: { id }, data: { remindNear: true } });
   release();
   await done;
+  await expect(near).toBeChecked(); // loaded again: done later, that would take back what is said below
   await expect(visa).toBeChecked();
   expect((await prisma.trip.findUniqueOrThrow({ where: { id } })).remindVisa).toBe(true);
 
