@@ -131,7 +131,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
   };
 
   const { concerts, rules, loaded } = trip;
-  const need = daysNeeded(concerts.filter((c) => address.must.includes(c.id)), address.days, rules.today);
+  const need = daysNeeded(concerts.filter((c) => address.must.includes(c.id)), address, rules.today);
   const days = open.plan!; // a saved trip has days
   const watched = isWatched(days, sources, rules.today, tickets);
   return (

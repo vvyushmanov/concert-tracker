@@ -353,8 +353,9 @@ console.log('\ngood weeks');
   eq(all([fa, fb, fc, paris], { ...RULES, going: [{ ...going('Paris')[0], id: paris.id }] }).map((w) => w.slice(22)), [String(names([paris]))], 'but one to that concert, also when others would be better');
 }
 
-eq(days(daysNeeded([{ day: d('2027-02-09'), last: d('2027-02-10') }], null, RULES.today)), '2027-01-24 2027-02-26', 'concerts of 16 days before and after');
-eq(days(daysNeeded([{ day: d('2027-01-09'), last: d('2027-01-09') }], on('2027-01-07', '2027-02-02'), RULES.today)), '2027-01-04 2027-02-02', 'from today on, and to the end of the trip');
+eq(days(daysNeeded([{ day: d('2027-02-09'), last: d('2027-02-10') }], { days: null, picks: [] }, RULES.today)), '2027-01-17 2027-03-05', 'concerts of 16 days before and after, and a week more');
+eq(days(daysNeeded([{ day: d('2027-01-09'), last: d('2027-01-09') }], { days: on('2027-01-07', '2027-02-10'), picks: [] }, RULES.today)), '2027-01-04 2027-02-10', 'from today on, and to the end of the trip');
+eq(days(daysNeeded([], { days: on('2027-02-06', '2027-02-14'), picks: [1] }, RULES.today)), '2027-01-30 2027-02-21', 'a week around a plan without a must');
 
 console.log('\nlimits');
 eq(parseLimits({ rideHours: 4, maxDays: 9, nightEuros: 55 }), { rideHours: 4, maxDays: 9, nightEuros: 55 }, 'as offered');

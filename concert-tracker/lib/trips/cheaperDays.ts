@@ -29,7 +29,7 @@ export interface OpenFlight {
 }
 export type End = 'there' | 'back';
 export type Ends<T> = { there: T | null; back: T | null };
-type Rules = TripRules & { tickets: Ticket[]; stays: PaidStay[] };
+export type Rules = TripRules & { tickets: Ticket[]; stays: PaidStay[] };
 
 /** The flights there and back; null: it is by land, over, or chosen already. */
 export function openFlights(plan: Plan, rules: Pick<Rules, 'today' | 'rideHours' | 'tickets'>): Ends<OpenFlight> {
@@ -56,14 +56,20 @@ export interface CheaperDays {
   workdays: number[];
 }
 
+/** With another plan: does what is chosen for the ways and was entered for housing still fit, and is there no other concert the user is going to that it would be over? */
+export function keepsWith(plan: Plan, rules: Rules): (next: Plan) => boolean {
+  const going = missed(plan, rules.going).map((g) => g.id);
+  const looseWith = (p: Plan) => [...chosenFor(p, rules, rules.tickets).loose, ...looseStays(staysOf(p, rules), rules.stays)];
+  const loose = looseWith(plan);
+  return (next) => looseWith(next).every((x) => loose.includes(x)) && missed(next, rules.going).every((g) => going.includes(g.id));
+}
+
 /**
  * Does all of the plan stay as it is on other days: the concerts, what is chosen for the ways, what was entered for housing?
  * `anyRoute`: also when one would fly from or to another airport then.
  */
 function fitsFor(plan: Plan, rules: Rules, anyRoute = false): (next: Plan) => boolean {
-  const going = missed(plan, rules.going).map((g) => g.id);
-  const looseWith = (p: Plan) => [...chosenFor(p, rules, rules.tickets).loose, ...looseStays(staysOf(p, rules), rules.stays)];
-  const loose = looseWith(plan);
+  const keeps = keepsWith(plan, rules);
   const routes = (p: Plan) => { const { there, back } = openFlights(p, rules); return [there, back].map((f) => f && (anyRoute || `${f.from}-${f.to}`)).join(); };
   return (next) => {
     const [isOut, isBack] = [next.out !== plan.out, next.back !== plan.back];
@@ -73,7 +79,7 @@ function fitsFor(plan: Plan, rules: Rules, anyRoute = false): (next: Plan) => bo
     if (isBack && wayProblems(next).back) return false;
     // The prices are of these flights: with other days a ticket may be for one of them, or another airport be better
     if (routes(next) !== routes(plan)) return false;
-    return looseWith(next).every((x) => loose.includes(x)) && missed(next, rules.going).every((g) => going.includes(g.id));
+    return keeps(next);
   };
 }
 

@@ -12,6 +12,7 @@ import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { planHref, type Address, type OpenPlan } from '@/lib/trips/address';
 import { otherDaysFor } from '@/lib/trips/cheaperDays';
 import { costsOf } from '@/lib/trips/costs';
+import { nearConcerts, type NearConcert } from '@/lib/trips/nearDays';
 import type { Fare } from '@/lib/trips/fares';
 import type { TripData } from '@/lib/trips/load';
 import { canBe, daysOf, LENGTH_NAME, missed, moveDays, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
@@ -21,6 +22,7 @@ import { priceOf, type Ticket } from '@/lib/trips/tickets';
 import type { PaidStay } from '@/lib/trips/stays';
 import Costs from './Costs';
 import OtherDays from './OtherDays';
+import NearConcerts from './NearConcerts';
 import Days from './Days';
 import { PricesProvider } from './Prices';
 import Stays from './Stays';
@@ -86,6 +88,8 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
   const drop = (c: TripConcert) => change({ plan: { ...plan!, picks: plan!.picks.filter((p) => p !== c) } }, `${c.who} taken out`);
   const add = ({ concert, picks, gone }: Swap) =>
     change({ plan: { ...plan!, picks } }, `${concert.who} ${gone.length > 0 ? `instead of ${listed(gone.map((g) => g.who))}` : 'added'}${saved && concert.status === 'NONE' ? ', and marked Interested' : ''}`);
+  const addNear = ({ concert, plan: next }: NearConcert) =>
+    change({ plan: next }, `${concert.who} added: ${daysText(next)}${saved && concert.status === 'NONE' ? ', and marked Interested' : ''}`);
   const pin = (c: TripConcert) =>
     change({ must: must.includes(c) ? must.filter((m) => m !== c) : [...must, c] }, must.includes(c) ? `${c.who} is no must any more` : `${c.who} is a must: the versions are built around it`);
   const shift = (days: TripDays) => {
@@ -146,6 +150,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
               </div>
             ))}
             {saved && <New plan={plan} concerts={concerts} rules={rules} fresh={saved.fresh} onAdd={add} onTurnDown={saved.onTurnDown} />}
+            <NearConcerts list={nearConcerts(concerts, plan, { ...rules, tickets, stays, fare: saved?.fare }, saved ? moved : [])} plan={plan} onAdd={addNear} />
             <Days plan={plan} must={must} concerts={concerts} rules={rules} home={home} tickets={tickets} onTickets={onTickets} near={{ there: near('there'), back: near('back') }} onDays={shift} onDrop={drop} onAdd={add} onPin={pin} />
           </div>
           <div className="grid min-w-0 content-start gap-4">

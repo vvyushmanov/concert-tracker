@@ -127,7 +127,7 @@ test('the first and the last day move', async ({ page, user }) => {
 });
 
 test('a must at the edge asks for the concerts around it, and the page keeps its title', async ({ page, user }) => {
-  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 13 }, Cedar: { city: 'Wien', day: 21, favorite: true } });
+  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 0 }, Birch: { city: 'Wien', day: 14 }, Cedar: { city: 'Wien', day: 28, favorite: true } });
   await page.goto(`/trips/plan?must=${Alder.id}&len=two`);
   await expect(version(page, 'Two weeks')).toContainText('2 concerts · Wien');
   // Every title the page has from here on, also for a few milliseconds (#333)
@@ -139,7 +139,7 @@ test('a must at the edge asks for the concerts around it, and the page keeps its
   await page.getByRole('button', { name: `Must see ${Birch.name}` }).click();
   await page.getByRole('button', { name: `Must see ${Alder.name}` }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Trip around ${Birch.name}`);
-  // Cedar is 17 days after the concert the page was opened for: no version can be picked before it is there
+  // Cedar is 28 days after the concert the page was opened for: no version can be picked before it is there
   await expect(version(page, 'Two weeks')).toHaveAttribute('aria-pressed', 'true');
   await version(page, 'Two weeks').click();
   await expect(page.getByRole('button', { name: `Take out ${Cedar.name}` })).toBeVisible();

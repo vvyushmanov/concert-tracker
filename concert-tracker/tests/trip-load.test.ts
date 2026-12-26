@@ -70,9 +70,9 @@ async function run() {
     } });
   };
   const main = await show('main', wien, 60, mine, { tickets: JSON.stringify([{ vendor: 'x', price: '30.5 EUR', url: 'https://test.local/t' }]) });
-  const [before, after] = [await show('before', vienna, 44), await show('after', vienna, 76)];
-  await show('too-early', wien, 43);
-  await show('too-late', wien, 77);
+  const [before, after] = [await show('before', vienna, 37), await show('after', vienna, 83)];
+  await show('too-early', wien, 36);
+  await show('too-late', wien, 84);
   await show('not-mine', wien, 61, theirs);
   await show('not-my-country', paris, 62);
   await show('home', lisbon, 63);
@@ -99,7 +99,7 @@ async function run() {
 
   console.log('\nwhich concerts');
   const trip = (await load(`must=${main.id}`)) as TripData;
-  eq(names(trip), ids(main, before, after, near, gone), '16 days around it, of my artists and countries, away from home and what is next to it; a vanished one is known, not offered');
+  eq(names(trip), ids(main, before, after, near, gone), '23 days around it, a week more than the longest trip, of my artists and countries, away from home and what is next to it; a vanished one is known, not offered');
   const by = (id: number) => trip.concerts.find((c) => c.id === id)!;
   eq(by(main.id).city.key === by(before.id).city.key, true, 'two spellings are one city');
   eq([by(main.id).status, by(gone.id).delisted], ['NONE', true], 'another user’s mark is not mine');
@@ -146,9 +146,9 @@ async function run() {
   const days = (out: number, back: number) => `out=${concertDayKey(today + out * DAY)}&back=${concertDayKey(today + back * DAY)}`;
   const few = (await load(`${days(58, 62)}&with=${main.id}`)) as TripData;
   eq([few.concerts.some((c) => c.id === after.id), few.concerts.find((c) => c.id === main.id)!.way], [false, await way()], 'the same in a plan of a few days, without that other concert');
-  const late = await show('late', wien, 107);
+  const late = await show('late', wien, 117);
   const far = async (query: string) => ((await load(query)) as TripData).concerts.find((c) => c.id === late.id)!.way.basis;
-  eq([await far(`${days(105, 110)}&with=${late.id}`), await far(`must=${late.id}`)], ['guess', 'guess'], 'one of more than 30 days before says nothing');
+  eq([await far(`${days(115, 120)}&with=${late.id}`), await far(`must=${late.id}`)], ['guess', 'guess'], 'one of more than 30 days before says nothing');
   await prisma.concert.delete({ where: { id: late.id } });
   // Two on one evening, each with a fare; and one between two others
   const [cheaper, dearer] = [await show('cheaper', wien, 140), await show('dearer', wien, 140)];

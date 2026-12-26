@@ -86,7 +86,7 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
   if (about.length === 0 && !address.days) return { problem: 'gone' };
   if (about.length > 0 && !address.days && about.every((c) => c.dateStart <= today)) return { problem: 'over' };
 
-  const loaded = daysNeeded(about.map((c) => ({ day: c.dateStart, last: lastDay(c) })), address.days, today);
+  const loaded = daysNeeded(about.map((c) => ({ day: c.dateStart, last: lastDay(c) })), address, today);
   // Some days more, for their fares: a concert has the same one in every plan, whatever days that is about
   const wide = { out: Math.max(today, loaded.out - FARE_DAYS * DAY), back: loaded.back + FARE_DAYS * DAY };
   // What they are going to comes too, wherever it is: a trip must not be planned over it unnoticed
