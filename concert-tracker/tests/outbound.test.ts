@@ -1,7 +1,8 @@
 /** Counting what is asked of others (lib/outbound.ts), with real requests to a server of our own. No database. */
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { outboundStats, SECONDS, serviceOf, watchRequests } from '../lib/outbound';
+import { outboundStats, serviceOf, watchRequests } from '../lib/outbound';
+import { SECONDS } from '../lib/requestStats';
 import { renderLimitMetrics, renderRequestMetrics } from '../lib/metricsText';
 import { whyPaused } from '../lib/providers/pauses';
 
