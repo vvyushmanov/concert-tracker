@@ -48,7 +48,7 @@ Everything but the tickets is an estimate, and the page says so.
 
 ## Where to stay, and prices in other currencies (#391, `lib/trips/stays.ts`, `lib/currencies.ts`)
 
-- **The nights in each city** follow from the plan: from the day of the ride there to that of the ride on. Google Maps, Booking.com and Airbnb open for them, near
+- **The nights in each city** follow from the plan: from the day of the ride there to that of the ride on. A night on the way, of a chosen flight or train, needs no bed. Google Maps, Booking.com and Airbnb open for them, near
   the venue when all concerts of the stay are at one.
 - **A price** can be entered for those nights, and for a flight, train or bus: one person's part, in the currency it was paid in. It is stored like that (`Trip.stays`, `Trip.tickets`)
   and converted each time it is read. The price of housing belongs to its city and nights: when the plan has them no more, the page says so and doesn't count it. Friends never see one.

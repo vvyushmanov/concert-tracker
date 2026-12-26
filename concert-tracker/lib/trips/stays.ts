@@ -8,6 +8,7 @@ import type { ConcertPlaceFacts } from '@/lib/concertLinks';
 import { parseMoney, type Money } from '@/lib/currencies';
 import type { City } from './rides';
 import { ridesOf, type Plan, type TripConcert, type TripRules } from './rules';
+import { chosenFor, type Stretch, type Ticket } from './tickets';
 
 /** The nights in one city, midnight UTC. */
 export interface Nights<C = number> {
@@ -53,12 +54,25 @@ export function readStays(stored: string | null): PaidStay[] {
   }
 }
 
-/** Where one sleeps from the day one leaves to the day one is back. After a ride it is the next city. */
-export function staysOf(plan: Plan, rules: Pick<TripRules, 'rideHours'>): StayInPlan[] {
+/** Who gets there before this needs a bed for the night that is ending, as lib/flights/tripDays.ts has it. */
+const MORNING = '05:00';
+
+/**
+ * Where one sleeps from the day one leaves to the day one is back. After a ride it is the next city. A night on the
+ * way there needs no bed: known of a flight or train that is chosen (`tickets`).
+ */
+export function staysOf(plan: Plan, rules: Pick<TripRules, 'rideHours'> & { tickets?: Ticket[] }): StayInPlan[] {
   if (plan.picks.length === 0) return [];
   const rides = ridesOf(plan.picks, rules);
+  const { of } = chosenFor(plan, rules, rules.tickets ?? []);
+  const firstNight = (way: Stretch): number => {
+    const leg = of(way)?.leg;
+    return leg && leg.nights > 0 ? leg.day + (leg.nights - (leg.arrives < MORNING ? 1 : 0)) * DAY : way.day;
+  };
   return [plan.picks[0].city, ...rides.map((r) => r.to)].flatMap((place, i) => {
-    const [from, to] = [rides[i - 1]?.day ?? plan.out, rides[i]?.day ?? plan.back];
+    const ride = rides[i - 1];
+    const from = firstNight(ride ? { start: ride.from.key, end: ride.to.key, day: ride.day } : { start: 'home', end: place.key, day: plan.out });
+    const to = rides[i]?.day ?? plan.back;
     const [first, last] = [rides[i - 1]?.before, rides[i]?.after];
     const [a, b] = [first ? plan.picks.indexOf(first) : 0, last ? plan.picks.indexOf(last) : plan.picks.length - 1];
     return from < to ? [{ city: place.key, from, to, place, concerts: plan.picks.slice(a, b + 1) }] : [];

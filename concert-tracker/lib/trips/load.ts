@@ -1,6 +1,6 @@
 /** The concerts a trip can be made of (#216), and the user's limits. Server only. */
 import { resolveConcertId } from '@/lib/concertAlias';
-import { homeAsCity } from '@/lib/closer';
+import { homeAsCity, homeCountry } from '@/lib/closer';
 import { dayWindowWhere, getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS as DAY, lastDay, serverToday } from '@/lib/concertDates';
 import { artistsLabel, eventLine, lowestPrice, rowArtists } from '@/lib/concertRow';
@@ -152,7 +152,7 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
   const news = newSince === Infinity ? null : await getNews(userId, concerts, newSince);
   return {
     home,
-    currencies: { own, home: departures[0]?.country.toLowerCase() ?? null },
+    currencies: { own, home: (homeCountry(home) ?? departures[0]?.country)?.toLowerCase() ?? null },
     fresh: news ? list.flatMap(({ id }) => (news.has(id) ? id : [])) : [],
     passport: visas && visas.passport,
     rules: {

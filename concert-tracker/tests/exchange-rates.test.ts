@@ -4,6 +4,7 @@
  *
  *   tools/ts-tests.sh exchange-rates
  */
+import './require-test-db';
 import { CURRENCIES } from '@/lib/currencies';
 import { getRates, refreshRates } from '@/lib/exchangeRates';
 import { changeOwnCurrency, getOwnCurrencies } from '@/lib/ownCurrencies';

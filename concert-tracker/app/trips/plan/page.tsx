@@ -33,7 +33,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   if (must.join() !== address.must.join() || picks.join() !== address.picks.join()) redirect(planHref({ ...address, must, picks }));
 
   const trip = await loadTrip(parseInt(session.user.id), address);
-  if (!('problem' in trip)) return <>{title}<PlanClient trip={trip} /></>;
+  if (!('problem' in trip)) return <>{title}<PlanClient trip={trip} userId={session.user.id} /></>;
   return (
     <div className="min-h-page bg-gray-50 py-6 dark:bg-gray-900 sm:py-8">
       {title}

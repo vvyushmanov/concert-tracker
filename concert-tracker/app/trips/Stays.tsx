@@ -6,7 +6,8 @@ import { bedSites } from '@/lib/concertLinks';
 import { moneyText } from '@/lib/currencies';
 import { euros } from '@/lib/flights/view';
 import type { Plan, TripConcert, TripRules } from '@/lib/trips/rules';
-import { looseStays, nightsOf, paidFor, placeOf, staysOf, withStay, type PaidStay, type StayInPlan } from '@/lib/trips/stays';
+import type { Ticket } from '@/lib/trips/tickets';
+import { looseStays, MAX_STAYS, nightsOf, paidFor, placeOf, staysOf, withStay, type PaidStay, type StayInPlan } from '@/lib/trips/stays';
 import { about, daysText, plural } from '@/lib/trips/view';
 import { Out } from './Chosen';
 import { PriceField, priceIn, typed, usePrices } from './Prices';
@@ -17,14 +18,16 @@ interface StaysProps {
   /** All the app knows of: a price may be for a city the plan has no more. */
   concerts: TripConcert[];
   rules: TripRules;
+  /** What is chosen for its ways: a night on the way needs no bed. */
+  tickets: Ticket[];
   paid: PaidStay[];
   /** `text`: what the change did. */
   onPaid: (next: PaidStay[], text: string) => void;
 }
 
-export default function Stays({ plan, concerts, rules, paid, onPaid }: StaysProps) {
+export default function Stays({ plan, concerts, rules, tickets, paid, onPaid }: StaysProps) {
   const { rates } = usePrices();
-  const stays = staysOf(plan, rules);
+  const stays = staysOf(plan, { ...rules, tickets });
   const loose = looseStays(stays, paid);
   const nameOf = (id: number) => concerts.find((c) => c.city.key === id)?.city.name ?? 'another city';
   if (stays.length === 0 && loose.length === 0) return null;
@@ -48,8 +51,8 @@ export default function Stays({ plan, concerts, rules, paid, onPaid }: StaysProp
   );
 }
 
-function Stay({ stay, rules, paid, onPaid }: Omit<StaysProps, 'plan' | 'concerts'> & { stay: StayInPlan }) {
-  const { rates, usual } = usePrices();
+function Stay({ stay, rules, paid, onPaid }: Omit<StaysProps, 'plan' | 'concerts' | 'tickets'> & { stay: StayInPlan }) {
+  const { rates, usual, used } = usePrices();
   const [open, setOpen] = useState(false);
   const row = useRef<HTMLLIElement>(null);
   const price = paidFor(stay, paid)?.price ?? null;
@@ -75,24 +78,25 @@ function Stay({ stay, rules, paid, onPaid }: Omit<StaysProps, 'plan' | 'concerts
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`${price ? 'Change' : 'Enter'} the price for ${name}`} className={button}>{price ? 'Change the price' : 'Enter the price'}</button>
         {price && <button type="button" onClick={() => done(withStay(paid, stay, null), `Price of housing in ${name} removed`)} aria-label={`Remove the price for ${name}`} className={button}>Remove</button>}
       </div>
-      {open && <Price start={typed(price, usual)} nights={nights} onDone={(next) => done(withStay(paid, stay, next), `Housing in ${name}: ${moneyText(next, rates)}`)} onCancel={() => setOpen(false)} />}
+      {open && <Price start={typed(price, usual)} nights={nights} full={!price && paid.length >= MAX_STAYS} onDone={(next) => { used(next.currency); done(withStay(paid, stay, next), `Housing in ${name}: ${moneyText(next, rates)}`); }} onCancel={() => setOpen(false)} />}
     </li>
   );
 }
 
-function Price({ start, nights, onDone, onCancel }: { start: ReturnType<typeof typed>; nights: number; onDone: (price: NonNullable<ReturnType<typeof priceIn>>) => void; onCancel: () => void }) {
+/** `full`: the trip keeps no more of them. */
+function Price({ start, nights, full, onDone, onCancel }: { start: ReturnType<typeof typed>; nights: number; full: boolean; onDone: (price: NonNullable<ReturnType<typeof priceIn>>) => void; onCancel: () => void }) {
   const [value, setValue] = useState(start);
   const [wrong, setWrong] = useState(false);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const price = priceIn(value);
-    if (price) onDone(price);
+    if (price && !full) onDone(price);
     else setWrong(true);
   };
   return (
     <form onSubmit={submit} aria-label="The price of housing" className="mt-2 grid gap-3 rounded-lg border border-gray-300 p-3 dark:border-gray-600">
       <PriceField name={nights === 1 ? 'Your part, one night' : `Your part, all ${nights} nights`} value={value} onChange={setValue} required />
-      {wrong && <p role="alert" className={problemText}>That is no price we can keep.</p>}
+      {wrong && <p role="alert" className={problemText}>{full ? `A trip keeps ${MAX_STAYS} prices of housing. Remove one that is for other nights first.` : 'That is no price we can keep.'}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className="min-h-[44px] rounded-lg bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800">Save</button>
         <button type="button" onClick={onCancel} className={button}>Cancel</button>

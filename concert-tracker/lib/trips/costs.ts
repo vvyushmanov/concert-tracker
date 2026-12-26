@@ -28,9 +28,10 @@ export interface Costs {
 
 export function costsOf(plan: Plan, rules: CostRules): Costs {
   const { picks } = plan;
-  const nights = dayCount(plan) - 1;
   const stays = staysOf(plan, rules).map((s) => ({ nights: nightsOf(s), price: paidFor(s, rules.stays ?? [])?.price ?? null }));
   const known = stays.map(({ price }) => price && toEuros(price, rules.rates));
+  // Without a concert nobody knows where, but one sleeps
+  const nights = picks.length > 0 ? stays.reduce((all, s) => all + s.nights, 0) : dayCount(plan) - 1;
   const usual = nights - stays.reduce((all, s, i) => all + (known[i] === null ? 0 : s.nights), 0);
   const housing = Math.round(usual * rules.nightEuros + known.reduce<number>((all, e) => all + (e ?? 0), 0));
   const { there, back, rides: between, fare, paid, unrated } = pricedWays(plan, rules);

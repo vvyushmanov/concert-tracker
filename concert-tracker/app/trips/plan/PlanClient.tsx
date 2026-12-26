@@ -21,9 +21,9 @@ import { send } from '../send';
 import { usePlan } from '../usePlan';
 import { carryOver } from '../useRefresh';
 
-/** What is chosen isn't in the address: it would be too long. A tab keeps it for the plan in it. */
-const KEPT = 'plan-tickets';
-const KEPT_STAYS = 'plan-stays';
+/** What is chosen isn't in the address: it would be too long. A tab keeps it for the plan in it, and for the
+ *  user: another one may sign in there. */
+const keysOf = (userId: string) => ({ tickets: `plan-tickets ${userId}`, stays: `plan-stays ${userId}` });
 const keptAs = (key: string): unknown => JSON.parse(sessionStorage.getItem(key) ?? '[]');
 function keep(key: string, list: unknown[]) {
   try {
@@ -33,7 +33,8 @@ function keep(key: string, list: unknown[]) {
   }
 }
 
-export default function PlanClient({ trip }: { trip: TripData }) {
+export default function PlanClient({ trip, userId }: { trip: TripData; userId: string }) {
+  const keys = keysOf(userId);
   const { concerts, rules, loaded } = trip;
   const router = useRouter();
   const query = useSearchParams();
@@ -68,10 +69,10 @@ export default function PlanClient({ trip }: { trip: TripData }) {
   useEffect(() => {
     if (!plan) return;
     try {
-      const kept = parseTickets(keptAs(KEPT)) ?? [];
-      const paid = parseStays(keptAs(KEPT_STAYS)) ?? [];
-      const gone = looseStays(staysOf(plan, rules), paid);
+      const kept = parseTickets(keptAs(keys.tickets)) ?? [];
+      const paid = parseStays(keptAs(keys.stays)) ?? [];
       const { loose } = chosenFor(plan, rules, kept);
+      const gone = looseStays(staysOf(plan, { ...rules, tickets: kept }), paid);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- the server doesn't know them
       setTickets(kept.filter((t) => !loose.includes(t)));
       setStays(paid.filter((s) => !gone.includes(s)));
@@ -82,11 +83,11 @@ export default function PlanClient({ trip }: { trip: TripData }) {
   }, []);
   const choose = (next: Ticket[]) => {
     setTickets(next);
-    keep(KEPT, next);
+    keep(keys.tickets, next);
   };
   const pay = (next: PaidStay[]) => {
     setStays(next);
-    keep(KEPT_STAYS, next);
+    keep(keys.stays, next);
   };
   /** As it is now. */
   const draft: Draft = { plan: address, tickets, stays };
@@ -108,8 +109,8 @@ export default function PlanClient({ trip }: { trip: TripData }) {
     const wanted = { must: must.map((c) => c.id), length: null, days: { out: plan.out, back: plan.back }, picks: plan.picks.map((c) => c.id) };
     const answer = await send('', 'POST', { name: tripName(plan), plan: writeAddress(wanted), tickets, stays });
     if (!answer?.ok) return setSaving('failed');
-    sessionStorage.removeItem(KEPT);
-    sessionStorage.removeItem(KEPT_STAYS);
+    sessionStorage.removeItem(keys.tickets);
+    sessionStorage.removeItem(keys.stays);
     const { id, marked } = answer.body;
     carryOver({ text: `Saved to your trips${marked > 0 ? `. ${plural(marked, 'concert')} marked Interested` : ''}` });
     router.replace(`/trips/${id}`);

@@ -8,6 +8,7 @@ import { ALWAYS, CURRENCIES, currencyName, currencyOf, moneyText, offered, parse
 import { costsOf, housingBasis } from '@/lib/trips/costs';
 import type { City } from '@/lib/trips/rides';
 import { DEFAULT_LIMITS, type Plan, type TripConcert, type TripRules, type Way } from '@/lib/trips/rules';
+import type { Ticket } from '@/lib/trips/tickets';
 import { looseStays, MAX_STAYS, nightsOf, paidFor, parseStays, placeOf, readStays, staysOf, storeStays, withStay, type PaidStay } from '@/lib/trips/stays';
 
 let failed = 0;
@@ -44,6 +45,15 @@ eq(stays.map((s) => [s.place.name, concertDayKey(s.from), concertDayKey(s.to), n
 eq(stays.reduce((n, s) => n + nightsOf(s), 0), costsOf(plan, RULES).nights, 'all nights of the trip, none twice');
 eq(staysOf({ ...plan, picks: [] }, RULES), [], 'without concerts nobody knows where');
 eq([placeOf(stays[0]).venue, placeOf(stays[1]).venue, placeOf(stays[1]).cityMapping.originalCity], ['Hall', '', 'Praha'], 'near the venue when there is one, else in the city');
+
+/** A flight there on 6 February, or a train on the 11th. */
+const on = (by: Ticket['by'], nights: number, arrives: string): Ticket => {
+  const leg = by === 'air' ? { start: 'home' as const, end: 1, day: d('2027-02-06') } : { start: 1, end: 2, day: d('2027-02-11') };
+  return { by, euros: 50, name: null, link: null, legs: [{ ...leg, leaves: '20:00', arrives, nights, minutes: null, changes: null, from: '', to: '', lines: [] }] };
+};
+const nightsWith = (...tickets: Ticket[]) => [...staysOf(plan, { ...RULES, tickets }).map(nightsOf), costsOf(plan, { ...RULES, tickets }).nights, costsOf(plan, { ...RULES, tickets }).housing];
+eq([nightsWith(), nightsWith(on('air', 0, '23:50')), nightsWith(on('air', 1, '02:10')), nightsWith(on('air', 1, '14:00')), nightsWith(on('land', 1, '07:30')), nightsWith(on('air', 2, '03:00'), on('land', 1, '07:30'))],
+  [[5, 3, 8, 560], [5, 3, 8, 560], [5, 3, 8, 560], [4, 3, 7, 490], [5, 2, 7, 490], [4, 2, 6, 420]], 'a night on the way needs no bed, one that ends there at two in the morning does');
 
 console.log('What was paid:');
 const [wien, praha] = stays;

@@ -28,7 +28,7 @@ export default function ByHand({ way, other, by: guess, old, onDone, onCancel }:
 }) {
   const [by, setBy] = useState(old?.by ?? guess);
   const [legs, setLegs] = useState<Leg[]>(old?.legs.map((l) => ({ ...l, lines: l.lines.join(', '), nextDay: l.nights > 0 })) ?? [EMPTY]);
-  const { usual } = usePrices();
+  const { usual, used } = usePrices();
   const [price, setPrice] = useState(() => typed(old && priceOf(old), usual));
   const [href, setHref] = useState(old?.link ?? '');
   const [wrong, setWrong] = useState(false);
@@ -53,6 +53,7 @@ export default function ByHand({ way, other, by: guess, old, onDone, onCancel }:
         };
       }),
     });
+    if (ticket?.price) used(ticket.price.currency);
     if (ticket) onDone(ticket);
     else setWrong(true);
   };

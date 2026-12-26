@@ -98,7 +98,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
   const away = plan ? missed(plan, rules.going) : [];
   const pinIcon = <Pin aria-label="the pin" className="inline h-4 w-4 align-text-bottom" />;
   const countries = [...(plan?.picks ?? []).map((c) => c.city.country), trip.currencies.home ?? ''];
-  // As the last one that was entered
+  // Until one is entered here
   const usual = [...tickets.map(priceOf), ...stays.map((s) => s.price)].findLast((p) => p !== null)?.currency ?? 'EUR';
   return (
     <PricesProvider countries={countries} own={trip.currencies.own} usual={usual} rates={rules.rates}>
@@ -145,7 +145,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
           <div className="grid min-w-0 content-start gap-4">
             {plan.picks.length > 0 && <RouteMap cities={plan.picks.map((c) => c.city)} home={home} />}
             <Visas plan={plan} trip={trip} />
-            <Stays plan={plan} concerts={trip.concerts} rules={rules} paid={stays} onPaid={onStays} />
+            <Stays plan={plan} concerts={trip.concerts} rules={rules} tickets={tickets} paid={stays} onPaid={onStays} />
             <Costs plan={plan} rules={rules} fare={saved?.fare} tickets={tickets} stays={stays} />
             {children}
           </div>
