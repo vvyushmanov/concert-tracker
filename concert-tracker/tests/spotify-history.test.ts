@@ -210,6 +210,10 @@ async function main() {
   await recountPlays(mia, now);
   eq([await byId(), await byName()], [1, 3], 'a collected play has the ID, and counts for one of the two only');
 
+  await prisma.spotifyPlay.updateMany({ where: { userId: mia, source: 'file' }, data: { artistId: null } });
+  await findRenamed(mia);
+  eq(await prisma.spotifyPlay.count({ where: { userId: mia, source: 'file', artistId: null } }), 3, 'and the file keeps its plays without the ID of the other');
+
   const oda = await makeUser('oda');
   const both = [await follow(oda, 'Один', there('one')), await follow(oda, 'Два', there('two'))];
   spotify.names.set(there('one'), `${P}Same`).set(there('two'), `${P}SAME`);

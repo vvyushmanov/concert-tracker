@@ -5,6 +5,8 @@
 import { recordRun, type RunOf, type RunResult } from '@/lib/jobRuns';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
 import { prisma } from '@/lib/prisma';
+import { ProviderGuard } from '@/lib/providers/guard';
+import { SPOTIFY } from '@/lib/providers/spotifyPhotos';
 import { spotifyApp } from './account';
 import { collectPlays, EVERY, nextCollection, remindOfEnd } from './collect';
 import { recountPlays } from './count';
@@ -73,7 +75,8 @@ export async function runSpotify(now?: number): Promise<RunResult> {
     troubles.push(...done.troubles.map((trouble) => `user ${userId}: ${trouble}`));
   });
   await remindOfEnd(now);
-  await each((await prisma.spotifyFileRange.groupBy({ by: ['userId'] })).map((r) => r.userId), findRenamed);
+  const guard = await ProviderGuard.load(SPOTIFY, 'Spotify', '[job=spotify]');
+  await each((await prisma.spotifyFileRange.groupBy({ by: ['userId'] })).map((r) => r.userId), (userId) => findRenamed(userId, guard));
   // Everybody, also without a connection or a play: 12 months move on.
   await each((await prisma.userArtist.groupBy({ by: ['userId'] })).map((f) => f.userId), (id) => recountPlays(id, now));
   return {
