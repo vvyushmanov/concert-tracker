@@ -8,7 +8,7 @@ import { isSpotifyId } from '@/lib/metadata/images';
 import { frontCover } from '@/lib/providers/coverArt';
 import { fanartImage } from '@/lib/providers/fanart';
 import { found, isBusy, type Lookup } from '@/lib/providers/lookup';
-import { artistsOnSpotify, mbidByName, pickMatch, releasesWithCover, spotifyIdOf, spotifyIdsOf } from '@/lib/providers/musicbrainz';
+import { artistsNamed, artistsOnSpotify, mbidByName, pickMatch, profileOf, releasesWithCover, spotifyIdOf, spotifyIdsOf, type Candidate } from '@/lib/providers/musicbrainz';
 import { spotifyPhotos } from '@/lib/providers/spotifyPhotos';
 import { FakeProvider, type Answer } from './fake-provider';
 
@@ -47,6 +47,26 @@ const byName = (name: string, ...answers: Answer[]) => {
   return mbidByName(name, true, WHO);
 };
 
+async function choices() {
+  console.log('— MusicBrainz: everybody a name may mean, and who they are —');
+  const aliases = [{ name: 'Okean Elzy', locale: 'en', type: 'Artist name', primary: true }, { name: 'Okean Elzi', locale: null, type: 'Search hint', primary: null }, { name: 'Иванов', locale: 'ru', type: 'Legal name', primary: true }];
+  const read = [{ name: 'Okean Elzy', language: 'en' }, { name: 'Okean Elzi', language: null }, { name: 'Иванов', language: null }];
+  http.answers(artists({ ...artist('Океан Ельзи'), aliases, area: { name: 'Ukraine' }, tags: [{ name: 'pop', count: 1 }, { name: 'rock', count: 9 }] }, { ...artist('Okean', 60, MBID_B), disambiguation: 'a DJ', area: { name: 'Kyiv' } }));
+  eq(short(await artistsNamed('Okean "Elzy"', WHO)), ['found', [
+    { id: MBID_A, name: 'Океан Ельзи', score: 100, aliases: read, about: 'rock, Ukraine' }, { id: MBID_B, name: 'Okean', score: 60, aliases: [], about: 'a DJ' },
+  ]], 'with what tells them apart, and which of their names are theirs');
+  eq(http.asked[0].url.searchParams.get('query'), 'artist:"Okean \\"Elzy\\"" OR alias:"Okean \\"Elzy\\""', 'by their name, and by any other one');
+  http.answers(artists());
+  eq(short(await artistsNamed('Sleep Tokn', WHO)), ['found', []], 'nobody is an answer, too');
+
+  const homepage = (resource: string, ended = false) => ({ type: 'official homepage', ended, url: { resource } });
+  http.answers({ json: { id: MBID_A, name: 'Океан Ельзи', disambiguation: '', area: null, aliases, genres: [{ name: 'rock', count: 2 }], relations: [homepage('https://old.example/', true), homepage('https://okean.example/'), { type: 'discogs', url: { resource: 'https://discogs.example/' } }] } });
+  eq(short(await profileOf(MBID_A, WHO)), ['found', { name: 'Океан Ельзи', aliases: read, sites: ['https://okean.example/'], about: 'rock' }], 'one of them, with the site that is theirs today');
+  eq(http.asked[0].url.searchParams.get('inc'), 'url-rels+genres+aliases', 'all of it in one request');
+  http.answers({ json: { id: MBID_A, aliases: [], genres: [], relations: [] } });
+  eq(short(await profileOf(MBID_A, WHO)), ['retryable'], 'without a name it is no answer');
+}
+
 async function names() {
   console.log('— MusicBrainz: which artist a name is —');
   const cases: [string, unknown[], unknown[], string?][] = [
@@ -70,11 +90,11 @@ async function names() {
   await byName('The "Weird" AC\\DC', artists());
   eq(http.asked[0].url.searchParams.get('query'), 'artist:"The \\"Weird\\" AC\\\\DC"', 'quotes and backslashes in a name do not end the phrase');
 
-  const why = (name: string, candidates: { id: string; name: string; score: number; aliases: string[] }[]) => {
+  const why = (name: string, candidates: Candidate[]) => {
     const r = pickMatch(name, candidates);
     return r.kind === 'not_found' ? r.detail : r.kind;
   };
-  eq(why('Melinoe Band', [{ id: 'x', name: 'Melinoe', score: 97, aliases: [] }]).includes("closest: 'Melinoe' (score 97)"), true, 'why there was no match: names the near miss');
+  eq(why('Melinoe Band', [{ id: 'x', name: 'Melinoe', score: 97, aliases: [], about: null }]).includes("closest: 'Melinoe' (score 97)"), true, 'why there was no match: names the near miss');
   eq(why('Melinoe', []).includes('closest'), false, 'nothing found, nothing named');
 
   console.log('— MusicBrainz: what is no answer —');
@@ -354,6 +374,7 @@ async function userAgent() {
 }
 
 async function main() {
+  await choices();
   await names();
   await onSpotify();
   await releases();
