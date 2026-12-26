@@ -11,9 +11,11 @@ export interface RequestStats {
   seconds: number;
 }
 
+export const noRequests = (): RequestStats => ({ codes: {}, took: Array(SECONDS.length + 1).fill(0), seconds: 0 });
+
 export function countRequest(all: Map<string, RequestStats>, name: string, code: string, seconds: number): void {
   let stats = all.get(name);
-  if (!stats) all.set(name, (stats = { codes: {}, took: Array(SECONDS.length + 1).fill(0), seconds: 0 }));
+  if (!stats) all.set(name, (stats = noRequests()));
   stats.codes[code] = (stats.codes[code] ?? 0) + 1;
   const at = SECONDS.findIndex((most) => seconds <= most);
   stats.took[at < 0 ? SECONDS.length : at]++;

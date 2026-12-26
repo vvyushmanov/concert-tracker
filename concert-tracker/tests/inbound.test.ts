@@ -11,10 +11,11 @@ function eq(got: unknown, want: unknown, msg: string) {
 }
 
 async function main() {
-  eq(['/', '/concerts', '/api/stats', '/_next/image', '/icon.png', '/apiary'].map(kindOf), ['page', 'page', 'api', 'asset', 'asset', 'page'], 'pages, the API, files');
+  eq(['/', '/concerts', '/api/stats', '/_next/image', '/icon-180x180.png?v=2', '/apiary', '/concerts?q=a.b'].map(kindOf), ['page', 'page', 'api', 'asset', 'asset', 'page', 'page'], 'pages, the API, files');
   eq(plainPath('/api/concerts/123/mark?x=secret'), '/api/concerts/*/mark', 'no ID and no query');
   eq(plainPath(`/invite/${'aBcdEfgh'.repeat(4)}`), '/invite/*', 'no token of an invitation');
 
+  eq(renderResponseMetrics(inboundStats()).includes('code='), false, 'nothing before it watches');
   const said: string[] = [];
   const realError = console.error;
   console.error = (line: string) => void said.push(line);
@@ -23,7 +24,8 @@ async function main() {
   const get = (path: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`).then((r) => r.text());
   watchResponses();
   watchResponses();
-  for (const path of ['/concerts?artist=7', '/api/bad/42?token=secret', '/api/off', '/api/stats', '/a.css']) await get(path);
+  eq(renderResponseMetrics(inboundStats()).match(/^concert_http_responses_total.*$/gm), ['concert_http_responses_total{kind="api",code="500"} 0', 'concert_http_responses_total{kind="page",code="500"} 0'], 'a 500 counts from 0 on');
+  for (const path of ['/concerts?artist=7', '/api/bad/42?token=secret', '/api/off', '/api/stats', '/icon-180x180.png']) await get(path);
   await new Promise((resolve) => setTimeout(resolve, 50));
   server.close();
 
@@ -35,7 +37,7 @@ async function main() {
   console.error = realError;
 
   const { responses, errors } = inboundStats();
-  eq(Object.fromEntries([...responses].map(([kind, { codes }]) => [kind, codes])), { page: { 200: 1 }, api: { 200: 1, 500: 1, 503: 1 }, asset: { 200: 1 } }, 'each response once');
+  eq(Object.fromEntries([...responses].map(([kind, { codes }]) => [kind, codes])), { page: { 200: 1, 500: 0 }, api: { 200: 1, 500: 1, 503: 1 }, asset: { 200: 1 } }, 'each response once');
   eq(errors, [{ route: '/concerts/[id]', type: 'render', count: 2 }, { route: '/api/stats', type: 'route', count: 1 }], 'the errors by route');
   eq(said, [
     '[http] GET /api/bad/* answered 500', '[http] GET /concerts/[id] (render) threw TypeError', '[http] GET /concerts/[id] (render) threw TypeError', '[http] POST /api/stats (route) threw string',
@@ -44,7 +46,7 @@ async function main() {
   const samples = renderResponseMetrics(inboundStats()).split('\n').filter((l) => l && !l.startsWith('#') && !l.includes('duration'));
   eq(samples, [
     'concert_http_responses_total{kind="api",code="200"} 1', 'concert_http_responses_total{kind="api",code="500"} 1', 'concert_http_responses_total{kind="api",code="503"} 1',
-    'concert_http_responses_total{kind="asset",code="200"} 1', 'concert_http_responses_total{kind="page",code="200"} 1',
+    'concert_http_responses_total{kind="asset",code="200"} 1', 'concert_http_responses_total{kind="page",code="200"} 1', 'concert_http_responses_total{kind="page",code="500"} 0',
     'concert_http_errors_total{route="/concerts/[id]",type="render"} 2', 'concert_http_errors_total{route="/api/stats",type="route"} 1',
   ], 'the metrics');
   process.exit(failed ? 1 : 0);

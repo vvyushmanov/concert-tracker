@@ -10,11 +10,12 @@
 import { subscribe } from 'node:diagnostics_channel';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Instrumentation } from 'next';
-import { countRequest, type RequestStats } from '@/lib/requestStats';
+import { countRequest, noRequests, type RequestStats } from '@/lib/requestStats';
 
 export type Kind = 'page' | 'api' | 'asset';
 
-export function kindOf(path: string): Kind {
+export function kindOf(url: string): Kind {
+  const path = url.split(/[?#]/, 1)[0];
   if (path.startsWith('/api/')) return 'api';
   return path.startsWith('/_next/') || /\.\w+$/.test(path) ? 'asset' : 'page';
 }
@@ -39,14 +40,16 @@ export const inboundStats = (): { responses: ReadonlyMap<Kind, RequestStats>; er
 export function watchResponses(): void {
   if (state.watching) return;
   state.watching = true;
+  // From 0 on, so that the first 500 is an increase.
+  for (const kind of ['page', 'api'] as const) state.responses.set(kind, { ...noRequests(), codes: { 500: 0 } });
   const open = new WeakMap<object, number>();
   subscribe('http.server.request.start', (message) => { open.set((message as { request: IncomingMessage }).request, performance.now()); });
   subscribe('http.server.response.finish', (message) => {
     const { request, response } = message as { request: IncomingMessage; response: ServerResponse };
-    const path = plainPath(request.url ?? '/');
+    const url = request.url ?? '/';
     const since = open.get(request) ?? performance.now();
-    countRequest(state.responses, kindOf(path), String(response.statusCode), (performance.now() - since) / 1000);
-    if (response.statusCode === 500) console.error(`[http] ${request.method} ${path} answered 500`);
+    countRequest(state.responses, kindOf(url), String(response.statusCode), (performance.now() - since) / 1000);
+    if (response.statusCode === 500) console.error(`[http] ${request.method} ${plainPath(url)} answered 500`);
   });
 }
 
