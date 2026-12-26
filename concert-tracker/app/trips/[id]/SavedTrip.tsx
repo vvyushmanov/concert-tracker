@@ -145,6 +145,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
         stays={stays} onStays={(next, text) => change({ stays: next }, text)} onProblem={setProblem}
         loading={(saving || refreshing) && (need.out < loaded.out || need.back > loaded.back)}
         saved={{
+          id: saved.id,
           showVersions, onShowVersions: setShowVersions, fare, onTurnDown: turnDown,
           fresh: saved.tells.near ? trip.fresh.filter((id) => !saved.turnedDown.includes(id) && !turnedDown.includes(id)) : [],
         }}

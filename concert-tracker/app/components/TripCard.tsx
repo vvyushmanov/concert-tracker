@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Luggage } from 'lucide-react';
 import { isEveningOut } from '@/lib/trips/rides';
 import type { TripTeaser } from '@/lib/trips/teaser';
-import { about, daysText, plural } from '@/lib/trips/view';
+import { about, daysText, plural, plusTickets } from '@/lib/trips/view';
 import VisaTag from '../trips/VisaTag';
 import DayStrip from './DayStrip';
 
@@ -72,7 +72,7 @@ export default function TripCard({ concert, today, heading: Heading, headingClas
               {more > 0 && ` and ${more} more`}.
             </>
           ) : (
-            'No other band of yours fits in on these days. You can still plan the trip around this one.'
+            `No other band of yours fits into ${daysText(trip)}. You can still plan the trip around this one.`
           )}
         </p>
         <DayStrip {...trip} />
@@ -81,8 +81,8 @@ export default function TripCard({ concert, today, heading: Heading, headingClas
           <p key={v.name} className="text-sm"><b className="font-semibold">{v.name}</b> <VisaTag visa={v} /><span className="block text-gray-600 dark:text-gray-400">{v.text}.</span></p>
         ))}
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          <b className="text-base tabular-nums">{about(trip.euros)}</b>
-          <span className="text-gray-600 dark:text-gray-400">travel, housing and tickets, for one person</span>
+          <b className="text-base tabular-nums">{about(trip.euros)}{plusTickets(trip.unpriced)}</b>
+          <span className="text-gray-600 dark:text-gray-400">{trip.unpriced > 0 ? 'travel, housing and the tickets with a known price' : 'travel, housing and tickets'}, for one person</span>
         </p>
         <Link href={trip.href} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-blue-700 px-6 text-sm font-medium text-white hover:bg-blue-800 sm:justify-self-start">
           <Luggage aria-hidden="true" className="h-4 w-4 flex-none" />

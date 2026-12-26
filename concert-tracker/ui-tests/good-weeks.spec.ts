@@ -33,7 +33,7 @@ test('good weeks are listed in the order the user wants, and one becomes a trip'
   await expect(titles().first()).toHaveText(best);
   await expect(list(page).first()).toContainText('Wien → Praha → Berlin');
   await expect(list(page).first()).toContainText(`${Alder.name}, ${Birch.name} and ${Cedar.name}`);
-  await expect(list(page).first()).toContainText(/~€[\d,]+ · 3 concerts/);
+  await expect(list(page).first()).toContainText(/~€[\d,]+ \+ 3 tickets · 3 concerts/);
   await fine(page);
 
   const order = page.getByRole('combobox', { name: 'First' });

@@ -214,6 +214,8 @@ export interface TripRow extends TripLink {
   now: {
     who: string[];
     euros: number;
+    /** So many tickets aren't in it: nobody knows their price. */
+    unpriced: number;
     /** What has changed since it was saved. */
     news: string[];
     /** The worst it takes at a border; null without a passport, and once it has begun. */
@@ -252,7 +254,8 @@ export async function listTrips(userId: number, now = nowSec()): Promise<{ comin
     ];
     const [worst] = visasFor(open.plan!, trip.rules);
     const fare = await readFare(t.id, open.plan!, departures, today);
-    return row(picks, { who: picks.map((c) => c.who), euros: costsOf(open.plan!, { ...trip.rules, fare, tickets: readTickets(t.tickets), stays: readStays(t.stays) }).total, news, visa: worst ? { state: worst.state, by: worst.by } : null });
+    const costs = costsOf(open.plan!, { ...trip.rules, fare, tickets: readTickets(t.tickets), stays: readStays(t.stays) });
+    return row(picks, { who: picks.map((c) => c.who), euros: costs.total, unpriced: costs.unpriced.length, news, visa: worst ? { state: worst.state, by: worst.by } : null });
   }));
   return { coming: rows.filter((r) => r.back >= today), over: rows.filter((r) => r.back < today).reverse() };
 }

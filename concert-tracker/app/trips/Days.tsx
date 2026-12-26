@@ -12,7 +12,7 @@ import { swapText } from '@/lib/trips/costs';
 import { place } from '@/lib/trips/links';
 import type { TripData } from '@/lib/trips/load';
 import { isWeekend, otherConcerts, ridesOf, wayProblems, waysOf, type Plan, type Swap, type TripConcert, type TripDays, type TripRules, type Way } from '@/lib/trips/rules';
-import { chosenFor, ticketName, wayKey, waysThere, type Ticket } from '@/lib/trips/tickets';
+import { chosenFor, ticketName, wayKey, waysThere, type InTimeFor, type Ticket } from '@/lib/trips/tickets';
 import { PART, type Ask, type Part } from '@/lib/trips/timetable';
 import { dayText } from '@/lib/trips/view';
 import type { NamedWay } from './ByHand';
@@ -65,16 +65,16 @@ export default function Days({ plan, must, concerts, rules, home, tickets, onTic
   const wayThere: NamedWay | null = ends && { ...ends.there, from, to: first.city.name };
   const wayBack: NamedWay | null = ends && { ...ends.back, from: last.city.name, to: from };
   /** What a row needs to show the chosen one, and to choose another. */
-  const choosing = (way: NamedWay, places: { from: string; to: string }, part: Part, concert: number | null, air: ByAir | null = null, other: NamedWay | null = null) => {
+  const choosing = (way: NamedWay, places: { from: string; to: string }, part: Part, concert: InTimeFor | null, air: ByAir | null = null, other: NamedWay | null = null) => {
     const chosen = of(way);
     return {
-      chosen, concertDay: concert,
+      chosen, inTimeFor: concert,
       choice: way.day < rules.today ? null : { way, places, part, concert, air, other, otherOver: other !== null && other.day < rules.today, chosen, otherTicket: (other && of(other)?.ticket) ?? null, tickets, onTickets },
     };
   };
   const airOf = (mine: Way, other: NamedWay, others: Way, cityId: number): ByAir | null =>
     mine.by === 'air' && mine.from && mine.to
-      ? { home: mine.from, city: mine.to, cityId, near, onDays, other: others.by === 'air' && others.from && others.to && other.day >= rules.today ? { way: other, home: others.from, city: others.to, concert: other.start === 'home' ? first.day : null } : null } : null;
+      ? { home: mine.from, city: mine.to, cityId, near, onDays, other: others.by === 'air' && others.from && others.to && other.day >= rules.today ? { way: other, home: others.from, city: others.to, concert: other.start === 'home' ? first : null } : null } : null;
 
   return (
     <>
@@ -96,7 +96,7 @@ export default function Days({ plan, must, concerts, rules, home, tickets, onTic
           const today = plan.picks.find((c) => c.day <= day && day <= c.last);
           const rideOn = (first: boolean) => rides.filter((r) => r.day === day && r.first === first).map((r) => {
             const way = { start: r.from.key, end: r.to.key, day: r.day, from: r.from.name, to: r.to.name };
-            return <RideRow key={wayKey(way)} ride={r} known={timesOf(askOf(r))} rules={rules} onDrop={onDrop} {...choosing(way, { from: place(r.from), to: place(r.to) }, PART[r.when], r.before.day)} />;
+            return <RideRow key={wayKey(way)} ride={r} known={timesOf(askOf(r))} rules={rules} onDrop={onDrop} {...choosing(way, { from: place(r.from), to: place(r.to) }, PART[r.when], r.before)} />;
           });
           const [before, after] = [rideOn(true), rideOn(false)];
           const more = others.get(day);
@@ -108,7 +108,7 @@ export default function Days({ plan, must, concerts, rules, home, tickets, onTic
                 <span className="text-xs text-gray-700 dark:text-gray-300">{format(concertDay(day), 'EEE')}</span>
               </div>
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-center gap-3">
-                {day === plan.out && ways && <WayRow key={wayKey(wayThere!)} {...choosing(wayThere!, { from: home.name, to: place(first.city) }, partOf(day), first.day, airOf(ways.there, wayBack!, ways.back, first.city.key), wayBack)} from={from} to={first.city.name} way={ways.there} ask={there} known={there ? timesOf(there) : undefined} concert={first.day === day} problem={problems.there} when={!isWeekend(day) ? 'after work' : first.day === day ? 'in the morning' : 'during the day'} />}
+                {day === plan.out && ways && <WayRow key={wayKey(wayThere!)} {...choosing(wayThere!, { from: home.name, to: place(first.city) }, partOf(day), first, airOf(ways.there, wayBack!, ways.back, first.city.key), wayBack)} from={from} to={first.city.name} way={ways.there} ask={there} known={there ? timesOf(there) : undefined} concert={first.day === day} problem={problems.there} when={!isWeekend(day) ? 'after work' : first.day === day ? 'in the morning' : 'during the day'} />}
                 {before}
                 {today && <Concert concert={today} day={day} must={must.includes(today)} onDrop={() => onDrop(today)} onPin={() => onPin(today)} />}
                 {free && <p className={quiet}>{isWeekend(day) ? 'Free day' : 'Work day, free evening'}</p>}

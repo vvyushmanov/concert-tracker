@@ -1,6 +1,7 @@
 /** What the trip costs one person (#216), in euros, and what that is based on. */
 import Link from 'next/link';
 import { formatPrice } from '@/lib/concertRow';
+import { moneyText } from '@/lib/currencies';
 import { costsOf, housingBasis, ridesBasis, waysBasis } from '@/lib/trips/costs';
 import type { Fare } from '@/lib/trips/fares';
 import type { TripData } from '@/lib/trips/load';
@@ -44,6 +45,7 @@ export default function Costs({ plan, fare, tickets, stays, ...props }: { plan: 
       {costs.unpriced.length > 0 && (
         <p className="mt-3 text-sm">Not in the sum: {costs.unpriced.length === 1 ? 'the ticket' : 'the tickets'} for {listed(costs.unpriced.map(unpricedText))}. {costs.unpriced.some((c) => c.ticket) ? `We have no exchange rate for ${listed([...new Set(costs.unpriced.flatMap((c) => c.ticket?.currency ?? []))])}.` : 'No price is known yet.'}</p>
       )}
+      {costs.loose.length > 0 && <p className="mt-3 text-sm">Not in the sum: {listed(costs.loose.map((p) => moneyText(p, rules.rates)))} for what this plan has no place for any more.</p>}
       {costs.unrated.length > 0 && (
         <p className="mt-3 text-sm">Estimated in the sum, though you entered {listed(costs.unrated.map((p) => formatPrice(p, true)))}: we have no exchange rate for {costs.unrated.length === 1 ? 'it' : 'them'} yet.</p>
       )}

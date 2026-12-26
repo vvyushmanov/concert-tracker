@@ -9,7 +9,7 @@ import { daysWithFlight, type End, type Ends } from '@/lib/trips/cheaperDays';
 import { flightLink, transitLink } from '@/lib/trips/links';
 import type { TripDays } from '@/lib/trips/rules';
 import type { Connection, Part } from '@/lib/trips/timetable';
-import { atWork, isFlight, journeyText, lateFor, linesOf, priceOf, rideTicket, ticketName, ticketOf, withTicket, type Chosen, type FlightOffer, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
+import { atWork, isFlight, journeyText, lateFor, linesOf, priceOf, rideTicket, ticketName, ticketOf, withTicket, type Chosen, type FlightOffer, type InTimeFor, type Ticket, type TicketLeg } from '@/lib/trips/tickets';
 import { dayText, plural } from '@/lib/trips/view';
 import ByHand, { type NamedWay } from './ByHand';
 import { Out, Sellers } from './Chosen';
@@ -32,15 +32,15 @@ export interface ByAir {
   near: Ends<TripDays[]>;
   onDays: (days: TripDays) => void;
   /** The way back, or there, when that is a flight, too. `concert`: as for a Choice. */
-  other: { way: NamedWay; home: string; city: string; concert: number | null } | null;
+  other: { way: NamedWay; home: string; city: string; concert: InTimeFor | null } | null;
 }
 export interface Choice {
   way: NamedWay;
   /** "Wien, Austria". */
   places: { from: string; to: string };
   part: Part;
-  /** The day of the concert it has to be in time for. */
-  concert: number | null;
+  /** The concert it has to be in time for. */
+  concert: InTimeFor | null;
   air: ByAir | null;
   /** The other way between home and the trip. */
   other: NamedWay | null;
@@ -104,7 +104,7 @@ export default function Choose({ choice, rides, like }: { choice: Choice; rides:
 
 const row = 'flex items-center gap-3 border-t border-gray-200 py-2 text-sm first:border-t-0 dark:border-gray-700';
 
-function Rides({ way, rides, concert, like, onTake }: { way: NamedWay; rides: Connection[]; concert: number | null; like: number | null; onTake: (t: Ticket) => void }) {
+function Rides({ way, rides, concert, like, onTake }: { way: NamedWay; rides: Connection[]; concert: InTimeFor | null; like: number | null; onTake: (t: Ticket) => void }) {
   const list = [...rides].sort((a, b) => (a.leaves < b.leaves ? -1 : a.leaves > b.leaves ? 1 : a.door - b.door));
   return (
     <ul aria-label={`Trains and buses from ${way.from} to ${way.to}`}>
@@ -138,7 +138,7 @@ interface Named {
 }
 
 /** `alone`: the flight chosen now is for this way only, or that of the other way is. `isOpen`: none is chosen for either. */
-function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; air: ByAir; concert: number | null; alone: boolean; isOpen: boolean; onTake: (t: Ticket) => void }) {
+function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; air: ByAir; concert: InTimeFor | null; alone: boolean; isOpen: boolean; onTake: (t: Ticket) => void }) {
   const { other } = air;
   const isBack = way.end === 'home';
   const [both, setBoth] = useState(other !== null && !alone);

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Plane, TrainFront } from 'lucide-react';
 import type { Ride, TripConcert, TripRules, Way } from '@/lib/trips/rules';
 import { bestOf, bestRide, connectionText, lateText, linesText, rideProblem, type Ask, type Connection, type Known } from '@/lib/trips/timetable';
-import { lateFor } from '@/lib/trips/tickets';
+import { lateFor, type InTimeFor } from '@/lib/trips/tickets';
 import { about, dayText, plural, rideText, wayText } from '@/lib/trips/view';
 import { ChosenText } from './Chosen';
 import Choose, { type Choice } from './Choose';
@@ -48,12 +48,12 @@ interface RowProps {
   known: Known | undefined;
   chosen: Choice['chosen'];
   choice: Choice | null;
-  /** The day of the concert it has to be in time for. */
-  concertDay: number | null;
+  /** The concert it has to be in time for. */
+  inTimeFor: InTimeFor | null;
 }
 const iconOf = (by: 'air' | 'land'): ReactNode => (by === 'air' ? <Plane aria-hidden="true" className="h-5 w-5" /> : train);
 
-export function WayRow({ from, to, way, when, problem, ask, known, concert = false, chosen, choice, concertDay }: RowProps & {
+export function WayRow({ from, to, way, when, problem, ask, known, concert = false, chosen, choice, inTimeFor }: RowProps & {
   from: string; to: string; way: Way; when: string; problem: string;
   /** By land only. `concert`: there is one that evening. */
   ask: Ask | null; concert?: boolean;
@@ -61,7 +61,7 @@ export function WayRow({ from, to, way, when, problem, ask, known, concert = fal
   const list = listed(known);
   const like = known?.like ?? null;
   const best = ask ? bestOf(list, ask.part, concert) : null;
-  const wrong = chosen ? concertDay !== null && lateFor(chosen.leg, concertDay) : problem || (best && lateText(best, ask!.part, concert));
+  const wrong = chosen ? inTimeFor !== null && lateFor(chosen.leg, inTimeFor) : problem || (best && lateText(best, ask!.part, concert));
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <Move icon={iconOf(chosen?.ticket.by ?? way.by)} from={from} to={to}>
@@ -78,11 +78,11 @@ export function WayRow({ from, to, way, when, problem, ask, known, concert = fal
   );
 }
 
-export function RideRow({ ride, known, rules, onDrop, chosen, choice, concertDay }: RowProps & { ride: Ride; rules: Pick<TripRules, 'rideHours'>; onDrop: (c: TripConcert) => void }) {
+export function RideRow({ ride, known, rules, onDrop, chosen, choice, inTimeFor }: RowProps & { ride: Ride; rules: Pick<TripRules, 'rideHours'>; onDrop: (c: TripConcert) => void }) {
   const list = listed(known);
   const like = known?.like ?? null;
   const best = bestRide(ride, list, rules);
-  const problem = chosen ? concertDay !== null && lateFor(chosen.leg, concertDay) : best ? rideProblem(ride, best, rules) : ride.problem;
+  const problem = chosen ? inTimeFor !== null && lateFor(chosen.leg, inTimeFor) : best ? rideProblem(ride, best, rules) : ride.problem;
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <Move icon={iconOf(chosen?.ticket.by ?? 'land')} from={ride.from.name} to={ride.to.name}>

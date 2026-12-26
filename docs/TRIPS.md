@@ -28,6 +28,7 @@ has found itself. This is a part of the trip planner (#215). To come: housing (#
 - **A week and two weeks** go from weekend to weekend (Saturday to Sunday). Where that can't hold the
   concert, a festival that ends on a Sunday say, other days about as long. **A short trip** (three or four
   days) is only for a way there and a way back that are "closer to home", as the user set it.
+- **The short one opens first**, unless the week has more concerts (#411). The others are next to it.
 - **The best concerts** for the days are looked for among the chains that can be travelled. A concert is worth more
   with a favorite, more plays or a mark of the user, and with several artists they follow; a band they
   have seen on this trip already counts nothing, or a tour would fill the week. Against that count fares, hours and nights.
@@ -97,7 +98,10 @@ Each way in the days, there, back and between two cities, opens what there is fo
 - **Links** to a search elsewhere on the right day: Aviasales, and Google Maps for trains and buses. Google documents no day in such an
   address; it is in the part after `/data=`, and if Google changes that, the link opens for today.
 - **Which way it is for** is kept with it: the two ends and the day (`chosenFor()`). A plan that changes may have no such way any more. The page
-  names the ticket then, and it costs nothing until it fits again or is removed. A ticket there and back fits only as a whole.
+  names the ticket then, and it isn't in the sum until it fits again or is removed. A ticket there and back fits only as a whole. The change
+  says which tickets and beds it leaves out, next to Undo (`leftOut()`), and the costs name what was paid for them.
+- **In time for the concert:** there by 18:00, with the way from an airport more than 30 km from the city counted (`lateFor()`).
+- **A train of a similar day** stays marked as one until the timetables of its own day are out, also when its price is entered. Other times given by hand take the mark away.
 - **Stored** in `Trip.tickets`, sent with the plan and its version, so that two devices can't overwrite each other. A plan that isn't saved yet
   keeps them in the browser's tab.
 - **The costs** count its price instead of the estimate. Once a flight is chosen, nobody looks its price up any more or tells about a cheaper one.

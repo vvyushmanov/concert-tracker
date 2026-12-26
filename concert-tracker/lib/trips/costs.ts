@@ -2,7 +2,7 @@
 import { toEuros, type Money } from '@/lib/currencies';
 import { euros } from '@/lib/flights/view';
 import { byAir, fareNow, type Fare } from './fares';
-import { nightsOf, paidFor, staysOf, type PaidStay } from './stays';
+import { looseStays, nightsOf, paidFor, staysOf, type PaidStay } from './stays';
 import { chosenFor, priceOf, ticketEuros, waysThere, type Ticket } from './tickets';
 import { dayCount, ridesOf, waysOf, type Plan, type Swap, type TripConcert, type TripRules } from './rules';
 import { dayText, daysText, listed } from './view';
@@ -22,6 +22,8 @@ export interface Costs {
   unpriced: TripConcert[];
   /** What the user paid in a currency there is no rate for: the sum has the estimate instead. */
   unrated: Money[];
+  /** What the user paid for ways and nights this plan doesn't have: not in the sum. */
+  loose: Money[];
   /** Is there a price of another currency in the sum? */
   converted: boolean;
 }
@@ -45,7 +47,8 @@ export function costsOf(plan: Plan, rules: CostRules): Costs {
   const tickets = Math.round(picks.reduce((sum, c) => sum + (inEuros(c) ?? 0), 0));
   const foreign = [...paid.map(priceOf), ...picks.map((c) => c.ticket), ...stays.map((s) => s.price)].filter((p): p is Money => p !== null && p.currency !== 'EUR');
   const converted = foreign.some((p) => toEuros(p, rules.rates) !== null);
-  return { ways, rides, nights, housing, tickets, total: ways + rides + housing + tickets, converted, unpriced: picks.filter((c) => inEuros(c) === null), unrated: [...unrated, ...stays.flatMap((s, i) => (s.price && known[i] === null ? [s.price] : []))] };
+  const loose = [...chosenFor(plan, rules, rules.tickets ?? []).loose.map(priceOf), ...looseStays(staysOf(plan, rules), rules.stays ?? []).map((s) => s.price)].filter((p) => p !== null);
+  return { loose, ways, rides, nights, housing, tickets, total: ways + rides + housing + tickets, converted, unpriced: picks.filter((c) => inEuros(c) === null), unrated: [...unrated, ...stays.flatMap((s, i) => (s.price && known[i] === null ? [s.price] : []))] };
 }
 
 /** The tickets whose price is known, and the ways that are left to estimate. */

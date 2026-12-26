@@ -47,9 +47,12 @@ export default function ByHand({ way, other, by: guess, old, onDone, onCancel }:
         const nights = l.nextDay ? Math.max(1, was?.nights ?? 1) : 0;
         const same = was && was.leaves === l.leaves && was.arrives === l.arrives && was.nights === nights;
         const lines = l.lines.split(',').map((s) => s.trim()).filter(Boolean);
+        const sameLines = was && was.lines.join() === lines.join();
         return {
           start: ways[i].start, end: ways[i].end, day: ways[i].day, leaves: l.leaves, arrives: l.arrives, nights, from: l.from, to: l.to, lines,
-          minutes: same ? was.minutes : null, changes: was && was.lines.join() === lines.join() ? was.changes : null,
+          minutes: same ? was.minutes : null, changes: sameLines ? was.changes : null,
+          // With its price alone it is still one of another day; whoever gives it other times has looked
+          ...(same && sameLines && was.like !== undefined && { like: was.like }),
         };
       }),
     });

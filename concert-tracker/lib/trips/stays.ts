@@ -8,7 +8,7 @@ import type { ConcertPlaceFacts } from '@/lib/concertLinks';
 import { parseMoney, type Money } from '@/lib/currencies';
 import type { City } from './rides';
 import { ridesOf, type Plan, type TripConcert, type TripRules } from './rules';
-import { chosenFor, type Stretch, type Ticket } from './tickets';
+import { chosenFor, ticketName, type Stretch, type Ticket } from './tickets';
 
 /** The nights in one city, midnight UTC. */
 export interface Nights<C = number> {
@@ -87,6 +87,18 @@ export const withStay = (paid: PaidStay[], { city, from, to }: Nights, price: Mo
   [...paid.filter((p) => !same(p, { city, from, to })), ...(price ? [{ city, from, to, price }] : [])];
 /** Those the plan has no such nights for any more. */
 export const looseStays = (stays: Nights[], paid: PaidStay[]): PaidStay[] => paid.filter((p) => !stays.some((s) => same(s, p)));
+
+type Made = { plan: Plan; tickets: Ticket[] };
+/** What is chosen or paid for and has a place before a change, but none after it, in words: "Flight TP 1234", "housing in Wien". */
+export function leftOut(before: Made, after: Made, rules: Pick<TripRules, 'rideHours'>, paid: PaidStay[]): string[] {
+  const loose = ({ plan, tickets }: Made) => chosenFor(plan, rules, tickets).loose;
+  const stays = ({ plan, tickets }: Made) => staysOf(plan, { ...rules, tickets });
+  const [was, had] = [loose(before), stays(before)];
+  return [
+    ...loose(after).filter((t) => !was.includes(t)).map(ticketName),
+    ...looseStays(stays(after), paid).flatMap((s) => had.find((n) => same(n, s)) ?? []).map((n) => `housing in ${n.place.name}`),
+  ];
+}
 
 /** What the search for a room near it is given: the venue when all its concerts are at one, else the city. */
 export function placeOf({ place, concerts }: StayInPlan): ConcertPlaceFacts {
