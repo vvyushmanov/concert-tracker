@@ -85,7 +85,7 @@ eq([{ there: OUT, back: null }, { there: {}, back: {} }, { there: { '2027-02-06'
 console.log('A day without a flight:');
 const near = (end: End, prices: DayPrices, more: More = {}, p = plan) => {
   const rules = { ...RULES, tickets: [], stays: [], ...more };
-  const found = daysWithFlight(openFlights(p, rules)[end]!, end, otherDaysFor(p, end, rules) ?? [], prices);
+  const found = daysWithFlight([{ flight: openFlights(p, rules)[end]!, prices }], end, otherDaysFor(p, end, rules) ?? []);
   return found && found.map((n) => `${concertDayKey(end === 'there' ? n.days.out : n.days.back).slice(8)} €${n.price}`);
 };
 const weekdays = { '2027-02-01': 43, '2027-02-03': 47, '2027-02-05': 51, '2027-02-08': 43, '2027-02-10': 43 };
@@ -98,6 +98,16 @@ eq(near('there', weekdays, { maxDays: 9 }), ['08 €43'], 'not for a trip over t
 eq([otherDaysFor(plan, 'there', { ...RULES, tickets: [], stays: [], today: plan.out }), otherDaysFor({ ...plan, picks: [] }, 'back', { ...RULES, tickets: [], stays: [] })], [null, null], 'none on the day itself, and without a concert');
 eq([false, true].map((any) => otherDaysFor(twoFares, 'there', { ...RULES, tickets: [], stays: [] }, any)!.some((n) => n.out === d('2027-02-05'))), [false, true], 'a day with another airport only when one looks for flights of an airport oneself');
 eq(otherDaysFor(plan, 'there', { ...RULES, tickets: [early], stays: [] }, true)!.some((n) => n.out === d('2027-02-05')), false, 'never a day for which a flight is chosen already');
+
+{
+  const rules = { ...RULES, tickets: [], stays: [] };
+  const flight = openFlights(plan, rules).there!;
+  const other = { ...flight, to: 'BTS' };
+  const of = (prices: DayPrices) => daysWithFlight([{ flight, prices: weekdays }, { flight: other, prices }], 'there', otherDaysFor(plan, 'there', rules)!)?.map((n) => `${concertDayKey(n.day).slice(8)} ${n.flight.to} €${n.price}`);
+  eq(of({ '2027-02-05': 30, '2027-02-07': 60 }), ['05 BTS €30', '07 BTS €60', '08 VIE €43'], 'of several airports the nearest days, each with its cheapest one');
+  eq(of({ '2027-02-06': 99 }), undefined, 'nothing to say when one of them has a flight that day');
+  eq(daysWithFlight([], 'there', otherDaysFor(plan, 'there', rules)!), null, 'nor when none could be looked at');
+}
 
 console.log('In words:');
 const [both, back, there] = cheaperDays(plan, { there: with_(OUT, '2027-02-05', 60), back: with_(BACK, '2027-02-15', 50) }, { ...RULES, tickets: [], stays: [] });

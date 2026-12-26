@@ -8,7 +8,7 @@ import { euros } from '../lib/flights/view';
 import { retryWrite } from '../lib/retryWrite';
 import type { FlightOffer, Journey } from '../lib/trips/tickets';
 import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
-import { conn, DAY, known, on, place, savedWith, shows } from './trip-shows';
+import { conn, DAY, flyFrom, known, on, place, savedWith, shows } from './trip-shows';
 
 const dayRow = (page: Page, n: number) => page.getByRole('list', { name: 'Day by day' }).locator('> li').nth(n);
 const costs = (page: Page) => page.getByRole('region', { name: 'What it costs' });
@@ -122,8 +122,8 @@ test('from another airport, and to another one', async ({ page, user }) => {
   const home = dayRow(page, 8);
   await home.getByRole('button', { name: 'Choose a flight' }).click();
   for (const row of [home, there]) {
-    await row.getByLabel('Airport for Wien').selectOption('BTS');
-    await row.getByLabel('Home airport').selectOption('FAO');
+    // The second time they are chosen already
+    if (row === home) await flyFrom(row, { 'Airports for Wien': 'BTS', 'Home airports': 'FAO' });
     await expect(row.getByRole('list', { name: 'Flights FAO to BTS, BTS to FAO' }).getByRole('listitem')).toHaveText([/€64/, /€50.*Lands at 17:50 4 days later, 62 km from the city: too late for the concert/]);
   }
   await expect(there.getByRole('link', { name: 'Search on Aviasales' })).toHaveAttribute('href', /\/FAO\d{4}BTS\d{4}1$/);

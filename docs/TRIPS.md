@@ -121,6 +121,10 @@ When flying up to three days earlier or later saves enough, the trip says so, wi
 - The prices are asked for when a plan is opened, a second after its days have settled ([FLIGHTS.md](FLIGHTS.md)). Without any the page says nothing; when they could not be loaded it says so.
 - **A day without a flight** (#404): the month has no price for it. The page says so, and offers the nearest three days up to three days earlier or
   later that have one and suit the trip. Below "Choose a flight" it does the same when nothing is on sale, for the airports chosen there.
+- **Several airports** (#417, `lib/trips/airportPairs.ts`): below "Choose a flight" one picks any or all of the user's own and of those near the city.
+  "Look at all airports" does it in one press, also from the trip's page when a day has no flight. Their flights are one list, by price and time with the rides
+  at both ends. What is picked holds for the way back, too, and when the days change, until the page is left. A ticket there and back is looked for from and to
+  the same two airports; for others each way is chosen by itself. In a trip home from another city that one keeps the plan's airport.
 - **Two single tickets**, also of different airlines, are named with their sum when there is no ticket for both ways, or when they cost €10 less
   than the cheapest one. Once one way has a ticket of its own, the other is looked for by itself, too.
 

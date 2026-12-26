@@ -21,6 +21,7 @@ import { atLeast, EASY } from '@/lib/trips/visas';
 import DayStrip from '@/app/components/DayStrip';
 import { priceOf, type Ticket } from '@/lib/trips/tickets';
 import { leftOut, type PaidStay } from '@/lib/trips/stays';
+import { AirportsProvider } from './Airports';
 import Costs from './Costs';
 import OtherDays from './OtherDays';
 import NearConcerts from './NearConcerts';
@@ -125,7 +126,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
   // Until one is entered here
   const usual = [...tickets.map(priceOf), ...stays.map((s) => s.price)].findLast((p) => p !== null)?.currency ?? 'EUR';
   return (
-    <PricesProvider countries={countries} own={trip.currencies.own} usual={usual} rates={rules.rates} onProblem={onProblem}>
+    <PricesProvider countries={countries} own={trip.currencies.own} usual={usual} rates={rules.rates} onProblem={onProblem}><AirportsProvider>
       {saved ? (
         <details open={saved.showVersions} onToggle={(e) => saved.onShowVersions(e.currentTarget.open)} className="mt-3">
           <summary className={`inline-flex min-h-[44px] cursor-pointer items-center text-sm font-medium ${link}`}>Shorter or longer</summary>
@@ -188,7 +189,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
           </div>
         </div>
       )}
-    </PricesProvider>
+    </AirportsProvider></PricesProvider>
   );
 }
 

@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react';
 import { concertDayKey, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import type { MonthOfPrices } from '@/lib/flights/dayPrices';
+import { inTurns } from '@/lib/inTurns';
 import { AROUND, type OpenFlight } from '@/lib/trips/cheaperDays';
+import { AT_ONCE } from './useFlights';
 
 /** Somebody who tries out other days or concerts isn't asking about each of them. */
 const SETTLED_MS = 1_000;
@@ -29,7 +31,8 @@ export function useDayPrices(flights: OpenFlight[]): { of: (flight: OpenFlight) 
     if (list.length === 0) return;
     const gone = new AbortController();
     const timer = setTimeout(async () => {
-      const found = await Promise.all(list.map((f) => get(f, gone.signal)));
+      const found: Found[] = [];
+      await inTurns(list, AT_ONCE, async (f, i) => { found[i] = await get(f, gone.signal); }, gone.signal);
       if (gone.signal.aborted) return;
       setMonths((now) => [...now, ...list.flatMap((f, i) => {
         const month = found[i];

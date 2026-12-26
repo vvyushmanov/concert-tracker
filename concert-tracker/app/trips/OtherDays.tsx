@@ -11,6 +11,7 @@ import type { Plan, TripDays, TripRules } from '@/lib/trips/rules';
 import type { PaidStay } from '@/lib/trips/stays';
 import type { Ticket } from '@/lib/trips/tickets';
 import { dayText, plural } from '@/lib/trips/view';
+import { useAirports } from './Airports';
 import NoFlight from './NoFlight';
 import { button, quiet } from './styles';
 import { useDayPrices } from './useDayPrices';
@@ -31,6 +32,7 @@ export default function OtherDays({ plan, onTake, ...props }: OtherDaysProps) {
   const { there, back } = openFlights(plan, rules);
   const flights = [there, back].filter((f) => f !== null);
   const { of, retry } = useDayPrices(flights);
+  const airports = useAirports();
   const found = flights.map(of);
   if (found.every((m) => m === null)) return null;
   if (found.some((m) => m === undefined)) return <p className={line}>Looking for cheaper flights up to {AROUND} days earlier or later…</p>;
@@ -43,13 +45,20 @@ export default function OtherDays({ plan, onTake, ...props }: OtherDaysProps) {
   const prices = { there: monthOf(there)?.prices ?? null, back: monthOf(back)?.prices ?? null };
   const none = (['there', 'back'] as const).flatMap((end) => {
     const [flight, list] = [{ there, back }[end], prices[end]];
-    const near = flight && list && daysWithFlight(flight, end, otherDaysFor(plan, end, rules) ?? [], list);
-    return near ? [{ end, flight, near }] : [];
+    const near = flight && list && daysWithFlight([{ flight, prices: list }], end, otherDaysFor(plan, end, rules) ?? []);
+    return near ? [{ end, flights: [flight], near }] : [];
   });
+  const lookAtAll = () => {
+    for (const { end } of none) airports.pickAll(plan.picks[end === 'there' ? 0 : plan.picks.length - 1].city.key);
+    airports.open(none[0].end);
+  };
   const missing = none.length > 0 && (
     <section aria-label="Days without a flight" className="mt-3 grid gap-3 rounded-xl border border-amber-600 bg-amber-50 p-3 text-sm dark:border-amber-500 dark:bg-amber-950/40">
       {none.map((n) => <NoFlight key={n.end} {...n} onTake={onTake} />)}
-      <p>Another airport may have one on that day: see “Choose a flight” below.</p>
+      <div className="grid justify-items-start gap-2">
+        <p>Another airport may have one on that day.</p>
+        <button type="button" onClick={lookAtAll} className={button}>Look at all airports</button>
+      </div>
     </section>
   );
   if (!canCompare({ there, back }, prices)) return missing || null;

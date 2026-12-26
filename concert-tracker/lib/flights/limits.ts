@@ -16,10 +16,10 @@ export const PAID_PER_DAY = 40;
 export const PAID_FOR_TRIPS = 15;
 export const PAID_PER_MONTH = 300;
 /** Beside those: what somebody who chooses a flight asks for (#357). The jobs mustn't wait for that, nor it for them. */
-export const BY_HAND_PER_DAY = 30;
+export const BY_HAND_PER_DAY = 90;
 export const BY_HAND_PER_MONTH = 300;
 /** And for the prices of the days around a trip (#392), which every plan that is opened asks for by itself. */
-export const DAYS_PER_DAY = 20;
+export const DAYS_PER_DAY = 60;
 export const DAYS_PER_MONTH = 200;
 
 const MINUTE = 60;
