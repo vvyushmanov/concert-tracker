@@ -150,7 +150,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
               </div>
             ))}
             {saved && <New plan={plan} concerts={concerts} rules={rules} fresh={saved.fresh} onAdd={add} onTurnDown={saved.onTurnDown} />}
-            <NearConcerts list={nearConcerts(concerts, plan, { ...rules, tickets, stays })} plan={plan} onAdd={addNear} />
+            <NearConcerts list={nearConcerts(concerts, plan, { ...rules, tickets, stays, fare: saved?.fare }, saved ? moved : [])} plan={plan} onAdd={addNear} />
             <Days plan={plan} must={must} concerts={concerts} rules={rules} home={home} tickets={tickets} onTickets={onTickets} near={{ there: near('there'), back: near('back') }} onDays={shift} onDrop={drop} onAdd={add} onPin={pin} />
           </div>
           <div className="grid min-w-0 content-start gap-4">

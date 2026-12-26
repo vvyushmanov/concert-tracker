@@ -5,11 +5,14 @@
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { keepsWith, type Rules } from './cheaperDays';
 import { costsOf } from './costs';
-import { atLeast, visasOf, type Visa } from './visas';
+import type { Fare } from './fares';
+import { atLeast, type Visa } from './visas';
 import { byDay, canBe, fitsDays, moveDays, swapIn, visasFor, wayProblems, worth, type Plan, type TripConcert } from './rules';
 
-/** So many days before the first and after the last day. */
+/** On so many days before the first and after the last one. */
 export const NEAR_DAYS = 7;
+/** The way there, and back, may take so many more. */
+const WAY_DAYS = 3;
 
 export interface NearConcert {
   concert: TripConcert;
@@ -17,38 +20,43 @@ export interface NearConcert {
   plan: Plan;
   /** Euros: what all of it costs more; less than 0: less. */
   extra: number;
-  /** What it takes to get there, when the trip has nothing like it yet and it isn't easy. */
+  /** What the trip takes at a border then and doesn't now, when that isn't easy: in another country, or on other days. */
   visa?: Visa;
 }
 
-/** The user's concerts just outside the days of a plan, the best first. Not one that would cost a concert, a ticket or a bed of the plan. */
-export function nearConcerts(concerts: TripConcert[], plan: Plan, rules: Rules): NearConcert[] {
+/**
+ * The user's concerts just outside the days of a plan, the best first. Not one that would cost a concert, a ticket or a bed of the plan.
+ * `fare`: as in costsOf(). `waiting`: concerts of a saved trip that don't fit its days now. They are in it again on days they fit.
+ */
+export function nearConcerts(concerts: TripConcert[], plan: Plan, rules: Rules & { fare?: Fare | null }, waiting: TripConcert[] = []): NearConcert[] {
   const { picks } = plan;
   if (picks.length === 0) return [];
   const [ids, seen] = [new Set(picks.map((c) => c.id)), new Set(picks.flatMap((c) => c.acts.map((a) => a.id)))];
   const [first, last] = [picks[0].day, picks[picks.length - 1].last];
-  const areas = new Set(visasFor(plan, rules).map((v) => v.entry.area));
+  const borders = new Map(visasFor(plan, rules).map((v) => [v.entry.area, v.state]));
   const [keeps, problems] = [keepsWith(plan, rules), wayProblems(plan)];
-  // A price somebody saw is for the days as they are
-  const cost = (p: Plan) => costsOf(p, { ...rules, fare: null }).total;
+  const cost = (p: Plan) => costsOf(p, rules).total;
   const now = cost(plan);
+  const hasBegun = plan.out <= rules.today;
 
   /** With as many days as now, if all of the plan fits then, else with as few more as it takes. */
   const planWith = (c: TripConcert): Plan | null => {
     const step = c.last < first ? -1 : 1;
     const { picks: all, gone } = swapIn(c, picks, rules);
     if (gone.length > 0) return null;
+    const back = waiting.filter((w) => w.id !== c.id);
     const suits = (days: { out: number; back: number }): Plan | null => {
       const next = { ...days, picks: all };
       // Nobody has to leave on the day of the first concert who didn't before
       if ((days.out > plan.out && days.out >= first) || !canBe(days, plan, rules) || !fitsDays(c, days) || moveDays(plan, days).picks.length < picks.length) return null;
-      const { there, back } = wayProblems(next);
-      return (there && there !== problems.there) || (back && back !== problems.back) || !keeps(next) ? null : next;
+      const { there, back: home } = wayProblems(next);
+      if ((there && there !== problems.there) || (home && home !== problems.back) || back.some((w) => w.day >= days.out && w.last <= days.back)) return null;
+      return keeps(next) ? next : null;
     };
-    for (let far = 1; far <= NEAR_DAYS; far++) {
+    for (let far = 1; far <= NEAR_DAYS + WAY_DAYS; far++) {
       const near = step < 0 ? { ...plan, out: plan.out - far * DAY } : { ...plan, back: plan.back + far * DAY };
       if (!fitsDays(c, near)) continue;
-      for (let other = far; other >= 0; other--) {
+      for (let other = hasBegun ? 0 : far; other >= 0; other--) {
         const next = suits(step < 0 ? { out: near.out, back: plan.back - other * DAY } : { out: plan.out + other * DAY, back: near.back });
         if (next) return next;
       }
@@ -59,11 +67,11 @@ export function nearConcerts(concerts: TripConcert[], plan: Plan, rules: Rules):
   };
 
   return byDay(concerts)
-    .filter((c) => !ids.has(c.id) && !c.delisted && !fitsDays(c, plan) && (c.last < first || c.day > last) && worth(c, seen) > 0)
+    .filter((c) => !ids.has(c.id) && !c.delisted && !fitsDays(c, plan) && (c.last < first || c.day > last) && c.day >= plan.out - NEAR_DAYS * DAY && c.last <= plan.back + NEAR_DAYS * DAY && worth(c, seen) > 0)
     .flatMap((concert): NearConcert[] => {
-      const visa = visasOf(rules.visas, [concert.city.country], plan, rules.today).find((v) => !areas.has(v.entry.area) && !atLeast(v.state, 'arrival'));
-      const next = visa?.state === 'no' ? null : planWith(concert);
-      return next ? [{ concert, plan: next, extra: Math.round(cost(next) - now), visa }] : [];
+      const next = planWith(concert);
+      const visa = next && visasFor(next, rules).find(({ entry, state }) => !atLeast(state, 'arrival') && !atLeast(state, borders.get(entry.area) ?? 'arrival'));
+      return next && visa?.state !== 'no' ? [{ concert, plan: next, extra: Math.round(cost(next) - now), visa: visa ?? undefined }] : [];
     })
     .sort((a, b) => worth(b.concert, seen) - worth(a.concert, seen) || a.concert.id - b.concert.id);
 }

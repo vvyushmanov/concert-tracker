@@ -1,8 +1,11 @@
 /** Concerts just before and after a trip's days are named, and taken with one press (#406). */
 import type { Page } from '@playwright/test';
+import { concertDayKey } from '../lib/concertDates';
 import { dayText } from '../lib/trips/view';
+import { SCHENGEN } from '../lib/trips/visas';
+import { setVisas } from '../lib/trips/visaSettings';
 import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
-import { on, savedWith, shows, span } from './trip-shows';
+import { DAY, on, savedWith, shows, span } from './trip-shows';
 
 const near = (page: Page) => page.getByRole('region', { name: 'Just before and after these days' });
 
@@ -46,4 +49,28 @@ test('a saved trip names those before and after it, without a concert one must s
   await expect(page.getByRole('button', { name: `Take out ${list.Cedar.name}` })).toBeVisible();
   const trip = await prisma.trip.findUniqueOrThrow({ where: { id }, include: { concerts: true } });
   expect([trip.dayOut, trip.dayBack, trip.concerts.length]).toEqual([on(1), on(10), 3]);
+});
+
+test('what it costs more, and a visa that ends before the trip would then', async ({ page, user }) => {
+  // They live outside the Schengen countries
+  await prisma.userSetting.updateMany({ where: { userId: user.id, key: 'HOME_CITY' }, data: { value: JSON.stringify({ name: 'Istanbul, Turkey', lat: 41.0082, lon: 28.9784 }) } });
+  await setVisas(user.id, { passport: 'tr', own: { [SCHENGEN]: { say: 'have', until: on(9), weeks: null } } });
+  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 2 }, Birch: { city: 'Wien', day: 6 }, Cedar: { city: 'Wien', day: 9 } });
+  await page.goto(`/trips/${await savedWith(user, [Alder.id, Birch.id])}`);
+  const row = near(page).getByRole('listitem');
+  await expect(row).toContainText(`${Cedar.name}, Wien, ${dayText(on(9))}`);
+  // One night more, at their usual price; and a new visa, six weeks before the new first day
+  await expect(row).toContainText(`Leave ${dayText(on(1))}, return ${dayText(on(10))} · about €70 more`);
+  await expect(row).toContainText(`Visa: apply by ${dayText(on(1) - 42 * DAY).replace(/^\w+ /, '')}`);
+  await noSeriousProblems(page);
+});
+
+test('in a week the app has found, those near its days follow when the days move', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 17, favorite: true } });
+  await page.goto(`/trips/plan?out=${concertDayKey(on(0))}&back=${concertDayKey(on(8))}&with=${Alder.id}`);
+  await expect(page.getByText(span(0, 8)).first()).toBeVisible();
+  await expect(near(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Return a day later' }).click();
+  await page.getByRole('button', { name: 'Return a day later' }).click();
+  await expect(near(page).getByRole('listitem')).toContainText(Birch.name);
 });

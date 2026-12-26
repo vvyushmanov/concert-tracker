@@ -4,6 +4,7 @@
  * that. A saved trip (#217) has the same parts. Pure functions.
  */
 import { concertDayKey, DAY_SECONDS as DAY, parseDayKey } from '@/lib/concertDates';
+import { NEAR_DAYS } from './nearDays';
 import { byDay, dayCount, DAYS_OPTIONS, firstVersion, LENGTHS, versions, type Length, type Plan, type TripConcert, type TripDays, type TripRules, type Version } from './rules';
 
 export interface Address {
@@ -85,13 +86,16 @@ export function openPlan(
   return { must: named, versions: list, length: chosen?.length ?? null, plan: chosen?.plan ?? null, moved: [] };
 }
 
-/** The longest trip that has a concert on its first or last day reaches this far from it. */
-const AROUND = Math.max(...DAYS_OPTIONS) * DAY;
+/** A plan also names what is on just before and after its days (#406). */
+const NEAR = NEAR_DAYS * DAY;
+/** The longest trip that has a concert on its first or last day reaches this far from it, and what is near it. */
+const AROUND = Math.max(...DAYS_OPTIONS) * DAY + NEAR;
 
 /** The days whose concerts a plan needs, for its versions and for changes by hand. */
-export function daysNeeded(must: { day: number; last: number }[], days: TripDays | null, today: number): TripDays {
+export function daysNeeded(must: { day: number; last: number }[], { days, picks }: Pick<Address, 'days' | 'picks'>, today: number): TripDays {
+  const near = picks.length > 0 ? NEAR : 0;
   return {
-    out: Math.max(today, Math.min(...must.map((c) => c.day - AROUND), days?.out ?? Infinity)),
-    back: Math.max(...must.map((c) => c.last + AROUND), days?.back ?? 0),
+    out: Math.max(today, Math.min(...must.map((c) => c.day - AROUND), days ? days.out - near : Infinity)),
+    back: Math.max(...must.map((c) => c.last + AROUND), days ? days.back + near : 0),
   };
 }

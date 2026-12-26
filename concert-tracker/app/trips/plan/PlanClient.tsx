@@ -55,7 +55,7 @@ export default function PlanClient({ trip, userId }: { trip: TripData; userId: s
     setAddress(next);
     const url = planHref(next);
     const wanted = concerts.filter((c) => next.must.includes(c.id));
-    const need = daysNeeded(wanted, next.days, rules.today);
+    const need = daysNeeded(wanted, next, rules.today);
     // Days nobody has loaded yet: from the server. Otherwise the address alone changes, unless an
     // answer is on its way: that one would put its own address back.
     if (loading || need.out < loaded.out || need.back > loaded.back) startLoading(() => router.replace(url, { scroll: false }));
