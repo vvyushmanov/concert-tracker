@@ -294,6 +294,23 @@ test('home from another city: its airport stays, and no flight goes from an airp
   expect(asked).toContain('PRG-VIE');
 });
 
+test('home from another city: the ride to its airport counts once, also when one lands there', async ({ page, user }) => {
+  const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 3 }, Birch: { city: 'Praha', day: 6 } });
+  await prices(page, {});
+  const back = flight('PRG', 'LIS', 'XX 9');
+  await onSale(page, {
+    'LIS-VIE,PRG-LIS': [{ euros: 150, name: null, legs: [flight('LIS', 'VIE', 'XX 1'), back] }],
+    'LIS-PRG,PRG-LIS': [{ euros: 100, name: null, legs: [flight('LIS', 'PRG', 'XX 2'), back] }],
+  });
+  // Two hours by land are worth €30, twice that would be more than it saves
+  await page.route('**/api/trips/airports?**', (route) => route.fulfill({ json: { home: [{ code: 'LIS', name: 'Lisbon', km: 7 }], city: [{ code: 'VIE', name: 'Vienna', km: 0 }, { code: 'PRG', name: 'Prague', km: 160 }] } }));
+  await page.goto(`/trips/${await savedWith(user, [Alder.id, Birch.id])}`);
+  const there = chooser(page);
+  await there.getByRole('button', { name: 'Choose a flight' }).click();
+  await there.getByRole('button', { name: 'Look at all airports' }).click();
+  await expect(there.getByRole('listitem')).toHaveText([/€100.*LIS → PRG/, /€150.*LIS → VIE/]);
+});
+
 test('only the airports that were looked at are said to have no flight', async ({ page, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
   const none = Object.fromEntries([-3, -2, -1, 0, 1, 2, 3].map((n) => [n, null]));
