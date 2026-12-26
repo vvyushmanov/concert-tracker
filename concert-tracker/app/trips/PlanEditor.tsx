@@ -13,12 +13,13 @@ import { planHref, type Address, type OpenPlan } from '@/lib/trips/address';
 import { costsOf } from '@/lib/trips/costs';
 import type { Fare } from '@/lib/trips/fares';
 import type { TripData } from '@/lib/trips/load';
-import { dayCount, daysOf, LENGTH_NAME, missed, moveDays, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
+import { canBe, daysOf, LENGTH_NAME, missed, moveDays, type Plan, type Swap, type TripConcert, type TripDays, type Version } from '@/lib/trips/rules';
 import { about, citiesOf, dayText, daysText, factsText, listed, missedText, nowhereText, plural } from '@/lib/trips/view';
 import DayStrip from '@/app/components/DayStrip';
 import { priceOf, type Ticket } from '@/lib/trips/tickets';
 import type { PaidStay } from '@/lib/trips/stays';
 import Costs from './Costs';
+import OtherDays from './OtherDays';
 import Days from './Days';
 import { PricesProvider } from './Prices';
 import Stays from './Stays';
@@ -121,6 +122,7 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
             <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
               {factsText(plan)}. {saved ? 'Every change is saved at once.' : <>Press {pinIcon} on a concert you must see: the versions above are built around it.</>}
             </p>
+            <OtherDays plan={plan} rules={rules} tickets={tickets} stays={stays} onTake={shift} />
             {away.length > 0 && <p className="mt-3 text-red-700 dark:text-red-400">{missedText(away)}</p>}
             {moved.map((c) => (
               <div key={c.id} className="mt-3">
@@ -155,11 +157,6 @@ export default function PlanEditor({ trip, address, open, onChange, tickets, onT
       )}
     </PricesProvider>
   );
-}
-
-/** Not in the past, a night at least, and no longer than the user's limit; a trip that is longer already may get shorter, one that has begun may end earlier or later. */
-function canBe(next: TripDays, now: TripDays, rules: TripData['rules']): boolean {
-  return (next.out > rules.today || next.out === now.out) && next.back > Math.max(next.out, rules.today) && (dayCount(next) <= rules.maxDays || dayCount(next) < dayCount(now));
 }
 
 function Stepper({ name, day, earlier, later, onStep }: { name: string; day: number; earlier: boolean; later: boolean; onStep: (days: 1 | -1) => void }) {

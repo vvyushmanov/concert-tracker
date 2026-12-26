@@ -430,6 +430,18 @@ model FlightSearch {
   askedAt Int
 }
 
+// The lowest price of a single ticket for each day of a month (#392, lib/flights/dayPrices.ts): kept for a day, for everybody.
+model FlightDays {
+  origin      String @db.Char(3) // IATA code
+  destination String @db.Char(3)
+  firstDay    Int
+  lastDay     Int
+  prices      String @db.Text // JSON: { "2027-02-06": 80 }, euros; a day without a price isn't there
+  askedAt     Int
+
+  @@id([origin, destination, firstDay])
+}
+
 // Who needs a visa where, for one passport (#219): lib/trips/entryRules.ts. Without a row, or with an older one, entryRules.json counts.
 model EntryRules {
   passport String @id @db.Char(2) // "de"

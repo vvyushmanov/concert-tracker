@@ -136,6 +136,9 @@ const range = (from: number, to: number): number[] => Array.from({ length: Math.
 export const weekday = (day: number): number => (day / DAY + 4) % 7;
 export const isWeekend = (day: number): boolean => weekday(day) === 0 || weekday(day) === 6;
 export const dayCount = ({ out, back }: TripDays): number => (back - out) / DAY + 1;
+/** Other days for a plan: not in the past, a night at least, and no longer than the user's limit; a trip that is longer already may get shorter, one that has begun may end earlier or later. */
+export const canBe = (next: TripDays, now: TripDays, rules: Pick<TripRules, 'today' | 'maxDays'>): boolean =>
+  (next.out > rules.today || next.out === now.out) && next.back > Math.max(next.out, rules.today) && (dayCount(next) <= rules.maxDays || dayCount(next) < dayCount(now));
 export const byDay = (list: TripConcert[]): TripConcert[] => [...list].sort((a, b) => a.day - b.day || a.last - b.last || a.id - b.id);
 
 /** Every day it is on. */
