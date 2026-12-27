@@ -1,6 +1,6 @@
 /**
- * One listing as the agent delivers it (agent/scraper.js), and what has to be true of it before it is
- * stored. Pure functions, no database.
+ * One listing as the agent delivers it (agent/scraper.js), or one concert as a search has found it (#344), and what
+ * has to be true of it before it is stored. Pure functions, no database.
  */
 import { parseDayKey } from '@/lib/concertDates';
 import { cut } from '@/lib/cut';
@@ -26,6 +26,27 @@ export interface ListingRecord {
   ticket_links?: unknown[] | null;
 }
 
+/** What a page may name, and later no more. */
+const DROPPABLE = ['event_name', 'date_end', 'venue', 'postal_code', 'image_url', 'organizer', 'organizer_url', 'ticket_links'] as const;
+type Droppable = (typeof DROPPABLE)[number];
+
+/**
+ * A concert that a search has found for one artist, once our own check has seen it on a page (lib/pageCheck). Days are
+ * the event's where the page has them: a festival's, not the one the artist plays on. What a page is silent about may be
+ * left out: the next answer often leaves out what this one had.
+ */
+export interface FoundRecord extends ListingRecord {
+  /** Whom it was asked about. In `performers` only who else is known to play. */
+  artist: string;
+  /** All pages that name it; event_url is the first. */
+  pages?: string[];
+  /** Where else the same answer has the artist on one of these days: another show, not this one in other words. */
+  also?: { city: string; country: string }[];
+  /** What its page had before and no longer has, as our own check has seen. Only this takes something back. */
+  dropped?: { fields?: Droppable[]; performers?: string[] };
+}
+export const isFound = (record: unknown): record is FoundRecord => isObject(record) && record.artist !== undefined;
+
 /** The reason of a record without performers. ./page.ts and app/api/ingest/outcome.ts know it. */
 export const NO_LINEUP = 'no performers';
 /** An address without a listing's number: nothing would tell which concert the next one is about (#345). */
@@ -43,7 +64,9 @@ export const given = (text: string | null | undefined): string | null => (text &
 
 const fits = (text: string | null | undefined, field: keyof typeof MAX_CHARS) => !text || cut(text, MAX_CHARS[field]) === text;
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 const isEmpty = (value: unknown) => value === undefined || value === null || (Array.isArray(value) && value.length === 0);
 
 /**
@@ -67,14 +90,18 @@ export function problemOf(record: unknown): string | null {
   const { event_url: url, performers, ticket_links: tickets } = record;
   if (typeof url !== 'string' || !given(url)) return 'no event_url';
   if (url.length > MAX_URL_LENGTH) return `event_url longer than ${MAX_URL_LENGTH} characters`;
-  if (sourceIdFromUrl(url) === null) return NO_LISTING;
+  const found = isFound(record);
+  if (!found && sourceIdFromUrl(url) === null) return NO_LISTING;
   for (const key of TEXTS) {
     const value = record[key];
     if (value !== undefined && value !== null && typeof value !== 'string') return `${key} is not a string`;
   }
   if (!isEmpty(performers) && !(Array.isArray(performers) && performers.every((name) => typeof name === 'string'))) return 'performers is not a list of strings';
   if (tickets !== undefined && tickets !== null && !Array.isArray(tickets)) return 'ticket_links is not a list';
-  if (isEmpty(performers)) return NO_LINEUP;
+  if (found) {
+    const problem = problemOfFound(record);
+    if (problem) return problem;
+  } else if (isEmpty(performers)) return NO_LINEUP;
   for (const key of ['city', 'country'] as const) if (!given(record[key] as string | null)) return `no ${key}`;
   if (!fits(record.city as string, 'city')) return `city longer than ${MAX_CHARS.city} characters`; // cut, it would be another place
   try {
@@ -85,11 +112,27 @@ export function problemOf(record: unknown): string | null {
   return null;
 }
 
+const isAddress = (value: unknown): value is string => typeof value === 'string' && value.length <= MAX_URL_LENGTH && /^https?:\/\/[^/\s]+/i.test(value);
+const isListOf = <T>(value: unknown, is: (item: unknown) => item is T): value is T[] => Array.isArray(value) && value.every(is);
+const isText = (value: unknown): value is string => typeof value === 'string';
+
+function problemOfFound(record: Record<string, unknown>): string | null {
+  const { artist, event_url: url, pages, also, dropped } = record;
+  if (typeof artist !== 'string' || !given(artist)) return 'no artist';
+  if (!fits(artist, 'performers')) return `artist longer than ${MAX_CHARS.performers} characters`; // cut, it would be somebody else
+  // The crawl reads that site, and nobody else (#342)
+  if (!isAddress(url) || /^https?:\/\/([^/]+\.)?concerts-metal\.com([/:?#]|$)/i.test(url)) return 'event_url is no page of a search';
+  if (pages !== undefined && !isListOf(pages, isAddress)) return 'pages is not a list of addresses';
+  if (also !== undefined && !isListOf(also, (p): p is { city: string; country: string } => isObject(p) && isText(p.city) && isText(p.country))) return 'also is not a list of places';
+  if (dropped !== undefined && !(isObject(dropped) && isListOf(dropped.fields ?? [], (f): f is Droppable => DROPPABLE.includes(f as Droppable)) && isListOf(dropped.performers ?? [], isText))) return 'dropped names what no page can take back';
+  return null;
+}
+
 /**
  * The record with texts that fit their columns (#274), and what had to go for it. Whatever a concert can
  * live without counts as not given, names are cut.
  */
-export function fitted(record: ListingRecord): { record: ListingRecord; notes: string[] } {
+export function fitted<R extends ListingRecord>(record: R): { record: R; notes: string[] } {
   const fit = { ...record };
   const notes: string[] = [];
   for (const key of ['postal_code', 'image_url', 'organizer', 'organizer_url'] as const) {
@@ -103,8 +146,9 @@ export function fitted(record: ListingRecord): { record: ListingRecord; notes: s
     fit[key] = cut(record[key]!, MAX_CHARS[key]);
     notes.push(`${key} is cut to ${MAX_CHARS[key]} characters`);
   }
-  fit.performers = record.performers.map((name) => cut(name, MAX_CHARS.performers));
-  const names = record.performers.filter((name) => !fits(name, 'performers')).length;
+  const performers = record.performers ?? []; // a search may know only whom it was asked about
+  fit.performers = performers.map((name) => cut(name, MAX_CHARS.performers));
+  const names = performers.filter((name) => !fits(name, 'performers')).length;
   if (names > 0) notes.push(`${names} performer(s) cut to ${MAX_CHARS.performers} characters`);
   return { record: fit, notes };
 }
@@ -115,8 +159,9 @@ export function fitted(record: ListingRecord): { record: ListingRecord; notes: s
  * page proves nothing: a country's only listing may well be such a festival.
  */
 export function lineupsMissing(records: unknown[]): boolean {
-  const bare = records.filter((r) => isObject(r) && isEmpty(r.performers)).length;
-  return records.length >= MIN_PAGE_FOR_LINEUP_CHECK && bare * 2 > records.length;
+  const listings = records.filter((r) => !isFound(r)); // a search need not know who else plays
+  const bare = listings.filter((r) => isObject(r) && isEmpty(r.performers)).length;
+  return listings.length >= MIN_PAGE_FOR_LINEUP_CHECK && bare * 2 > listings.length;
 }
 
 /** Rejected as a part of such a page before (app/api/ingest/outcome.ts). */

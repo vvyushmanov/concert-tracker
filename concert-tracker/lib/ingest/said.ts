@@ -6,8 +6,8 @@
  * source can fill a gap without anybody losing what the first one said.
  */
 import { concertDayKey } from '@/lib/concertDates';
-import { lineupOf } from '@/lib/sameShow';
-import { given, parseDay, storedJson, type ListingRecord } from './record';
+import { fold, lineupOf } from '@/lib/sameShow';
+import { given, parseDay, storedJson, type FoundRecord, type ListingRecord } from './record';
 
 /** The fields as a concert has them, null where the source says nothing. */
 export interface Said {
@@ -77,6 +77,12 @@ export function keepKnown(before: Said, said: Said, moved: boolean): Said {
     organizerUrl: said.organizerUrl ?? (organizer === before.organizer ? before.organizerUrl : null),
     ticketLinks: said.ticketLinks ?? before.ticketLinks,
   };
+}
+
+/** The same without what its page has taken back. */
+export function without(before: StoredSaid, { fields = [], performers = [] }: NonNullable<FoundRecord['dropped']>): StoredSaid {
+  const gone = performers.map(fold);
+  return { ...before, ...Object.fromEntries(fields.map((field) => [field, null])), performers: before.performers.filter((name) => !gone.includes(fold(name))) };
 }
 
 /** For ConcertSource.said. The city and country as the source spells them. */

@@ -170,7 +170,11 @@ async function following() {
 async function merging() {
   title('two listings that were one show');
   const { ann } = users;
-  const [first, second] = [await concert('Twin A', 20, { eventUrl: `${TWIN}9200001.html` }, 'Twin'), await concert('Twin B', 20, { eventUrl: `${TWIN}9200002.html` }, 'Twin')];
+  const listing = (name: string, number: number) => {
+    const eventUrl = `${TWIN}${number}.html`;
+    return concert(name, 20, { eventUrl, sources: { create: { sourceId: `cm:${number}`, eventUrl, leads: true, lastSeenAt: now } } }, 'Twin');
+  };
+  const [first, second] = [await listing('Twin A', 9200001), await listing('Twin B', 9200002)];
   await mark(ann, first, 'GOING');
   await mark(ann, second, 'GOING');
   await syncCalendar(ann);

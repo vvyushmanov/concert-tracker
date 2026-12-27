@@ -10,7 +10,7 @@ import { distanceKm } from '@/lib/distance';
 import { fold } from '@/lib/sameShow';
 
 /** A festival ground is often outside the town it is named after. */
-const NEARBY_KM = 40;
+export const NEARBY_KM = 40;
 
 interface Place {
   countryId: number;
@@ -75,13 +75,14 @@ function sameFestival(a: string, b: string, artist: Set<string>): boolean {
   return same(plain(a), plain(b)) && split(a).some((w) => FESTIVAL.has(w)) && [...wordsOf(a, artist)].some((w) => !KINDS.has(w));
 }
 
-/** The one with the most, null when none has any or two have as many. */
-function best(indexes: number[], score: (i: number) => number): number | null {
-  const by = indexes.map((i) => ({ i, score: score(i) })).sort((a, b) => b.score - a.score);
-  return by.length > 0 && by[0].score > 0 && by[0].score !== by[1]?.score ? by[0].i : null;
+/** Those with the most: several when they have as many. */
+function best(indexes: number[], score: (i: number) => number, atLeast = 1): number[] {
+  const by = indexes.map((i) => ({ i, score: score(i) }));
+  const most = Math.max(atLeast, ...by.map((b) => b.score));
+  return by.filter((b) => b.score === most).map((b) => b.i);
 }
 
-const near = (a: Place, b: Place): boolean => a.at !== null && b.at !== null && distanceKm(a.at, b.at) <= NEARBY_KM;
+export const isNear = (a: Place, b: Place): boolean => a.at !== null && b.at !== null && distanceKm(a.at, b.at) <= NEARBY_KM;
 
 const oneEvening = (show: Evening): boolean => show.start === show.end;
 
@@ -89,7 +90,7 @@ const oneEvening = (show: Evening): boolean => show.start === show.end;
 const names = (text: string, name: string): boolean => name.length > 3 && ` ${split(text).join(' ')} `.includes(` ${split(name).join(' ')} `);
 
 /**
- * The index of the stored show, or null: it is another one, or nobody can tell which.
+ * The stored shows that this may be, by their indexes: none, one, or several that nothing tells apart.
  *
  * An artist plays once a day in a country, so on one evening the country is enough: in the stored concerts
  * 23 of 20,050 have two, and there the place decides. Not so on the days of a festival: a band plays one on
@@ -103,7 +104,7 @@ const names = (text: string, name: string): boolean => name.length > 3 && ` ${sp
  * 176 of 7,177 stored concerts have another one beside them. So there it has to be the event, and the next town
  * counts only for a festival, whose bill grows until the last week.
  */
-export function findEvening(found: Found, stored: StoredShow[]): number | null {
+export function mayBe(found: Found, stored: StoredShow[]): number[] {
   const artist = fold(found.artist);
   /** By the names of the events alone; also by an event that the answer takes for the house, as it does at festivals; or by the houses, too. */
   const alikeBy = (by: 'event' | 'festival' | 'house') => (i: number) => {
@@ -125,15 +126,28 @@ export function findEvening(found: Found, stored: StoredShow[]): number | null {
   const theirs = thatDay.filter((i) => stored[i].lineup.includes(artist));
   for (const theSame of [
     (i: number) => stored[i].cityId === found.cityId,
-    (i: number) => near(stored[i], found),
+    (i: number) => isNear(stored[i], found),
     (i: number) => alike(i) > 0,
-    (i: number) => oneEvening(stored[i]) && oneEvening(found),
   ]) {
     const those = theirs.filter(theSame);
-    if (those.length > 0) return those.length === 1 ? those[0] : best(those, alike);
+    if (those.length > 0) return best(those, alike, 0);
   }
+  const thatEvening = oneEvening(found) ? theirs.filter((i) => oneEvening(stored[i])) : [];
+  if (thatEvening.length > 0) return thatEvening.length === 1 ? thatEvening : []; // two, and neither is near
   const inCity = (i: number) => (stored[i].cityId !== found.cityId ? 0 : alikeBy(!stored[i].wholeBill ? 'house' : oneEvening(stored[i]) ? 'event' : 'festival')(i));
   if (thatDay.some((i) => inCity(i) > 0)) return best(thatDay, inCity);
   // Download is in Donington for one site and in Derby for the other
-  return best(thatDay.filter((i) => near(stored[i], found) && !(stored[i].wholeBill && oneEvening(stored[i]))), alikeBy('event'));
+  return best(thatDay.filter((i) => isNear(stored[i], found) && !(stored[i].wholeBill && oneEvening(stored[i]))), alikeBy('event'));
+}
+
+/**
+ * The index of the stored show, or null: it is another one, or nobody can tell which. Two evenings in one hall are one
+ * line on a band's page ("12 and 13 January") and two listings: it is the first of them.
+ */
+export function findEvening(found: Found, stored: StoredShow[]): number | null {
+  const those = mayBe(found, stored);
+  if (those.length < 2) return those[0] ?? null;
+  const days = new Set(those.map((i) => stored[i].start));
+  const oneEach = !oneEvening(found) && days.size === those.length && those.every((i) => oneEvening(stored[i]) && stored[i].lineup.includes(fold(found.artist)));
+  return oneEach ? those.find((i) => stored[i].start === Math.min(...days))! : null;
 }

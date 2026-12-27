@@ -11,6 +11,7 @@ import { useViewerToday } from '@/lib/useViewerToday';
 import { onlyMarked, type ConcertStatus } from '@/lib/concertStatus';
 import { filterPageHref } from '@/lib/concertFilters';
 import { saveConcert } from '@/lib/saveStatus';
+import type { SourceLink } from '@/lib/sourceLinks';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { StatusButtons } from '@/app/components/ConcertStatus';
@@ -30,6 +31,7 @@ interface Concert {
   id: number;
   eventName: string;
   eventUrl: string;
+  eventPages: SourceLink[];
   dateStart: number;
   dateEnd: number;
   venue: string;
@@ -389,15 +391,18 @@ export default function ConcertDetailPage() {
                         {link.label}
                       </a>
                     ))}
-                    <a
-                      href={concert.eventUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-sm bg-gray-700 dark:bg-gray-600 text-white rounded-lg hover:bg-gray-800 dark:hover:bg-gray-700 transition-colors font-medium"
-                    >
-                      <ExternalLink aria-hidden="true" className="h-4 w-4 flex-none" />
-                      Event Details
-                    </a>
+                    {concert.eventPages.map(({ url, site }) => (
+                      <a
+                        key={url}
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-sm bg-gray-700 dark:bg-gray-600 text-white rounded-lg hover:bg-gray-800 dark:hover:bg-gray-700 transition-colors font-medium"
+                      >
+                        <ExternalLink aria-hidden="true" className="h-4 w-4 flex-none" />
+                        Event page · {site}
+                      </a>
+                    ))}
                   </div>
                 </div>
               </div>

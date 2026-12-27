@@ -12,6 +12,7 @@
 import { format } from 'date-fns';
 import { NotificationType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { retellAll } from '@/lib/ingest/retell';
 import { readSaid } from '@/lib/ingest/said';
 import { retryWrite } from '@/lib/retryWrite';
 import { concertDay, parseDayKey, serverToday } from '@/lib/concertDates';
@@ -152,12 +153,14 @@ async function setDelisted(
 
 /** The same for each listing by itself: one of two may be gone while the concert is on (ConcertSource.goneAt). Nobody is told. */
 async function markListings(concerts: Upcoming[], crawls: Coverage[], now: number): Promise<void> {
-  const listings = concerts.flatMap((c) => c.listings);
+  const listings = concerts.flatMap((c) => c.listings.map((l) => ({ ...l, concertId: c.id })));
   const gone = listings.filter((l) => l.goneAt === null && l.day >= serverToday(now) && isMissing(crawls, { dateStart: l.day, lastSeenAt: l.seenAt }));
   const back = listings.filter((l) => l.goneAt !== null && l.seenAt > l.goneAt); // seen by a release that doesn't know the column
   for (const [some, goneAt] of [[gone, now], [back, null]] as const) {
     if (some.length > 0) await retryWrite(() => prisma.concertSource.updateMany({ where: { sourceId: { in: some.map((l) => l.sourceId) } }, data: { goneAt } }));
   }
+  // Another source leads now, or the listing again
+  await retellAll([...gone, ...back].map((l) => l.concertId), '[delisted]');
 }
 
 /** Mark upcoming concerts the last crawls didn't find; clear those that are listed again. */

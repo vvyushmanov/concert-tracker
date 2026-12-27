@@ -8,6 +8,7 @@ import { countryOf } from '@/lib/addCountry';
 import { cityForPlace } from '@/lib/cityGroups';
 import { OWN_CITY } from '@/lib/concertList';
 import { placeOf } from '@/lib/places';
+import { resolveCountry } from '@/lib/countryNames';
 import { toLatin } from '@/lib/sameShow';
 
 const ABBREVIATIONS = [['St.', 'Saint'], ['St ', 'Saint '], ['Ste.', 'Sainte'], ['Ste ', 'Sainte ']];
@@ -49,4 +50,18 @@ export async function cityOf(tx: Prisma.TransactionClient, city: string, country
   const { id: cityNormalizedId } = await tx.cityNormalized.findFirst({ where: { normalizedCity, countryId } })
     ?? await tx.cityNormalized.create({ data: { normalizedCity, countryId, ...stamps } });
   return tx.cityMapping.create({ data: { originalCity: city, countryId, cityNormalizedId, source: 'text_normalized', ...stamps } });
+}
+
+interface Place {
+  city: string;
+  country: string;
+}
+const codeOf = (country: string) => resolveCountry(country)?.code ?? country;
+
+/** Has a source that named `before` moved to another town with `now`, which is stored as `city`? Another spelling is no move. */
+export async function leftTown(tx: Prisma.TransactionClient, before: Place, now: Place, city: CityMapping): Promise<boolean> {
+  if (codeOf(before.country) !== codeOf(now.country)) return true;
+  if (before.city === now.city) return false;
+  const spelled = await tx.cityMapping.findMany({ where: { originalCity: before.city, cityNormalizedId: city.cityNormalizedId } });
+  return !spelled.some((c) => sameTown(c, city));
 }

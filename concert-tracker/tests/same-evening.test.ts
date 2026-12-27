@@ -51,6 +51,14 @@ is(found('Iron Fog', FRANKFURT, evening(10), 'Batschkapp', 'Iron Fog - Tour 2027
 is(found('Iron Fog', FRANKFURT, evening(10)), [club, late], null, 'and without one nobody can tell');
 is(found('Iron Fog', PARIS, evening(10)), [club, late, north], null, 'none of them is in this country');
 
+console.log('\n== two evenings in one hall ==');
+const night = (day: number, place = FRANKFURT) => listed(place, evening(day), 'Festhalle', 'Iron Fog - Tour 2027', 'iron fog');
+is(found('Iron Fog', FRANKFURT, evening(10, 11), 'Festhalle'), [night(11), night(10)], 1, 'one line on their page, two listings: it is the first');
+is(found('Iron Fog', WIESBADEN, evening(10, 11), 'Festhalle'), [night(10), night(11)], 0, 'also when the hall is in the next town for one of them');
+is(found('Iron Fog', FRANKFURT, evening(10, 11)), [night(10), { ...night(10), venue: 'Batschkapp' }, night(11)], null, 'not when they play twice on one of the days');
+is(found('Iron Fog', FRANKFURT, evening(10, 12), 'Festhalle'), [night(10), listed(FRANKFURT, evening(11, 12), 'Festhalle', 'Iron Fog - Tour 2027', 'iron fog')], null, 'nor when one of them lasts longer');
+is(found('Iron Fog', BERLIN, evening(10, 11), 'SO36'), [night(10), night(11)], null, 'nor at the other end of the country');
+
 console.log('\n== a festival ==');
 const ring = listed(ANDERNACH, evening(20, 22), 'Nürburgring', 'Rock am Ring 2027', 'big name', 'iron fog', 'other band');
 const imPark = listed(NUREMBERG, evening(20, 22), 'Zeppelinfeld', 'Rock im Park 2027', 'big name', 'iron fog', 'other band');

@@ -6,6 +6,7 @@ import { calendarSwitch } from '@/lib/googleCalendar/account';
 import { getHome } from '@/lib/homeCity';
 import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
+import { sourceLinks } from '@/lib/sourceLinks';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
 import { tripsWith } from '@/lib/trips/saved';
 
@@ -26,6 +27,7 @@ export async function loadConcert(concertId: number, userId: number | null) {
         include: { cityNormalized: { include: { country: true } } },
       },
       countryObj: true,
+      sources: { orderBy: [{ leads: 'desc' }, { sourceId: 'asc' }] },
       userInteractions: userId
         ? { where: { userId }, select: { status: true, notes: true, isPrivate: true } }
         : false,
@@ -52,6 +54,8 @@ export async function loadConcert(concertId: number, userId: number | null) {
     ...concert,
     performers: JSON.parse(concert.performers),
     ticketLinks: normalizeTicketLinks(concert.ticketLinks, concert.eventUrl),
+    eventPages: sourceLinks(concert.eventUrl, concert.sources),
+    sources: undefined, // what each has said is the server's own
     status: userInteraction?.status ?? 'NONE',
     notes: userInteraction?.notes || null,
     isPrivate: userInteraction?.isPrivate ?? false,

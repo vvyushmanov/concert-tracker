@@ -3,25 +3,27 @@
  *
  * The writer attaches a new listing to the concert it belongs to, but it never merges two that are
  * stored. Sometimes only a later listing shows that they are one: a festival that now names the band
- * whose own evening is stored, too. What is one show, and whose data stays, is decided by the same
- * rules (lib/sameShow.ts).
+ * whose own evening is stored, too. What is one show, and whose listing speaks for it, is decided by the same
+ * rules (lib/sameShow.ts); a concert that only a search knows is compared as a new answer would be
+ * (lib/sameEvening.ts). What it then shows is told by all its sources (lib/ingest/retell.ts).
  *
- * The oldest concert is kept with its id. It gets the listings of the others, so the next crawl
+ * The oldest concert is kept with its id. It gets the sources of the others, so the next crawl
  * brings none of them back, and every user's mark, notes and privacy: the stronger mark, all the
  * notes, private if one was. Saved trips keep it. The merged ids become aliases: old links work.
  */
 import { Prisma, type ConcertStatus } from '@prisma/client';
-import { concertDayKey } from '@/lib/concertDates';
+import { concertDayKey, DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { mayBeListed, type Coverage } from '@/lib/crawlCoverage';
 import { crawlsByCountry } from '@/lib/delisted';
-import { markLeading } from '@/lib/ingest/concert';
+import { artistOf, FOUND, foundBy, placeOf, showsBetween, type Shown } from '@/lib/ingest/evenings';
+import { nothingYet, retell, shownByListings, speakerOf, TRANSACTION, WITH_SOURCES, writeDown } from '@/lib/ingest/retell';
 import { jobTag } from '@/lib/jobLog';
 import { runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
-import { canBeMerged, findShow, fold, knowsBetter, lineupOf, showOf, sourceIdFromUrl, type Show } from '@/lib/sameShow';
+import { canBeMerged, findShow, isListing, knowsBetter, LISTING, showOf, sourceIdFromUrl, type Show } from '@/lib/sameShow';
 
-/** After a crawl it is one or two. More than this at once: a rule or the source has changed, and a person looks first. */
+/** After a crawl it is one or two. More than this at once, by listings or by a search: a rule or the source has changed, and a person looks first. */
 export const LIMIT = 10;
 /** Then it stops after the show it is at. A test shortens it. */
 export const DEADLINE = { seconds: 5 * 60 };
@@ -39,24 +41,28 @@ const FIELDS = {
 } satisfies Prisma.ConcertSelect;
 type Stored = Prisma.ConcertGetPayload<{ select: typeof FIELDS }>;
 
-/** One show: `keep` stays, the `others` go into it, and it says what `content` says. */
+/** One show: `keep` stays, the `others` go into it, and the listing of `content` speaks for all of theirs. */
 export interface Duplicates {
   keep: Stored;
   others: Stored[];
   content: Stored;
-  show: Show;
+  /** Who says that they are one: their listings, or what a search has found. */
+  by: 'listings' | 'search';
 }
+/** `show`: what the listings of all of them say. */
+type Listed = Duplicates & { show: Show };
 
 export const idsOf = ({ keep, others }: Duplicates): number[] => [keep.id, ...others.map((c) => c.id)];
 
 /** Two of them are one show. */
-function joined(a: Duplicates, b: Duplicates): Duplicates {
+function joined(a: Listed, b: Listed): Listed {
   const [old, later] = a.keep.id < b.keep.id ? [a, b] : [b, a];
   const best = knowsBetter(later.show, old.show) ? later : old;
   return {
     keep: old.keep,
     others: [...old.others, later.keep, ...later.others].sort((x, y) => x.id - y.id),
     content: best.content,
+    by: 'listings',
     show: {
       ...best.show,
       numbers: [...new Set([...old.show.numbers, ...later.show.numbers])],
@@ -66,29 +72,46 @@ function joined(a: Duplicates, b: Duplicates): Duplicates {
   };
 }
 
-/** What a stored concert says about its show, and `crawls` about its listings. */
+/** What a stored concert says about its show, and `crawls` about its listings. `listed`: what these alone say of it. */
 export function storedShow(
   c: Pick<Stored, 'dateStart' | 'dateEnd' | 'venue' | 'performers' | 'eventUrl' | 'countryObj' | 'sources'> & { cityMapping: { cityNormalizedId: number } },
   crawls: Map<string, Coverage[]>,
+  listed?: Show,
 ): Show {
   const listedAt = Math.max(0, ...c.sources.map((s) => s.listedAt ?? 0));
-  return {
-    ...showOf({
-      start: c.dateStart, end: c.dateEnd, cityId: c.cityMapping.cityNormalizedId, venue: c.venue, performers: c.performers,
-      sourceId: sourceIdFromUrl(c.eventUrl), listings: c.sources.map((s) => s.sourceId), listedAt,
-    }),
-    mayBeListed: mayBeListed(crawls.get(c.countryObj.code), { dateStart: c.dateStart, lastSeenAt: listedAt }),
-  };
+  const show = listed ?? showOf({
+    start: c.dateStart, end: c.dateEnd, cityId: c.cityMapping.cityNormalizedId, venue: c.venue, performers: c.performers,
+    sourceId: sourceIdFromUrl(c.eventUrl), listings: c.sources.map((s) => s.sourceId),
+  });
+  return { ...show, listedAt, mayBeListed: mayBeListed(crawls.get(c.countryObj.code), { dateStart: show.start, lastSeenAt: listedAt }) };
 }
 
-/** The concerts that have the days and the city of another one, those of one evening together. Nobody else can be a duplicate. */
-async function sameEvenings(db: Prisma.TransactionClient, where: Prisma.ConcertWhereInput): Promise<number[][]> {
-  const concerts = await db.concert.findMany({ where, orderBy: { id: 'asc' }, select: { id: true, dateStart: true, dateEnd: true, cityMappingId: true } });
+const LISTINGS = { sourceId: { startsWith: LISTING } };
+const SEARCH = { sourceId: { startsWith: FOUND } };
+/** Whole records only of a part at a time: all concerts at once were 130 MB in memory (#269). */
+const PART = 200;
+
+/** What the listings say, of the concerts that a search has added something to. */
+async function saidByListings(db: Prisma.TransactionClient, where: Prisma.ConcertWhereInput): Promise<Map<number, Show>> {
+  const ids = (await db.concert.findMany({ where: { AND: [where, { sources: { some: LISTINGS } }, { sources: { some: SEARCH } }] }, select: { id: true } })).map((c) => c.id);
+  const shows = new Map<number, Show>();
+  while (ids.length > 0) {
+    for (const c of await db.concert.findMany({ where: { id: { in: ids.splice(0, PART) } }, ...WITH_SOURCES })) shows.set(c.id, (await shownByListings(db, c)).show);
+  }
+  return shows;
+}
+
+/** The concerts whose listings name the days and the city of another one, those of one evening together. Nobody else can be a duplicate. */
+async function sameEvenings(db: Prisma.TransactionClient, where: Prisma.ConcertWhereInput, listed: Map<number, Show>): Promise<number[][]> {
+  const concerts = await db.concert.findMany({
+    where: { AND: [where, { sources: { some: LISTINGS } }] }, orderBy: { id: 'asc' }, select: { id: true, dateStart: true, dateEnd: true, cityMappingId: true },
+  });
   // After the concerts: then none of them has a city that is missing here
   const cityOf = new Map((await db.cityMapping.findMany({ select: { id: true, cityNormalizedId: true } })).map((m) => [m.id, m.cityNormalizedId]));
   const evenings = new Map<string, number[]>();
   for (const c of concerts) {
-    const key = `${c.dateStart} ${c.dateEnd} ${cityOf.get(c.cityMappingId)}`;
+    const show = listed.get(c.id) ?? { start: c.dateStart, end: c.dateEnd, cityId: cityOf.get(c.cityMappingId) };
+    const key = `${show.start} ${show.end} ${show.cityId}`;
     const ids = evenings.get(key);
     if (ids) ids.push(c.id);
     else evenings.set(key, [c.id]);
@@ -96,22 +119,19 @@ async function sameEvenings(db: Prisma.TransactionClient, where: Prisma.ConcertW
   return [...evenings.values()].filter((ids) => ids.length > 1);
 }
 
-/** Every group of concerts that are one show. */
-export async function findDuplicates(
-  db: Prisma.TransactionClient = prisma, where: Prisma.ConcertWhereInput = {}, crawls?: Map<string, Coverage[]>,
-): Promise<Duplicates[]> {
-  crawls ??= await crawlsByCountry(nowSec());
-  const evenings = await sameEvenings(db, where);
-  const duplicates: Duplicates[] = [];
-  // Whole records only of these, and a part at a time: all concerts at once were 130 MB in memory (#269)
+/** The concerts that are one show by what their listings say. */
+async function byListings(db: Prisma.TransactionClient, where: Prisma.ConcertWhereInput, crawls: Map<string, Coverage[]>): Promise<Listed[]> {
+  const listed = await saidByListings(db, where);
+  const evenings = await sameEvenings(db, where, listed);
+  const duplicates: Listed[] = [];
   while (evenings.length > 0) {
-    const part = evenings.splice(0, 200);
+    const part = evenings.splice(0, PART);
     const stored = new Map((await db.concert.findMany({ where: { id: { in: part.flat() } }, select: FIELDS })).map((c) => [c.id, c]));
     for (const ids of part) {
-      const shows: Duplicates[] = [];
+      const shows: Listed[] = [];
       for (const c of ids.flatMap((id) => stored.get(id) ?? [])) {
         if (!canBeMerged(c)) continue;
-        let one: Duplicates = { keep: c, others: [], content: c, show: storedShow(c, crawls) };
+        let one: Listed = { keep: c, others: [], content: c, by: 'listings', show: storedShow(c, crawls, listed.get(c.id)) };
         // Again after each match: two bands' own evenings are one show once the festival with both is there
         for (let found; (found = findShow(one.show, shows.map((s) => s.show))) !== null; ) one = joined(shows.splice(found, 1)[0], one);
         shows.push(one);
@@ -119,7 +139,54 @@ export async function findDuplicates(
       duplicates.push(...shows.filter((d) => d.others.length > 0));
     }
   }
-  return duplicates.sort((a, b) => a.keep.dateStart - b.keep.dateStart || a.keep.id - b.keep.id);
+  return duplicates;
+}
+
+/**
+ * The concerts that only a search knows now, each with the stored show that all of its answers mean: its spelling of the
+ * city was unknown when it came, say, or a listing of it has gone and come back under another number.
+ */
+async function bySearch(db: Prisma.TransactionClient, where: Prisma.ConcertWhereInput): Promise<Duplicates[]> {
+  const concerts = await db.concert.findMany({
+    where: { AND: [where, { dateEnd: { gte: nowSec() - DAY }, sources: { some: { ...SEARCH, goneAt: null }, none: { ...LISTINGS, goneAt: null } } }] },
+    orderBy: { id: 'asc' }, select: { id: true, sources: { where: { ...SEARCH, goneAt: null }, select: { sourceId: true, said: true } } },
+  });
+  const known = new Map<string, Shown[]>();
+  const groups: Set<number>[] = [];
+  for (const { id, sources } of concerts) {
+    const means = new Set<number | null>();
+    for (const row of sources) {
+      const found = await foundBy(db, row);
+      if (!found) { means.add(null); break; }
+      const days = `${found.countryId} ${found.start} ${found.end}`;
+      if (!known.has(days)) known.set(days, await showsBetween(db, found.countryId, found));
+      means.add(placeOf(found, artistOf(row.sourceId), known.get(days)!.filter((s) => s.id !== id)));
+    }
+    const [other] = means;
+    if (means.size > 1 || !other) continue;
+    const its = groups.filter((g) => g.has(id) || g.has(other));
+    for (const g of its) groups.splice(groups.indexOf(g), 1);
+    groups.push(new Set([id, other, ...its.flatMap((g) => [...g])]));
+  }
+  const stored = new Map((await db.concert.findMany({ where: { id: { in: groups.flatMap((g) => [...g]) } }, select: { ...FIELDS, sources: { select: { sourceId: true, listedAt: true, goneAt: true } } } })).map((c) => [c.id, c]));
+  return groups.flatMap((g) => {
+    const [keep, ...others] = [...g].sort((a, b) => a - b).flatMap((id) => stored.get(id) ?? []);
+    if (!keep || others.length === 0) return [];
+    // At most one of them is on a crawled page: each of the others means one that isn't itself
+    const all = [keep, ...others];
+    const listings = (there: boolean) => all.find((c) => c.sources.some((s) => isListing(s.sourceId) && (!there || s.goneAt === null)));
+    return [{ keep, others, content: listings(true) ?? listings(false) ?? keep, by: 'search' as const }];
+  });
+}
+
+/** Every group of concerts that are one show. */
+export async function findDuplicates(
+  db: Prisma.TransactionClient = prisma, where: Prisma.ConcertWhereInput = {}, crawls?: Map<string, Coverage[]>,
+): Promise<Duplicates[]> {
+  const listed = await byListings(db, where, crawls ?? await crawlsByCountry(nowSec()));
+  const first = new Set(listed.flatMap(idsOf)); // one in both waits: afterwards it may mean another one
+  const found = (await bySearch(db, where)).filter((d) => !idsOf(d).some((id) => first.has(id)));
+  return [...listed, ...found].sort((a, b) => a.keep.dateStart - b.keep.dateStart || a.keep.id - b.keep.id);
 }
 
 /** Those a person has to look at. Only when the last run left some: it reads every concert. */
@@ -167,30 +234,30 @@ async function mergeMarks(tx: Prisma.TransactionClient, ids: number[]): Promise<
   return marked;
 }
 
-/** The kept concert's artists are those of the listing it follows from now on. */
-async function mergeLinks(tx: Prisma.TransactionClient, { keep, content, show: { lineup } }: Duplicates, ids: number[], now: number): Promise<void> {
-  const elsewhere = (link: { concertId: number }) => Number(link.concertId !== content.id);
-  const links = (await tx.artistConcert.findMany({ where: { concertId: { in: ids } }, include: { artist: { select: { name: true } } } }))
-    .sort((a, b) => elsewhere(a) - elsewhere(b) || a.id - b.id);
-  // A crawl for one user's artists linked only those, the first of them as the headliner:
-  // another copy may have the rest of the lineup, and who is first in it
-  const first = links.find((link) => fold(link.artist.name) === lineup[0])?.artistId;
-  const wanted = new Map<number, { isPrimary: boolean; createdAt: number }>();
-  for (const link of links) {
-    const known = wanted.get(link.artistId);
-    if (known) known.createdAt = Math.min(known.createdAt, link.createdAt);
-    else if (!elsewhere(link) || lineup.includes(fold(link.artist.name))) wanted.set(link.artistId, { isPrimary: first === undefined ? link.isPrimary && !elsewhere(link) : link.artistId === first, createdAt: link.createdAt });
+/** Everybody who was linked to one of them, with the day they first were, or the merge would be news (lib/news.ts). Who of them plays says retell(). */
+async function mergeLinks(tx: Prisma.TransactionClient, ids: number[], now: number): Promise<void> {
+  const [keepId] = ids;
+  const links = await tx.artistConcert.findMany({ where: { concertId: { in: ids } }, orderBy: { createdAt: 'desc' } });
+  const since = new Map(links.map((link) => [link.artistId, link.createdAt])); // the last one stays: the earliest
+  for (const { id, artistId, createdAt } of links.filter((l) => l.concertId === keepId)) {
+    if (since.get(artistId) !== createdAt) await tx.artistConcert.update({ where: { id }, data: { createdAt: since.get(artistId), updatedAt: now } });
+    since.delete(artistId);
   }
-  // Everybody with the day they first joined, or the merge would be news (lib/news.ts)
-  for (const link of links.filter((l) => l.concertId === keep.id)) {
-    const as = wanted.get(link.artistId);
-    wanted.delete(link.artistId);
-    if (!as) await tx.artistConcert.delete({ where: { id: link.id } });
-    else if (as.isPrimary !== link.isPrimary || as.createdAt !== link.createdAt) {
-      await tx.artistConcert.update({ where: { id: link.id }, data: { ...as, updatedAt: now } });
-    }
-  }
-  await tx.artistConcert.createMany({ data: [...wanted].map(([artistId, as]) => ({ artistId, concertId: keep.id, ...as, updatedAt: now })) });
+  await tx.artistConcert.createMany({ data: [...since].map(([artistId, createdAt]) => ({ artistId, concertId: keepId, isPrimary: false, createdAt, updatedAt: now })) });
+}
+
+/** All sources go to the one that is kept, and it says what they say from now on. */
+async function mergeSources(tx: Prisma.TransactionClient, { keep, content }: Duplicates, ids: number[], now: number): Promise<void> {
+  const rows = await tx.concert.findMany({ where: { id: { in: ids } }, ...WITH_SOURCES });
+  for (const concert of rows) await writeDown(tx, concert);
+  const speaker = speakerOf(rows.find((c) => c.id === content.id)!, 'cm')?.sourceId;
+  await tx.concertSource.updateMany({ where: { concertId: { in: ids.filter((id) => id !== keep.id) } }, data: { concertId: keep.id, leads: false } });
+  await tx.concertSource.updateMany({ where: { concertId: keep.id, ...LISTINGS }, data: { leads: false } });
+  if (speaker) await tx.concertSource.update({ where: { sourceId: speaker }, data: { leads: true } });
+  // It is gone when all that had a listing are: a search doesn't say so (#349)
+  const gone = rows.filter((c) => c.sources.some((s) => isListing(s.sourceId))).map((c) => c.delistedAt);
+  const delistedAt = gone.length === 0 || gone.includes(null) ? null : Math.min(...gone.map(Number));
+  await tx.concert.update({ where: { id: keep.id }, data: { delistedAt, updatedAt: now } });
 }
 
 /** One transaction → what it did. null: they have changed since they were found, and aren't one show any more. */
@@ -204,13 +271,10 @@ const merge = (found: Duplicates, crawls: Map<string, Coverage[]>): Promise<stri
   if (!d || idsOf(d).join() !== ids.join()) return null;
 
   const now = nowSec();
-  const rows = await tx.concert.findMany({ where: { id: { in: ids } } });
-  const [keep, content] = [d.keep, d.content].map(({ id }) => rows.find((c) => c.id === id)!);
   const marked = await mergeMarks(tx, ids);
-  await mergeLinks(tx, d, ids, now);
-  const moved = { where: { concertId: { in: others } }, data: { concertId: keepId } };
-  await tx.concertSource.updateMany(moved);
-  await tx.concertAlias.updateMany(moved);
+  await mergeLinks(tx, ids, now);
+  await mergeSources(tx, d, ids, now);
+  await tx.concertAlias.updateMany({ where: { concertId: { in: others } }, data: { concertId: keepId } });
   await tx.concertAlias.createMany({ data: others.map((oldId) => ({ oldId, concertId: keepId, createdAt: now })) });
   // Playlists on Spotify (#182): one per user, the kept concert's own if there is one
   const theirs = await tx.concertPlaylist.findMany({ where: { concertId: { in: ids } }, orderBy: { concertId: 'asc' }, select: { userId: true, concertId: true } });
@@ -242,21 +306,9 @@ const merge = (found: Duplicates, crawls: Map<string, Coverage[]>): Promise<stri
   }
 
   await tx.concert.deleteMany({ where: { id: { in: others } } });
-  // What the listing doesn't say stays, as in the writer
-  const { eventName, eventUrl, venue, cityMappingId, countryId, performers, ticketLinks } = content;
-  await tx.concert.update({
-    where: { id: keepId },
-    data: {
-      eventName, eventUrl, venue, cityMappingId, countryId, performers, ticketLinks, updatedAt: now,
-      ...(content.imageUrl && { imageUrl: content.imageUrl }),
-      ...((content.postalCode || fold(venue) !== fold(keep.venue)) && { postalCode: content.postalCode }),
-      ...((content.organizer || d.show.lineup[0] !== lineupOf(keep.performers)[0]) && { organizer: content.organizer, organizerUrl: content.organizerUrl }),
-      ...(rows.some((c) => c.delistedAt === null) && { delistedAt: null }),
-    },
-  });
-  await markLeading(tx, { id: keepId, eventUrl });
+  await retell(tx, keepId, nothingYet());
   return lineOf(d) + (marked ? `; ${marked} user(s) had marked it` : '');
-}, { timeout: 30_000 }));
+}, TRANSACTION));
 
 /**
  * Merge them, each by itself. `shown`: only these (idsOf), an admin has seen them, however many. Not
@@ -272,10 +324,14 @@ export function mergeDuplicates(shown?: number[][]): Promise<RunResult | null> {
     if (shown) {
       const keys = new Set(shown.map(String));
       found = found.filter((d) => keys.has(String(idsOf(d))));
-    } else if (found.length > LIMIT) {
-      for (const d of found) console.log(`${tag} not merged: ${lineOf(d)}`);
+    }
+    const many = (['listings', 'search'] as const).filter((by) => !shown && found.filter((d) => d.by === by).length > LIMIT);
+    const waiting = found.filter((d) => many.includes(d.by));
+    for (const d of waiting) console.log(`${tag} not merged: ${lineOf(d)}`);
+    if (waiting.length > 0 && waiting.length === found.length) {
       return { outcome: 'PARTIAL', summary: `${found.length} shows are stored more than once`, error: `None was merged: more than ${LIMIT} at once wait for an admin` };
     }
+    found = found.filter((d) => !waiting.includes(d));
     let merged = 0;
     let reached = 0;
     const failed: string[] = [];
@@ -293,12 +349,12 @@ export function mergeDuplicates(shown?: number[][]): Promise<RunResult | null> {
       }
     }
     // What the admin hasn't seen still waits for them: with DONE it would be off the page
-    const left = shown ? (await findDuplicates(prisma, {}, crawls)).length : failed.length + found.length - reached;
-    const all = shown?.length ?? found.length;
+    const left = shown ? (await findDuplicates(prisma, {}, crawls)).length : failed.length + found.length - reached + waiting.length;
+    const all = shown?.length ?? found.length + waiting.length;
     return {
       outcome: left === 0 ? 'DONE' : 'PARTIAL',
       summary: found.length === 0 && left === 0 ? 'no show is stored more than once' : `${merged} of ${all} show(s) merged`,
-      error: failed[0] ?? (left === 0 ? null : signal.aborted ? `It took too long: ${left} are left` : `${left} have changed since the list was made, or are new`),
+      error: failed[0] ?? (left === 0 ? null : signal.aborted ? `It took too long: ${left} are left` : waiting.length > 0 ? `${waiting.length} wait for an admin: more than ${LIMIT} at once` : `${left} have changed since the list was made, or are new`),
     };
   });
 }

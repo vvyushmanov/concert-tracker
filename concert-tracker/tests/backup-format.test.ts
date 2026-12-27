@@ -36,9 +36,15 @@ console.log('A backup:');
 const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : typeof v === 'object' && v !== null ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, w]) => [k, sorted(w)])) : v);
 const { unreadable, ...read } = readBackup(text, now);
 eq([unreadable, VERSION], [0, 2], 'one of version 2 is read');
-eq(sorted(read), sorted(file()), 'and nothing of it is lost');
+/** A file from before a search was a source (#345). */
+const listings = (f: Backup) => ({ ...f, concerts: f.concerts.map((c) => ({ ...c, sources: c.sources.map((s) => ({ ...s, artist: null, pages: [] })) })) });
+eq(sorted(read), sorted(listings(file())), 'and nothing of it is lost');
+const tour = 'https://band.example/tour';
+const searched = (more: object) => readBackup(JSON.stringify(changed((f) => f.concerts[0].sources.push({ ...f.concerts[0].sources[0], url: tour, artist: 'Glass Cathedral', pages: [tour, 'https://hall.example/7'], ...more }))), now);
+eq(searched({}).concerts[0].sources.map((s) => [s.artist, s.pages]), [[null, []], [null, []], ['Glass Cathedral', [tour, 'https://hall.example/7']]], 'what a search has found says for whom, and on which pages');
+eq([searched({ pages: [''] }), searched({ artist: 7 })].map((f) => f.concerts.length + f.concerts.flatMap((c) => c.sources).length), [0, 0], 'no address, no name: such a concert is left out');
 const older = readBackup(first, now);
-const [address, unsaid] = [older.concerts[0].listing.event_url, { said: null, since: null, goneAt: null }];
+const [address, unsaid] = [older.concerts[0].listing.event_url, { said: null, since: null, goneAt: null, artist: null, pages: [] }];
 eq([older.unreadable, older.concerts[0].name, older.marks[0].concert, older.trips[0].concerts[0].concert, older.weeks[0].concerts], [0, address, address, address, [address]], 'in one of version 1 a concert goes by its address');
 eq(sorted(older.concerts[0].sources), sorted([{ url: address, seenAt: 1_797_900_000, ...unsaid }, { url: address.replace('01.html', '02.html'), seenAt: 1_797_000_000, ...unsaid }]), 'and what each listing says was not in it');
 

@@ -4,6 +4,7 @@
  *   npx tsx tests/data-sanity.test.ts
  */
 import './require-test-db';
+import { concertDayKey } from '@/lib/concertDates';
 import { checkData, findProblems, ticketLinkProblem } from '@/lib/dataSanity';
 import { prisma } from '@/lib/prisma';
 
@@ -22,6 +23,7 @@ const check = (c: boolean, m: string) => {
 const CHECKS = [
   'country codes that are not ISO 3166-1 alpha-2',
   'likely duplicates (same day, same city or venue, same headliner or one lineup inside the other)',
+  'concerts whose pages disagree (another day, or more than 40 km apart)',
   'cities to regroup (/admin/ingest)',
   'cities without coordinates',
   'concerts without an artist',
@@ -29,7 +31,7 @@ const CHECKS = [
   'concerts more than two years ahead',
   'concerts with a broken ticket link',
 ];
-const [CODES, DUPLICATES, REGROUP, NO_COORDS, NO_ARTIST, OVER, FAR, LINKS] = CHECKS;
+const [CODES, DUPLICATES, DISAGREE, REGROUP, NO_COORDS, NO_ARTIST, OVER, FAR, LINKS] = CHECKS;
 
 const stamp = { createdAt: NOW, updatedAt: NOW };
 let countryId = 0;
@@ -265,6 +267,51 @@ async function main() {
   await prisma.concert.updateMany({
     where: { id: { in: [own.id, bill.id] } }, data: { dateStart: TODAY - 3 * DAY, dateEnd: TODAY - 3 * DAY, createdAt: TODAY - 9 * DAY },
   });
+
+  console.log('— what a search has found (#345) —');
+  const tour = SOON + 40 * DAY;
+  const far = await city('Far');
+  await prisma.cityMapping.update({ where: { id: far.id }, data: { latitude: 52.4 } }); // 270 km south
+  const says = (c: Concert, over: object = {}) => JSON.stringify({
+    event_name: null, date_start: concertDayKey(c.dateStart), date_end: null, venue: null, city: `${P}Known`, country: 'Germany', postal_code: null,
+    performers: [], image_url: null, organizer: null, organizer_url: null, ticket_links: null, ...over,
+  });
+  const source = (sourceId: string, c: Concert, over: object = {}) => prisma.concertSource.create({
+    data: { sourceId, concertId: c.id, eventUrl: c.eventUrl, lastSeenAt: NOW, said: says(c, over) },
+  });
+  const address = `https://band.example/${P}tour`;
+  const searched = await add({ start: tour, venue: 'TBD', url: address });
+  const row = await source(`web:${band}:${concertDayKey(tour)}`, searched);
+  await nothing('a concert that only a search knows');
+  const crawled = await add({ start: tour, venue: 'Hall', city: far, artist: support, lineup: ['Support', 'Band'] });
+  await prisma.artistConcert.create({ data: { artistId: band, concertId: crawled.id, isPrimary: false, ...stamp } });
+  await source('cm:7000001', crawled);
+  found = await lines(DUPLICATES);
+  check(found.length === 1 && [searched, crawled].every((c) => found[0].includes(`#${c.id} `)), `beside one with the band on its bill, in another city: ${found}`);
+  const second = await source(`web:${band}:${concertDayKey(tour)}:2`, crawled, { city: `${P}Far` });
+  await nothing('the search has found both: two shows');
+  await prisma.concertSource.delete({ where: { sourceId: second.sourceId } });
+  await prisma.concertSource.update({ where: { sourceId: row.sourceId }, data: { goneAt: NOW } });
+  await nothing('its page no longer has it');
+  await prisma.concertSource.update({ where: { sourceId: row.sourceId }, data: { goneAt: null } });
+  await change(crawled, { dateStart: tour + DAY, dateEnd: tour + DAY });
+  await nothing('the next day');
+  await remove(crawled);
+
+  await source('cm:7000002', searched);
+  const change2 = (over: object) => prisma.concertSource.update({ where: { sourceId: row.sourceId }, data: { said: says(searched, over) } });
+  await nothing('page and listing agree');
+  await change2({ date_start: concertDayKey(tour + DAY) });
+  found = await lines(DISAGREE);
+  check(found.length === 1 && found[0].startsWith(`${P}Band on ${concertDayKey(tour + DAY)} in ${P}Known (${address}): #${searched.id} `), `the page names another day: ${found}`);
+  await change(searched, { dateEnd: tour + 2 * DAY });
+  await nothing('one of its days');
+  await change(searched, { dateEnd: tour });
+  await change2({ city: `${P}Far` });
+  check((await lines(DISAGREE)).length === 1, 'a city far away');
+  await change2({ city: `${P}Other` });
+  await nothing('one nearby');
+  await remove(searched);
 
   console.log('— country codes —');
   for (const code of ['xx', 'cz_1', 'IS', 'uk']) { // Iceland is "is"

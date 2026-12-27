@@ -16,6 +16,7 @@ import { isSaved, onlyMarked, STATUS_LABEL, type ConcertStatus } from '@/lib/con
 import { formatFlight, formatKm } from '@/lib/distance';
 import type { ConcertUserState } from '@/lib/savedMarks';
 import { saveConcert, type ConcertChange } from '@/lib/saveStatus';
+import type { SourceLink } from '@/lib/sourceLinks';
 import type { TicketLink } from '@/lib/ticketLinks';
 import type { TripLink } from '@/lib/trips/saved';
 import type { FlightBrief, FlightInfo } from '@/lib/flights/view';
@@ -34,6 +35,7 @@ interface Concert {
   id: number;
   eventName: string;
   eventUrl: string;
+  eventPages: SourceLink[];
   dateStart: number;
   dateEnd: number;
   venue: string;
@@ -434,10 +436,15 @@ export default function ConcertDrawer({
                         </a>
                       );
                     })}
-                    <a href={concert.eventUrl} target="_blank" rel="noopener noreferrer" className={linkRow}>
-                      Event page
-                      <Icon d={ICONS.ext} className="w-4 h-4" />
-                    </a>
+                    {concert.eventPages.map(({ url, site }) => (
+                      <a key={url} href={url} target="_blank" rel="noopener noreferrer" className={linkRow}>
+                        Event page
+                        <span className="flex items-center gap-1.5 min-w-0 text-gray-600 dark:text-gray-400">
+                          <span className="truncate">{site}</span>
+                          <Icon d={ICONS.ext} className="w-4 h-4 flex-none" />
+                        </span>
+                      </a>
+                    ))}
                   </div>
                 </section>
 

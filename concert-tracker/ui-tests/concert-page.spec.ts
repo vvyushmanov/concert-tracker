@@ -1,6 +1,6 @@
 /** The page of one concert, and the ways to it. */
 import type { Page } from '@playwright/test';
-import { concertId, expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
+import { concertId, expect, noSeriousProblems, panel, prisma, sideways, test } from './fixtures';
 
 /** A phone and a tablet, a small and a usual computer. */
 const SCREENS = {
@@ -101,6 +101,19 @@ test('an artist in the line-up leads to their concerts, whomever the user follow
   await expect(page.getByRole('heading', { level: 1, name: act.name })).toBeVisible();
   await expect(page.getByText(`${theirs} upcoming concert${theirs === 1 ? '' : 's'}`, { exact: true })).toBeVisible();
   await expect(page.locator(`a[href="/concerts/${id}"]`)).toBeVisible();
+});
+
+test('a concert links to the page of each source', async ({ page }) => {
+  const id = await concertId('The Quiet Machinery', 'Amsterdam');
+  const { eventUrl } = await prisma.concert.findUniqueOrThrow({ where: { id } });
+  for (const [from, scope] of [[`/?concert=${id}`, panel(page)], [`/concerts/${id}`, page.getByRole('main')]] as const) {
+    await page.goto(from);
+    const pages = scope.getByRole('link', { name: /^Event page/ });
+    await expect(pages).toHaveText([/example\.com$/, /quiet-machinery\.example$/]);
+    await expect(pages.first()).toHaveAttribute('href', eventUrl);
+    await expect(pages.last()).toHaveAttribute('href', 'https://www.quiet-machinery.example/tour');
+    expect(await sideways(page), 'px to scroll sideways').toBe(0);
+  }
 });
 
 test('a concert that could not be loaded is not called gone', async ({ page, allowErrors }) => {

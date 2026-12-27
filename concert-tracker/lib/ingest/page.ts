@@ -1,6 +1,6 @@
 /**
- * Stores the records of one crawled page: concerts, artists, links, cities. They are everybody's; who
- * sees which is decided when a list is read (lib/concerts.ts).
+ * Stores the records of one crawled page, or of one part of a search's answer (#345): concerts, artists, links,
+ * cities. They are everybody's; who sees which is decided when a list is read (lib/concerts.ts).
  *
  * A record is one transaction, repeated as a whole when another writer was faster (#68). One that can't
  * be stored doesn't stop the others: it is reported in `rejected`, never dropped (#60). The same page
@@ -12,7 +12,8 @@ import { retryWrite } from '@/lib/retryWrite';
 import { sourceIdFromUrl } from '@/lib/sameShow';
 import type { Rejection, RejectionKind } from '@/app/api/ingest/outcome';
 import { writeRecord } from './concert';
-import { fitted, lineupsMissing, NO_LINEUP, problemOf, wasLineupMissing, type ListingRecord } from './record';
+import { fitted, isFound, lineupsMissing, NO_LINEUP, problemOf, wasLineupMissing, type ListingRecord } from './record';
+import { retellAll, TRANSACTION } from './retell';
 
 /** What a run did, as it is stored with the batch. */
 export type PageResult = {
@@ -36,9 +37,6 @@ export type PageResult = {
 /** A page takes about a second. In seconds: told to stop, and given up if it is still at work then. */
 export const PAGE_DEADLINE = { stop: 120, giveUp: 180 };
 
-/** One record of a big festival writes a few hundred rows. Prisma's own limit is 5 s. */
-const TRANSACTION = { maxWait: 10_000, timeout: 30_000 };
-
 /**
  * `observedAt`: when the page was scraped. A listing seen later than that keeps its newer data, so a
  * batch that is tried again overwrites nothing. Throws when nothing can be stored, or once `signal` says
@@ -51,7 +49,7 @@ export async function writePage(records: unknown, { observedAt, tag, signal }: {
     received: records.length, before, after: before, new: 0, concerts_created: 0, concerts_updated: 0,
     artists_created: 0, artist_concert_links_created: 0, errors: 0, skipped: 0, rejected: [],
   };
-  await markListed(records, observedAt);
+  await markListed(records, observedAt, tag);
   const noLineups = lineupsMissing(records);
   if (noLineups) console.error(`${tag} Most of these ${records.length} records have no lineup: is the page parser broken?`);
 
@@ -103,13 +101,13 @@ export async function writePage(records: unknown, { observedAt, tag, signal }: {
  * lost its lineup is skipped, one bad field rejects a record, and neither means that the concert is gone
  * (#92, lib/delisted.ts). Not lastSeenAt: that says whose data is the newest.
  */
-async function markListed(records: unknown[], now: number): Promise<void> {
-  const urls = records.map((r) => (r as { event_url?: unknown } | null)?.event_url).filter((url) => typeof url === 'string');
+async function markListed(records: unknown[], now: number, tag: string): Promise<void> {
+  const urls = records.filter((r) => !isFound(r)).map((r) => (r as { event_url?: unknown } | null)?.event_url).filter((url) => typeof url === 'string');
   const sourceIds = [...new Set(urls.map(sourceIdFromUrl))].filter((id) => id !== null);
-  await retryWrite(() => prisma.concertSource.updateMany({
-    where: { sourceId: { in: sourceIds }, OR: [{ listedAt: null }, { listedAt: { lt: now } }] },
-    data: { listedAt: now, goneAt: null },
-  }));
+  const where = { sourceId: { in: sourceIds }, OR: [{ listedAt: null }, { listedAt: { lt: now } }] };
+  const back = await prisma.concertSource.findMany({ where: { ...where, goneAt: { not: null } }, select: { concertId: true } });
+  await retryWrite(() => prisma.concertSource.updateMany({ where, data: { listedAt: now, goneAt: null } }));
+  await retellAll(back.map((s) => s.concertId), tag); // it speaks again, also when its record isn't written
 }
 
 /** The one line of an error that says what happened: Prisma puts the call before it. */
