@@ -17,6 +17,8 @@ export interface GoodWeek extends TripDays {
   /** The days with a concert on them. */
   busy: number[];
   euros: number;
+  /** So many tickets aren't in it: nobody knows their price. */
+  unpriced: number;
   /** The worst it takes at a border; null without a passport. */
   visa: Pick<Visa, 'state' | 'by'> | null;
   /** The user's concerts on these days: what they turn down, if they do. */
@@ -39,11 +41,12 @@ export async function getGoodWeeks(userId: number, now = Math.floor(Date.now() /
   return weeks.map((plan) => {
     const { out, back, picks } = plan;
     const [worst] = visasFor(plan, trip.rules);
+    const costs = costsOf(plan, trip.rules);
     return {
       out, back,
       href: planHref({ must: [], length: null, days: { out, back }, picks: picks.map((c) => c.id) }),
       cities: citiesOf(picks), who: picks.map((c) => c.who), busy: picks.flatMap(daysOf),
-      euros: costsOf(plan, trip.rules).total, visa: worst ? { state: worst.state, by: worst.by } : null,
+      euros: costs.total, unpriced: costs.unpriced.length, visa: worst ? { state: worst.state, by: worst.by } : null,
       known: turnedDownWith(plan, weeks, trip.concerts, trip.rules, easy).map((c) => c.id),
     };
   });

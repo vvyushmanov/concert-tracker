@@ -28,9 +28,14 @@ has found itself. This is a part of the trip planner (#215). To come: housing (#
 - **A week and two weeks** go from weekend to weekend (Saturday to Sunday). Where that can't hold the
   concert, a festival that ends on a Sunday say, other days about as long. **A short trip** (three or four
   days) is only for a way there and a way back that are "closer to home", as the user set it.
+- **The short one opens first**, unless the week has more concerts (#411). The others are next to it.
 - **The best concerts** for the days are looked for among the chains that can be travelled. A concert is worth more
   with a favorite, more plays or a mark of the user, and with several artists they follow; a band they
   have seen on this trip already counts nothing, or a tour would fill the week. Against that count fares, hours and nights.
+
+- **Just before and after** (`nearDays.ts`, #406): a week from weekend to weekend leaves one day before a concert on a Sunday, and six after it.
+  So a plan names the user's concerts up to a week outside its days that go with all of its own, the best first, with the days the trip has then: as many as now if
+  that is possible, else a few more, and what it costs more or less. Not offered is one for which a chosen ticket, a bed that is paid for or a concert the user is going to would have to go.
 
 ## What it costs (`lib/trips/costs.ts`)
 
@@ -43,8 +48,18 @@ Everything but the tickets is an estimate, and the page says so.
 - **Trains and buses** (`rides.ts`): from the distance over land, slower in the Balkans and the Caucasus. Bridges and
   tunnels are known (Channel Tunnel, Øresund, Sicily), ferries are not: across a sea there is
   "no train or bus". Outside Europe rides stay within a country, or a group of neighbours the file lists.
-- **Housing:** the user's usual price of a night. **Tickets:** the lowest known price in euros, also when most shops sell in
-  another currency. A ticket nobody sells in euros, or without a price, is named and not counted.
+- **Housing:** what the user paid (below), and their usual price of a night for the rest. **Tickets:** the lowest known price in euros, also when most
+  shops sell in another currency; one nobody sells in euros is converted. A ticket without a price is named and not counted.
+
+## Where to stay, and prices in other currencies (#391, `lib/trips/stays.ts`, `lib/currencies.ts`)
+
+- **The nights in each city** follow from the plan: from the day of the ride there to that of the ride on. A night on the way, of a chosen flight or train, needs no bed. Google Maps, Booking.com and Airbnb open for them, near
+  the venue when all concerts of the stay are at one.
+- **A price** can be entered for those nights, and for a flight, train or bus: one person's part, in the currency it was paid in. It is stored like that (`Trip.stays`, `Trip.tickets`)
+  and converted each time it is read. The price of housing belongs to its city and nights: when the plan has them no more, the page says so and doesn't count it. Friends never see one.
+- **Offered are** euros, dollars, pounds, the money of the trip's countries and of the user's own. Any other can be picked in the same list and then is one of their own (`UserSetting` `CURRENCIES`; also in the settings, "Trips").
+- **The rates** are those of central banks, by [Frankfurter](https://frankfurter.dev) (open source, no key). The job `exchange-rates` asks for all of them once a day, with nothing of a user in the request (table `ExchangeRate`).
+  A currency without a rate is shown as it is, and the sum keeps the estimate and says so.
 
 ## Real trains and buses (#222, `lib/trips/rideTimes.ts`)
 
@@ -57,12 +72,17 @@ weeks, costs) goes on with the estimate: it compares hundreds of rides. There ar
   to its sources, and to be asked before more than 720 requests a day. The app sends 300 at most. It learns two places, to about a kilometre, and a
   day: nothing of the user.
 - **When:** early (from 5, at work by 10), during the day (from 7, there by 18 when there is a concert), after work (from 17, before midnight if possible; there by 20 when there is a concert).
+- **All stations of a city** are looked for as far as half an hour by bicycle goes: about what the city's own trains and buses do. Those are missing in the timetables of
+  days some weeks ahead, and on foot Paris had no Gare de l'Est (#386).
 - **From station to station.** The underground before and the bus after it are left out (what takes 40 minutes or more isn't), but they count for which connection is the best: a
   bus from the airport is no quicker one. A change is worth 20 minutes.
 - **Longer than the user's limit**, or too late for the concert or for work: said in red, with "Go without" either of the two concerts. One the estimate held for
   too long, and that isn't, is fine then.
 - **No answer, or nothing found:** the estimate stays and says that it is one. Nothing found may mean that the line isn't in the timetables.
-- **Not out yet:** for a day beyond the timetables Transitous answers 400. The page says so, the estimate stays, and it is asked again after a day.
+- **Not out yet:** for a day beyond the timetables Transitous answers 400. It is asked again after a day. Until then
+  the ride has the trains and buses of the same day of the week in five or six weeks (`similarDay()`, not around Christmas), said to be of that day, and one of them
+  can be chosen (#386). Such a choice keeps the day its times are of, and says to look again before buying until the timetables of its own day have the same
+  connection, or the user changes it by hand (its price, say). Only when there are none either, the estimate stays.
 - **Kept for everybody** in `RideTimes`, by the two places, the day and the part of the day: for a week, in the last two weeks for a day. An older answer stays when there is no new one.
   Rows go when their day is over. One question at a time for the whole server; after three failures in a row a pause, as for the other sources.
 
@@ -78,12 +98,35 @@ Each way in the days, there, back and between two cities, opens what there is fo
 - **Links** to a search elsewhere on the right day: Aviasales, and Google Maps for trains and buses. Google documents no day in such an
   address; it is in the part after `/data=`, and if Google changes that, the link opens for today.
 - **Which way it is for** is kept with it: the two ends and the day (`chosenFor()`). A plan that changes may have no such way any more. The page
-  names the ticket then, and it costs nothing until it fits again or is removed. A ticket there and back fits only as a whole.
+  names the ticket then, and it isn't in the sum until it fits again or is removed. A ticket there and back fits only as a whole. The change
+  says which tickets and beds it leaves out, next to Undo (`leftOut()`), and the costs name what was paid for them.
+- **In time for the concert:** there by 18:00, with the way from an airport more than 30 km from the city counted (`lateFor()`).
+- **A train of a similar day** stays marked as one until the timetables of its own day are out, also when its price is entered. Other times given by hand take the mark away.
 - **Stored** in `Trip.tickets`, sent with the plan and its version, so that two devices can't overwrite each other. A plan that isn't saved yet
   keeps them in the browser's tab.
 - **The costs** count its price instead of the estimate. Once a flight is chosen, nobody looks its price up any more or tells about a cheaper one.
 - **Where to buy** a chosen flight: the airline and the cheapest sellers, found by its numbers in the search of these days.
 - Friends don't see any of it. It is in the user's backup.
+
+## Cheaper on other days (#392, `lib/trips/cheaperDays.ts`)
+
+When flying up to three days earlier or later saves enough, the trip says so, with one press to take these days.
+
+- **Compared** are the lowest prices of single tickets for each day, so the ways there and back can be moved each by itself. The page
+  says when they were seen. Only ways by air on which nothing is chosen yet.
+- **Enough** is €25, and 15% of what these flights cost now, after what more nights of housing cost. Fewer nights are named, but
+  don't count as a saving. Moving both ways is suggested when that saves €20 more than moving one.
+- **Never suggested:** days that lose a concert of the trip, or make the user miss another one they are going to; the day of the first concert
+  as the day of the flight there; a trip longer than the user's limit; days for which a chosen ticket or a price of housing doesn't fit any more.
+- The prices are asked for when a plan is opened, a second after its days have settled ([FLIGHTS.md](FLIGHTS.md)). Without any the page says nothing; when they could not be loaded it says so.
+- **A day without a flight** (#404): the month has no price for it. The page says so, and offers the nearest three days up to three days earlier or
+  later that have one and suit the trip. Below "Choose a flight" it does the same when nothing is on sale, for the airports chosen there.
+- **Several airports** (#417, `lib/trips/airportPairs.ts`): below "Choose a flight" one picks any or all of the user's own and of those near the city.
+  "Look at all airports" does it in one press, also from the trip's page when a day has no flight. Their flights are one list, by price and time with the rides
+  at both ends. What is picked holds for the way back, too, and when the days change, until the page is left. A ticket there and back is looked for from and to
+  the same two airports; for others each way is chosen by itself. In a trip home from another city that one keeps the plan's airport.
+- **Two single tickets**, also of different airlines, are named with their sum when there is no ticket for both ways, or when they cost €10 less
+  than the cheapest one. Once one way has a ticket of its own, the other is looked for by itself, too.
 
 ## The address
 

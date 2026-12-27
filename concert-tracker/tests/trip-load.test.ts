@@ -5,6 +5,7 @@
  */
 import './require-test-db';
 import { concertDayKey, DAY_SECONDS as DAY, serverToday } from '@/lib/concertDates';
+import { getRates } from '@/lib/exchangeRates';
 import { airport } from '@/lib/flights/airports';
 import { tripKey } from '@/lib/flights/rules';
 import { setDepartures, setHome } from '@/lib/homeCity';
@@ -69,9 +70,9 @@ async function run() {
     } });
   };
   const main = await show('main', wien, 60, mine, { tickets: JSON.stringify([{ vendor: 'x', price: '30.5 EUR', url: 'https://test.local/t' }]) });
-  const [before, after] = [await show('before', vienna, 44), await show('after', vienna, 76)];
-  await show('too-early', wien, 43);
-  await show('too-late', wien, 77);
+  const [before, after] = [await show('before', vienna, 37), await show('after', vienna, 83)];
+  await show('too-early', wien, 36);
+  await show('too-late', wien, 84);
   await show('not-mine', wien, 61, theirs);
   await show('not-my-country', paris, 62);
   await show('home', lisbon, 63);
@@ -98,7 +99,7 @@ async function run() {
 
   console.log('\nwhich concerts');
   const trip = (await load(`must=${main.id}`)) as TripData;
-  eq(names(trip), ids(main, before, after, near, gone), '16 days around it, of my artists and countries, away from home and what is next to it; a vanished one is known, not offered');
+  eq(names(trip), ids(main, before, after, near, gone), '23 days around it, a week more than the longest trip, of my artists and countries, away from home and what is next to it; a vanished one is known, not offered');
   const by = (id: number) => trip.concerts.find((c) => c.id === id)!;
   eq(by(main.id).city.key === by(before.id).city.key, true, 'two spellings are one city');
   eq([by(main.id).status, by(gone.id).delisted], ['NONE', true], 'another user’s mark is not mine');
@@ -126,6 +127,7 @@ async function run() {
   eq([busy.concerts.some((c) => c.id === elsewhere.id), busy.concerts.some((c) => c.id === atHome.id)], [true, false], 'one away can be a part of the trip');
   await prisma.concert.update({ where: { id: elsewhere.id }, data: { dateEnd: 0 } });
   eq(((await load(`must=${main.id}`)) as TripData).rules.going.map((g) => g.id), [elsewhere.id, atHome.id], 'also one stored with a last day before its first');
+  await prisma.concert.update({ where: { id: atHome.id }, data: { dateStart: main.dateStart, dateEnd: main.dateStart } });
   const over = await getTripTeaser(me, main.id, now);
   eq(over.problem ?? over.missed.includes(`${P}Mine in ${P}Lisbon`), true, 'the concert says what the trip would miss');
   await prisma.userConcert.deleteMany({ where: { userId: me } });
@@ -141,13 +143,13 @@ async function run() {
   } });
   await offer(after, 200);
   const way = async () => ((await load(`must=${main.id}`)) as TripData).concerts.find((c) => c.id === main.id)!.way;
-  eq(await way(), { by: 'air', hours: 4, hoursOut: 3.5, euros: 100, basis: 'fare', from: 'LIS', to: 'VIE', lands: 'at', airportKm: 18, fareDays: { out: after.dateStart - DAY, back: after.dateStart + DAY }, ahead: 2 }, 'a fare seen for another concert there: half of it, and the longer way');
+  eq(await way(), { by: 'air', hours: 4, hoursOut: 3.5, euros: 100, basis: 'fare', from: 'LIS', to: 'VIE', lands: 'at', airportKm: 18, kmFrom: { VIE: 18, BTS: 62, GRZ: 152, LNZ: 162, JCL: 165 }, fareDays: { out: after.dateStart - DAY, back: after.dateStart + DAY }, ahead: 2 }, 'a fare seen for another concert there: half of it, and the longer way');
   const days = (out: number, back: number) => `out=${concertDayKey(today + out * DAY)}&back=${concertDayKey(today + back * DAY)}`;
   const few = (await load(`${days(58, 62)}&with=${main.id}`)) as TripData;
   eq([few.concerts.some((c) => c.id === after.id), few.concerts.find((c) => c.id === main.id)!.way], [false, await way()], 'the same in a plan of a few days, without that other concert');
-  const late = await show('late', wien, 107);
+  const late = await show('late', wien, 117);
   const far = async (query: string) => ((await load(query)) as TripData).concerts.find((c) => c.id === late.id)!.way.basis;
-  eq([await far(`${days(105, 110)}&with=${late.id}`), await far(`must=${late.id}`)], ['guess', 'guess'], 'one of more than 30 days before says nothing');
+  eq([await far(`${days(115, 120)}&with=${late.id}`), await far(`must=${late.id}`)], ['guess', 'guess'], 'one of more than 30 days before says nothing');
   await prisma.concert.delete({ where: { id: late.id } });
   // Two on one evening, each with a fare; and one between two others
   const [cheaper, dearer] = [await show('cheaper', wien, 140), await show('dearer', wien, 140)];
@@ -173,6 +175,10 @@ async function run() {
   eq(await flown(await show('madrid', madrid, 64)), ['air', 'LIS', 'MAD'], 'but one to a far city whose airport the user leaves from, too');
   await setHome(me, { name: 'Stockholm, Sweden', lat: 59.3293, lon: 18.0686 });
   await setDepartures(me, [airport('ARN')!, airport('VST')!, airport('NYO')!]);
+  eq(((await load(`must=${main.id}`)) as TripData).currencies.home, 'se', 'whose money is offered: the country of the home city');
+  await setDepartures(me, [airport('CPH')!, airport('ARN')!]);
+  eq(((await load(`must=${main.id}`)) as TripData).currencies.home, 'se', 'also for one who leaves from an airport abroad');
+  await setDepartures(me, [airport('ARN')!, airport('VST')!, airport('NYO')!]);
   const [orebro] = await city('Orebro', await country('Sweden', 'se'), 59.2753, 15.2134);
   eq(await flown(await show('orebro', orebro, 64)), ['land', null, null], 'served by another airport at home: no flight there either');
   await setHome(me, { name: 'Palma, Spain', lat: 39.5696, lon: 2.6502 });
@@ -189,7 +195,7 @@ async function run() {
   console.log('\nlimits');
   eq(await getTripLimits(me), DEFAULT_LIMITS, 'the usual ones at first');
   await setTripLimits(me, { rideHours: 3, maxDays: 9, nightEuros: 40 });
-  eq(((await load(`must=${main.id}`)) as TripData).rules, { rideHours: 3, maxDays: 9, nightEuros: 40, nearHours: 4, today, visas: null, going: [] }, 'my own in the plan');
+  eq(((await load(`must=${main.id}`)) as TripData).rules, { rideHours: 3, maxDays: 9, nightEuros: 40, rates: await getRates(), nearHours: 4, today, visas: null, going: [] }, 'my own in the plan');
   eq(await getTripLimits(other), DEFAULT_LIMITS, 'and nobody else’s');
   const atOnce = [];
   for (let i = 0; i < 5; i++) {

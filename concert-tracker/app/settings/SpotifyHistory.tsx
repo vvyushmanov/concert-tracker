@@ -5,19 +5,28 @@
  * It is read here in the browser. Only when, whom and which song goes to the server, part by part;
  * what has arrived when it breaks off is right, and the same file again completes it.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { FileUp } from 'lucide-react';
 import type { SpotifyState } from '@/lib/spotify/account';
 
 const PRIVACY = 'https://www.spotify.com/account/privacy/';
+const privacy = <a href={PRIVACY} target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400">Spotify&apos;s privacy page</a>;
 const day = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 export default function SpotifyHistory({ file, onLoaded }: { file: SpotifyState['file']; onLoaded: (state: SpotifyState) => void }) {
+  const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   /** What is going on, and how much of it is done (0 to 1). */
   const [work, setWork] = useState<{ text: string; done: number } | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // The Artists page links here (#395). This is drawn only once the settings have loaded, too late for the browser to find it.
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (window.location.hash === '#history') section.current?.scrollIntoView();
+  }, []);
 
   const load = async (chosen: File[]) => {
     setSaid(null);
@@ -47,6 +56,7 @@ export default function SpotifyHistory({ file, onLoaded }: { file: SpotifyState[
       }
       setWork({ text: 'Counting…', done: 0.95 });
       onLoaded(await send('?end=1'));
+      router.refresh(); // the page they came from has other numbers now, and Back would show the old ones
       const left = [history.short > 0 && `${count(history.short, 'song')} played for less than 30 seconds`, history.other > 0 && `${count(history.other, 'podcast, audiobook or other entry', 'podcasts, audiobooks and the like')}`].filter(Boolean).join(' and ');
       const { from } = history.ranges[0];
       setSaid({ ok: true, text: `${count(history.plays.length, 'play')} from ${day(from)} to ${day(history.ranges.at(-1)!.to)} loaded.${left && ` Not counted: ${left}.`}` });
@@ -58,16 +68,17 @@ export default function SpotifyHistory({ file, onLoaded }: { file: SpotifyState[
   };
 
   return (
-    <section aria-labelledby="history-title" className="mt-6 border-t border-gray-200 pt-6 dark:border-gray-700">
+    <section ref={section} id="history" aria-labelledby="history-title" className="mt-6 scroll-mt-16 border-t border-gray-200 pt-6 dark:border-gray-700">
       <h3 id="history-title" className="font-semibold">Your whole history</h3>
       {file.length > 0 ? (
         <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
           From your file, everything {file.map((r) => `from ${day(r.from)} to ${day(r.to)}`).join(' and ')} is counted. A newer file adds what is missing; none is counted twice.
+          To get one, ask for &ldquo;Extended streaming history&rdquo; on {privacy} again. It arrives by email within 30 days.
         </p>
       ) : (
         <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
           Spotify gives the app your last 50 plays only. Everything since you joined comes in a file:
-          on <a href={PRIVACY} target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400">Spotify&apos;s privacy page</a> ask
+          on {privacy} ask
           for &ldquo;Extended streaming history&rdquo;. It arrives by email within 30 days.
         </p>
       )}

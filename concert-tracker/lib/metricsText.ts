@@ -1,5 +1,8 @@
-/** Prometheus text exposition (0.0.4) for the ingest queue, the background jobs and the concert search. Pure: no database. */
+/** Prometheus text exposition (0.0.4) for the ingest queue, the background jobs, the concert search and the outside services. Pure: no database. */
+import type { ApiLimits } from '@/lib/apiUsage';
 import type { JobStatus } from '@/lib/jobHealth';
+import type { inboundStats } from '@/lib/inbound';
+import { SECONDS, type RequestStats } from '@/lib/requestStats';
 
 export const INGEST_STATUSES = ['PENDING', 'PROCESSING', 'DONE', 'PARTIAL', 'ERROR'] as const;
 
@@ -19,7 +22,7 @@ export interface IngestMetricsInput {
   version: string;
 }
 
-/** Label values are fixed enums or the package version: escape anyway. */
+/** Label values are fixed enums, a host's name or the package version: escape anyway. */
 function esc(v: string): string {
   return v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
 }
@@ -106,4 +109,48 @@ export const renderSearchMetrics = (s: SearchMetrics): string => gauges((gauge) 
     VERDICTS.map((v) => `concert_search_concerts_7d{verdict="${v}"} ${s.concerts[v] ?? 0}`));
   gauge('concert_search_crawl_concerts_7d', 'Concerts the crawl had of the artists asked about in the last 7 days: all, named by the answer, seen on a page.',
     [`concert_search_crawl_concerts_7d{how="known"} ${s.known}`, `concert_search_crawl_concerts_7d{how="named"} ${s.knownNamed}`, `concert_search_crawl_concerts_7d{how="seen"} ${s.knownSeen}`]);
+});
+
+/** A counter by status and a histogram of the time, for each name. */
+function requestMetrics(stats: ReadonlyMap<string, RequestStats>, label: string, [counter, counted]: [string, string], [histogram, timed]: [string, string]): string {
+  const all = [...stats].sort(([a], [b]) => a.localeCompare(b));
+  const requests = all.flatMap(([name, { codes }]) => Object.entries(codes).map(([code, n]) => `${counter}{${label}="${esc(name)}",code="${esc(code)}"} ${n}`));
+  const seconds = all.flatMap(([name, { took, seconds: sum }]) => {
+    const who = `${label}="${esc(name)}"`;
+    let upTo = 0;
+    const buckets = took.map((n, i) => `${histogram}_bucket{${who},le="${SECONDS[i] ?? '+Inf'}"} ${(upTo += n)}`);
+    return [...buckets, `${histogram}_sum{${who}} ${sum.toFixed(3)}`, `${histogram}_count{${who}} ${upTo}`];
+  });
+  return [
+    `# HELP ${counter} ${counted}`, `# TYPE ${counter} counter`, ...requests,
+    `# HELP ${histogram} ${timed}`, `# TYPE ${histogram} histogram`, ...seconds,
+  ].join('\n') + '\n';
+}
+
+/**
+ * What was asked of others since the process started (lib/outbound.ts). A service nobody has asked yet has no
+ * sample. The label is "api": "service" is what the monitoring calls the web app itself.
+ */
+export const renderRequestMetrics = (stats: ReadonlyMap<string, RequestStats>): string => requestMetrics(stats, 'api',
+  ['concert_api_requests_total', 'Requests to outside services by HTTP status, or timeout, aborted, error.'],
+  ['concert_api_request_duration_seconds', 'Until an outside service began to answer, or the request failed.']);
+
+/** What the server itself answered, and the errors nobody caught (lib/inbound.ts). */
+export function renderResponseMetrics({ responses, errors }: ReturnType<typeof inboundStats>): string {
+  return requestMetrics(responses, 'kind',
+    ['concert_http_responses_total', 'Responses of the web app by kind (page, api, asset) and HTTP status.'],
+    ['concert_http_response_duration_seconds', 'Until a response was sent.'],
+  ) + [
+    '# HELP concert_http_errors_total Errors that a page, an API route or an action did not catch, by route.', '# TYPE concert_http_errors_total counter',
+    ...errors.map(({ route, type, count }) => `concert_http_errors_total{route="${esc(route)}",type="${esc(type)}"} ${count}`),
+  ].join('\n') + '\n';
+}
+
+/** Which outside services are left alone, and how much of the limits is used (lib/apiUsage.ts). */
+export const renderLimitMetrics = ({ paused, quotas }: ApiLimits, now: number): string => gauges((gauge) => {
+  const of = (q: ApiLimits['quotas'][number]) => `{api="${esc(q.service)}",quota="${esc(q.quota)}"}`;
+  gauge('concert_api_paused_seconds', 'How much longer an outside service is not asked, and why: limit, key or failures. None while it is asked.',
+    paused.map(({ service, why, until }) => `concert_api_paused_seconds{api="${esc(service)}",why="${why}"} ${Math.max(0, until - now)}`));
+  gauge('concert_api_quota_used', 'Requests that count towards a limit, the one of the service (free) or our own.', quotas.map((q) => `concert_api_quota_used${of(q)} ${q.used}`));
+  gauge('concert_api_quota_limit', 'That limit.', quotas.map((q) => `concert_api_quota_limit${of(q)} ${q.limit}`));
 });
