@@ -2,11 +2,9 @@
 import type { Page } from '@playwright/test';
 import { serverToday } from '../lib/concertDates';
 import { getHome } from '../lib/homeCity';
-import { storedKey } from '../lib/trips/fareRows';
-import type { Plan } from '../lib/trips/rules';
 import { dayText } from '../lib/trips/view';
 import { expect, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
-import { DAY, on, shows, span } from './trip-shows';
+import { DAY, fares, on, shows, span } from './trip-shows';
 
 const today = serverToday();
 const card = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
@@ -102,14 +100,6 @@ test('a plan that isn’t saved is still said, whatever else is pressed', async 
   expect((await prisma.trip.findUniqueOrThrow({ where: { id } })).dayBack).toBe(on(9));
 });
 
-/** The price of its flights, some days ago, as the job stores it. */
-async function fares(user: Account, id: number, concerts: { id: number }[], prices: [ago: number, euros: number][]) {
-  const rows = await prisma.concert.findMany({ where: { id: { in: concerts.map((c) => c.id) } }, include: { cityMapping: true }, orderBy: { dateStart: 'asc' } });
-  const plan = { out: on(0), back: on(8), picks: rows.map((c) => ({ city: { key: c.cityMapping!.cityNormalizedId }, day: c.dateStart, last: c.dateEnd })) } as unknown as Plan;
-  const key = storedKey(plan, (await getHome(user.id)).departures)!;
-  await prisma.tripFare.createMany({ data: prices.map(([ago, euros]) => ({ tripId: id, key, live: true, day: today - ago * DAY, euros, minutes: 420, route: 'LIS-VIE VIE-LIS' })) });
-}
-
 test('how the price of the flights went, and what it changes in the costs', async ({ page, user }) => {
   const { Alder, Birch } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 6 } });
   const id = await trip(user, [Alder, Birch]);
@@ -193,8 +183,10 @@ test('a reminder pressed twice quickly keeps the last press', async ({ page, use
   await expect(near).not.toBeChecked();
   await expect(visa).toBeChecked();
   const done = saved(page);
+  await prisma.trip.update({ where: { id }, data: { remindNear: true } });
   release();
   await done;
+  await expect(near).toBeChecked(); // loaded again: done later, that would take back what is said below
   await expect(visa).toBeChecked();
   expect((await prisma.trip.findUniqueOrThrow({ where: { id } })).remindVisa).toBe(true);
 

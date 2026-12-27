@@ -22,6 +22,7 @@ fills a global key the database doesn't have yet.
 | `TRANSITOUS_CONTACT` | global | rides of a trip are estimated from the distance ([TRIPS.md](TRIPS.md)) |
 | `CONCERT_SEARCH_KEY`, `CONCERT_SEARCH`, `CONCERT_SEARCH_MONTH_USD`, `CONCERT_SEARCH_PER_DAY`, `CONCERT_SEARCH_NEW_PER_USER`, `CONCERT_SEARCH_AT_ONCE`, `CONCERT_SEARCH_AT_ONCE_NEW_USER` | global | no concerts but those of the crawl ([CONCERT_SEARCH.md](CONCERT_SEARCH.md)) |
 | `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL` | the environment's, never in the database | no messages in Telegram; messages without a link ([TELEGRAM.md](TELEGRAM.md)) |
+| `MONITORING_LINKS` | the environment's, never in the database | no links to dashboards and alerts on the page Deliveries |
 
 Countries are not a setting. `UserActiveCountry` lists each user's, and the agent crawls
 those of all users (its own settings have a list for when the app doesn't answer). `COUNTRY_CODES` (environment) only names the countries

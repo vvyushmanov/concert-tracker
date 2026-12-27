@@ -3,16 +3,19 @@ import { OF_CRAWL } from '@/lib/crawlCoverage';
 import { prisma } from '@/lib/prisma';
 import { metricsBearerOk } from '../auth';
 import { jobHealth } from '@/lib/jobHealth';
+import { apiLimits } from '@/lib/apiUsage';
 import { searchMetrics } from '@/lib/concertSearch/numbersData';
-import { renderIngestMetrics, renderJobMetrics, renderSearchMetrics } from '@/lib/metricsText';
+import { inboundStats } from '@/lib/inbound';
+import { renderIngestMetrics, renderJobMetrics, renderLimitMetrics, renderRequestMetrics, renderResponseMetrics, renderSearchMetrics } from '@/lib/metricsText';
+import { outboundStats } from '@/lib/outbound';
 import pkg from '../../../../package.json';
 
 export const dynamic = 'force-dynamic';
 
 /** A part of its own: without it the ones about the queue, and with them the alert that the app is down, still work. */
-async function part(what: string, text: () => Promise<string>): Promise<string> {
+async function part(what: string, metrics: () => Promise<string>): Promise<string> {
   try {
-    return await text();
+    return await metrics();
   } catch (e) {
     console.error(`[ingest] ${what} metrics query failed:`, e);
     return '';
@@ -20,7 +23,8 @@ async function part(what: string, text: () => Promise<string>): Promise<string> 
 }
 
 /**
- * GET /api/ingest/metrics — Prometheus text metrics for the ingest queue, the background jobs and the concert search.
+ * GET /api/ingest/metrics — Prometheus text metrics for the ingest queue, the background jobs,
+ * the concert search, the outside services and the app's own responses.
  * Own read-only bearer (METRICS_TOKEN): unset → 503, wrong → 401. Counts and
  * timestamps only; no batch ids, URLs or error text.
  */
@@ -55,11 +59,12 @@ export async function GET(request: Request) {
       now,
       version: pkg.version,
     });
-    const [jobs, search] = await Promise.all([
+    const [jobs, search, limits] = await Promise.all([
       part('job', async () => renderJobMetrics(await jobHealth(now), now)),
       part('search', async () => renderSearchMetrics(await searchMetrics(now))),
+      part('limit', async () => renderLimitMetrics(await apiLimits(now), now)),
     ]);
-    return new NextResponse(body + jobs + search, {
+    return new NextResponse(body + jobs + search + limits + renderRequestMetrics(outboundStats()) + renderResponseMetrics(inboundStats()), {
       status: 200,
       headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store' },
     });

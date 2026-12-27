@@ -36,12 +36,14 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
   const { id } = saved;
   const { refresh, refreshing } = useRefresh();
   const { describe, remove } = useSaved(saved, refresh);
-  const [draft, setDraft] = useState<Draft>({ plan: saved.plan, tickets: saved.tickets });
-  const { plan: address, tickets } = draft;
+  const [draft, setDraft] = useState<Draft>({ plan: saved.plan, tickets: saved.tickets, stays: saved.stays });
+  const { plan: address, tickets, stays } = draft;
   const [showVersions, setShowVersions] = useState(false);
   const open = usePlan(trip, address, { saved: true, withVersions: showVersions });
   const [message, setMessage] = useState<{ text: string; before?: Draft } | null>(null);
   const [failed, setFailed] = useState<'plan' | 'delete' | 'turn down' | null>(null);
+  /** Of a currency: said until it is closed. */
+  const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -60,7 +62,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
   useEffect(() => {
     if (saved.version <= server.current || wanted.current) return;
     server.current = saved.version;
-    setDraft({ plan: saved.plan, tickets: saved.tickets });
+    setDraft({ plan: saved.plan, tickets: saved.tickets, stays: saved.stays });
     setMessage((m) => (m?.before ? null : m));
   }, [saved]);
 
@@ -74,7 +76,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
     let problem = false;
     while (wanted.current && !problem) {
       const sent: Draft = unanswered.current ?? wanted.current;
-      const answer = await send(`/${id}`, 'PATCH', { plan: writeAddress(sent.plan), tickets: sent.tickets, version: server.current });
+      const answer = await send(`/${id}`, 'PATCH', { plan: writeAddress(sent.plan), tickets: sent.tickets, stays: sent.stays, version: server.current });
       unanswered.current = null;
       if (answer?.ok) {
         server.current = answer.body.version;
@@ -129,7 +131,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
   };
 
   const { concerts, rules, loaded } = trip;
-  const need = daysNeeded(concerts.filter((c) => address.must.includes(c.id)), address.days, rules.today);
+  const need = daysNeeded(concerts.filter((c) => address.must.includes(c.id)), address, rules.today);
   const days = open.plan!; // a saved trip has days
   const watched = isWatched(days, sources, rules.today, tickets);
   return (
@@ -140,8 +142,10 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
       <PlanEditor
         trip={trip} address={address} open={open} tickets={tickets}
         onChange={(plan, text) => change({ plan }, text)} onTickets={(next, text) => change({ tickets: next }, text)}
+        stays={stays} onStays={(next, text) => change({ stays: next }, text)} onProblem={setProblem}
         loading={(saving || refreshing) && (need.out < loaded.out || need.back > loaded.back)}
         saved={{
+          id: saved.id,
           showVersions, onShowVersions: setShowVersions, fare, onTurnDown: turnDown,
           fresh: saved.tells.near ? trip.fresh.filter((id) => !saved.turnedDown.includes(id) && !turnedDown.includes(id)) : [],
         }}
@@ -159,6 +163,7 @@ export default function SavedTrip({ trip, saved, fare, sources, sharing }: Saved
           failed === 'plan' ? { text: 'The last change is not saved.', button: 'Try again', onPress: () => save(draft) }
           : failed === 'delete' ? { text: 'The trip is not deleted. Try again in a moment.', onClose: () => setFailed(null) }
           : failed === 'turn down' ? { text: 'That is not saved. Try again in a moment.', onClose: () => setFailed(null) }
+          : problem ? { text: problem, onClose: () => setProblem('') }
           : message && { text: message.text, onClose: () => setMessage(null), ...(message.before && { button: 'Undo', onPress: goBack }) }
         }
       />

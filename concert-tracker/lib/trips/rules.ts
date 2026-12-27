@@ -4,6 +4,7 @@
  * rules in words. Days are midnight UTC, like a concert's (lib/concertDates.ts). Pure functions,
  * for server and browser.
  */
+import type { Rates } from '@/lib/currencies';
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import type { Price } from '@/lib/concertRow';
 import { isSaved, type ConcertStatus } from '@/lib/concertStatus';
@@ -28,6 +29,8 @@ export interface Way {
   lands: string | null;
   /** From that airport to the city. */
   airportKm: number;
+  /** From each airport near the city, by its code: a flight may be chosen to another one. */
+  kmFrom?: Record<string, number>;
   /** The days that fare was for. */
   fareDays: TripDays | null;
   /** How many hours earlier evening comes there than at home; less than 0 to the west. */
@@ -104,6 +107,8 @@ export interface TripRules extends TripLimits {
   visas: Record<string, Entry> | null;
   /** The worst that a country may take for the app to plan a trip there by itself. Without: SURE. */
   least?: State;
+  /** What a euro is in other currencies (#391). */
+  rates?: Rates;
 }
 
 export interface TripDays {
@@ -133,7 +138,20 @@ const range = (from: number, to: number): number[] => Array.from({ length: Math.
 export const weekday = (day: number): number => (day / DAY + 4) % 7;
 export const isWeekend = (day: number): boolean => weekday(day) === 0 || weekday(day) === 6;
 export const dayCount = ({ out, back }: TripDays): number => (back - out) / DAY + 1;
+/** Other days for a plan: not in the past, a night at least, and no longer than the user's limit; a trip that is longer already may get shorter, one that has begun may end earlier or later. */
+export const canBe = (next: TripDays, now: TripDays, rules: Pick<TripRules, 'today' | 'maxDays'>): boolean =>
+  (next.out > rules.today || next.out === now.out) && next.back > Math.max(next.out, rules.today) && (dayCount(next) <= rules.maxDays || dayCount(next) < dayCount(now));
 export const byDay = (list: TripConcert[]): TripConcert[] => [...list].sort((a, b) => a.day - b.day || a.last - b.last || a.id - b.id);
+
+/** Also when one ends on the day the other begins. */
+export const overlap = (a: TripDays, b: TripDays): boolean => a.out <= b.back && b.out <= a.back;
+
+/** Those of them a trip on these days holds: of two on the same evening the earlier one. */
+export function heldBy(days: TripDays, list: TripConcert[]): TripConcert[] {
+  const picks: TripConcert[] = [];
+  for (const c of byDay(list)) if (c.day >= days.out && c.last <= days.back && !picks.some((p) => c.day <= p.last)) picks.push(c);
+  return picks;
+}
 
 /** Every day it is on. */
 export const daysOf = (c: Pick<TripConcert, 'day' | 'last'>): number[] => range(0, (c.last - c.day) / DAY).map((n) => c.day + n * DAY);
@@ -155,7 +173,7 @@ export function clash(a: TripConcert, b: TripConcert, rules: Pick<TripRules, 'ri
 }
 
 /** From the airport to the city. */
-const GROUND_KM_PER_HOUR = 80;
+export const GROUND_KM_PER_HOUR = 80;
 /** To the city itself, not to its airport. */
 const doorHours = (w: Way, hours = w.hours): number => hours + w.airportKm / GROUND_KM_PER_HOUR;
 
@@ -358,13 +376,13 @@ export function versionOf(length: Length, concerts: TripConcert[], rules: TripRu
 /** All three, for the user to choose from. */
 export const versions = (concerts: TripConcert[], rules: TripRules, must: TripConcert[]): Version[] => LENGTHS.map((l) => versionOf(l, concerts, rules, must));
 
-/** The one to start with: a week, else what there is. */
+/** The one to start with: the short one, unless a week has more concerts; else what there is. */
 export function firstVersion(of: (length: Length) => Version): (Version & { plan: Plan }) | null {
-  for (const length of ['week', 'short', 'two'] as const) {
-    const v = of(length);
-    if (v.plan) return v;
-  }
-  return null;
+  const isMade = (v: Version): v is Version & { plan: Plan } => v.plan !== null;
+  const [short, week] = [of('short'), of('week')];
+  if (isMade(week) && !(isMade(short) && short.plan.picks.length >= week.plan.picks.length)) return week;
+  const v = isMade(short) ? short : of('two');
+  return isMade(v) ? v : null;
 }
 
 export interface Swap {

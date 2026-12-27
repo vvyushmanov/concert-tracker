@@ -26,6 +26,8 @@ interface FlightsStatus {
   paid: { today: number; month: number; perDay: number; perMonth: number };
   /** Asked for by those who choose a flight for a trip (#357). */
   byHand: { today: number; month: number; perDay: number; perMonth: number };
+  /** The prices of the days around a trip. */
+  days: { today: number; month: number; perDay: number; perMonth: number };
   pauses: { source: string; until: number; reason: string }[];
 }
 const FLIGHT_SOURCE: Record<string, string> = { TRAVELPAYOUTS_TOKEN: 'aviasales', IGNAV_API_KEY: 'ignav' };
@@ -36,7 +38,7 @@ function FlightSourceStatus({ source, status }: { source: string; status: Flight
     <div className="mt-2 text-sm text-gray-600 dark:text-gray-400">
       {source === 'ignav' && (
         <p>
-          Requests used: {status.paid.today} of {status.paid.perDay} today, {status.paid.month} of {status.paid.perMonth} in 30 days. To choose flights for trips: {status.byHand.today} of {status.byHand.perDay} today, {status.byHand.month} of {status.byHand.perMonth} in 30 days
+          Requests used: {status.paid.today} of {status.paid.perDay} today, {status.paid.month} of {status.paid.perMonth} in 30 days. To choose flights for trips: {status.byHand.today} of {status.byHand.perDay} today, {status.byHand.month} of {status.byHand.perMonth} in 30 days. To compare other days: {status.days.today} of {status.days.perDay} today, {status.days.month} of {status.days.perMonth} in 30 days
         </p>
       )}
       {!status.enabled && <p>The regular flight searches are off on this server (FLIGHTS_JOB_ENABLED)</p>}
