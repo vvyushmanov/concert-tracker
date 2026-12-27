@@ -37,6 +37,8 @@ test('the history file is counted, and only plays leave the browser', async ({ p
   await expect(page.getByText(/^From your file, everything from .* is counted\./)).toBeVisible();
   await expect(page.getByText(/^Not connected\. 7,003 plays since .* are kept and still counted\.$/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Load a newer file' })).toBeVisible();
+  await expect(page.getByText("To get one, ask for “Extended streaming history” on Spotify's privacy page again. It arrives by email within 30 days.")).toBeVisible();
+  await expect(page.getByRole('link', { name: "Spotify's privacy page" })).toHaveAttribute('href', 'https://www.spotify.com/account/privacy/');
   await fine(page);
   expect(sent.length).toBe(3); // two parts and the end
   expect(sent.join()).toContain('Glass Cathedral');
@@ -53,6 +55,38 @@ test('the history file is counted, and only plays leave the browser', async ({ p
   await page.getByRole('button', { name: 'Delete the plays' }).click();
   await expect(page.getByRole('button', { name: 'Choose the file' })).toBeVisible();
   expect(await prisma.spotifyPlay.count({ where: { userId: user.id } })).toBe(0);
+});
+
+test('the Artists page leads to the history file until one is loaded', async ({ page, user }) => {
+  const offer = page.getByRole('link', { name: 'Load your whole history' });
+  await page.goto('/artists');
+  await expect(page.getByLabel('Search Artists')).toBeVisible();
+  await expect(offer).toBeHidden(); // they don't use Spotify
+
+  const now = Math.floor(Date.now() / 1000);
+  await prisma.spotifyAccount.create({ data: { userId: user.id, name: 'Ann', refreshToken: 'x', scopes: '', connectedAt: now, nextAt: now + 86_400, createdAt: now, updatedAt: now } });
+  await page.reload();
+  await expect(offer).toBeVisible();
+  await expect(page.getByText('403 plays (12 months)')).toBeVisible(); // Glass Cathedral, by Last.fm
+  await fine(page);
+  await offer.click();
+  await expect(page).toHaveURL('/settings?tab=spotify#history');
+  await expect(page.getByRole('heading', { name: 'Your whole history' })).toBeInViewport();
+  await expect(page.getByRole('link', { name: "Spotify's privacy page" })).toBeInViewport();
+
+  await choose(page).setInputFiles(zip(songs(500, 2, 'Glass Cathedral')));
+  await expect(page.getByRole('status')).toContainText('500 plays from');
+  await page.goBack();
+  await expect(page.getByText('500 plays (12 months)')).toBeVisible();
+  await expect(offer).toBeHidden();
+
+  // It is there for who follows nobody yet, too: whom they listened to is whom to follow
+  await prisma.spotifyFileRange.deleteMany({ where: { userId: user.id } });
+  await prisma.userArtist.deleteMany({ where: { userId: user.id } });
+  await page.goto('/artists');
+  await expect(page.getByRole('heading', { name: "You're not following any artists yet" })).toBeVisible();
+  await expect(offer).toBeVisible();
+  await fine(page);
 });
 
 test('a page older than the app says what to do', async ({ page, allowErrors }) => {
