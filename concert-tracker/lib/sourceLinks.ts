@@ -1,4 +1,4 @@
-/** Where to read more about a concert: the pages of its sources (#345), one per site. */
+/** Where to read more about a concert: the pages of its sources (#345), one per site. And who has dropped it (#349). */
 
 export interface SourceLink {
   url: string;
@@ -30,6 +30,13 @@ function listOf(pages: string | null | undefined): string[] {
   } catch {
     return [];
   }
+}
+
+/** The sites that had the concert and don't any more, while none of their other pages does. */
+export function goneSites(sources: SourcePages[]): string[] {
+  const sites = (some: SourcePages[]) => new Set(some.flatMap((s) => [s.eventUrl, ...listOf(s.pages)]).flatMap((url) => siteOf(url) ?? []));
+  const here = sites(sources.filter((s) => s.goneAt === null));
+  return [...sites(sources.filter((s) => s.goneAt !== null))].filter((site) => !here.has(site));
 }
 
 /** The concert's own address first, whatever became of it. A source that no longer has the concert is left out. */

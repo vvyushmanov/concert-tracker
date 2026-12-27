@@ -24,7 +24,7 @@ export default function ConcertList({ days, concerts }: { days: TripDays; concer
                 <p className={quiet}>{c.city.name} · {c.venue}</p>
                 {c.what && <p className={quiet}>{c.what}</p>}
                 {MARK[c.status] && <p className="text-sm font-medium">{MARK[c.status]}</p>}
-                {c.delisted && <p className="text-sm text-red-700 dark:text-red-400">No longer listed at the source, it may be cancelled</p>}
+                {c.delisted && <p className="text-sm text-red-700 dark:text-red-400">No longer listed, it may be cancelled</p>}
               </div>
             </li>
           ))}

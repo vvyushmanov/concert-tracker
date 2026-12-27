@@ -2,7 +2,7 @@
  * Links to the pages of a concert's sources (#345):
  *   npx tsx tests/source-links.test.ts
  */
-import { sourceLinks } from '@/lib/sourceLinks';
+import { goneSites, sourceLinks } from '@/lib/sourceLinks';
 
 let failed = 0;
 function eq<T>(actual: T, expected: T, msg: string) {
@@ -27,6 +27,12 @@ eq(shown('https://band.example/tour', [from(listing(1)), from('https://band.exam
 eq(shown(listing(1), [from(listing(1), 5), from('https://band.example/', 5)]), [`concerts-metal.com ${listing(1)}`], 'a source that has lost the concert is no link, the own address stays');
 eq(shown('javascript:alert(1)', [from('no address'), from('ftp://files.example/x', null, 'no json')]), [], 'only pages of the web');
 eq(sourceLinks('https://en.example/x', []).map((l) => l.site), ['en.example'], 'a site called "en" keeps its name');
+
+const band = 'https://band.example/tour';
+eq(goneSites([from(listing(1)), from(band)]), [], 'nobody has dropped it');
+eq(goneSites([from(listing(1), 5), from(band)]), ['concerts-metal.com'], 'who has, by the name of the site');
+eq(goneSites([from(listing(1), 5), from(listing(2)), from(band, 5, JSON.stringify([band, 'https://hall.example/42']))]), ['band.example', 'hall.example'], 'not one with another listing of it; each site of a search');
+eq(goneSites([from('no address', 5)]), [], 'an address that is none has no name');
 
 console.log(failed ? `\n${failed} failed` : '\nAll passed');
 process.exit(failed ? 1 : 0);

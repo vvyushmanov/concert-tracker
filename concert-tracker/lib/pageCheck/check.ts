@@ -7,6 +7,7 @@
  *
  * What it can't notice: that a page itself is wrong, and that a page means another artist of the same name.
  */
+import { parseDayKey } from '@/lib/concertDates';
 import { fold, noVenue } from '@/lib/sameShow';
 import { isThatDay, type PageDay } from './days';
 import { ASIDE, type Page, type PageEvent } from './page';
@@ -157,6 +158,26 @@ const isOff = (said: string, isNew: boolean): boolean => said.split(/\n|(?<=\p{L
   const isIf = IF.test(before) || (AFTER_SI.test(found[0]) && SI.test(before)) || IF_BEHIND.test(s.slice(found.index + found[0].length));
   return !isIf && !NOT.test(before.slice(-30));
 }));
+
+/** So many days that stand near the city are tried. */
+const MOST_DAYS = 60;
+
+/**
+ * The other days, from `from` on, that the page has the artist on in this city, and in this house if it is known: where a
+ * concert that isn't on its day any more may have moved to. YYYY-MM-DD, in order.
+ */
+export function otherDays(claim: Claim, page: Page, from: string): string[] {
+  const cities = places(page.text, spellings(claim.cities));
+  const year = Number(from.slice(0, 4));
+  const near = page.days.filter((d) => anyWithin(cities, d.from - BESIDE - 100, d.to + BESIDE + 100)).flatMap((d) => d.ends.slice(0, 1));
+  const days = near.flatMap(({ options, year: said }) => options.flatMap(([day, month]) => (said !== undefined ? [said] : [year, year + 1, year + 2])
+    .map((y) => `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`)));
+  const known = claim.venue && !noVenue(claim.venue);
+  return [...new Set([...days, ...page.events.flatMap((e) => e.start ?? [])])].filter((day) => day >= from && day !== claim.day && parseDayKey(day) !== null).sort().slice(0, MOST_DAYS).filter((day) => {
+    const finding = check({ ...claim, day, lastDay: undefined }, page);
+    return finding.kind === 'confirmed' && (finding.said.venue || !known);
+  });
+}
 
 export function check(claim: Claim, page: Page): Finding {
   const { text, parts, days } = page;

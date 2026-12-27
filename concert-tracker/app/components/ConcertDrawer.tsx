@@ -36,6 +36,7 @@ interface Concert {
   eventName: string;
   eventUrl: string;
   eventPages: SourceLink[];
+  goneFrom: string[];
   dateStart: number;
   dateEnd: number;
   venue: string;
@@ -364,7 +365,7 @@ export default function ConcertDrawer({
                   {what && <p className="mt-1 text-[15px] text-gray-700 dark:text-gray-300">{what}</p>}
                 </div>
 
-                {concert.delistedAt != null && <DelistedNotice delistedAt={concert.delistedAt} past={!isUpcoming(concert, today)} />}
+                <DelistedNotice concert={concert} past={!isUpcoming(concert, today)} />
                 {onlyMarked({ ...concert, status }) && isUpcoming(concert, today) && <OnlyMarkedNotice />}
 
                 <dl className="grid gap-2.5 m-0">

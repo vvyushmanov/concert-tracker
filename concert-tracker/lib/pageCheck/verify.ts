@@ -14,9 +14,11 @@ export type Verdict =
   | { kind: 'unopened'; why: string; again: boolean };
 
 /** So many pages of one claim are read. */
-const MOST_PAGES = 3;
+export const MOST_PAGES = 3;
 
 export type Unopened = Opened & { kind: 'unopened' };
+/** The site has taken the page down. */
+export const isTakenDown = ({ why }: Unopened): boolean => why === 'HTTP 404' || why === 'HTTP 410';
 export type Reader = (url: string) => Promise<Page | Unopened>;
 
 /** Opens pages and reads each once: the concerts of one artist are often all on the same. For one search's answer, not for longer: it keeps them. */

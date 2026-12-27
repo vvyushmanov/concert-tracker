@@ -327,7 +327,7 @@ export async function findProblems(tag: string, now: number, signal?: AbortSigna
   const concerts = await loadConcerts(now);
   const upcoming = concerts.filter((c) => c.dateEnd + DAY > now);
   console.log(`${tag} Checking ${total} concerts, ${upcoming.length} of them not over yet, `
-    + `${upcoming.filter((c) => c.delistedAt !== null).length} of those no longer listed by the source`);
+    + `${upcoming.filter((c) => c.delistedAt !== null).length} of those no longer listed`);
   const checks: [string, () => string[] | Promise<string[]>][] = [
     ['country codes that are not ISO 3166-1 alpha-2', badCountryCodes],
     ['likely duplicates (same day, same city or venue, same headliner or one lineup inside the other)', () => likelyDuplicates(upcoming, now, signal)],

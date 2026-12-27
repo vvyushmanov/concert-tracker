@@ -22,6 +22,7 @@ import { runTask, type RunResult } from '@/lib/jobRuns';
 import { prisma } from '@/lib/prisma';
 import { retryWrite } from '@/lib/retryWrite';
 import { canBeMerged, findShow, isListing, knowsBetter, LISTING, showOf, sourceIdFromUrl, type Show } from '@/lib/sameShow';
+import { standingOf } from '@/lib/standing';
 
 /** After a crawl it is one or two. More than this at once, by listings or by a search: a rule or the source has changed, and a person looks first. */
 export const LIMIT = 10;
@@ -78,7 +79,7 @@ export function storedShow(
   crawls: Map<string, Coverage[]>,
   listed?: Show,
 ): Show {
-  const listedAt = Math.max(0, ...c.sources.map((s) => s.listedAt ?? 0));
+  const listedAt = Math.max(0, ...c.sources.filter((s) => isListing(s.sourceId)).map((s) => s.listedAt ?? 0)); // a search's own look isn't a crawl's
   const show = listed ?? showOf({
     start: c.dateStart, end: c.dateEnd, cityId: c.cityMapping.cityNormalizedId, venue: c.venue, performers: c.performers,
     sourceId: sourceIdFromUrl(c.eventUrl), listings: c.sources.map((s) => s.sourceId),
@@ -254,9 +255,9 @@ async function mergeSources(tx: Prisma.TransactionClient, { keep, content }: Dup
   await tx.concertSource.updateMany({ where: { concertId: { in: ids.filter((id) => id !== keep.id) } }, data: { concertId: keep.id, leads: false } });
   await tx.concertSource.updateMany({ where: { concertId: keep.id, ...LISTINGS }, data: { leads: false } });
   if (speaker) await tx.concertSource.update({ where: { sourceId: speaker }, data: { leads: true } });
-  // It is gone when all that had a listing are: a search doesn't say so (#349)
-  const gone = rows.filter((c) => c.sources.some((s) => isListing(s.sourceId))).map((c) => c.delistedAt);
-  const delistedAt = gone.length === 0 || gone.includes(null) ? null : Math.min(...gone.map(Number));
+  // Marked when all of them were. Should that be wrong of the one that is left, lib/delisted.ts says so, and tells its users
+  const marks = rows.map((c) => c.delistedAt);
+  const delistedAt = standingOf(rows.flatMap((c) => c.sources), now) === 'on' || marks.includes(null) ? null : Math.min(...marks.map(Number));
   await tx.concert.update({ where: { id: keep.id }, data: { delistedAt, updatedAt: now } });
 }
 

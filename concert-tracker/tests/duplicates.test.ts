@@ -177,6 +177,11 @@ async function main() {
   await apart('the later one gone', async (d) => [await stored(d, 9100040, 'Hall', [head], { listed: NOW }), await stored(d, 9100041, 'Club', [head], { listed: NOW - 5 * DAY })]);
   await apart('posted weeks later, and gone', async (d) =>
     [await stored(d, 9100045, 'Hall', [head], { listed: NOW }), await stored(d, 9105045, 'Club', [head], { listed: NOW - 5 * DAY, delistedAt: NOW - DAY })]);
+  await apart('posted weeks later, and gone, though its pages still have it', async (d) => {
+    const later = await stored(d, 9105048, 'Club', [head], { listed: NOW - 5 * DAY });
+    await prisma.concertSource.create({ data: { ...foundRow(head, d, { venue: 'Club' }), concertId: later, lastSeenAt: NOW - 8 * DAY, listedAt: NOW - DAY } });
+    await stored(d, 9100048, 'Hall', [head], { listed: NOW });
+  });
   await apart('another headliner and bill', async (d) => [await stored(d, 9100050, 'TBD', [head, guest]), await stored(d, 9100051, 'Hall', [support, head])]);
   await apart('two bills with one band in common', async (d) => [await stored(d, 9100210, 'Hall', [head, support]), await stored(d, 9100211, 'Hall', [guest, support])]);
   await apart('a date that may be the day it was stored on', async (d) =>

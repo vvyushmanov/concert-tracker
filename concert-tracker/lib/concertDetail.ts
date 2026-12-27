@@ -6,7 +6,7 @@ import { calendarSwitch } from '@/lib/googleCalendar/account';
 import { getHome } from '@/lib/homeCity';
 import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
-import { sourceLinks } from '@/lib/sourceLinks';
+import { goneSites, sourceLinks } from '@/lib/sourceLinks';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
 import { tripsWith } from '@/lib/trips/saved';
 
@@ -55,6 +55,7 @@ export async function loadConcert(concertId: number, userId: number | null) {
     performers: JSON.parse(concert.performers),
     ticketLinks: normalizeTicketLinks(concert.ticketLinks, concert.eventUrl),
     eventPages: sourceLinks(concert.eventUrl, concert.sources),
+    goneFrom: goneSites(concert.sources),
     sources: undefined, // what each has said is the server's own
     status: userInteraction?.status ?? 'NONE',
     notes: userInteraction?.notes || null,

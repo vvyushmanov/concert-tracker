@@ -136,7 +136,7 @@ async function main() {
   check(clean.result.outcome === 'DONE' && clean.result.summary === 'nothing looks wrong' && !clean.result.error,
     `a good run (${JSON.stringify(clean.result)})`);
   check(clean.warnings.length === 0 && clean.log.includes('[t] Nothing looks wrong'), 'no warning');
-  check(clean.log.includes('[t] Checking 9 concerts, 6 of them not over yet, 1 of those no longer listed by the source'),
+  check(clean.log.includes('[t] Checking 9 concerts, 6 of them not over yet, 1 of those no longer listed'),
     `counts what vanished: ${clean.log.split('\n')[0]}`);
 
   console.log('— each kind of bad record —');

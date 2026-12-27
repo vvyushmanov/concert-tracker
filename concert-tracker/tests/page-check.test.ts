@@ -4,7 +4,7 @@
  *
  *   npx tsx tests/page-check.test.ts
  */
-import { check, type Claim } from '@/lib/pageCheck/check';
+import { check, otherDays, type Claim } from '@/lib/pageCheck/check';
 import type { Opened } from '@/lib/pageCheck/openPage';
 import { readPage } from '@/lib/pageCheck/page';
 import { reader, verify } from '@/lib/pageCheck/verify';
@@ -228,6 +228,24 @@ quick('headings without end', page('Iron Vale', `${'<h1>x</h1>'.repeat(150_000)}
 quick('times inside times', page('Iron Vale', `${'<time datetime="2027-06-15">1.1. '.repeat(240)}${'1.1. '.repeat(300_000)}`));
 quick('one line of them', page('Iron Vale', 'Iron Vale 12.03. Berlin 13.03. Hamburg '.repeat(40_000)));
 quick('data for machines that doesn\'t end', page('x', `<script type="application/ld+json">{"@type":"Event","startDate":"${'T12:00'.repeat(100_000)}"}--> ${' '.repeat(1_000_000)}x</script>`));
+
+console.log('— where a concert that isn\'t on its day has gone —');
+{
+  const others = (html: string, c: Claim, url = OWN) => otherDays(c, readPage(html, url, ON), ON);
+  const was = (city: string, venue?: string, day = '2027-02-01') => claim(day, city, { venue });
+  eq([others(own, was('Hamburg', 'Große Freiheit 36')), others(own, was('Hamburg'))], [['2027-03-13'], ['2027-03-13']], 'the other day in its house; without a house, in the city');
+  eq(others(own, was('Hamburg', 'Molotow')), [], 'another house there: another show');
+  eq(others(own, was('Leipzig')), [], 'a city that isn\'t there');
+  eq(others(own, was('Berlin', 'Halle am Ufer', '2027-03-12')), [], 'its own day is none');
+  const list = (...rows: string[]) => page('Iron Vale – Official Website', `<h1>Tour</h1>${rows.map((r) => `<div>${r}</div>`).join('')}`);
+  eq(others(list('01.12.2026 Berlin, Lido', '05.05.2027 Berlin, Lido', '06.05.2027 Berlin, Lido'), was('Berlin', 'Lido')), ['2027-05-05', '2027-05-06'], 'all of them, but none that is over');
+  eq(otherDays(was('Berlin', 'Lido'), readPage(list('05.05.2027 Ashen Crown, Berlin, Lido').replaceAll('Iron Vale', 'Lido Berlin'), 'https://lido.example/', ON), ON), [], 'of another band');
+  const long = list(...Array.from({ length: 400 }, (_, i) => `${String(i % 28 + 1).padStart(2, '0')}.${String(i % 12 + 1).padStart(2, '0')}.2027 Berlin, Lido`));
+  const start = performance.now();
+  others(long, was('Berlin', 'Lido'));
+  const took = performance.now() - start;
+  eq(took < 5_000, true, `a page of 400 days takes ${Math.round(took)} ms`);
+}
 
 async function several() {
   console.log('— a claim and its pages —');

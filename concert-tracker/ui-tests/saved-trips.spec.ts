@@ -308,7 +308,7 @@ test('a concert that was put off stays until it is taken out, and a cancelled on
   const nowhere = page.getByText(`${Cedar.name} is in Graz now, and we don’t know yet where that is`);
   await expect(nowhere).toBeVisible();
   await page.getByRole('link', { name: 'Spring' }).click();
-  await expect(page.getByText('No longer listed at the source, it may be cancelled')).toBeVisible();
+  await expect(page.getByText('No longer listed, it may be cancelled', { exact: true })).toBeVisible();
   const moved = page.getByText(`${Birch.name} is on ${dayText(on(34))} now and no longer fits this trip.`);
   let done = saved(page);
   await page.getByRole('button', { name: 'Leave a day later' }).click();

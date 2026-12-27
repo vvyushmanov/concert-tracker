@@ -38,7 +38,7 @@ type Droppable = (typeof DROPPABLE)[number];
 export interface FoundRecord extends ListingRecord {
   /** Whom it was asked about. In `performers` only who else is known to play. */
   artist: string;
-  /** All pages that name it; event_url is the first. */
+  /** All pages our own check has found it on (`Verdict` in lib/pageCheck), event_url first. No others: a page that never had it would soon be taken for one that dropped it (lib/lookAgain.ts). */
   pages?: string[];
   /** Where else the same answer has the artist on one of these days: another show, not this one in other words. */
   also?: { city: string; country: string }[];

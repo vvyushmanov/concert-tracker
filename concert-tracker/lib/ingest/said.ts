@@ -23,8 +23,11 @@ export interface Said {
   ticketLinks: string | null;
 }
 
-/** As it is stored: a record without its address, which is in ConcertSource.eventUrl. */
-export type StoredSaid = Omit<ListingRecord, 'event_url'>;
+/**
+ * As it is stored: a record without its address, which is in ConcertSource.eventUrl. `city_on_pages`: of a search, where
+ * its pages put it when that isn't `city`, for lib/lookAgain.ts to find it there.
+ */
+export type StoredSaid = Omit<ListingRecord, 'event_url'> & { city_on_pages?: string };
 
 /** `warn` hears of a last day that is none: the first one alone says enough to keep the record. */
 export function saidBy(record: StoredSaid, warn: (why: string) => void = () => {}): Said {
@@ -86,7 +89,7 @@ export function without(before: StoredSaid, { fields = [], performers = [] }: No
 }
 
 /** For ConcertSource.said. The city and country as the source spells them. */
-export function storeSaid(said: Said, { city, country }: Pick<ListingRecord, 'city' | 'country'>): string {
+export function storeSaid(said: Said, { city, country, city_on_pages }: Pick<StoredSaid, 'city' | 'country' | 'city_on_pages'>): string {
   return JSON.stringify({
     event_name: said.eventName,
     date_start: concertDayKey(said.dateStart),
@@ -100,6 +103,7 @@ export function storeSaid(said: Said, { city, country }: Pick<ListingRecord, 'ci
     organizer: said.organizer,
     organizer_url: said.organizerUrl,
     ticket_links: said.ticketLinks === null ? null : JSON.parse(said.ticketLinks),
+    ...(city_on_pages && { city_on_pages }),
   } satisfies StoredSaid);
 }
 

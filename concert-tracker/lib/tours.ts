@@ -58,7 +58,7 @@ export function tourArtists(dates: TourConcert[], query = ''): string[] {
   return rowArtists({ ...dates[0], artists: Array.from(artists.values()) }, query);
 }
 
-/** The dates to plan with: one the source no longer lists only when there is no other. */
+/** The dates to plan with: one that is no longer listed only when there is no other. */
 export function listedDates<T extends TourDateConcert>(dates: T[]): T[] {
   const listed = dates.filter((c) => c.delistedAt == null);
   return listed.length ? listed : dates;
