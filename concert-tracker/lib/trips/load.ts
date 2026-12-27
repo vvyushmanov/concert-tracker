@@ -1,6 +1,6 @@
 /** The concerts a trip can be made of (#216), and the user's limits. Server only. */
 import { resolveConcertId } from '@/lib/concertAlias';
-import { homeAsCity } from '@/lib/closer';
+import { homeAsCity, homeCountry } from '@/lib/closer';
 import { dayWindowWhere, getRelevantConcerts } from '@/lib/concerts';
 import { DAY_SECONDS as DAY, lastDay, serverToday } from '@/lib/concertDates';
 import { artistsLabel, eventLine, lowestPrice, rowArtists } from '@/lib/concertRow';
@@ -8,7 +8,9 @@ import { distanceKm, flightHours, NO_FLIGHT_KM, type Departure, type Place } fro
 import { airport, arrivalAirports, type NearAirport } from '@/lib/flights/airports';
 import { flightsFor } from '@/lib/flights/read';
 import type { Flight } from '@/lib/flights/view';
+import { getRates } from '@/lib/exchangeRates';
 import { getNews } from '@/lib/news';
+import { getOwnCurrencies } from '@/lib/ownCurrencies';
 import { prisma } from '@/lib/prisma';
 import { daysNeeded, type Address } from './address';
 import { getTripLimits } from './limits';
@@ -36,6 +38,10 @@ export interface TripData {
   passport: PassportInfo | null;
   /** Of these concerts, those that came onto the user's list after `newSince`. */
   fresh: number[];
+  /** What the user has saved on days of these concerts, this trip itself included. */
+  trips: (TripDays & { id: number; name: string })[];
+  /** To enter a price in (#391): the currencies the user has added, and the country they live in, "pt". */
+  currencies: { own: string[]; home: string | null };
 }
 
 /** Without a fare seen for the city: about what the cheapest ones cost for the distance, one way. */
@@ -57,12 +63,13 @@ function wayTo(city: City, km: number, home: Place, departures: Departure[], fli
   const atHome = (code?: string) => leaves.some((a, i) => a.code === code && (i === 0 || (land !== null && a.km < NO_FLIGHT_KM)));
   // One goes to that airport by train anyway: then on to the city, not into the air
   if (land && (km < NO_FLIGHT_KM || atHome(main(near)?.code))) return land;
+  const kmFrom = Object.fromEntries(near.map((a) => [a.code, Math.round(a.km)]));
   const ahead = Math.round((city.lon - home.lon) / 15);
   if (flight && !atHome(flight.to)) {
-    return { by: 'air', hours: Math.max(flight.outMinutes, flight.backMinutes) / 60, hoursOut: flight.outMinutes / 60, euros: flight.price / 2, basis: 'fare', from: flight.from, to: flight.to, lands: landsIn(flight.to), airportKm: flight.toKm, fareDays: { out: flight.outDay, back: flight.backDay }, ahead };
+    return { by: 'air', hours: Math.max(flight.outMinutes, flight.backMinutes) / 60, hoursOut: flight.outMinutes / 60, euros: flight.price / 2, basis: 'fare', from: flight.from, to: flight.to, lands: landsIn(flight.to), airportKm: flight.toKm, kmFrom, fareDays: { out: flight.outDay, back: flight.backDay }, ahead };
   }
   const to = main(near.filter((a) => !atHome(a.code)));
-  return { by: 'air', hours: flightHours(km), hoursOut: flightHours(km), euros: guessEuros(km), basis: 'guess', from: departures.find((d) => d.code !== to?.code)?.code ?? null, to: to?.code ?? null, lands: landsIn(to?.code), airportKm: to?.km ?? 0, fareDays: null, ahead };
+  return { by: 'air', hours: flightHours(km), hoursOut: flightHours(km), euros: guessEuros(km), basis: 'guess', from: departures.find((d) => d.code !== to?.code)?.code ?? null, to: to?.code ?? null, lands: landsIn(to?.code), airportKm: to?.km ?? 0, kmFrom, fareDays: null, ahead };
 }
 
 /** Old ids of concerts that were merged become those of the ones that are left. */
@@ -82,7 +89,7 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
   if (about.length === 0 && !address.days) return { problem: 'gone' };
   if (about.length > 0 && !address.days && about.every((c) => c.dateStart <= today)) return { problem: 'over' };
 
-  const loaded = daysNeeded(about.map((c) => ({ day: c.dateStart, last: lastDay(c) })), address.days, today);
+  const loaded = daysNeeded(about.map((c) => ({ day: c.dateStart, last: lastDay(c) })), address, today);
   // Some days more, for their fares: a concert has the same one in every plan, whatever days that is about
   const wide = { out: Math.max(today, loaded.out - FARE_DAYS * DAY), back: loaded.back + FARE_DAYS * DAY };
   // What they are going to comes too, wherever it is: a trip must not be planned over it unnoticed
@@ -90,10 +97,13 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
     where: { userId, status: 'GOING', concert: { delistedAt: null, ...dayWindowWhere(wide.out, wide.back) } }, select: { concertId: true },
   });
   const goingIds = new Set(going.map((g) => g.concertId));
-  const [{ concerts: found, home: info }, limits, visas] = await Promise.all([
+  const [{ concerts: found, home: info }, limits, visas, rates, own, trips] = await Promise.all([
     getRelevantConcerts(userId, { startDate: wide.out, endDate: wide.back, alsoIds: [...names, ...Array.from(goingIds)] }),
     getTripLimits(userId),
     visaFacts(userId),
+    getRates(),
+    getOwnCurrencies(userId),
+    prisma.trip.findMany({ where: { userId, deletedAt: null, dayOut: { lte: loaded.back }, dayBack: { gte: loaded.out } }, select: { id: true, name: true, dayOut: true, dayBack: true }, orderBy: [{ dayOut: 'asc' }, { id: 'asc' }] }),
   ]);
   const { home, nearHours, departures } = info;
   if (!home) return { problem: 'home' };
@@ -146,15 +156,18 @@ export async function loadTrip(userId: number, address: Address, now = Math.floo
   const news = newSince === Infinity ? null : await getNews(userId, concerts, newSince);
   return {
     home,
+    currencies: { own, home: (homeCountry(home) ?? departures[0]?.country)?.toLowerCase() ?? null },
     fresh: news ? list.flatMap(({ id }) => (news.has(id) ? id : [])) : [],
     passport: visas && visas.passport,
     rules: {
-      ...limits, nearHours, today, visas: visas && Object.fromEntries(Array.from(countries, (code) => [code, visas.entryFor(code)])),
-      going: concerts.filter((c) => goingIds.has(c.id)).map((c) => ({
+      ...limits, rates, nearHours, today, visas: visas && Object.fromEntries(Array.from(countries, (code) => [code, visas.entryFor(code)])),
+      // Also some days before and after: the plan's days can be moved (#392)
+      going: found.filter((c) => goingIds.has(c.id)).map((c) => ({
         id: c.id, who: artistsLabel(rowArtists(c)) || c.eventName, city: c.cityMapping.originalCity, day: c.dateStart, last: lastDay(c), atHome: c.distanceKm !== null && isEveningOut(c.distanceKm),
       })),
     },
     loaded,
+    trips: trips.map(({ dayOut: out, dayBack: back, ...t }) => ({ ...t, out, back })),
     nowhere: concerts.filter((c) => c.distanceKm === null && address.days && address.picks.includes(c.id)).map((c) => ({ id: c.id, who: artistsLabel(rowArtists(c)) || c.eventName, city: c.cityMapping.originalCity })),
     concerts: list,
   };

@@ -17,6 +17,7 @@ import { prisma } from '@/lib/prisma';
 import { finishHistory, storePart } from '@/lib/spotify/history';
 import { remindEverybody } from '@/lib/trips/reminders';
 import { changePlan, changeTells } from '@/lib/trips/saved';
+import { readStays, storeStays } from '@/lib/trips/stays';
 import { readTickets, storeTickets } from '@/lib/trips/tickets';
 import { visaTold } from '@/lib/trips/tell';
 import { getVisas, setVisas } from '@/lib/trips/visaSettings';
@@ -83,6 +84,14 @@ const ALL = { visa: true, gone: true, near: true, price: true };
 const NEWS = { bell: false, telegram: true, others: 'some', countries: ['de'], km: 500 };
 
 /** A flight there, and a train from the city of one concert to that of another, on their days. */
+/** What was paid for housing there: in złoty, and once more in the money of the country. */
+async function slept(id: number): Promise<string> {
+  const { cityMapping } = await prisma.concert.findUniqueOrThrow({ where: { id }, include: { cityMapping: true } });
+  return storeStays([
+    { city: cityMapping.cityNormalizedId, from: today + 29 * DAY, to: today + 31 * DAY, price: { amount: 380.5, currency: 'PLN' } },
+    { city: cityMapping.cityNormalizedId, from: today + 31 * DAY, to: today + 35 * DAY, price: { amount: 210, currency: 'EUR' } },
+  ])!;
+}
 async function chosen(first: number, second: number): Promise<string> {
   const [a, b] = await Promise.all([first, second].map(async (id) => (await prisma.concert.findUniqueOrThrow({ where: { id }, include: { cityMapping: true } })).cityMapping.cityNormalizedId));
   const leg = { leaves: '12:10', arrives: '16:40', nights: 0, minutes: 210, changes: 0, from: 'LIS', to: 'VIE', lines: ['TP 1'] };
@@ -136,7 +145,7 @@ async function fill(): Promise<number> {
   ];
   await prisma.userSetting.createMany({ data: settings.map(([key, value, valueType], i) => ({ userId: me, key, value, valueType, ...at(40 + i) })) });
   await setVisas(me, { passport: 'pt', own: { us: { say: 'have', until: today + 300 * DAY, weeks: null } } });
-  await prisma.trip.create({ data: { userId: me, name: 'Wien 🎻', notes: 'Zug', dayOut: today + 29 * DAY, dayBack: today + 35 * DAY, ...at(9), tickets: await chosen(ids[0], ids[1]), remindNear: false, shown: true, groupId: 1, concerts: { create: [{ concertId: ids[0], must: true }, { concertId: ids[1], must: false }] }, told: { create: [{ what: `seen:${ids[3]}`, at: now }, { what: `near:${ids[4]}`, at: now }, { what: visaTold(14, today + 5 * DAY), at: now, day: today + 5 * DAY }] } } });
+  await prisma.trip.create({ data: { userId: me, name: 'Wien 🎻', notes: 'Zug', dayOut: today + 29 * DAY, dayBack: today + 35 * DAY, ...at(9), tickets: await chosen(ids[0], ids[1]), stays: await slept(ids[0]), remindNear: false, shown: true, groupId: 1, concerts: { create: [{ concertId: ids[0], must: true }, { concertId: ids[1], must: false }] }, told: { create: [{ what: `seen:${ids[3]}`, at: now }, { what: `near:${ids[4]}`, at: now }, { what: visaTold(14, today + 5 * DAY), at: now, day: today + 5 * DAY }] } } });
   await prisma.trip.create({ data: { userId: me, name: 'Nothing left', dayOut: today + 2 * DAY, dayBack: today + 3 * DAY, ...at(9) } });
   await prisma.trip.create({ data: { userId: me, name: 'Deleted', dayOut: today + 2 * DAY, dayBack: today + 3 * DAY, ...at(8), deletedAt: now } });
   await prisma.turnedDownWeek.create({ data: { userId: me, dayBack: today + 62 * DAY, concertIds: JSON.stringify([ids[3], ids[4]]), createdAt: now } });
@@ -328,6 +337,12 @@ async function mergedAndTrips() {
   await add(me, trip({ name: 'New name', tickets: [{ ...flight, euros: 10 }], updatedAt: now - 3 * DAY }));
   await add(me, trip({ name: 'New name', updatedAt: now - DAY + 6 }));
   eq(await theirs(), [['home', 'number', 90]], 'an older file doesn’t change it, and one without any takes nothing away');
+
+  const stay = { city: vie, from: day(29), to: day(32), price: { amount: 380.5, currency: 'GEL' } };
+  const paid = async () => readStays((await prisma.trip.findUniqueOrThrow({ where: { id } })).stays).map((s) => [typeof s.city, s.from - today, s.price.amount]);
+  await add(me, trip({ name: 'New name', stays: [stay, { ...stay, city: nowhere.legs[0].end }], updatedAt: now - DAY + 7 }));
+  await add(me, trip({ name: 'New name', updatedAt: now - DAY + 8 }));
+  eq([await paid(), await theirs()], [[['number', 29 * DAY, 380.5]], [['home', 'number', 90]]], 'what was paid for housing comes the same way, and takes no flight away');
 
   const twins = trip();
   twins.trips = ['One', 'Two'].map((name) => ({ ...twins.trips[0], name, createdAt: now - 2 * DAY }));

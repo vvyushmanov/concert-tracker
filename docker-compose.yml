@@ -73,6 +73,7 @@ services:
       - FLIGHT_SEARCH_ENABLED=${FLIGHT_SEARCH_ENABLED:-true}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - PUBLIC_URL=${PUBLIC_URL:-}
+      - MONITORING_LINKS=${MONITORING_LINKS:-}
       # First admin's password; empty: the seed generates one and logs it once
       - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD:-}
       # NextAuth: production refuses to start without a secret, and rejects any

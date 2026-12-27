@@ -9,7 +9,7 @@ import { frontCover } from '@/lib/providers/coverArt';
 import { fanartImage } from '@/lib/providers/fanart';
 import { found, isBusy, type Lookup } from '@/lib/providers/lookup';
 import { artistsNamed, artistsOnSpotify, mbidByName, pickMatch, profileOf, releasesWithCover, spotifyIdOf, spotifyIdsOf, type Candidate } from '@/lib/providers/musicbrainz';
-import { spotifyPhotos } from '@/lib/providers/spotifyPhotos';
+import { spotifyNames, spotifyPhotos } from '@/lib/providers/spotifyPhotos';
 import { FakeProvider, type Answer } from './fake-provider';
 
 for (const name of ['MUSICBRAINZ_URL', 'FANART_URL', 'ARCHIVE_ORG_URL', 'SPOTIFY_API_URL', 'SPOTIFY_ACCOUNTS_URL']) delete process.env[name];
@@ -333,6 +333,13 @@ async function photos() {
   eq(await ask({ json: { error: 'x' } }), 'retryable', 'talking nonsense');
   eq(await ask({ status: 403, text: '' }), 'config_error', 'refusing');
   eq([await ask({ json: { artists: [entry(WIDE)] } }, { status: 400, json: { error: 'invalid_client' } }), http.asked.length - tokens()], ['config_error', 0], 'a wrong key: no artist is asked for');
+
+  const names = async (...all: unknown[]) => {
+    spotify({ json: { artists: all } });
+    const r = await spotifyNames(APP, WHO)(all.map((_, i) => String(i).padStart(22, '0')));
+    return r.kind === 'found' ? [...r.value.values()] : r.kind;
+  };
+  eq([await names({ name: ' Korol ' }, null), await names({ name: 'Korol' }, { id: 'x' })], [['Korol'], 'retryable'], 'names: one that is gone is left out, one that cannot be read is asked for again');
 
   const many = Array.from({ length: 120 }, (_, i) => String(i).padStart(22, '0'));
   const batches: string[][] = [];
