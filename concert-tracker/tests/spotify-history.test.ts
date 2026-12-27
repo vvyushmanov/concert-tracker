@@ -10,6 +10,7 @@ import { prisma } from '@/lib/prisma';
 import { APP_KEYS, disconnect, getSpotifyState } from '@/lib/spotify/account';
 import { collectPlays } from '@/lib/spotify/collect';
 import { recountPlays } from '@/lib/spotify/count';
+import { findRenamed } from '@/lib/spotify/names';
 import { finishHistory, storePart } from '@/lib/spotify/history';
 import { parts, type Play } from '@/lib/spotify/historyFile';
 import { connect } from './connect-spotify';
@@ -35,6 +36,7 @@ function eq<T>(actual: T, expected: T, msg: string) {
 
 async function cleanup() {
   await prisma.setting.deleteMany({ where: { key: { in: APP_KEYS } } });
+  await prisma.providerCooldown.deleteMany({ where: { provider: 'spotify' } });
   await prisma.user.deleteMany({ where: { username: { startsWith: P } } });
   await prisma.artist.deleteMany({ where: { name: { startsWith: P } } });
 }
@@ -168,6 +170,62 @@ async function main() {
   const odd = `${P}"Mötley" \\ 🤘`;
   await load(kim, [[now - 2 * DAY, odd, 'local']], [[now - 9 * DAY, now - DAY]]);
   eq((await prisma.spotifyPlay.findMany({ where: { userId: kim } })).map((p) => [p.artistName, p.artistId]), [[odd, null]], 'a name arrives as it is');
+
+  log('\nwritten differently on Spotify');
+  const follow = async (userId: number, name: string, spotifyId: string | null, stats: object = {}) => {
+    const { id } = await prisma.artist.upsert({ where: { name: P + name }, update: {}, create: { name: P + name, spotifyId, spotifyIdSource: spotifyId && 'musicbrainz' } });
+    await prisma.userArtist.create({ data: { userId, artistId: id, createdAt: now, updatedAt: now, ...stats } });
+    return async () => withPlays(await prisma.userArtist.findUniqueOrThrow({ where: { userId_artistId: { userId, artistId: id } } })).playcount;
+  };
+  /** One that can be Spotify's: 22 digits of 128 bits. */
+  const there = (name: string) => `0${idOf(name).slice(1)}`;
+  const [cyrillic, latin, id] = ['Король', `${P}Korol`, there('korol')];
+  spotify.names.set(id, latin);
+  const lea = await makeUser('lea');
+  const korol = await follow(lea, cyrillic, id, { playcount: 10, playcount12month: 1, playcountAt: now - 30 * DAY });
+  const korolPlays: Play[] = [-100, -10, -5].map((d) => [now + d * DAY, latin, song(latin)]);
+  const again = async () => {
+    await findRenamed(lea);
+    await recountPlays(lea, now);
+    return korol();
+  };
+  const strange = { id, name: null, images: [] };
+  spotify.artistAnswers = [{ status: 500 }, { status: 200, body: { artists: [strange] } }, { status: 429, retryAfter: 3600 }];
+  await load(lea, korolPlays, [[now - 2 * YEAR, now - DAY]]);
+  eq([await korol(), await again(), await again()], [10, 10, 10], 'without an answer nobody knows whose plays they are');
+  eq([await again(), spotify.asked.length], [10, 0], 'and Spotify is left alone as long as it wants');
+  await prisma.providerCooldown.deleteMany({ where: { provider: 'spotify' } });
+  eq([await again(), spotify.asked.length], [12, 1], 'then the plays of a file loaded before are theirs');
+  await load(lea, [...korolPlays, [now - DAY, latin, song(latin)]], [[now - 2 * YEAR, now - DAY]]);
+  eq([await korol(), spotify.asked.length], [13, 1], 'a newer file too, and Spotify is not asked again');
+
+  const mia = await makeUser('mia');
+  const byId = await follow(mia, cyrillic, id);
+  await load(mia, korolPlays, [[now - 2 * YEAR, now - DAY]]);
+  eq(await byId(), 3, 'they follow nobody else it could be');
+  const byName = await follow(mia, 'Korol', null);
+  await recountPlays(mia, now);
+  eq([await byId(), await byName()], [0, 3], 'now they follow somebody of that very name: the file means them');
+  await prisma.spotifyPlay.create({ data: { userId: mia, playedAt: now, trackId: song(latin), artistName: latin, artistId: id, source: 'api' } });
+  await recountPlays(mia, now);
+  eq([await byId(), await byName()], [1, 3], 'a collected play has the ID, and counts for one of the two only');
+
+  await prisma.spotifyPlay.updateMany({ where: { userId: mia, source: 'file' }, data: { artistId: null } });
+  await findRenamed(mia);
+  eq(await prisma.spotifyPlay.count({ where: { userId: mia, source: 'file', artistId: null } }), 3, 'and the file keeps its plays without the ID of the other');
+
+  const oda = await makeUser('oda');
+  const both = [await follow(oda, 'Один', there('one')), await follow(oda, 'Два', there('two'))];
+  spotify.names.set(there('one'), `${P}Same`).set(there('two'), `${P}SAME`);
+  await load(oda, [[now - 5 * DAY, `${P}Same`, song('Same')]], [[now - YEAR, now - DAY]]);
+  eq([await both[0](), await both[1]()], [0, 0], 'a name that two of them have on Spotify counts for neither');
+
+  const ned = await makeUser('ned');
+  const [first, second] = [await follow(ned, 'Twin', idOf('twin')), await follow(ned, 'Twin II', idOf('twin'))];
+  const other = await follow(ned, 'Namesake', idOf('ours'));
+  await prisma.spotifyPlay.createMany({ data: [['Twin II', 'twin'], ['Twin 2', 'twin'], ['Namesake', 'another']].map(([name, whose], i) => ({ userId: ned, playedAt: now - i, trackId: song(name), artistName: P + name, artistId: idOf(whose), source: 'api' })) });
+  await recountPlays(ned, now);
+  eq([await first(), await second(), await other()], [1, 1, 1], 'two spellings with one ID: the one with the name, else the first; a name counts also when the ID is unknown here');
 
   log('\ndeleted');
   await disconnect(ann, { plays: true });
