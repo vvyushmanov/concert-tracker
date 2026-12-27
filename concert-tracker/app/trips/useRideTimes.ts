@@ -1,18 +1,18 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { concertDayKey } from '@/lib/concertDates';
-import { askKey, type Ask, type Times } from '@/lib/trips/timetable';
+import { concertDayKey, parseDayKey } from '@/lib/concertDates';
+import { askKey, type Ask, type Known } from '@/lib/trips/timetable';
 
 /** Somebody who tries out other days or concerts isn't asking about each of them. */
 const SETTLED_MS = 500;
 
 /**
- * The trains and buses of these rides (#222): undefined while they are asked for, null when nobody knows. One
+ * The trains and buses of these rides (#222): undefined while they are asked for. One
  * after the other: the server asks so, too, and what the user saves in the meantime needs a connection.
  */
-export function useRideTimes(asks: Ask[]): (ask: Ask) => Times | null | undefined {
-  const [times, setTimes] = useState<Record<string, Times | null>>({});
+export function useRideTimes(asks: Ask[]): (ask: Ask) => Known | undefined {
+  const [times, setTimes] = useState<Record<string, Known>>({});
   const asked = useRef(new Set<string>());
   const wanted = JSON.stringify(asks);
 
@@ -34,11 +34,13 @@ export function useRideTimes(asks: Ask[]): (ask: Ask) => Times | null | undefine
   return (ask) => times[askKey(ask)];
 }
 
-async function get({ from, to, day, part }: Ask, signal: AbortSignal): Promise<Times | null> {
+async function get({ from, to, day, part }: Ask, signal: AbortSignal): Promise<Known> {
   try {
     const res = await fetch(`/api/trips/rides?${new URLSearchParams({ from: String(from), to: String(to), day: concertDayKey(day), part })}`, { signal });
-    return res.ok ? (await res.json()).connections : null;
-  } catch {
-    return null;
-  }
+    if (res.ok) {
+      const { connections, similar } = await res.json();
+      return similar ? { times: similar.connections, like: parseDayKey(similar.day) } : { times: connections, like: null };
+    }
+  } catch { /* nobody knows */ }
+  return { times: null, like: null };
 }

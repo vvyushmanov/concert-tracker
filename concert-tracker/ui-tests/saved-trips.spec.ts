@@ -32,7 +32,7 @@ test('a plan is saved, listed, and linked from its concerts', async ({ page, use
   await prisma.userConcert.create({ data: { userId: user.id, concertId: Birch.id, status: 'GOING', createdAt: 0, updatedAt: 0 } });
   await page.goto(`/trips/plan?must=${Alder.id}`);
   const total = await page.getByRole('region', { name: 'What it costs' }).locator('dd').last().innerText();
-  await expect(page.getByText(`${total} · 3 concerts`)).toHaveCount(2); // on its version, and next to the button
+  await expect(page.getByText(`${total} + 3 tickets · 3 concerts`)).toHaveCount(2); // on its version, and next to the button
   await page.getByRole('button', { name: 'Save trip' }).click();
 
   await expect(page).toHaveURL(/\/trips\/\d+$/);
@@ -52,7 +52,7 @@ test('a plan is saved, listed, and linked from its concerts', async ({ page, use
   await expect(item).toHaveCount(1);
   await expect(item).toContainText('Wien → Praha → Berlin');
   await expect(item).toContainText(`${Alder.name}, ${Birch.name} and ${Cedar.name}`);
-  await expect(item).toContainText(`${total} · 3 concerts`);
+  await expect(item).toContainText(`${total} + 3 tickets · 3 concerts`);
   await expect(item.getByRole('img', { name: `concerts on ${dayText(on(4))}, ${dayText(on(6))} and ${dayText(on(7))}` })).toBeVisible();
 
   await page.goto(`/?concert=${Alder.id}`);

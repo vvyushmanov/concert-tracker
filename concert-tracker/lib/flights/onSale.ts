@@ -8,7 +8,7 @@ import { retryWrite } from '@/lib/retryWrite';
 import type { FlightOffer } from '@/lib/trips/tickets';
 import { airport } from './airports';
 import { flightKeys } from './job';
-import { BY_HAND_PER_DAY, BY_HAND_PER_MONTH, countByHand, Guard, requestsByHand } from './limits';
+import { BY_HAND_PER_DAY, BY_HAND_PER_MONTH, countByHand, countForDays, DAYS_PER_DAY, DAYS_PER_MONTH, Guard, requestsByHand, requestsForDays } from './limits';
 import type { StoredOffer } from './offers';
 import { LAST_DAY_AHEAD, searchEnabled } from './rules';
 import { ignavOnSale, ignavSellers, type Answer, type Leg, type Seller } from './sources';
@@ -41,24 +41,30 @@ interface State {
 }
 const state = ((globalThis as { __onSale?: State }).__onSale ??= { asking: new Map(), turn: Promise.resolve(), failures: 0 });
 
+/** A flight somebody chooses; the prices of the days around a trip (dayPrices.ts). */
+const LIMITS = {
+  hand: { used: requestsByHand, count: countByHand, perDay: BY_HAND_PER_DAY, perMonth: BY_HAND_PER_MONTH },
+  days: { used: requestsForDays, count: countForDays, perDay: DAYS_PER_DAY, perMonth: DAYS_PER_MONTH },
+};
 /** False: enough for today, or this month. Counted before it is sent. */
-function countRequest(): Promise<boolean> {
+function countRequest({ used, count, perDay, perMonth }: (typeof LIMITS)[keyof typeof LIMITS]): Promise<boolean> {
   const counted = state.turn.then(async () => {
-    const used = await requestsByHand();
-    if (used.today >= BY_HAND_PER_DAY || used.month >= BY_HAND_PER_MONTH) return false;
-    await countByHand();
+    const { today, month } = await used();
+    if (today >= perDay || month >= perMonth) return false;
+    await count();
     return true;
   });
   state.turn = counted.catch(() => {});
   return counted;
 }
 
-async function ask<T>(send: (key: string) => Promise<Answer<T>>): Promise<Result<T>> {
+/** One paid request while a user waits, within the limit for what it is. */
+export async function askPaid<T>(what: keyof typeof LIMITS, send: (key: string) => Promise<Answer<T>>): Promise<Result<T>> {
   const { ignav: key } = await flightKeys();
   if (!key || !searchEnabled()) return { why: 'off' };
   const guard = await Guard.load('ignav');
   if (guard.paused) return { why: 'failed' };
-  if (!(await countRequest())) return { why: 'limit' };
+  if (!(await countRequest(LIMITS[what]))) return { why: 'limit' };
   const answer = await send(key);
   guard.failures = state.failures;
   await guard.record(answer);
@@ -79,7 +85,7 @@ async function search(legs: Leg[], now: number): Promise<Result<StoredOffer[]>> 
   const known = state.asking.get(key);
   if (known) return known;
   const asked = (async (): Promise<Result<StoredOffer[]>> => {
-    const answer = await ask((k) => ignavOnSale(k, legs));
+    const answer = await askPaid('hand', (k) => ignavOnSale(k, legs));
     if ('why' in answer) return answer;
     const offers = answer.value.sort((a, b) => cost(a) - cost(b));
     const data = { offers: JSON.stringify(offers), askedAt: now };
@@ -105,6 +111,6 @@ export async function sellersOf(legs: Leg[], lines: string[], now = nowSec()): P
   if ('why' in found) return found;
   const offer = found.value.find((o) => o.legs.map((l) => l.lines.join('+')).join() === lines.join());
   if (!offer?.id) return { sellers: [] };
-  const answer = await ask((key) => ignavSellers(key, offer.id!, legs.length));
+  const answer = await askPaid('hand', (key) => ignavSellers(key, offer.id!, legs.length));
   return 'why' in answer ? answer : { sellers: answer.value };
 }

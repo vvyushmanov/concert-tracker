@@ -4,7 +4,7 @@
  */
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
 import { isSaved } from '@/lib/concertStatus';
-import { fitsDays, forShort, missed, solve, versionOf, visasFor, weekday, workdays, type ScoredPlan, type TripConcert, type TripDays, type TripRules } from './rules';
+import { fitsDays, forShort, missed, overlap, solve, versionOf, visasFor, weekday, workdays, type ScoredPlan, type TripConcert, type TripDays, type TripRules } from './rules';
 import { atLeast, EASY, SURE, visasOf, type Visa } from './visas';
 
 /** The app suggests nothing sooner: flights are dear by then, and a visa takes its time. */
@@ -17,7 +17,6 @@ const WEEKENDS: [first: number, last: number][] = [[-2, 1], [-1, 1], [-1, 2], [0
 
 const from = (saturday: number, [first, last]: [number, number]): TripDays => ({ out: saturday + first * DAY, back: saturday + last * DAY });
 const saturdayBefore = (day: number): number => day - ((weekday(day) + 1) % 7) * DAY;
-const overlap = (a: TripDays, b: TripDays): boolean => a.out <= b.back && b.out <= a.back;
 
 /** Two of the user's artists, or one that means something to them. */
 const isWorth = ({ picks }: ScoredPlan): boolean =>

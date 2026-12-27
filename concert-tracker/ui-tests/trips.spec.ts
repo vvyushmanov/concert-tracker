@@ -24,7 +24,7 @@ for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], [
     const card = page.getByRole('region', { name: 'Make it a trip' });
     await expect(card.getByText(`2 more of your concerts fit into ${span(0, 8)}: ${user.username} Birch in Praha, ${user.username} Cedar in Berlin.`)).toBeVisible();
     await expect(card.getByRole('img', { name: `concerts on ${dayText(on(4))}, ${dayText(on(6))} and ${dayText(on(7))}` })).toBeVisible();
-    await expect(card.getByText(/^~€[\d,]+$/)).toBeVisible();
+    await expect(card.getByText(/^~€[\d,]+ \+ 3 tickets$/)).toBeVisible();
     await fine(page);
     await card.getByRole('link', { name: 'Plan a trip' }).click();
     await expect(page.getByRole('heading', { level: 1, name: `Trip around ${Alder.name}` })).toBeVisible();
@@ -33,6 +33,18 @@ for (const [where, open] of [['the panel', (id: number) => `/?concert=${id}`], [
     await expect(card).toBeVisible();
   });
 }
+
+test('the short trip opens first when a week has no more concerts', async ({ page, user }) => {
+  const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Praha', day: 13 } });
+  await page.goto(`/concerts/${Alder.id}`);
+  const card = page.getByRole('region', { name: 'Make it a trip' });
+  await expect(card).toContainText(span(3, 5));
+  await card.getByRole('link', { name: 'Plan a trip' }).click();
+  await expect(page.getByRole('button', { name: /^Short/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText(span(3, 5)).first()).toBeVisible();
+  await page.getByRole('button', { name: /^One week/ }).click();
+  await expect(page.getByText(span(0, 8)).first()).toBeVisible();
+});
 
 test('the plan: versions, days, costs and searches', async ({ page, user }) => {
   const { Thunderlings: Alder, Birch, Cedar } = await shows(user, {
@@ -53,8 +65,8 @@ test('the plan: versions, days, costs and searches', async ({ page, user }) => {
   const costs = page.getByRole('region', { name: 'What it costs' });
   await expect(costs.getByText('Housing, 8 nights')).toBeVisible();
   await expect(costs.getByText('~€560', { exact: true })).toBeVisible(); // 8 nights of €70
-  await expect(costs.getByText('~€31', { exact: true })).toBeVisible();
-  await expect(costs.getByText(`Not in the sum: the tickets for ${Birch.name} in Praha (CZK 900) and ${Cedar.name} in Berlin.`)).toBeVisible();
+  await expect(costs.getByText('~€67', { exact: true })).toBeVisible(); // €30.50, and CZK 900 are €36
+  await expect(costs.getByText(`Not in the sum: the ticket for ${Cedar.name} in Berlin.`)).toBeVisible();
   await expect(costs).toContainText('Rides between cities are worked out from the distance.');
   const map = page.getByRole('region', { name: 'Map of the route: Wien, Praha, Berlin' });
   await expect(map).toBeVisible();
@@ -127,7 +139,7 @@ test('the first and the last day move', async ({ page, user }) => {
 });
 
 test('a must at the edge asks for the concerts around it, and the page keeps its title', async ({ page, user }) => {
-  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 4 }, Birch: { city: 'Wien', day: 13 }, Cedar: { city: 'Wien', day: 21, favorite: true } });
+  const { Alder, Birch, Cedar } = await shows(user, { Alder: { city: 'Wien', day: 0 }, Birch: { city: 'Wien', day: 14 }, Cedar: { city: 'Wien', day: 28, favorite: true } });
   await page.goto(`/trips/plan?must=${Alder.id}&len=two`);
   await expect(version(page, 'Two weeks')).toContainText('2 concerts · Wien');
   // Every title the page has from here on, also for a few milliseconds (#333)
@@ -139,7 +151,7 @@ test('a must at the edge asks for the concerts around it, and the page keeps its
   await page.getByRole('button', { name: `Must see ${Birch.name}` }).click();
   await page.getByRole('button', { name: `Must see ${Alder.name}` }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Trip around ${Birch.name}`);
-  // Cedar is 17 days after the concert the page was opened for: no version can be picked before it is there
+  // Cedar is 28 days after the concert the page was opened for: no version can be picked before it is there
   await expect(version(page, 'Two weeks')).toHaveAttribute('aria-pressed', 'true');
   await version(page, 'Two weeks').click();
   await expect(page.getByRole('button', { name: `Take out ${Cedar.name}` })).toBeVisible();
@@ -178,7 +190,7 @@ test('limits in the settings change the plan', async ({ page, user }) => {
   await trips.getByLabel('a night').press('Enter');
   await expect(trips.getByText('Saved.')).toBeVisible();
 
-  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.goto(`/trips/plan?must=${Alder.id}&len=week`);
   await expect(page.getByText('Longer than your 9 days.')).toBeVisible();
   await expect(page.getByText('~€400', { exact: true })).toBeVisible(); // 8 nights of €50
   await expect(page.getByRole('button', { name: `Take out ${Birch.name}` })).toBeHidden(); // 3.8 h
@@ -299,7 +311,7 @@ test('the same ride twice: its search goes with it', async ({ page, user }) => {
 
 test('the only concert is taken out and comes back', async ({ page, user }) => {
   const { Alder } = await shows(user, { Alder: { city: 'Wien', day: 4 } });
-  await page.goto(`/trips/plan?must=${Alder.id}`);
+  await page.goto(`/trips/plan?must=${Alder.id}&len=week`);
   const costs = page.getByRole('region', { name: 'What it costs' });
   const empty = page.getByText('No concert is left in this trip. Add one below, or undo.');
   await expect(costs).toBeVisible();

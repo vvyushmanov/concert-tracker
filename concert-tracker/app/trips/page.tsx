@@ -66,7 +66,7 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
 const Saved = ({ trip: t }: { trip: TripRow }) => (
   <TripItem
     href={`/trips/${t.id}`} title={t.name} about={`${daysText(t, true)} · ${plural(dayCount(t), 'day')}`} out={t.out} back={t.back} busy={t.busy}
-    cities={t.cities} who={t.now?.who ?? []} concerts={t.concerts} euros={t.now?.euros ?? null} news={t.now?.news} visa={t.now?.visa}
+    cities={t.cities} who={t.now?.who ?? []} concerts={t.concerts} euros={t.now?.euros ?? null} unpriced={t.now?.unpriced} news={t.now?.news} visa={t.now?.visa}
   />
 );
 

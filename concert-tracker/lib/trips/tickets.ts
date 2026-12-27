@@ -4,10 +4,11 @@
  * functions, for server and browser. Kept as JSON in Trip.tickets.
  */
 import { DAY_SECONDS as DAY } from '@/lib/concertDates';
+import { parseMoney, toEuros, type Money, type Rates } from '@/lib/currencies';
 import { formatHours } from '@/lib/flights/view';
-import { isWeekend, ridesOf, type Plan, type TripRules } from './rules';
-import type { Connection, End } from './timetable';
-import { plural } from './view';
+import { GROUND_KM_PER_HOUR, isWeekend, ridesOf, type Plan, type TripConcert, type TripRules, type Way } from './rules';
+import type { Connection, End, Known } from './timetable';
+import { dayText, plural } from './view';
 
 /** A way of the plan: there, back or between two cities, on its day. */
 export interface Stretch {
@@ -32,18 +33,22 @@ export interface Journey {
   /** "TP 1234", "RJX 52". */
   lines: string[];
 }
-export type TicketLeg = Stretch & Journey;
+/** Of a train or bus chosen while the timetables of its day weren't out: the day its times are of (#386). */
+interface Like { like?: number }
+export type TicketLeg = Stretch & Journey & Like;
 export interface Ticket {
   by: 'air' | 'land';
   /** Two of a ticket there and back. */
   legs: TicketLeg[];
-  /** For one person, all of it. Null: not known. */
+  /** For one person, all of it, as it was on sale. Null: not known, or `price` says it. */
   euros: number | null;
+  /** What the user says they paid (#391). */
+  price?: Money;
   /** Of the airline. */
   name: string | null;
   link: string | null;
 }
-export type TicketFor<E> = Omit<Ticket, 'legs'> & { legs: (Journey & { start: E; end: E; day: number })[] };
+export type TicketFor<E> = Omit<Ticket, 'legs'> & { legs: (Journey & Like & { start: E; end: E; day: number })[] };
 /** On sale: what becomes a ticket when it is chosen. */
 export interface FlightOffer {
   euros: number;
@@ -58,6 +63,7 @@ export const MAX_EUROS = 100_000;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isCount = (v: unknown, most: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= most;
+const isDay = (v: unknown): v is number => isCount(v, 2 ** 31 - 1) && v % DAY === 0;
 const isEnd = (v: unknown): v is End => v === 'home' || (isCount(v, 2 ** 31 - 1) && v > 0);
 const isTime = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const text = (v: unknown, most: number): string | undefined => (typeof v === 'string' && v.trim().length <= most ? v.trim() : undefined);
@@ -82,14 +88,24 @@ export function parseJourney(v: unknown): Journey | null {
 export function parseTicket(v: unknown): Ticket | null {
   if (!isObject(v) || (v.by !== 'air' && v.by !== 'land') || !Array.isArray(v.legs) || v.legs.length < 1 || v.legs.length > 2) return null;
   const { by, euros = null, name = null, link = null } = v;
+  const price = v.price === undefined ? undefined : parseMoney(v.price);
+  if (price === null) return null;
   if ((euros !== null && !isCount(euros, MAX_EUROS)) || (name !== null && !text(name, 100)) || (link !== null && !linkFrom(link))) return null;
   const legs = v.legs.map((l): TicketLeg | null => {
     const journey = parseJourney(l);
-    if (!journey || !isEnd(l.start) || !isEnd(l.end) || l.start === l.end || !isCount(l.day, 2 ** 31 - 1) || l.day % DAY !== 0) return null;
-    return { start: l.start, end: l.end, day: l.day, ...journey };
+    if (journey && by === 'air') for (const end of ['from', 'to'] as const) if (/^[a-z]{3}$/i.test(journey[end])) journey[end] = journey[end].toUpperCase();
+    if (!journey || !isEnd(l.start) || !isEnd(l.end) || l.start === l.end || !isDay(l.day) || (l.like !== undefined && !isDay(l.like))) return null;
+    return { start: l.start, end: l.end, day: l.day, ...journey, ...(l.like !== undefined && { like: l.like }) };
   });
   if (legs.some((l) => l === null)) return null;
-  return { by, legs: legs as TicketLeg[], euros, name: name === null ? null : text(name, 100)!, link: link === null ? null : linkFrom(link) };
+  return { by, legs: legs as TicketLeg[], euros, name: name === null ? null : text(name, 100)!, link: link === null ? null : linkFrom(link), ...(price && { price }) };
+}
+/** What it costs, in the currency it was paid in. Null: not known. */
+export const priceOf = ({ price, euros }: Pick<Ticket, 'price' | 'euros'>): Money | null => price ?? (euros === null ? null : { amount: euros, currency: 'EUR' });
+/** Null: not known, or there is no rate for its currency. */
+export function ticketEuros(ticket: Pick<Ticket, 'price' | 'euros'>, rates: Rates | undefined): number | null {
+  const price = priceOf(ticket);
+  return price && toEuros(price, rates);
 }
 /** Null: that is no list of tickets. */
 export function parseTickets(v: unknown): Ticket[] | null {
@@ -121,7 +137,7 @@ export interface Chosen {
 /** With other ends: a backup names cities where the database has numbers. A ticket with an end `to` doesn't know is left out. */
 export const withEnds = <A, B>(tickets: TicketFor<A>[], to: (end: A) => B | null): TicketFor<B>[] => tickets.flatMap((t) => {
   const legs = t.legs.map((l) => ({ ...l, start: to(l.start), end: to(l.end) }));
-  return legs.some((l) => l.start === null || l.end === null) ? [] : [{ ...t, legs: legs as (Journey & { start: B; end: B; day: number })[] }];
+  return legs.some((l) => l.start === null || l.end === null) ? [] : [{ ...t, legs: legs as TicketFor<B>['legs'] }];
 });
 
 /** Which ticket is for which way. Of two for the same one the later counts. */
@@ -160,10 +176,19 @@ export function withTicket(tickets: Ticket[], ticket: Ticket, old: Ticket | null
 /** What is said once it is chosen or taken away: "Flight TP 1234", "RJX 52". */
 export const ticketName = ({ by, legs }: Ticket): string => [by === 'air' && 'Flight', legs.map((l) => l.lines.join(', ')).filter(Boolean).join(' and ') || (by === 'land' && 'Train or bus')].filter(Boolean).join(' ');
 
-export const rideTicket = ({ leaves, arrives, nights, minutes, changes, from, to, lines }: Connection, { start, end, day }: Stretch): Ticket =>
-  ({ by: 'land', legs: [{ start, end, day, leaves, arrives, nights, minutes, changes, from, to, lines }], euros: null, name: null, link: null });
+/** `like`: the day the connection is of, when that isn't the way's. */
+export const rideTicket = ({ leaves, arrives, nights, minutes, changes, from, to, lines }: Connection, { start, end, day }: Stretch, like: number | null = null): Ticket =>
+  ({ by: 'land', legs: [{ start, end, day, leaves, arrives, nights, minutes, changes, from, to, lines, ...(like !== null && { like }) }], euros: null, name: null, link: null });
 export const ticketOf = (offer: FlightOffer, ways: Stretch[]): Ticket =>
   ({ by: 'air', legs: offer.legs.map((l, i) => ({ start: ways[i].start, end: ways[i].end, day: ways[i].day, ...l })), euros: offer.euros, name: offer.name, link: null });
+
+/** What is to be said of a connection of another day, until the timetables of its own have it. Whoever gives it other times by hand has looked. */
+export function likeText(leg: TicketLeg, known: Known | undefined): string {
+  if (leg.like === undefined || known === undefined) return '';
+  const out = known.like === null && Array.isArray(known.times) ? known.times : [];
+  if (out.some((c) => c.leaves === leg.leaves && c.arrives === leg.arrives && c.nights === leg.nights && c.lines.join() === leg.lines.join())) return '';
+  return `${out.length > 0 ? 'We don’t find it in the timetables of this day' : `Its times are those of ${dayText(leg.like)}`}: look again before you buy`;
+}
 
 const later = (nights: number): string => (nights === 0 ? '' : nights === 1 ? ' the next day' : ` ${nights} days later`);
 /** "18:10 – 22:38 · 4.5 h, direct", as much of it as is known. */
@@ -176,12 +201,19 @@ export function linesOf(j: Journey): string {
   const places = [j.from, j.to].filter(Boolean).join(' → ');
   return [j.lines.join(', '), places].filter(Boolean).join(': ');
 }
-/** The first concert may be on the day one gets there: doors, and the way from the station or the airport. */
-const CONCERT = '18:00';
-/** What is wrong with it, for a concert that begins on `day`. */
-export function lateFor(leg: Pick<TicketLeg, 'day' | 'nights' | 'arrives'>, day: number): string {
-  const there = leg.day + leg.nights * DAY;
-  return there > day || (there === day && leg.arrives > CONCERT) ? `There at ${leg.arrives}${later(leg.nights)}, too late for the concert` : '';
+/** The first concert may be on the day one gets there: doors, and the way from the station or an airport as near as most. */
+const CONCERT = 18 * 60;
+const NEAR_AIRPORT_KM = 30;
+/** What one gets there for: the day it begins, and what is known of its airports. */
+export type InTimeFor = Pick<TripConcert, 'day'> & { way?: Pick<Way, 'to' | 'airportKm' | 'kmFrom'> };
+/** What is wrong with it for this concert. */
+export function lateFor({ day, nights, arrives, to }: Pick<TicketLeg, 'day' | 'nights' | 'arrives' | 'to'>, { day: concert, way }: InTimeFor): string {
+  const there = day + nights * DAY;
+  const [h, m] = arrives.split(':').map(Number);
+  const km = way?.kmFrom?.[to] ?? (way?.to === to ? way.airportKm : 0);
+  const late = (minutes: number) => there > concert || (there === concert && h * 60 + m + minutes > CONCERT);
+  if (late(0)) return `There at ${arrives}${later(nights)}, too late for the concert`;
+  return late((Math.max(0, km - NEAR_AIRPORT_KM) / GROUND_KM_PER_HOUR) * 60) ? `Lands at ${arrives}${later(nights)}, ${Math.round(km)} km from the city: too late for the concert` : '';
 }
 /** On a work day one leaves after work, or is there before it. */
 export const atWork = (leg: Pick<TicketLeg, 'day' | 'nights' | 'leaves' | 'arrives'>): boolean =>

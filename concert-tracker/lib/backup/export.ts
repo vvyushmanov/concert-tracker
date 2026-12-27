@@ -12,9 +12,10 @@ import { readSaid } from '@/lib/ingest/said';
 import { prisma } from '@/lib/prisma';
 import { leadingOf } from '@/lib/sameShow';
 import { seenAt } from '@/lib/standing';
+import { readStays } from '@/lib/trips/stays';
 import { readTickets, withEnds, type TicketFor } from '@/lib/trips/tickets';
 import { SEEN, TELL_FIELD, TELLS, type Tells } from '@/lib/trips/tell';
-import { APP, VERSION, type Backup, type BackupArtist, type BackupConcert, type BackupPlays, type BackupEnd, type BackupTrip } from './format';
+import { APP, VERSION, type Backup, type BackupArtist, type BackupConcert, type BackupPlays, type BackupEnd, type BackupStay, type BackupTrip } from './format';
 import { SETTINGS } from './settings';
 
 /** Tables with a user that aren't in the file, and why. */
@@ -76,7 +77,7 @@ async function read(tx: Tx, userId: number, now: number): Promise<Backup> {
   const nameOf = (id: number) => concerts.get(id)!.name;
   const namesOf = (ids: number[]) => ids.filter((id) => concerts.has(id)).map(nameOf).sort();
 
-  const tickets = await ticketsOf(tx, trips);
+  const chosen = await chosenOf(tx, trips);
 
   return {
     app: APP, version: VERSION, madeAt: now,
@@ -94,7 +95,7 @@ async function read(tx: Tx, userId: number, now: number): Promise<Backup> {
       tells: Object.fromEntries(TELLS.map((k) => [k, t[TELL_FIELD[k]]])) as Tells,
       visaTold: t.told.flatMap(({ what, day }) => (day !== null && what.startsWith('visa:') ? { days: Number(what.split(':')[1]), by: concertDayKey(day) } : [])).sort(by((v) => `${v.by} ${v.days}`)),
       createdAt: t.createdAt, updatedAt: t.updatedAt,
-      ...(tickets[i].length > 0 && { tickets: tickets[i] }),
+      ...(chosen[i].tickets.length > 0 && { tickets: chosen[i].tickets }), ...(chosen[i].stays.length > 0 && { stays: chosen[i].stays }),
     })),
     weeks: weeks
       .map((w, i) => ({ back: concertDayKey(w.dayBack), concerts: namesOf(inWeeks[i]) }))
@@ -104,17 +105,22 @@ async function read(tx: Tx, userId: number, now: number): Promise<Backup> {
   };
 }
 
-/** What is chosen for each trip. A city goes by the name one of the trip's concerts has for it, if there is one: that one is known wherever they are. */
-async function ticketsOf(tx: Tx, trips: { tickets: string | null; concerts: { knownCityId: number | null }[] }[]): Promise<TicketFor<BackupEnd>[][]> {
-  const lists = trips.map((t) => readTickets(t.tickets));
-  const ids = [...new Set(lists.flat().flatMap((t) => t.legs.flatMap((l) => [l.start, l.end])))].filter((e) => e !== 'home');
+/** What is chosen for each trip, and what was paid for housing. A city goes by the name one of the trip's concerts has for it, if there is one: that one is known wherever they are. */
+async function chosenOf(tx: Tx, trips: { tickets: string | null; stays: string | null; concerts: { knownCityId: number | null }[] }[]): Promise<{ tickets: TicketFor<BackupEnd>[]; stays: BackupStay[] }[]> {
+  const lists = trips.map((t) => ({ tickets: readTickets(t.tickets), stays: readStays(t.stays) }));
+  const ids = [...new Set(lists.flatMap((l) => [...l.tickets.flatMap((t) => t.legs.flatMap((leg) => [leg.start, leg.end])), ...l.stays.map((s) => s.city)]))].filter((e) => e !== 'home');
   const cities = await tx.cityMapping.findMany({ where: { cityNormalizedId: { in: ids } }, include: { countryObj: { select: { code: true } } }, orderBy: { id: 'asc' } });
-  return lists.map((list, i) => withEnds(list, (end): BackupEnd | null => {
-    if (end === 'home') return end;
-    const names = cities.filter((c) => c.cityNormalizedId === end);
-    const name = names.find((c) => trips[i].concerts.some((o) => o.knownCityId === c.id)) ?? names[0];
-    return name ? { city: name.originalCity, country: name.countryObj.code } : null;
-  }));
+  return lists.map(({ tickets, stays }, i) => {
+    const nameOf = (city: number): Exclude<BackupEnd, 'home'> | null => {
+      const names = cities.filter((c) => c.cityNormalizedId === city);
+      const name = names.find((c) => trips[i].concerts.some((o) => o.knownCityId === c.id)) ?? names[0];
+      return name ? { city: name.originalCity, country: name.countryObj.code } : null;
+    };
+    return {
+      tickets: withEnds(tickets, (end) => (end === 'home' ? end : nameOf(end))),
+      stays: stays.flatMap((s) => { const city = nameOf(s.city); return city ? [{ ...s, city, from: concertDayKey(s.from), to: concertDayKey(s.to) }] : []; }),
+    };
+  });
 }
 
 async function concertsOf(tx: Tx, ids: number[]): Promise<Map<number, BackupConcert>> {
