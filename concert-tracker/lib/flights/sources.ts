@@ -135,6 +135,14 @@ export const ignavSellers = (key: string, id: string, legs: number): Promise<Ans
     });
   }, []);
 
+/** The lowest price of a single ticket for each day of a range of 31 at most ("2027-01-23"). One paid request. */
+export const ignavDays = (key: string, from: string, to: string, first: string, last: string): Promise<Answer<{ day: string; price: number }[]>> =>
+  ignav(key, 'cheapest-dates', `${from}–${to}`, { origin: from, destination: to, departure_date_range: { start: first, end: last }, ...SEARCH },
+    (body) => listOf((body as { dates?: unknown } | null)?.dates, (v) => {
+      const { departure_date: day, price } = v as { departure_date?: string; price?: { amount?: number; currency?: string } | null };
+      return day && price?.currency === 'EUR' && typeof price.amount === 'number' ? { day, price: Math.round(price.amount) } : null;
+    }), []);
+
 export interface DayPrice {
   out: string;
   back: string;
