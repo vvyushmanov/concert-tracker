@@ -1,9 +1,10 @@
 'use client';
 
-/** Looks for artists by name, to follow them or to stop. A name nobody here has yet can be added. Of whom they follow it says how many concerts there are, or that these are looked for. */
+/** Looks for artists by name, to follow them or to stop. A name nobody here has yet can be added (WhoIsIt.tsx). Of whom they follow it says how many concerts there are, or that these are looked for. */
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Plus } from 'lucide-react';
+import WhoIsIt, { type NewArtist } from './WhoIsIt';
 
 type SearchHit = { id: number; name: string; imageUrl: string | null; following: boolean; search?: 'now' | 'later' | null; concerts?: number };
 const LOOK_AGAIN_MS = 4000;
@@ -22,7 +23,7 @@ export default function FollowSearch() {
   const [searching, setSearching] = useState(false);
   const [busyId, setBusyId] = useState<number | string | null>(null);
   const [searchFailed, setSearchFailed] = useState(false);
-  /** Whose follow or unfollow was not saved. By then the next name may be typed, so it stays and says who. */
+  /** Whose follow or unfollow was not saved. By then the next name may be typed, so it stays and says who, and why. */
   const [notSaved, setNotSaved] = useState<string | null>(null);
   /** What is in the field now. */
   const typed = useRef('');
@@ -59,9 +60,13 @@ export default function FollowSearch() {
     setQ(v);
     typed.current = v;
     setSearchFailed(false);
+    asked.current++; // what is on its way is an answer to something else
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (v.trim().length < 2) runSearch(); // nothing to ask: only drops what is on its way
-    else debounceRef.current = setTimeout(() => runSearch(), 300);
+    else {
+      setSearching(true); // from now on: until the answer is there nobody knows whether it is a new artist
+      debounceRef.current = setTimeout(() => runSearch(), 300);
+    }
   }
 
   async function change(id: number | string, name: string, request: () => Promise<Response>) {
@@ -69,16 +74,16 @@ export default function FollowSearch() {
     setNotSaved(null);
     const r = await request().catch(() => null);
     if (r?.ok) {
-      await runSearch(); // re-fetch so the result list (and the "Add & follow" row) reflect the new state
+      const called = (await r.json().catch(() => null))?.artist?.name;
+      // "Die Artzte" are Die Ärzte: under the name that was typed there is nobody
+      if (called && typed.current.trim() === name) setQ(typed.current = called);
+      await runSearch(); // re-fetch so the result list (and the row for a new artist) reflect the new state
       router.refresh();
-    } else setNotSaved(name);
+    } else setNotSaved(`${name}: ${r?.status === 409 ? 'another artist with this name is here already.' : "that didn't work. Try again."}`);
     setBusyId(null);
   }
-  /** Without an id: a new artist. */
-  const follow = (name: string, artistId?: number) =>
-    change(artistId ?? name, name, () =>
-      fetch('/api/user-artists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(artistId ? { artistId } : { name }) })
-    );
+  const follow = (name: string, who: { artistId: number } | NewArtist) =>
+    change('artistId' in who ? who.artistId : name, name, () => fetch('/api/user-artists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(who) }));
   const unfollow = (name: string, artistId: number) => change(artistId, name, () => fetch(`/api/user-artists?artistId=${artistId}`, { method: 'DELETE' }));
 
   const isLooking = hits.some((h) => h.search === 'now');
@@ -112,7 +117,7 @@ export default function FollowSearch() {
         onChange={(e) => onSearchChange(e.target.value)}
         className="min-h-[44px] w-full px-4 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
       />
-      {notSaved && <p role="alert" className="mt-2 break-words text-sm text-red-700 dark:text-red-400">{notSaved}: that didn&apos;t work. Try again.</p>}
+      {notSaved && <p role="alert" className="mt-2 break-words text-sm text-red-700 dark:text-red-400">{notSaved}</p>}
       {q.trim().length >= 2 && (
         <div className="mt-2 border border-gray-200 dark:border-gray-700 rounded-lg divide-y divide-gray-100 dark:divide-gray-700 max-h-72 overflow-y-auto">
           {searching && <div className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">Searching…</div>}
@@ -136,7 +141,7 @@ export default function FollowSearch() {
                   </span>
                 </button>
               ) : (
-                <button onClick={() => follow(h.name, h.id)} disabled={busyId === h.id} className="min-h-[36px] text-sm px-3.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white">
+                <button onClick={() => follow(h.name, { artistId: h.id })} disabled={busyId === h.id} className="min-h-[36px] text-sm px-3.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white">
                   <span className="inline-flex items-center gap-1.5">
                     <Plus aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
                     Follow
@@ -146,15 +151,7 @@ export default function FollowSearch() {
             </div>
           ))}
           {!searching && !searchFailed && !exactHit && (
-            <div className="flex items-center justify-between gap-3 px-4 py-2 bg-gray-50 dark:bg-gray-900/40">
-              <span className="text-sm text-gray-600 dark:text-gray-400">Add new artist “{q.trim()}”</span>
-              <button onClick={() => follow(q.trim())} disabled={busyId === q.trim()} className="min-h-[36px] text-sm px-3.5 rounded-full flex-none bg-green-700 hover:bg-green-800 text-white">
-                <span className="inline-flex items-center gap-1.5">
-                  <Plus aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
-                  Add &amp; follow
-                </span>
-              </button>
-            </div>
+            <WhoIsIt key={q.trim()} typed={q.trim()} isBusy={busyId === q.trim()} onFollow={(who) => follow(q.trim(), who)} />
           )}
         </div>
       )}

@@ -167,6 +167,14 @@ async function namesakes() {
   eq([c.mbid, c.mbidCheckedAt !== null], [null, true], 'but not one who is somebody else on Spotify');
   check(r.outcome === 'DONE' && r.summary!.startsWith('2 MBID(s) found, 1 artist(s) not on MusicBrainz'), `(${r.summary})`);
 
+  title('somebody nobody there is');
+  await clear();
+  const own = await artists({ Vale: { mbidSource: 'none' }, Linked: { mbidSource: 'none', spotifyId: '5'.repeat(22), spotifyIdSource: 'user' } });
+  providers({ search: (name) => hits(hit(name, mbid(30))), url: linked({ [mbid(31)]: ['5'.repeat(22)] }) });
+  await run();
+  eq([(await row(own.Vale)).mbid, (await row(own.Vale)).mbidCheckedAt !== null, searched()], [null, true, []], 'who added them said so: nobody of that name is taken for them');
+  eq((await row(own.Linked)).mbid, mbid(31), 'only one who is them on Spotify');
+
   title('an MBID that was a stranger\'s');
   await clear();
   const nick = await artists({ Nick: { mbidSource: 'rejected' }, Fresh: {} });

@@ -20,13 +20,15 @@ export type FollowResult =
  * Follow an artist by id, or by name (creating the global Artist if new).
  * `created` is true when a brand-new Artist row was created (the caller should
  * then enrich its metadata — MBID/image — since it has none yet).
+ * `noneOfThese`: MusicBrainz has others of that name, and the user said it is none of them (#350): a new
+ * artist then never gets the MBID of one.
  *
  * The ingest, an import or another user may add the same artist at the same
  * moment: each step is done again then, and finds their row (#68).
  */
 export async function followArtist(
   userId: number,
-  input: { artistId?: number | string | null; name?: string | null }
+  input: { artistId?: number | string | null; name?: string | null; noneOfThese?: boolean }
 ): Promise<FollowResult> {
   const now = Math.floor(Date.now() / 1000);
   let artistId: number | null = input.artistId != null ? parseInt(String(input.artistId)) : null;
@@ -37,7 +39,7 @@ export async function followArtist(
     if (!name) return { ok: false, status: 400, error: 'Artist name cannot be empty' };
     ({ artistId, created } = await retryWrite(async () => {
       const known = await prisma.artist.findUnique({ where: { name } });
-      const artist = known ?? (await prisma.artist.create({ data: { name, createdAt: now, updatedAt: now } }));
+      const artist = known ?? (await prisma.artist.create({ data: { name, ...(input.noneOfThese && { mbidSource: 'none' }), createdAt: now, updatedAt: now } }));
       return { artistId: artist.id, created: !known };
     }));
   }

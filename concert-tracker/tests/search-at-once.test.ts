@@ -11,7 +11,7 @@ import { getRelevantConcerts } from '@/lib/concerts';
 import { getNews } from '@/lib/news';
 import { prisma } from '@/lib/prisma';
 import { clock } from '@/lib/providers/clock';
-import { answers, at, claims, concerts, crawl, DAY, drain, engine, finish, later, mode, musicbrainz, open, ours, P, plays, PRICE, quietly, same, search, section, short, site, START, tour, user } from './search-world';
+import { answers, at, calledThere, claims, concerts, crawl, DAY, drain, engine, finish, later, mode, musicbrainz, open, ours, P, plays, PRICE, quietly, same, search, section, short, site, START, tour, user } from './search-world';
 
 const now = (more: Partial<Parameters<typeof searchAtOnce>[0]> = {}, woken?: () => Promise<void>) => quietly(() => searchAtOnce({ engine, tag: '[t]', open, ...more }, woken));
 const minutes = (n: number) => { musicbrainz.now += n * 60_000; };
@@ -299,10 +299,28 @@ async function known() {
   await follow(fan, ['Vale']);
   const mbid = '11111111-2222-4333-8444-555555555555';
   musicbrainz.answer = (url) => (url.searchParams.has('query') ? { json: { artists: [{ id: mbid, name: `${P}Vale`, score: 100 }] } }
-    : { json: { disambiguation: 'US doom band', genres: [], area: null, relations: [{ type: 'official homepage', url: { resource: 'https://vale.example/' } }] } });
+    : { json: { name: `${P}Vale`, disambiguation: 'US doom band', genres: [], area: null, relations: [{ type: 'official homepage', url: { resource: 'https://vale.example/' } }] } });
   await now();
   same([engine.asked[0].question.about, engine.asked[0].question.site], ['US doom band', 'https://vale.example/'], 'MusicBrainz is asked first about somebody who came with the follow');
   same((await prisma.artist.findUniqueOrThrow({ where: { name: `${P}Vale` } })).mbid, mbid, 'and what it says is kept');
+
+  await begin('what others call them');
+  const local = await user('local', []);
+  await follow(local, ['Vale', 'Mire']);
+  const elsewhere = `Вейл ${P}`;
+  musicbrainz.answer = (url) => {
+    if (url.searchParams.has('query')) return { json: { artists: url.searchParams.get('query')!.includes('Vale') ? [{ id: mbid, name: `${P}Vale`, score: 100 }] : [] } };
+    return { json: { name: elsewhere, genres: [], relations: [], aliases: [{ name: `${P}Vale`, type: 'Artist name', primary: true, locale: 'en' }, { name: `${P}Wale`, type: 'Search hint' }] } };
+  };
+  for (const band of ['Vale', 'Mire']) {
+    plays(band, ['2027-04-10', 'Berlin']);
+    calledThere.set(tour(band), elsewhere);
+  }
+  await now();
+  same(engine.asked.map(({ artist, question }) => [artist, question.names]).sort(), [['Mire', []], ['Vale', [elsewhere]]], 'the names of other alphabets go with the question');
+  same((await claims()).sort(), ['Mire Berlin: not there (artist)', 'Vale Berlin: confirmed'], 'and a page that has only such a name is theirs, not everybody’s');
+  same(JSON.parse((await prisma.artistSearch.findFirstOrThrow({ where: { artist: { name: `${P}Vale` } } })).names!), [elsewhere], 'they are kept for the next time');
+  calledThere.clear();
 
   await begin('MusicBrainz is silent');
   await follow(await user('fan', []), ['Vale']);

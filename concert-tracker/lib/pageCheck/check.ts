@@ -25,6 +25,8 @@ export interface Claim {
   eventName?: string;
   /** Who else plays. */
   lineup?: string[];
+  /** Other names of the artist: any of them on a page will do (lib/artistNames.ts). */
+  names?: string[];
   /** Other artists whose names contain this one: "Death Angel" on a page says nothing about Death. */
   longerNames?: string[];
 }
@@ -195,10 +197,11 @@ export function check(claim: Claim, page: Page): Finding {
     }
     return parts[part];
   };
+  const names = [claim.artist, ...claim.names ?? []];
   const longerNames = claim.longerNames ?? [];
   const namedIn = (t: string): Place[] => {
     const longer = places(t, longerNames);
-    return places(t, [claim.artist]).filter((p) => {
+    return places(t, names).filter((p) => {
       for (let i = firstFrom(longer, p.from + 1) - 1; i >= 0 && i > firstFrom(longer, p.from + 1) - 8; i--) if (longer[i].to >= p.to) return false;
       const near = { from: Math.max(0, p.from - 40), to: p.to + 25 };
       const row = t === text ? rowOf(p, near) : near;
@@ -274,10 +277,10 @@ export function check(claim: Claim, page: Page): Finding {
   const hasOther = (part: number) => anyWithin(others, parts[part].from, parts[part].to);
 
   // ---- where the artist is named
-  const name = wordsOf(fold(claim.artist)).join('');
+  const joined = names.map((n) => wordsOf(fold(n)).join('')).filter((n) => n.length >= 3);
   const host = new URL(page.url).hostname.toLowerCase().split('.').slice(0, -1).map((h) => h.replace(/[^a-z0-9]/g, ''));
   const bare = (h: string) => h.replace(/^the(?=.{3})/, '');
-  const isOwnSite = name.length >= 3 && host.some((h) => bare(h).startsWith(bare(name)) && /^(?:official|band|music|metal|rock|hq|online|live|tour|site|world|church|uk|us|de)*$/.test(bare(h).slice(bare(name).length)));
+  const isOwnSite = joined.some((name) => host.some((h) => bare(h).startsWith(bare(name)) && /^(?:official|band|music|metal|rock|hq|online|live|tour|site|world|church|uk|us|de)*$/.test(bare(h).slice(bare(name).length))));
   const isInTitle = artists.some(inTitle);
   /**
    * How a row is built, by its elements: from this part of it up to the largest that has no second date.

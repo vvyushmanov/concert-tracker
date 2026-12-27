@@ -192,7 +192,7 @@ async function asking() {
   const fan = await user('fan', ['Vale', 'Mire']);
   await prisma.userActiveCountry.create({ data: { userId: fan, countryId: jp.id, createdAt: START } });
   await prisma.artist.update({ where: { name: `${P}Vale` }, data: { mbid: '11111111-2222-4333-8444-555555555555' } });
-  musicbrainz.answers({ json: { disambiguation: 'US doom band', genres: [], area: null, relations: [
+  musicbrainz.answers({ json: { name: `${P}Vale`, disambiguation: 'US doom band', genres: [], area: null, relations: [
     { type: 'official homepage', ended: true, url: { resource: 'https://old.example/' } }, { type: 'official homepage', ended: false, url: { resource: 'https://www.facebook.com/vale' } },
     { type: 'official homepage', ended: false, url: { resource: 'https://vale.example/' } }, { type: 'youtube', ended: false, url: { resource: 'https://youtube.example/' } }] } });
   await search();

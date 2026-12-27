@@ -18,7 +18,7 @@
  */
 import type { ConcertSource } from '@prisma/client';
 import { concertDayKey, DAY_SECONDS as DAY, parseDayKey, serverToday } from '@/lib/concertDates';
-import { longerNamesOf, namesOfCity } from '@/lib/concertSearch/claim';
+import { longerNamesOf, namesOfArtist, namesOfCity } from '@/lib/concertSearch/claim';
 import { resolveCountry } from '@/lib/countryNames';
 import { artistOf, FOUND, foundBy, placeOf, showsBetween } from '@/lib/ingest/evenings';
 import { nothingYet, retell, retellAll, TRANSACTION } from '@/lib/ingest/retell';
@@ -124,16 +124,18 @@ interface Looked {
 async function lookFor(artistId: number, all: Row[], now: number, open: typeof openPage, signal?: AbortSignal): Promise<Looked[]> {
   const read = reader(signal, open);
   const looked: Looked[] = [];
+  let names: string[] | undefined;
   let longerNames: string[] | undefined;
   for (const row of all.filter((r) => checkedAt(r) <= now - ALMOST_A_WEEK)) {
     signal?.throwIfAborted();
     const found = await foundBy(prisma, row);
     if (!found) continue;
     const { artist } = found;
-    longerNames ??= await longerNamesOf(artist);
+    names ??= await namesOfArtist(artistId);
+    longerNames ??= await longerNamesOf([artist, ...names]);
     const { city, country, city_on_pages: onPages = [] } = readSaid(row.said)!;
     const cities = [...found.cityNames, ...await namesOfCity(resolveCountry(country)?.code ?? country, city), onPages].flat();
-    const claim: Claim = { artist, day: concertDayKey(row.from), cities, venue: found.venue || undefined, longerNames };
+    const claim: Claim = { artist, day: concertDayKey(row.from), cities, venue: found.venue || undefined, names, longerNames };
     let finding = await find(claim, row, read);
     // The second time in a row, or the page says so: where is it now?
     if (finding.kind === 'cancelled' || (['missing', 'elsewhere'].includes(finding.kind) && row.missedAt !== null)) {

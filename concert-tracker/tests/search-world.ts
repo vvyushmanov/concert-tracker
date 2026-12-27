@@ -69,10 +69,12 @@ export class FakeEngine implements Engine {
 export let engine = new FakeEngine();
 /** What each page has; nothing: it isn't there. */
 export const site = new Map<string, Show[] | string>();
+/** What a page calls its band, if not as we do. */
+export const calledThere = new Map<string, string>();
 export const open = async (url: string): Promise<Opened> => {
   const has = site.get(url);
   if (has === undefined || typeof has === 'string') return { kind: 'unopened', why: has ?? 'HTTP 404', again: has?.startsWith('HTTP 5') ?? false };
-  const band = P + new URL(url).hostname.split('.')[0];
+  const band = calledThere.get(url) ?? P + new URL(url).hostname.split('.')[0];
   return { kind: 'page', url, on: new Date(musicbrainz.now).toISOString().slice(0, 10), html: `<html><head><title>${band} – Official Website</title></head><body><h1>${band} on tour</h1>
     ${has.map(([d, city, more]) => `<div class="row"><span>${d.slice(8)}.${d.slice(5, 7)}.${d.slice(0, 4)}</span> <span>${P}${city}</span> <span>Hall</span>${(more?.with ?? []).map((who) => ` <span>${who}</span>`).join('')}</div>`).join('\n')}</body></html>` };
 };

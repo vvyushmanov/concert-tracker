@@ -134,6 +134,13 @@ const years = page('Iron Vale: concerts', '<h2>2026</h2><ul><li>12.03. Berlin</l
 eq([is(years, claim('2027-03-12', 'Oslo')), is(years, claim('2027-03-12', 'Berlin'))], ['yes', 'not beside'], 'years as headings: each list has its own');
 eq(is(page('Iron Vale', '<p>12.03. Berlin</p><p>13.03. Paris</p>', '<meta property="article:published_time" content="2025-11-02T10:00:00Z">'), claim('2027-03-12', 'Berlin')), 'another year', 'an old article');
 
+console.log('— other names of the artist —');
+const vale = { artist: 'Iron Vale', names: ['Айрон Вейл', 'აირონ ვეილი'] };
+eq([is(line('Айрон Вейл, 12.03.2027, Тбилиси', 'Клуб'), claim('2027-03-12', ['Tbilisi', 'Тбилиси'], vale)), is(line('აირონ ვეილი, 12.03.2027, თბილისი', 'კლუბი'), claim('2027-03-12', ['Tbilisi', 'თბილისი'], vale))], ['yes', 'yes'], 'any of them will do');
+eq(is(line('Айрон Вейл, 12.03.2027, Тбилиси', 'Клуб'), claim('2027-03-12', ['Tbilisi', 'Тбилиси'])), 'artist', 'one that nobody has named doesn’t');
+eq(is(page('Tour', '<ul><li>12.03.2027 Berlin</li><li>13.03.2027 Bonn</li></ul>'), claim('2027-03-12', 'Berlin', { artist: 'Айрон Вейл', names: ['Iron Vale'] }), OWN), 'yes', 'and their own site is the one of any name');
+eq(is(line('Айрон Вейлз, 12.03.2027, Berlin', 'Клуб'), claim('2027-03-12', 'Berlin', vale)), 'artist', 'whole words only, in every alphabet');
+
 console.log('— somebody else —');
 const other = { artist: 'Vale', longerNames: ['Iron Vale', 'Death Vale'] };
 eq(is(shop, claim('2027-03-12', 'Berlin', other), SHOP), 'artist', 'A LONGER NAME: "Iron Vale" isn\'t Vale');

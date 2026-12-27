@@ -40,6 +40,13 @@ async function main() {
   const created2 = await prisma.userArtist.count({ where: { userId } });
   check(created2 === 1, `still 1 UserArtist row (idempotent, got ${created2})`);
 
+  const source = async (name: string) => (await prisma.artist.findUniqueOrThrow({ where: { name: P + name }, select: { mbidSource: true } })).mbidSource;
+  const nobody = await followArtist(userId, { name: P + 'Nobody', noneOfThese: true });
+  await followArtist(userId, { name: P + 'NewBand', noneOfThese: true });
+  check((await source('Nobody')) === 'none' && (await source('NewBand')) === null, 'none of those of that name: kept with a new artist, not with one we have');
+  if (nobody.ok) created.artists.push(nobody.artist.id);
+  await prisma.userArtist.deleteMany({ where: { userId, artist: { name: P + 'Nobody' } } });
+
   const r2 = await followArtist(userId, { artistId: known.id });
   check(r2.ok, 'follow by artistId succeeds');
   check(r2.ok && r2.created === false, 'follow by artistId reports created=false');
