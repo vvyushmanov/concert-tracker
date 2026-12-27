@@ -33,24 +33,56 @@ test.describe('one after the other', () => {
   test('the concert search is off, and an admin says what it does and may spend', async ({ page, allowErrors }, info) => {
     test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
     allowErrors(/400/);
-    const stored = async () => (await prisma.setting.findMany({ where: { key: { in: ['CONCERT_SEARCH', 'CONCERT_SEARCH_MONTH_USD'] } }, orderBy: { key: 'asc' } })).map((s) => s.value).join();
+    const limits = ['CONCERT_SEARCH_AT_ONCE', 'CONCERT_SEARCH_AT_ONCE_NEW_USER'];
+    const stored = async () => (await prisma.setting.findMany({ where: { key: { in: ['CONCERT_SEARCH', 'CONCERT_SEARCH_MONTH_USD', ...limits] } }, orderBy: { key: 'asc' } })).map((s) => s.value).join();
     const save = () => page.getByRole('button', { name: 'Save Global Settings' }).click();
     await page.goto('/admin/settings');
     const [what, money] = [page.getByRole('combobox', { name: /^CONCERT SEARCH/ }), page.getByLabel(/^CONCERT SEARCH MONTH USD/)];
+    const [atOnce, newUser] = [page.getByLabel(/^CONCERT SEARCH AT ONCE(?! NEW)/), page.getByLabel(/^CONCERT SEARCH AT ONCE NEW USER/)];
     await expect(what).toHaveValue('off');
     try {
       await money.fill('a lot');
       await save();
       await expect(page.getByText('CONCERT SEARCH MONTH USD is a number from 0 to 500')).toBeVisible();
       await money.fill('12.5');
+      await atOnce.fill('7');
+      await newUser.fill('30');
       await what.selectOption('Search, but only count what it finds');
       await save();
       await expect(page.getByText('Global settings saved successfully')).toBeVisible();
-      expect(await stored()).toBe('keep,12.5');
+      expect(await stored()).toBe('keep,7,30,12.5');
       await page.reload();
       await expect(what).toHaveValue('keep');
+      await expect(atOnce).toHaveValue('7');
+      await expect(newUser).toHaveValue('30');
     } finally {
       await prisma.setting.updateMany({ where: { key: 'CONCERT_SEARCH' }, data: { value: 'off' } });
+      await prisma.setting.deleteMany({ where: { key: { in: ['CONCERT_SEARCH_MONTH_USD', ...limits] } } });
+    }
+  });
+
+  test('whose concerts come later is on the page, also when the month is used up', async ({ page, user }, info) => {
+    test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
+    const now = Math.floor(Date.now() / 1000);
+    const name = `${user.username} Later`;
+    const { id } = await prisma.artist.create({ data: { name, createdAt: now, updatedAt: now } });
+    await prisma.userArtist.create({ data: { userId: user.id, artistId: id, createdAt: now, updatedAt: now } });
+    const set = (key: string, value: string) => prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value, valueType: 'string', createdAt: 0, updatedAt: 0 } });
+    const line = page.getByRole('status').filter({ hasText: name });
+    try {
+      await set('CONCERT_SEARCH_KEY', 'made-up');
+      await set('CONCERT_SEARCH', 'store'); // no job runs here, so nobody is asked
+      await page.goto('/artists');
+      await expect(line).toHaveText(`Concerts of ${name} are looked for over the next days.`);
+      await set('CONCERT_SEARCH_MONTH_USD', '0');
+      await page.goto(`/artists/${id}`);
+      const first = new Date();
+      const next = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1)).toLocaleDateString('en-US', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+      await expect(line).toHaveText(`This month's searches are used up: concerts of ${name} are looked for from ${next} on.`);
+      await expect(page.getByText('No concerts found for this artist.')).toHaveCount(0);
+    } finally {
+      await set('CONCERT_SEARCH', 'off');
+      await set('CONCERT_SEARCH_KEY', '');
       await prisma.setting.deleteMany({ where: { key: 'CONCERT_SEARCH_MONTH_USD' } });
     }
   });
@@ -58,7 +90,10 @@ test.describe('one after the other', () => {
   test('an admin starts a search, and its page follows it', async ({ page }, info) => {
     test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
     const now = Math.floor(Date.now() / 1000);
+    await prisma.jobRun.create({ data: { job: 'search', scope: 'at-once', startedBy: 'user', startedAt: now, finishedAt: now, outcome: 'FAILED', summary: '0 of 1 questions answered', error: 'Stopped: the key was refused.' } });
     await page.goto('/admin/search');
+    await expect(page.getByText('Last search: none yet')).toBeVisible(); // whoever waits is asked about besides
+    await expect(page.getByText('Stopped: the key was refused.')).toBeVisible();
     await expect(page.getByText('It needs a key and to be turned on, both in the global settings.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Search now' })).toHaveCount(0);
     expect((await page.request.post('/api/admin/search', { data: { most: 5 } })).status(), 'it is off').toBe(409);

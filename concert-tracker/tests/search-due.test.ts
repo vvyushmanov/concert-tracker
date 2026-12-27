@@ -6,7 +6,7 @@
  */
 import { parseDayKey } from '@/lib/concertDates';
 import { checkOne, heldBack, recordOf, type Seen } from '@/lib/concertSearch/check';
-import { nextAfter, whoIsDue, type Followed } from '@/lib/concertSearch/due';
+import { nextAfter, soonDue, whoIsDue, type Followed, type Follower } from '@/lib/concertSearch/due';
 import type { Named } from '@/lib/concertSearch/question';
 import { searchProblem } from '@/lib/concertSearch/settings';
 import { attemptsOf } from '@/lib/concertSearch/sites';
@@ -52,6 +52,40 @@ function due() {
   ];
   const plan = whoIsDue(many, { now: NOW, newPerUser: 2 });
   eq([plan.due.map((d) => d.artist.id), plan.later], [[4, 3, 7, 6, 8, 2, 1], 1], 'first whom most wait for, then the longest wait; one user’s list doesn’t take the day');
+}
+
+function atOnce() {
+  console.log('— who is asked about at once —');
+  const HOUR = 3600;
+  const fan = (userId: number, hoursAgo: number, more: Partial<Follower> = {}): Follower => ({ userId, since: NOW - hoursAgo * HOUR, ...more });
+  const artist = (id: number, followers: Follower[], more: Partial<Followed> = {}): Followed =>
+    ({ id, name: `a${id}`, followers, beyond: [...new Set(followers.flatMap((f) => [...f.beyond?.keys() ?? []]))].sort(), isActive: false, lostAt: null, search: null, ...more });
+  const asked = (daysAgo: number, more: Partial<NonNullable<Followed['search']>> = {}): Followed['search'] =>
+    ({ askedAt: NOW - daysAgo * DAY, answeredAt: NOW - daysAgo * DAY, nextAt: NOW + DAY, failures: 0, beyond: [], ...more });
+  const soon = (artists: Followed[], left: Record<number, [left: number, today: number]> = { 1: [9, 0], 2: [9, 0] }, choosing?: number) =>
+    soonDue(artists, { now: NOW, allowance: new Map(Object.entries(left).map(([id, [l, today]]) => [Number(id), { left: l, today }])), choosing }).map((d) => `${d.artist.id} ${d.why} u${d.userId}`);
+
+  eq([soon([artist(1, [fan(1, 1)])]), soon([artist(1, [fan(1, 25)])])], [['1 followed u1'], []], 'whom somebody has just followed; after a day that is for the daily run');
+  eq([1, 27, 28].map((d) => soon([artist(1, [fan(1, 1)], { search: asked(d) })]).length), [0, 0, 1], 'if nobody was asked in the last four weeks');
+  const open = { answeredAt: null, askedAt: NOW - 60 };
+  eq([soon([artist(1, [fan(1, 1)], { search: asked(0, open) })]), soon([artist(1, [fan(1, 1)], { search: asked(0, { ...open, askedAt: NOW - 16 * 60 }) })])], [[], ['1 followed u1']], 'not while a question about them is under way, as long as somebody can wait for it');
+  eq(whoIsDue([artist(1, [fan(1, 1)], { search: asked(0, open) }), artist(2, [fan(1, 200)], { search: asked(9, { askedAt: NOW - 60, nextAt: 0 }) })], { now: NOW, newPerUser: 9 }).due, [], 'nor does the daily run ask then');
+  eq(soon([artist(1, [fan(1, 1)], { search: asked(0, { answeredAt: null, askedAt: NOW - 60, failures: 1 }) })]), [], 'nor right after one that failed');
+
+  const jp = (hoursAgo: number, minutes = 0) => new Map([['jp', NOW - hoursAgo * HOUR - minutes * 60]]);
+  eq([soon([artist(1, [fan(1, 900, { beyond: jp(1) })], { search: asked(1) })]), soon([artist(1, [fan(1, 900, { beyond: jp(30) })], { search: asked(1) })]), soon([artist(1, [fan(1, 900, { beyond: jp(1) })], { search: asked(1, { beyond: ['jp'] }) })])],
+    [['1 country u1'], [], []], 'a new country that nobody was asked for');
+  eq(soon([artist(1, [fan(1, 1, { beyond: jp(900) })], { search: asked(1) })]), ['1 country u1'], 'also when the artist is what is new');
+  eq([soon([artist(1, [fan(1, 900, { beyond: jp(0, 1) })], { search: asked(1) })]), soon([artist(1, [fan(1, 900, { beyond: jp(0, 1) })], { search: asked(1) })], undefined, 0)], [[], ['1 country u1']], 'who is still choosing countries has a minute and a half for it');
+  eq(soon([artist(1, [fan(1, 900, { beyond: jp(1) })], { search: asked(1), beyond: ['ar'] })]), [], 'not one that doesn’t fit into the question any more');
+
+  const list = [
+    artist(1, [fan(1, 1, { plays: 5 })]), artist(2, [fan(1, 1, { plays: 9 })]), artist(3, [fan(1, 1, { plays: 99 })], { isActive: true }), artist(4, [fan(1, 1, { isFavorite: true })]),
+    artist(5, [fan(2, 1), fan(1, 1)]), artist(6, [fan(2, 2)]),
+  ];
+  eq(soon(list), ['4 followed u1', '2 followed u1', '1 followed u1', '5 followed u1', '3 followed u1', '6 followed u2'], 'favorites first, then who has no concert at all, then the most played; each artist once');
+  eq(soon(list, { 1: [9, 3], 2: [9, 1] }).slice(0, 3), ['6 followed u2', '5 followed u2', '4 followed u1'], 'first for whoever has had the fewest');
+  eq(soon(list, { 1: [2, 0], 2: [1, 0] }), ['4 followed u1', '2 followed u1', '6 followed u2'], 'and no more than each may');
 }
 
 const named = (more: Partial<Named> = {}): Named & { day: number } =>
@@ -120,6 +154,7 @@ function records() {
 
 async function main() {
   due();
+  atOnce();
   held();
   await checks();
   records();

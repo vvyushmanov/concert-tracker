@@ -18,7 +18,7 @@ const PRICE = { input: 0.1, cacheWrite: 0.125, cacheRead: 0.01, output: 0.5, sea
 /** A request with a longer prompt costs five times as much. */
 const LONG_PROMPT = { over: 100_000, times: 5 };
 /** The dearest of the trials' 130 questions was 0.21 dollars, with the limits of now 0.08. */
-const HIGHEST = 0.3 * DOLLAR;
+export const HIGHEST = 0.3 * DOLLAR;
 
 /** For a question with all its requests and pauses. The trials' took a minute at most. */
 export const TIMEOUT = { ms: 10 * 60_000 };

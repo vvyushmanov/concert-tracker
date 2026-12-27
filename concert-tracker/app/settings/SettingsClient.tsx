@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import SetupAgain from '@/app/components/SetupAgain';
+import type { Looking } from '@/lib/concertSearch/soon';
 import CountriesTab from './CountriesTab';
 import PrivacyTab from './PrivacyTab';
 import NotificationsTab from './NotificationsTab';
@@ -26,7 +27,7 @@ const TABS: { id: Tab; label: string; about: string }[] = [
   { id: 'backup', label: 'Backup', about: 'Take everything that is yours with you, or bring it back' },
 ];
 
-export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
+export default function SettingsClient({ isAdmin, search }: { isAdmin: boolean; search: Looking | null }) {
   // The URL says which tab (`/settings?tab=notifications`): a link to one works on this page too.
   const params = useSearchParams();
   const [homeLoaded, setHomeLoaded] = useState(false);
@@ -67,7 +68,7 @@ export default function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
 
       {/* Render Tab Content */}
       {activeTab === 'countries' ? (
-        <CountriesTab isAdmin={isAdmin} />
+        <CountriesTab isAdmin={isAdmin} search={search} />
       ) : activeTab === 'privacy' ? (
         <PrivacyTab />
       ) : activeTab === 'notifications' ? (

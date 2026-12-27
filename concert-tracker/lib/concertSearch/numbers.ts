@@ -32,6 +32,8 @@ export interface AnswerRow {
   state: 'ASKED' | 'ANSWERED' | 'CHECKED' | 'FAILED';
   failure: string | null;
   askedAt: number;
+  /** For somebody who waited for it (#350). */
+  atOnce: boolean;
   seconds: number | null;
   /** Millionths of a dollar. */
   price: number;
@@ -52,6 +54,7 @@ export function counted(all: (string | null | undefined)[]): Count[] {
 
 export interface Numbers {
   asked: number;
+  atOnce: number;
   answered: number;
   failed: Count[];
   /** In dollars. */
@@ -120,6 +123,7 @@ export function numbersOf(answers: AnswerRow[]): Numbers {
   const judged = (word: string) => new Set(claims.filter((c) => c.judged === word).map((c) => `${c.who} ${eveningOf(c)}`)).size;
   return {
     asked: answers.length,
+    atOnce: answers.filter((a) => a.atOnce).length,
     answered: answers.filter((a) => a.state === 'ANSWERED' || a.state === 'CHECKED').length,
     failed: counted(answers.map((a) => (a.state === 'FAILED' ? a.failure ?? 'unknown' : null))),
     spent: sum(answers, (a) => a.price) / DOLLAR,

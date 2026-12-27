@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   }
   const { key, mode } = await searchSettings();
   if (!key || mode === 'off') return NextResponse.json({ error: 'The search is off. Turn it on in the global settings.' }, { status: 409 });
-  if (runsHere('search').length > 0) return NextResponse.json({ error: 'A search is running already.' }, { status: 409 });
+  if (runsHere('search').some((r) => r.scope === undefined)) return NextResponse.json({ error: 'A search is running already.' }, { status: 409 });
   void searchByHand(most).catch((e) => console.error('[search]', e));
   return NextResponse.json({ started: true }, { status: 202 });
 }

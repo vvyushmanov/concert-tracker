@@ -3,6 +3,8 @@
 import { useState, useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import CountryField from '@/app/components/CountryField';
+import LookingForConcerts from '@/app/components/LookingForConcerts';
+import type { Looking } from '@/lib/concertSearch/soon';
 import { onTheWay } from '@/lib/onTheWay';
 
 interface Country {
@@ -18,7 +20,7 @@ interface Country {
 
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
-export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
+export default function CountriesTab({ isAdmin, search }: { isAdmin: boolean; search: Looking | null }) {
   const router = useRouter();
   /** Back to a list shows it with the new countries. What is said waits for that: Next.js drops a refresh when one goes back during it. */
   const [refreshing, startRefresh] = useTransition();
@@ -179,6 +181,7 @@ export default function CountriesTab({ isAdmin }: { isAdmin: boolean }) {
         </div>
       )}
 
+      {!refreshing && <LookingForConcerts search={search} className="mb-6" />}
       <div className="bg-white rounded-lg shadow-md p-6 dark:bg-gray-800">
         <div className="mb-6">
           <h2 className="text-2xl font-semibold text-gray-900 mb-2 dark:text-gray-100">Manage Countries</h2>

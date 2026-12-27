@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
+import { searchSoon } from '@/lib/concertSearch/soon';
 import { enrichUserMetadata } from '@/lib/metadataJobs';
 import type { SpotifyAnswer } from '@/lib/spotify/api';
 import { followFromSpotify, standing, type Wanted } from '@/lib/spotify/artists';
@@ -50,5 +51,6 @@ export async function POST(request: Request) {
   const { names, created } = await followFromSpotify(userId, artists.map(({ id, name }) => ({ id, name: name.trim() })));
   await recountPlays(userId).catch((e) => console.error(`[job=spotify] user ${userId}: not counted:`, e));
   if (created > 0) enrichUserMetadata(userId);
+  void searchSoon();
   return NextResponse.json({ followed: names.length });
 }

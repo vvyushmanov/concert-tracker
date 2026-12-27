@@ -25,6 +25,7 @@ const ROUND = 8 * DAY;
 /** Seen by our check, still to come, and not handed to the writer yet, however long ago that was. What was only tried waits, too; what an admin has found to be wrong doesn't. */
 export const waiting = (now: number) => ({
   verdict: 'confirmed', batchId: null, day: { gt: serverToday(now) },
+  answer: { state: 'CHECKED' as const }, // all of it: its concerts say of each other what else is on that day
   AND: [{ OR: [{ fate: null }, { dry: true }] }, { OR: [{ judged: null }, { judged: 'right' }] }],
 });
 
@@ -48,7 +49,9 @@ async function recordsOf(answerId: number, ids: number[], now: number, tag: stri
   for (const claim of placed.filter((p) => ids.includes(p.id))) {
     // Since when somebody must have waited for it to be news: the answer before didn't have it, or nobody had asked
     const last = before.find((b) => isAskedFor(claim.country, b.beyond.split(',')))?.askedAt;
-    const record = recordOf(claim, answer.name, placed.filter((p) => p !== claim), Math.max(first ?? now, last === undefined ? 0 : last + ROUND));
+    const since = Math.max(first ?? now, last === undefined ? 0 : last + ROUND);
+    // Asked at once: whoever has just followed the artist, or added a country, finds it on their page, and needs no message
+    const record = recordOf(claim, answer.name, placed.filter((p) => p !== claim), answer.atOnce ? Math.min(since, answer.askedAt - DAY) : since);
     const problem = problemOf(record);
     if (problem) {
       console.warn(`${tag} not to be stored, claim ${claim.id}: ${problem}`);
@@ -58,9 +61,9 @@ async function recordsOf(answerId: number, ids: number[], now: number, tag: stri
   return ready;
 }
 
-/** Hands everything that waits to the ingest worker → how many concerts. */
-export async function storeWaiting(now: number, tag: string): Promise<number> {
-  const all = await prisma.searchClaim.findMany({ where: waiting(now), select: { id: true, answerId: true }, orderBy: { id: 'asc' } });
+/** Hands everything that waits to the ingest worker, or only that of one answer → how many concerts. */
+export async function storeWaiting(now: number, tag: string, answer?: number): Promise<number> {
+  const all = await prisma.searchClaim.findMany({ where: { ...waiting(now), answerId: answer }, select: { id: true, answerId: true }, orderBy: { id: 'asc' } });
   let stored = 0;
   for (const answerId of new Set(all.map((c) => c.answerId))) {
     const ready = await recordsOf(answerId, all.filter((c) => c.answerId === answerId).map((c) => c.id), now, tag);
