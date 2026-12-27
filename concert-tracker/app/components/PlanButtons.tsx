@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { BedDouble, CalendarCheck, CalendarPlus, ChevronDown, Route } from 'lucide-react';
 import { calendarEvent, googleCalendarUrl, type CalendarConcert } from '@/lib/calendarEvent';
 import { viewerToday } from '@/lib/concertDates';
-import { airbnbUrl, bookingUrl, hotelsUrl, routeUrl, stayFor } from '@/lib/concertLinks';
+import { bedSites, routeUrl, stayFor } from '@/lib/concertLinks';
 import type { ConcertStatus } from '@/lib/concertStatus';
 import { searchDays, type FlightInfo } from '@/lib/flights/view';
 import Dropdown from './Dropdown';
@@ -36,17 +36,12 @@ function Beds({ concert, close }: { concert: Planned; close: () => void }) {
   const city = `In ${concert.cityMapping.originalCity}`;
   const near = routeUrl(concert) ? 'Near the venue' : city;
   const days = searchDays(stay.from, stay.to);
-  const sites = [
-    ['Google Maps', hotelsUrl(concert), near],
-    ['Booking.com', bookingUrl(concert, stay), `${city}, ${days}`],
-    ['Airbnb', airbnbUrl(concert, stay), `${near}, ${days}`],
-  ];
   return (
     <div ref={intoView} className={`${menu} right-0`}>
-      {sites.map(([site, href, where]) => (
-        <a key={site} href={href} {...newTab} onClick={close} className={item}>
-          {site}
-          <span className={about}>{where}</span>
+      {bedSites(concert, stay).map((site) => (
+        <a key={site.name} href={site.href} {...newTab} onClick={close} className={item}>
+          {site.name}
+          <span className={about}>{site.near ? near : city}{site.days && `, ${days}`}</span>
         </a>
       ))}
     </div>

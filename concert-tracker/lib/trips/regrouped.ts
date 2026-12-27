@@ -1,9 +1,10 @@
 /**
  * What saved trips keep by a city's number, when the city's spellings go to another city (#346, lib/regroup.ts): the ways
- * their tickets are for, and the flights whose prices were looked up. Server only.
+ * their tickets are for, the nights they paid for, and the flights whose prices were looked up. Server only.
  */
 import type { Prisma } from '@prisma/client';
 import { rekeyed } from './fares';
+import { readStays, storeStays } from './stays';
 import { readTickets, storeTickets, type Ticket, type TicketLeg } from './tickets';
 
 /**
@@ -16,7 +17,7 @@ export async function followCities(tx: Prisma.TransactionClient, moved: Map<numb
   const trips = await tx.trip.findMany({
     where: { concerts: { some: { concert: { cityMappingId: { in: [...moved.keys()] } } } } },
     select: {
-      id: true, tickets: true, fareKey: true, fares: { distinct: ['key'], select: { key: true } },
+      id: true, tickets: true, stays: true, fareKey: true, fares: { distinct: ['key'], select: { key: true } },
       concerts: { select: { concert: { select: { dateStart: true, dateEnd: true, cityMappingId: true, cityMapping: { select: { cityNormalizedId: true } } } } } },
     },
   });
@@ -33,8 +34,12 @@ export async function followCities(tx: Prisma.TransactionClient, moved: Map<numb
     // Between a suburb and its city there is no way any more
     const tickets = old.map((t): Ticket => ({ ...t, legs: t.legs.map(leg) })).filter((t) => t.legs.every((l) => l.start !== l.end));
     const changed = JSON.stringify(tickets) !== JSON.stringify(old);
+    const slept = readStays(trip.stays);
+    // One arrives for the next concert
+    const stays = slept.map((s) => ({ ...s, city: now(s.city, s.from, true) }));
+    const staysChanged = storeStays(stays) !== storeStays(slept);
     // A page that is open has the old numbers, also for a ticket that is chosen only now: what it sends is refused, as after a change on another device
-    await tx.trip.update({ where: { id: trip.id }, data: { version: { increment: 1 }, fareKey: rekeyed(trip.fareKey, now), ...(changed && { tickets: storeTickets(tickets) }) } });
+    await tx.trip.update({ where: { id: trip.id }, data: { version: { increment: 1 }, fareKey: rekeyed(trip.fareKey, now), ...(changed && { tickets: storeTickets(tickets) }), ...(staysChanged && { stays: storeStays(stays) }) } });
     const keys = trip.fares.map((f) => f.key);
     for (const key of keys) {
       const next = rekeyed(key, now);

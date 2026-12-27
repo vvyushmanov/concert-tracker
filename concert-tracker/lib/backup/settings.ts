@@ -4,6 +4,7 @@
  * the way out and on the way in. Server only.
  */
 import { isNearHours, parsePlace } from '@/lib/distance';
+import { parseCurrencies } from '@/lib/currencies';
 import { parseDepartures } from '@/lib/homeCity';
 import { parseNewsRules } from '@/lib/newsRules';
 import { parseLimits } from '@/lib/trips/rules';
@@ -43,6 +44,7 @@ export const SETTINGS: Record<string, Kind> = {
     return rules && { ...rules, bell: rules.bell || rules.telegram, telegram: false };
   }),
   TRIP_LIMITS: json(parseLimits),
+  CURRENCIES: json(parseCurrencies),
   // Encrypted with the server's own secret: open in the file, or no other server could read it
   TRIP_VISAS: {
     valueType: 'string',

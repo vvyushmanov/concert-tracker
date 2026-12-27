@@ -53,5 +53,7 @@ export const wayText = (way: Way): string => `${way.basis === 'guess' ? '~' : ''
 /** "~3.8 h", "~3 h". */
 export const rideText = (hours: number): string => `~${Number(hours.toFixed(1))} h`;
 
+/** After a sum: how many of its concerts have no price in it. " + 2 tickets". */
+export const plusTickets = (unpriced: number): string => (unpriced > 0 ? ` + ${plural(unpriced, 'ticket')}` : '');
 /** "Ashen Meridian in Praha (900 CZK)": a ticket that isn't in the sum. */
 export const unpricedText = (c: TripConcert): string => `${c.who} in ${c.city.name}${c.ticket ? ` (${formatPrice(c.ticket)})` : ''}`;

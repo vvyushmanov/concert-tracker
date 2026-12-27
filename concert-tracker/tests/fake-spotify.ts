@@ -6,7 +6,7 @@
  *
  * GET  /authorize               the page where a person agrees, or doesn't. They say who they are
  * POST /musicbrainz {name, mbid}  an artist it knows, for the UI tests; mbid null: it doesn't answer before it is told again
- * POST /account {name, refused?, ...}  what that person has there: the fields of Account from `plays` to `scopes`; not one of the app's people
+ * POST /account {name, refused?, ...}  what that person has there: the fields of Account from `plays` to `scopes`; `names`: what it calls artists, by their ID; not one of the app's people
  */
 import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
@@ -107,6 +107,15 @@ export class FakeSpotify {
       ${back('<label>Account <input name="code"></label>', 'Agree')}${back('<input type="hidden" name="error" value="access_denied">', 'Cancel')}</html>`;
   }
 
+  /** Asked for by their IDs. And how the next of these requests are answered, one each; then it works again. */
+  asked: string[] = [];
+  artistAnswers: FakeAnswer[] = [];
+  private artists(url: URL) {
+    const ids = url.searchParams.get('ids')!.split(',');
+    this.asked.push(...ids);
+    return ids.map((id) => ({ id, name: this.names.get(id) ?? id, images: [] }));
+  }
+
   private answer(url: URL, raw: string, authorization: string): FakeAnswer {
     if (url.pathname === '/') return { status: 200, body: 'ready' };
     // The UI tests' setlist.fm, too: it knows nobody
@@ -128,14 +137,15 @@ export class FakeSpotify {
       return { status: 200, body: /^lisbon/i.test(url.searchParams.get('q') ?? '') ? [lisbon] : [] };
     }
     if (url.pathname === '/account') {
-      const { name, refused, catalog, ...has } = JSON.parse(raw);
+      const { name, refused, catalog, names, ...has } = JSON.parse(raw);
       Object.assign(this.account(name), { plays: [] }, has);
+      for (const [id, called] of Object.entries<string>(names ?? {})) this.names.set(id, called);
       if (catalog) this.catalog.push(...catalog);
       if (refused) this.account(name).answers.me.push({ status: 403, body: { error: { status: 403, message: 'User not registered' } } });
       return { status: 200 };
     }
     if (url.pathname === '/api/token') return this.token(new URLSearchParams(raw), authorization);
-    if (url.pathname === '/v1/artists') return { status: 200, body: { artists: url.searchParams.get('ids')!.split(',').map((id) => ({ id, name: this.names.get(id) ?? id, images: [] })) } };
+    if (url.pathname === '/v1/artists') return this.artistAnswers.shift() ?? { status: 200, body: { artists: this.artists(url) } };
     const name = /^Bearer access:(.+):\d+$/.exec(authorization)?.[1];
     const account = name === undefined ? undefined : this.accounts.get(name);
     if (!account) return { status: 401, body: { error: { status: 401, message: 'Invalid access token' } } };
