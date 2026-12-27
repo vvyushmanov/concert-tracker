@@ -50,7 +50,9 @@ export async function fetchMetadata(artists: Prisma.ArtistWhereInput, tag: strin
   // One of many lookups that failed can wait for the next day's run. In a run for one artist, whom
   // somebody has just followed or looks at, it can't: that run hasn't done its work.
   const guards = [...run.guards];
-  const matters = (guard: ProviderGuard) => guard.down || many === 1;
+  // Neither is a quota that is used up a reason for another run soon, or for an alert (#389): the
+  // photos wait for tomorrow, and the job has done what there was to do.
+  const matters = (guard: ProviderGuard) => many === 1 || (guard.down && !guard.outOfQuota);
   did.push(...guards.flatMap((guard) => (matters(guard) ? [] : guard.problem() ?? [])));
   const problems = [
     run.unsaved > 0 && `${run.unsaved} answer(s) could not be saved`,

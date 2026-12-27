@@ -18,6 +18,8 @@ export type TripTeaser =
       /** The other concerts, by day. */
       others: { who: string; city: string }[];
       euros: number;
+      /** So many tickets aren't in it: nobody knows their price. */
+      unpriced: number;
       /** What the user is going to on these days, elsewhere; '' if nothing. */
       missed: string;
       /** Each border, the worst first; empty without a passport. */
@@ -33,6 +35,7 @@ export async function getTripTeaser(userId: number, concertId: number, now?: num
   const version = (length: Length) => versionOf(length, concerts, rules, must);
   const plan = firstVersion(version)?.plan;
   if (!plan) return { problem: tooLate(must, rules) ? 'late' : 'unfit', why: version(rules.maxDays >= TWO_WEEKS_DAYS ? 'two' : 'week').no! };
+  const costs = costsOf(plan, rules);
   const gone = missed(plan, rules.going);
   return {
     out: plan.out,
@@ -40,7 +43,8 @@ export async function getTripTeaser(userId: number, concertId: number, now?: num
     href: planHref(address),
     busy: plan.picks.flatMap(daysOf),
     others: plan.picks.filter((c) => !must.includes(c)).map((c) => ({ who: c.who, city: c.city.name })),
-    euros: costsOf(plan, rules).total,
+    euros: costs.total,
+    unpriced: costs.unpriced.length,
     missed: gone.length > 0 ? missedText(gone) : '',
     visas: visasFor(plan, rules).map((v) => ({ state: v.state, by: v.by, name: v.entry.name, text: visaText(v) })),
   };

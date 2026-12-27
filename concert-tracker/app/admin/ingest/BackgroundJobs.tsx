@@ -18,6 +18,7 @@ const NAME: Record<Job, string> = {
   'entry-rules': 'Entry rules for visas',
   'drive-backup': 'Backups to Google Drive',
   cities: 'Cities',
+  'exchange-rates': 'Exchange rates',
 };
 const OUTCOME: Record<JobOutcome, { text: string; color: string }> = {
   RUNNING: { text: 'Running', color: '' },

@@ -211,6 +211,9 @@ async function main() {
   await prisma.cityMapping.deleteMany();
   await prisma.cityNormalized.deleteMany();
   await prisma.friendship.deleteMany();
+  // Round ones, for easy sums; MNT has none
+  await prisma.exchangeRate.deleteMany();
+  await prisma.exchangeRate.createMany({ data: Object.entries({ USD: 1.25, GBP: 0.8, GEL: 2.5, CZK: 25, PLN: 4 }).map(([currency, perEuro]) => ({ currency, perEuro, day: Math.floor(now / DAY) * DAY })) });
 
   const admin = await user('admin', 'test-admin', 'ADMIN');
   // The last visit was three days ago: what is `fresh` came after it and is new (#40).

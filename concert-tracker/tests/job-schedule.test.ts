@@ -10,6 +10,7 @@ import { betweenBatches } from '@/app/api/ingest/worker';
 import { ALONE_AFTER_S, JOBS, runsHere, type Job } from '@/lib/jobRuns';
 import { startDueJobs } from '@/lib/jobSchedule';
 import { prisma } from '@/lib/prisma';
+import { CURRENCIES } from '@/lib/currencies';
 import { FakeProvider } from './fake-provider';
 
 const P = '__test_schedule_';
@@ -38,10 +39,11 @@ const now = Math.floor(Date.now() / 1000);
 Date.now = () => now * 1000;
 
 const http = new FakeProvider();
-/** MusicBrainz knows nobody, and takes until `letGo` to say so. The list of the entry rules has no passports. */
+/** MusicBrainz knows nobody, and takes until `letGo` to say so. The list of the entry rules has no passports. The bank has a rate for everything. */
 let answered = Promise.resolve();
 http.answer = async (url) => {
   if (url.pathname.endsWith('/index.json')) return { json: { generated_at: new Date(now * 1000).toISOString(), passports: {} } };
+  if (url.hostname === 'api.frankfurter.dev') return { json: CURRENCIES.map((quote) => ({ date: '2026-12-26', base: 'EUR', quote, rate: 2 })) };
   await answered;
   return { json: { artists: [] } };
 };
@@ -64,6 +66,7 @@ async function noCrawl() {
   await ran('look-again', 'DONE', HOUR);
   await ran('entry-rules', 'DONE', HOUR);
   await ran('drive-backup', 'DONE', HOUR);
+  await ran('exchange-rates', 'DONE', HOUR);
 }
 /** Every job did its work that long ago, but for these. */
 async function allRan(ago: number, ...but: Job[]) {
@@ -92,7 +95,7 @@ async function look(uptime = ALONE_AFTER_S): Promise<string[]> {
 }
 const SETTLED = ['coords', 'delisted', 'metadata'];
 /** Whatever pages come. */
-const DAILY = ['calendar', 'coords', 'delisted', 'drive-backup', 'entry-rules', 'look-again', 'metadata', 'news'];
+const DAILY = ['calendar', 'coords', 'delisted', 'drive-backup', 'entry-rules', 'exchange-rates', 'look-again', 'metadata', 'news'];
 const sorted = (jobs: string[]) => [...jobs].sort();
 
 async function main() {
@@ -141,7 +144,7 @@ async function main() {
   eq(sorted(await look()), DAILY, 'but some run every day');
   await allRan(24 * HOUR);
   await page(0, 'PENDING');
-  eq(sorted(await look()), ['drive-backup', 'entry-rules', 'look-again'], 'the backups, the entry rules and what a search has found have nothing to do with crawled pages: none keeps them waiting');
+  eq(sorted(await look()), ['drive-backup', 'entry-rules', 'exchange-rates', 'look-again'], 'the backups, the entry rules, the exchange rates and what a search has found have nothing to do with crawled pages: none keeps them waiting');
   await allRan(24 * HOUR);
   await ran('coords', 'DONE', HOUR, 'x');
   await ran('metadata', 'DONE', HOUR, 'artist-1');

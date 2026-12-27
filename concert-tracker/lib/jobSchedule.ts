@@ -25,6 +25,7 @@ import { ALONE_AFTER_S, runsHere, type Job, type RunResult } from '@/lib/jobRuns
 import { enrichAllArtists, unfinishedSince } from '@/lib/metadataJobs';
 import { prisma } from '@/lib/prisma';
 import { sendDue } from '@/lib/telegramOutbox';
+import { runExchangeRates } from '@/lib/exchangeRates';
 import { runEntryRules } from '@/lib/trips/entryRules';
 import { tellUsers } from '@/lib/trips/reminders';
 
@@ -69,6 +70,7 @@ async function mergeWhatIsDouble(): Promise<boolean> {
 }
 
 const RULES: Rule[] = [
+  { job: 'exchange-rates', quiet: 0, pages: false, daily: true, long: true, run: runExchangeRates },
   { job: 'entry-rules', quiet: 0, pages: false, daily: true, long: true, run: runEntryRules },
   // Each user has a time of their own (DriveBackup.nextAt)
   { job: 'drive-backup', quiet: 0, pages: false, daily: true, long: true, good: ['DONE', 'PARTIAL'], left: () => someCopyIsDue(), run: () => copyBackups() },

@@ -87,7 +87,8 @@ Spotify for: [the account's privacy page](https://www.spotify.com/account/privac
 streaming history". A zip with JSON files arrives by email within 30 days. The ordinary "Account data"
 has one year without the tracks, and is refused with a word on what to ask for.
 
-Settings → Spotify → **Choose the file**. It works without a connection too.
+Settings → Spotify → **Choose the file**. It works without a connection too. The Artists page leads there
+as long as somebody who has connected Spotify has loaded none (#395).
 
 - **The browser reads it** (`lib/spotify/historyFile.ts`): the time, the length, the artist and the
   track. Addresses, devices and countries never leave the browser, and the file isn't stored.
@@ -101,6 +102,7 @@ Settings → Spotify → **Choose the file**. It works without a connection too.
   it the same song within 15 minutes is the same play.
 - A zip covers all from its first play to its last. JSON files chosen one by one cover their own time
   each: another may be missing between them.
+- It has names without IDs. An artist whom Spotify writes differently is found all the same ("Counting" below).
 - The file names the artist of the album. For a compilation that is "Various Artists": then the song's
   artist is taken from the collected plays it replaces or anybody else's, or asked for if the user is connected.
 
@@ -118,7 +120,14 @@ show the sum (`lib/plays.ts`).
   without a hole since before its end (`SpotifyAccount.wholeSince`). A week without an answer from
   Spotify, and it is the larger one again.
 
-A play belongs to the followed artist with the same name. Plays of artists nobody follows are kept
+A play belongs to the followed artist with its Spotify ID, else to the one with its name; never to two. In
+the history file the name comes first, as the file has no IDs. Spotify writes some names differently, in Latin
+letters or longer (#394). So it is asked what it calls those with an ID of whom there is no play under our
+name, and the file's plays of that name get the ID (`lib/spotify/names.ts`), unless two of them have the name. That happens after a file and with
+each round, with the app's own key: nobody needs to be connected, and it keeps to the photos' pause and quota. An
+artist without an ID here whose name differs isn't counted: nothing proves who it is.
+
+Plays of artists nobody follows are kept
 too: whoever follows one later sees them counted at once. Last.fm's numbers are put aside when the
 user unfollows the artist (`UnfollowedPlays`, #279), and taken back when they follow them again.
 
@@ -220,4 +229,5 @@ Besides the usual rate limit, Spotify gives each developer account
 
 Only the photos of artists (`lib/providers/spotifyPhotos.ts`) have come near it. The metadata job then pauses
 Spotify (`ProviderCooldown`) for as long as it says; Global settings shows until when. A new server gets
-its photos over some days, the artists people see first on the first one.
+its photos over some days, the artists people see first on the first one. A run that only waits for the quota
+is `DONE`: nothing is wrong, and nobody is alerted.

@@ -8,6 +8,7 @@ import { pointOfCity } from '@/lib/cityGroups';
 import { cityOf, sameTown } from '@/lib/ingest/city';
 import { prisma } from '@/lib/prisma';
 import { planRegroup, regroup, storedCities, type Plan, type Stored } from '@/lib/regroup';
+import { readStays, storeStays } from '@/lib/trips/stays';
 import { readTickets, storeTickets, type Ticket } from '@/lib/trips/tickets';
 
 let passed = 0;
@@ -168,7 +169,7 @@ async function savedTrips(): Promise<() => Promise<void>> {
   const spelled = async (city: string) => prisma.cityMapping.findFirstOrThrow({ where: { originalCity: city }, orderBy: { id: 'desc' } });
   const idOf = async (city: string) => (await spelled(city)).cityNormalizedId;
   const { id: userId } = await prisma.user.create({ data: { username: P, hashedPassword: '', ...stamps } });
-  const save = async (name: string, stops: [string, number][], tickets: Ticket[], key: string) => {
+  const save = async (name: string, stops: [string, number][], tickets: Ticket[], key: string, nights: [number, number, number][] = []) => {
     const concerts = [];
     for (const [city, day] of stops) {
       const { id: cityMappingId, countryId } = await spelled(city);
@@ -176,7 +177,8 @@ async function savedTrips(): Promise<() => Promise<void>> {
       concerts.push({ concertId: id, must: false });
     }
     const looks = key ? [{ key, live: true, day: out, euros: 90, route: '' }] : [];
-    return (await prisma.trip.create({ data: { userId, name, dayOut: out, dayBack: out + 9 * DAY, tickets: storeTickets(tickets), fareKey: key, ...stamps, concerts: { create: concerts }, fares: { create: looks } } })).id;
+    return (await prisma.trip.create({ data: { userId, name, dayOut: out, dayBack: out + 9 * DAY, tickets: storeTickets(tickets), fareKey: key,
+      stays: storeStays(nights.map(([city, from, to]) => ({ city, from: out + from * DAY, to: out + to * DAY, price: { amount: 80, currency: 'EUR' } }))), ...stamps, concerts: { create: concerts }, fares: { create: looks } } })).id;
   };
   const leg = (start: number | 'home', end: number | 'home', day: number) => ({ start, end, day: out + day * DAY, leaves: '10:00', arrives: '12:00', nights: 0, minutes: 120, changes: 0, from: 'A', to: 'B', lines: ['X 1'] });
   const ticket = (by: Ticket['by'], ...legs: Ticket['legs']): Ticket => ({ by, legs, euros: 50, name: null, link: null });
@@ -185,7 +187,7 @@ async function savedTrips(): Promise<() => Promise<void>> {
   // Bordeaux and Libourne are one city, and will be two
   const [libourne, munchen, lille, roubaix] = [await idOf('Libourne'), await idOf('München'), await idOf('Lille'), await idOf('Roubaix')];
   const split = await save('split', [['Bordeaux', 1], ['Libourne', 3], ['München', 6]],
-    [ticket('air', leg('home', libourne, 0), leg(munchen, 'home', 9)), ticket('land', leg(libourne, munchen, 5))], key(libourne, 1, munchen, 6));
+    [ticket('air', leg('home', libourne, 0), leg(munchen, 'home', 9)), ticket('land', leg(libourne, munchen, 5))], key(libourne, 1, munchen, 6), [[libourne, 0, 2], [libourne, 2, 5], [munchen, 5, 9]]);
   // Roubaix and Lille are two, and will be one
   const joined = await save('joined', [['Roubaix', 1], ['Lille', 3]], [ticket('air', leg('home', roubaix, 0), leg(lille, 'home', 9)), ticket('land', leg(roubaix, lille, 2))], key(roubaix, 1, lille, 3));
   // Offenbach joins Frankfurt, which Wiesbaden leaves: still two cities, in the end
@@ -202,6 +204,7 @@ async function savedTrips(): Promise<() => Promise<void>> {
     const flights = key(bordeaux, 1, munich, 6);
     eq([bordeaux !== libourne, munich !== munchen], [true, true], 'the cities of a saved trip have other numbers');
     eq(await kept(split), [[[['home', bordeaux], [munich, 'home']], [[libourne, munich]]], flights, [flights], true], 'its tickets and the prices of its flights follow, each to the right half');
+    eq(readStays((await prisma.trip.findUniqueOrThrow({ where: { id: split } })).stays).map((s) => s.city), [bordeaux, libourne, munich], 'and what was paid for housing');
     const there = key(lille, 1, lille, 3);
     eq(await kept(joined), [[[['home', lille], [lille, 'home']]], there, [there], true], 'between a suburb and its city there is no way any more');
     const wiesbaden = await idOf('Wiesbaden');
