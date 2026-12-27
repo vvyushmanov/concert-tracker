@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { SEARCH_KEYS, searchProblem } from '@/lib/concertSearch/settings';
 import { jsonFrom } from '@/lib/requestInput';
 import { checkFlightsNow } from '@/lib/flights/job';
 import { APP_KEYS as GOOGLE_KEYS } from '@/lib/google/api';
@@ -9,7 +10,7 @@ import { checkSetlistsNow, SETLIST_KEY } from '@/lib/setlists/store';
 import { askRidesNow, CONTACT_KEY, isContact } from '@/lib/trips/rideTimes';
 
 /** Every global setting there is: the page shows these, and no other can be stored. */
-const KEYS = ['FANART_API_KEY', 'TRAVELPAYOUTS_TOKEN', 'IGNAV_API_KEY', ...SPOTIFY_KEYS, ...GOOGLE_KEYS, SETLIST_KEY, CONTACT_KEY];
+const KEYS = ['FANART_API_KEY', 'TRAVELPAYOUTS_TOKEN', 'IGNAV_API_KEY', ...SPOTIFY_KEYS, ...GOOGLE_KEYS, SETLIST_KEY, CONTACT_KEY, ...SEARCH_KEYS];
 
 export async function GET() {
   const session = await auth();
@@ -40,6 +41,8 @@ export async function PATCH(request: Request) {
   if (contact && !isContact(contact)) {
     return Response.json({ error: 'TRANSITOUS CONTACT is an address on the web, beginning with https://, or for mail' }, { status: 400 });
   }
+  const problem = updates.map((u) => searchProblem(u.key, String(u.value ?? ''))).find(Boolean);
+  if (problem) return Response.json({ error: problem }, { status: 400 });
   const userId = parseInt(session.user.id);
   const now = Math.floor(Date.now() / 1000);
   const changed = new Set<string>();

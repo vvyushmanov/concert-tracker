@@ -36,11 +36,11 @@ async function main() {
   const country = async (code: string) => (await prisma.country.create({ data: { name: P + code, code, ...stamps } })).id;
   const pick = (userId: number, countryId: number, ago = 0) => prisma.userActiveCountry.create({ data: { userId, countryId, createdAt: now - ago } });
   const page = (name: string, more: object = {}) => prisma.ingestBatch.create({ data: { batchId: P + name, status: 'DONE', payload: '[]', createdAt: now, finishedAt: now, ...more } });
-  const concert = async (countryId: number, name: string, days: number) => {
+  const concert = async (countryId: number, name: string, days: number, source = `cm:${P}${name}`) => {
     const city = await prisma.cityNormalized.create({ data: { normalizedCity: P + name, countryId, ...stamps } });
     const mapping = await prisma.cityMapping.create({ data: { originalCity: P + name, cityNormalizedId: city.id, countryId, source: 'manual', ...stamps } });
     const at = now + days * DAY;
-    await prisma.concert.create({ data: { eventName: name, eventUrl: P + name, dateStart: at, dateEnd: at, venue: 'Hall', performers: '[]', ticketLinks: '[]', cityMappingId: mapping.id, countryId, ...stamps } });
+    await prisma.concert.create({ data: { eventName: name, eventUrl: P + name, dateStart: at, dateEnd: at, venue: 'Hall', performers: '[]', ticketLinks: '[]', cityMappingId: mapping.id, countryId, ...stamps, sources: { create: { sourceId: source, eventUrl: P + name, lastSeenAt: now } } } });
   };
   const [ann, bob] = [await user('ann'), await user('bob')];
   const coming = async (who = ann) => (await newCountries(who, now)).map((c) => c.code).join();
@@ -73,6 +73,9 @@ async function main() {
   await concert(xe, 'past', -40);
   await concert(xf, 'ahead', 40);
   eq(await coming(), 'xe', 'one with concerts ahead has something to show; old ones are from when somebody had it once');
+  await pick(ann, await country('xg'));
+  await concert((await prisma.country.findUniqueOrThrow({ where: { code: 'xg' } })).id, 'found', 40, `web:${P}1:2027-01-01`);
+  eq(await coming(), 'xe,xg', 'what a search has found of one artist there is no crawl (#344)');
 
   console.log('\nwhat it says');
   eq(onTheWay(['Iceland']), "We haven't looked for concerts in Iceland yet. They come with the next search, usually within half a day.", 'one');

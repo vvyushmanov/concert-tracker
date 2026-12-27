@@ -18,13 +18,21 @@ import { fold } from '@/lib/sameShow';
 import { cityOf, leftTown } from './city';
 import { eveningOf, FOUND, foundBy, foundId, placeOf, rowOf, shownAs, showsBetween, type Shown } from './evenings';
 import { storedJson, type FoundRecord } from './record';
-import { artistNamed, newConcert, retell, toldBy, WITH_SOURCES, type SourceRow, type StoredConcert, type Written } from './retell';
+import { artistNamed, newConcert, retell, toldBy, WITH_SOURCES, type Fate, type SourceRow, type StoredConcert, type Written } from './retell';
 import { keepKnown, readSaid, saidBy, storeSaid, without, type Said, type StoredSaid } from './said';
 
 type Tx = Prisma.TransactionClient;
 type Row = SourceRow & { concert: StoredConcert };
 
 export async function writeFound(tx: Tx, record: FoundRecord, now: number, done: Written): Promise<void> {
+  done.fate = await write(tx, record, now, done);
+  if (record.claim === undefined) return;
+  const { changed, ...fate } = done.fate;
+  // Once: a page that is stored again after a restart finds its own concert
+  await tx.searchClaim.updateMany({ where: { id: record.claim, storedAt: null }, data: { ...fate, changed: changed.join(',').slice(0, 255) || null, dry: false, storedAt: Math.floor(Date.now() / 1000) } });
+}
+
+async function write(tx: Tx, record: FoundRecord, now: number, done: Written): Promise<Fate> {
   const { artist, event_url: eventUrl } = record;
   let city = await cityOf(tx, record.city, record.country, done.log);
   const elsewhere = await citiesOf(tx, record, city, done.log);
@@ -37,8 +45,9 @@ export async function writeFound(tx: Tx, record: FoundRecord, now: number, done:
   const sourceId = done.source = row?.sourceId ?? freeId(artistId, concertDayKey(said.dateStart), theirs);
   if (row && row.lastSeenAt >= now) { // tried again, or the same evening twice in one answer
     done.log.push(`${sourceId} was seen after this record was found; keeping the newer data`);
-    return;
+    return { fate: 'again', concertId: row.concertId, sourceId, changed: [] };
   }
+  done.brought = { artistId, tellSince: record.tell_since ?? null, isNewSource: !row, seenAt: now };
 
   const before = row && without(readSaid(row.said)!, record.dropped ?? {});
   const known = before && await foundBy(tx, row);
@@ -53,9 +62,11 @@ export async function writeFound(tx: Tx, record: FoundRecord, now: number, done:
   const source = { sourceId, eventUrl, said: storeSaid(all, spelled), pages: JSON.stringify([...new Set([eventUrl, ...record.pages ?? []])]), lastSeenAt: now };
 
   const place = await concertOf(tx, found, artistId, row, elsewhere);
+  let concertId: number;
   if (place === 'new') {
-    await newConcert(tx, source, city, done);
+    concertId = await newConcert(tx, source, city, done);
   } else {
+    concertId = place;
     if (place !== row?.concertId) done.log.push(`${sourceId} (${artist}) is concert ${place}${row ? `, no longer ${row.concertId}` : ''}`);
     // On another concert it speaks for no other answer there; where it is the only one, retell() marks it
     const data = { ...source, concertId: place, goneAt: null, missedAt: null, ...(place !== row?.concertId && { leads: false }) };
@@ -63,6 +74,7 @@ export async function writeFound(tx: Tx, record: FoundRecord, now: number, done:
     await retell(tx, place, done);
   }
   if (row && place !== row.concertId) await retell(tx, row.concertId, done); // without this one
+  return { fate: place === 'new' ? 'new' : row ? 'again' : 'joined', concertId, sourceId, changed: done.changes.get(concertId) ?? [] };
 }
 
 /** What the row has said so far, with what is said now. */

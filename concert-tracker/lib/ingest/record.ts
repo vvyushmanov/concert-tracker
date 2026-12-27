@@ -44,6 +44,10 @@ export interface FoundRecord extends ListingRecord {
   also?: { city: string; country: string }[];
   /** What its page had before and no longer has, as our own check has seen. Only this takes something back. */
   dropped?: { fields?: Droppable[]; performers?: string[] };
+  /** The SearchClaim it comes from: what became of it is written there. */
+  claim?: number;
+  /** ArtistConcert.tellSince of the links it adds. */
+  tell_since?: number | null;
 }
 export const isFound = (record: unknown): record is FoundRecord => isObject(record) && record.artist !== undefined;
 
@@ -115,9 +119,10 @@ export function problemOf(record: unknown): string | null {
 const isAddress = (value: unknown): value is string => typeof value === 'string' && value.length <= MAX_URL_LENGTH && /^https?:\/\/[^/\s]+/i.test(value);
 const isListOf = <T>(value: unknown, is: (item: unknown) => item is T): value is T[] => Array.isArray(value) && value.every(is);
 const isText = (value: unknown): value is string => typeof value === 'string';
+const isWhole = (value: unknown): value is number => Number.isInteger(value);
 
 function problemOfFound(record: Record<string, unknown>): string | null {
-  const { artist, event_url: url, pages, also, dropped } = record;
+  const { artist, event_url: url, pages, also, dropped, claim, tell_since: tellSince } = record;
   if (typeof artist !== 'string' || !given(artist)) return 'no artist';
   if (!fits(artist, 'performers')) return `artist longer than ${MAX_CHARS.performers} characters`; // cut, it would be somebody else
   // The crawl reads that site, and nobody else (#342)
@@ -125,6 +130,7 @@ function problemOfFound(record: Record<string, unknown>): string | null {
   if (pages !== undefined && !isListOf(pages, isAddress)) return 'pages is not a list of addresses';
   if (also !== undefined && !isListOf(also, (p): p is { city: string; country: string } => isObject(p) && isText(p.city) && isText(p.country))) return 'also is not a list of places';
   if (dropped !== undefined && !(isObject(dropped) && isListOf(dropped.fields ?? [], (f): f is Droppable => DROPPABLE.includes(f as Droppable)) && isListOf(dropped.performers ?? [], isText))) return 'dropped names what no page can take back';
+  if ((claim !== undefined && !isWhole(claim)) || (tellSince !== undefined && tellSince !== null && !isWhole(tellSince))) return 'claim or tell_since is no number';
   return null;
 }
 

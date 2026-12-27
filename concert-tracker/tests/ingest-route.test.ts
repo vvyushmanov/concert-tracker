@@ -123,6 +123,11 @@ async function main() {
   check(shown.last?.name === 'Germany, page 1' && shown.last.status === 'DONE' && shown.last.concerts === 1 && shown.last.added === 1,
     `the admin page says what was written last (${JSON.stringify(shown.last)})`);
   check(shown.countries.some((c) => c.code === 'de' && !c.late && c.pages === 1 && c.concerts === 1), 'and that Germany was just delivered');
+  const lastDone = async () => (await status()).body.lastDone.finishedAt as number;
+  const crawled = await lastDone();
+  const search = await prisma.ingestBatch.create({ data: { batchId: `web-${P}`, source: 'search: Iron Vale', status: 'DONE', payload: '', createdAt: crawled, finishedAt: crawled + 100 } });
+  check((await ingestHealth()).last?.name === 'Germany, page 1' && await lastDone() === crawled, 'what a search has found is no page of the crawl: it doesn’t hide that no page comes any more (#344)');
+  await prisma.ingestBatch.delete({ where: { id: search.id } });
   await prisma.ingestBatch.update({ where: { batchId: PAGE }, data: { listings: 25 } });
   const retried = (await ingestHealth()).last;
   check(retried?.concerts === 25 && retried.added === null, 'after a retry of one of its 25 concerts it does not say that 1 was new');

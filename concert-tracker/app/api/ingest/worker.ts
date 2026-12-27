@@ -40,8 +40,8 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 
 /** Store the page of a batch. Throws if it wasn't. */
 async function storePage(batch: ClaimedBatch): Promise<Record<string, unknown>> {
-  // As of the time it was enqueued: a retried (old) batch never overwrites what a later crawl of the same listing wrote
-  const opts = { observedAt: batch.createdAt, tag: jobTag('ingest', batch.id) };
+  // As of the time it was enqueued, or seen where that was long before: a retried (old) batch never overwrites what a later crawl of the same listing wrote
+  const opts = { observedAt: batch.observedAt ?? batch.createdAt, tag: jobTag('ingest', batch.id) };
   return withDeadline(PAGE_DEADLINE, (signal) => writePage(JSON.parse(batch.payload), { ...opts, signal }));
 }
 
@@ -60,7 +60,7 @@ async function recoverStale(): Promise<void> {
  * updateMany guard (status still PENDING) makes the claim race-safe even if a
  * second drain ever ran. Returns the claimed row or null when none remain.
  */
-type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; result: string | null; attempts: number; received: number; createdAt: number; startedAt: number };
+type ClaimedBatch = { id: number; batchId: string; source: string | null; payload: string; result: string | null; attempts: number; received: number; createdAt: number; observedAt: number | null; startedAt: number };
 
 async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   const where = deferred.size > 0
@@ -76,7 +76,7 @@ async function claimNext(deferred: Set<number>): Promise<ClaimedBatch | null> {
   if (claim.count !== 1) return claimNext(deferred); // lost the race — try the next one
   const batch = await prisma.ingestBatch.findUnique({
     where: { id: cand.id },
-    select: { id: true, batchId: true, source: true, payload: true, result: true, attempts: true, received: true, createdAt: true },
+    select: { id: true, batchId: true, source: true, payload: true, result: true, attempts: true, received: true, createdAt: true, observedAt: true },
   });
   return batch && { ...batch, startedAt };
 }

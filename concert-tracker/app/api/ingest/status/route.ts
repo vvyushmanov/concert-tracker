@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { OF_CRAWL } from '@/lib/crawlCoverage';
 import { prisma } from '@/lib/prisma';
 import { bearerOk } from '../auth';
 
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
     for (const g of grouped) counts[g.status] = g._count._all;
 
     const lastDone = await prisma.ingestBatch.findFirst({
-      where: { status: 'DONE' },
+      where: { status: 'DONE', ...OF_CRAWL },
       orderBy: { finishedAt: 'desc' },
       select: { source: true, finishedAt: true, result: true },
     });

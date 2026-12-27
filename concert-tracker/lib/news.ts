@@ -28,6 +28,8 @@ export interface NewsConcert extends TourConcert {
     artistId: number;
     /** When the artist joined the bill. One who left it and came back has joined again: without a mark it was off the list. */
     createdAt: number;
+    /** A search has brought it, and it is news only to who has waited since then or longer (#344). */
+    tellSince: number | null;
   })[];
 }
 
@@ -54,7 +56,8 @@ function isUnseen(c: NewsConcert, ctx: NewsContext): boolean {
     const waitingSince = Math.max(followedAt, countryAt);
     // This artist had already put it on the list.
     if (Math.max(added, waitingSince) <= ctx.seenUntil) return false;
-    if (waitingSince <= added) unseen = true;
+    // The first answer about an artist brings the whole tour, for whoever has just followed them no more news than what the crawl had
+    if (waitingSince <= Math.min(added, a.tellSince ?? added)) unseen = true;
   }
   return unseen;
 }

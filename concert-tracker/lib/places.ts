@@ -79,6 +79,10 @@ function place(n: number): Place & { country: string } {
   const [country, id, name, inhabitants, latitude, longitude] = text.toString('utf8', places[n], text.indexOf(10, places[n])).split('\t');
   return { country, id: Number(id), name, latitude: Number(latitude), longitude: Number(longitude), inhabitants: Number(inhabitants) };
 }
+function idOf(n: number): number {
+  const { text, places } = load();
+  return Number(text.toString('latin1', places[n] + 3, text.indexOf(9, places[n] + 3)));
+}
 const bare = ({ country: _, ...found }: Place & { country: string }): Place => found;
 
 /** All places of a country that a name can mean, the biggest first. */
@@ -110,6 +114,22 @@ export function placeById(country: string, id: number): Place | undefined {
     else if (found.country > cc || found.id > id) high = middle;
     else return bare(found);
   }
+}
+
+/** Whatever it is called, in any language, as placeKey() writes it. A walk through all names of the country: some 10 ms. */
+export function namesOf(country: string, { id }: Place): string[] {
+  const { text, names } = load();
+  const cc = `${country.toLowerCase()} `;
+  const from = text.indexOf(`\n${cc}`, names - 1) + 1;
+  if (from === 0) return [];
+  const found: string[] = [];
+  for (let at = from; text.toString('latin1', at, at + cc.length) === cc; ) {
+    const tab = text.indexOf(9, at);
+    const end = text.indexOf(10, tab);
+    if (text.toString('latin1', tab + 1, end).split(',').some((n) => idOf(Number(n)) === id)) found.push(text.toString('utf8', at + cc.length, tab));
+    at = end + 1;
+  }
+  return found;
 }
 
 /** The one of them, the biggest first, that is meant, or null. `near`: the coordinates stored for the spelling. */
