@@ -54,6 +54,37 @@ test.describe('one after the other', () => {
       await prisma.setting.deleteMany({ where: { key: 'CONCERT_SEARCH_MONTH_USD' } });
     }
   });
+
+  test('an admin starts a search, and its page follows it', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
+    const now = Math.floor(Date.now() / 1000);
+    await page.goto('/admin/search');
+    await expect(page.getByText('It needs a key and to be turned on, both in the global settings.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Search now' })).toHaveCount(0);
+    expect((await page.request.post('/api/admin/search', { data: { most: 5 } })).status(), 'it is off').toBe(409);
+    let asked: unknown;
+    // Never the real one: that would ask the Claude API
+    await page.route('**/api/admin/search', async (route) => {
+      asked = route.request().postDataJSON();
+      await prisma.jobRun.create({ data: { job: 'search', startedBy: 'user', startedAt: now, finishedAt: now, outcome: 'DONE', summary: '7 made-up artists asked about' } });
+      await route.fulfill({ status: 202, json: { started: true } });
+    });
+    try {
+      await prisma.setting.update({ where: { key: 'CONCERT_SEARCH' }, data: { value: 'keep' } });
+      await prisma.setting.upsert({ where: { key: 'CONCERT_SEARCH_KEY' }, update: { value: 'made-up' }, create: { key: 'CONCERT_SEARCH_KEY', value: 'made-up', valueType: 'string', createdAt: 0, updatedAt: 0 } });
+      await page.reload();
+      await expect(page.getByText('Only counting')).toBeVisible();
+      await expect(page.getByText(/^\$\d+\.\d\d of \$20\.00$/)).toBeVisible();
+      await page.getByRole('spinbutton', { name: 'Artists' }).fill('7');
+      await page.getByRole('button', { name: 'Search now' }).click();
+      await expect(page.getByText('7 made-up artists asked about')).toBeVisible();
+      expect(asked).toEqual({ most: 7 });
+    } finally {
+      await prisma.setting.updateMany({ where: { key: 'CONCERT_SEARCH' }, data: { value: 'off' } });
+      await prisma.setting.updateMany({ where: { key: 'CONCERT_SEARCH_KEY' }, data: { value: '' } });
+      await prisma.jobRun.deleteMany({ where: { job: 'search' } });
+    }
+  });
 });
 
 test('the settings list the keys in use, and none of what is gone is stored', async ({ page }) => {

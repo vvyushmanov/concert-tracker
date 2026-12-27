@@ -4,8 +4,9 @@ import { prisma } from '@/lib/prisma';
 import { metricsBearerOk } from '../auth';
 import { jobHealth } from '@/lib/jobHealth';
 import { apiLimits } from '@/lib/apiUsage';
+import { searchMetrics } from '@/lib/concertSearch/numbersData';
 import { inboundStats } from '@/lib/inbound';
-import { renderIngestMetrics, renderJobMetrics, renderLimitMetrics, renderRequestMetrics, renderResponseMetrics } from '@/lib/metricsText';
+import { renderIngestMetrics, renderJobMetrics, renderLimitMetrics, renderRequestMetrics, renderResponseMetrics, renderSearchMetrics } from '@/lib/metricsText';
 import { outboundStats } from '@/lib/outbound';
 import pkg from '../../../../package.json';
 
@@ -23,7 +24,7 @@ async function part(what: string, metrics: () => Promise<string>): Promise<strin
 
 /**
  * GET /api/ingest/metrics — Prometheus text metrics for the ingest queue, the background jobs,
- * the outside services and the app's own responses.
+ * the concert search, the outside services and the app's own responses.
  * Own read-only bearer (METRICS_TOKEN): unset → 503, wrong → 401. Counts and
  * timestamps only; no batch ids, URLs or error text.
  */
@@ -58,11 +59,12 @@ export async function GET(request: Request) {
       now,
       version: pkg.version,
     });
-    const [jobs, limits] = await Promise.all([
+    const [jobs, search, limits] = await Promise.all([
       part('job', async () => renderJobMetrics(await jobHealth(now), now)),
+      part('search', async () => renderSearchMetrics(await searchMetrics(now))),
       part('limit', async () => renderLimitMetrics(await apiLimits(now), now)),
     ]);
-    return new NextResponse(body + jobs + limits + renderRequestMetrics(outboundStats()) + renderResponseMetrics(inboundStats()), {
+    return new NextResponse(body + jobs + search + limits + renderRequestMetrics(outboundStats()) + renderResponseMetrics(inboundStats()), {
       status: 200,
       headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store' },
     });

@@ -6,6 +6,7 @@ import {
   Map,
   MicVocal,
   PackageCheck,
+  SearchCheck,
   SlidersHorizontal,
   Music,
   UserCog,
@@ -38,6 +39,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: '/admin/settings', label: 'Global settings', icon: SlidersHorizontal },
   { href: '/admin/audit', label: 'Audit log', icon: History },
   { href: '/admin/ingest', label: 'Deliveries', icon: PackageCheck },
+  { href: '/admin/search', label: 'Concert search', icon: SearchCheck },
 ];
 
 /** The nav item a page belongs to: a concert is under Concerts, an artist under Artists, a plan under Trips. */

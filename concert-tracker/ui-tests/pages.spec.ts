@@ -6,6 +6,7 @@ import { serverToday } from '../lib/concertDates';
 import { createInvite } from '../lib/invites';
 import { STEPS } from '../lib/setupSteps';
 import { concertId, expect, fewUsers, lightInTheDark, noSeriousProblems, prisma, sideways, test, type Account } from './fixtures';
+import { madeUpSearch } from './made-up-search';
 import { friendOf } from './trip-shows';
 
 type Url = (user: Account) => string | Promise<string>;
@@ -123,6 +124,12 @@ const ADMIN: Record<string, Record<string, Url>> = {
       await prisma.jobRun.deleteMany({ where: { job: 'coords' } });
       await prisma.jobRun.create({ data: { ...run, outcome: 'FAILED', error: `OperationalError: ${'x'.repeat(200)}` } });
       return '/admin/ingest';
+    },
+  },
+  '/admin/search': {
+    'concert search': async (user) => {
+      await madeUpSearch(`Band of ${user.username} ${'x'.repeat(60)}`);
+      return '/admin/search';
     },
   },
 };

@@ -23,6 +23,7 @@ import { clock } from '@/lib/providers/clock';
 import { ProviderGuard } from '@/lib/providers/guard';
 import { MUSICBRAINZ, profileOf } from '@/lib/providers/musicbrainz';
 import { retryWrite } from '@/lib/retryWrite';
+import { fold } from '@/lib/sameShow';
 import { book, monthStart, spentSince, type NoMoney } from './budget';
 import { CHECK_VERSION, checkOne, heldBack, isAskedFor, type PageSeen } from './check';
 import { longerNamesOf, namesOfCity } from './claim';
@@ -45,6 +46,8 @@ const TOO_MANY = 3;
 const DEAD_AFTER_S = 15 * 60;
 /** A page that didn't open but may is tried in so many runs. */
 const TRIES = 3;
+/** Not in each of a few runs by hand: a page that is down for a minute would have used up its tries. */
+const AGAIN_AFTER_S = 12 * 3600;
 /** What was seen longer ago is looked at again before it is stored. */
 const FRESH_S = 7 * DAY;
 /** An answer's text and the words it cites are other people's: long enough to find out what went wrong. */
@@ -79,7 +82,7 @@ export async function followedArtists(now: number): Promise<Followed[]> {
     prisma.artistSearch.findMany(),
     prisma.artistConcert.findMany({ where: { concert: { dateEnd: { gte: today }, delistedAt: null } }, distinct: ['artistId'], select: { artistId: true } }),
     prisma.concertSource.findMany({
-      where: { OR: [{ goneAt: { not: null } }, { missedAt: { not: null } }], concert: { dateStart: { gt: today } } },
+      where: { OR: [{ goneAt: { not: null } }, { missedAt: { not: null } }], wrongAt: null, concert: { dateStart: { gt: today } } },
       select: { sourceId: true, goneAt: true, missedAt: true, concert: { select: { artists: { where: { isPrimary: true }, select: { artistId: true } } } } },
     }),
   ]);
@@ -176,7 +179,7 @@ export const namedOf = (c: SearchClaim): Named =>
 // -- checking -----------------------------------------------------------------------
 
 /** Opens the pages of these concerts of one answer. */
-async function checkClaims(answer: Pick<SearchAnswer, 'name' | 'beyond'>, claims: SearchClaim[], read: Reader, signal?: AbortSignal): Promise<void> {
+async function checkClaims(answer: Pick<SearchAnswer, 'artistId' | 'name' | 'beyond'>, claims: SearchClaim[], read: Reader, signal?: AbortSignal): Promise<void> {
   const today = serverToday(nowS());
   const beyond = listOf(answer.beyond);
   let longerNames: string[] | undefined;
@@ -188,13 +191,25 @@ async function checkClaims(answer: Pick<SearchAnswer, 'name' | 'beyond'>, claims
       await prisma.searchClaim.update({ where: { id: claim.id }, data: { verdict: 'held back', why, again: false } });
       continue;
     }
+    const cities = await namesOfCity(named.country!, named.city);
+    if (await isJudgedWrong(answer.artistId, named, cities)) {
+      await prisma.searchClaim.update({ where: { id: claim.id }, data: { verdict: 'held back', why: 'judged wrong', again: false } });
+      continue;
+    }
     longerNames ??= await longerNamesOf(answer.name);
-    const { pages, confirmed, ...checked } = await checkOne({ ...named, day: named.day! }, { artist: answer.name, longerNames, cities: await namesOfCity(named.country!, named.city) }, read);
+    const { pages, confirmed, ...checked } = await checkOne({ ...named, day: named.day! }, { artist: answer.name, longerNames, cities }, read);
     signal?.throwIfAborted(); // a page that didn't open because of that says nothing
     await prisma.searchClaim.update({ where: { id: claim.id }, data: {
       ...checked, why: checked.why && cut(checked.why, 100), tries: { increment: 1 }, seenAt: nowS(), pages: JSON.stringify(pages), confirmed: confirmed && JSON.stringify(confirmed),
     } });
   }
+}
+
+/** An admin has said that there is no such concert (judge.ts): its page still has it, and would convince the check again. */
+async function isJudgedWrong(artistId: number | null, { day, country }: Named, cities: string[]): Promise<boolean> {
+  if (artistId === null) return false;
+  const wrong = await prisma.searchClaim.findMany({ where: { judged: 'wrong', day, country, answer: { artistId } }, select: { city: true } });
+  return wrong.some((w) => cities.some((city) => fold(city) === fold(w.city)));
 }
 
 /** Checks what isn't checked of an answer, and holds it against what the crawl has. */
@@ -258,8 +273,8 @@ export interface SearchReport {
   tried: number;
 }
 
-/** `mayStore`: false: nobody would take what is to be stored. */
-export async function searchNow(given: Omit<Asking, 'guard'>, { mayStore = workerEnabled() }: { mayStore?: boolean } = {}): Promise<SearchReport> {
+/** `most`: so many questions at most; `mayStore`: false: nobody would take what is to be stored. */
+export async function searchNow(given: Omit<Asking, 'guard'>, { most = Infinity, mayStore = workerEnabled() }: { most?: number; mayStore?: boolean } = {}): Promise<SearchReport> {
   const { signal, tag } = given;
   const asking: Asking = { ...given, guard: await ProviderGuard.load(MUSICBRAINZ, 'MusicBrainz', tag) };
   const started = nowS();
@@ -277,13 +292,13 @@ export async function searchNow(given: Omit<Asking, 'guard'>, { mayStore = worke
     await checkAnswer(id, asking).catch((e) => failed(name, e));
   });
   const stillAhead = { day: { gt: serverToday(started) }, answer: { state: 'CHECKED' as const } };
-  await checkAgain(await prisma.searchClaim.findMany({ where: { ...stillAhead, verdict: 'unopened', again: true, tries: { lt: TRIES } }, include: { answer: true } }), asking);
+  await checkAgain(await prisma.searchClaim.findMany({ where: { ...stillAhead, verdict: 'unopened', again: true, tries: { lt: TRIES }, seenAt: { lt: started - AGAIN_AFTER_S } }, include: { answer: true } }), asking);
 
   const { newPerUser } = await searchSettings();
   const { due, later } = whoIsDue(await followedArtists(started), { now: started, newPerUser });
   const leftOut = await leftOutNow(started);
   let inARow = 0;
-  await each(due, async (next) => {
+  await each(due.slice(0, most), async (next) => {
     const { name } = next.artist;
     signal?.throwIfAborted();
     if (nowS() - started > ASK_FOR_S) stop('the time is up');
@@ -327,10 +342,10 @@ export async function searchNow(given: Omit<Asking, 'guard'>, { mayStore = worke
 
 const dollars = (price: number) => `$${(price / DOLLAR).toFixed(2)}`;
 
-async function run(engine: Engine, tag: string, signal: AbortSignal): Promise<RunResult> {
+async function run(engine: Engine, tag: string, signal: AbortSignal, most?: number): Promise<RunResult> {
   const started = nowS();
   const mayStore = workerEnabled();
-  const report = await searchNow({ engine, tag, signal }, { mayStore });
+  const report = await searchNow({ engine, tag, signal }, { most, mayStore });
   const [spent, month, claims] = await Promise.all([
     spentSince(started), spentSince(monthStart(started)),
     prisma.searchClaim.groupBy({ by: ['verdict'], where: { answer: { askedAt: { gte: started } } }, _count: { _all: true } }),
@@ -346,10 +361,12 @@ async function run(engine: Engine, tag: string, signal: AbortSignal): Promise<Ru
   };
 }
 
-/** Null: it is off, or a run is at it already. */
-export async function searchDaily(): Promise<RunResult | null> {
+/** Null: it is off, or a run is at it already. `most`: an admin has asked for so many questions. */
+async function start(startedBy: 'schedule' | 'user', most?: number): Promise<RunResult | null> {
   const { key, mode } = await searchSettings();
   if (!key || mode === 'off') return null;
   const tag = jobTag('search');
-  return runTask({ job: 'search', startedBy: 'schedule', deadlineS: DEADLINE_S, tag }, (signal) => run(claude(key), tag, signal));
+  return runTask({ job: 'search', startedBy, deadlineS: DEADLINE_S, tag }, (signal) => run(claude(key), tag, signal, most));
 }
+export const searchDaily = (): Promise<RunResult | null> => start('schedule');
+export const searchByHand = (most: number): Promise<RunResult | null> => start('user', most);

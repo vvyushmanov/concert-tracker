@@ -78,6 +78,7 @@ export default defineConfig({
       NEXTAUTH_URL: baseURL,
       AUTH_TRUST_HOST: 'true',
       INGEST_TOKEN: 'ui-tests-only',
+      METRICS_TOKEN: 'ui-tests-metrics',
       INGEST_WORKER_ENABLED: 'false',
       FLIGHTS_JOB_ENABLED: 'false',
       FLIGHT_SEARCH_ENABLED: 'false',
