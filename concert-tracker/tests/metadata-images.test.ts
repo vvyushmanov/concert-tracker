@@ -413,6 +413,20 @@ async function quota() {
   const over = await gives({ spotify: used }, COVER_OPEN, 'used up: the cover, and Spotify is asked again', 'PARTIAL', ['spotify']);
   const pause = await prisma.providerCooldown.findFirstOrThrow();
   check(pause.reason.endsWith('last: its quota is used up') && Math.abs(pause.nextAttemptAt - http.now / 1000 - 80000) < 10 && !!over.error?.includes('its quota is used up'), `and why (${pause.reason})`);
+
+  // Of many artists it is no reason to run again soon, nor for an alert (#389)
+  await prisma.artist.deleteMany({ where: mine });
+  await prisma.artist.createMany({ data: [0, 1].map((n) => ({ name: `${P}many-${n}`, mbid: uuid(700 + n), spotifyId: spotifyId(n), mbidCheckedAt: NOW, spotifyCheckedAt: NOW, createdAt: 1, updatedAt: 1 })) });
+  const nothing = { fanart: FANART_NONE, releases: releases() };
+  await prisma.providerCooldown.deleteMany();
+  providers({ ...nothing, spotify: used });
+  const first = await run();
+  eq([first.outcome, first.error, !!first.summary?.includes('its quota is used up')], ['DONE', null, true], 'used up in a run for many: it did what it could, and says so');
+  const next = await run();
+  eq([next.outcome, !!next.summary?.includes('lookup(s) skipped')], ['DONE', true], 'the same for a run that finds Spotify paused for that');
+  eq(await prisma.artist.count({ where: { ...mine, imageCheckedAt: null } }), 2, 'and nobody is taken for one without a photo');
+  await prisma.providerCooldown.updateMany({ data: { reason: '3 failure(s) in a row, last: HTTP 503 (server error)' } });
+  eq((await run()).outcome, 'PARTIAL', 'paused because it is down: the work is not done');
 }
 
 async function changes() {

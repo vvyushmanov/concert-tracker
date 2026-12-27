@@ -9,11 +9,13 @@
  */
 import type { ConcertStatus } from '@prisma/client';
 import { parseDayKey } from '@/lib/concertDates';
+import type { Money } from '@/lib/currencies';
 import { cut } from '@/lib/cut';
 import { given, MAX_CHARS, type ListingRecord } from '@/lib/ingest/record';
 import type { StoredSaid } from '@/lib/ingest/said';
 import { MAX_DAYS, MAX_IDS } from '@/lib/trips/address';
 import { MAX_NOTES_BYTES, parseName, parseNotes } from '@/lib/trips/saved';
+import { MAX_STAYS, parseStay } from '@/lib/trips/stays';
 import { MAX_TICKETS, parseTicket, withEnds, type TicketFor } from '@/lib/trips/tickets';
 import { TELLS, type Tells } from '@/lib/trips/tell';
 
@@ -69,6 +71,12 @@ export interface BackupArtist {
 }
 /** One end of a chosen way: where the user lives, or a city as its concerts name it. */
 export type BackupEnd = 'home' | { city: string; country: string };
+export interface BackupStay {
+  city: Exclude<BackupEnd, 'home'>;
+  from: string;
+  to: string;
+  price: Money;
+}
 export interface BackupTrip {
   name: string;
   notes: string | null;
@@ -83,6 +91,8 @@ export interface BackupTrip {
   visaTold: { days: number; by: string }[];
   /** What they chose for its ways (#358); missing: nothing, or the file is from before there was that. */
   tickets?: TicketFor<BackupEnd>[];
+  /** What they paid for housing (#391); missing: nothing, or the file is from before there was that. */
+  stays?: BackupStay[];
   /** Tells which trip it is on another server. */
   createdAt: number;
   updatedAt: number;
@@ -241,13 +251,14 @@ export function readBackup(text: string, now: number = Math.floor(Date.now() / 1
       const [name, notes] = [parseName(t.text('name')), parseNotes(t.text('notes'))];
       if (name === null || notes === undefined || days <= 0 || days >= MAX_DAYS) throw new Unreadable(); // as lib/trips/address.ts takes them
       const tickets = t.get('tickets', (v): v is unknown[] | undefined => v === undefined || isList(MAX_TICKETS)(v))?.flatMap(ticketOf);
+      const stays = t.get('stays', (v): v is unknown[] | undefined => v === undefined || isList(MAX_STAYS)(v))?.flatMap(stayOf);
       return {
         name, notes, out, back,
         concerts: t.get('concerts', isList(MAX_IDS)).map((v) => entryOf(v, latest)).map((c) => ({ concert: c.get('concert', isKnown), must: c.get('must', isFlag) })),
         turnedDown: t.get('turnedDown', (v): v is string[] => isList(MAX_LIST)(v) && v.every(isKnown)),
         tells: Object.fromEntries(TELLS.map((k) => [k, tells.get(k, isFlag)])) as Tells,
         visaTold: t.get('visaTold', isList(1000)).map((v) => entryOf(v, latest)).map((v) => ({ days: v.get('days', isStage), by: v.day('by') })),
-        createdAt: t.time('createdAt'), updatedAt: t.time('updatedAt'), ...(tickets && { tickets }),
+        createdAt: t.time('createdAt'), updatedAt: t.time('updatedAt'), ...(tickets && { tickets }), ...(stays && { stays }),
       };
     }),
     weeks: each(list('weeks', MAX_WEEKS), (w) => ({
@@ -270,6 +281,13 @@ function ticketOf(v: unknown): TicketFor<BackupEnd>[] {
   };
   const ticket = parseTicket({ ...v, legs: v.legs.map((l) => (isObject(l) ? { ...l, start: numberOf(l.start), end: numberOf(l.end) } : l)) });
   return ticket ? withEnds([ticket], (end): BackupEnd => (end === 'home' ? end : cities[end - 1])) : [];
+}
+
+/** As a ticket. */
+function stayOf(v: unknown): BackupStay[] {
+  if (!isObject(v) || typeof v.from !== 'string' || typeof v.to !== 'string') return [];
+  const stay = parseStay({ ...v, from: parseDayKey(v.from), to: parseDayKey(v.to) }, (c) => (isObject(c) && isText(c.city) && isText(c.country) ? { city: c.city, country: c.country } : null));
+  return stay ? [{ ...stay, from: v.from, to: v.to }] : [];
 }
 
 /** All or nothing: they are numbers in a row, and one that is missing moves the others. */

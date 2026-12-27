@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { kickFlights } from '@/lib/flights/job';
 import { idFrom } from '@/lib/requestInput';
 import { showTrip } from '@/lib/trips/friends';
+import { parseStays } from '@/lib/trips/stays';
 import { parseTickets } from '@/lib/trips/tickets';
 import { changePlan, changeTells, deleteTrip, describeTrip, parseName, parseNotes, parsePlan, parseTells, restoreTrip, turnDownConcert } from '@/lib/trips/saved';
 
@@ -18,7 +19,7 @@ async function whose({ params }: Params) {
 
 /**
  * One change of a saved trip (#217): `{ plan, version }` (what it was made from; 409 when another device
- * changed it since), with `tickets` when what is chosen for its ways is another, too (#358), `{ name }`, `{ notes }`, `{ deleted: false }` to undo a
+ * changed it since), with `tickets` when what is chosen for its ways is another, too (#358), and `stays` for what was paid for housing (#391), `{ name }`, `{ notes }`, `{ deleted: false }` to undo a
  * deletion; what to tell the user about it (#220), `{ tell: { visa: false } }`, and a concert they don't want in
  * it, `{ turnDown: 17 }`; whether friends see it (#221), `{ shown: true }`.
  */
@@ -32,7 +33,9 @@ export async function PATCH(request: Request, params: Params) {
     if (!plan || !Number.isInteger(body.version)) return no('A plan needs days, and the version it was made from', 400);
     const tickets = body.tickets === undefined ? undefined : parseTickets(body.tickets);
     if (tickets === null) return no('These are no tickets', 400);
-    const version = await changePlan(userId, id, body.version, plan, tickets);
+    const stays = body.stays === undefined ? undefined : parseStays(body.stays);
+    if (stays === null) return no('These are no prices of housing', 400);
+    const version = await changePlan(userId, id, body.version, plan, tickets, stays);
     if (version === 'gone') return none();
     if (version === 'changed') return no('The trip was changed elsewhere', 409);
     kickFlights();

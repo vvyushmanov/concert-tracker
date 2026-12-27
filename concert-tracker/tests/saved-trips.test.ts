@@ -71,7 +71,7 @@ async function run() {
   const id = saved!.id;
   const got = await getTrip(me, id);
   const all = { visa: true, gone: true, near: true, price: true };
-  eq({ ...got, plan: sorted(got?.plan), createdAt: 0 }, { id, name: 'Two cities', notes: null, plan: plan(59, 66, [alder, birch, cedar]), tickets: [], version: 1, createdAt: 0, tells: all, turnedDown: [] }, 'it is there with its days, concerts and the must');
+  eq({ ...got, plan: sorted(got?.plan), createdAt: 0 }, { id, name: 'Two cities', notes: null, plan: plan(59, 66, [alder, birch, cedar]), tickets: [], stays: [], version: 1, createdAt: 0, tells: all, turnedDown: [] }, 'it is there with its days, concerts and the must');
   eq(await saveTrip(me, 'Nothing', plan(59, 66, [2 ** 30])), null, 'a trip of concerts nobody knows is none');
 
   console.log('Nobody else:');
@@ -100,6 +100,9 @@ async function run() {
   eq([await changePlan(me, id, 4, next, [flight]), await changePlan(me, id, 4, next, []), await changePlan(me, id, 4, next)], [5, 'changed', 5], 'the same again is fine, another choice from an old version is not');
   eq([await changePlan(me, id, 5, next), (await getTrip(me, id))?.tickets], [6, [flight]], 'a page from before there was that keeps it');
   eq([await changePlan(me, id, 6, next, []), (await getTrip(me, id))?.tickets], [7, []], 'and it can be taken away');
+  const slept = [{ city: 1, from: 86_400 * 20_000, to: 86_400 * 20_003, price: { amount: 380.5, currency: 'GEL' } }];
+  eq([await changePlan(me, id, 7, next, [], slept), await changePlan(me, id, 7, next, [], slept), await changePlan(me, id, 7, next, [], []), await changePlan(me, id, 8, next, []), (await getTrip(me, id))?.stays], [8, 8, 'changed', 9, slept], 'what was paid for housing is a change once, another one from an old version is none, and a page from before there was that keeps it');
+  eq([await changePlan(me, id, 9, next, [], []), (await getTrip(me, id))?.stays], [10, []], 'until it is taken away');
   await prisma.trip.update({ where: { id }, data: { version: 4 } });
   const described = await getTrip(me, id);
   eq([described?.name, described?.notes, described?.version], ['Wien', 'Hotel Post', 4], 'are kept, and a plan open elsewhere stays valid');

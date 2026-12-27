@@ -21,6 +21,8 @@ const answer = await askAgain(() => ask(url, timeoutS, read), what, { tag, signa
 - An answer is `found`, `not_found`, `retryable` or `config_error` (`lookup.ts`). **Only `not_found` may be stored as "nothing there"** (`mbidCheckedAt`, `imageCheckedAt`, `coordsCheckedAt`, …; asked again after 30 days). A failure stores nothing: the next run asks again.
 - Each answer is stored at once, in a transaction of its own: a run that is killed loses nothing.
 - `clock.ts`: each provider has its turns, for all jobs of the process together. `guard.ts`: after repeated failures it is left alone for a while (`ProviderCooldown`), by every job. MusicBrainz sheds load at random with a 503: it is asked again at once, and paused only after ten lookups in a row were turned away (#157).
+- Every request sent with `fetch` is counted by itself, by service, status and time (`lib/outbound.ts`, #396); give a new service its short name there. Pauses and limits come from `ProviderCooldown` and `lib/apiUsage.ts`: a limit of a new service goes there. The alerts and the dashboard are in the fleet repo. The app's own responses are counted the same way (`lib/inbound.ts`, #390).
+- A quota that is used up is no failure of a run over everything: it ends DONE (`ProviderGuard.outOfQuota`, #389).
 - Tests play a provider with `tests/fake-provider.ts`, which has the clock too, so nobody waits; the UI tests with `tests/fake-spotify.ts`. A test that asks a real one fails.
 
 ## Which source for what

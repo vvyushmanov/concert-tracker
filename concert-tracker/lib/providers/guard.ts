@@ -110,6 +110,11 @@ export class ProviderGuard {
     return this.refused !== null || this.skipped > 0 || this.storeErrors > 0 || (this.failures > 0 && (this.until !== null || this.answers === 0));
   }
 
+  /** Is it left alone only because its quota is used up? Nothing is broken then, and nothing helps but to wait. */
+  get outOfQuota(): boolean {
+    return this.refused === null && this.storeErrors === 0 && this.until !== null && /quota/.test(this.last ?? '');
+  }
+
   /** What went wrong with it in this run, in one line. */
   problem(): string | null {
     const what = [
