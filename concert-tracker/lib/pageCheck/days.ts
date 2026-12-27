@@ -64,7 +64,160 @@ function isMonthFirst(tokens: Token[]): boolean {
   return first > last;
 }
 
+/** Between day and town. fold() has made "–" into "-" and "—" into "--". */
+const SIGN = '(?:--|[-|])';
+/** A line that is a month's name, with its year or without. Or a day of the week. */
+const HEADING = /^[^\p{L}\p{N}]*(\p{L}+)[^\p{L}\p{N}]*(20\d\d)?[^\p{L}\p{N}]*$/u;
+/** "29 – Dublin", "29. Dublin", "3 & 4: Dublin", "Sat 31", but not "4-day pass". The sign may be in an element of its own, and so in the next line. */
+const LEADS = new RegExp(`^(?:(\\p{L}{2,12})[.,]?[^\\S\\n])?(\\d{1,2})(?!\\d)(?:\\s?[-&+/]\\s?(\\d{1,2})(?!\\d))?(?:st|nd|rd|th)?(?:(\\.?(?:\\s${SIGN}\\s?|${SIGN}\\s|\\s?:\\s)|\\.\\s)\\p{L}|\\.?(?:\\s|$))`, 'u');
+/** "Dublin – 29", but not "Doors: 19" */
+const ENDS = new RegExp(`^\\p{L}.*(?:\\s${SIGN}\\s?|(?<!\\d)${SIGN}\\s)(\\d{1,2})(?:st|nd|rd|th|\\.)?$`, 'u');
+/** The word behind a number. */
+const BEHIND = /^(?:st|nd|rd|th)?[^\p{L}\d]{0,5}(\p{L}+)/u;
+const IS_MONEY = new RegExp(`^(?:${MONEY})$`);
+/** "JUN" and "20" below it are one date: a calendar sheet, no list. */
+const SHEET = /^\d{1,2}(?:\n|$)/;
+/** Lines between two rows of one list. */
+const APART = 12;
+
+interface Row {
+  at: number; to: number; days: number[]; months: number[]; year?: number; hasSign: boolean;
+  /** Of the day of the week beside the number, or in the line above it: there "FR" may be France. */
+  weekdays?: number[]; isAbove: boolean; isRight: boolean; isWrong: boolean;
+  /** Where that word stands, if it is a month's, too: "MAR". */
+  tuesdayAt?: number;
+}
+interface Section { line: number; at: number; months: number[]; year?: number; rows: [leads: Row[], ends: Row[]]; last: [number, number]; ownPlaces: Set<number> }
+
+/**
+ * Lists with the month as a heading and only the day in each line, as music news have them: "MARCH", "29 – Dublin",
+ * "31 – Glasgow", "APRIL", … (#378). A number is a day there only as one of several that go up, or when the day of the
+ * week beside it is right. And only where no whole date stands between them (`dates`): that is another kind of page.
+ */
+function listsByMonth(text: string, dates: PageDay[]): { rows: Row[]; ownPlaces: Set<number> }[] {
+  const lines: { from: number; to: number; words: string; name?: string; nameAt: number; year?: number }[] = [];
+  for (let from = 0; from < text.length;) {
+    const end = text.indexOf('\n', from);
+    const to = end < 0 ? text.length : end;
+    const words = text.slice(from, Math.min(to, from + 200));
+    const alone = to - from <= 40 ? HEADING.exec(words) : null;
+    lines.push({ from, to, words, name: alone?.[1], nameAt: from + (alone ? words.indexOf(alone[1]) : 0), year: alone?.[2] ? Number(alone[2]) : undefined });
+    from = to + 1;
+  }
+  /** Lines that could be rows, with the word for a day of the week in the line or in the one above it. */
+  const leads = new Map<number, { lead: RegExpExecArray; label?: string }>();
+  for (const [i, { from }] of lines.entries()) {
+    const lead = LEADS.exec(text.slice(from, from + 60));
+    const above = lead && i > 0 && lines[i - 1].year === undefined ? lines[i - 1].name : undefined;
+    const label = lead?.[1] ?? (above !== undefined && WEEKDAYS.has(above) ? above : undefined);
+    if (lead && (lead[4] || label) && (!lead[1] || WEEKDAYS.has(lead[1]))) leads.set(i, { lead, label });
+  }
+  /** Has the next row, up or down the page, a day of the week for sure? */
+  const hasWeekday = (line: number, step: 1 | -1) => {
+    let left = APART;
+    for (let i = line + step; left > 0 && i >= 0 && i < lines.length; i += step, left--) {
+      const label = leads.get(i)?.label;
+      if (label !== undefined && MONTHS.has(label)) left = APART;
+      else if (leads.has(i)) return label !== undefined;
+    }
+    return false;
+  };
+  /** "MAR" is a Tuesday, too, and "SUB" a Saturday: in a list whose other rows have days of the week, when the number goes on there. */
+  const isWeekday = (line: number, { rows: [rows] }: Section) => {
+    const row = leads.get(line);
+    return !!row?.label && WEEKDAYS.has(row.label) && Number(row.lead[2]) >= (rows.at(-1)?.days[0] ?? 1) && (hasWeekday(line, -1) || hasWeekday(line, 1));
+  };
+
+  const sections: Section[] = [];
+  let section: Section | undefined;
+  for (const [i, { from, to, words, name, nameAt, year }] of lines.entries()) {
+    const months = name === undefined ? undefined : MONTHS.get(name);
+    if (months && !(section && year === undefined && WEEKDAYS.has(name!) && isWeekday(i + 1, section))) {
+      sections.push(section = { line: i, at: nameAt, months, year, rows: [[], []], last: [i, i], ownPlaces: new Set([nameAt]) });
+      continue;
+    }
+    if (!section) continue;
+    const { rows, last, ownPlaces } = section;
+    if (i === last[0] + 1 && rows[0].length === 0 && SHEET.test(text.slice(from, from + 3)) && !leads.get(i)?.lead[4]) { section = undefined; continue; }
+    const { lead, label } = leads.get(i) ?? {};
+    const ending = lead || to - from > 200 || LEADS.test(text.slice(from, from + 60)) ? null : ENDS.exec(words);
+    // "Mar 12" is a date, if it isn't a Tuesday
+    if (lead ? lead[1] && MONTHS.has(lead[1]) && !isWeekday(i, section) : !ending) continue;
+    const isAbove = !!lead && !lead[1] && !!label && i - 1 > section.line;
+    const weekdays = isAbove || lead?.[1] ? WEEKDAYS.get(label!) : undefined;
+    const hasSign = !lead || !!lead[4];
+    if (!hasSign && !weekdays) continue;
+    const at = lead ? from + lead[0].indexOf(lead[2], lead[1]?.length ?? 0) : from + words.lastIndexOf(ending![1]);
+    const end = lead?.[3] ? text.indexOf(lead[3], at + lead[2].length) + lead[3].length : at + (lead?.[2] ?? ending![1]).length;
+    const behind = lead ? BEHIND.exec(text.slice(end, end + 30)) : null;
+    if (behind && hasSign && IS_MONEY.test(behind[1])) continue;
+    // "Fri 12 March" is a whole date, and so is "12" with "MAR" below it, unless that is where the next month of a list begins
+    if (behind && MONTHS.has(behind[1]) && (!behind[0].includes('\n') || rows[0].length === 0)) continue;
+    const days = lead ? [lead[2], lead[3]].filter(Boolean).map(Number) : [Number(ending![1])];
+    const inMonth = section.months.filter((m) => days.every((d) => isDay(d, m)));
+    if (!inMonth.length || (days[1] ?? 32) <= days[0]) continue;
+    const { year: y } = section;
+    const isRight = !!weekdays && y !== undefined && inMonth.some((m) => weekdays.includes(new Date(Date.UTC(y, m - 1, days[0])).getUTCDay()));
+    const isWrong = !!weekdays && y !== undefined && !isRight;
+    const form = lead ? 0 : 1;
+    if ((isWrong && !isAbove) || (!isRight && (days[0] < (rows[form].at(-1)?.days.at(-1) ?? 0) || i - last[form] > APART))) continue;
+    const labelAt = isAbove ? lines[i - 1].nameAt : from;
+    rows[form].push({ at, to: end, days, months: inMonth, year: y, hasSign, weekdays, isAbove, isRight, isWrong, ...(weekdays && MONTHS.has(label!) && { tuesdayAt: labelAt }) });
+    last[form] = i;
+    ownPlaces.add(at);
+    if (lead) ownPlaces.add(labelAt);
+  }
+
+  // The page writes all of them in one way
+  const count = (form: 0 | 1) => sections.reduce((n, s) => n + s.rows[form].length, 0);
+  const form = count(1) > count(0) ? 1 : 0;
+  const lists = sections.map((s) => {
+    // What stands above some of the rows only is no day of the week
+    const areWeekdays = s.rows[form].every((r) => !r.hasSign || r.weekdays);
+    return { ...s, rows: s.rows[form].flatMap((r): Row[] => {
+      if (!r.isAbove || r.isRight) return [r];
+      if (areWeekdays || !r.hasSign) return r.isWrong ? [] : [r];
+      return [{ ...r, weekdays: undefined }];
+    }) };
+  });
+
+  // What datesIn() has made of the same lines goes. But a whole date among the rows says that this is no such list
+  const isInLine = (at: number) => /[\p{L}\p{N}]/u.test(text.slice(text.lastIndexOf('\n', at - 1) + 1, at));
+  const isNone = new Set<number>();
+  let k = -1;
+  for (const { from, to } of dates) {
+    while (k + 1 < lists.length && lists[k + 1].at <= from) k++;
+    const [s, below] = [lists[k], lists[k + 1]];
+    if (s?.at === from) continue; // the heading and the first number below it
+    if (below && below.at < to) {
+      // "12" with "MAR" below it is a date, too. But not the last row of the month before, nor "The O2", nor "FR", "MAY", "4"
+      const isLine = isInLine(from);
+      if (isLine) s?.ownPlaces.add(from);
+      if (isLine || s?.ownPlaces.has(from) || below.rows.some((r) => r.at < to)) below.ownPlaces.add(from);
+      else isNone.add(k + 1);
+    } else if (s?.rows.some((r) => r.tuesdayAt !== undefined && r.tuesdayAt >= from && r.tuesdayAt < to)) s.ownPlaces.add(from);
+    else if (from <= (s?.rows.at(-1)?.at ?? -1)) isNone.add(k);
+  }
+  const alone = lists.filter((_, n) => !isNone.has(n));
+  // One month at least has several
+  const isList = alone.some((s) => s.rows.length > 1);
+  return alone.map((s) => ({ rows: isList ? s.rows : s.rows.filter((r) => r.isRight), ownPlaces: s.ownPlaces })).filter((s) => s.rows.length > 0);
+}
+
+/** The days a page names, in the order they stand there. */
 export function findDays(text: string): PageDay[] {
+  const dates = datesIn(text);
+  const lists = listsByMonth(text, dates);
+  if (lists.length === 0) return dates;
+  const own = new Set(lists.flatMap((s) => [...s.ownPlaces]));
+  const listed = lists.flatMap((s) => s.rows).map(({ at, to, days, months, year, weekdays }): PageDay => ({
+    from: at, to, ends: days.map((d) => ({ options: months.map((m) => [d, m]), year })), ...(weekdays && { weekdays }),
+  }));
+  return [...dates.filter((d) => !own.has(d.from)), ...listed].sort((a, b) => a.from - b.from);
+}
+
+/** Those that are written out: a day and its month, one beside the other. */
+function datesIn(text: string): PageDay[] {
   const tokens: Token[] = [];
   for (const m of text.matchAll(/\d+|\p{L}+/gu)) tokens.push({ word: m[0], n: /^\d/.test(m[0]) && m[0].length <= 4 ? Number(m[0]) : NaN, from: m.index, to: m.index + m[0].length });
   const order = slashOrder(text);

@@ -62,13 +62,58 @@ eq([days('12/13 March'), days('28.-29. August 2027')], [['12.3.-13.3.'], ['28.8.
 
 eq([days('25 €\n13.03.'), days('25 zł\n13.03. Kraków'), days('25\n€\n13.03.'), days('€\n27.10'), days('$\n27.10')], [['13.3.'], ['13.3.'], ['13.3.'], [], []], 'the price of the row before');
 
+console.log('— a list with the month as its heading —');
+const news = 'Tour dates\nAPRIL\n2 – Manchester, Hall\n3 – London, Arena\nMAY\n7 – Munich, Zenith\n9 – Vienna, Gasometer';
+eq(days(news), ['2.4.', '3.4.', '7.5.', '9.5.'], 'the day before the town');
+eq(days('APRIL\nManchester – 2\nLondon – 3\nMAY\nMunich – 7'), ['2.4.', '3.4.', '7.5.'], 'the day behind it, and a month with one evening');
+eq(days('March 2027:\n29. Dublin\n31. Glasgow\nApril 2027:\n1. Leeds'), ['29.3.2027', '31.3.2027', '1.4.2027'], 'with the year');
+eq(days('März\n3 & 4: Berlin\n6: Hamburg'), ['3.3.-4.3.', '6.3.'], 'two evenings in one town');
+eq(days('MARCH\n29\n–\nDublin\n31\n–\nGlasgow'), ['29.3.', '31.3.'], 'its parts in elements of their own');
+eq(days('Juli 2027\nSa\n31\nLeipzig\nAugust 2027\nSo\n1\nDresden'), ['31.7.2027', '1.8.2027'], 'with the day of the week, one evening a month');
+eq(days('Juli 2027\nMo\n31\nLeipzig'), [], 'but not with one that is wrong');
+eq(is(news, '2027-04-07'), ['no', 'no', 'no', 'no'], 'a day of one month isn’t taken for another month’s');
+eq([days('3 – London'), days('APRIL\n3 – London'), days('APRIL\n5 – Fünf\n3 – Drei')], [[], ['3.4.'], ['5.4.']], 'a number alone is no day, and neither are two that go down');
+eq(days('News\nMay\n1. Song\n2. Other\n' + 'Text\n'.repeat(20) + '3. Third'), ['1.5.', '2.5.'], 'and what stands far below isn’t in the list any more');
+eq(days('MAR\n12\nFRI\nBerlin\nMAR\n14\nSUN\nHamburg'), ['12.3.', '14.3.'], 'calendar sheets are read as before');
+eq(days('JUN\n20\nSUN\nHurricane\n4-day pass\nJUN\n24\nTHU\nWerchter\n2 – Extra\n5 – Extra'), ['20.6.', '24.6.'], 'whatever stands below them');
+eq(days('April\n12.04. Berlin\n14.04. Hamburg'), ['12.4.', '14.4.'], 'whole dates below a heading, too');
+eq(days('MARCH\n29 — Dublin\n31 — Glasgow'), ['29.3.', '31.3.'], 'with a long dash');
+eq(days('MARCH\n29 – Dublin\nEinlass: 18:30\nBeginn: 19:30\n31 – Glasgow\nEinlass: 18:30\nBeginn: 19:30\nTickets: 25'), ['29.3.', '31.3.'], 'the minutes of a door time are no day');
+eq(days('Iron Vale\n12\nMAR\nBerlin, Lido\nEinlass: 18:30\nBeginn: 19:30\nReihe – 3\nReihe – 4'), ['12.3.'], 'nor is anything below a single date');
+eq(days('March 2027\n12.03.2027\nBerlin\nPlatz – 3\nPlatz – 4\n13.03.2027\nHamburg\nPlatz – 5'), ['12.3.2027', '13.3.2027'], 'nor between whole dates');
+eq(days('MARCH\nThu\n12 – Berlin\nFri\n13 – Hamburg'), ['12.3.', '13.3.'], 'the day of the week in the line above');
+eq(is('MARCH\nThu\n12 – Berlin\nFri\n13 – Hamburg', '2027-03-12'), ['other year', 'no'], 'tells last year’s tour');
+eq(days('Juli 2027\nMo\n31 – Leipzig\nAugust 2027\nSo\n1 – Ulm\nSa\n7 – Bonn'), ['1.8.2027', '7.8.2027'], 'or that the number is none');
+const spanish = 'OCTUBRE\nLUN\n11 – Bilbao\nMAR\n12 – Madrid\nMIÉ\n13 – Barcelona\nJUE\n14 – Sevilla';
+eq([days(spanish), days(spanish.replace('LUN\n11 – Bilbao\n', ''))], [['11.10.', '12.10.', '13.10.', '14.10.'], ['12.10.', '13.10.', '14.10.']], '"MAR" is a Tuesday in Spanish');
+eq(days('FEB\nSat\n27 – Ulm\nSun\n28 – Bonn\nMAR\n1 – Kiel\nTue\n2 – Hof'), ['27.2.', '28.2.', '1.3.', '2.3.'], 'and a month where the days begin again');
+
+eq(days('MARCH\nMarch 12 – 14\nUlm\nMarch 20 – 21'), ['12.3.-14.3.', '20.3.-21.3.'], 'a date in the line is no town');
+eq(days('March\nApril\nMay\nFri 12 March\nBerlin\nSat 13 March 2027\nHamburg'), ['12.3.', '13.3.2027'], 'nor is one with the day of the week, below a row of months');
+eq([days('MARCH\nMar 12 – Berlin\nMar 14 – Hamburg'), is('MARCH\nMar 12 – Berlin\nMar 14 – Hamburg', '2027-03-12')], [['12.3.', '14.3.'], ['yes, without a year', 'no']], '"Mar 12" is no Tuesday');
+eq(days('April 2027\n2 – Manchester\n3 – London, The O2\nMay 2027\n7 – Munich\n9 – Vienna'), ['2.4.2027', '3.4.2027', '7.5.2027', '9.5.2027'], 'a number at the end of the line above a month');
+eq([days('MARCH 2027\n29 – Paris\nFR\n31 – Lyon'), is('MARCH\n29 – Paris\nFR\n31 – Lyon', '2027-03-31')], [['29.3.2027', '31.3.2027'], ['no', 'yes, without a year']], '"FR" is a country, too');
+eq(days('Mon\n10:00 – 18:00\nFEB\n2 – Ulm\n5 – Bonn\nMAR\n12 – Kiel\n14 – Hof'), ['2.2.', '5.2.', '12.3.', '14.3.'], 'opening hours say nothing about "MAR"');
+eq([days('MARS\n29 : Paris\n31 : Lyon'), days('MARCH\n29\n:\nDublin\n31\n:\nGlasgow')], [['29.3.', '31.3.'], ['29.3.', '31.3.']], 'a colon by itself');
+eq(days('OCTUBRE\nLun 11 – Bilbao\nMar 12 – Madrid\nMié 13 – Barcelona\nJue 14 – Sevilla'), ['11.10.', '12.10.', '13.10.', '14.10.'], 'a Tuesday in the line, among other days of the week');
+eq(days('OCTUBRE\nLUN\n11 – Bilbao\nMIÉ\n13 – Barcelona\nNOVIEMBRE\nMAR\n2 – Madrid'), ['11.10.', '13.10.', '2.11.'], 'a Tuesday that is all a month has');
+eq(days('OCTUBRE\nMAR\n5 – Madrid\nMAR\n12 – Bilbao\nMIÉ\n20 – Sevilla'), ['5.10.', '12.10.', '20.10.'], 'and one after the other');
+eq(days('JULI\nFr\n16\n25. Rockharz Open Air\nBallenstedt\nSa\n31\nLeipzig\nAUGUST\nSo\n1\nDresden\nFr\n6\nUlm'), ['16.7.', '25.7.', '31.7.', '1.8.', '6.8.'], 'the number of a festival costs no other day');
+eq(days('MARCH\nDublin\nSat 27\nGlasgow\nSun 28\nAPRIL\nLeeds\nThu 1\nYork\nFri 2'), ['27.3.', '28.3.', '1.4.', '2.4.'], 'the town above its day');
+eq(days('Wed\n31\nMAR\nBerlin\nThu\n1\nAPR\nUlm\nFri\n2\nAPR\nBonn'), ['31.3.', '1.4.', '2.4.'], 'but a month below each day is that day’s');
+eq(days('MAI\nParis – 3\nLondon, The O2 – 24\nJUNI\nParis – 9\nBari – 25'), ['3.5.', '24.5.', '9.6.', '25.6.'], 'nor does "The O2" with the next month below it');
+eq(days('JUNE\n21 – London\nFR\nJULY\n5 – York\n14 – Marburg'), ['21.6.', '5.7.', '14.7.'], 'nor a country above a month');
+eq(days('MARCH\n2 – Berlin\n12. bis 14. März\nHof\n20 – Ulm'), ['2.3.', '12.3.-14.3.'], 'a whole date in a row says that it is no such list');
+eq(findDays('march\n3 & 4: berlin\n06: hamburg').map((d) => [d.from, d.to]), [[6, 11], [20, 22]], 'where each of them ends');
+
 console.log('— no day —');
 for (const text of ['19.30 Uhr', 'um 20.15', 'Doors 7:30 pm', '€ 27.10', '£27.10', 'EUR 20.11', '27.10 €', '27.10 zł', 'um 20.10', 'kl. 19.10', '20.10 Uhr', '21:30', '1.10.4', '31.02.2027', '45.13.', 'Halle 7', '5 out of 10', 'Section 12 on sale', '192.168.10.12', '10.000 fans', '+49 30 12 34 56']) {
   eq(days(text), [], text);
 }
 
 console.log('— a page from outside can\'t keep it busy —');
-for (const [what, text] of [['numbers', '1.1.'.repeat(250_000)], ['a list of days', '1 & 2 & 3 & '.repeat(80_000)], ['months', 'march '.repeat(200_000)], ['no spaces', '9'.repeat(1_000_000)], ['spaces', `12${' '.repeat(1_000_000)}march`]]) {
+for (const [what, text] of [['numbers', '1.1.'.repeat(250_000)], ['a list of days', '1 & 2 & 3 & '.repeat(80_000)], ['months', 'march '.repeat(200_000)], ['no spaces', '9'.repeat(1_000_000)], ['spaces', `12${' '.repeat(1_000_000)}march`],
+  ['a list by months', `march\n${'1 – a\n'.repeat(160_000)}`], ['headings', 'march\n'.repeat(160_000)], ['a long line of signs', `march\na${' –'.repeat(500_000)}`]]) {
   const from = Date.now();
   findDays(text);
   const ms = Date.now() - from;
