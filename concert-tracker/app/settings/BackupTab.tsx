@@ -182,7 +182,7 @@ function Copies({ copies, folder, account, busy, onChoose }: { copies: CopyToCho
             <li key={copy.id}>
               <button type="button" onClick={() => onChoose(copy)} disabled={busy} className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-x-4 px-2 py-2 text-left hover:bg-gray-50 disabled:opacity-60 dark:hover:bg-gray-700">
                 <span className="font-semibold">{moment(copy.at)}</span>
-                <span className="min-w-0 break-words text-gray-600 dark:text-gray-400">{copy.from && `from ${copy.from} · `}{size(copy.bytes)}</span>
+                <span className="min-w-0 break-words text-gray-600 dark:text-gray-300">{copy.from && `from ${copy.from} · `}{size(copy.bytes)}</span>
               </button>
             </li>
           ))}

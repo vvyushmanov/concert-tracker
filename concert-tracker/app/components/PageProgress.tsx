@@ -14,7 +14,8 @@ export default function PageProgress() {
   const address = pageAddress(usePathname(), useSearchParams());
   const isGoing = useSyncExternalStore(pageChange.subscribe, pageChange.isGoing, () => false);
   useEffect(() => pageChange.arrived(address), [address]);
-  return <div role="status" className="pointer-events-none fixed inset-x-0 top-[var(--bar-top)] z-[60]">{isGoing && <Line />}</div>;
+  // Not a `status`: it stands on every page, mostly empty
+  return <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-[var(--bar-top)] z-[60]">{isGoing && <Line />}</div>;
 }
 
 function Line() {

@@ -1,7 +1,7 @@
 /** While the app waits it says so, the same everywhere (#419). Each answer is held back here until the sign has been seen. */
 import type { Page, Route } from '@playwright/test';
 import type { FlightOffer } from '../lib/trips/tickets';
-import { expect, noSeriousProblems, sideways, test } from './fixtures';
+import { expect, noSeriousProblems, prisma, sideways, test } from './fixtures';
 import { flyFrom, savedWith, shows } from './trip-shows';
 
 /** Answers to these stay away until they are let go. */
@@ -15,7 +15,7 @@ async function hold(page: Page, url: string | RegExp, isMeant: (route: Route) =>
   });
   return () => letGo();
 }
-const progress = (page: Page) => page.getByRole('status').filter({ hasText: 'The page is loading.' });
+const progress = (page: Page) => page.getByText('The page is loading.');
 /** A page somebody goes to, not one fetched beforehand. */
 const isVisit = (route: Route) => {
   const headers = route.request().headers();
@@ -74,14 +74,67 @@ test('on the way to another page a line shows it', async ({ page, isMobile }) =>
   await expect(progress(page)).toHaveCount(0);
 });
 
-test('settings that take a while show where they will be', async ({ page }) => {
-  const letGo = await hold(page, '**/api/settings/trips');
+for (const [what, tab, url, text] of [
+  ['home city', 'user', '**/api/settings/home', 'Loading your home city…'],
+  ['limits', 'user', '**/api/settings/trips', 'Loading your limits…'],
+  ['passport', 'user', '**/api/settings/visas', 'Loading your passport…'],
+  ['Telegram', 'notifications', '**/api/settings/telegram', 'Asking how it is with Telegram…'],
+]) {
+  test(`settings that take a while show where they will be: ${what}`, async ({ page }) => {
+    const letGo = await hold(page, url);
+    await page.goto(`/settings?tab=${tab}`);
+    const sign = page.getByRole('status').filter({ hasText: text });
+    await expect(sign).toBeVisible();
+    await noSeriousProblems(page);
+    letGo();
+    await expect(sign).toHaveCount(0);
+  });
+}
+
+test('a quick answer brings no sign: it is hidden for a moment', async ({ page }) => {
+  await hold(page, '**/api/settings/trips');
   await page.goto('/settings');
-  const sign = page.getByRole('status').filter({ hasText: 'Loading your limits…' });
+  const sign = page.locator('[data-waiting]', { hasText: 'Loading your limits…' }); // no role while it is hidden
   await expect(sign).toBeVisible();
-  await noSeriousProblems(page);
+  // Its own clock, set by hand
+  const after = (ms: number) => sign.evaluate((el, at) => {
+    const [late] = el.getAnimations();
+    late.pause();
+    late.currentTime = at;
+    return getComputedStyle(el).visibility;
+  }, ms);
+  expect(await after(250)).toBe('hidden');
+  expect(await after(1000)).toBe('visible');
+});
+
+test('the map says that it loads', async ({ page }) => {
+  const letGo = await hold(page, '**/api/map/concerts?*');
+  await page.goto('/map');
+  const sign = page.getByRole('status').filter({ hasText: 'Loading concerts…' });
+  await expect(sign).toBeVisible();
+  await expect(page.getByText(/^\d+ concerts found/)).toHaveCount(0);
   letGo();
+  await expect(page.getByText('39 concerts found')).toBeAttached();
   await expect(sign).toHaveCount(0);
+});
+
+test('a follow that takes a while turns in its button, on the page of an artist and on a card', async ({ page }) => {
+  const { id } = await prisma.artist.findUniqueOrThrow({ where: { name: 'Glass Cathedral' }, select: { id: true } });
+  const letGo = await hold(page, /\/api\/user-artists/);
+  await page.goto('/artists');
+  const onCard = page.getByRole('link').filter({ has: page.getByRole('heading', { name: 'Glass Cathedral' }) }).getByRole('button', { name: 'Unfollow' });
+  await onCard.click();
+  await expect(onCard).toBeDisabled();
+  await expect(onCard.locator('.animate-spin')).toBeVisible();
+
+  await page.goto(`/artists/${id}`);
+  const button = (name: string) => page.getByRole('main').getByRole('button', { name, exact: true });
+  await button('Following').click();
+  await expect(button('Following')).toBeDisabled();
+  await expect(button('Following').locator('.animate-spin')).toBeVisible();
+  letGo();
+  await expect(button('Follow')).toBeEnabled();
+  await expect(button('Follow').locator('.animate-spin')).toHaveCount(0);
 });
 
 test.describe('for whoever asked for less motion', () => {

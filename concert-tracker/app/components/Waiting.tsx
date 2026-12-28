@@ -22,7 +22,7 @@ export const Busy = ({ children }: { children: ReactNode }) => (
 export const Progress = ({ value, max = 1, label }: { value?: number; max?: number; label?: string }) => (
   <progress
     value={value} max={max} aria-label={label} aria-hidden={label ? undefined : true}
-    className="block h-2 w-full appearance-none overflow-hidden rounded-full bg-gray-200 indeterminate:animate-pulse indeterminate:bg-blue-300 motion-reduce:animate-none dark:bg-gray-600 dark:indeterminate:bg-blue-700 [&::-moz-progress-bar]:bg-blue-600 [&:indeterminate::-moz-progress-bar]:bg-transparent [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-blue-600 dark:[&::-moz-progress-bar]:bg-blue-400 dark:[&::-webkit-progress-value]:bg-blue-400"
+    className="block h-2 w-full appearance-none overflow-hidden rounded-full bg-gray-200 motion-safe:indeterminate:animate-pulse indeterminate:bg-blue-300 dark:bg-gray-600 dark:indeterminate:bg-blue-700 [&::-moz-progress-bar]:bg-blue-600 [&:indeterminate::-moz-progress-bar]:bg-transparent [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-blue-600 dark:[&::-moz-progress-bar]:bg-blue-400 dark:[&::-webkit-progress-value]:bg-blue-400"
   />
 );
 
