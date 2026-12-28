@@ -18,10 +18,12 @@ import { formatFlight, formatKm } from '@/lib/distance';
 import type { ConcertUserState } from '@/lib/savedMarks';
 import { saveConcert, type ConcertChange } from '@/lib/saveStatus';
 import type { SourceLink } from '@/lib/sourceLinks';
+import type { StandIn } from '@/lib/standIn';
 import type { TicketLink } from '@/lib/ticketLinks';
 import type { TripLink } from '@/lib/trips/saved';
 import type { FlightBrief, FlightInfo } from '@/lib/flights/view';
 import { ArtistLinks, DateLink, PlaceLinks, type ShowInList } from './ConcertLinks';
+import { ArtistPhoto } from './ConcertPicture';
 import { StatusButtons, StatusIcon } from './ConcertStatus';
 import ConcertSongs from './ConcertSongs';
 import { DelistedNotice } from './Delisted';
@@ -46,6 +48,7 @@ interface Concert {
   postalCode: string | null;
   performers: string[];
   imageUrl: string | null;
+  standIn: StandIn | null;
   organizer: string | null;
   organizerUrl: string | null;
   ticketLinks: TicketLink[];
@@ -358,6 +361,7 @@ export default function ConcertDrawer({
                     <Image src={concert.imageUrl} alt={`Poster: ${concert.eventName}`} fill sizes="460px" className="object-contain" />
                   </button>
                 )}
+                <ArtistPhoto standIn={concert.standIn} sizes="460px" className="h-32 rounded-xl sm:h-60" />
 
                 <div>
                   <h2 id="concert-drawer-title" className="text-[34px] leading-[1.05] font-bold tracking-tight">

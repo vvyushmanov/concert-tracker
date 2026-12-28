@@ -127,6 +127,8 @@ async function fill(): Promise<number> {
     await artist('Alder'), await artist('Birch'), await artist('Cedar'), await artist('Gone'), await artist('No'),
   ];
   await prisma.artist.update({ where: { id: alder }, data: { mbid: '11111111-2222-4333-8444-555555555555', mbidSource: 'musicbrainz' } });
+  // Stands in on the page for the poster that the second concert has none of (lib/standIn.ts)
+  await prisma.artist.update({ where: { id: cedar }, data: { imageUrl: 'https://i.scdn.co/image/STANDIN', imageSource: 'spotify' } });
   await prisma.userArtist.createMany({ data: [
     { userId: me, artistId: alder, favorite: true, playcount: 120, playcount12month: 7, playcountAt: now - 90 * DAY, ...at(300) },
     { userId: me, artistId: birch, viaSpotify: true, ...at(20) },
@@ -167,6 +169,7 @@ async function roundTrip() {
   const text = JSON.stringify(file);
   eq([file.marks.length, file.artists.length, file.trips.length, file.weeks.length, file.plays.at.length, file.concerts.length, Object.keys(file.settings).length], [5, 5, 2, 1, 5, 6, 6], 'something of everything is in it');
   eq(['SECRET', '4711004711', 'SETUP', 'hashedPassword', 'Deleted'].filter((word) => text.includes(word)), [], 'no way to sign in, no connection, nothing deleted');
+  eq([text.includes('STANDIN'), file.concerts.filter((c) => c.listing.image_url === null).length], [false, 1], 'nor a photo as the poster of a concert that has none');
   eq(read(file).unreadable, 0, 'and all of it can be read');
   await wipe();
 

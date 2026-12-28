@@ -41,6 +41,7 @@ import {
 } from '@/lib/concertRow';
 import type { FlightInfo } from '@/lib/flights/view';
 import { toCalendarConcert, toCardConcert, toCountryConcert, toPageConcert } from '@/lib/pageConcert';
+import { initial, standIn } from '@/lib/standIn';
 import { tourKey } from '@/lib/tours';
 import { format } from 'date-fns';
 
@@ -285,6 +286,25 @@ console.log('\nThe concert the browser gets (#12)');
     check(!/lkt_|a note|normalized|latitude|performers/.test(sent), `nor by ${to.name}()`);
   }
   eq(slim.artists[0].artist, { id: 8, name: 'Big Head' }, 'an artist the user does not follow is only a name');
+}
+
+console.log('\nA concert without a poster (#352)');
+{
+  const bare = { cityMapping: { originalCity: 'Köln' }, countryObj: null, ticketLinks: '[]', performers: '[]', dateStart: D, dateEnd: D, venue: 'Halle', eventUrl: EV, status: 'NONE' };
+  const act = (name: string, photo: string | null, over: object = {}) => ({ isPrimary: false, artist: { id: name.length, name, imageUrl: photo, ...over } });
+  const mine = (playcount: number) => ({ followed: true, playcount });
+  const night = (...artists: ReturnType<typeof act>[]) => ({ eventName: 'Night', dateStart: D, imageUrl: null, artists: artists.map((a, i) => ({ ...a, isPrimary: i === 0 })) });
+  const [head, small, big] = [act('Head', 'head.jpg'), act('Small', 'small.jpg', mine(5)), act('Big', 'big.jpg', mine(50))];
+  eq(standIn({ ...night(head, big), imageUrl: 'poster.jpg' }), null, 'a poster needs nobody');
+  eq(standIn(night(head, small, big)), { photo: 'big.jpg', name: 'Big' }, 'the artist the row names first');
+  eq(standIn(night(head, small, act('Big', null, mine(50)))), { photo: 'small.jpg', name: 'Small' }, 'without a photo of them: the next one the user follows');
+  eq(standIn(night(head, act('Big', null, mine(50)))), { photo: 'head.jpg', name: 'Head' }, 'then the headliner');
+  eq(standIn(night(act('Head', null), act('Big', null, mine(50)), act('Guest', 'guest.jpg'))), { photo: null, name: 'Big' }, 'never somebody else on the bill');
+  eq([standIn(night()), standIn({ eventName: 'Night', dateStart: D, imageUrl: null })].map((s) => s?.name), ['Night', 'Night'], 'nobody on the bill: the name of the evening');
+  eq(['Big', 'élan', '…And Oceans', '3 Doors', 'мгла', '!!!', ''].map(initial), ['B', 'É', 'A', '3', 'М', '!', ''], 'the letter');
+  const sent = toPageConcert({ ...bare, ...night(head, big) }, { home: null, nearHours: 0 });
+  eq([sent.imageUrl, sent.standIn], [null, { photo: 'big.jpg', name: 'Big' }], 'the browser gets it beside the poster, never as the poster');
+  check(!('standIn' in toCardConcert({ ...bare, ...night(head), imageUrl: 'poster.jpg' })) && !/big.jpg/.test(JSON.stringify(sent.artists)), 'and no photo it has no use for');
 }
 
 console.log('\nWhere the facts of a concert lead (#191)');
