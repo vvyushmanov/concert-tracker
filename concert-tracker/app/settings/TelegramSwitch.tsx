@@ -3,6 +3,7 @@
 /** Settings, Notifications: the same message in Telegram (#9). Connecting takes a tap here and one on "Start" there. */
 
 import { useCallback, useEffect, useState } from 'react';
+import { Shapes } from '@/app/components/Waiting';
 import type { TelegramState } from '@/lib/telegramChat';
 
 /** While the user is over in Telegram. */
@@ -84,7 +85,7 @@ export default function TelegramSwitch({ on, onSwitch, onConnection }: {
     await ask().then(setState, () => {}); // disconnected on another page: then it didn't turn on
   }, '');
 
-  if (!state) return error ? <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">{error}</p> : null;
+  if (!state) return error ? <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">{error}</p> : <div className="mt-3"><Shapes>Asking how it is with Telegram…</Shapes></div>;
   return (
     <div className="mt-1">
       {state.connected ? (

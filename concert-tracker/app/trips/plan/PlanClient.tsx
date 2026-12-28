@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
+import { Busy } from '@/app/components/Waiting';
 import { daysNeeded, planHref, readAddress, writeAddress, type Address } from '@/lib/trips/address';
 import { costsOf } from '@/lib/trips/costs';
 import type { TripData } from '@/lib/trips/load';
@@ -153,7 +154,7 @@ export default function PlanClient({ trip, userId }: { trip: TripData; userId: s
                 type="button" onClick={() => save(plan)} disabled={saving === 'yes' || plan.picks.length === 0}
                 className="min-h-[44px] flex-none rounded-lg bg-blue-700 px-6 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50"
               >
-                {saving === 'yes' ? 'Saving…' : 'Save trip'}
+                {saving === 'yes' ? <Busy>Saving…</Busy> : 'Save trip'}
               </button>
             </div>
           </div>

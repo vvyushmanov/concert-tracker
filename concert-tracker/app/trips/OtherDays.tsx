@@ -4,6 +4,7 @@
  * When flying a few days earlier or later is cheaper (#392): what one saves, what else changes, and one press to take these days.
  * And when there is no flight on a day of the trip (#404).
  */
+import Waiting from '@/app/components/Waiting';
 import { utcDayStart } from '@/lib/concertDates';
 import { euros } from '@/lib/flights/view';
 import { AROUND, canCompare, cheaperDays, daysChanged, daysWithFlight, openFlights, otherDaysFor, whatChanges, type CheaperDays, type OpenFlight } from '@/lib/trips/cheaperDays';
@@ -35,7 +36,7 @@ export default function OtherDays({ plan, onTake, ...props }: OtherDaysProps) {
   const airports = useAirports();
   const found = flights.map(of);
   if (found.every((m) => m === null)) return null;
-  if (found.some((m) => m === undefined)) return <p className={line}>Looking for cheaper flights up to {AROUND} days earlier or later…</p>;
+  if (found.some((m) => m === undefined)) return <div className={line}><Waiting>Looking for cheaper flights up to {AROUND} days earlier or later…</Waiting></div>;
 
   if (found.includes('failed')) {
     return <p className={line}>Flight prices of other days could not be loaded.<button type="button" onClick={retry} className="ml-1 min-h-[44px] px-2 font-medium underline underline-offset-2">Try again</button></p>;

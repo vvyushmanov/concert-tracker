@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FileUp } from 'lucide-react';
+import { Progress } from '@/app/components/Waiting';
 import type { SpotifyState } from '@/lib/spotify/account';
 
 const PRIVACY = 'https://www.spotify.com/account/privacy/';
@@ -86,8 +87,8 @@ export default function SpotifyHistory({ file, onLoaded }: { file: SpotifyState[
       {said && <p role={said.ok ? 'status' : 'alert'} className={`mt-3 rounded-md border p-4 text-sm ${said.ok ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200' : 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200'}`}>{said.text}</p>}
       {work ? (
         <div className="mt-3 text-sm">
-          <p id="history-work">{work.text}</p>
-          <progress aria-labelledby="history-work" value={work.done} max={1} className="mt-1 h-2 w-full accent-blue-700" />
+          <p>{work.text}</p>
+          <div className="mt-2"><Progress label={work.text} value={work.done} /></div>
           <p className="mt-1 text-gray-600 dark:text-gray-400">Keep this page open.</p>
         </div>
       ) : (

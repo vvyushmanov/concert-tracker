@@ -5,7 +5,7 @@
  * called here. "England" finds the United Kingdom, and its name in the browser's language finds it, too.
  * The list pushes down what follows it, so that a phone's keyboard hides neither.
  */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { countryCalled, findCountries } from '@/lib/countryNames';
 
 const SHOWN = 6;
@@ -22,7 +22,7 @@ function namesInOwnLanguage(): (code: string) => string | undefined {
 
 interface Props {
   label: string;
-  button: string;
+  button: ReactNode;
   placeholder: string;
   disabled: boolean;
   /** Gets the name that was picked, or what was typed. True: it was added. */

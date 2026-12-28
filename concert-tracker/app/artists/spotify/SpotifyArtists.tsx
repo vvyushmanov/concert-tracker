@@ -8,7 +8,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check, Loader2, Plus, RotateCcw } from 'lucide-react';
+import { Check, Plus, RotateCcw } from 'lucide-react';
+import Waiting, { Busy, Spinner } from '@/app/components/Waiting';
 import { normalizeText } from '@/lib/concertList';
 import type { Playlist } from '@/lib/spotify/api';
 import { useBeforeNext } from '@/app/welcome/beforeNext';
@@ -245,11 +246,11 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays, 
           <div className="mt-3 flex flex-wrap gap-2">
             {[...usable, ...(playlists ?? []).filter((p) => progress[`playlist-${p.id}`]).map((p) => ({ id: `playlist-${p.id}`, label: p.name }))].map(({ id, label }) => {
               const p = progress[id];
-              const Icon = !p ? Plus : p.state === 'loading' ? Loader2 : p.state === 'done' ? Check : RotateCcw;
+              const Icon = !p ? Plus : p.state === 'loading' ? Spinner : p.state === 'done' ? Check : RotateCcw;
               return (
                 <button key={id} type="button" disabled={p?.state === 'loading' || p?.state === 'done'} onClick={() => load(id)}
                   className={`${button} border ${p?.state === 'done' ? 'border-green-700 bg-green-50 text-green-900 dark:bg-green-900/30 dark:text-green-200' : 'border-gray-300 bg-white hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:hover:bg-gray-600'}`}>
-                  <Icon aria-hidden="true" className={`h-4 w-4 flex-none ${p?.state === 'loading' ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+                  <Icon aria-hidden="true" className="h-4 w-4 flex-none" />
                   <span className="break-words text-left">{label}{p?.state === 'loading' && p.total ? ` · ${p.read.toLocaleString('en-US')} of ${p.total.toLocaleString('en-US')}` : ''}</span>
                 </button>
               );
@@ -292,7 +293,7 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays, 
               Only with concerts in my countries
             </label>
           </div>
-          {list.length === 0 ? <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">{loading ? 'Still looking…' : 'Nobody fits.'}</p> : (
+          {list.length === 0 ? <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">{loading ? <Waiting>Still looking…</Waiting> : 'Nobody fits.'}</p> : (
             <>
               <label className="mt-4 flex min-h-[44px] cursor-pointer items-center gap-3 border-b border-gray-200 text-sm font-semibold dark:border-gray-700">
                 <input type="checkbox" checked={everyShown} onChange={(e) => pick(list.map((row) => row.key), e.target.checked)} className="h-5 w-5 flex-none accent-blue-600" />
@@ -317,7 +318,7 @@ export default function SpotifyArtists({ available, connected, lacks, hasPlays, 
           )}
           <div className="sticky bottom-[var(--bar-bottom)] -mx-6 -mb-6 mt-4 rounded-b-lg border-t border-gray-200 bg-white px-6 py-3 dark:border-gray-700 dark:bg-gray-800">
             <button type="button" onClick={follow} disabled={busy || chosen.length === 0} className={`${button} bg-blue-700 text-white hover:bg-blue-800 disabled:bg-gray-600`}>
-              {busy ? 'Following…' : chosen.length === 0 ? 'Pick artists to follow' : `Follow ${chosen.length.toLocaleString('en-US')} ${chosen.length === 1 ? 'artist' : 'artists'}`}
+              {busy ? <Busy>Following…</Busy> : chosen.length === 0 ? 'Pick artists to follow' : `Follow ${chosen.length.toLocaleString('en-US')} ${chosen.length === 1 ? 'artist' : 'artists'}`}
             </button>
           </div>
         </section>

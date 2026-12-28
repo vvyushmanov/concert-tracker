@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Luggage } from 'lucide-react';
+import { Shapes } from '@/app/components/Waiting';
 import { isEveningOut } from '@/lib/trips/rides';
 import type { TripTeaser } from '@/lib/trips/teaser';
 import { about, daysText, plural, plusTickets } from '@/lib/trips/view';
@@ -53,7 +54,7 @@ export default function TripCard({ concert, today, heading: Heading, headingClas
     );
   } else if (!trip) {
     // As tall as what comes, so the tickets below stay where they are
-    content = <div role="status" aria-label="Looking for concerts nearby" className="h-[11.5rem] max-w-xl animate-pulse rounded-lg bg-gray-100 dark:bg-gray-700/50 motion-reduce:animate-none" />;
+    content = <Shapes className="h-[11.5rem] max-w-xl">Looking for concerts nearby…</Shapes>;
   } else if (trip.problem) {
     content = (
       <p className="text-sm">

@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { CalendarCheck, CalendarX, CloudAlert, Headphones, Music, Plane, TriangleAlert, UserCheck, UserPlus, X } from 'lucide-react';
 import { NotificationType } from '@prisma/client';
+import Waiting from '@/app/components/Waiting';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { toTopIfOpen } from './BarLink';
 import { notificationHref } from './notificationLink';
@@ -68,9 +69,7 @@ export default function NotificationPanel({ onClose }: NotificationPanelProps) {
       {/* Notifications List */}
       <div className="max-h-[min(24rem,60dvh)] overflow-y-auto">
         {loading ? (
-          <div className="p-8 text-center text-gray-500 dark:text-gray-400">
-            Loading...
-          </div>
+          <Waiting className="justify-center p-8">Loading notifications…</Waiting>
         ) : notifications.length === 0 && error ? null : notifications.length === 0 ? (
           <div className="p-8 text-center text-gray-500 dark:text-gray-400">
             No notifications

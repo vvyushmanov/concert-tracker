@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { Busy } from '@/app/components/Waiting';
 /** The user's notes on a saved trip, like those on a concert. */
 export default function Notes({ notes, onSave }: { notes: string; onSave: (notes: string) => Promise<boolean | null> }) {
   /** What is on the server: from the page, or saved here a moment ago. */
@@ -35,7 +36,7 @@ export default function Notes({ notes, onSave }: { notes: string; onSave: (notes
       <div aria-live="polite" className="mt-1 flex min-h-11 flex-wrap items-center gap-3 text-sm">
         {dirty ? (
           <>
-            <button type="button" onClick={save} disabled={state === 'saving'} className="min-h-[44px] rounded-lg border border-gray-300 px-4 font-medium hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700">{state === 'saving' ? 'Saving…' : 'Save notes'}</button>
+            <button type="button" onClick={save} disabled={state === 'saving'} className="min-h-[44px] rounded-lg border border-gray-300 px-4 font-medium hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700">{state === 'saving' ? <Busy>Saving…</Busy> : 'Save notes'}</button>
             <button type="button" onClick={() => setDraft(stored)} className="min-h-[44px] font-medium underline underline-offset-2 text-gray-600 dark:text-gray-400">Undo changes</button>
             {state === 'failed' && <span className="text-red-700 dark:text-red-400">Not saved. Try again in a moment.</span>}
           </>

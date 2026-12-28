@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import Waiting, { Busy } from '@/app/components/Waiting';
 import { ProviderLogo } from '@/app/components/ProviderButtons';
 import type { DriveState } from '@/lib/driveBackup/account';
 
@@ -93,7 +94,7 @@ export default function BackupOnDrive({ isAdmin, ended, state, setState }: { isA
               <ProviderLogo id="google" />
               <p className="min-w-0">
                 <span className="block break-words font-semibold">On{state.account && `: ${state.account}`}</span>
-                <span className={`block ${quiet}`} aria-live="polite">{working ? 'Copying…' : whatIsThere(drive)}</span>
+                <span className={`block ${quiet}`} aria-live="polite">{working ? <Waiting isSaid={false}>Copying…</Waiting> : whatIsThere(drive)}</span>
               </p>
             </div>
           )}
@@ -123,7 +124,7 @@ export default function BackupOnDrive({ isAdmin, ended, state, setState }: { isA
         <div className="mt-4 flex flex-wrap gap-3">
           {/* Not a Link: it leaves the site, and looking ahead at it would start connecting. */}
           {state.available && (!drive || over) && <a href={CONNECT} className={over ? primary : plain}>{over ? 'Allow it again' : 'Switch it on'}</a>}
-          {state.available && drive && !over && <button type="button" onClick={() => act('POST')} disabled={busy || working} className={plain}>{busy || working ? 'Copying…' : 'Copy now'}</button>}
+          {state.available && drive && !over && <button type="button" onClick={() => act('POST')} disabled={busy || working} className={plain}>{busy || working ? <Busy>Copying…</Busy> : 'Copy now'}</button>}
           {drive && <button type="button" onClick={() => act('DELETE')} disabled={busy} className={danger}>Switch it off</button>}
         </div>
       )}

@@ -3,6 +3,7 @@
 /** A flight, a train or a bus the user chose for a way (#358): what it is, and where a flight is sold. */
 import { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
+import Waiting from '@/app/components/Waiting';
 import { concertDayKey } from '@/lib/concertDates';
 import type { WhyNot } from '@/lib/flights/onSale';
 import type { Seller } from '@/lib/flights/sources';
@@ -58,7 +59,7 @@ export function Sellers({ ticket }: { ticket: Ticket }) {
   return (
     <div className="basis-full">
       <p role="status" className={quiet}>
-        {found === 'asking' ? 'Looking for who sells it. This can take a minute.' : sellers.length > 0 ? 'Sold by:' : 'sellers' in found ? 'We don’t find these flights on sale any more.' : 'We can’t look up who sells it at the moment.'}
+        {found === 'asking' ? <Waiting isSaid={false}>Looking for who sells it. This can take a minute.</Waiting> : sellers.length > 0 ? 'Sold by:' : 'sellers' in found ? 'We don’t find these flights on sale any more.' : 'We can’t look up who sells it at the moment.'}
       </p>
       {sellers.length > 0 && (
         <ul aria-label="Where to buy" className="flex flex-wrap gap-x-5">

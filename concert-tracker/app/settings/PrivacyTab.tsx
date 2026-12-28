@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 
+import Waiting, { Busy } from '@/app/components/Waiting';
 type StatusMessage = { type: 'success' | 'error'; text: string } | null;
 
 export default function PrivacyTab() {
@@ -67,7 +68,7 @@ export default function PrivacyTab() {
   if (loading) {
     return (
       <div className="text-center py-8">
-        <div className="text-gray-600 dark:text-gray-400">Loading privacy settings...</div>
+        <Waiting className="justify-center">Loading privacy settings…</Waiting>
       </div>
     );
   }
@@ -162,7 +163,7 @@ export default function PrivacyTab() {
           disabled={saving}
           className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors dark:disabled:bg-gray-600"
         >
-          {saving ? 'Saving...' : 'Save Privacy Settings'}
+          {saving ? <Busy>Saving…</Busy> : 'Save Privacy Settings'}
         </button>
       </div>
     </div>

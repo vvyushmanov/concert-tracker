@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Waiting from '@/app/components/Waiting';
 import ConcertDrawer, { type TourDate } from './components/ConcertDrawer';
 import ConcertFilterBar from './ConcertFilterBar';
 import ConcertLenses from './ConcertLenses';
@@ -470,7 +471,7 @@ export default function ConcertGrid({ initialConcerts, serverToday, homeCity, ha
             )}
             <div className="mt-6 text-center" aria-live="polite">
               {pastLoading ? (
-                <span className="text-gray-600 dark:text-gray-400">Loading past concerts…</span>
+                <Waiting isSaid={false} className="justify-center">Loading past concerts…</Waiting>
               ) : pastHasMore ? (
                 <button
                   onClick={() => loadPast(pastConcerts.length)}

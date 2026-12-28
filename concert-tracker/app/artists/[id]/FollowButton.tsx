@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Plus } from 'lucide-react';
 
+import { Spinner } from '@/app/components/Waiting';
 export default function FollowButton({
   artistId,
   initialFollowing,
@@ -41,16 +42,14 @@ export default function FollowButton({
             : 'bg-blue-600 text-white hover:bg-blue-700'
         }`}
       >
-        {busy ? '…' : (
-          <span className="inline-flex items-center gap-1.5">
-            {following ? (
-              <Check aria-hidden="true" className="h-4 w-4 flex-none" />
-            ) : (
-              <Plus aria-hidden="true" className="h-4 w-4 flex-none" />
-            )}
-            {following ? 'Following' : 'Follow'}
-          </span>
-        )}
+        <span className="inline-flex items-center gap-1.5">
+          {busy ? <Spinner /> : following ? (
+            <Check aria-hidden="true" className="h-4 w-4 flex-none" />
+          ) : (
+            <Plus aria-hidden="true" className="h-4 w-4 flex-none" />
+          )}
+          {following ? 'Following' : 'Follow'}
+        </span>
       </button>
       {failed && <p role="alert" className="text-sm text-red-700 dark:text-red-400">That didn&apos;t work. Try again.</p>}
     </>

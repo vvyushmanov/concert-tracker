@@ -7,6 +7,7 @@ import { ReloadBadges } from './BadgesContext';
 import { useWayToTop } from './BarLink';
 import BottomBar from './BottomBar';
 import CalendarOffer from './CalendarOffer';
+import PageProgress from './PageProgress';
 import TopBar from './TopBar';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { takeEarlyInput, typeAgain } from '@/lib/earlyInput';
@@ -121,6 +122,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </a>
       )}
       {bars && <TopBar {...props} />}
+      <PageProgress />
       <main id="main-content" tabIndex={-1} className={`outline-none ${bars ? 'pt-[var(--bar-top)] pb-[var(--bar-bottom)]' : ''}`}>
         {children}
       </main>

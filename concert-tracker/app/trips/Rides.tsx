@@ -1,6 +1,7 @@
 /** The ways of a plan, there, back and in between: by the timetable where there is one (#222), else as estimated. */
 import type { ReactNode } from 'react';
 import { Plane, TrainFront } from 'lucide-react';
+import Waiting from '@/app/components/Waiting';
 import type { Ride, TripConcert, TripRules, Way } from '@/lib/trips/rules';
 import { bestOf, bestRide, connectionText, lateText, linesText, rideProblem, type Ask, type Connection, type Known } from '@/lib/trips/timetable';
 import { lateFor, type InTimeFor } from '@/lib/trips/tickets';
@@ -37,7 +38,7 @@ function Timed({ best, others, euros, like }: { best: Connection; others: number
 }
 
 const Guess = ({ known }: { known: Known | undefined }) =>
-  known === undefined ? null : (
+  known === undefined ? <Waiting>Looking at the timetables…</Waiting> : (
     <p className={quiet}>
       {known.times === null ? 'Estimated from the distance' : known.times === 'later' ? 'The timetables of this day aren’t out yet: estimated from the distance' : 'No train or bus in the timetables we know: estimated from the distance'}
     </p>

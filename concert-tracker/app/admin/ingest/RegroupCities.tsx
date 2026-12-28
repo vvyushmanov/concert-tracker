@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { Busy } from '@/app/components/Waiting';
 /** Makes the listed changes, and only those: each has a key. */
 export default function RegroupCities({ keys, moves }: { keys: string[]; moves: number }) {
   const router = useRouter();
@@ -37,7 +38,7 @@ export default function RegroupCities({ keys, moves }: { keys: string[]; moves: 
           disabled={busy}
           className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors dark:disabled:bg-gray-600"
         >
-          {busy ? 'Regrouping…' : `Regroup (${moves} moved)`}
+          {busy ? <Busy>Regrouping…</Busy> : `Regroup (${moves} moved)`}
         </button>
       )}
       <p role="status" className={message?.ok ? 'text-sm text-green-800 dark:text-green-300' : 'text-sm text-red-700 dark:text-red-400'}>{message?.text}</p>

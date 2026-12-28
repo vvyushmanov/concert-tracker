@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import { Globe, MicVocal, Music, Plus } from 'lucide-react';
 
+import Waiting, { Busy } from '@/app/components/Waiting';
 interface User {
   id: number;
   username: string;
@@ -176,7 +177,7 @@ export default function UsersManagement({ spotify }: { spotify: boolean }) {
   };
 
   if (loading) {
-    return <div className="text-center py-8">Loading users...</div>;
+    return <div className="py-8"><Waiting className="justify-center">Loading users…</Waiting></div>;
   }
 
   return (
@@ -259,7 +260,7 @@ export default function UsersManagement({ spotify }: { spotify: boolean }) {
               disabled={creating}
               className="px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 disabled:opacity-50"
             >
-              {creating ? 'Creating...' : 'Create User'}
+              {creating ? <Busy>Creating…</Busy> : 'Create User'}
             </button>
             <button
               type="button"

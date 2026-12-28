@@ -6,7 +6,8 @@
  */
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Clock, Loader2 } from 'lucide-react';
+import { Clock } from 'lucide-react';
+import Waiting from '@/app/components/Waiting';
 import type { Looking } from '@/lib/concertSearch/soon';
 import { lookingText, onlyOf } from '@/lib/lookingText';
 
@@ -38,10 +39,10 @@ export default function LookingForConcerts({ search, artistId, className = '' }:
   }, [count, onPage, artistId, router]);
 
   if (!said) return null;
-  const Icon = count > 0 ? Loader2 : Clock;
+  if (count > 0) return <Waiting className={className}>{lookingText(said)}</Waiting>;
   return (
     <p role="status" className={`flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300 ${className}`}>
-      <Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 flex-none ${count > 0 ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+      <Clock aria-hidden="true" className="mt-0.5 h-4 w-4 flex-none" />
       <span className="min-w-0 break-words">{lookingText(said)}</span>
     </p>
   );

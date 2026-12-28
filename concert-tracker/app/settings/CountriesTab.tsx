@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import Waiting, { Busy } from '@/app/components/Waiting';
 import CountryField from '@/app/components/CountryField';
 import LookingForConcerts from '@/app/components/LookingForConcerts';
 import type { Looking } from '@/lib/concertSearch/soon';
@@ -156,7 +157,7 @@ export default function CountriesTab({ isAdmin, search }: { isAdmin: boolean; se
   if (loading) {
     return (
       <div className="text-center py-8">
-        <div className="text-gray-600 dark:text-gray-400">Loading countries...</div>
+        <Waiting className="justify-center">Loading countries…</Waiting>
       </div>
     );
   }
@@ -193,7 +194,7 @@ export default function CountriesTab({ isAdmin, search }: { isAdmin: boolean; se
 
         {/* Add Country Section */}
         <div className="mb-6 pb-6 border-b border-gray-200 dark:border-gray-700">
-          <CountryField label="Add New Country" button={addingCountry ? 'Adding...' : 'Add Country'} placeholder="Country name or ISO code (e.g., Germany or DE)" disabled={addingCountry} onAdd={handleAddCountry} />
+          <CountryField label="Add New Country" button={addingCountry ? <Busy>Adding…</Busy> : 'Add Country'} placeholder="Country name or ISO code (e.g., Germany or DE)" disabled={addingCountry} onAdd={handleAddCountry} />
         </div>
 
         {/* Search Bar */}
@@ -247,7 +248,7 @@ export default function CountriesTab({ isAdmin, search }: { isAdmin: boolean; se
                     } disabled:opacity-50 disabled:cursor-not-allowed`}
                   >
                     {updatingCountryId === country.id
-                      ? 'Updating...'
+                      ? <Busy>Updating…</Busy>
                       : country.userActive
                       ? 'Deactivate'
                       : 'Activate'}
@@ -259,7 +260,7 @@ export default function CountriesTab({ isAdmin, search }: { isAdmin: boolean; se
                       disabled={deletingCountryId === country.id}
                       className="px-3 py-1 text-sm text-red-600 hover:text-red-800 disabled:text-gray-400 dark:text-red-400 dark:hover:text-red-300 dark:disabled:text-gray-500"
                     >
-                      {deletingCountryId === country.id ? 'Deleting...' : 'Delete'}
+                      {deletingCountryId === country.id ? <Busy>Deleting…</Busy> : 'Delete'}
                     </button>
                   )}
                 </div>
@@ -296,7 +297,7 @@ export default function CountriesTab({ isAdmin, search }: { isAdmin: boolean; se
                 disabled={deletingCountryId === deleteTarget.id}
                 className="px-4 py-2 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 disabled:bg-gray-400 disabled:cursor-not-allowed dark:disabled:bg-gray-600"
               >
-                {deletingCountryId === deleteTarget.id ? 'Deleting...' : 'Delete'}
+                {deletingCountryId === deleteTarget.id ? <Busy>Deleting…</Busy> : 'Delete'}
               </button>
             </div>
           </div>

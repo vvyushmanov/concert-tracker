@@ -2,6 +2,7 @@
 
 /** Below a way of the trip: what there is for it, to choose one and keep it (#357, #358). */
 import { useEffect, useRef, useState } from 'react';
+import Waiting from '@/app/components/Waiting';
 import { concertDayKey } from '@/lib/concertDates';
 import type { WhyNot } from '@/lib/flights/onSale';
 import { euros } from '@/lib/flights/view';
@@ -271,11 +272,14 @@ function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; 
         {airports === 'failed' && <p className={quiet}>Which other airports there are could not be loaded.</p>}
       </div>
       <p role="status" className={quiet}>
-        {isWaiting ? 'Looking for flights. This can take a minute.' : searches.length === 0 ? (pairs.length > 0 ? `One of these flights would end where it begins. Choose another airport${both ? `, or ${onlyText.toLowerCase()}` : ''}.` : 'Choose an airport on each side.') : onlyWhy ? WHY[onlyWhy] : offers.length === 0 ? 'No flights found for these days.' : `${plural(offers.length, 'flight')} for one person, the best by price and time first.`}
-        {isWaiting && several && <span aria-hidden="true"> {searches.length - waiting} of {searches.length} pairs of airports looked at.</span>}
+        {isWaiting ? (
+          <Waiting isSaid={false} steps={several ? { done: searches.length - waiting, of: searches.length, text: `${searches.length - waiting} of ${searches.length} pairs of airports looked at.` } : undefined}>
+            Looking for flights. This can take a minute.
+          </Waiting>
+        ) : searches.length === 0 ? (pairs.length > 0 ? `One of these flights would end where it begins. Choose another airport${both ? `, or ${onlyText.toLowerCase()}` : ''}.` : 'Choose an airport on each side.') : onlyWhy ? WHY[onlyWhy] : offers.length === 0 ? 'No flights found for these days.' : `${plural(offers.length, 'flight')} for one person, the best by price and time first.`}
       </p>
       {!onlyWhy && missing.map(({ why, list }) => <p key={why} className={quiet}>{WHY[why]} Not looked at: {list.map(({ home, city }) => (isBack ? `${city} → ${home}` : `${home} → ${city}`)).join(', ')}.</p>)}
-      {around.some(({ month }) => month === undefined) && <p className={quiet}>{isNothing ? 'Looking at the days around…' : 'Comparing with single tickets…'}</p>}
+      {around.some(({ month }) => month === undefined) && <Waiting>{isNothing ? 'Looking at the days around…' : 'Comparing with single tickets…'}</Waiting>}
       {none.map((n) => <NoFlight key={n.end} {...n} onTake={air.onDays} />)}
       {singles.length > 0 && (isNothing || isCheaper) && (
         <div role="group" aria-label="Single tickets" className="grid justify-items-start gap-2 text-sm">

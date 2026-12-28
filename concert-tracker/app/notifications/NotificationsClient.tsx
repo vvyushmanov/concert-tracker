@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { NotificationType } from '@prisma/client';
+import Waiting from '@/app/components/Waiting';
 import { useFilterQuery } from '@/app/useFilterQuery';
 import { notificationHref } from '@/app/components/notificationLink';
 import { useNotifications, type Notification } from '@/app/components/useNotifications';
@@ -126,9 +127,7 @@ export default function NotificationsClient() {
         {/* Notifications List */}
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md">
           {loading ? (
-            <div className="p-12 text-center text-gray-500 dark:text-gray-400">
-              Loading notifications...
-            </div>
+            <Waiting className="justify-center p-12">Loading notifications…</Waiting>
           ) : notifications.length === 0 && error ? null : filteredNotifications.length === 0 ? (
             <div className="p-12 text-center text-gray-500 dark:text-gray-400">
               {filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
