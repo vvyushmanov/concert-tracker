@@ -29,6 +29,17 @@ const fine = async (page: Page) => {
   expect(await sideways(page)).toBe(0);
 };
 
+test.describe('for whoever asked for less motion', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+  test('the bar of a refresh that gets ready stands still', async ({ page }) => {
+    await server(page, { running: { ...RUN, progress: null } });
+    await page.goto('/admin/settings');
+    const bar = section(page).locator('progress');
+    await expect(bar).toBeVisible();
+    expect(await bar.evaluate((el) => el.getAnimations().length)).toBe(0);
+  });
+});
+
 test('a refresh is started, and says how far it is and how it ended', async ({ page }) => {
   await page.clock.install();
   const says = await server(page, {}, () => {

@@ -3,6 +3,7 @@
 import { useContext, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarDays, Luggage, MicVocal, Music } from 'lucide-react';
+import Waiting from '@/app/components/Waiting';
 import { daysText } from '@/lib/trips/view';
 import { ReloadBadges } from '@/app/components/BadgesContext';
 import Invites from '@/app/components/Invites';
@@ -271,9 +272,7 @@ export default function FriendsClient({ isAdmin, available }: { isAdmin: boolean
 
           <div className="p-6">
             {loading ? (
-              <div className="text-center py-12 text-gray-500 dark:text-gray-400">
-                Loading...
-              </div>
+              <Waiting className="justify-center py-12">Loading your friends…</Waiting>
             ) : (
               <>
                 {/* Friends List Tab */}

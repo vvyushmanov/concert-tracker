@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { Busy, Shapes } from '@/app/components/Waiting';
 import DepartureAirports from './DepartureAirports';
 import {
   DEFAULT_NEAR_HOURS,
@@ -136,6 +137,8 @@ export default function HomeCitySection({ brief = false, onLoaded }: { brief?: b
 
       {loadFailed && <p className="mt-4 text-sm text-red-700 dark:text-red-400">Couldn&apos;t load your home city. Reload the page.</p>}
 
+      {!loaded && <div className="mt-4"><Shapes className="h-11 sm:max-w-xs">Loading your home city…</Shapes></div>}
+
       {home && !editing && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <p className="w-full sm:w-auto sm:mr-2 text-base font-semibold">{home.name}</p>
@@ -170,7 +173,7 @@ export default function HomeCitySection({ brief = false, onLoaded }: { brief?: b
               disabled={searching || saving || query.trim().length < 2}
               className="min-h-[44px] px-5 rounded-md bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:bg-gray-200 disabled:text-gray-600 disabled:cursor-not-allowed dark:disabled:bg-gray-700 dark:disabled:text-gray-300"
             >
-              {searching ? 'Searching…' : 'Search'}
+              {searching ? <Busy>Searching…</Busy> : 'Search'}
             </button>
             {editing && (
               <button

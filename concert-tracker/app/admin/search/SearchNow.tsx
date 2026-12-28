@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { Busy } from '@/app/components/Waiting';
 /** While a search runs, the page looks again so often. */
 const AGAIN_MS = 5000;
 
@@ -41,7 +42,7 @@ export default function SearchNow({ isRunning, price }: { isRunning: boolean; pr
           type="button" onClick={start} disabled={isRunning || starting}
           className="rounded-md bg-blue-600 px-4 py-2 text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-600"
         >
-          {isRunning ? 'Searching…' : 'Search now'}
+          {isRunning ? <Busy>Searching…</Busy> : 'Search now'}
         </button>
       </div>
       <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">

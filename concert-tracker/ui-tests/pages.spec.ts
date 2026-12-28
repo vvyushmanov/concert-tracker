@@ -156,7 +156,7 @@ async function check(page: Page, url: string) {
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
   // What the page loads after its first paint.
   await page.waitForLoadState('networkidle');
-  await expect(page.getByText(/^Loading/).filter({ visible: true })).toHaveCount(0);
+  await expect(page.locator('[data-waiting]')).toHaveCount(0);
   expect(await sideways(page), 'px to scroll sideways').toBe(0);
   await noSeriousProblems(page);
   expect(await lightInTheDark(page), 'light in the dark colours').toEqual([]);

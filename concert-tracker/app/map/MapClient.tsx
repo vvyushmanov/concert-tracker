@@ -3,6 +3,7 @@
 import { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, Flame, List, ListFilter, MapPinOff, Music, Trash2, TriangleAlert } from 'lucide-react';
+import Waiting from '@/app/components/Waiting';
 import { concertDayKey, DAY_SECONDS, parseDayKey } from '@/lib/concertDates';
 import {
   clearedOnMap,
@@ -253,7 +254,7 @@ export default function MapClient({ userId, nearHome, hasFavorites, countryNames
               Map
             </h1>
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-              {loading ? 'Loading...' : `${filteredConcerts.length} concerts found`}
+              {loading ? 'Concerts' : `${filteredConcerts.length} concerts found`}
               {filters.lens === 'saved' && ' • Saved only'}
               {filters.lens === 'near' && ' • Closer to home'}
               {filters.fav && ' • Favorite artists'}
@@ -521,10 +522,7 @@ export default function MapClient({ userId, nearHome, hasFavorites, countryNames
             <>
               {loading && (
                 <div className="absolute inset-0 flex items-center justify-center z-10 bg-white/80 dark:bg-gray-900/80">
-                  <div className="text-center">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-                    <p className="text-gray-600 dark:text-gray-400">Loading concerts...</p>
-                  </div>
+                  <Waiting>Loading concerts…</Waiting>
                 </div>
               )}
               {!loading && filteredConcerts.length === 0 && (

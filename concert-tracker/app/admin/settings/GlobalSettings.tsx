@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import Waiting, { Busy } from '@/app/components/Waiting';
 import MetadataRefresh from './MetadataRefresh';
 
 interface Setting {
@@ -277,7 +278,7 @@ export default function GlobalSettings() {
   if (loading) {
     return (
       <div className="text-center py-8">
-        <div className="text-gray-600 dark:text-gray-400">Loading admin settings...</div>
+        <Waiting className="justify-center">Loading admin settings…</Waiting>
       </div>
     );
   }
@@ -347,7 +348,7 @@ export default function GlobalSettings() {
             disabled={saving}
             className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors dark:disabled:bg-gray-600"
           >
-            {saving ? 'Saving...' : 'Save Global Settings'}
+            {saving ? <Busy>Saving…</Busy> : 'Save Global Settings'}
           </button>
         </div>
       </div>
@@ -379,7 +380,7 @@ export default function GlobalSettings() {
               disabled={addingCountry}
               className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors dark:disabled:bg-gray-600"
             >
-              {addingCountry ? 'Adding...' : 'Add Country'}
+              {addingCountry ? <Busy>Adding…</Busy> : 'Add Country'}
             </button>
           </div>
         </div>
@@ -421,7 +422,7 @@ export default function GlobalSettings() {
                     disabled={deletingCountryId === country.id}
                     className="px-3 py-1 text-sm text-red-600 hover:text-red-800 disabled:text-gray-400 dark:text-red-400 dark:hover:text-red-300 dark:disabled:text-gray-500"
                   >
-                    {deletingCountryId === country.id ? 'Deleting...' : 'Delete'}
+                    {deletingCountryId === country.id ? <Busy>Deleting…</Busy> : 'Delete'}
                   </button>
                 </div>
               </div>
@@ -461,7 +462,7 @@ export default function GlobalSettings() {
                 disabled={deletingCountryId === deleteTarget.id}
                 className="px-4 py-2 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 disabled:bg-gray-400 disabled:cursor-not-allowed dark:disabled:bg-gray-600"
               >
-                {deletingCountryId === deleteTarget.id ? 'Deleting...' : 'Delete'}
+                {deletingCountryId === deleteTarget.id ? <Busy>Deleting…</Busy> : 'Delete'}
               </button>
             </div>
           </div>

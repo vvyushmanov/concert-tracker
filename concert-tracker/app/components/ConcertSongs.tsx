@@ -4,7 +4,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
-import { ExternalLink, ListMusic, Loader2 } from 'lucide-react';
+import { ExternalLink, ListMusic } from 'lucide-react';
+import Waiting, { Busy } from '@/app/components/Waiting';
 import { concertDay } from '@/lib/concertDates';
 import type { ConcertSongs as Songs } from '@/lib/spotify/concertSongs';
 import type { PlaylistState } from '@/lib/spotify/playlist';
@@ -100,9 +101,7 @@ export default function ConcertSongs({ concertId, heading: Heading, headingClass
       ))}
 
       {songs.due && (
-        <p role="status" className="flex min-h-[44px] items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-          <Loader2 aria-hidden="true" className="h-4 w-4 flex-none animate-spin motion-reduce:animate-none" />Looking up what they have played lately…
-        </p>
+        <Waiting className="min-h-[44px] items-center">Looking up what they have played lately…</Waiting>
       )}
 
       {playlist && (
@@ -118,8 +117,8 @@ export default function ConcertSongs({ concertId, heading: Heading, headingClass
           {there && <a href={playlist.url} target="_blank" rel="noopener noreferrer" className={blue}><ListMusic aria-hidden="true" className="h-4 w-4 flex-none" />Open the playlist</a>}
           {can === 'make' && (
             <button type="button" onClick={make} disabled={busy} className={there ? plain : blue}>
-              {busy ? <Loader2 aria-hidden="true" className="h-4 w-4 flex-none animate-spin motion-reduce:animate-none" /> : !there && <ListMusic aria-hidden="true" className="h-4 w-4 flex-none" />}
-              {busy ? 'Looking for the songs…' : there ? 'Update it now' : playlist ? 'Make a new one' : 'Make a playlist on Spotify'}
+              {!busy && !there && <ListMusic aria-hidden="true" className="h-4 w-4 flex-none" />}
+              {busy ? <Busy>Looking for the songs…</Busy> : there ? 'Update it now' : playlist ? 'Make a new one' : 'Make a playlist on Spotify'}
             </button>
           )}
           {(can === 'connect' || can === 'reconnect') && <Link href="/settings?tab=spotify" className={plain}><ListMusic aria-hidden="true" className="h-4 w-4 flex-none" />{can === 'connect' ? 'Connect Spotify to make a playlist' : 'Connect Spotify again to make a playlist'}</Link>}

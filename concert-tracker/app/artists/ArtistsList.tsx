@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Globe, Headphones, Heart, Music, Search, Volume2, X } from 'lucide-react';
+import { Busy, Spinner } from '@/app/components/Waiting';
 import FavoriteButton from './FavoriteButton';
 import FavoritesByPlays from './FavoritesByPlays';
 import { useFavorites } from './useFavorites';
@@ -198,12 +199,10 @@ export default function ArtistsList({ artists: loaded, show: opensWith = 'concer
                 title="Unfollow this artist"
                 className="absolute top-2 right-2 z-10 px-3 py-1 rounded-full text-xs font-medium bg-white/95 dark:bg-gray-900/90 text-red-600 dark:text-red-400 border border-red-300 dark:border-red-700 shadow-sm hover:bg-red-600 hover:text-white hover:border-red-600 transition-colors disabled:opacity-50"
               >
-                {unfollowingId === artist.id ? '…' : (
-                  <span className="inline-flex items-center gap-1">
-                    <X aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
-                    Unfollow
-                  </span>
-                )}
+                <span className="inline-flex items-center gap-1">
+                  {unfollowingId === artist.id ? <Spinner className="h-3.5 w-3.5" /> : <X aria-hidden="true" className="h-3.5 w-3.5 flex-none" />}
+                  Unfollow
+                </span>
               </button>
 
               {artist.imageUrl && (
@@ -257,8 +256,12 @@ export default function ArtistsList({ artists: loaded, show: opensWith = 'concer
                   )}
                   {artist.search && (
                     <div className="flex items-center gap-2">
-                      <Search aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
-                      <span>{artist.search === 'now' ? 'Looking for concerts…' : 'Looked for over the next days'}</span>
+                      {artist.search === 'now' ? <Busy>Looking for concerts…</Busy> : (
+                        <>
+                          <Search aria-hidden="true" className="h-4 w-4 flex-none text-gray-500 dark:text-gray-400" />
+                          <span>Looked for over the next days</span>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>

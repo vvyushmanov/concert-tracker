@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 
+import Waiting from '@/app/components/Waiting';
 interface AuditLogEntry {
   id: number;
   /** Null: they are deleted. */
@@ -108,7 +109,7 @@ export default function AuditLog() {
         {/* Audit Log Table */}
         {logs.length === 0 ? (
           <div className="text-center text-gray-600 py-8 dark:text-gray-400">
-            {loading ? 'Loading audit logs...' : filterKey ? 'No audit logs match your filter' : 'No audit logs found'}
+            {loading ? <Waiting className="justify-center">Loading audit logs…</Waiting> : filterKey ? 'No audit logs match your filter' : 'No audit logs found'}
           </div>
         ) : (
           <div className="overflow-x-auto">

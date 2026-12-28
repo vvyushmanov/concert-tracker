@@ -3,6 +3,7 @@
 /** The button that refreshes the metadata of all artists, how far the run at work is, and how the last one ended (#192). */
 import { useCallback, useEffect, useState } from 'react';
 import type { JobOutcome } from '@prisma/client';
+import { Busy, Progress } from '@/app/components/Waiting';
 import { countOf, duration, secondsLeft, stepOf } from '@/lib/jobProgress';
 import type { RefreshState } from '@/lib/metadataJobs';
 
@@ -18,9 +19,6 @@ const OUTCOME: Record<JobOutcome, { text: string; color: string }> = {
   FAILED: { text: 'Failed', color: 'text-red-700 dark:text-red-400' },
   INTERRUPTED: { text: 'Interrupted by a restart of the server', color: 'text-amber-800 dark:text-amber-200' },
 };
-/** Each browser draws it in its own way, unless told. */
-const BAR = 'mt-2 block h-2 w-full appearance-none overflow-hidden rounded-full bg-gray-200 indeterminate:animate-pulse indeterminate:bg-blue-300 dark:bg-gray-600 dark:indeterminate:bg-blue-700 '
-  + '[&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-blue-600 [&::-moz-progress-bar]:bg-blue-600 [&:indeterminate::-moz-progress-bar]:bg-transparent';
 const upper = (s: string) => s[0].toUpperCase() + s.slice(1);
 const ago = (seconds: number) => (seconds < 60 ? 'just now' : `${duration(seconds)} ago`);
 
@@ -32,7 +30,7 @@ function Running({ run, now }: { run: NonNullable<RefreshState['running']>; now:
     <div className="mt-4 rounded-md border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900/40 dark:text-gray-300">
       <p className="font-medium text-gray-900 dark:text-gray-100">{p ? upper(stepOf(p)) : 'Getting ready'}</p>
       {/* Without a value it pulses: nobody knows how many there are */}
-      <progress aria-label="This step" className={BAR} {...(p && p.of > 0 && { value: p.done, max: p.of })} />
+      <div className="mt-2"><Progress label="This step" {...(p && p.of > 0 && { value: p.done, max: p.of })} /></div>
       {p && countOf(p) && (
         <p className="mt-2">
           {countOf(p)}.
@@ -129,7 +127,7 @@ export default function MetadataRefresh() {
         disabled={running || starting}
         className="rounded-md bg-blue-600 px-6 py-2 text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-600"
       >
-        {running ? 'Refreshing…' : 'Refresh all artist metadata'}
+        {running ? <Busy>Refreshing…</Busy> : 'Refresh all artist metadata'}
       </button>
       {error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">{error}</p>}
       {state?.running ? <Running run={state.running} now={state.now} /> : state?.last && <Last run={state.last} now={state.now} />}

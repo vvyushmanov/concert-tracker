@@ -5,6 +5,7 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Cloud, Download, FileUp } from 'lucide-react';
+import Waiting, { Busy } from '@/app/components/Waiting';
 import type { LeftOut, Outcome } from '@/lib/backup/import';
 import { MAX_BYTES, MAX_PACKED, pack, TOO_LARGE } from '@/lib/backup/pack';
 import type { CopyToChoose, DriveState } from '@/lib/driveBackup/account';
@@ -127,7 +128,7 @@ export default function BackupTab({ isAdmin, ended }: { isAdmin: boolean; ended:
       </p>
       <p className={`mt-2 ${grey}`}>Whoever has the file can read it, also your private notes, your passport&apos;s country and your visas.</p>
       <button type="button" onClick={download} disabled={busy !== null} className={`mt-4 ${plain}`}>
-        <Download aria-hidden="true" className="h-4 w-4 flex-none" />{busy === 'making' ? 'Making the file…' : 'Download'}
+        <Download aria-hidden="true" className="h-4 w-4 flex-none" />{busy === 'making' ? <Busy>Making the file…</Busy> : 'Download'}
       </button>
 
       <BackupOnDrive isAdmin={isAdmin} ended={ended} state={drive} setState={setDrive} />
@@ -141,22 +142,22 @@ export default function BackupTab({ isAdmin, ended }: { isAdmin: boolean; ended:
         {problem && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{problem}</p>}
         {preview && <Preview {...preview} />}
         {there && <Copies {...there} account={drive?.account ?? null} busy={busy !== null} onChoose={take} />}
-        {busy === 'importing' && <p role="status" className="mt-4 text-sm">Importing. A long history takes a minute: keep this page open.</p>}
+        {busy === 'importing' && <Waiting className="mt-4">Importing. A long history takes a minute: keep this page open.</Waiting>}
         <input ref={input} type="file" accept=".json,application/json" aria-label="Backup file" className="sr-only" tabIndex={-1} onChange={(e) => e.target.files?.[0] && void choose(e.target.files[0])} />
         <div className="mt-4 flex flex-wrap gap-3">
           {preview && !preview.done && linesOf(preview.outcome).length > 0 ? (
             <>
-              <button type="button" onClick={store} disabled={busy !== null} className={primary}>{busy === 'importing' ? 'Importing…' : 'Import'}</button>
+              <button type="button" onClick={store} disabled={busy !== null} className={primary}>{busy === 'importing' ? <Busy>Importing…</Busy> : 'Import'}</button>
               <button type="button" onClick={() => setPreview(null)} disabled={busy !== null} className={plain}>Cancel</button>
             </>
           ) : (
             <>
               <button type="button" onClick={() => input.current?.click()} disabled={busy !== null} className={plain}>
-                <FileUp aria-hidden="true" className="h-4 w-4 flex-none" />{busy === 'reading' ? 'Reading the file…' : preview ? 'Choose another file' : 'Choose a file'}
+                <FileUp aria-hidden="true" className="h-4 w-4 flex-none" />{busy === 'reading' ? <Busy>Reading the file…</Busy> : preview ? 'Choose another file' : 'Choose a file'}
               </button>
               {drive?.available && drive.drive && drive.drive.trouble !== 'ended' && !there && (
                 <button type="button" onClick={look} disabled={busy !== null} className={plain}>
-                  <Cloud aria-hidden="true" className="h-4 w-4 flex-none" />{busy === 'looking' ? 'Looking…' : 'Choose a copy from Google Drive'}
+                  <Cloud aria-hidden="true" className="h-4 w-4 flex-none" />{busy === 'looking' ? <Busy>Looking…</Busy> : 'Choose a copy from Google Drive'}
                 </button>
               )}
             </>
@@ -181,7 +182,7 @@ function Copies({ copies, folder, account, busy, onChoose }: { copies: CopyToCho
             <li key={copy.id}>
               <button type="button" onClick={() => onChoose(copy)} disabled={busy} className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-x-4 px-2 py-2 text-left hover:bg-gray-50 disabled:opacity-60 dark:hover:bg-gray-700">
                 <span className="font-semibold">{moment(copy.at)}</span>
-                <span className="min-w-0 break-words text-gray-600 dark:text-gray-400">{copy.from && `from ${copy.from} · `}{size(copy.bytes)}</span>
+                <span className="min-w-0 break-words text-gray-600 dark:text-gray-300">{copy.from && `from ${copy.from} · `}{size(copy.bytes)}</span>
               </button>
             </li>
           ))}

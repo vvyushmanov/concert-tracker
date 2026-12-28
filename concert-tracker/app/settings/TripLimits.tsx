@@ -3,6 +3,7 @@
 /** Settings: what a trip may be like (#216). Saved as soon as it is chosen, as the home city above it. */
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { Shapes } from '@/app/components/Waiting';
 import OwnCurrencies from './OwnCurrencies';
 import { DAYS_OPTIONS, MAX_NIGHT_EUROS, RIDE_OPTIONS, type TripLimits as Limits } from '@/lib/trips/rules';
 
@@ -65,6 +66,7 @@ export default function TripLimits({ settled, onLoaded }: { settled: boolean; on
     <section id="trips" aria-labelledby="trips-title" className="mb-6 rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100">
       <h2 id="trips-title" className="text-lg font-semibold">Trips</h2>
       <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">&ldquo;Plan a trip&rdquo; on a concert keeps to these. A trip of a few days is offered only for a flight that is &ldquo;closer to home&rdquo;, as you set it above.</p>
+      {!limits && !message && <div className="mt-4"><Shapes rows={3} className="h-16">Loading your limits…</Shapes></div>}
       {limits && (
         <div className="mt-4 grid gap-5">
           <div>

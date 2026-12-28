@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import Waiting, { Busy } from '@/app/components/Waiting';
 import type { SpotifyState } from '@/lib/spotify/account';
 import SpotifyHistory from './SpotifyHistory';
 
@@ -62,7 +63,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
   const said = end && (
     <p role={end.ok ? 'status' : 'alert'} className={`mb-4 rounded-md border p-4 text-sm ${end.ok ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200' : 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200'}`}>{end.text}</p>
   );
-  if (!state) return <div className="rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100">{error ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p> : <p className="text-sm text-gray-600 dark:text-gray-400">Loading…</p>}</div>;
+  if (!state) return <div className="rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100">{error ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p> : <Waiting>Loading…</Waiting>}</div>;
 
   const { available, account, plays, onlyFromSpotify } = state;
   const switches = account && account.trouble !== 'ended' && !account.lacks;
@@ -127,7 +128,7 @@ export default function SpotifyTab({ isAdmin, ended }: { isAdmin: boolean; ended
               <p className="font-semibold">Follow up to {account.follows.toPush.toLocaleString('en-US')} {account.follows.toPush === 1 ? 'artist' : 'artists'} on Spotify now?</p>
               <p className="mt-1 text-gray-600 dark:text-gray-400">Everybody you follow here and not there yet. The app can&apos;t take that back: on Spotify you would unfollow them one by one.</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button type="button" disabled={busy} onClick={() => set({ pushFollows: true }).then(() => setAsking(false))} className={plain}>{busy ? 'Following…' : 'Follow them there'}</button>
+                <button type="button" disabled={busy} onClick={() => set({ pushFollows: true }).then(() => setAsking(false))} className={plain}>{busy ? <Busy>Following…</Busy> : 'Follow them there'}</button>
                 <button type="button" disabled={busy} onClick={() => setAsking(false)} className={plain}>Cancel</button>
               </div>
             </div>

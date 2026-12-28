@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, Plus } from 'lucide-react';
+import Waiting from '@/app/components/Waiting';
 import type { Choice, LookedUp } from '@/lib/artistLookup';
 
 /** What was typed, and which one of that name: theirs, or none of them. */
@@ -33,7 +34,7 @@ export default function WhoIsIt({ typed, isBusy, onFollow }: { typed: string; is
   if (asked === 'no' || asked === 'yes') {
     return (
       <div className={row}>
-        <span role="status" className={soft}>{asked === 'yes' ? `Looking “${typed}” up…` : `Add new artist “${typed}”`}</span>
+        <span role="status" className={soft}>{asked === 'yes' ? <Waiting isSaid={false}>Looking “{typed}” up…</Waiting> : `Add new artist “${typed}”`}</span>
         <button onClick={lookUp} disabled={isBusy || asked === 'yes'} className={`${add} bg-green-700 hover:bg-green-800`}>
           <Plus aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
           Add &amp; follow

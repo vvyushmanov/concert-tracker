@@ -3,6 +3,7 @@
 import { forwardRef, useRef, useState, type FormEvent } from 'react';
 import { Pencil } from 'lucide-react';
 
+import { Busy } from '@/app/components/Waiting';
 const button = 'min-h-[44px] flex-none rounded-lg px-4 text-sm font-medium';
 
 /** The name of a saved trip, and a field to change it. */
@@ -51,7 +52,7 @@ const Name = forwardRef<HTMLHeadingElement, { name: string; onSave: (name: strin
         onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && close()}
         className="min-h-[44px] w-full max-w-md rounded-lg border border-gray-300 bg-white px-3 text-lg font-semibold dark:border-gray-600 dark:bg-gray-800"
       />
-      <button type="submit" disabled={state === 'saving'} className={`${button} bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50`}>{state === 'saving' ? 'Saving…' : 'Save name'}</button>
+      <button type="submit" disabled={state === 'saving'} className={`${button} bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50`}>{state === 'saving' ? <Busy>Saving…</Busy> : 'Save name'}</button>
       <button type="button" onClick={close} className={`${button} hover:bg-gray-200 dark:hover:bg-gray-800`}>Cancel</button>
       {state === 'failed' && <p role="alert" className="w-full text-sm text-red-700 dark:text-red-400">The name is not saved. Try again in a moment.</p>}
     </form>

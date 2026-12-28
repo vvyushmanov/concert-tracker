@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import Waiting from '@/app/components/Waiting';
 import { KM_OPTIONS, onlyFavorites, type NewsRules } from '@/lib/newsRules';
 import type { NewsSettings } from '@/lib/newsDigest';
 import TelegramSwitch from './TelegramSwitch';
@@ -70,7 +71,7 @@ export default function NotificationsTab({ onHomeCity, brief = false }: { onHome
 
   const loadFailed = <p role="alert" className="text-red-700 dark:text-red-400">Couldn&apos;t load your choices. Reload the page.</p>;
   if (failed && !info) return loadFailed;
-  if (!info || !rules) return <p className="text-gray-600 dark:text-gray-400">Loading…</p>;
+  if (!info || !rules) return <Waiting>Loading…</Waiting>;
 
   const toggleCountry = (code: string, on: boolean) => {
     const now = rules.countries;

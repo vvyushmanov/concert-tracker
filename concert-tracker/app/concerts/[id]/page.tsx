@@ -6,6 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowLeft, ExternalLink, Lock, Ticket, Users } from 'lucide-react';
 import { format } from 'date-fns';
+import Waiting, { Busy } from '@/app/components/Waiting';
 import { concertDay, isSingleDay, isUpcoming, serverToday } from '@/lib/concertDates';
 import { useViewerToday } from '@/lib/useViewerToday';
 import { onlyMarked, type ConcertStatus } from '@/lib/concertStatus';
@@ -185,7 +186,7 @@ export default function ConcertDetailPage() {
   if (loading) {
     return (
       <div className="min-h-page p-8 bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
-        <div className="text-xl">Loading...</div>
+        <Waiting>Loading the concert…</Waiting>
       </div>
     );
   }
@@ -451,7 +452,7 @@ export default function ConcertDetailPage() {
                       disabled={isSaving}
                       className="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 font-medium"
                     >
-                      {isSaving ? 'Saving...' : 'Save'}
+                      {isSaving ? <Busy>Saving…</Busy> : 'Save'}
                     </button>
                     <button
                       onClick={() => {

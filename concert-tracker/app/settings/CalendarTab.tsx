@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import Waiting, { Busy } from '@/app/components/Waiting';
 import { ProviderLogo } from '@/app/components/ProviderButtons';
 import type { CalendarState } from '@/lib/googleCalendar/account';
 
@@ -84,7 +85,7 @@ export default function CalendarTab({ isAdmin, ended }: { isAdmin: boolean; ende
   const there = state?.calendar && !state.calendar.trouble && !state.calendar.busy && state.calendar.checkedAt !== null;
   const said = end && (!end.ok || there) && <p role={end.ok ? 'status' : 'alert'} className={`mb-4 rounded-md border p-4 text-sm ${end.ok ? green : red}`}>{end.text}</p>;
   const wrong = error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">{error}</p>;
-  if (!state) return <div className={card}>{said}{wrong || <p className={`text-sm ${quiet}`}>Loading…</p>}</div>;
+  if (!state) return <div className={card}>{said}{wrong || <Waiting>Loading…</Waiting>}</div>;
 
   const { available, account, going, calendar } = state;
   const trouble = calendar?.trouble && !working ? TROUBLE[calendar.trouble] : null;
@@ -108,7 +109,7 @@ export default function CalendarTab({ isAdmin, ended }: { isAdmin: boolean; ende
               <p className="min-w-0">
                 <span className="block break-words font-semibold">On{account && `: ${account}`}</span>
                 <span className={`block ${quiet}`} aria-live="polite">
-                  {working ? 'Putting your concerts there…' : `${calendar.entries > 0 ? `${concerts(calendar.entries)} in it` : going > 0 ? 'Nothing in it yet' : 'Nothing in it yet: mark a concert as Going'}.`}
+                  {working ? <Waiting isSaid={false}>Putting your concerts there…</Waiting> : `${calendar.entries > 0 ? `${concerts(calendar.entries)} in it` : going > 0 ? 'Nothing in it yet' : 'Nothing in it yet: mark a concert as Going'}.`}
                   {!working && calendar.checkedAt !== null && ` Last look: ${moment(calendar.checkedAt)}.`}
                 </span>
               </p>
@@ -153,7 +154,7 @@ export default function CalendarTab({ isAdmin, ended }: { isAdmin: boolean; ende
           {on && (
             <a href={`https://calendar.google.com/calendar/r${account?.includes('@') ? `?${new URLSearchParams({ authuser: account })}` : ''}`} target="_blank" rel="noopener noreferrer" className={plain}>Open Google Calendar</a>
           )}
-          {available && on && <button type="button" onClick={() => act('POST')} disabled={busy || working} className={plain}>{busy ? 'Looking…' : 'Look now'}</button>}
+          {available && on && <button type="button" onClick={() => act('POST')} disabled={busy || working} className={plain}>{busy ? <Busy>Looking…</Busy> : 'Look now'}</button>}
           {calendar && <button type="button" onClick={() => { setEnd(null); setLeaving(true); }} disabled={busy} className={danger}>Switch it off</button>}
         </div>
       )}

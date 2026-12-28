@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Plus } from 'lucide-react';
+import Waiting from '@/app/components/Waiting';
 import WhoIsIt, { type NewArtist } from './WhoIsIt';
 
 type SearchHit = { id: number; name: string; imageUrl: string | null; following: boolean; search?: 'now' | 'later' | null; concerts?: number };
@@ -120,7 +121,7 @@ export default function FollowSearch() {
       {notSaved && <p role="alert" className="mt-2 break-words text-sm text-red-700 dark:text-red-400">{notSaved}</p>}
       {q.trim().length >= 2 && (
         <div className="mt-2 border border-gray-200 dark:border-gray-700 rounded-lg divide-y divide-gray-100 dark:divide-gray-700 max-h-72 overflow-y-auto">
-          {searching && <div className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">Searching…</div>}
+          {searching && <Waiting className="px-4 py-3">Searching…</Waiting>}
           {!searching && searchFailed && (
             <p role="alert" className="px-4 py-3 text-sm text-red-700 dark:text-red-400">The search didn&apos;t work. Try again.</p>
           )}

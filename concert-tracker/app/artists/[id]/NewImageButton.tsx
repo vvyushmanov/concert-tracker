@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ImageIcon } from 'lucide-react';
+import { Busy } from '@/app/components/Waiting';
 import type { NewImage } from '@/lib/metadataJobs';
 
 const SAID: Record<NewImage['outcome'], string> = {
@@ -44,7 +45,7 @@ export default function NewImageButton({ artistId, hasImage }: { artistId: numbe
         className="inline-flex items-center gap-2 text-blue-600 hover:underline disabled:cursor-wait disabled:text-gray-600 disabled:no-underline dark:text-blue-400 dark:disabled:text-gray-400"
       >
         <ImageIcon aria-hidden="true" className="h-4 w-4 flex-none" />
-        {busy ? 'Looking for an image…' : hasImage ? 'Look for another image' : 'Look for an image'}
+        {busy ? <Busy>Looking for an image…</Busy> : hasImage ? 'Look for another image' : 'Look for an image'}
       </button>
       <p role="status" className="min-w-0 basis-full break-words text-sm text-gray-600 empty:hidden dark:text-gray-400">{said}</p>
     </>

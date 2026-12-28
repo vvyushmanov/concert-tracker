@@ -10,6 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { format } from 'date-fns';
+import Waiting, { Busy } from '@/app/components/Waiting';
 import { concertDay, DAY_SECONDS, isSingleDay, isUpcoming, lastDay } from '@/lib/concertDates';
 import { artistsLabel, eventLine, formatPrice, isFestival, parsePrice, rowArtists } from '@/lib/concertRow';
 import { isSaved, onlyMarked, STATUS_LABEL, type ConcertStatus } from '@/lib/concertStatus';
@@ -344,7 +345,7 @@ export default function ConcertDrawer({
             </div>
 
             {loading ? (
-              <p className="p-5 text-gray-600 dark:text-gray-400" aria-live="polite">Loading the concert…</p>
+              <Waiting className="p-5">Loading the concert…</Waiting>
             ) : loadError ? (
               <p role="alert" className="p-5 text-red-600 dark:text-red-400">{loadError}</p>
             ) : concert && start && end ? (
@@ -523,7 +524,7 @@ export default function ConcertDrawer({
                     {noteDirty ? (
                       <>
                         <button type="button" onClick={saveNote} disabled={isSaving} className={`${plainButton} disabled:opacity-50`}>
-                          {isSaving ? 'Saving…' : 'Save note'}
+                          {isSaving ? <Busy>Saving…</Busy> : 'Save note'}
                         </button>
                         <button
                           type="button"

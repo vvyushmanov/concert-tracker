@@ -98,3 +98,26 @@
     opacity: 1;
   }
 }
+
+/* The sign of waiting (app/components/Waiting.tsx): not before a moment has passed. Hidden till then, but its place is kept. */
+.waiting-late {
+  animation: waiting-late 150ms 300ms both;
+}
+@keyframes waiting-late {
+  from { visibility: hidden; opacity: 0; }
+}
+
+/* On the way to another page (app/components/PageProgress.tsx). */
+.page-progress {
+  display: block;
+  height: 3px;
+  background: var(--shell-brand);
+  animation: page-progress 1.4s ease-in-out infinite;
+}
+@keyframes page-progress {
+  from { transform: translateX(-100%) scaleX(0.4); }
+  to { transform: translateX(100%) scaleX(0.6); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-progress { animation: none; }
+}

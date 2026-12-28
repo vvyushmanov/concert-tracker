@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { ArrowLeft, ArrowRight, ExternalLink, ListFilter, MapPin } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isSameMonth, startOfWeek, endOfWeek, addMonths, isToday, isBefore, startOfDay } from 'date-fns';
+import Waiting, { Busy } from '@/app/components/Waiting';
 import { concertDay, concertDayKey, isUpcoming, localDay, monthKey as keyOfMonth } from '@/lib/concertDates';
 import { clearedOnCalendar, countryOptions, forCalendar, matchesFilters, pageFilterCount, withoutHome } from '@/lib/concertFilters';
 import { followedArtistOptions } from '@/lib/concertList';
@@ -271,8 +272,8 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
           {/* Over the days: they stay where they are when it goes */}
           <div role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
             {pastDays === 'loading' && (
-              <span className="rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white shadow-lg dark:bg-gray-100 dark:text-gray-900">
-                Loading past concerts…
+              <span data-waiting className="waiting-late rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white shadow-lg dark:bg-gray-100 dark:text-gray-900">
+                <Busy>Loading past concerts…</Busy>
               </span>
             )}
           </div>
@@ -398,7 +399,7 @@ export default function CalendarView({ initialConcerts, nearHome, hasFavorites, 
                 {monthConcerts.map((concert) => <ListRow key={concert.id} concert={concert} past={!isUpcoming(concert, today)} />)}
               </div>
               {pastDays !== 'ready' ? (
-                <p className="text-gray-600 dark:text-gray-400">{pastDays === 'loading' ? 'Loading…' : "Couldn't be loaded."}</p>
+                pastDays === 'loading' ? <Waiting>Loading…</Waiting> : <p className="text-gray-600 dark:text-gray-400">Couldn&apos;t be loaded.</p>
               ) : monthConcerts.length === 0 && (
                 <p className="text-gray-600 dark:text-gray-400">{nothing('No concerts')}</p>
               )}

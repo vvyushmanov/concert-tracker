@@ -3,6 +3,7 @@
 /** Settings: the user's passport, and what they say themselves about visas (#219). Saved as soon as it is chosen. */
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { Shapes } from '@/app/components/Waiting';
 import { concertDayKey, parseDayKey } from '@/lib/concertDates';
 import { MAX_WEEKS, ruleText, SCHENGEN, weeksFor, type Entry, type Own, type OwnRules, type Say } from '@/lib/trips/visas';
 import type { VisaPage } from '@/lib/trips/visaSettings';
@@ -83,6 +84,7 @@ export default function Visas({ settled }: { settled: boolean }) {
       <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
         Your trips say what they take at the borders, and by when to apply. Only you see this: no friend and no admin does, and it is stored encrypted.
       </p>
+      {!page && !message && <div className="mt-4"><Shapes className="h-[4.375rem] sm:max-w-xs">Loading your passport…</Shapes></div>}
       {page && (
         <div className="mt-4">
           {page.lost && <p role="alert" className="mb-4 text-sm text-red-700 dark:text-red-400">What you had set here can&rsquo;t be read any more. Choose it again.</p>}

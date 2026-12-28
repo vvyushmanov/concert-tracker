@@ -16,6 +16,7 @@ paths:
 - `app/<name>/page.tsx` is a server component that asks `auth()` first, as `app/page.tsx` does; what is interactive goes into a client component beside it. The page goes into `ui-tests/pages.spec.ts` (a page it doesn't know fails it) and, if it has an entry in the navigation, into `app/components/nav.ts`.
 - `AppShell.tsx` puts the bars around every page but `/login`. A page as tall as the screen uses `min-h-page` / `h-page` (the height between the bars), not `100vh`.
 - Icons come from `lucide-react`, not emoji. Big headings use `font-head` (`h1` has it already). `Sheet.tsx` is the bottom sheet for filters and lists on narrow screens.
+- Whatever waits uses `Waiting.tsx` (a line, a busy button, gray shapes, a bar); ESLint refuses a plain "Loading…".
 - What the browser gets of a concert on the concerts page is `lib/pageConcert.ts`: a new field of a row goes there. The page starts with 50 rows and adds more on the way down (`app/useListRows.ts`, #12).
 
 ## An API route

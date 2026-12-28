@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import Waiting from '@/app/components/Waiting';
 import { ProviderLogo } from '@/app/components/ProviderButtons';
 import type { AccountState } from '@/lib/account';
 import { ENDED } from './googleEnded';
@@ -52,7 +53,7 @@ export default function AccountTab({ ended }: { ended: string | null }) {
   const said = end && (
     <p role={end.ok ? 'status' : 'alert'} className={`mb-4 rounded-md border p-4 text-sm ${end.ok ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200' : 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200'}`}>{end.text}</p>
   );
-  if (!state) return <div className="rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100">{said || <p className="text-sm text-gray-600 dark:text-gray-400">Loading…</p>}</div>;
+  if (!state) return <div className="rounded-lg bg-white p-6 text-gray-900 shadow-md dark:bg-gray-800 dark:text-gray-100">{said || <Waiting>Loading…</Waiting>}</div>;
 
   const { username, password, google, spotify } = state;
   const line = 'flex flex-wrap items-center gap-x-3 gap-y-2 py-4';
