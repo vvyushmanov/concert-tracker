@@ -273,7 +273,7 @@ function Flights({ way, air, concert, alone, isOpen, onTake }: { way: NamedWay; 
       </div>
       <p role="status" className={quiet}>
         {isWaiting ? (
-          <Waiting isSaid={false} steps={several ? { done: searches.length - waiting, of: searches.length, text: `${searches.length - waiting} of ${searches.length} pairs of airports looked at.` } : undefined}>
+          <Waiting isSaid={false} steps={several ? { done: searches.length - waiting, of: searches.length, text: `${searches.length - waiting} of ${searches.length} airport pairs` } : undefined}>
             Looking for flights. This can take a minute.
           </Waiting>
         ) : searches.length === 0 ? (pairs.length > 0 ? `One of these flights would end where it begins. Choose another airport${both ? `, or ${onlyText.toLowerCase()}` : ''}.` : 'Choose an airport on each side.') : onlyWhy ? WHY[onlyWhy] : offers.length === 0 ? 'No flights found for these days.' : `${plural(offers.length, 'flight')} for one person, the best by price and time first.`}

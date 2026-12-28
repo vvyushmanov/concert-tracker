@@ -242,7 +242,7 @@ test('flights that come in later leave each button to its flight; the rest comes
   const there = chooser(page);
   await there.getByRole('button', { name: 'Choose a flight' }).click();
   await flyFrom(there, { 'Airports for Wien': 'VIE BTS' });
-  await expect(there).toContainText('1 of 2 pairs of airports looked at');
+  await expect(there).toContainText('1 of 2 airport pairs');
   const offers = there.getByRole('listitem');
   await there.getByRole('button', { name: '14 more' }).click();
   const first = there.getByRole('button', { name: /^Choose Flight VIE 0 / });

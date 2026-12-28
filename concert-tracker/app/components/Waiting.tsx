@@ -49,7 +49,7 @@ export function Shapes({ children, rows = 1, className = 'h-11' }: { children: R
   return (
     <div role="status" data-waiting className="waiting-late grid gap-3">
       <span className="sr-only">{children}</span>
-      {Array.from({ length: rows }, (_, i) => <span key={i} aria-hidden="true" className={`block animate-pulse rounded-lg bg-gray-200 motion-reduce:animate-none dark:bg-gray-700 ${className}`} />)}
+      {Array.from({ length: rows }, (_, i) => <span key={i} aria-hidden="true" className={`block animate-pulse rounded-lg bg-gray-300 motion-reduce:animate-none dark:bg-gray-600 ${className}`} />)}
     </div>
   );
 }

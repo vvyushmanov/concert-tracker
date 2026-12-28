@@ -32,7 +32,7 @@ test('looking for flights says so, and how far it is', async ({ page, user }) =>
   await flyFrom(there, { 'Airports for Wien': 'VIE BTS' });
   const sign = there.getByRole('status').filter({ hasText: 'Looking for flights. This can take a minute.' });
   await expect(sign).toBeVisible();
-  await expect(sign).toContainText('0 of 2 pairs of airports looked at.');
+  await expect(sign).toContainText('0 of 2 airport pairs');
   await expect(sign.locator('progress')).toBeVisible();
   await noSeriousProblems(page);
   expect(await sideways(page), 'scrolls sideways').toBe(0);
