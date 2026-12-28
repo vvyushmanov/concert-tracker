@@ -153,7 +153,7 @@ test('an admin sees how the background jobs are doing', async ({ page, user }, i
 
 test('an admin merges the concerts that are one show, after a look at them', async ({ page, user, allowErrors }, info) => {
   test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
-  allowErrors(/status of 409/); // refused while another test's backup is being read
+  allowErrors(/status of 409/); // one writer at a time: refused while another test restores a backup, merges or regroups
   const now = Math.floor(Date.now() / 1000);
   const { cityMappingId, countryId } = await prisma.concert.findFirstOrThrow({ select: { cityMappingId: true, countryId: true } });
   const number = 700_000_000 + user.id * 10;
@@ -218,7 +218,7 @@ test('an admin merges the concerts that are one show, after a look at them', asy
 // The cities of everybody, too: the test presses the button for its own only
 test('an admin sees how the cities would be regrouped, and only the button does it', async ({ page, allowErrors }, info) => {
   test.skip(info.project.name !== 'desktop' || info.repeatEachIndex > 0, 'one at a time');
-  allowErrors(/status of 409/); // refused while another test's backup is being read
+  allowErrors(/status of 409/); // one writer at a time: refused while another test restores a backup, merges or regroups
   const now = Math.floor(Date.now() / 1000);
   const stamps = { createdAt: now, updatedAt: now };
   const { id: countryId } = await prisma.country.findUniqueOrThrow({ where: { code: 'fr' } });
