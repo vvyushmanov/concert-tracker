@@ -1,5 +1,5 @@
 /** A concert without a poster (#352): the photo of its artist, or a letter. `ux/seed.ts` has both. */
-import { concertId, expect, noSeriousProblems, opener, panel, row, test, tour } from './fixtures';
+import { concertId, expect, noSeriousProblems, opener, panel, prisma, row, test, tour } from './fixtures';
 
 const picture = '[data-picture]';
 
@@ -35,5 +35,13 @@ test('without a photo there is the first letter of the artist the row names', as
   // A card, too: they are all as high as one with a picture
   await page.goto('/countries/Bulgaria');
   await expect(page.locator(picture).filter({ hasText: 'I' })).toBeVisible();
+  await noSeriousProblems(page);
+});
+
+test("the cards on an artist's page have it, too", async ({ page }) => {
+  const { id } = await prisma.artist.findFirstOrThrow({ where: { name: 'Ember Protocol' } });
+  await page.goto(`/artists/${id}`);
+  const card = page.getByRole('link').filter({ has: page.getByRole('heading', { name: /Signal Lost/ }) }).first();
+  await expect(card.locator(picture)).toHaveAttribute('data-picture', 'photo');
   await noSeriousProblems(page);
 });
