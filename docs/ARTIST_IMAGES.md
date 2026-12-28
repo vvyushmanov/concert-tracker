@@ -3,6 +3,8 @@
 The metadata job (after every crawl, after a new follow, or from the admin panel) looks for an image
 for each artist with an MBID or a Spotify ID and none stored. The code is `lib/metadata/images.ts`.
 
+It is shown with the artist, and stands in for the poster of a concert that has none (`lib/standIn.ts`).
+
 ## Sources, best first
 
 | `Artist.imageSource` | Source | What it gives | Key |

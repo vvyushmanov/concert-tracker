@@ -4,6 +4,7 @@ import type { ConcertStatus } from './concertStatus';
 import type { HomeInfo } from './distance';
 import { briefFlight, type Flight, type FlightBrief } from './flights/view';
 import type { News } from './news';
+import { standIn, type StandIn } from './standIn';
 
 /**
  * A concert as the concerts page gets it (#12): what its rows, tours, filters and search
@@ -17,7 +18,10 @@ export interface PageConcert {
   dateEnd: number;
   createdAt: number;
   venue: string;
+  /** The poster. */
   imageUrl: string | null;
+  /** Without a poster only. */
+  standIn?: StandIn;
   /** Set once the source stopped listing it (lib/delisted.ts). */
   delistedAt: number | null;
   cityMapping: { originalCity: string };
@@ -50,6 +54,11 @@ const basics = (c: any) => ({
   status: c.status,
 });
 
+const picture = (c: any): Pick<PageConcert, 'imageUrl' | 'standIn'> => {
+  const instead = standIn(c);
+  return { imageUrl: c.imageUrl, ...(instead && { standIn: instead }) };
+};
+
 const lineup = (c: any): PageConcert['artists'] =>
   c.artists.map(({ isPrimary, artist: { id, name, followed, playcount, favorite } }: PageConcert['artists'][number]) => ({
     isPrimary,
@@ -63,7 +72,7 @@ export function toPageConcert(c: any, from: From, flight: Flight | null = null, 
   return {
     ...basics(c),
     createdAt: c.createdAt,
-    imageUrl: c.imageUrl,
+    ...picture(c),
     delistedAt: c.delistedAt,
     festival: isFestival(c),
     price: lowestPrice(c.ticketLinks, c.eventUrl),
@@ -85,9 +94,9 @@ export const toCalendarConcert = (c: any, from: From, flight: Flight | null = nu
 });
 
 /** For the cards on the page of an artist. */
-export type CardConcert = Basics & Pick<PageConcert, 'imageUrl'>;
+export type CardConcert = Basics & Pick<PageConcert, 'imageUrl' | 'standIn'>;
 
-export const toCardConcert = (c: any): CardConcert => ({ ...basics(c), imageUrl: c.imageUrl });
+export const toCardConcert = (c: any): CardConcert => ({ ...basics(c), ...picture(c) });
 
 /** For those on the page of a country, which has filters of its own. */
 export type CountryConcert = CardConcert & Pick<PageConcert, 'artists'> & {

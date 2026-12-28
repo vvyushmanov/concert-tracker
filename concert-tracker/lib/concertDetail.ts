@@ -7,6 +7,7 @@ import { getHome } from '@/lib/homeCity';
 import { withPlays } from '@/lib/plays';
 import { prisma } from '@/lib/prisma';
 import { goneSites, sourceLinks } from '@/lib/sourceLinks';
+import { standIn } from '@/lib/standIn';
 import { normalizeTicketLinks } from '@/lib/ticketLinks';
 import { tripsWith } from '@/lib/trips/saved';
 
@@ -49,6 +50,19 @@ export async function loadConcert(concertId: number, userId: number | null) {
   const distanceKm = distanceFromHome(home, concert.cityMapping);
   const flights = (await flightsFor(departures, [{ ...concert, distanceKm }])).get(concert.id);
 
+  const artists = concert.artists.map((ac) => ({
+    id: ac.id,
+    artistId: ac.artistId,
+    concertId: ac.concertId,
+    isPrimary: ac.isPrimary,
+    artist: {
+      ...ac.artist,
+      playcount: statsMap.get(ac.artistId)?.playcount ?? 0,
+      followed: statsMap.has(ac.artistId),
+      favorite: statsMap.get(ac.artistId)?.favorite ?? false,
+    },
+  }));
+
   const userInteraction = (concert as any).userInteractions?.[0];
   return {
     ...concert,
@@ -66,19 +80,9 @@ export async function loadConcert(concertId: number, userId: number | null) {
     flights: flights ?? null,
     googleCalendar: userId ? await calendarSwitch(userId) : null,
     trips: userId ? await tripsWith(userId, concert.id) : [],
+    standIn: standIn({ ...concert, artists }),
     userInteractions: undefined, // Remove from response
-    artists: concert.artists.map((ac) => ({
-      id: ac.id,
-      artistId: ac.artistId,
-      concertId: ac.concertId,
-      isPrimary: ac.isPrimary,
-      artist: {
-        ...ac.artist,
-        playcount: statsMap.get(ac.artistId)?.playcount ?? 0,
-        followed: statsMap.has(ac.artistId),
-        favorite: statsMap.get(ac.artistId)?.favorite ?? false,
-      },
-    })),
+    artists,
   };
 }
 
