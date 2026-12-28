@@ -22,6 +22,8 @@ services:
       MARIADB_DATABASE: concerts
       MARIADB_USER: ${MYSQL_USER:-concertuser}
       MARIADB_PASSWORD: ${MYSQL_PASSWORD:-concertpass}
+      # One glibc arena: with one per thread, freed memory piles up until the database is killed (#387)
+      MALLOC_ARENA_MAX: "1"
       # init-db.sh reads the MYSQL_* names
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
       MYSQL_DATABASE: concerts

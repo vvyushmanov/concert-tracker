@@ -38,6 +38,8 @@ async function inFilters(page: Page, isMobile: boolean, use: () => Promise<void>
   if (isMobile) await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Filters' })).toBeHidden();
 }
+/** The list beside the map is a chunk of its own: until it is there the timeline is wider, and its ends are elsewhere. */
+const listBesideMap = (page: Page) => expect(page.getByRole('textbox', { name: 'Search concerts' })).toBeVisible();
 /** How many concerts the map found, once it says what `text` is about: the number belongs to those filters. */
 async function foundOnMap(page: Page, text: RegExp) {
   const found = page.getByText(/^\d+ concerts found/);
@@ -494,6 +496,7 @@ test('the timeline is dragged to whole days', async ({ page, isMobile, user }) =
   test.skip(isMobile, 'It needs a mouse: a phone has the dates among the filters.');
   await page.goto('/map');
   await shows(page, 'Map', 39);
+  await listBesideMap(page);
   const end = page.locator('.cursor-ew-resize').last();
   const box = (await end.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -516,6 +519,7 @@ test('the timeline ends where the mouse is released (#199)', async ({ page, isMo
   const drag = async (move: (x: number, y: number) => Promise<unknown>) => {
     await page.goto('/map');
     await shows(page, 'Map', 39);
+    await listBesideMap(page);
     const box = (await end.boundingBox())!;
     await end.hover();
     await page.mouse.down();

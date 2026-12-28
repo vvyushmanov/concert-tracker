@@ -13,10 +13,17 @@
 set -euo pipefail
 
 top="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Arguments mean a part of the tests: those keep the database as it is
+(($#)) || "$top/tools/test-db.sh" renew
+exec 9>"$("$top/tools/test-db.sh" lock)"
+flock -s 9
 # On its own line: inside eval a failure would go unnoticed.
 db="$("$top/tools/test-db.sh" up ui)"
 eval "$db"
 cd "$top/concert-tracker"
 npx playwright install --only-shell chromium >/dev/null
 [[ "${UI_BUILD:-1}" == 0 ]] || npm run build
-exec npx playwright test "$@"
+rc=0
+npx playwright test "$@" || rc=$?
+((rc == 0)) || "$top/tools/test-db.sh" died
+exit "$rc"

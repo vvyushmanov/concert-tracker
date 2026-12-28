@@ -7,8 +7,26 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# A whole run: no words to choose files by
+whole=1
+for arg in "$@"; do [[ "$arg" == -* ]] || whole=; done
+[[ -z "$whole" ]] || tools/test-db.sh renew
+exec 9>"$(tools/test-db.sh lock)"
+flock -s 9
+
 env="$(tools/test-db.sh up 2>/dev/null)" || { echo "tools/test-db.sh up failed; run it to see why" >&2; exit 1; }
 eval "$env"
+top="$PWD" out=""
+# Whatever ends this script ends the tests too: they would go on in the databases of the next run.
+# And a database that has died is named, wherever that stopped the script
+finish() {
+  rc=$?
+  kill $(jobs -p) 2>/dev/null || true
+  rm -f "$out"
+  ((rc == 0 || rc == 130)) || "$top/tools/test-db.sh" died
+}
+trap finish EXIT
+trap 'exit 130' INT TERM HUP
 port="${DATABASE_URL##*:}"; port="${port%%/*}"
 name="$(docker ps --format '{{.Names}} {{.Ports}}' | grep ":$port->" | cut -d' ' -f1)"
 docker exec "$name" sh -c 'mariadb-dump -uroot -proot concerts_test > /tmp/copy.sql'
@@ -25,9 +43,6 @@ export TEST_DATABASES
 
 cd concert-tracker
 out="$(mktemp)"
-# Whatever ends this script ends the tests too: they would go on in the databases of the next run
-trap 'kill $(jobs -p) 2>/dev/null || true; rm -f "$out"' EXIT
-trap 'exit 130' INT TERM HUP
 db_rc=0; unit_rc=0
 node_modules/.bin/tsx tests/run.ts unit "$@" >"$out" 2>&1 & unit=$!
 node_modules/.bin/tsx tests/run.ts db "$@" & db=$!
