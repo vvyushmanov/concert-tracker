@@ -1,7 +1,6 @@
 'use client';
 
 import { memo } from 'react';
-import Image from 'next/image';
 import { format } from 'date-fns';
 import { concertDay, concertDayKey, isSingleDay } from '@/lib/concertDates';
 import {
@@ -16,6 +15,7 @@ import { onlyMarked, type ConcertStatus } from '@/lib/concertStatus';
 import type { PageConcert } from '@/lib/pageConcert';
 import { formatFlight, formatKm } from '@/lib/distance';
 import { distanceColor, FlightTime, TicketPrice } from './components/DistanceFromHome';
+import ConcertPicture from './components/ConcertPicture';
 import { StatusButtons } from './components/ConcertStatus';
 import { DelistedBadge } from './components/Delisted';
 import { OnlyMarkedBadge } from './components/OnlyMarked';
@@ -115,18 +115,7 @@ export default memo(function ConcertRow({
         <span className="sr-only">{fullDate}</span>
       </time>
 
-      {concert.imageUrl ? (
-        <Image
-          src={concert.imageUrl}
-          alt=""
-          width={48}
-          height={48}
-          sizes="48px"
-          className={`${styles.thumb} bg-gray-200 dark:bg-gray-700 ${past ? 'grayscale' : ''}`}
-        />
-      ) : (
-        <span aria-hidden="true" className={`${styles.thumb} bg-gray-200 dark:bg-gray-700`} />
-      )}
+      <ConcertPicture concert={concert} width={48} height={48} sizes="48px" className={`${styles.thumb} ${past ? 'grayscale' : ''}`} />
 
       <div className={`${styles.who} min-w-0`}>
         {newBadge && <p className={`${styles.newAbove} leading-4`}>{newBadge}</p>}

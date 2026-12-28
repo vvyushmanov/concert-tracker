@@ -6,8 +6,8 @@
  * one date at once.
  */
 
-import Image from 'next/image';
 import { format } from 'date-fns';
+import ConcertPicture from './components/ConcertPicture';
 import { StatusButtons, StatusIcon } from './components/ConcertStatus';
 import { DelistedBadge } from './components/Delisted';
 import { distanceColor, FlightTime, TicketPrice } from './components/DistanceFromHome';
@@ -137,11 +137,8 @@ export default function TourCard({ tour, query, expanded, onToggle, selectedId, 
     <article
       className={`${styles.card} ${single ? styles.single : 'hover:border-gray-400 dark:hover:border-gray-500'} rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-3 md:p-3.5`}
     >
-      {first.imageUrl ? (
-        <Image src={first.imageUrl} alt="" width={80} height={80} sizes="80px" className={`${styles.poster} bg-gray-200 dark:bg-gray-700`} />
-      ) : (
-        <span aria-hidden="true" className={`${styles.poster} bg-gray-200 dark:bg-gray-700`} />
-      )}
+      {/* A date that only the search has found has no poster: another one of the tour may. */}
+      <ConcertPicture concert={dates.find((c) => c.imageUrl) ?? first} width={80} height={80} sizes="80px" className={styles.poster} />
 
       <div className={`${styles.head} min-w-0`}>
         <h3 className="text-base md:text-lg font-bold leading-snug">{who}</h3>

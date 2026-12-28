@@ -12,8 +12,10 @@ import { onlyMarked, type ConcertStatus } from '@/lib/concertStatus';
 import { filterPageHref } from '@/lib/concertFilters';
 import { saveConcert } from '@/lib/saveStatus';
 import type { SourceLink } from '@/lib/sourceLinks';
+import type { StandIn } from '@/lib/standIn';
 import type { TicketLink } from '@/lib/ticketLinks';
 import { useFilterQuery } from '@/app/useFilterQuery';
+import { ArtistPhoto } from '@/app/components/ConcertPicture';
 import { StatusButtons } from '@/app/components/ConcertStatus';
 import { DelistedNotice } from '@/app/components/Delisted';
 import { OnlyMarkedNotice } from '@/app/components/OnlyMarked';
@@ -58,6 +60,7 @@ interface Concert {
   postalCode: string | null;
   performers: string[];
   imageUrl: string | null;
+  standIn: StandIn | null;
   organizer: string | null;
   organizerUrl: string | null;
   ticketLinks: TicketLink[];
@@ -240,6 +243,7 @@ export default function ConcertDetailPage() {
                 />
               </div>
             )}
+            <ArtistPhoto standIn={concert.standIn} sizes="(min-width: 1024px) 320px, 100vw" className="h-44 w-full rounded-lg lg:aspect-square lg:h-auto lg:w-[28%] lg:flex-none lg:self-start" />
 
             <div className="min-w-0 flex-1 break-words">
             {/* Header: Title + Action Buttons */}
