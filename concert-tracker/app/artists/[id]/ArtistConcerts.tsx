@@ -7,9 +7,9 @@ import { concertDay, isSingleDay, isUpcoming } from '@/lib/concertDates';
 import type { CardConcert } from '@/lib/pageConcert';
 import { useViewerToday } from '@/lib/useViewerToday';
 import { useSavedMarks } from '@/app/useSavedMarks';
+import ConcertPicture from '@/app/components/ConcertPicture';
 import { StatusBadge } from '@/app/components/ConcertStatus';
 import Link from 'next/link';
-import Image from 'next/image';
 
 type ArtistConcertsProps = {
   concerts: CardConcert[];
@@ -56,15 +56,7 @@ export default function ArtistConcerts({ concerts: initialConcerts, serverToday,
         className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow block relative"
       >
         <StatusBadge status={concert.status} className="absolute top-2 right-2 z-10" />
-        {concert.imageUrl && (
-          <Image 
-            src={concert.imageUrl} 
-            alt={concert.eventName}
-            width={400}
-            height={160}
-            className={`w-full h-40 object-cover ${isPast ? 'grayscale' : ''}`}
-          />
-        )}
+        <ConcertPicture concert={concert} width={400} height={160} className={`w-full h-40 object-cover ${isPast ? 'grayscale' : ''}`} />
         <div className="p-4">
           <h3 className="font-bold mb-2 line-clamp-2">
             {concert.eventName}

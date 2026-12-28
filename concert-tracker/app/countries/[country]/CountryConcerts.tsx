@@ -8,9 +8,9 @@ import { isSaved } from '@/lib/concertStatus';
 import type { CountryConcert } from '@/lib/pageConcert';
 import { useViewerToday } from '@/lib/useViewerToday';
 import { useSavedMarks } from '@/app/useSavedMarks';
+import ConcertPicture from '@/app/components/ConcertPicture';
 import { StatusBadge } from '@/app/components/ConcertStatus';
 import Link from 'next/link';
-import Image from 'next/image';
 
 type CountryConcertsProps = {
   concerts: CountryConcert[];
@@ -132,15 +132,7 @@ export default function CountryConcerts({ concerts: initialConcerts, serverToday
         href={`/concerts/${concert.id}`}
         className="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow block relative"
       >
-        {concert.imageUrl && (
-          <Image 
-            src={concert.imageUrl} 
-            alt={concert.eventName}
-            width={400}
-            height={160}
-            className={`w-full h-40 object-cover ${isPast ? 'grayscale' : ''}`}
-          />
-        )}
+        <ConcertPicture concert={concert} width={400} height={160} className={`w-full h-40 object-cover ${isPast ? 'grayscale' : ''}`} />
         <div className="p-4">
           <div className="mb-2 flex items-center justify-end">
             <StatusBadge status={concert.status} />

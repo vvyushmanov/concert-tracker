@@ -189,6 +189,12 @@ function poster(name: string, i: number): string {
   return `data:image/svg+xml,${svg.replace(/%/g, '%25').replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E')}`;
 }
 
+/** The headliner of a tour without a poster: their photo stands in for it (#352). The other such tour has nobody with one. */
+const PHOTO = {
+  of: 'Ember Protocol',
+  url: `data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300' viewBox='0 0 30 30'><path fill='#7c4a2d' d='M0 0h30v30H0z'/><circle cx='10' cy='12' r='4' fill='#f3d9b1'/><circle cx='20' cy='12' r='4' fill='#f3d9b1'/><path fill='#1f2937' d='M3 30a7 11 0 0 1 14 0zM13 30a7 11 0 0 1 14 0z'/></svg>")}`,
+};
+
 async function user(username: string, password: string, role: 'ADMIN' | 'USER') {
   return prisma.user.upsert({
     where: { username },
@@ -260,7 +266,7 @@ async function main() {
   const artistId = new Map<string, number>();
   for (const [name, playcount] of Object.entries(ARTISTS)) {
     const spotifyId = SPOTIFY.includes(name) ? createHash('sha1').update(name).digest('hex').slice(0, 22) : null;
-    const a = await prisma.artist.create({ data: { name, spotifyId, ...lookedUp, ...stamps } });
+    const a = await prisma.artist.create({ data: { name, spotifyId, ...(name === PHOTO.of && { imageUrl: PHOTO.url, imageSource: 'fanart' }), ...lookedUp, ...stamps } });
     artistId.set(name, a.id);
     if (playcount) {
       await prisma.userArtist.create({
