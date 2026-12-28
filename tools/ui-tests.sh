@@ -15,6 +15,8 @@ set -euo pipefail
 top="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Arguments mean a part of the tests: those keep the database as it is
 (($#)) || "$top/tools/test-db.sh" renew
+exec 9>"$("$top/tools/test-db.sh" lock)"
+flock -s 9
 # On its own line: inside eval a failure would go unnoticed.
 db="$("$top/tools/test-db.sh" up ui)"
 eval "$db"

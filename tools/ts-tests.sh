@@ -11,6 +11,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 whole=1
 for arg in "$@"; do [[ "$arg" == -* ]] || whole=; done
 [[ -z "$whole" ]] || tools/test-db.sh renew
+exec 9>"$(tools/test-db.sh lock)"
+flock -s 9
 
 env="$(tools/test-db.sh up 2>/dev/null)" || { echo "tools/test-db.sh up failed; run it to see why" >&2; exit 1; }
 eval "$env"
